@@ -102,9 +102,10 @@ The engine recognizes leading contiguous runs of ParCDS/inflation operations wit
 
 **Confirmed static discrepancy:** if a later operation in such a native batch fails generation, preceding run members have not been committed. In serial/WASM execution those earlier operations can already be committed. Thus error identity/order can agree while mutable state after `Err` differs. This record does not assert a successful-result difference or executed reproduction. Prior operations outside the failed run remain applied on both paths.
 
-The live engine now stages market and effective date privately through the
-market phase. It still borrows the caller's inventory for instrument effects
-and publishes market and date before the statement phase. Native replacement
+The live engine stages market, effective date and, since 2026-12-22, the
+instrument inventory privately through the market phase, and publishes the
+three together before the statement phase. A failed forecast action leaves its
+node unchanged and remains a warning. Native replacement
 runs prebind active targets across the run before generating its first effect.
 
 The engine retains each hazard curve's calibration-source market until that hazard is rebuilt, preventing preceding rate shocks from erasing the source used for quote replay. A cached recalibration provider is installed by every constructor; its lifetime follows the engine and a caller can replace/share it. Source documentation permits sharing across an immutable batch. Accepted [ADR 0022](../../architecture/0022-portfolio-evaluation-state.md) requires request/applicable-market-state cache isolation: the engine lifetime boundary does not by itself establish that isolation. No stale-cache result is established by static inspection.

@@ -1,7 +1,7 @@
 //! Tests for `EnvelopeError` and the static envelope validator.
 
 use super::envelope::{discount_step, empty_envelope};
-use finstack_quant_calibration::api::engine::{ExecuteError, calibrate};
+use finstack_quant_calibration::api::engine::{ExecuteError, ExecutionStage, calibrate};
 use finstack_quant_calibration::api::errors::EnvelopeError;
 use finstack_quant_calibration::api::schema::{CalibrationEnvelope, CalibrationSchema};
 use finstack_quant_calibration::api::validate::{
@@ -152,7 +152,7 @@ fn validated_envelope_preserves_schema_and_content_hash() {
     assert!(report.dependency_graph.nodes.is_empty());
 
     assert_eq!(parsed.content_hash().expect("parsed hash"), expected_hash);
-    let canonical = parsed.to_json_pretty().expect("serialize envelope");
+    let canonical = serde_json::to_string(&parsed).expect("serialize envelope");
     let (reparsed, _) =
         CalibrationEnvelope::from_slice_strict(canonical.as_bytes(), &LoadLimits::default())
             .expect("canonical JSON must round-trip strictly");
@@ -176,7 +176,7 @@ fn calibrate_empty_plan_succeeds() {
 fn strict_parse_preserves_diagnostic() {
     let error = ExecuteError::from(parse_envelope("{ not valid json").expect_err("malformed JSON"));
     let details = error.details();
-    assert_eq!(details.stage.as_str(), "ingestion");
+    assert_eq!(details.stage, ExecutionStage::Ingestion);
     assert_eq!(details.category, "strict_load");
     assert!(!details.cause.is_empty());
     let json = details.to_json();
@@ -208,7 +208,7 @@ fn validate_step_with_undefined_quote_set_errors() {
         calibrate(&parsed).expect_err("undefined quote set"),
     ] {
         let details = error.details();
-        assert_eq!(details.stage.as_str(), "ingestion");
+        assert_eq!(details.stage, ExecutionStage::Ingestion);
         assert_eq!(details.category, "undefined_quote_set");
         assert!(details.cause.contains("nonexistent_set"));
     }

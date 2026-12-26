@@ -29,7 +29,9 @@ pub fn materialize_fixings(
     let schedules = schedules_arg(&schedules, "schedules")?;
     finstack_quant_cashflows::fixings::materialize_fixings(
         market.inner(),
-        schedules.iter(),
+        schedules
+            .iter()
+            .flat_map(|schedule| &schedule.get_meta().projected_fixings),
         js_date(&old_date, "oldDate")?,
         js_date(&new_date, "newDate")?,
     )

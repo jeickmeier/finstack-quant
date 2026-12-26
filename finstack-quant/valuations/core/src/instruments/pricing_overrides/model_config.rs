@@ -1,9 +1,11 @@
 //! Model selection, tree/lattice settings, and Monte Carlo controls.
 
 use super::check_finite_fields;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::credit::pool::PoolGranularity;
+use finstack_quant_models::trees::tree_framework::CallRate;
 
 /// Short-rate lattice used by the rates-only bond tree.
 ///
@@ -60,22 +62,144 @@ pub enum VolSurfaceExtrapolation {
 const OAS_QUOTE_COMPOUNDING_PATH: &str =
     "instrument_pricing_overrides.model_config.oas_quote_compounding";
 
-const fn default_oas_quote_compounding() -> Compounding {
-    Compounding::Continuous
+/// Wire path of the loan call-rate rule, quoted in errors.
+const CALL_RATE_PATH: &str = "instrument_pricing_overrides.model_config.call_rate";
+
+/// Actual/365 year of the call-rate clock, which does not follow the discount
+/// curve's day count.
+const CALL_CLOCK_DAYS: f64 = 365.0;
+/// Days before maturity at which refinancing ahead of maturity starts.
+const MATURITY_WINDOW_DAYS: i64 = 730;
+
+/// How often borrowers call a term loan, as a yearly rate that depends on the
+/// loan's value and its time to maturity.
+///
+/// The borrower does not call at a fixed cutoff. With `x` the loan's value if
+/// held less its call price, in points per 100 of outstanding principal, and
+/// `tau` the years to maturity, loans are called at a yearly rate that
+///
+/// - equals `base_rate` at the call price;
+/// - halves for every `discount_halving_points * tau` points of discount, so a
+///   distressed loan is rarely repaid at par;
+/// - gains `(x / premium_scale_points)^2` above the call price, so a loan worth
+///   well above it is almost certain to be refinanced;
+/// - rises inside the last two years, so that `maturity_refinanced_share` of the
+///   loans at the call price are refinanced between two years and one year
+///   before maturity, on top of `base_rate`.
+///
+/// The four inputs describe the market rather than one borrower, so the same
+/// set serves premium, par and distressed loans. All four are required and none
+/// has a default. The lender receives the contractual call price. Yearly rates
+/// run on actual days over 365. Where calls are allowed only on coupon dates,
+/// each date covers the time up to the next one.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct CallRateModel {
+    /// Share of loans called in a year when the loan is worth its call price,
+    /// as a decimal in `[0, 1)`: `0.22` means 22% a year. Raise it when
+    /// acquisition and refinancing activity is high.
+    pub base_rate: f64,
+    /// Premium over the call price, in points per 100 of outstanding principal,
+    /// that adds a continuously compounded call rate of 100% a year. Twice the
+    /// premium adds four times the rate. Must be positive; smaller values move
+    /// the rule towards an optimal call.
+    pub premium_scale_points: f64,
+    /// Discount to the call price that halves the call rate, in points per 100
+    /// of outstanding principal **for each year to maturity**. Must be positive.
+    pub discount_halving_points: f64,
+    /// Share of loans worth their call price that are refinanced between two
+    /// years and one year before maturity, beyond `base_rate`, as a decimal in
+    /// `[0, 1)`. The same yearly rate continues to maturity.
+    pub maturity_refinanced_share: f64,
 }
 
-/// Reject OAS quote bases other than continuous and semiannual.
-fn validate_oas_quote_compounding(compounding: Compounding) -> finstack_quant_core::Result<()> {
-    if compounding == Compounding::Continuous || compounding == Compounding::SEMI_ANNUAL {
-        return Ok(());
+impl CallRateModel {
+    /// Check that the shares lie in `[0, 1)` and the point scales are positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error naming the first input out of range.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        for (name, value, valid, range) in [
+            (
+                "base_rate",
+                self.base_rate,
+                (0.0..1.0).contains(&self.base_rate),
+                "in [0, 1)",
+            ),
+            (
+                "premium_scale_points",
+                self.premium_scale_points,
+                self.premium_scale_points.is_finite() && self.premium_scale_points > 0.0,
+                "positive and finite",
+            ),
+            (
+                "discount_halving_points",
+                self.discount_halving_points,
+                self.discount_halving_points.is_finite() && self.discount_halving_points > 0.0,
+                "positive and finite",
+            ),
+            (
+                "maturity_refinanced_share",
+                self.maturity_refinanced_share,
+                (0.0..1.0).contains(&self.maturity_refinanced_share),
+                "in [0, 1)",
+            ),
+        ] {
+            if !valid {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{CALL_RATE_PATH}.{name} must be {range}, got {value}"
+                )));
+            }
+        }
+        Ok(())
     }
-    Err(finstack_quant_core::Error::Validation(format!(
-        "{OAS_QUOTE_COMPOUNDING_PATH} must be \"continuous\" or {{\"periodic\": 2}}, got {compounding}"
-    )))
+
+    /// The call rate applied by one exercise decision.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Date of the decision, before `maturity`.
+    /// * `end` - Date up to which this decision covers the call right: the next
+    ///   decision date, or maturity for the last one. Not before `start`.
+    /// * `maturity` - Legal maturity of the loan, which sets the discount fade
+    ///   and the two-year refinancing window.
+    /// * `outstanding` - Positive principal outstanding at `start`, in currency
+    ///   units. Converts points per 100 into claim value units.
+    #[must_use]
+    pub fn over_interval(
+        &self,
+        start: Date,
+        end: Date,
+        maturity: Date,
+        outstanding: f64,
+    ) -> CallRate {
+        let covered = (end - start).whole_days();
+        let days_left = (maturity - start).whole_days();
+        let before_window = (days_left - MATURITY_WINDOW_DAYS).clamp(0, covered);
+        let window_share = if covered > 0 {
+            (covered - before_window) as f64 / covered as f64
+        } else {
+            0.0
+        };
+        let point = outstanding / 100.0;
+        CallRate {
+            base: -(-self.base_rate).ln_1p()
+                - (-self.maturity_refinanced_share).ln_1p() * window_share,
+            premium_scale: self.premium_scale_points * point,
+            discount_halving: self.discount_halving_points * point * days_left as f64
+                / CALL_CLOCK_DAYS,
+            exposure: covered as f64 / CALL_CLOCK_DAYS,
+        }
+    }
 }
 
 /// Model selection and tree pricing parameters.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelConfig {
     /// Required absolute premium and relative time-value tolerances on the rough Heston Fourier route.
@@ -106,8 +230,25 @@ pub struct ModelConfig {
     ///
     /// The friction affects the **exercise decision threshold**, but redemption still occurs
     /// at the contractual call price.
+    ///
+    /// On a term loan this selects the price-friction call rule. Set
+    /// [`Self::call_rate`] instead to select the call-rate rule; setting both is
+    /// an error.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call_friction_cents: Option<f64>,
+    /// Call-rate rule for borrower calls on a term loan priced on a tree.
+    ///
+    /// Selects how the borrower uses the loan's call schedule:
+    /// - unset, with `call_friction_cents` unset or zero: an optimal call as soon
+    ///   as the loan is worth more than its call price;
+    /// - `call_friction_cents` set: a call once the loan is worth that much more
+    ///   than its call price;
+    /// - `call_rate` set: a yearly call rate that moves smoothly with the loan's
+    ///   value, so price has no jump at a cutoff.
+    ///
+    /// It has no effect on a loan without a call schedule. Bonds reject it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call_rate: Option<CallRateModel>,
     /// Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.
     ///
     /// This is the **short-rate** σ used directly in the HW1F stochastic differential
@@ -245,13 +386,17 @@ pub struct ModelConfig {
     /// enters no price, and `g_spread` is an error when it is unset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub government_curve_id: Option<CurveId>,
-    /// Quote compounding convention for OAS inputs and outputs.
+    /// Compounding of the OAS, when it differs from the instrument's other
+    /// spread quotes. Unset, the OAS uses the instrument's `quote_compounding`;
+    /// agency MBS and structured-credit tranches, which state none, use semiannual.
     ///
-    /// The OAS is added to each short rate on this basis: a semiannual
+    /// The OAS is added to the risk-free rate on its compounding: a semiannual
     /// (`{"periodic": 2}`) OAS discounts at `1 + (z + oas) / 2` per half
-    /// year, the bond-equivalent convention of the Bloomberg OAS screen.
-    #[serde(default = "default_oas_quote_compounding")]
-    pub oas_quote_compounding: Compounding,
+    /// year. Must be `"continuous"` or periodic. The Bloomberg OAS screen shows
+    /// a semiannual curve for a euro bond too, whose Z-spread is annual, so set
+    /// this to `{"periodic": 2}` to compare such a bond with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oas_quote_compounding: Option<Compounding>,
     /// Optional independent-estimator count for Monte Carlo pricers.
     ///
     /// When set, overrides the selected pricer's default simulation size.
@@ -296,44 +441,35 @@ pub struct ModelConfig {
     pub structured_credit_pool_granularity: Option<PoolGranularity>,
 }
 
-impl Default for ModelConfig {
-    fn default() -> Self {
-        Self {
-            rough_heston_fourier: None,
-            vol_surface_extrapolation: VolSurfaceExtrapolation::default(),
-            tree_model: None,
-            tree_steps: None,
-            tree_node_budget: None,
-            call_friction_cents: None,
-            hw1f_sigma: None,
-            hw1f_sigma_schedule: None,
-            hw1f_mean_reversion: None,
-            bdt_sigma: None,
-            bk_sigma: None,
-            bk_mean_reversion: None,
-            lmm_base_vol: None,
-            hazard_sigma: None,
-            hazard_mean_reversion: None,
-            rate_credit_correlation: None,
-            tree_discount_curve_id: None,
-            asw_forward_curve_id: None,
-            asw_index_id: None,
-            government_curve_id: None,
-            oas_quote_compounding: default_oas_quote_compounding(),
-            mc_paths: None,
-            hw1f_training_groups: None,
-            mc_antithetic: None,
-            mc_seed_scenario: None,
-            mc_target_ci_half_width: None,
-            structured_credit_pool_granularity: None,
-        }
-    }
-}
-
 impl ModelConfig {
     /// Return whether every model setting is at its default.
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
+    }
+
+    /// Compounding of an instrument's OAS.
+    ///
+    /// # Arguments
+    ///
+    /// * `quote_compounding` - Compounding the instrument states for its spread
+    ///   quotes, used unless `oas_quote_compounding` is set.
+    ///
+    /// # Errors
+    ///
+    /// Rejects simple compounding: an OAS is added to each short rate, over
+    /// steps of any length.
+    pub fn oas_compounding(
+        &self,
+        quote_compounding: Compounding,
+    ) -> finstack_quant_core::Result<Compounding> {
+        let compounding = self.oas_quote_compounding.unwrap_or(quote_compounding);
+        if compounding == Compounding::Simple {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "an OAS needs continuous or periodic compounding, got {compounding}; set \
+                 {OAS_QUOTE_COMPOUNDING_PATH}, for example to {{\"periodic\": 2}}"
+            )));
+        }
+        Ok(compounding)
     }
 
     /// Monte Carlo seed for `instrument_id` under this configuration.
@@ -403,7 +539,18 @@ impl ModelConfig {
                 "lmm_base_vol must be positive and finite, got {base_vol}"
             )));
         }
-        validate_oas_quote_compounding(self.oas_quote_compounding)?;
+        if let Some(compounding) = self.oas_quote_compounding {
+            self.oas_compounding(compounding)?;
+        }
+        if let Some(call_rate) = &self.call_rate {
+            call_rate.validate()?;
+            if self.call_friction_cents.is_some() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "set either {CALL_RATE_PATH} or call_friction_cents, not both: each \
+                     selects a different borrower call rule"
+                )));
+            }
+        }
         if let Some(rho) = self.rate_credit_correlation
             && (!rho.is_finite() || !(-1.0..=1.0).contains(&rho))
         {

@@ -21,7 +21,7 @@ pub enum PoolGranularity {
 
 /// Copula preparation reused across periods and scenarios of one pool.
 pub struct PerNameCopulaDefault {
-    copula: Box<dyn Copula>,
+    copula: Copula,
     prepared: PreparedCopula,
 }
 

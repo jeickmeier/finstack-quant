@@ -85,14 +85,11 @@ fn target_pv_from_quote(
     let quote_date = quote_ctx.quote_date;
 
     let dirty_quote_currency = match *target {
-        BondQuoteInput::CleanPricePct(clean_pct) => {
-            quote_ctx.dirty_from_clean_pct(clean_pct, bond.notional.amount())
-        }
+        BondQuoteInput::CleanPricePct(clean_pct) => quote_ctx.dirty_from_clean_pct(clean_pct)?,
         BondQuoteInput::DirtyPriceCurrency(dirty_currency) => dirty_currency,
         BondQuoteInput::JapaneseSimpleYield(simple_yield) => quote_ctx.dirty_from_clean_pct(
             clean_price_from_japanese_simple_yield(bond, quote_date, simple_yield)?,
-            bond.notional.amount(),
-        ),
+        )?,
         BondQuoteInput::Ytm(ytm) => {
             let flows = bond.pricing_dated_cashflows(market, as_of)?;
             price_from_ytm(bond, &flows, quote_date, ytm)?

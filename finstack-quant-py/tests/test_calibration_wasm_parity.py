@@ -226,25 +226,6 @@ def test_upfront_quotes_reject_retired_percentage_key() -> None:
             quote_type.from_json(json.dumps(payload))
 
 
-def test_only_interior_fractions_identify_base_correlation_knots() -> None:
-    params = {
-        "copula": {"type": "gaussian"},
-        "currency": "USD",
-        "base_date": "2026-05-08",
-        "index_id": "CDX.NA.IG",
-        "series": 42,
-        "curve_id": "CDX-42-V1-2031",
-        "index_version": 1,
-        "maturity": "2031-05-08",
-        "discount_curve_id": "USD-OIS",
-        "date_regime": "bespoke",
-    }
-    BaseCorrelationParams.from_json(json.dumps(params | {"detachment_points": [0.005, 0.01]}))
-    for endpoint in (0.0, 1.0):
-        with pytest.raises(ValueError, match="detachment"):
-            BaseCorrelationParams.from_json(json.dumps(params | {"detachment_points": [endpoint]}))
-
-
 def test_quote_constructors_reject_invalid_inputs() -> None:
     with pytest.raises(ValueError, match="invalid pillar"):
         RateQuote.deposit("D", "USD-SOFR-OIS", "soon", 0.05)

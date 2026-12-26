@@ -2,18 +2,16 @@
 
 use crate::CalibrationReport;
 use crate::api::schema::ForwardCurveParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::CalibrationConfig;
-use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
+use crate::quotes::{ExtractQuotes, MarketQuote};
 use crate::solver::global;
 use crate::solver::traits::GlobalSolveTarget;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::targets::rate_recipe::rate_calibration_recipe;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-    pv01_residual_weight,
-};
+use crate::targets::setup::{ContextScratch, curve_day_count_from_quotes, pv01_residual_weight};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
@@ -113,19 +111,20 @@ impl ForwardCurveTarget {
                 )));
             }
         }
-        let prepared = prepare_rate_calibration_quotes(
-            quotes,
+        let residual_notional = 1_000_000.0;
+        let build_ctx = RatesBuildCtx::new(
             params.base_date,
-            discount_and_forward_curve_ids(
-                params.discount_curve_id.as_ref(),
-                params.curve_id.as_ref(),
-            ),
-            params.conventions.curve_day_count,
-            1_000_000.0,
-            params.conventions.ois_compounding,
-        )?;
-        let prepared_quotes = prepared.quotes;
-        let curve_day_count = prepared.curve_day_count;
+            residual_notional,
+            params.discount_curve_id.clone(),
+            params.curve_id.clone(),
+        )
+        .with_ois_compounding_override(params.conventions.ois_compounding);
+        let rate_quotes: Vec<RateQuote> = quotes.extract_quotes();
+        let curve_day_count = match params.conventions.curve_day_count {
+            Some(day_count) => day_count,
+            None => curve_day_count_from_quotes(&rate_quotes)?,
+        };
+        let prepared_quotes = prepare_rate_quotes(rate_quotes, &build_ctx, curve_day_count)?;
 
         let config = global_config.clone();
 
@@ -139,7 +138,7 @@ impl ForwardCurveTarget {
                 solve_interp: params.interpolation,
                 config: config.clone(),
                 time_day_count: curve_day_count,
-                residual_notional: 1_000_000.0,
+                residual_notional,
             },
             context.clone(),
         );
@@ -304,15 +303,6 @@ impl GlobalSolveTarget for ForwardCurveTarget {
                 pillar_date,
                 DayCountContext::default(),
             )?;
-            if !pillar_time.is_finite() || pillar_time <= 0.0 {
-                return Err(finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "Forward quote {} has non-positive pillar time {pillar_time:.12} ({pillar_date})",
-                        pq.quote.id()
-                    ),
-                    category: "global_solve".to_string(),
-                });
-            }
             entries.push((pillar_time, pillar_date, pq.quote.implied_rate()));
         }
         entries.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -349,38 +339,12 @@ impl GlobalSolveTarget for ForwardCurveTarget {
     }
 
     fn build_curve_from_params(&self, times: &[f64], params: &[f64]) -> Result<Self::Curve> {
-        if times.len() != params.len() {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Forward global solve dimension mismatch: {} times vs {} params",
-                    times.len(),
-                    params.len()
-                ),
-                category: "global_solve".to_string(),
-            });
-        }
-        if times.is_empty() {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: "Forward global solve requires at least one positive pillar".to_string(),
-                category: "global_solve".to_string(),
-            });
-        }
-
         let mut factors = Vec::with_capacity(times.len() + 1);
         factors.push((0.0, 1.0));
         let mut factor = 1.0;
         let mut prev_t = 0.0;
         for (&t, &seg_rate) in times.iter().zip(params.iter()) {
-            let dt = t - prev_t;
-            if !t.is_finite() || !seg_rate.is_finite() || dt <= 0.0 {
-                return Err(finstack_quant_core::Error::Calibration {
-                    message: format!(
-                        "Invalid forward curve segment: prev_t={prev_t}, t={t}, rate={seg_rate}"
-                    ),
-                    category: "global_solve".to_string(),
-                });
-            }
-            factor *= Compounding::Continuous.df_from_rate(seg_rate, dt)?;
+            factor *= Compounding::Continuous.df_from_rate(seg_rate, t - prev_t)?;
             factors.push((t, factor));
             prev_t = t;
         }
@@ -409,26 +373,8 @@ impl GlobalSolveTarget for ForwardCurveTarget {
         quotes: &[Self::Quote],
         residuals: &mut [f64],
     ) -> Result<()> {
-        if residuals.len() != quotes.len() {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Forward global solve requires residuals.len() == quotes.len(); got {} vs {}",
-                    residuals.len(),
-                    quotes.len()
-                ),
-                category: "global_solve".to_string(),
-            });
-        }
         self.scratch.with_curve(curve, |ctx| {
             for (residual, pq) in residuals.iter_mut().zip(quotes) {
-                if !self.params.residual_notional.is_finite()
-                    || self.params.residual_notional <= 0.0
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "Invalid residual_notional {}: expected finite positive value",
-                        self.params.residual_notional
-                    )));
-                }
                 // Deposits price off the discount curve, not the projection curve
                 // being fitted. Convert the index-basis forward error into PV per
                 // unit notional (`τ·Δr`) so deposits share residual space with

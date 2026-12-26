@@ -551,15 +551,17 @@ fn deterministic_structured_credit_and_facility_drop_settled_distributions() {
     };
 
     let mut deal = StructuredCredit::example().expect("CLO");
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     let tranche_id = deal.tranches.tranches[0].id.to_string();
     let tranche =
         StructuredCreditTranche::new(InstrumentId::new("CLO-NOTE"), deal.clone(), tranche_id)
             .expect("held note");
     let mut facility = AssetBackedFacility::example().expect("warehouse facility");
-    facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    facility.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
+    facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    facility.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     let market = MarketContext::new()
         .insert(flat_discount("USD-OIS", deal.closing_date))
         .expect("discount curve");

@@ -394,32 +394,6 @@ fn split_unit(trimmed: &str) -> (&str, QuoteUnit) {
     }
 }
 
-fn write_i128_ascii(value: i128, dst: &mut [u8]) -> Option<usize> {
-    let mut pos = 0usize;
-    if value < 0 {
-        *dst.get_mut(pos)? = b'-';
-        pos += 1;
-    }
-    let mut mag = value.unsigned_abs();
-    let mut digits = [0u8; 40];
-    let mut n = 0usize;
-    loop {
-        digits[n] = b'0' + (mag % 10) as u8;
-        n += 1;
-        mag /= 10;
-        if mag == 0 {
-            break;
-        }
-    }
-    if pos + n > dst.len() {
-        return None;
-    }
-    for i in 0..n {
-        dst[pos + i] = digits[n - 1 - i];
-    }
-    Some(pos + n)
-}
-
 /// Parse a numeric token of grammar
 /// `[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`, apply the
 /// unit's decimal exponent shift in checked integer arithmetic, and convert
@@ -465,29 +439,10 @@ fn parse_quote_number(token: &str, unit: QuoteUnit) -> Option<std::result::Resul
     let value = if matches!(unit, QuoteUnit::Decimal) {
         token.parse::<f64>().ok()?
     } else {
-        let mut buf = [0u8; 128];
-        let sign_len = usize::from(negative);
-        if sign_len + sig_len + 1 + 40 <= buf.len() {
-            let mut pos = 0usize;
-            if negative {
-                buf[pos] = b'-';
-                pos += 1;
-            }
-            buf[pos..pos + sig_head.len()].copy_from_slice(sig_head.as_bytes());
-            pos += sig_head.len();
-            buf[pos..pos + sig_tail.len()].copy_from_slice(sig_tail.as_bytes());
-            pos += sig_tail.len();
-            buf[pos] = b'e';
-            pos += 1;
-            let exp_len = write_i128_ascii(scaled, &mut buf[pos..])?;
-            pos += exp_len;
-            std::str::from_utf8(&buf[..pos]).ok()?.parse::<f64>().ok()?
-        } else {
-            let sign = if negative { "-" } else { "" };
-            format!("{sign}{sig_head}{sig_tail}e{scaled}")
-                .parse::<f64>()
-                .ok()?
-        }
+        let sign = if negative { "-" } else { "" };
+        format!("{sign}{sig_head}{sig_tail}e{scaled}")
+            .parse::<f64>()
+            .ok()?
     };
     Some(admit(value, true, "rate quote"))
 }

@@ -94,11 +94,7 @@ pub const SDA_PEAK_CDR: f64 = 0.006;
 ///
 /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
 pub fn psa_cpr(speed_multiplier: f64, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
-    if !speed_multiplier.is_finite() || speed_multiplier < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "PSA speed_multiplier ({speed_multiplier}) must be finite and non-negative"
-        )));
-    }
+    check_speed("PSA", speed_multiplier)?;
     if seasoning_months == 0 {
         return Err(finstack_quant_core::Error::Validation(
             "seasoning_months must be >= 1".to_string(),
@@ -150,10 +146,20 @@ pub fn monthly_to_annual(monthly: f64) -> finstack_quant_core::Result<f64> {
 
 /// Reject non-finite or out-of-range mortality rates with a self-describing
 /// message (`<name> must be a decimal in [0,1]; got <value>`).
-fn check_unit_interval(name: &str, value: f64) -> finstack_quant_core::Result<()> {
-    if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+pub(super) fn check_unit_interval(name: &str, value: f64) -> finstack_quant_core::Result<()> {
+    if !(0.0..=1.0).contains(&value) {
         return Err(finstack_quant_core::Error::Validation(format!(
             "{name} must be a decimal in [0,1]; got {value}"
+        )));
+    }
+    Ok(())
+}
+
+/// Check a speed multiple of the named benchmark curve (`PSA` or `SDA`).
+pub(super) fn check_speed(curve: &str, multiplier: f64) -> finstack_quant_core::Result<()> {
+    if !multiplier.is_finite() || multiplier < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{curve} speed_multiplier ({multiplier}) must be finite and non-negative"
         )));
     }
     Ok(())

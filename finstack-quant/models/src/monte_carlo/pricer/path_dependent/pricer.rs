@@ -141,16 +141,15 @@ impl PathDependentPricer {
         // The profile has already been checked for serial, unpaired execution.
         // Use the common event and capture loop without its IID estimator.
         let engine = self.engine(process, time_grid);
-        engine.validate_runtime(
+        let (disc, correlation) = engine.prepare(&McPricingInputs {
+            rng: &PhiloxRng::new(profile.seed),
             process,
-            &initial_state,
+            disc: &disc,
+            initial_state: &initial_state,
+            payoff,
+            currency,
             discount_factor,
-            engine.config().process_params.as_ref(),
-        )?;
-        McEngine::validate_scheme_pairing(process, &disc)?;
-        engine.validate_payoff_schedule(payoff)?;
-
-        let (disc, correlation) = engine.prepare_run(process, &disc)?;
+        })?;
         let inputs = PathInputs {
             process,
             disc: &disc,

@@ -858,6 +858,7 @@ fn builtin_holiday_tables_match_the_golden_digest() {
         ("target2", 15338, 0x6d9ea002e2de0039),
         ("tsx", 18628, 0x0f9745296f8653f0),
         ("usny", 25568, 0x740467543f4f5b78),
+        ("weekday-me", 25933, 0xc19c33606091db78),
         ("weekends_only", 25933, 0xc05542c1026387df),
     ];
     let mut actual: Vec<(&str, usize, u64)> = super::calendars_generated::ALL_CALENDARS
@@ -1006,9 +1007,12 @@ fn reversed_business_day_ranges_are_errors() {
     assert_eq!(cal.count_business_days(a, a).expect("equal"), 0);
     assert_eq!(cal.count_business_days(a, b).expect("forward"), 5);
     assert!(cal.count_business_days(b, a).is_err());
-    // Outside the cache window the scan path has the same contract.
+    // Years past the lunar and equinox tables have the same contract.
     let far_a = make_date(2200, 1, 6);
     let far_b = make_date(2200, 1, 13);
     assert!(cal.count_business_days(far_b, far_a).is_err());
-    assert_eq!(cal.count_business_days(far_a, far_b).expect("scan"), 5);
+    assert_eq!(
+        cal.count_business_days(far_a, far_b).expect("far future"),
+        5
+    );
 }

@@ -5,7 +5,7 @@
 //! to be fully implemented to compute forward swap rates and convexity adjustments.
 
 use crate::cms_common::ConvexityAdjustmentRiskCalculator;
-use crate::cms_option::pricer::convexity_adjustment_with_frequency;
+use crate::cms_option::pricer::convexity_adjustment;
 use crate::cms_option::types::CmsOption;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::DayCountContext;
@@ -270,7 +270,7 @@ impl MetricCalculator for VannaCalculator {
             // where G(S) = swap_tenor / (1 + S * swap_tenor)^2
             // d(Convexity)/dσ(F) = 2 * Convexity / σ(F); a parallel vol shift
             // moves σ(F) and σ(K) equally, so this is also d/dσ.
-            let conv_adj = convexity_adjustment_with_frequency(
+            let conv_adj = convexity_adjustment(
                 atm_vol,
                 time_to_fixing,
                 inst.cms_tenor.to_years_approx(),

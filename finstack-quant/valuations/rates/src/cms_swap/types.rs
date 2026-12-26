@@ -882,7 +882,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
             .into_iter()
             .chain(funding_flows)
             .collect();
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -894,10 +894,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
                     ..Default::default()
                 },
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }
 
@@ -972,6 +969,7 @@ mod tests {
                 &[0.25, 1.0],
                 &[0.03, 0.05],
                 0.20,
+                None,
             ));
 
         let flows = swap

@@ -39,6 +39,11 @@
 //! matching the sensitivity producer. Vega uses the instrument expiry and declared
 //! reference strike; absent a reference point, only uniform surface moves are
 //! supported. Differing moves across multiple vol sources flag the result invalid.
+//! So does a declared source that moved with no sensitivity to pair it with: a
+//! SABR cube, an FX delta surface or volatility-index curve, a second market
+//! scalar, a price curve that did not follow the spot, base correlation, or any
+//! source whose metric was not supplied. A note names the source, whose P&L is
+//! in the residual.
 //! Precomputed Theta and CarryTotal must match the attribution horizon, even when
 //! CouponIncome is supplied; the spec executor requests that horizon from the producer.
 //! Cashflow collection and payment-date FX conversion failures are returned to the caller.
@@ -102,6 +107,7 @@ mod rates;
 pub(crate) mod shifts;
 #[cfg(test)]
 mod tests;
+mod unmeasured;
 mod volatility;
 
 #[cfg(test)]

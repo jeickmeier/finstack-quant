@@ -3,6 +3,7 @@
 use crate::api::core::calendar::calendar_arg;
 use crate::utils::input::{js_epoch_days, js_int, js_opt_string, js_string, js_uint};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::{
     BusinessDayConvention, HolidayCalendar, adjust as core_adjust,
     available_calendars as core_available_calendars, calendar_by_id_strict,
@@ -31,11 +32,6 @@ pub(super) fn roll_rule(
 }
 
 /// Create a date and return it as epoch days (days since 1970-01-01).
-/// # Arguments
-///
-/// * `year` - Integral calendar year supported by the Rust date type.
-/// * `month` - Integral calendar month number from 1 through 12.
-/// * `day` - Integral calendar day number within the selected month, from 1 through 31.
 ///
 /// # Errors
 ///
@@ -60,9 +56,6 @@ pub fn create_date(
 }
 
 /// Convert epoch days back to `[year, month, day]` as a JS array-compatible triple.
-/// # Arguments
-///
-/// * `days` - Integral number of days since 1970-01-01 to decompose into year, month, and day.
 ///
 /// # Errors
 ///
@@ -81,12 +74,6 @@ pub fn date_from_epoch_days(
 ///
 /// Returns the adjusted date as epoch days.
 ///
-/// # Arguments
-///
-/// * `epoch_days` - Integral unadjusted date as days since 1970-01-01.
-/// * `convention` - Canonical business-day convention name, such as following or modified_following.
-/// * `calendar_code` - Registered holiday-calendar identifier used to select business days; unknown identifiers are rejected.
-///
 /// # Errors
 ///
 /// Throws a JavaScript exception if `epochDays` is non-finite, fractional, or outside the representable date
@@ -103,9 +90,7 @@ pub fn adjust(
     #[wasm_bindgen(js_name = "calendarCode", unchecked_param_type = "string")]
     calendar_code: JsValue,
 ) -> Result<i32, JsValue> {
-    let business_day_convention: BusinessDayConvention = js_string(&convention, "convention")?
-        .parse()
-        .map_err(to_js_err)?;
+    let business_day_convention: BusinessDayConvention = js_parse(&convention, "convention")?;
     let cal = calendar_arg(&calendar_code, "calendarCode")?;
     let date = js_epoch_days(&epoch_days, "epochDays")?;
     let adjusted = core_adjust(date, business_day_convention, cal).map_err(to_js_err)?;

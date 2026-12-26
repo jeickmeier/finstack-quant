@@ -73,8 +73,9 @@ impl ReturnKind {
 }
 
 /// Result of a multi-factor regression.
-#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "MultiFactorWire")]
+#[schemars(!try_from, deny_unknown_fields)]
 pub struct MultiFactorResult {
     /// Annualized OLS intercept of the (possibly rf-adjusted) dependent series.
     pub alpha: f64,
@@ -125,13 +126,6 @@ struct MultiFactorWire {
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
     residual_vol: f64,
     n_obs: usize,
-}
-
-impl<'de> serde::Deserialize<'de> for MultiFactorResult {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let wire = <MultiFactorWire as serde::Deserialize>::deserialize(deserializer)?;
-        wire.try_into().map_err(serde::de::Error::custom)
-    }
 }
 
 impl TryFrom<MultiFactorWire> for MultiFactorResult {
@@ -337,33 +331,27 @@ pub fn multi_factor_greeks(
             slice[offset..offset + n].copy_from_slice(factor);
         }
     }
-    let mut targets = DMatrix::zeros(n, 1);
-    for (dst, &value) in targets.as_mut_slice().iter_mut().zip(returns) {
-        *dst = value - origin;
-    }
-    let fit = normalized_svd_fit(design, &targets)?;
-    let response_scale = fit.target_scales[0];
-    let coefficients = fit.coefficients.column(0);
-    let factor_betas: Vec<f64> = coefficients.iter().skip(1).copied().collect();
-    let alpha = scaled_sum_product(&[origin, coefficients[0], -cash], ann_factor)?;
+    let shifted: Vec<f64> = returns.iter().map(|value| value - origin).collect();
+    let fit = normalized_svd_fit(design, &shifted)?;
+    let response_scale = fit.response_scale;
+    let factor_betas = fit.coefficients[1..].to_vec();
+    let alpha = scaled_sum_product(&[origin, fit.coefficients[0], -cash], ann_factor)?;
     let (r_squared, adjusted_r_squared, residual_vol) = if constant {
         (f64::NAN, f64::NAN, if dof > 0 { 0.0 } else { f64::NAN })
     } else {
-        let shifted = targets.as_slice();
-        let fitted_slice = fit.fitted.as_slice();
         let inv_scale = 1.0 / response_scale;
         let (total_norm, residual_norm, explained_norm) = if inv_scale.is_normal()
             && (1.0e-80..=1.0e80).contains(&response_scale)
         {
             let mut sum = 0.0_f64;
-            for &v in shifted {
+            for &v in &shifted {
                 sum += v * inv_scale;
             }
             let mean = sum / n as f64;
             let mut total_sq = 0.0_f64;
             let mut res_sq = 0.0_f64;
             let mut exp_sq = 0.0_f64;
-            for (&s, &f) in shifted.iter().zip(fitted_slice) {
+            for (&s, &f) in shifted.iter().zip(&fit.fitted) {
                 let norm_v = s * inv_scale;
                 let c = norm_v - mean;
                 let r = norm_v - f;
@@ -379,13 +367,13 @@ pub fn multi_factor_greeks(
             let centered: Vec<f64> = normalized.iter().map(|value| value - mean).collect();
             let residuals: Vec<f64> = normalized
                 .iter()
-                .zip(fitted_slice)
+                .zip(&fit.fitted)
                 .map(|(value, &f)| value - f)
                 .collect();
             let t_norm = scaled_norm(&centered)?;
             let r_norm = scaled_norm(&residuals)?;
             let e_norm = if r_norm > std::f64::consts::FRAC_1_SQRT_2 * t_norm {
-                let explained: Vec<f64> = fitted_slice.iter().map(|&f| f - mean).collect();
+                let explained: Vec<f64> = fit.fitted.iter().map(|&f| f - mean).collect();
                 Some(scaled_norm(&explained)?)
             } else {
                 None
@@ -813,6 +801,28 @@ mod tests {
             .expect("finite loading despite subnormal observation units");
         assert!((fit.betas[0] - 1.0).abs() < 1e-3);
         assert_eq!(fit.r_squared, 1.0);
+    }
+
+    #[test]
+    fn tiny_perfect_fits_survive_coefficient_rounding() {
+        // Integer counts of one binary unit, so each response is exactly the
+        // loading times the factor. The second unit is large enough that every
+        // observation is a normal number.
+        for (unit, counts) in [
+            (f64::from_bits(1), [1000, -5999, -2000, 5000]),
+            (2.0_f64.powi(-1030), [5000, 5001, 5000, 5000]),
+        ] {
+            for loading in [1.0, 3.0] {
+                let factor = counts.map(|count| f64::from(count) * unit);
+                let returns = factor.map(|value| loading * value);
+                let fit = multi_factor_greeks(&returns, &[&factor], 1.0, ReturnKind::Excess)
+                    .expect("perfect fit in tiny units");
+                assert_eq!(fit.alpha, 0.0);
+                assert_eq!(fit.betas, [loading]);
+                assert_eq!(fit.r_squared, 1.0);
+                assert_eq!(fit.residual_vol, 0.0);
+            }
+        }
     }
 
     #[test]

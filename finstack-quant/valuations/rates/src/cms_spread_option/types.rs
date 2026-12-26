@@ -351,6 +351,40 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
             .price_internal_raw(self, market, as_of)
     }
 
+    /// Payoff settled in `(start_date, end_date]`: intrinsic value on both fixed
+    /// CMS rates, or on the opening forward swap rates before they fix.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        if self.payment_date <= start_date || self.payment_date > end_date {
+            return Ok(Some(PeriodCash::zero(base_currency)));
+        }
+        let rate = |tenor, fixing_id: Option<&_>| {
+            self.reference_swap()
+                .settled_rate(market, start_date, self.expiry, tenor, fixing_id)
+        };
+        let payoff = super::pricer::cms_spread_payoff(
+            rate(self.long_cms_tenor, self.long_cms_fixing_index_id.as_ref())?,
+            rate(
+                self.short_cms_tenor,
+                self.short_cms_fixing_index_id.as_ref(),
+            )?,
+            self.strike_rate(),
+            self.option_type,
+        );
+        let paid = finstack_quant_core::money::Money::from_model_value(
+            payoff * self.notional.amount(),
+            self.notional.currency(),
+        )?;
+        PeriodCash::paid_on(paid, false, market, self.payment_date, base_currency).map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

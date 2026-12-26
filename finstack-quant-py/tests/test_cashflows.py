@@ -179,7 +179,7 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
 
 
 def test_cashflows_builds_floating_schedule_with_market_json() -> None:
-    schedule_json = _schedule_json(_floating_cashflow_spec(), _floating_market_json())
+    schedule_json = _schedule_json(_floating_cashflow_spec(), _floating_market_json(), "2025-01-15")
     schedule = json.loads(schedule_json)
 
     float_flows = [flow for flow in schedule["flows"] if flow["kind"] == "floating"]
@@ -258,7 +258,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
             }
         ],
     }
-    built = json.loads(_schedule_json(json.dumps(fixed_to_float), market))
+    built = json.loads(_schedule_json(json.dumps(fixed_to_float), market, "2025-01-15"))
     assert {flow["kind"] for flow in built["flows"]} >= {"fixed", "floating"}
 
     explicit_windows = {
@@ -278,7 +278,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
             },
         ],
     }
-    built = json.loads(_schedule_json(json.dumps(explicit_windows), market))
+    built = json.loads(_schedule_json(json.dumps(explicit_windows), market, "2025-01-15"))
     assert {flow["kind"] for flow in built["flows"]} >= {"fixed", "floating"}
 
 
@@ -372,7 +372,7 @@ def test_cashflows_missing_forward_curve_raises_key_error() -> None:
     # Missing-id lookups (forward curve not in market) map to KeyError per
     # the binding error contract (finstack-quant-py/src/errors.rs `core_to_py`).
     with pytest.raises(KeyError, match="USD-SOFR-3M"):
-        _schedule_json(_floating_cashflow_spec(), _market_json())
+        _schedule_json(_floating_cashflow_spec(), _market_json(), "2025-01-15")
 
 
 def test_cashflows_build_is_deterministic_and_accrual_is_finite() -> None:

@@ -8,6 +8,7 @@
       "discount_curve_id": "USD-OIS",
       "div_yield_id": "SPX-DIV",
       "id": "RANGE-SPX-1Y",
+      "initial_level": 100.0,
       "lower_bound": 0.95,
       "notional": {
         "amount": "100000",

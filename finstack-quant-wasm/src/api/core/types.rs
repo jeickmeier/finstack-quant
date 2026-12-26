@@ -3,6 +3,7 @@
 
 use crate::utils::input::{js_f64, js_string};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::types::{Attributes, Bps as RustBps, CreditRating, Rate as RustRate};
 use wasm_bindgen::prelude::*;
 
@@ -29,6 +30,23 @@ use wasm_bindgen::prelude::*;
 pub struct JsRate {
     pub(crate) inner: RustRate,
 }
+
+wasm_getters!(JsRate, Rate |s| {
+    /// Rate as a decimal (e.g. `0.05` for 5%).
+    ///
+    /// @returns Decimal rate.
+    as_decimal as asDecimal -> f64 = s.inner.as_decimal();
+    /// Rate as a percent (`decimal * 100`, e.g. `5.0` for 5%).
+    ///
+    /// @returns Percent rate.
+    /// @throws `FinstackError` when the percent view overflows (a huge finite rate).
+    as_percent as asPercent -> Result<f64, JsValue> = s.inner.as_percent().map_err(to_js_err);
+    /// Rate in fractional basis points (`decimal * 10000`), never rounded.
+    ///
+    /// @returns Rate in fractional bp.
+    /// @throws `FinstackError` when the basis-point view overflows.
+    as_bp as asBp -> Result<f64, JsValue> = s.inner.as_bp().map_err(to_js_err);
+});
 
 #[wasm_bindgen(js_class = Rate)]
 impl JsRate {
@@ -110,38 +128,7 @@ impl JsRate {
             .map_err(to_js_err)
     }
 
-    /// Rate as a decimal (e.g. `0.05` for 5%).
-    ///
-    /// @returns Decimal rate.
-    #[wasm_bindgen(getter, js_name = asDecimal)]
-    pub fn as_decimal(&self) -> f64 {
-        self.inner.as_decimal()
-    }
-
-    /// Rate as a percent (`decimal * 100`, e.g. `5.0` for 5%).
-    ///
-    /// @returns Percent rate.
-    /// @throws `FinstackError` when the percent view overflows (a huge finite rate).
-    #[wasm_bindgen(getter, js_name = asPercent)]
-    pub fn as_percent(&self) -> Result<f64, JsValue> {
-        self.inner.as_percent().map_err(to_js_err)
-    }
-
-    /// Rate in fractional basis points (`decimal * 10000`), never rounded.
-    ///
-    /// @returns Rate in fractional bp.
-    /// @throws `FinstackError` when the basis-point view overflows.
-    #[wasm_bindgen(getter, js_name = asBp)]
-    pub fn as_bp(&self) -> Result<f64, JsValue> {
-        self.inner.as_bp().map_err(to_js_err)
-    }
-
     /// Parse a rate quote through Rust `Rate::from_str` (the twin of Python `Rate(text)`).
-    ///
-    /// # Arguments
-    ///
-    /// * `text` - Quote text: a decimal (`"0.05"`), a percent (`"5%"`) or
-    ///   basis points (`"25bp"`, fractional bp allowed).
     ///
     /// @returns The parsed `Rate`.
     /// @throws `TypeError` if `text` is not a string; `FinstackError` (kind
@@ -156,10 +143,7 @@ impl JsRate {
     pub fn parse(
         #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     ) -> Result<JsRate, JsValue> {
-        let text = js_string(&text, "text")?;
-        text.parse::<RustRate>()
-            .map(|inner| JsRate { inner })
-            .map_err(to_js_err)
+        js_parse(&text, "text").map(|inner| JsRate { inner })
     }
 
     /// Absolute value (Rust `Rate::abs`).
@@ -217,6 +201,23 @@ pub struct JsBps {
     pub(crate) inner: RustBps,
 }
 
+wasm_getters!(JsBps, Bps |s| {
+    /// Value as a decimal (e.g. 25 bp → 0.0025).
+    ///
+    /// @returns Decimal equivalent.
+    as_decimal as asDecimal -> f64 = s.inner.as_decimal();
+    /// Value in whole basis points.
+    ///
+    /// @returns Integer bp.
+    as_bp as asBp -> i32 = s.inner.as_bp();
+    /// Value in percent (e.g. 25 bp → 0.25).
+    as_percent as asPercent -> f64 = s.inner.as_percent();
+    /// Value as a decimal `Rate`.
+    as_rate as asRate -> JsRate = JsRate {
+        inner: s.inner.as_rate(),
+    };
+});
+
 #[wasm_bindgen(js_class = Bps)]
 impl JsBps {
     /// The zero basis-point value (Rust `Bps::ZERO`).
@@ -247,36 +248,6 @@ impl JsBps {
         RustBps::try_new(bp)
             .map(|inner| JsBps { inner })
             .map_err(to_js_err)
-    }
-
-    /// Value as a decimal (e.g. 25 bp → 0.0025).
-    ///
-    /// @returns Decimal equivalent.
-    #[wasm_bindgen(getter, js_name = asDecimal)]
-    pub fn as_decimal(&self) -> f64 {
-        self.inner.as_decimal()
-    }
-
-    /// Value in whole basis points.
-    ///
-    /// @returns Integer bp.
-    #[wasm_bindgen(getter, js_name = asBp)]
-    pub fn as_bp(&self) -> i32 {
-        self.inner.as_bp()
-    }
-
-    /// Value in percent (e.g. 25 bp → 0.25).
-    #[wasm_bindgen(getter, js_name = asPercent)]
-    pub fn as_percent(&self) -> f64 {
-        self.inner.as_percent()
-    }
-
-    /// Value as a decimal `Rate`.
-    #[wasm_bindgen(getter, js_name = asRate)]
-    pub fn as_rate(&self) -> JsRate {
-        JsRate {
-            inner: self.inner.as_rate(),
-        }
     }
 
     /// Absolute value (Rust `Bps::checked_abs`).
@@ -342,15 +313,104 @@ impl JsCreditRating {
     }
 }
 
+enum_factories!(JsCreditRating, CreditRating, CreditRating {
+    /// S&P/Fitch `AAA`, Moody's `Aaa`.
+    ///
+    /// @returns The `AAA` rating.
+    aaa => AAA,
+    /// S&P/Fitch `AA+`, Moody's `Aa1`.
+    ///
+    /// @returns The `AA+` rating.
+    aa_plus as aaPlus => AAPlus,
+    /// S&P/Fitch `AA`, Moody's `Aa2`.
+    ///
+    /// @returns The `AA` rating.
+    aa => AA,
+    /// S&P/Fitch `AA-`, Moody's `Aa3`.
+    ///
+    /// @returns The `AA-` rating.
+    aa_minus as aaMinus => AAMinus,
+    /// S&P/Fitch `A+`, Moody's `A1`.
+    ///
+    /// @returns The `A+` rating.
+    a_plus as aPlus => APlus,
+    /// S&P/Fitch `A`, Moody's `A2`.
+    ///
+    /// @returns The `A` rating.
+    a => A,
+    /// S&P/Fitch `A-`, Moody's `A3`.
+    ///
+    /// @returns The `A-` rating.
+    a_minus as aMinus => AMinus,
+    /// S&P/Fitch `BBB+`, Moody's `Baa1`.
+    ///
+    /// @returns The `BBB+` rating.
+    bbb_plus as bbbPlus => BBBPlus,
+    /// S&P/Fitch `BBB`, Moody's `Baa2`.
+    ///
+    /// @returns The `BBB` rating.
+    bbb => BBB,
+    /// S&P/Fitch `BBB-`, Moody's `Baa3`.
+    ///
+    /// @returns The `BBB-` rating.
+    bbb_minus as bbbMinus => BBBMinus,
+    /// S&P/Fitch `BB+`, Moody's `Ba1`.
+    ///
+    /// @returns The `BB+` rating.
+    bb_plus as bbPlus => BBPlus,
+    /// S&P/Fitch `BB`, Moody's `Ba2`.
+    ///
+    /// @returns The `BB` rating.
+    bb => BB,
+    /// S&P/Fitch `BB-`, Moody's `Ba3`.
+    ///
+    /// @returns The `BB-` rating.
+    bb_minus as bbMinus => BBMinus,
+    /// S&P/Fitch `B+`, Moody's `B1`.
+    ///
+    /// @returns The `B+` rating.
+    b_plus as bPlus => BPlus,
+    /// S&P/Fitch `B`, Moody's `B2`.
+    ///
+    /// @returns The `B` rating.
+    b => B,
+    /// S&P/Fitch `B-`, Moody's `B3`.
+    ///
+    /// @returns The `B-` rating.
+    b_minus as bMinus => BMinus,
+    /// S&P/Fitch `CCC+`, Moody's `Caa1`.
+    ///
+    /// @returns The `CCC+` rating.
+    ccc_plus as cccPlus => CCCPlus,
+    /// S&P/Fitch `CCC`, Moody's `Caa2`.
+    ///
+    /// @returns The `CCC` rating.
+    ccc => CCC,
+    /// S&P/Fitch `CCC-`, Moody's `Caa3`.
+    ///
+    /// @returns The `CCC-` rating.
+    ccc_minus as cccMinus => CCCMinus,
+    /// S&P/Fitch `CC`, Moody's `Ca`.
+    ///
+    /// @returns The `CC` rating.
+    cc => CC,
+    /// S&P/Fitch `C`, Moody's `C`.
+    ///
+    /// @returns The `C` rating.
+    c => C,
+    /// Default (`D`): the obligor has failed to pay.
+    ///
+    /// @returns The `D` rating.
+    d => D,
+    /// Not rated (`NR`): no agency rating is assigned.
+    ///
+    /// @returns The `NR` rating.
+    nr => NR,
+});
+
 #[wasm_bindgen(js_class = CreditRating)]
 impl JsCreditRating {
     /// Parse a rating (Rust `CreditRating::from_name`).
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Rating text in S&P/Fitch (`"BBB-"`) or Moody's (`"Baa3"`)
-    ///   spelling; case and spaces are ignored, and `"NR"`, `"Not Rated"` and
-    ///   `"Unrated"` all mean not rated.
     ///
     /// @returns The parsed `CreditRating`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
@@ -363,190 +423,6 @@ impl JsCreditRating {
         CreditRating::from_name(&js_string(&name, "name")?)
             .map(Self::from_inner)
             .map_err(to_js_err)
-    }
-
-    /// S&P/Fitch `AAA`, Moody's `Aaa`.
-    ///
-    /// @returns The `AAA` rating.
-    #[wasm_bindgen(js_name = aaa)]
-    pub fn aaa() -> Self {
-        Self::from_inner(CreditRating::AAA)
-    }
-
-    /// S&P/Fitch `AA+`, Moody's `Aa1`.
-    ///
-    /// @returns The `AA+` rating.
-    #[wasm_bindgen(js_name = aaPlus)]
-    pub fn aa_plus() -> Self {
-        Self::from_inner(CreditRating::AAPlus)
-    }
-
-    /// S&P/Fitch `AA`, Moody's `Aa2`.
-    ///
-    /// @returns The `AA` rating.
-    #[wasm_bindgen(js_name = aa)]
-    pub fn aa() -> Self {
-        Self::from_inner(CreditRating::AA)
-    }
-
-    /// S&P/Fitch `AA-`, Moody's `Aa3`.
-    ///
-    /// @returns The `AA-` rating.
-    #[wasm_bindgen(js_name = aaMinus)]
-    pub fn aa_minus() -> Self {
-        Self::from_inner(CreditRating::AAMinus)
-    }
-
-    /// S&P/Fitch `A+`, Moody's `A1`.
-    ///
-    /// @returns The `A+` rating.
-    #[wasm_bindgen(js_name = aPlus)]
-    pub fn a_plus() -> Self {
-        Self::from_inner(CreditRating::APlus)
-    }
-
-    /// S&P/Fitch `A`, Moody's `A2`.
-    ///
-    /// @returns The `A` rating.
-    #[wasm_bindgen(js_name = a)]
-    pub fn a() -> Self {
-        Self::from_inner(CreditRating::A)
-    }
-
-    /// S&P/Fitch `A-`, Moody's `A3`.
-    ///
-    /// @returns The `A-` rating.
-    #[wasm_bindgen(js_name = aMinus)]
-    pub fn a_minus() -> Self {
-        Self::from_inner(CreditRating::AMinus)
-    }
-
-    /// S&P/Fitch `BBB+`, Moody's `Baa1`.
-    ///
-    /// @returns The `BBB+` rating.
-    #[wasm_bindgen(js_name = bbbPlus)]
-    pub fn bbb_plus() -> Self {
-        Self::from_inner(CreditRating::BBBPlus)
-    }
-
-    /// S&P/Fitch `BBB`, Moody's `Baa2`.
-    ///
-    /// @returns The `BBB` rating.
-    #[wasm_bindgen(js_name = bbb)]
-    pub fn bbb() -> Self {
-        Self::from_inner(CreditRating::BBB)
-    }
-
-    /// S&P/Fitch `BBB-`, Moody's `Baa3`.
-    ///
-    /// @returns The `BBB-` rating.
-    #[wasm_bindgen(js_name = bbbMinus)]
-    pub fn bbb_minus() -> Self {
-        Self::from_inner(CreditRating::BBBMinus)
-    }
-
-    /// S&P/Fitch `BB+`, Moody's `Ba1`.
-    ///
-    /// @returns The `BB+` rating.
-    #[wasm_bindgen(js_name = bbPlus)]
-    pub fn bb_plus() -> Self {
-        Self::from_inner(CreditRating::BBPlus)
-    }
-
-    /// S&P/Fitch `BB`, Moody's `Ba2`.
-    ///
-    /// @returns The `BB` rating.
-    #[wasm_bindgen(js_name = bb)]
-    pub fn bb() -> Self {
-        Self::from_inner(CreditRating::BB)
-    }
-
-    /// S&P/Fitch `BB-`, Moody's `Ba3`.
-    ///
-    /// @returns The `BB-` rating.
-    #[wasm_bindgen(js_name = bbMinus)]
-    pub fn bb_minus() -> Self {
-        Self::from_inner(CreditRating::BBMinus)
-    }
-
-    /// S&P/Fitch `B+`, Moody's `B1`.
-    ///
-    /// @returns The `B+` rating.
-    #[wasm_bindgen(js_name = bPlus)]
-    pub fn b_plus() -> Self {
-        Self::from_inner(CreditRating::BPlus)
-    }
-
-    /// S&P/Fitch `B`, Moody's `B2`.
-    ///
-    /// @returns The `B` rating.
-    #[wasm_bindgen(js_name = b)]
-    pub fn b() -> Self {
-        Self::from_inner(CreditRating::B)
-    }
-
-    /// S&P/Fitch `B-`, Moody's `B3`.
-    ///
-    /// @returns The `B-` rating.
-    #[wasm_bindgen(js_name = bMinus)]
-    pub fn b_minus() -> Self {
-        Self::from_inner(CreditRating::BMinus)
-    }
-
-    /// S&P/Fitch `CCC+`, Moody's `Caa1`.
-    ///
-    /// @returns The `CCC+` rating.
-    #[wasm_bindgen(js_name = cccPlus)]
-    pub fn ccc_plus() -> Self {
-        Self::from_inner(CreditRating::CCCPlus)
-    }
-
-    /// S&P/Fitch `CCC`, Moody's `Caa2`.
-    ///
-    /// @returns The `CCC` rating.
-    #[wasm_bindgen(js_name = ccc)]
-    pub fn ccc() -> Self {
-        Self::from_inner(CreditRating::CCC)
-    }
-
-    /// S&P/Fitch `CCC-`, Moody's `Caa3`.
-    ///
-    /// @returns The `CCC-` rating.
-    #[wasm_bindgen(js_name = cccMinus)]
-    pub fn ccc_minus() -> Self {
-        Self::from_inner(CreditRating::CCCMinus)
-    }
-
-    /// S&P/Fitch `CC`, Moody's `Ca`.
-    ///
-    /// @returns The `CC` rating.
-    #[wasm_bindgen(js_name = cc)]
-    pub fn cc() -> Self {
-        Self::from_inner(CreditRating::CC)
-    }
-
-    /// S&P/Fitch `C`, Moody's `C`.
-    ///
-    /// @returns The `C` rating.
-    #[wasm_bindgen(js_name = c)]
-    pub fn c() -> Self {
-        Self::from_inner(CreditRating::C)
-    }
-
-    /// Default (`D`): the obligor has failed to pay.
-    ///
-    /// @returns The `D` rating.
-    #[wasm_bindgen(js_name = d)]
-    pub fn d() -> Self {
-        Self::from_inner(CreditRating::D)
-    }
-
-    /// Not rated (`NR`): no agency rating is assigned.
-    ///
-    /// @returns The `NR` rating.
-    #[wasm_bindgen(js_name = nr)]
-    pub fn nr() -> Self {
-        Self::from_inner(CreditRating::NR)
     }
 
     /// Whether the rating is investment grade (`BBB-` or better).
@@ -589,11 +465,6 @@ impl JsCreditRating {
 
     /// Signed notch distance to another rating (Rust `CreditRating::notches_to`).
     ///
-    /// # Arguments
-    ///
-    /// * `other` - Rating text to measure against (S&P/Fitch or Moody's
-    ///   spelling; use `rating.toString()` for a `CreditRating`).
-    ///
     /// @returns Ladder steps from this rating to `other`: positive when `other`
     /// is weaker, negative when stronger (`C` to `D` is one step).
     /// @throws `TypeError` if `other` is not a string; `FinstackError` (kind
@@ -604,7 +475,7 @@ impl JsCreditRating {
         &self,
         #[wasm_bindgen(unchecked_param_type = "string")] other: JsValue,
     ) -> Result<i32, JsValue> {
-        let other = js_string(&other, "other")?.parse().map_err(to_js_err)?;
+        let other = js_parse(&other, "other")?;
         self.inner.notches_to(other).map_err(to_js_err)
     }
 
@@ -639,6 +510,11 @@ pub struct JsAttributes {
     pub(crate) inner: Attributes,
 }
 
+wasm_getters!(JsAttributes, Attributes |s| {
+    /// Tags in sorted order.
+    tags -> Vec<String> = s.inner.tags.iter().cloned().collect();
+});
+
 #[wasm_bindgen(js_class = Attributes)]
 impl JsAttributes {
     /// Create an empty attribute set (no tags, no metadata).
@@ -649,17 +525,7 @@ impl JsAttributes {
         Self::default()
     }
 
-    /// Tags in sorted order.
-    #[wasm_bindgen(getter, js_name = tags)]
-    pub fn tags(&self) -> Vec<String> {
-        self.inner.tags.iter().cloned().collect()
-    }
-
     /// Add a tag; adding an existing tag has no effect.
-    ///
-    /// # Arguments
-    ///
-    /// * `tag` - Tag text, stored exactly as given.
     ///
     /// @throws `TypeError` if `tag` is not a string.
     /// @param tag - Tag text, stored exactly as given.
@@ -674,10 +540,6 @@ impl JsAttributes {
 
     /// Whether a tag is present (Rust `Attributes::has_tag`).
     ///
-    /// # Arguments
-    ///
-    /// * `tag` - Tag text to look for (exact match).
-    ///
     /// @returns `true` when the tag is present.
     /// @throws `TypeError` if `tag` is not a string.
     /// @param tag - Tag text to look for (exact match).
@@ -690,11 +552,6 @@ impl JsAttributes {
     }
 
     /// Whether the attributes match a selector (Rust `Attributes::matches_selector`).
-    ///
-    /// # Arguments
-    ///
-    /// * `selector` - `"tag:<name>"` matches a tag, `"meta:<key>=<value>"`
-    ///   matches a metadata entry, and `"*"` matches everything.
     ///
     /// @returns `true` when the selector matches; `false` for an unrecognised
     /// selector.
@@ -711,10 +568,6 @@ impl JsAttributes {
     }
 
     /// Read a metadata value (Rust `Attributes::get_meta`).
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key (exact match).
     ///
     /// @returns The stored text, or `undefined` when the key is absent.
     /// @throws `TypeError` if `key` is not a string.
@@ -733,11 +586,6 @@ impl JsAttributes {
     /// Store a metadata value (Rust `Attributes::set_meta`), replacing any
     /// existing value for the key.
     ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key to set; an existing entry under it is replaced.
-    /// * `value` - Metadata text; convert numbers with `String(value)`.
-    ///
     /// @throws `TypeError` if `key` or `value` is not a string.
     /// @param key - Metadata key to set; an existing entry under it is replaced.
     /// @param value - Metadata text; convert numbers with `String(value)`.
@@ -753,10 +601,6 @@ impl JsAttributes {
     }
 
     /// Whether a metadata key is present (Rust `Attributes::contains_meta_key`).
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Metadata key (exact match).
     ///
     /// @returns `true` when the key is present.
     /// @throws `TypeError` if `key` is not a string.

@@ -56,64 +56,7 @@ pub(crate) fn ldexp(x: f64, shift: i32) -> f64 {
         let y = x * scale;
         return if y == 0.0 { 0.0 } else { y };
     }
-    ldexp_slow(x, shift)
-}
-
-#[cold]
-fn ldexp_slow(x: f64, shift: i32) -> f64 {
-    let e = frexp_exp(x);
-    let Some(target_exp) = e.checked_add(shift) else {
-        return if shift > 0 {
-            x.signum() * f64::INFINITY
-        } else {
-            normalize_zero(0.0)
-        };
-    };
-    if target_exp > 1024 {
-        return x.signum() * f64::INFINITY;
-    }
-    if target_exp < -1074 {
-        return 0.0;
-    }
-    // Bring x without rounding into [0.5, 1.0) (with x's sign):
-    // For normal |x|, |e| <= 1024; for subnormal |x|, x * 2^54 is normal in [2^-1020, 2^-968).
-    let (mant, rem_shift) = if ((x.abs().to_bits() >> 52) & 0x7ff) > 0 {
-        let mut y = x;
-        let mut s = -e;
-        if s < -1022 {
-            // e in 1023..=1024 -> multiply by 2^-512 twice (both exact normal shifts).
-            y *= f64::from_bits(((1023 - 512) as u64) << 52);
-            s += 512;
-        }
-        y *= f64::from_bits(((1023 + s) as u64) << 52);
-        (y, target_exp)
-    } else {
-        // Subnormal: x * 2^54 is exact and normal; then shift cleanly to [0.5, 1.0).
-        let mut y = x * f64::from_bits(0x4350_0000_0000_0000);
-        let y_exp = e + 54;
-        y *= f64::from_bits(((1023 - y_exp) as u64) << 52);
-        (y, target_exp)
-    };
-    if rem_shift >= -1021 {
-        if rem_shift <= 1023 {
-            mant * f64::from_bits(((1023 + rem_shift) as u64) << 52)
-        } else {
-            // rem_shift == 1024 -> mant * 2^1023 * 2.0 (overflows cleanly if >= f64::MAX).
-            mant * f64::from_bits(((1023 + 1023) as u64) << 52) * 2.0
-        }
-    } else {
-        // Final result is subnormal or zero: 0.5 <= |mant| < 1.0 and -1074 <= rem_shift <= -1022.
-        let p = rem_shift - 1;
-        if p >= -1074 {
-            let z = mant * 2.0; // exact in [1.0, 2.0)
-            let pow2 = f64::from_bits(1u64 << (p + 1074) as u32);
-            normalize_zero(z * pow2)
-        } else {
-            // p == -1075 (since target_exp >= -1074 => rem_shift >= -1074):
-            // mant * 2^-1074 has single rounding (0.5 -> 0.0 even, >0.5 -> 2^-1074).
-            normalize_zero(mant * f64::from_bits(1))
-        }
-    }
+    normalize_zero(libm::scalbn(x, shift))
 }
 
 pub(crate) fn validate_finite_slice(xs: &[f64]) -> crate::Result<()> {

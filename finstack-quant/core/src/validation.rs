@@ -267,30 +267,6 @@ pub fn validate_non_blank(value: &str, context: &str) -> crate::Result<()> {
     })
 }
 
-/// Validate the source label and source version attached to registry records.
-///
-/// # Arguments
-///
-/// * `label` - Human-readable record kind used in validation diagnostics.
-/// * `source` - Non-blank provenance name for the record.
-/// * `source_version` - Non-blank version or publication date for `source`.
-///
-/// # Errors
-///
-/// Returns [`crate::Error::Validation`] when either metadata value is blank.
-pub fn validate_source_metadata(
-    label: &str,
-    source: &str,
-    source_version: &str,
-) -> crate::Result<()> {
-    require_with(!source.trim().is_empty(), || {
-        format!("Invalid {label} source: must not be blank")
-    })?;
-    require_with(!source_version.trim().is_empty(), || {
-        format!("Invalid {label} source version: must not be blank")
-    })
-}
-
 /// Validate non-empty, non-blank, globally unique alias lists.
 ///
 /// # Arguments

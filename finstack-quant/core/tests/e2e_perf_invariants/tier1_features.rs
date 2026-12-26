@@ -132,7 +132,7 @@ impl Discounting for CountingCurve {
 // =============================================================================
 
 #[test]
-fn fa1_t1_calendars_warm_uncached_2151_joint_and_bdc_adjust() -> Res {
+fn fa1_t1_calendars_warm_2151_joint_and_bdc_adjust() -> Res {
     use BusinessDayConvention::*;
     let (ny, gb) = (
         calendar_by_id_strict("nyse")?,
@@ -1089,7 +1089,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
     let (ret, rs) = ([0.1, -0.2, 0.0, -0.1], [-0.2, -0.1, 0.0, 0.1]);
     let (es, etm) = (
         expected_shortfall(&ret, 0.625)?,
-        empirical_tail_mean(&rs, 0.375)?,
+        quantile_and_tail_mean_sorted(&rs, 0.375)?.1,
     );
     assert!(es.to_bits() == etm.to_bits());
     near(es, -0.16666666666666666, 1e-15);
@@ -1100,7 +1100,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
         1e-15,
     );
     near(
-        empirical_tail_mean(&[-0.1, 0.0, 0.1, 0.2], 0.375)?,
+        quantile_and_tail_mean_sorted(&[-0.1, 0.0, 0.1, 0.2], 0.375)?.1,
         -0.06666666666666667,
         1e-15,
     );
@@ -1111,7 +1111,7 @@ fn fa5_t1_quantiles_median_and_tail_means_exact_r7() -> Res {
     let mut srt10 = raw10;
     srt10.sort_by(f64::total_cmp);
     let es10 = expected_shortfall(&raw10, 0.625)?;
-    let etm10 = empirical_tail_mean(&srt10, 0.375)?;
+    let (_, etm10) = quantile_and_tail_mean_sorted(&srt10, 0.375)?;
     assert!(es10.to_bits() == etm10.to_bits());
     near(es10, -0.17, 1e-15);
     Ok(())
@@ -1539,7 +1539,6 @@ fn fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage() -> Res {
 fn fa6_t1_solvers_brent_and_lm_fd_and_analytical_jacobian() -> Res {
     assert!(opposite_signs(-1.0, 1.0) && !opposite_signs(0.0, 1.0));
     let br = BrentSolver::new(1e-12, 100)?;
-    assert!(br.get_tolerance() == 1e-12);
     assert!(
         (br.solve(|x| Ok(x * x - 2.0), 1.0, 0.0, 3.0, 0.5, 20)? - std::f64::consts::SQRT_2).abs()
             <= 1e-11
@@ -1860,10 +1859,8 @@ fn fa7_t1_discount_forward_and_parametric_curves() -> Res {
         near(nss.instantaneous_forward(t)?, sf, 1e-13);
     }
     near(nss.forward(1.0, 2.0)?, 0.040014207733166336, 1e-13);
-    let b = MarketBump::ParametricCurve {
-        id: CurveId::new("NS"),
-        spec: BumpSpec::parallel_bp(10.0),
-    };
+    let b = MarketDataTarget::ParametricCurve(CurveId::new("NS"))
+        .into_bump(BumpSpec::parallel_bp(10.0));
     let pb = MarketContext::new().insert(ns)?.bump([b])?;
     let p_df = pb
         .curve("NS")
@@ -2052,14 +2049,9 @@ fn fa7_t1_market_context_bump_immutability_and_ordered_composition() -> Res {
         value: 10.0,
         bump_type: BumpType::Parallel,
     };
-    let add = MarketBump::UnitlessScalar {
-        id: CurveId::new("U"),
-        spec: asp,
-    };
-    let mul = MarketBump::UnitlessScalar {
-        id: CurveId::new("U"),
-        spec: BumpSpec::multiplier(1.1),
-    };
+    let add = MarketDataTarget::UnitlessScalar(CurveId::new("U")).into_bump(asp);
+    let mul =
+        MarketDataTarget::UnitlessScalar(CurveId::new("U")).into_bump(BumpSpec::multiplier(1.1));
     near(
         some(
             ctx.bump([add.clone(), mul.clone()])?
@@ -2075,10 +2067,7 @@ fn fa7_t1_market_context_bump_immutability_and_ordered_composition() -> Res {
         1e-12,
     );
     let g = [1.0, 5.0, 10.0];
-    let dc_b = |sp| MarketBump::DiscountCurve {
-        id: CurveId::new("OIS"),
-        spec: sp,
-    };
+    let dc_b = |sp| MarketDataTarget::DiscountCurve(CurveId::new("OIS")).into_bump(sp);
     let krs: Vec<_> = (0..3)
         .map(|i| {
             dc_b(BumpSpec::triangular_key_rate_bucket_bp(
@@ -2095,10 +2084,8 @@ fn fa7_t1_market_context_bump_immutability_and_ordered_composition() -> Res {
     );
     assert!((sum.get_discount("OIS")?.df(3.0)? - par.get_discount("OIS")?.df(3.0)?).abs() <= 1e-13);
     near(par.get_discount("OIS")?.df(3.0)?, 0.8866544004935711, 1e-13);
-    let hb = ctx.bump([MarketBump::HazardCurve {
-        id: CurveId::new("CDX-HZD"),
-        spec: BumpSpec::parallel_bp(25.0),
-    }])?;
+    let hb = ctx.bump([MarketDataTarget::HazardCurve(CurveId::new("CDX-HZD"))
+        .into_bump(BumpSpec::parallel_bp(25.0))])?;
     near(hb.get_hazard("CDX-HZD")?.hazard_rate(3.0)?, 0.0225, 1e-14);
     assert!(Arc::ptr_eq(
         &hb.get_hazard("CDX-HZD")?,
@@ -2190,22 +2177,11 @@ fn fa7_t1_scratch_bump_lifo_hierarchy_and_context_state_serde() -> Res {
         BumpSpec::parallel_bp(15.0),
         BumpSpec::multiplier(1.05),
     );
-    let b1 = MarketBump::DiscountCurve {
-        id: CurveId::new("OIS"),
-        spec: sc,
-    };
-    let b2 = MarketBump::UnitlessScalar {
-        id: CurveId::new("SPX"),
-        spec: BumpSpec::multiplier(1.02),
-    };
-    let b3 = MarketBump::VolSurface {
-        id: CurveId::new("EQ"),
-        spec: sv,
-    };
-    let b4 = MarketBump::HazardCurve {
-        id: CurveId::new("JPM"),
-        spec: sh,
-    };
+    let b1 = MarketDataTarget::DiscountCurve(CurveId::new("OIS")).into_bump(sc);
+    let b2 =
+        MarketDataTarget::UnitlessScalar(CurveId::new("SPX")).into_bump(BumpSpec::multiplier(1.02));
+    let b3 = MarketDataTarget::VolSurface(CurveId::new("EQ")).into_bump(sv);
+    let b4 = MarketDataTarget::HazardCurve(CurveId::new("JPM")).into_bump(sh);
     let ref_b = ctx.bump([b1, b2, b3, b4])?;
     let mut scr = ctx.clone();
     let t1 = scr.apply_curve_bump_in_place(&CurveId::new("OIS"), sc)?;

@@ -2,10 +2,12 @@
 //!
 //! The native provider prices its Black-Scholes model only. When the metric
 //! context selected another registered model, these helpers differentiate
-//! that model's valuation function through the context's repricing dispatch,
-//! holding the model's explicit parameters fixed: a surface bump is not a
-//! Heston parameter bump or an implicit recalibration.
+//! that model's valuation function, holding the model's explicit parameters
+//! fixed: a surface bump is not a Heston parameter bump or an implicit
+//! recalibration. The PDE models read their second-order Greeks from solved
+//! grids (`pde_grid`); every other sensitivity reprices through the context.
 
+use super::pde_grid::{spot_greeks_cached, volatility_greeks};
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::OptionGreekKind;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -23,6 +25,13 @@ pub(crate) fn selected_equity_greek(
         GenericFdDelta, GenericFdGamma, GenericFdVanna, GenericFdVega, GenericFdVolga,
     };
 
+    const FOREIGN_RHO_ERROR: &str = "Foreign rho is not defined for an equity option";
+    if matches!(kind, OptionGreekKind::ForeignRho) {
+        return Err(finstack_quant_core::Error::Validation(
+            FOREIGN_RHO_ERROR.into(),
+        ));
+    }
+
     let option: &EquityOption = context.instrument_as()?;
     if option
         .exercise
@@ -31,28 +40,44 @@ pub(crate) fn selected_equity_greek(
     {
         let g =
             crate::equity_option::pricing::compute_greeks(option, &context.curves, context.as_of)?;
-        return Ok(match kind {
-            OptionGreekKind::Delta => g.delta,
-            OptionGreekKind::Gamma => g.gamma,
-            OptionGreekKind::Vega => g.vega,
-            OptionGreekKind::Theta => g.theta,
-            OptionGreekKind::Rho => g.rho,
-            _ => 0.0,
-        });
+        return match kind {
+            OptionGreekKind::Delta => Ok(g.delta),
+            OptionGreekKind::Gamma => Ok(g.gamma),
+            OptionGreekKind::Vega => Ok(g.vega),
+            OptionGreekKind::Theta => Ok(g.theta),
+            OptionGreekKind::Rho => Ok(g.rho),
+            OptionGreekKind::Vanna | OptionGreekKind::Volga => Ok(0.0),
+            OptionGreekKind::ForeignRho => Err(finstack_quant_core::Error::Validation(
+                FOREIGN_RHO_ERROR.into(),
+            )),
+        };
     }
     match kind {
-        OptionGreekKind::Delta => GenericFdDelta.calculate(context),
-        OptionGreekKind::Gamma => GenericFdGamma.calculate(context),
+        OptionGreekKind::Delta | OptionGreekKind::Gamma => {
+            let greeks = spot_greeks_cached(context)?;
+            match (kind, greeks) {
+                (OptionGreekKind::Delta, Some(greeks)) => Ok(greeks.delta),
+                (_, Some(greeks)) => Ok(greeks.gamma),
+                (OptionGreekKind::Delta, None) => GenericFdDelta.calculate(context),
+                (_, None) => GenericFdGamma.calculate(context),
+            }
+        }
         OptionGreekKind::Vega => GenericFdVega.calculate(context),
-        OptionGreekKind::Vanna => GenericFdVanna.calculate(context),
-        OptionGreekKind::Volga => GenericFdVolga.calculate(context),
+        OptionGreekKind::Vanna => match volatility_greeks(context)? {
+            Some(greeks) => Ok(greeks.vanna),
+            None => GenericFdVanna.calculate(context),
+        },
+        OptionGreekKind::Volga => match volatility_greeks(context)? {
+            Some(greeks) => Ok(greeks.volga),
+            None => GenericFdVolga.calculate(context),
+        },
         OptionGreekKind::Theta => selected_equity_theta(context),
         OptionGreekKind::Rho => finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
             finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only(),
         )
         .calculate(context),
         OptionGreekKind::ForeignRho => Err(finstack_quant_core::Error::Validation(
-            "Foreign rho is not defined for an equity option".into(),
+            FOREIGN_RHO_ERROR.into(),
         )),
     }
 }
@@ -286,9 +311,9 @@ mod tests {
             ),
             (
                 ModelKey::MonteCarloRoughHeston,
-                7.46213122727415,
-                0.583820664606868,
-                0.02214178596473637,
+                6.810424395753132,
+                0.5733233843397114,
+                0.02867666871730634,
                 1e-9,
                 1e-9,
             ),
@@ -376,6 +401,40 @@ mod tests {
         assert!(
             (last_day - (-0.41719434477352546)).abs() < 1e-6,
             "last live day {last_day}"
+        );
+    }
+
+    #[test]
+    fn exercised_equity_option_rejects_foreign_rho() {
+        use finstack_quant_core::money::Money;
+        use finstack_quant_valuations_core::instruments::OptionGreekKind;
+        use finstack_quant_valuations_core::metrics::MetricContext;
+        use std::sync::Arc;
+
+        let (mut option, market) = fixture();
+        let as_of = date!(2025 - 06 - 01);
+        option.exercise = Some(crate::equity_option::EquityOptionExercise::new(
+            as_of,
+            110.0,
+            date!(2025 - 06 - 03),
+            true,
+        ));
+        let mut context = MetricContext::new(
+            Arc::new(option),
+            Arc::new(market),
+            as_of,
+            Money::new(10.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        let err = super::selected_equity_greek(OptionGreekKind::ForeignRho, &mut context)
+            .expect_err("exercised equity option must reject ForeignRho");
+        assert!(
+            matches!(
+                err,
+                finstack_quant_core::Error::Validation(ref msg)
+                    if msg == "Foreign rho is not defined for an equity option"
+            ),
+            "unexpected error: {err:?}"
         );
     }
 }

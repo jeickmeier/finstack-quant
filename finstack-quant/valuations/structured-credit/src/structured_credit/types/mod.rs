@@ -44,7 +44,7 @@ pub(crate) use collateral::{
     CallExercisePolicy, CollateralInstrument, InstrumentCollateral, PutExercisePolicy,
     ReserveInterestDestination,
 };
-pub(crate) use deal::{CreditModelConfig, MarketConditions, Metadata, StructuredCredit};
+pub(crate) use deal::{CreditModelConfig, CreditModelDraft, Metadata, StructuredCredit};
 pub(crate) use delinquency::{AdvancingPolicy, DelinquencyModel};
 pub(crate) use draws::{TrancheDraw, TrancheReadvance};
 pub(crate) use enums::{

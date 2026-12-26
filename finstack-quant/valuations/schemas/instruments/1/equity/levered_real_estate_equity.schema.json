@@ -127,7 +127,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date.\nEach pair stores `(date, remaining_principal_after_date)`.",
+          "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_date)`.",
           "properties": {
             "step_remaining": {
               "additionalProperties": false,
@@ -273,7 +273,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.",
+          "description": "Signed debt-service installments at coupon accrual boundaries.\nA positive installment repays principal in cash. A negative installment\nconverts that much of the current cash coupon into capitalized interest.\nWhen it equals the coupon rounded half-even to 12 decimal places, the\nwhole coupon is deferred and no cash is left.",
           "properties": {
             "sculpted": {
               "additionalProperties": false,
@@ -631,7 +631,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the z-spread (spread pricing, quote inversion\nand CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the z-spread and OAS (spread pricing, quote\ninversion and CS01), stated independently of the coupon frequency (record\nCORE-CONVENTIONS-007 #9, O6). Required: there is no default."
         },
         "repo_curve_id": {
           "anyOf": [
@@ -695,7 +695,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Clean price quoted as percentage of par (e.g., 99.5 = 99.5% of par).",
+          "description": "Clean price as a percentage of the principal owed at the quote date\n(e.g., 99.5 = 99.5% of par).",
           "properties": {
             "clean_price_pct": {
               "format": "double",
@@ -779,7 +779,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Option-adjusted spread (decimal).",
+          "description": "Option-adjusted spread (decimal): the whole spread over the risk-free curve.",
           "properties": {
             "oas": {
               "format": "double",
@@ -1211,6 +1211,7 @@
       "description": "Metadata shared by an entire cashflow schedule.\n\nCarries the representation tag, the issue and maturity dates, projected\nfixings for time rolls, and two informational fields (`calendar_ids`,\n`commitment`) that no Rust engine reads.",
       "properties": {
         "calendar_ids": {
+          "default": [],
           "description": "Holiday calendar IDs used for schedule adjustments.\n\nInformational: carried through merge and host views, but no Rust\nengine reads it; accrual uses each flow's `accrual.calendar_id`.",
           "items": {
             "type": "string"
@@ -1274,9 +1275,6 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "calendar_ids"
-      ],
       "type": "object"
     },
     "CashFlowSchedule": {
@@ -1642,12 +1640,12 @@
         },
         {
           "const": "pik",
-          "description": "Entire coupon capitalized into principal.",
+          "description": "Entire coupon capitalized into principal, rounded once, half-even, to\n12 decimal places.",
           "type": "string"
         },
         {
           "additionalProperties": false,
-          "description": "Coupon split between cash and PIK.",
+          "description": "Coupon split between cash and PIK. The capitalized amount is rounded\nonce, half-even, to 12 decimal places and cash is the exact remainder.",
           "properties": {
             "split": {
               "additionalProperties": false,
@@ -1861,7 +1859,7 @@
     },
     "DdtlSpec": {
       "additionalProperties": false,
-      "description": "Delayed-draw term loan (DDTL) specification.\n\nModels a term loan with commitment period during which borrower may draw\ndown funds, subject to availability dates, step-downs, and fees.\n\n# Industry Practice\n\nDDTLs are common in:\n- **Construction financing**: Funds released as construction milestones are met\n- **Acquisition financing**: Delayed funding for earn-outs or contingent payments\n- **Working capital facilities**: Drawn as needed within commitment period\n\nTypical features:\n- Commitment period: 6-24 months\n- Commitment fees: 25-50 bp on undrawn amounts\n- Usage fees: 0-25 bp on drawn amounts\n- Step-downs: Commitment reduces at milestones (e.g., construction completion)\n\n# Fee Conventions\n\n- **Commitment fee**: Paid on undrawn commitment (compensates lender for availability)\n- **Usage fee**: Paid on drawn amounts (additive to interest margin)\n- **OID**: May be withheld at each draw or tracked separately\n\n# Examples\n\n```text\nuse finstack_quant_valuations_fixed_income::term_loan::spec::*;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::create_date;\nuse time::Month;\n\n# fn example() -> Result<(), Box<dyn std::error::Error>> {\nlet ddtl = DdtlSpec {\n    commitment: Money::from((10_000_000_i64, Currency::USD)),\n    availability_start: create_date(2025, Month::January, 1)?,\n    availability_end: create_date(2026, Month::January, 1)?,\n    draws: vec![],\n    commitment_steps: vec![],\n    usage_fee_bp: dec!(50),        // 50 bp usage fee\n    commitment_fee_bp: dec!(25),   // 25 bp commitment fee\n    fee_base: CommitmentFeeBase::Undrawn,\n    oid_policy: None,\n};\n# Ok(())\n# }\n```",
+      "description": "Delayed-draw term loan (DDTL) specification.\n\nModels a term loan with commitment period during which borrower may draw\ndown funds, subject to availability dates, step-downs, and fees.\n\n# Industry Practice\n\nDDTLs are common in:\n- **Construction financing**: Funds released as construction milestones are met\n- **Acquisition financing**: Delayed funding for earn-outs or contingent payments\n- **Working capital facilities**: Drawn as needed within commitment period\n\nTypical features:\n- Commitment period: 6-24 months\n- Commitment fees: 25-50 bp on undrawn amounts\n- Usage fees: 0-25 bp on drawn amounts\n- Step-downs: Commitment reduces at milestones (e.g., construction completion)\n\n# Fee Conventions\n\n- **Commitment fee**: Paid on undrawn commitment (compensates lender for availability)\n- **Usage fee**: Paid on drawn amounts (additive to interest margin)\n- **OID**: May be withheld at each draw or tracked separately\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::create_date;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_valuations_fixed_income::term_loan::{CommitmentFeeBase, DdtlSpec};\nuse rust_decimal::Decimal;\nuse time::Month;\n\n# fn example() -> Result<(), Box<dyn std::error::Error>> {\nlet ddtl = DdtlSpec {\n    commitment: Money::from((10_000_000_i64, Currency::USD)),\n    availability_start: create_date(2025, Month::January, 1)?,\n    availability_end: create_date(2026, Month::January, 1)?,\n    draws: vec![],\n    commitment_steps: vec![],\n    usage_fee_bp: Decimal::from(50),\n    commitment_fee_bp: Decimal::from(25),\n    fee_base: CommitmentFeeBase::Undrawn,\n    oid_policy: None,\n};\n# let _ = ddtl;\n# Ok(())\n# }\n```",
       "properties": {
         "availability_end": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -2260,7 +2258,7 @@
       "description": "Floating coupon specification (composes FloatingRateSpec).\n\nUsed by the cashflow builder for instruments with floating rate coupons.\nEmbeds the canonical `FloatingRateSpec` for rate projection and adds\ncoupon-specific settings like payment frequency and PIK behavior.",
       "properties": {
         "adjust_accrual_dates": {
-          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed. The swap\n  presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],\n  [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to\n  `true`.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
+          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
           "type": "boolean"
         },
         "business_day_convention": {
@@ -2319,7 +2317,7 @@
       "type": "object"
     },
     "FloatingLegCompounding": {
-      "description": "How the fixings of one accrual period combine into the period rate.\n\nOne canonical enum for every floating leg and coupon: swaps, basis and\ncross-currency legs, TRS financing, IR futures, FRN / loan / structured\ncredit coupons.\n\n| Variant | Period rate | Typical use |\n|---------|-------------|-------------|\n| `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |\n| `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |\n| `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |\n| `compounded_with_observation_shift` | as above, observations and weights shifted | ISDA 2021 observation shift |\n| `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM \"Rate Cut-Off Days\" |\n\nDay counts are business days and must be non-negative.\n\n# References\n\n- ISDA 2021 Definitions, compounded RFR conventions `docs/REFERENCES.md#isda-2021-definitions`\n- ARRC (2020). \"SOFR: A User's Guide.\" `docs/REFERENCES.md#arrc-sofr-users-guide`\n- BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`\n\n# Examples\n\n```\nuse finstack_quant_cashflows::builder::FloatingLegCompounding;\n\nassert_eq!(FloatingLegCompounding::default(), FloatingLegCompounding::Simple);\nassert_eq!(\n    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },\n    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }\n);\n```",
+      "description": "How the fixings of one accrual period combine into the period rate.\n\nOne canonical enum for every floating leg and coupon: swaps, basis and\ncross-currency legs, TRS financing, IR futures, FRN / loan / structured\ncredit coupons.\n\n| Variant | Period rate | Typical use |\n|---------|-------------|-------------|\n| `simple` | One term fixing / forward over the period | EURIBOR, Term SOFR, legacy IBOR |\n| `simple_average` | `(Σ rᵢ·dᵢ) / D` of daily overnight fixings | Averaged overnight loans, Fed-Funds futures |\n| `compounded_in_arrears` | `[∏(1 + rᵢ·dᵢ/B) − 1]·B/D` | SOFR / SONIA / €STR / TONA OIS (lookback 0) |\n| `compounded_with_observation_shift` | as above, over a window ending before the period does | ISDA 2021 observation shift |\n| `compounded_with_rate_cutoff` | as above, last fixings frozen | ARRC lockout / SWPM \"Rate Cut-Off Days\" |\n\n`dᵢ` and `D` are calendar days and `B` is the index's day-count basis. The\nlookback, shift and cut-off are business days and must be non-negative.\n\n# References\n\n- ISDA 2021 Definitions, compounded RFR conventions `docs/REFERENCES.md#isda-2021-definitions`\n- ARRC (2020). \"SOFR: A User's Guide.\" `docs/REFERENCES.md#arrc-sofr-users-guide`\n- BoE SONIA conventions `docs/REFERENCES.md#boe-sonia-key-features`\n\n# Examples\n\n```\nuse finstack_quant_cashflows::builder::FloatingLegCompounding;\n\nassert_eq!(FloatingLegCompounding::default(), FloatingLegCompounding::Simple);\nassert_eq!(\n    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },\n    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }\n);\n```",
       "oneOf": [
         {
           "const": "simple",
@@ -2359,13 +2357,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Compounded in arrears with ISDA 2021 observation shift: both the\nobservation dates and their day-count weights move back\n(ISDA 2021 Definitions Section 4.5(c)).",
+          "description": "Compounded in arrears with the ISDA 2021 observation shift.\n\nThe observation window runs from `shift_days` business days before the\naccrual start to `shift_days` business days before the accrual end. Each\nfixing in it carries its own calendar days, and the window's calendar\ndays annualize the product (`D` in the table above). The rate then pays\non the accrual period's own day-count fraction. An accrual period whose\ntwo ends count back to one date has no window and is an error.",
           "properties": {
             "compounded_with_observation_shift": {
               "additionalProperties": false,
               "properties": {
                 "shift_days": {
-                  "description": "Business days to shift both observation dates and weights.",
+                  "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
                   "maximum": 31,
                   "minimum": 0,
@@ -2413,7 +2411,7 @@
     },
     "FloatingRateSpec": {
       "additionalProperties": false,
-      "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. Observation dates strictly before the valuation cutoff then\nresolve from that series instead of the curve. The cutoff is the forward\ncurve base date under `build` and the valuation date under `build_as_of`:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation exactly on the cutoff prefers a published same-day fixing\nwhen the series has one, otherwise projects on the curve clock.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```",
+      "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. An observation published before the valuation cutoff then\nresolves from that series instead of the curve. The cutoff is the valuation\ndate given to `build`, or the market's fixings-known-through date when that\nis later:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation published on the cutoff date itself is realized only when the\nmarket marks that index as published for the day\n(`MarketContext::with_published_fixings`); otherwise it projects from the\ncurve, even if the series already holds a value for it.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```",
       "properties": {
         "all_in_cap_bp": {
           "anyOf": [
@@ -2448,7 +2446,7 @@
               "type": "null"
             }
           ],
-          "description": "How each accrual period's fixings combine into the period rate.\n\nAn overnight variant (anything but `simple`) computes the period rate\nfrom daily overnight fixings. `simple` projects one term forward over\nthe period. `None` leaves the choice to the instrument: pricers that\nknow the index resolve it from the rate-index convention registry, and\nthe bare cashflow builder treats it as `simple`."
+          "description": "How each accrual period's fixings combine into the period rate.\n\nAn overnight variant (anything but `simple`) computes the period rate\nfrom daily overnight fixings. `simple` projects one term forward over\nthe period. `None` leaves the choice to the instrument: revolving credit\nfacilities resolve it from the rate-index convention registry. The\ncashflow builder, and the bonds and term loans that use it, read `None`\nas `simple` and reject both for a registered overnight index such as\n`USD-SOFR`, because one fixing cannot set the rate of a whole period."
         },
         "fixing_calendar_id": {
           "anyOf": [
@@ -2460,7 +2458,7 @@
             }
           ],
           "default": null,
-          "description": "Optional calendar for rate fixing (reset lag).\n\nIf not provided, defaults to the coupon schedule calendar."
+          "description": "Calendar on which the reset lag is counted and overnight rates are\nobserved.\n\nWhen omitted, a registered index uses its own fixing calendar (`sofr`\nfor `USD-SOFR`) and any other index uses weekends only. The coupon\nschedule's calendar never supplies it."
         },
         "forward_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -2535,7 +2533,7 @@
               "type": "null"
             }
           ],
-          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings (e.g., 360 for SOFR/€STR/TONA, 365 for SONIA).\nIt is independent of the leg's accrual day count when set explicitly.\n\nWhen `None` and `compounding` is an overnight variant, the coupon\n`schedule.day_count` is used if it is `Act360` or `Act365F`. Other\ncoupon day counts (for example `Thirty360`) error unless an explicit\n`Act360` or `Act365F` basis is supplied. Ignored when\n`compounding` is not an overnight variant."
+          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It\nbelongs to the index and never comes from the coupon's accrual day count.\n\nWhen `None` and `compounding` is an overnight variant, a registered index\nsupplies its own day count. An index that is not registered needs an\nexplicit `Act360` or `Act365F`. A value that contradicts the registered\nindex is an error. Ignored when `compounding` is not an overnight variant."
         },
         "overnight_index_constraints": {
           "$ref": "#/$defs/OvernightIndexConstraintApplication",
@@ -2835,7 +2833,7 @@
         },
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
-          "description": "Attributes for tagging and scenarios.\nAttributes for scenario selection and tagging"
+          "description": "Attributes for tagging and scenarios."
         },
         "currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
@@ -2900,7 +2898,7 @@
     },
     "LoanCallSchedule": {
       "additionalProperties": false,
-      "description": "Complete call schedule for callable term loans.\n\nAggregates all borrower call provisions, typically with step-down\npremiums as the loan ages (e.g., 103% in year 1, 102% in year 2, par thereafter).\n\n# Examples\n\n```text\nuse finstack_quant_valuations_fixed_income::term_loan::{LoanCallSchedule, LoanCall};\nuse finstack_quant_core::dates::create_date;\nuse time::Month;\n\n# fn example() -> Result<(), Box<dyn std::error::Error>> {\nlet schedule = LoanCallSchedule {\n    calls: vec![\n        LoanCall {\n            date: create_date(2027, Month::January, 15)?,\n            price_pct_of_par: 103.0,  // 3% premium in year 2\n        },\n        LoanCall {\n            date: create_date(2028, Month::January, 15)?,\n            price_pct_of_par: 101.5,  // 1.5% premium in year 3\n        },\n        LoanCall {\n            date: create_date(2029, Month::January, 15)?,\n            price_pct_of_par: 100.0,  // At par thereafter\n        },\n    ],\n};\n# Ok(())\n# }\n```",
+      "description": "Complete call schedule for callable term loans.\n\nAggregates all borrower call provisions, typically with step-down\npremiums as the loan ages (e.g., 103% in year 1, 102% in year 2, par thereafter).\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::create_date;\nuse finstack_quant_valuations_fixed_income::term_loan::{LoanCall, LoanCallSchedule, LoanCallType};\nuse time::Month;\n\n# fn example() -> Result<(), Box<dyn std::error::Error>> {\nlet schedule = LoanCallSchedule {\n    calls: vec![\n        LoanCall {\n            date: create_date(2027, Month::January, 15)?,\n            price_pct_of_par: 103.0,  // 3% premium in year 2\n            call_type: LoanCallType::Hard,\n        },\n        LoanCall {\n            date: create_date(2028, Month::January, 15)?,\n            price_pct_of_par: 101.5,  // 1.5% premium in year 3\n            call_type: LoanCallType::Hard,\n        },\n        LoanCall {\n            date: create_date(2029, Month::January, 15)?,\n            price_pct_of_par: 100.0,  // At par thereafter\n            call_type: LoanCallType::Hard,\n        },\n    ],\n};\n# let _ = schedule;\n# Ok(())\n# }\n```",
       "properties": {
         "calls": {
           "description": "Ordered call provisions (typically sorted by date with descending premiums)",
@@ -3333,7 +3331,7 @@
       "type": "object"
     },
     "OidPolicy": {
-      "description": "Original Issue Discount (OID) policy for term loan origination.\n\nOID represents the discount from par value at loan origination. The policy\ndetermines how the discount is handled: withheld from proceeds or tracked separately.\n\n# Industry Practice\n\nOID is common in institutional term loans and private credit, particularly for:\n- Leveraged buyout financing (LBO loans)\n- Distressed refinancings\n- High-yield institutional term loans\n\nTypical OID ranges from 1-5% (100-500 bp) of par value.\n\n# Accounting Treatment\n\nOID affects accounting under GAAP/IFRS:\n- **Withheld**: Reduces initial cash proceeds, increases effective yield\n- **Separate**: May be accounted as upfront fee or amortized discount\n\nFor effective interest rate (EIR) amortization schedules, see [`OidEirSpec`](crate::loan_terms::OidEirSpec).\n\n# Variants\n\n- `WithheldBp`: Discount in basis points of each funded draw, withheld\n  from proceeds\n- `WithheldAmount`: Fixed facility-level amount withheld from funded\n  proceeds, pro-rated across draws by draw size\n- `SeparateBp`: Discount in basis points of each draw, tracked\n  separately and not withheld\n- `SeparateAmount`: Fixed facility-level amount tracked separately,\n  pro-rated across draws by draw size\n\n# Examples\n\n```text\nuse finstack_quant_valuations_fixed_income::term_loan::OidPolicy;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\n// 2% OID withheld from proceeds\nlet oid = OidPolicy::WithheldBp(dec!(200));  // 200 bp = 2%\n\n// $50,000 fixed OID\nlet oid_fixed = OidPolicy::WithheldAmount(Money::from((50_000_i64, Currency::USD)));\n```",
+      "description": "Original Issue Discount (OID) policy for term loan origination.\n\nOID represents the discount from par value at loan origination. The policy\ndetermines how the discount is handled: withheld from proceeds or tracked separately.\n\n# Industry Practice\n\nOID is common in institutional term loans and private credit, particularly for:\n- Leveraged buyout financing (LBO loans)\n- Distressed refinancings\n- High-yield institutional term loans\n\nTypical OID ranges from 1-5% (100-500 bp) of par value.\n\n# Accounting Treatment\n\nOID affects accounting under GAAP/IFRS:\n- **Withheld**: Reduces initial cash proceeds, increases effective yield\n- **Separate**: May be accounted as upfront fee or amortized discount\n\nFor effective interest rate (EIR) amortization schedules, see [`OidEirSpec`](crate::loan_terms::OidEirSpec).\n\n# Variants\n\n- `WithheldBp`: Discount in basis points of each funded draw, withheld\n  from proceeds\n- `WithheldAmount`: Fixed facility-level amount withheld from funded\n  proceeds, pro-rated across draws by draw size\n- `SeparateBp`: Discount in basis points of each draw, tracked\n  separately and not withheld\n- `SeparateAmount`: Fixed facility-level amount tracked separately,\n  pro-rated across draws by draw size\n\n# Examples\n\n```rust\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_valuations_fixed_income::term_loan::OidPolicy;\nuse rust_decimal::Decimal;\n\n// 2% OID withheld from proceeds (200 bp = 2%).\nlet oid = OidPolicy::WithheldBp(Decimal::from(200));\n\n// $50,000 fixed OID.\nlet oid_fixed = OidPolicy::WithheldAmount(Money::from((50_000_i64, Currency::USD)));\n# let _ = (oid, oid_fixed);\n```",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -3576,11 +3574,11 @@
     },
     "PikToggle": {
       "additionalProperties": false,
-      "description": "Payment-in-kind (PIK) toggle event.\n\nEnables or disables PIK interest at a specified date. When enabled,\na portion of interest may be capitalized rather than paid in cash.",
+      "description": "Payment-in-kind (PIK) toggle event.\n\nWhen enabled, whole coupons are capitalized instead of paid in cash, from the\nfirst interest period starting on or after the date.",
       "properties": {
         "date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
-          "description": "Date PIK feature is toggled"
+          "description": "Date from which the change is effective. A date inside an interest period\napplies from the start of the next one."
         },
         "enable_pik": {
           "description": "True to enable PIK, false to disable",
@@ -3594,7 +3592,7 @@
       "type": "object"
     },
     "PrepaymentApplicationOrder": {
-      "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.",
+      "description": "Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as\ncash sweeps, proceeds sweeps, or external waterfall postings) reduce future\nscheduled amortization installments.\n\n[`AmortizationSpec::StepRemaining`] fixes the balance after each date instead\nof the installments, so no order changes it: a prepayment always reduces the\nnext payments.",
       "oneOf": [
         {
           "const": "inverse_order",
@@ -4396,7 +4394,7 @@
             }
           ],
           "default": null,
-          "description": "Holiday calendar identifier (for example `\"usny\"`) used to adjust\npayment dates, roll fixing dates and count settlement days. `None`\nadjusts for weekends only. Validation rejects an unknown identifier.\n`FloatingRateSpec::fixing_calendar_id` overrides it for the fixing\ndate alone."
+          "description": "Holiday calendar identifier (for example `\"usny\"`) used to adjust\npayment dates and count settlement days. `None` adjusts for weekends\nonly. Validation rejects an unknown identifier. Fixing dates use\n`FloatingRateSpec::fixing_calendar_id`, or the index's own calendar."
         },
         "commitment": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
@@ -4730,7 +4728,7 @@
       "description": "Step-up/step-down coupon specification.\n\nDefines a coupon that changes rate at specified dates, commonly used\nin bank capital instruments (AT1/Tier 2) and some agency bonds.\n\nThe rate for each coupon period is determined by the last step date\nthat falls on or before the period start date. If no step has occurred,\nthe initial rate is used.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Date, DayCount, Tenor, BusinessDayConvention, StubKind};\nuse finstack_quant_cashflows::builder::{CouponType, ScheduleParams, StepUpCouponSpec};\nuse rust_decimal_macros::dec;\nuse time::Month;\n\nlet spec = StepUpCouponSpec {\n    coupon_type: CouponType::Cash,\n    initial_rate: dec!(0.03),\n    step_schedule: vec![\n        (Date::from_calendar_date(2027, Month::January, 1).unwrap(), dec!(0.04)),\n        (Date::from_calendar_date(2029, Month::January, 1).unwrap(), dec!(0.05)),\n    ],\n    schedule: ScheduleParams {\n        frequency: Tenor::semi_annual(),\n        day_count: DayCount::Thirty360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n};\n```",
       "properties": {
         "adjust_accrual_dates": {
-          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed. The swap\n  presets ([`Self::usd_sofr_swap`], [`Self::eur_estr_swap`],\n  [`Self::gbp_sonia_swap`], [`Self::jpy_tona_swap`]) set this to\n  `true`.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
+          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
           "type": "boolean"
         },
         "business_day_convention": {
@@ -4948,7 +4946,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional credit curve identifier (defaults to discount_curve_id if None)"
+          "description": "Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)"
         },
         "currency": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
@@ -5018,7 +5016,7 @@
         },
         "quote_compounding": {
           "$ref": "#/$defs/Compounding",
-          "description": "Quote compounding of the discount margin and z-spread (pricing,\nquote inversion and CS01), stated independently of `frequency`\n(record CORE-CONVENTIONS-007 #9, O6). Required: there is no default."
+          "description": "Quote compounding of the discount margin, z-spread and OAS (pricing,\nquote inversion and CS01), stated independently of `frequency`.\nRequired: there is no default."
         },
         "rate": {
           "$ref": "#/$defs/RateSpec",
@@ -5053,7 +5051,7 @@
         },
         "yield_basis": {
           "$ref": "#/$defs/YieldBasis",
-          "description": "Annual basis of this loan's yield quotes (yield to maturity, call and\nworst) and of its effective-interest-rate accretion, separate from the\ncoupon accrual `day_count` (resolution O11, record\nCORE-CONVENTIONS-017 #12). Required: there is no default basis."
+          "description": "Annual basis of this loan's yield quotes (yield to maturity, call and\nworst) and of its effective-interest-rate accretion, separate from the\ncoupon accrual `day_count`. Required: there is no default basis."
         }
       },
       "required": [

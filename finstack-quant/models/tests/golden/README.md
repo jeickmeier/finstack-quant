@@ -28,7 +28,7 @@ Convention mapping, because a mismatch here looks like a pricing bug:
 
 - Black-76 and Bachelier expected prices are **undiscounted** — QuantLib
   `blackFormula` was called with `discount = 1.0`, matching the unit-annuity
-  convention of `black_call`/`bachelier_call`. The discount factor `exp(-rT)` is
+  convention of `black76_price`/`bachelier_price`. The discount factor `exp(-rT)` is
   recorded separately in the fixture for provenance only.
 - BSM expected prices are discounted spot-based values, computed via
   `blackFormula` on `F = S·exp((r-q)T)` with `discount = exp(-rT)`.

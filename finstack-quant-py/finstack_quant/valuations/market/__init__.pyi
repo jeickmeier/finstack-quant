@@ -1062,6 +1062,24 @@ class XccyConventions(_FactoryOnly):
         ...
 
     @property
+    def payment_lag_days(self) -> int:
+        """
+        Business days from each period end to the interest payment, for both legs.
+
+        Counted on the joint calendar of ``base_calendar_id`` and
+        ``quote_calendar_id``, so both currencies pay interest on one date. It
+        replaces the payment lag of each leg's own index.
+
+        Returns
+        -------
+        int
+            Non-negative number of business days.
+
+        This accessor does not raise; it returns the stored convention value.
+        """
+        ...
+
+    @property
     def day_count(self) -> str:
         """
         Accrual day count (serde string).

@@ -7,6 +7,7 @@ pub mod attachment_derivation_tests;
 pub mod call_tests;
 pub mod card_master_trust_tests;
 pub mod cmbs_tests;
+pub mod collateral_projection_tests;
 pub mod components;
 pub mod config_sensitivity_tests;
 pub mod constructors_tests;

@@ -8,6 +8,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
     calculate_tranche_convexity, calculate_tranche_cs01, calculate_tranche_duration,
@@ -102,6 +103,7 @@ fn test_z_spread_zero_for_curve_pv() {
         &curve,
         Money::new(pv, Currency::USD).expect("valid money fixture"),
         as_of,
+        Compounding::SEMI_ANNUAL,
     )
     .unwrap();
 
@@ -117,7 +119,8 @@ fn test_cs01_negative_for_long_position() {
     let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    let cs01 = calculate_tranche_cs01(&flows, &curve, 0.0, as_of).unwrap();
+    let cs01 =
+        calculate_tranche_cs01(&flows, &curve, 0.0, as_of, Compounding::SEMI_ANNUAL).unwrap();
     assert!(
         cs01 < 0.0,
         "CS01 should be negative for a long position (wider spreads reduce PV), got {}",
@@ -154,6 +157,7 @@ mod discount_margin_tests {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_core::math::Compounding;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
@@ -345,13 +349,21 @@ mod discount_margin_tests {
 
         let flows = sc.tranche_cashflows("SR", &mkt, closing()).unwrap();
         let curve = mkt.get_discount("USD-OIS").unwrap();
-        let z_bp = calculate_tranche_z_spread(&flows.cashflows, curve.as_ref(), target, closing())
-            .unwrap();
+        let z_bp = calculate_tranche_z_spread(
+            &flows.cashflows,
+            curve.as_ref(),
+            target,
+            closing(),
+            sc.quote_compounding,
+        )
+        .unwrap();
 
-        // Independent continuous spread solve on the ledger above. Assert
-        // each public API in its native units, to solver precision.
-        assert!((dm - 0.040_849_584_773_962_11).abs() < 1e-9, "dm {dm}");
-        assert!((z_bp - 408.495_847_739_621_1).abs() < 1e-5, "Z {z_bp}");
+        // Independent semiannual spread solve on the ledger above. The curve
+        // is flat, so with r its continuous rate and c the continuous spread
+        // the quote is 2(e^((r+c)/2) - e^(r/2)). Assert each public API in
+        // its native units, to solver precision.
+        assert!((dm - 0.041_706_729_157_684_03).abs() < 1e-9, "dm {dm}");
+        assert!((z_bp - 417.067_291_576_840_3).abs() < 1e-5, "Z {z_bp}");
     }
 
     /// The tranche summary's discount margin is the standalone DM solve at the
@@ -369,9 +381,9 @@ mod discount_margin_tests {
             .expect("floating tranche has a discount margin");
 
         // Same independent spread solve at a clean quote of 98.
-        assert!((dm - 0.047_630_735_691_019_94).abs() < 1e-9, "dm {dm}");
+        assert!((dm - 0.048_712_985_058_128_04).abs() < 1e-9, "dm {dm}");
         assert!(
-            (summary_dm_bp - 476.307_356_910_199_4).abs() < 1e-5,
+            (summary_dm_bp - 487.129_850_581_280_4).abs() < 1e-5,
             "bp {summary_dm_bp}"
         );
         assert_eq!(Some(summary.z_spread_bp), summary.dm_bp);
@@ -412,8 +424,12 @@ mod discount_margin_tests {
             .expect("floating tranches carry a discount margin");
         assert!(dm.abs() < 1e-3, "zero margin at the model price: {dm}");
 
+        // Effective risk shifts the continuous zero rates, so quote the spread
+        // on the same basis: the two shifts are then one and the same.
+        let mut fixed_deal = deal(false);
+        fixed_deal.quote_compounding = Compounding::Continuous;
         let fixed =
-            tranche_metrics(&deal(false), "SR", &mkt, closing(), None, &[]).expect("fixed metrics");
+            tranche_metrics(&fixed_deal, "SR", &mkt, closing(), None, &[]).expect("fixed metrics");
         assert!(fixed.dm_bp.is_none());
         assert!(
             (fixed.effective_duration - fixed.spread_duration).abs() < 0.02,
@@ -521,14 +537,15 @@ mod breakeven_cdr_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
     fn senior_writedown(sc: &StructuredCredit, mkt: &MarketContext, cdr: f64) -> f64 {
         let mut d = sc.clone();
-        d.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
+        d.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
         d.tranche_cashflows("SR", mkt, closing())
             .unwrap()
             .total_writedown
@@ -646,8 +663,9 @@ mod scenario_table_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
@@ -691,7 +709,7 @@ mod scenario_table_tests {
         // scenario must inherit it; an explicit override of 0 settles recoveries
         // immediately — different recovery timing, so the SR price/WAL differ.
         let mut sc = deal();
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.50, 24);
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.50, 24).expect("valid model");
         let mkt = market();
         let inherited = ScenarioGrid {
             cprs: vec![0.0],
@@ -827,9 +845,10 @@ mod oas_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.10);
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.prepayment_spec =
+            PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
@@ -934,8 +953,8 @@ mod oas_tests {
             b.origination_date = Some(Date::from_calendar_date(2022, Month::January, 1).unwrap());
             b
         });
-        sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
-        sc.credit_model.default_spec = DefaultModelSpec::sda(2.0);
+        sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::sda(2.0).expect("valid model");
         sc.credit_model.delinquency = Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.5, 0.5, 0.5],
@@ -991,5 +1010,56 @@ mod oas_tests {
             "model price {} should reprice to the 99.0 quote",
             oas.model_price
         );
+    }
+
+    #[test]
+    fn forward_settlement_stochastic_oas_anchors_ou_to_settlement() {
+        use finstack_quant_core::dates::DateExt;
+
+        let as_of = closing();
+        let settlement = as_of.add_months(6).expect("forward settlement");
+        let mut sc = deal();
+        sc.quote_settlement_date = Some(settlement);
+        let mkt = steep_market();
+
+        let config = OasConfig {
+            num_paths: 64,
+            stochastic_rates: true,
+            stochastic_credit: false,
+            hw1f_sigma: 0.02,
+            prepay_beta: 0.0,
+            ..Default::default()
+        };
+        let oas = tranche_oas(&sc, "SR", &mkt, as_of, 99.0, &config).expect("forward OAS");
+        assert!(oas.oas.is_finite(), "OAS must be finite, got {}", oas.oas);
+        assert!(oas.price_std_error > 0.0);
+        assert!(
+            (oas.model_price - 99.0).abs() < 1e-4,
+            "relative OAS objective must reprice clean target 99.0, got {}",
+            oas.model_price
+        );
+
+        let z = tranche_metrics(&sc, "SR", &mkt, as_of, Some(99.0), &[MetricId::ZSpread])
+            .expect("quoted forward-settlement tranche")
+            .metrics[&MetricId::ZSpread];
+        let zero_vol = tranche_oas(
+            &sc,
+            "SR",
+            &mkt,
+            as_of,
+            99.0,
+            &OasConfig {
+                hw1f_sigma: 0.0,
+                ..config
+            },
+        )
+        .expect("zero-vol forward OAS");
+        assert!(
+            (zero_vol.oas - z).abs() < 1e-4,
+            "zero-vol forward-settlement OAS {} should equal Z-spread {} (decimal)",
+            zero_vol.oas,
+            z
+        );
+        assert_eq!(zero_vol.price_std_error, 0.0);
     }
 }

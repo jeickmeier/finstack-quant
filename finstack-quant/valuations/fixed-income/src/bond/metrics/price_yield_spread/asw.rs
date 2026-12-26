@@ -4,7 +4,8 @@ use crate::bond::Bond;
 use crate::bond::CashflowSpec;
 use crate::bond::pricing::quote_conversions::{
     asset_swap_forward_components, asw_index_conventions, asw_leg_schedule, fixed_leg_annuity,
-    floating_leg_pv_and_annuity, par_rate_and_annuity_from_discount, settlement_asw_components,
+    floating_leg_pv_and_annuity, par_rate_and_annuity_from_discount, require_bullet_principal,
+    settlement_asw_components,
 };
 use crate::bond::pricing::settlement::QuoteDateContext;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
@@ -14,7 +15,7 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use rust_decimal::prelude::ToPrimitive;
 
 /// Asset swap spread at a price of par.
@@ -58,10 +59,6 @@ pub(crate) struct AssetSwapParCalculator;
 /// (par-par derivation). In the discount-ratio fallback (no forward curve),
 /// the floating leg is proxied on the fixed-leg schedule with the discount
 /// curve's day count.
-///
-/// # Dependencies
-///
-/// Requires `Accrued` metric to be computed first (for dirty price calculation).
 ///
 /// # Examples
 ///
@@ -170,6 +167,8 @@ fn forward_par_asw(
         return Ok(None);
     }
 
+    require_bullet_principal(bond, market, as_of)?;
+
     // Mirror the bond schedule via holder flows
     let flows = bond.pricing_dated_cashflows(market, as_of)?;
     let sched = build_future_dates_from_flows(&flows, as_of);
@@ -248,6 +247,11 @@ fn forward_par_asw(
 ///   added to projected forward coupons.
 /// * `fixed_leg_day_count` - Optional swap fixed-leg day-count convention for
 ///   the annuity. `None` uses the bond's coupon day count.
+///
+/// # Errors
+///
+/// Returns a validation error when the bond amortizes, pays in kind or does not
+/// redeem its face amount on one date, and propagates missing-market failures.
 pub fn asw_par_with_forward(
     bond: &Bond,
     market: &MarketContext,
@@ -270,12 +274,13 @@ pub fn asw_par_with_forward(
 
 /// Compute Market ASW using a forward-based methodology.
 ///
-/// Market ASW is the forward par ASW plus the upfront `(1 − dirty/notional)`
+/// Market ASW is the forward par ASW plus the upfront `(1 − dirty/par)`
 /// amortized over the floating-leg annuity. `dirty_price_currency` is
 /// required: `None` returns `InputError::NotFound { id: "dirty_price_currency" }`
-/// instead of assuming par. Pass `Some(bond.notional.amount())` for a par
-/// market price. When `fixed_leg_day_count` is `Some`, that day-count builds
-/// the fixed-leg annuity; `None` uses the bond's coupon day-count.
+/// instead of assuming par. Par is the principal outstanding at settlement
+/// (`bond.notional` on a bullet); pass that amount for a par market price.
+/// When `fixed_leg_day_count` is `Some`, that day-count builds the fixed-leg
+/// annuity; `None` uses the bond's coupon day-count.
 ///
 /// # Arguments
 ///
@@ -293,6 +298,11 @@ pub fn asw_par_with_forward(
 ///   returns `InputError::NotFound` instead of silently assuming par.
 /// * `fixed_leg_day_count` - Optional swap fixed-leg day-count convention for
 ///   the annuity. `None` uses the bond's coupon day count.
+///
+/// # Errors
+///
+/// Returns a validation error when the bond amortizes, pays in kind or does not
+/// redeem its face amount on one date, and propagates missing-market failures.
 pub fn asw_market_with_forward(
     bond: &Bond,
     market: &MarketContext,
@@ -320,13 +330,14 @@ pub fn asw_market_with_forward(
         }
         .into());
     };
-    let price_pct = dirty / bond.notional.amount();
-    Ok(par_asw + (1.0 - price_pct) / float_ann)
+    let price_pct = QuoteDateContext::new(bond, market, as_of)?.price_pct(dirty)?;
+    Ok(par_asw + (1.0 - price_pct / 100.0) / float_ann)
 }
 
 impl MetricCalculator for AssetSwapParCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
+        require_bullet_principal(bond, &context.curves, context.as_of)?;
 
         // If the bond has custom cashflows, compute ASW using a forward-based
         // custom-swap constructed on the same schedule. Requires a float spec.
@@ -437,10 +448,6 @@ impl MetricCalculator for AssetSwapParCalculator {
 }
 
 impl MetricCalculator for AssetSwapMarketCalculator {
-    fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::Accrued]
-    }
-
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let workout = crate::bond::metrics::context_workout_path(context)?;
         let (
@@ -454,7 +461,8 @@ impl MetricCalculator for AssetSwapMarketCalculator {
             asw_forward_curve_id,
         ) = {
             let b: &Bond = context.instrument_as()?;
-            let coupon_rate = b.cashflow_spec.plain_fixed_rate()?.unwrap_or(0.0);
+            require_bullet_principal(b, &context.curves, context.as_of)?;
+            let coupon_rate = b.cashflow_spec.plain_fixed_rate()?;
             (
                 b.discount_curve_id.to_owned(),
                 b.maturity,
@@ -473,18 +481,15 @@ impl MetricCalculator for AssetSwapMarketCalculator {
         };
         let disc = context.curves.get_discount(&discount_curve_id)?;
 
-        // Dirty market value in currency
-        let dirty_currency = if let Some(clean_px) = quoted_clean_price_pct {
-            let accrued = context.computed_metric(&MetricId::Accrued)?;
-            clean_px * notional_amt / 100.0 + accrued
-        } else {
-            context.base_value.amount()
-        };
-
         // If the bond has custom cashflows, compute forward-based ASW using the
         // bond's float spec on the same (custom) schedule. Requires a float spec.
         if is_custom {
             let bond: &Bond = context.instrument_as()?;
+            let dirty_currency = match quoted_clean_price_pct {
+                Some(clean_px) => QuoteDateContext::new(bond, &context.curves, context.as_of)?
+                    .dirty_from_clean_pct(clean_px)?,
+                None => context.base_value.amount(),
+            };
             match &bond.cashflow_spec {
                 CashflowSpec::Floating(spec) => {
                     return asw_market_with_forward(
@@ -520,6 +525,12 @@ impl MetricCalculator for AssetSwapMarketCalculator {
                 .map(|(date, _)| *date)
                 .unwrap_or(maturity);
             if workout_maturity < maturity {
+                let coupon = coupon.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "asset swap spread to an early exit requires a plain fixed coupon rate"
+                            .to_string(),
+                    )
+                })?;
                 let effective_date = asw_effective_date(
                     bond.issue_date,
                     quote_ctx.quote_date,

@@ -2,7 +2,7 @@
   "source": {
     "rates": "Decimal survival roots at months 1, 12, 31, 90. The 150 SDA curve peaks at 90 bp and declines to 4.5 bp. Timing defaults use beginning-of-month survivors. CPR, PSA, CMBS lockout and 1.5% ABS rows use the contractual ramps and balance limits. Recovery uses 40% flat or 70%, 60%, 55% severity for months 1, 2, 3, 12.",
     "amounts": "USD 1m at 6% on semiannual 30/360 dates. Step coupons use 5%, then 7%. The split program capitalizes 2% twice and pays half of each later 4% coupon in cash. The payment window capitalizes two 3% coupons. Linear amortization targets USD 400k, with USD 100k repaid October 15 and settled October 17. The October event splits the second coupon into USD 850k and 750k quarter-year accruals. Tied coupons are ordered by cash amount.",
-    "ladder": "Calendar-year buckets of the fixed bond with explicit discounted values 0.5, 1.5, 2.5, 3.5, 4.5, 5.5 in chronological order.",
+    "ladder": "Calendar-year principal and coupon cash of the fixed bond.",
     "prepayments": "Funding is included in the opening notional and carries zero principal delta. The first USD 100k prepayment reduces the USD 250k July installment in forward order. The USD 900k repayment request and its cash settlement are both capped at USD 750k.",
     "tolerance": "USD amount strings are exact. Absolute numerical tolerances cover binary64 conversion of decimal rates or projected interest on USD 1m."
   },
@@ -47,21 +47,36 @@
   "ladder": [
     {
       "year": 2025,
-      "non_principal": 30000,
-      "principal": -1000000,
-      "pv": 2
+      "principal_cash": {
+        "amount": "-1000000",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "30000",
+        "currency": "USD"
+      }
     },
     {
       "year": 2026,
-      "non_principal": 60000,
-      "principal": 0,
-      "pv": 6
+      "principal_cash": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "60000",
+        "currency": "USD"
+      }
     },
     {
       "year": 2027,
-      "non_principal": 30000,
-      "principal": 1000000,
-      "pv": 10
+      "principal_cash": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "other_cash": {
+        "amount": "30000",
+        "currency": "USD"
+      }
     }
   ],
   "mdr": [

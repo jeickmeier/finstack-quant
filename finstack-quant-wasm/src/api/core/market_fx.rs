@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use crate::api::core::currency::JsCurrency;
-use crate::utils::input::{from_js_json, js_currency, js_f64, js_string};
+use crate::utils::input::{from_js_json, js_currency, js_f64};
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_parse};
 use finstack_quant_core::currency::Currency as RustCurrency;
 use finstack_quant_core::money::fx::{
     FxConversionPolicy as RustFxConversionPolicy, FxMatrix as RustFxMatrix,
@@ -30,26 +30,17 @@ pub struct JsFxConversionPolicy {
     pub(crate) inner: RustFxConversionPolicy,
 }
 
-#[wasm_bindgen(js_class = FxConversionPolicy)]
-impl JsFxConversionPolicy {
+enum_factories!(JsFxConversionPolicy, FxConversionPolicy, RustFxConversionPolicy {
     /// Use spot/forward on the cashflow date.
     /// @returns An `FxConversionPolicy` handle.
-    #[wasm_bindgen(js_name = cashflowDate)]
-    pub fn cashflow_date() -> Self {
-        Self {
-            inner: RustFxConversionPolicy::CashflowDate,
-        }
-    }
-
+    cashflow_date as cashflowDate => CashflowDate,
     /// Use period end date.
     /// @returns An `FxConversionPolicy` handle.
-    #[wasm_bindgen(js_name = periodEnd)]
-    pub fn period_end() -> Self {
-        Self {
-            inner: RustFxConversionPolicy::PeriodEnd,
-        }
-    }
+    period_end as periodEnd => PeriodEnd,
+});
 
+#[wasm_bindgen(js_class = FxConversionPolicy)]
+impl JsFxConversionPolicy {
     /// Parse from a string label such as ``\"cashflow_date\"``.
     /// @param name - Policy label: `cashflow_date` or `period_end`.
     ///
@@ -62,10 +53,7 @@ impl JsFxConversionPolicy {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<Self, JsValue> {
-        let name: &str = &js_string(&name, "name")?;
-        Ok(Self {
-            inner: name.parse().map_err(to_js_err)?,
-        })
+        js_parse(&name, "name").map(|inner| Self { inner })
     }
 
     /// String form of the conversion policy.
@@ -98,20 +86,12 @@ pub struct JsFxRateResult {
     pub(crate) inner: RustFxRateResult,
 }
 
-#[wasm_bindgen(js_class = FxRateResult)]
-impl JsFxRateResult {
+wasm_getters!(JsFxRateResult, FxRateResult |s| {
     /// The FX conversion rate.
-    #[wasm_bindgen(getter, js_name = rate)]
-    pub fn rate(&self) -> f64 {
-        self.inner.rate
-    }
-
+    rate -> f64 = s.inner.rate;
     /// Whether the rate was obtained via triangulation.
-    #[wasm_bindgen(getter, js_name = triangulated)]
-    pub fn triangulated(&self) -> bool {
-        self.inner.triangulated
-    }
-}
+    triangulated -> bool = s.inner.triangulated;
+});
 
 json_round_trip!(JsFxRateResult, FxRateResult);
 
@@ -136,15 +116,25 @@ pub struct JsFxPairConvention {
     pub(crate) inner: RustFxPairConvention,
 }
 
+wasm_getters!(JsFxPairConvention, FxPairConvention |s| {
+    /// Base currency of the ordered pair.
+    /// @returns The base `Currency`.
+    base -> JsCurrency = JsCurrency {
+        inner: s.inner.get_base(),
+    };
+    /// Quote currency of the ordered pair.
+    /// @returns The quote `Currency`.
+    quote -> JsCurrency = JsCurrency {
+        inner: s.inner.get_quote(),
+    };
+    /// Outright-rate increment per pip.
+    /// @returns The pip size in quote units per base unit.
+    pip_size as pipSize -> f64 = s.inner.get_pip_size();
+});
+
 #[wasm_bindgen(js_class = FxPairConvention)]
 impl JsFxPairConvention {
     /// Quote metadata for the ordered pair `base`/`quote`.
-    ///
-    /// # Arguments
-    ///
-    /// * `base` - Base currency ISO-4217 code.
-    /// * `quote` - Quote currency ISO-4217 code; must differ from `base`.
-    /// * `pip_size` - Outright-rate increment per pip, finite and positive.
     ///
     /// @param base - Base currency ISO-4217 code: one unit of it is quoted.
     /// @param quote - Quote currency ISO-4217 code; must differ from `base`.
@@ -165,36 +155,7 @@ impl JsFxPairConvention {
             .map_err(to_js_err)
     }
 
-    /// Base currency of the ordered pair.
-    /// @returns The base `Currency`.
-    #[wasm_bindgen(getter, js_name = base)]
-    pub fn base(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.get_base(),
-        }
-    }
-
-    /// Quote currency of the ordered pair.
-    /// @returns The quote `Currency`.
-    #[wasm_bindgen(getter, js_name = quote)]
-    pub fn quote(&self) -> JsCurrency {
-        JsCurrency {
-            inner: self.inner.get_quote(),
-        }
-    }
-
-    /// Outright-rate increment per pip.
-    /// @returns The pip size in quote units per base unit.
-    #[wasm_bindgen(getter, js_name = pipSize)]
-    pub fn pip_size(&self) -> f64 {
-        self.inner.get_pip_size()
-    }
-
     /// Rate points for a signed number of forward pips (`pips * pipSize`).
-    ///
-    /// # Arguments
-    ///
-    /// * `pips` - Signed forward points in pips; must be finite.
     ///
     /// @param pips - Signed forward points in pips; must be finite.
     /// @returns The rate points.
@@ -266,11 +227,6 @@ impl JsFxMatrix {
     /// Create an empty FX matrix with an explicit routing choice (Rust
     /// `FxMatrix::new`): rates come only from quotes set on it.
     ///
-    /// # Arguments
-    ///
-    /// * `pivot_currency` - The single cross-routing pivot, or `null` for
-    ///   direct quotes only; required (no default pivot).
-    ///
     /// @param pivotCurrency - The single cross-routing pivot such as `"USD"`, or `null` for direct quotes only; required (no default pivot).
     /// @returns A new empty `FxMatrix`.
     /// @throws `TypeError` (kind `invalid_type`) if `pivotCurrency` is omitted or not a string or `null`; `FinstackError` (kind `validation`) for an unknown currency code.
@@ -288,12 +244,6 @@ impl JsFxMatrix {
     }
 
     /// Set several pair-global quotes atomically (Rust `FxMatrix::set_quotes`).
-    ///
-    /// # Arguments
-    ///
-    /// * `quotes` - Array of `[base, quote, rate]` triples: two ISO-4217
-    ///   currency codes and the finite, strictly positive number of quote
-    ///   units per one base unit.
     ///
     /// @throws `TypeError` (kind `invalid_type`) if `quotes` is not an array
     /// (or its JSON text); `FinstackError` (kind `validation`) for a triple of
@@ -362,12 +312,6 @@ impl JsFxMatrix {
     /// the pivot; any other provider error is thrown unchanged.
     ///
     /// The policy is required: there is no default conversion policy.
-    ///
-    /// # Arguments
-    /// * `base` - Base (from) currency ISO code.
-    /// * `quote` - Quote (to) currency ISO code.
-    /// * `date` - ISO date string.
-    /// * `policy` - Required reusable conversion policy handle.
     ///
     /// # Errors
     ///

@@ -128,6 +128,94 @@ pub fn beta_quantile(p: f64, alpha: f64, beta: f64) -> Result<f64> {
     Ok(x)
 }
 
+/// Lower-tail quantile of the `Beta(alpha, beta)` distribution on log scales.
+///
+/// Returns `ln x` such that `ln I_x(alpha, beta) = log_p`. Working on logs keeps
+/// tails whose probability or quantile underflows binary64, which
+/// [`beta_quantile`] cannot represent. For the upper tail use the reflection
+/// `1 - I_x(alpha, beta) = I_{1-x}(beta, alpha)`.
+///
+/// # Arguments
+///
+/// * `log_p` - Finite natural log of the smaller tail probability, at most
+///   `-ln 2`.
+/// * `alpha` - Finite, strictly positive first shape parameter.
+/// * `beta` - Finite second shape parameter, at least one. This makes
+///   `ln I_x` concave in `ln x`, so the solve below cannot diverge.
+///
+/// # Returns
+///
+/// Natural log of the quantile, strictly below zero.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` for a non-finite or out-of-range input, and
+/// `Error::Internal` if the incomplete beta cannot be evaluated or the solve
+/// does not settle.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::math::special_functions::log_beta_quantile;
+///
+/// // Beta(2, 1) has I_x = x^2, so ln x = log_p / 2 however small the tail.
+/// assert!((log_beta_quantile(-5_000.0, 2.0, 1.0)? + 2_500.0).abs() < 1e-9);
+/// # Ok::<(), finstack_quant_core::Error>(())
+/// ```
+pub fn log_beta_quantile(log_p: f64, alpha: f64, beta: f64) -> Result<f64> {
+    if !log_p.is_finite() || log_p > -LN_2 {
+        return Err(Error::Validation(format!(
+            "log Beta quantile requires a finite log probability at most -ln 2, got {log_p}"
+        )));
+    }
+    if !alpha.is_finite() || alpha <= 0.0 || !beta.is_finite() || beta < 1.0 {
+        return Err(Error::Validation(format!(
+            "log Beta quantile requires finite alpha > 0 and beta >= 1, got alpha={alpha}, beta={beta}"
+        )));
+    }
+    let log_beta = ln_beta(alpha, beta)?;
+    // The continued fraction needs O(sqrt(shape)) terms near the mean.
+    let max_updates = 200 + (5.0 * (alpha + beta).sqrt()).min(1e9) as u32;
+    // I_x <= x^alpha / (alpha B) for beta >= 1, so this start is never above the
+    // root. From below, Newton on a concave increasing function rises to the
+    // root without overshooting.
+    let mut log_x = (log_p + elementary::log(alpha) + log_beta) / alpha;
+    for _ in 0..64 {
+        let log_complement = log_one_minus_exp(log_x);
+        let log_front = alpha.mul_add(log_x, beta * log_complement) - log_beta;
+        let log_mass = log_regularized_beta_bounded(
+            alpha,
+            beta,
+            log_x,
+            log_complement,
+            log_front,
+            max_updates,
+        )?;
+        let slope = elementary::exp(log_front - log_complement - log_mass);
+        let step = (log_p - log_mass) / slope;
+        log_x += step;
+        if !log_x.is_finite() || log_x >= 0.0 {
+            return Err(beta_error("log quantile left its open support"));
+        }
+        // Convergence is quadratic: after a step this small the remaining
+        // error is below binary64 resolution.
+        if step.abs() <= 1e-9 * log_x.abs() {
+            return Ok(log_x);
+        }
+    }
+    Err(beta_error("log quantile did not converge"))
+}
+
+/// `ln(1 - e^x)` for `x < 0`, choosing the form that keeps both small `x` and
+/// small `e^x` accurate.
+fn log_one_minus_exp(x: f64) -> f64 {
+    if x > -LN_2 {
+        elementary::log(-elementary::expm1(x))
+    } else {
+        elementary::log1p(-elementary::exp(x))
+    }
+}
+
 fn beta_error(message: &str) -> Error {
     Error::Internal(format!("Beta distribution: {message}"))
 }
@@ -274,11 +362,7 @@ pub(super) fn log_regularized_beta_bounded(
     if !reflected {
         return Ok(log_mass);
     }
-    let complement = if log_mass > -LN_2 {
-        elementary::log(-elementary::expm1(log_mass))
-    } else {
-        elementary::log1p(-elementary::exp(log_mass))
-    };
+    let complement = log_one_minus_exp(log_mass);
     if !complement.is_finite() {
         return Err(beta_error(
             "incomplete beta complement could not be resolved",

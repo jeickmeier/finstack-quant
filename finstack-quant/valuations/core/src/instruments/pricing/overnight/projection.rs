@@ -133,7 +133,15 @@ pub struct OvernightCouponProjection {
     pub rate: f64,
     /// Coupon accrual fraction recomputed from the adjusted accrual boundaries.
     pub accrual_year_fraction: f64,
-    /// Full compounded factor `∏(1 + (rᵢ+s)dᵢ)`.
+    /// Day-count fraction that annualizes the compounded product into `rate`.
+    ///
+    /// The observation window under an observation shift, which can span a
+    /// different number of days; otherwise `accrual_year_fraction`.
+    pub observation_year_fraction: f64,
+    /// Growth of one unit over the coupon, `1 + rate * accrual_year_fraction`.
+    ///
+    /// Without an observation shift this is the compounded product
+    /// `∏(1 + (rᵢ+s)dᵢ)` itself.
     pub compound_factor: f64,
     /// Derivative of `rate` to a parallel bump of every projected overnight rate.
     pub parallel_forward_sensitivity: f64,
@@ -208,10 +216,24 @@ pub fn resolve_overnight_fixing_calendar(
     calendar_by_id_strict(id)
 }
 
-/// Adjust an overnight coupon's contractual accrual boundaries before daily compounding.
+/// Roll an overnight coupon's accrual start and end on the leg's own coupon calendar.
 ///
-/// The schedule builder may preserve unadjusted roll dates, while overnight observations
-/// must start and end on business days. IRS and cap/floor projection share this helper.
+/// Schedules built with unadjusted accrual dates need this roll before daily
+/// compounding; dates already rolled on the same calendar do not move. A boundary
+/// may still be a day without a fixing: SOFR is not published on Good Friday, when
+/// New York is open. The projector then clips that fixing's weight to the coupon.
+///
+/// # Arguments
+///
+/// * `accrual_start` - First accrual date of the coupon, rolled or unrolled.
+/// * `accrual_end` - Exclusive end date of the coupon, rolled or unrolled.
+/// * `business_day_convention` - The leg's roll convention for both dates.
+/// * `calendar` - Calendar the leg's coupon and payment dates roll on. The fixing
+///   calendar is wrong here: it would move this leg's accrual off the other leg's.
+///
+/// # Errors
+///
+/// Returns an error when `calendar` does not cover a date or a roll leaves its range.
 pub fn adjust_overnight_accrual_boundaries(
     accrual_start: Date,
     accrual_end: Date,
@@ -312,6 +334,7 @@ fn projection_from_compound_factor(
     Ok(OvernightCouponProjection {
         rate,
         accrual_year_fraction,
+        observation_year_fraction: accrual_year_fraction,
         compound_factor,
         parallel_forward_sensitivity: 0.0,
         parallel_forward_second_sensitivity: 0.0,
@@ -350,8 +373,6 @@ fn project_overnight_coupon_discount_identity(
     projection_from_compound_factor(compound_factor, accrual_year_fraction, fixing_date)
 }
 
-/// The day-count context for one interval of a coupon accruing to
-/// `accrual_end`: only an interval ending there inherits the coupon's
 /// Narrow `end_is_termination_date` to the final interval of `[_, accrual_end)`.
 ///
 /// Only an interval ending on `accrual_end` keeps the coupon's contractual
@@ -469,6 +490,26 @@ fn project_coupon(
         )
     } else {
         (input.accrual_start, input.accrual_end, shift_days)
+    };
+    // ISDA annualizes a shifted product over the observation window, then pays
+    // that rate on the calculation period's own day-count fraction.
+    let shifted = shift_dcf && shift_days > 0;
+    let observation_year_fraction = if shifted {
+        let fraction = input.day_count.year_fraction(
+            window_start,
+            window_end,
+            interval_context(day_count_context, window_end, input.accrual_end),
+        )?;
+        if window_end <= window_start || !fraction.is_finite() || fraction <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Overnight coupon {} -> {} has an empty observation window {window_start} -> \
+                 {window_end}",
+                input.accrual_start, input.accrual_end
+            )));
+        }
+        fraction
+    } else {
+        accrual_year_fraction
     };
     let cutoff = if let Some(days) = cutoff_days(input.compounding)? {
         let lockout_start = input
@@ -690,7 +731,7 @@ fn project_coupon(
                         * prefixes[index]
                         * suffixes[index + 1]
                         * rate_sensitivity
-                        / accrual_year_fraction,
+                        / observation_year_fraction,
                 },
             )
             .collect()
@@ -698,9 +739,14 @@ fn project_coupon(
         Vec::new()
     };
 
-    let rate = (compound_factor - 1.0) / accrual_year_fraction;
-    let parallel_forward_sensitivity = factor_derivative / accrual_year_fraction;
-    let parallel_forward_second_sensitivity = factor_second_derivative / accrual_year_fraction;
+    let rate = (compound_factor - 1.0) / observation_year_fraction;
+    let compound_factor = if shifted {
+        1.0 + rate * accrual_year_fraction
+    } else {
+        compound_factor
+    };
+    let parallel_forward_sensitivity = factor_derivative / observation_year_fraction;
+    let parallel_forward_second_sensitivity = factor_second_derivative / observation_year_fraction;
     if !rate.is_finite()
         || !parallel_forward_sensitivity.is_finite()
         || !parallel_forward_second_sensitivity.is_finite()
@@ -713,6 +759,7 @@ fn project_coupon(
     Ok(OvernightCouponProjection {
         rate,
         accrual_year_fraction,
+        observation_year_fraction,
         compound_factor,
         parallel_forward_sensitivity,
         parallel_forward_second_sensitivity,

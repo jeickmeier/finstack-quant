@@ -8,14 +8,15 @@ import * as wasm from '../../../pkg/finstack_quant_wasm.js';
  * ```typescript
  * import init, { models } from "finstack-quant-wasm";
  * await init();
- * const bondVol = models.rates.hullWhite.hwBondVol(0.05, 0.01, 0, 1, 5);
- * console.log(models.rates.hullWhite.hw1fZcbOptionPrice(0.95, 0.8, 0.84, bondVol, true));
+ * const { HullWhiteParams, hw1fZcbOptionPrice } = models.rates.hullWhite;
+ * const params = new HullWhiteParams(0.05, 0.01);
+ * console.log(hw1fZcbOptionPrice(0.95, 0.8, 0.84, params.bondVol(0, 1, 5), true));
+ * params.free();
  * ```
  */
 export const hullWhite = {
   HullWhiteParams: wasm.HullWhiteParams,
   hw1fConvexityAdjustment: wasm.hw1fConvexityAdjustment,
-  hwBondVol: wasm.hwBondVol,
   hw1fZcbOptionPrice: wasm.hw1fZcbOptionPrice,
   hw1fCapletForwardRateNormalVol: wasm.hw1fCapletForwardRateNormalVol,
   hw1fCapFloorPrice: wasm.hw1fCapFloorPrice,

@@ -1,7 +1,7 @@
 # VALUATIONS-EQUITY-AND-COMPOSITION-07: Black equity pricing, discrete dividends and exercise-tree Greeks
 
 - **Record:** `VALUATIONS-EQUITY-AND-COMPOSITION-07`.
-- **Decision status:** Accepted 2026-11-14 — complete live equity option pricing, dividend, exercise-tree and direct risk package.
+- **Decision status:** Accepted 2026-11-14 — complete live equity option pricing, dividend, exercise-tree and direct risk package. Clause 4 amended 2026-12-22: Leisen–Reimer takes either parity, and event dates never change the construction.
 - **Audit date/source:** 2026-11-05, `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Observed in the owned paths below. Reconciliation to the accepted contract is pending.
 - **Validation status:** Source and primary references inspected. Independent dated European price and Greek arithmetic, finite LR rollback and exercise-phase checks completed. Market, runtime and host qualification pending.
@@ -49,11 +49,13 @@
 
 4. **Require exact event placement and an explicit tree construction.**
    Use a declared homogeneous carry law, literal interval count and checked
-   node-evaluation budget. Leisen–Reimer requires odd count. CRR accepts
-   either parity under its stochastic support condition. Validate exact
+   node-evaluation budget. Leisen–Reimer accepts either parity. CRR does
+   too, under its stochastic support condition. Validate exact
    cum/ex and exercise phase placement on the declared clock. Remove date
    filtering, nearest nodes, automatic parity adjustment and implicit tree
-   replacement. A halfway event cannot align on an odd Leisen–Reimer tree.
+   replacement. A halfway event takes an even Leisen–Reimer count. Event
+   dates set the parity and never the method, so price, bumped price and
+   rolled price all come from one law.
    Use the record 002 escrow reserve through its declared underlying horizon,
    including eligible events after option expiry. Discount each cash claim
    from its actual pay date to the ex boundary on its qualified basis. Use

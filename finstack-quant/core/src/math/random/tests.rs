@@ -126,9 +126,9 @@ fn test_pcg64_rng_streams_independent() {
 }
 
 #[test]
-fn test_pcg64_rng_adjacent_streams_truly_independent() {
-    // Verify that adjacent stream IDs (including even/odd pairs) use
-    // distinct PCG increments and produce uncorrelated sequences.
+fn test_pcg64_rng_adjacent_streams_differ() {
+    // Adjacent stream IDs (including even/odd pairs) use distinct PCG
+    // increments. Distinct is not independent: their first draws are correlated.
     let pairs: &[(u64, u64)] = &[(0, 1), (2, 3), (100, 101), (0, 2), (1, 3)];
     for &(s1, s2) in pairs {
         let mut rng1 = Pcg64Rng::new(42, s1);
@@ -141,6 +141,18 @@ fn test_pcg64_rng_adjacent_streams_truly_independent() {
             "Streams {s1} and {s2} must produce different sequences"
         );
     }
+}
+
+#[test]
+fn path_streams_match_published_splitmix64_outputs() {
+    // First two outputs for seed 1234567: the generator adds the golden-gamma
+    // constant to its state once per output.
+    // https://rosettacode.org/wiki/Pseudo-random_numbers/Splitmix64
+    assert_eq!(path_stream(1_234_567), 6_457_827_717_110_365_317);
+    assert_eq!(
+        path_stream(1_234_567 + 0x9e37_79b9_7f4a_7c15),
+        3_203_168_211_198_807_973
+    );
 }
 
 #[test]

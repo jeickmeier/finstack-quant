@@ -4,7 +4,7 @@
 mod fixture;
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, PriceId};
@@ -202,7 +202,7 @@ fn series_record() -> Value {
     // Spot, rate (5%), yield (2%) and volatility (20%) are held fixed.
     // A separately published Dec 17 correction to 114 changes two returns.
     // 1e-8 USD covers tail quadrature and normal-CDF roundoff.
-    const BASE_USD: f64 = -15.15070012434301;
+    const BASE_USD: f64 = -15.150737136660302;
     assert!((base - BASE_USD).abs() < 1e-8, "base {base}");
     let mut revised = swap.clone();
     revised.publication.version = "revised".into();
@@ -224,16 +224,14 @@ fn series_record() -> Value {
     assert!(swap.value(&shock, fixture::as_of()).is_err());
     let shock_pv = revised.value(&shock, fixture::as_of()).unwrap();
     assert!(
-        (shock_pv.amount() - 136.6053331558389).abs() < 1e-8,
+        (shock_pv.amount() - 136.60529614352163).abs() < 1e-8,
         "{shock_pv:?}"
     );
     let mut endpoints = Vec::new();
     for (multiplier, column) in [(1.01, 1), (0.99, 2)] {
         let endpoint = market
-            .bump([MarketBump::Series {
-                id: CurveId::new("SPX-INDICATIVE"),
-                spec: BumpSpec::multiplier(multiplier),
-            }])
+            .bump([MarketDataTarget::Series(CurveId::new("SPX-INDICATIVE"))
+                .into_bump(BumpSpec::multiplier(multiplier))])
             .expect("indicative series endpoint");
         let closes = swap
             .get_historical_prices(&endpoint, fixture::as_of())

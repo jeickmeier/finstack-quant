@@ -265,7 +265,7 @@ impl Discretization<HestonProcess> for QeHeston {
         node: &mut PathState,
     ) -> finstack_quant_core::Result<()> {
         let integrated = self.advance(process, self.indexed_interval(process, interval), x, z)?;
-        node.set_key(StateKey::HestonIntegratedVariance, integrated);
+        node.set(StateKey::HestonIntegratedVariance, integrated);
         Ok(())
     }
 

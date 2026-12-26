@@ -48,7 +48,7 @@ fn production_roll_keeps_existing_fixing_values_and_series_metadata() {
     let projected = schedule(&[Some(0.03), None, Some(f64::NAN)]);
     let rolled = materialize_fixings(
         &market,
-        [&projected],
+        &projected.get_meta().projected_fixings,
         date!(2025 - 01 - 02),
         date!(2025 - 01 - 07),
     )
@@ -69,14 +69,14 @@ fn production_roll_materializes_once_and_reports_conflicting_or_missing_projecti
     let projected = schedule(&[None, Some(0.03), Some(0.03)]);
     let rolled = materialize_fixings(
         &market,
-        [&projected],
+        &projected.get_meta().projected_fixings,
         date!(2025 - 01 - 02),
         date!(2025 - 01 - 07),
     )
     .unwrap();
     let repeated = materialize_fixings(
         &rolled,
-        [&projected],
+        &projected.get_meta().projected_fixings,
         date!(2025 - 01 - 02),
         date!(2025 - 01 - 07),
     )
@@ -100,7 +100,7 @@ fn production_roll_materializes_once_and_reports_conflicting_or_missing_projecti
         let invalid = schedule(&values);
         let error = materialize_fixings(
             &market,
-            [&invalid],
+            &invalid.get_meta().projected_fixings,
             date!(2025 - 01 - 02),
             date!(2025 - 01 - 07),
         )
@@ -118,13 +118,41 @@ fn production_roll_crosses_the_friday_sofr_publication_on_monday() {
     let tuesday = date!(2025 - 01 - 07);
     let market = MarketContext::new();
     let unavailable = schedule(&[None]);
-    let before_release = materialize_fixings(&market, [&unavailable], friday, monday).unwrap();
+    let before_release = materialize_fixings(
+        &market,
+        &unavailable.get_meta().projected_fixings,
+        friday,
+        monday,
+    )
+    .unwrap();
     assert!(before_release.get_series("FIXING:USD-SOFR").is_err());
-    assert!(materialize_fixings(&market, [&unavailable], monday, tuesday).is_err());
-    assert!(materialize_fixings(&market, [&unavailable], monday, friday).is_err());
+    assert!(
+        materialize_fixings(
+            &market,
+            &unavailable.get_meta().projected_fixings,
+            monday,
+            tuesday
+        )
+        .is_err()
+    );
+    assert!(
+        materialize_fixings(
+            &market,
+            &unavailable.get_meta().projected_fixings,
+            monday,
+            friday
+        )
+        .is_err()
+    );
 
     let projected = schedule(&[Some(0.03)]);
-    let advancing = materialize_fixings(&market, [&projected], monday, tuesday).unwrap();
+    let advancing = materialize_fixings(
+        &market,
+        &projected.get_meta().projected_fixings,
+        monday,
+        tuesday,
+    )
+    .unwrap();
     assert_eq!(
         advancing
             .get_series("FIXING:USD-SOFR")
@@ -133,7 +161,13 @@ fn production_roll_crosses_the_friday_sofr_publication_on_monday() {
             .unwrap(),
         0.03
     );
-    let same_day = materialize_fixings(&market, [&unavailable], monday, monday).unwrap();
+    let same_day = materialize_fixings(
+        &market,
+        &unavailable.get_meta().projected_fixings,
+        monday,
+        monday,
+    )
+    .unwrap();
     assert!(same_day.get_series("FIXING:USD-SOFR").is_err());
 }
 
@@ -156,7 +190,7 @@ fn a_scenario_cannot_publish_a_term_sofr_fixing_for_good_friday() {
     let market = MarketContext::new();
     let err = materialize_fixings(
         &market,
-        [&bad],
+        &bad.get_meta().projected_fixings,
         date!(2025 - 04 - 17),
         date!(2025 - 04 - 21),
     )

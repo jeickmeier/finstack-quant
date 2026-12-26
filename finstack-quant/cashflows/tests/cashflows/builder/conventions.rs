@@ -6,10 +6,25 @@
 //! - Currency preservation through schedule building
 //! - Bus/252 day count year fraction with calendar context
 
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use time::Month;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 /// Helper to construct dates concisely.
 fn d(year: i32, month: u8, day: u8) -> Date {
@@ -22,7 +37,7 @@ fn d(year: i32, month: u8, day: u8) -> Date {
 /// Aggregating flows in different currencies should error.
 #[test]
 fn test_cross_currency_aggregation_error() {
-    use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+    use finstack_quant_cashflows::aggregation::cash_total;
 
     let flows = vec![
         (
@@ -35,14 +50,14 @@ fn test_cross_currency_aggregation_error() {
         ),
     ];
 
-    let result = aggregate_cashflows_checked(&flows, Currency::USD);
+    let result = cash_total(&flows, Currency::USD);
     assert!(result.is_err(), "Cross-currency aggregation should fail");
 }
 
 /// Aggregating flows in the same currency should succeed.
 #[test]
 fn test_single_currency_aggregation() {
-    use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+    use finstack_quant_cashflows::aggregation::cash_total;
 
     let flows = vec![
         (
@@ -55,8 +70,8 @@ fn test_single_currency_aggregation() {
         ),
     ];
 
-    let result = aggregate_cashflows_checked(&flows, Currency::USD)
-        .expect("same-currency aggregation should succeed");
+    let result =
+        cash_total(&flows, Currency::USD).expect("same-currency aggregation should succeed");
     assert!(
         (result.amount() - 300.0).abs() < 1e-10,
         "Aggregated amount should be 300.0, got {}",
@@ -104,7 +119,7 @@ fn test_all_flows_preserve_currency() {
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(notional, issue, maturity).fixed_cf(fixed);
-    let schedule = builder.build(None).expect("build should succeed");
+    let schedule = builder.build(None, None).expect("build should succeed");
 
     for flow in schedule.get_flows() {
         assert_eq!(
@@ -194,11 +209,11 @@ fn contractual_accrual_boundaries_are_not_business_day_adjusted() {
     );
 }
 
-/// SOFR swap preset (ISDA 2006 §4.10 / ARRC conventions): accrual boundaries
+/// Swap accruals (ISDA 2006 §4.10 / ARRC conventions): accrual boundaries
 /// are business-day adjusted, so a weekend-spanning period end accrues to the
 /// rolled date and the day-count fraction reflects the adjusted boundaries.
 #[test]
-fn sofr_swap_preset_adjusts_accrual_boundaries() {
+fn swap_accrual_boundaries_follow_the_business_day_roll() {
     use finstack_quant_cashflows::builder::{
         CashFlowSchedule, CouponType, ScheduleParams, StepUpCouponSpec,
     };
@@ -221,12 +236,17 @@ fn sofr_swap_preset_adjusts_accrual_boundaries() {
                 step_schedule: Vec::new(),
                 schedule: params,
             });
-        b.build(None).expect("schedule builds")
+        b.build(None, None).expect("schedule builds")
     };
 
-    let swap = build(ScheduleParams::usd_sofr_swap());
-    let mut bond_style = ScheduleParams::usd_sofr_swap();
-    bond_style.adjust_accrual_dates = false;
+    let bond_style = ScheduleParams {
+        calendar_id: "usny".into(),
+        ..quarterly_act360()
+    };
+    let swap = build(ScheduleParams {
+        adjust_accrual_dates: true,
+        ..bond_style.clone()
+    });
     let bond = build(bond_style);
 
     let last_coupon_yf = |s: &CashFlowSchedule| {
@@ -241,7 +261,7 @@ fn sofr_swap_preset_adjusts_accrual_boundaries() {
     let swap_yf = last_coupon_yf(&swap);
     assert!(
         (swap_yf - 0.2611111111111111).abs() < 1e-12,
-        "swap preset must accrue to the adjusted boundary: got {swap_yf}, want {}",
+        "a swap leg must accrue to the adjusted boundary: got {swap_yf}, want {}",
         0.2611111111111111
     );
 
@@ -266,7 +286,17 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
 
     let issue = d(2024, 9, 1);
     let maturity = d(2025, 3, 1);
-    let mut schedule = ScheduleParams::semiannual_30360();
+    let mut schedule = ScheduleParams {
+        frequency: Tenor::semi_annual(),
+        day_count: DayCount::Thirty360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    };
     schedule.day_count = DayCount::ThirtyE360Isda;
     schedule.stub = StubKind::None;
     schedule.business_day_convention = BusinessDayConvention::Preceding;
@@ -300,7 +330,7 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
             rate: rust_decimal::Decimal::new(5, 2),
             schedule,
         });
-    let built = builder.build(None).expect("cashflows");
+    let built = builder.build(None, None).expect("cashflows");
     let coupon = built
         .get_flows()
         .iter()
@@ -312,12 +342,11 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
 
 #[test]
 fn public_period_builders_reject_negative_lags_without_panicking() {
-    use finstack_quant_cashflows::builder::ScheduleParams;
     use finstack_quant_cashflows::builder::{
         BuildPeriodsParams, build_periods, build_single_period,
     };
 
-    let schedule = ScheduleParams::quarterly_act360();
+    let schedule = quarterly_act360();
     let base = BuildPeriodsParams::from_schedule(&schedule, d(2025, 1, 15), d(2025, 4, 15), None);
     for lag in [-2, i32::MIN] {
         let reset = BuildPeriodsParams {
@@ -342,11 +371,10 @@ fn public_period_builders_reject_negative_lags_without_panicking() {
 
 #[test]
 fn icma_eom_requires_a_month_end_reference_anchor() {
-    use finstack_quant_cashflows::builder::ScheduleParams;
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 
-    let mut schedule = ScheduleParams::quarterly_act360();
+    let mut schedule = quarterly_act360();
     schedule.frequency = Tenor::monthly();
     schedule.day_count = DayCount::ActActIsma;
     schedule.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -369,5 +397,74 @@ fn icma_eom_requires_a_month_end_reference_anchor() {
     );
     for period in &periods[1..] {
         assert!((period.accrual_year_fraction - 0.08333333333333333).abs() < 1e-12);
+    }
+}
+
+/// June 30 is on both a 30th and a 31st roll. The other coupons tell them apart.
+#[test]
+fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
+    use finstack_quant_cashflows::builder::{icma_grid_from_dates, icma_year_fraction};
+
+    let semi_annual = Tenor::semi_annual();
+    let quarterly = Tenor::quarterly();
+    // Days are counted by hand: 31 March days over twice a 182- or 181-day coupon.
+    for (frequency, as_of, coupons, previous, (start, end), expected) in [
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 30), d(2026, 12, 30)],
+            d(2025, 12, 30),
+            (d(2026, 3, 1), d(2026, 4, 1)),
+            0.085_164_835_164_835_17,
+        ),
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 30), d(2026, 12, 31)],
+            d(2025, 12, 31),
+            (d(2026, 3, 1), d(2026, 4, 1)),
+            0.085_635_359_116_022_1,
+        ),
+        // February 28 clamps the 30th.
+        (
+            semi_annual,
+            d(2025, 12, 1),
+            vec![d(2026, 2, 28), d(2026, 8, 30)],
+            d(2025, 8, 30),
+            (d(2025, 8, 30), d(2026, 8, 30)),
+            1.0,
+        ),
+        // Both ends of the first coupon are month-ends on a 30th roll.
+        (
+            quarterly,
+            d(2026, 7, 15),
+            vec![d(2026, 9, 30), d(2026, 12, 30)],
+            d(2026, 6, 30),
+            (d(2026, 6, 30), d(2026, 12, 30)),
+            0.5,
+        ),
+        // A final short coupon does not set the roll day.
+        (
+            semi_annual,
+            d(2026, 3, 1),
+            vec![d(2026, 6, 15), d(2026, 12, 15), d(2027, 1, 31)],
+            d(2025, 12, 15),
+            (d(2025, 12, 15), d(2026, 12, 15)),
+            1.0,
+        ),
+    ] {
+        let next = coupons[0];
+        let grid = icma_grid_from_dates(DayCount::ActActIsma, frequency, coupons, as_of)
+            .expect("coupon grid");
+        assert_eq!(grid.coupon_period, (previous, next));
+        let years = icma_year_fraction(
+            DayCount::ActActIsma,
+            Some(frequency),
+            Some(grid),
+            start,
+            end,
+        )
+        .expect("year fraction");
+        assert!((years - expected).abs() < 1e-15, "{next}: {years}");
     }
 }

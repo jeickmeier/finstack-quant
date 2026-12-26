@@ -10,6 +10,17 @@ and summary policies retain the scope of their owning records.
 
 **Audit provenance:** The original source audit was performed on 2026-11-05 at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Its historical discrepancies are superseded by the accepted contracts and this implementation. The [source ledger](coverage.json) retains source ownership and dated inspection fingerprints.
 
+> **Amended 2026-12-22 (owner: "Fix everything", after the analytics review).**
+> A price panel measures drawdown from its observed levels, not from its
+> returns. Each return is rounded, so compounding them back to an earlier price
+> could stop about `1e-17` short of the peak. The rule "recovery is the first
+> `d = 0`" then never fired, and separate drawdowns merged: prices of 100, 96,
+> 100, 90, 100, 86, 100 and 105 made one seven-day episode instead of three.
+> A return panel has no observed levels and still compounds its returns. If
+> those returns were computed from prices, a recovery to exactly the earlier
+> price can still be missed; supply the prices instead. No tolerance closes an
+> episode in either case.
+
 ## Accepted decision: drawdown paths and episodes
 
 **Accepted:** 2026-11-07.
@@ -22,9 +33,11 @@ record-06 aggregation conventions remain constraints.
 
 - Start each ticker's analysis path at wealth one, with the actual valuation
   immediately before its first included return as the opening anchor.
-  Geometrically compound valid simple investment returns. At endpoint `i`,
+  For a price panel, `W_i` is the observed level over the opening level, so
+  `d_i = (P_i - M_i) / M_i` with `M_i` the highest level since the opening.
+  Otherwise geometrically compound valid simple investment returns. At endpoint `i`,
   use `d_i = W_i / max(1, W_1, ..., W_i) - 1`, a signed decimal drawdown in
-  `[-1, 0]`. Use compensated log wealth and log peaks while wealth is positive,
+  `[-1, 0]`. When compounding returns, use compensated log wealth and log peaks while wealth is positive,
   avoiding reconstruction of absolute wealth when it would overflow.
 - Rebuild a selected active window independently from its actual opening
   anchor. Earlier high-water marks do not carry into this analysis-window

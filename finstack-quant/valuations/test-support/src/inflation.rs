@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::test_helpers::flat_discount_curve_with_day_count;
+use crate::discount_forward_curves::flat_discount;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -142,8 +142,7 @@ pub fn simple_index(id: &str, base: Date, base_cpi: f64, ccy: Currency) -> Infla
 /// * `inflation_rate` - Annually compounded CPI growth, as a decimal, of the flat `US-CPI-U` curve.
 /// * `discount_rate` - Continuously compounded zero rate, as a decimal, of the flat `USD-OIS` curve.
 pub fn standard_market(as_of: Date, inflation_rate: f64, discount_rate: f64) -> MarketContext {
-    let disc =
-        flat_discount_curve_with_day_count(discount_rate, as_of, "USD-OIS", DayCount::Act365F);
+    let disc = flat_discount("USD-OIS", as_of, discount_rate, DayCount::Act365F);
     let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation_rate)
         .expect("valid CPI curve fixture");
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
@@ -162,7 +161,7 @@ pub fn standard_market(as_of: Date, inflation_rate: f64, discount_rate: f64) -> 
 ///
 /// * `as_of` - Valuation date and base date of every curve in the context.
 pub fn realistic_market(as_of: Date) -> MarketContext {
-    let disc = flat_discount_curve_with_day_count(0.045, as_of, "USD-OIS", DayCount::Act365F); // 4.5% nominal rate
+    let disc = flat_discount("USD-OIS", as_of, 0.045, DayCount::Act365F); // 4.5% nominal rate
     let infl_curve = realistic_inflation_curve("US-CPI-U", as_of);
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 

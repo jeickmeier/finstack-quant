@@ -19,6 +19,7 @@ mod review_fixes;
 mod revolving_credit_acceptance;
 mod revolving_credit_parity;
 mod revolving_credit_properties;
+mod term_index;
 mod test_pricing_review;
 mod unified;
 pub mod validation;

@@ -9,7 +9,7 @@
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, FxHashMap, Result};
 
-use crate::spec::{Cohort, ModelSpec, Term};
+use crate::spec::{Cohort, ModelSpec, Term, no_spline};
 
 /// The validated columns a spec reads, one entry per table row.
 #[derive(Debug)]
@@ -111,11 +111,7 @@ impl<'a> Frame<'a> {
                 }
             }
         }
-        let Some((x_name, x_values)) = x_column else {
-            return Err(Error::Validation(
-                "curve-fit spec: a spec needs exactly one spline term".to_string(),
-            ));
-        };
+        let (x_name, x_values) = x_column.ok_or_else(no_spline)?;
 
         let rows = table.row_count;
         let mut frame = Self {

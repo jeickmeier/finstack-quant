@@ -288,7 +288,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     /// state is recorded, the copy records the barrier as breached exactly
     /// when the `as_of` spot is at or beyond it. Before expiry, continuous
     /// monitoring needs no recorded state: the pricer reads a breach from the
-    /// held spot itself, as it does at `as_of`.
+    /// held spot itself, as it does at `as_of`. A roll to expiry fixes there at
+    /// the held spot, also when the instrument records the later expiry fixing.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of` supplying the `spot_id` level held over the roll.
@@ -304,16 +305,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.observed_barrier_breached.is_some() || as_of >= self.expiry {
+        if as_of >= self.expiry {
             return Ok(None);
         }
-        let monitored = rolled_date >= self.expiry
+        let expires = rolled_date >= self.expiry;
+        let monitored = expires
             || matches!(
                 &self.monitoring,
                 Monitoring::Discrete { observation_dates }
                     if observation_dates.iter().any(|date| *date < rolled_date)
             );
-        if !monitored {
+        let state_known = self.observed_barrier_breached.is_some();
+        // An expiry fixing on the instrument is dated after this opening.
+        let fixes_expiry = expires && self.expiry_fixing.is_some();
+        if (!monitored || state_known) && !fixes_expiry {
             return Ok(None);
         }
         let spot = crate::exotics::bs_gbm::resolve_positive_spot(
@@ -328,8 +333,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
             spot <= self.barrier
         };
         let mut observed = self.clone();
-        observed.observed_barrier_breached = Some(breached);
+        if !state_known {
+            observed.observed_barrier_breached = Some(breached);
+        }
+        if expires {
+            observed.expiry_fixing = Some(spot);
+        }
         Ok(Some(Box::new(observed)))
+    }
+
+    fn has_settlement_record(&self) -> bool {
+        let knocked_out =
+            self.barrier_type.is_knock_out() && self.observed_barrier_breached == Some(true);
+        knocked_out || (self.observed_barrier_breached.is_some() && self.expiry_fixing.is_some())
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

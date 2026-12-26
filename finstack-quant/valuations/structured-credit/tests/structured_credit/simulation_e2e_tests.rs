@@ -37,10 +37,6 @@ fn maturity_2y() -> Date {
     Date::from_calendar_date(2027, Month::January, 1).unwrap()
 }
 
-fn maturity_5y() -> Date {
-    Date::from_calendar_date(2030, Month::January, 1).unwrap()
-}
-
 fn flat_market() -> MarketContext {
     let discount = DiscountCurve::builder("USD_OIS")
         .base_date(as_of())
@@ -169,9 +165,10 @@ fn build_simple_clo(
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(recovery, recovery_lag);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+    clo.credit_model.recovery_spec =
+        RecoveryModelSpec::with_lag(recovery, recovery_lag).expect("valid model");
     clo
 }
 
@@ -254,7 +251,14 @@ fn assert_quarterly_distributions(
     (cpr, cdr, recovery, lag): (f64, f64, f64, u32),
     expected: [(f64, f64, f64, f64); 3],
 ) {
-    let clo = build_simple_clo(0.08, maturity_5y(), cpr, cdr, recovery, lag);
+    let clo = build_simple_clo(
+        0.08,
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        cpr,
+        cdr,
+        recovery,
+        lag,
+    );
     let run = clo.run_simulation(market, as_of()).expect("simulation");
     assert_eq!(run.tranches.len(), 3);
     for (id, (principal, interest, receipts, writedown)) in
@@ -269,11 +273,8 @@ fn assert_quarterly_distributions(
             (&tranche.interest_flows, interest),
             (&tranche.cashflows, receipts),
         ] {
-            let paid = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-                flows,
-                Currency::USD,
-            )
-            .expect("USD flows");
+            let paid = finstack_quant_cashflows::aggregation::cash_total(flows, Currency::USD)
+                .expect("USD flows");
             assert!(
                 (paid.amount() - amount).abs() < 0.01,
                 "CPR {cpr}, CDR {cdr}, {id}: {paid:?} vs {amount}"
@@ -373,7 +374,7 @@ fn e2e_defaults_erode_pool_reducing_interest_over_time() {
     let market = flat_market();
     let clo = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.0,  // no prepayment
         0.10, // 10% CDR
         0.40, // 40% recovery
@@ -412,7 +413,7 @@ fn e2e_pik_accretes_when_cash_insufficient() {
     let market = flat_market();
     let mut clo = build_simple_clo(
         0.04, // Low pool rate → insufficient cash
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.0,
         0.0,
         0.0,
@@ -454,11 +455,8 @@ fn e2e_pik_accretes_when_cash_insufficient() {
     assert!((mz.pik_flows[1].1.amount() - 231_481.25).abs() < 1e-6);
     assert_eq!(mz.total_deferred.amount(), 0.0);
     assert_eq!(results["EQ"].total_interest.amount(), 0.0);
-    let total = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-        &mz.pik_flows,
-        Currency::USD,
-    )
-    .expect("capitalizations");
+    let total = finstack_quant_cashflows::aggregation::cash_total(&mz.pik_flows, Currency::USD)
+        .expect("capitalizations");
     // Quarterly 7% ACT/360 on the accreting mezzanine balance, with
     // USD 500k annual cash after the 5% senior coupon.
     assert!((total.amount() - 5_423_451.017_903_855).abs() < 1e-6);
@@ -485,7 +483,7 @@ fn e2e_recovery_cash_reaches_tranches() {
 
     let clo_no_rec = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.05,
         0.05,
         0.0, // no recovery
@@ -494,7 +492,7 @@ fn e2e_recovery_cash_reaches_tranches() {
 
     let clo_with_rec = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.05,
         0.05,
         0.60, // 60% recovery
@@ -533,7 +531,7 @@ fn e2e_seniority_protects_senior_under_moderate_stress() {
 
     let clo = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.10,
         0.05, // moderate CDR
         0.40,
@@ -567,7 +565,14 @@ fn e2e_seniority_protects_senior_under_moderate_stress() {
 fn e2e_cashflows_are_chronologically_ordered() {
     // All cashflow dates should be strictly non-decreasing.
     let market = flat_market();
-    let clo = build_simple_clo(0.08, maturity_5y(), 0.10, 0.03, 0.40, 6);
+    let clo = build_simple_clo(
+        0.08,
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
+        0.10,
+        0.03,
+        0.40,
+        6,
+    );
 
     let results = clo
         .run_simulation(&market, as_of())
@@ -610,7 +615,7 @@ fn e2e_waterfall_pays_senior_before_mezz() {
     // Use low pool rate to create stress
     let clo = build_simple_clo(
         0.04, // low rate → limited cash
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.0,
         0.0,
         0.0,
@@ -648,7 +653,7 @@ fn e2e_loss_allocation_equity_first_then_mezz() {
     // Severe stress: CDR=20%, low recovery → significant pool losses
     let clo_severe = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.05,
         0.20, // 20% CDR (severe)
         0.20, // 20% recovery (low)
@@ -735,7 +740,7 @@ fn e2e_no_loss_full_recovery_all_tranches() {
 
     let clo = build_simple_clo(
         0.08,
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         0.0,  // no prepay
         0.0,  // no defaults
         0.40, // irrelevant
@@ -787,7 +792,7 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
             forward_curve_id: None,
             index_floor_bp: None,
             reset_lag_days: None,
-            maturity: maturity_5y(),
+            maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             rating: Some(CreditRating::BB),
             industry: Some("Finance".to_string()),
             obligor_id: Some(format!("OB_{}", i)),
@@ -814,7 +819,9 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
         });
     }
 
-    let tranches = simple_tranches(maturity_5y());
+    let tranches = simple_tranches(finstack_quant_valuations_test_support::date::date(
+        2030, 1, 1,
+    ));
     let mut clo = StructuredCredit::new_standard(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
@@ -822,7 +829,7 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
             pool,
             tranches,
             closing_date: closing(),
-            maturity: maturity_5y(),
+            maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             discount_curve_id: "USD_OIS".into(),
             calendar_id: None,
         },
@@ -830,9 +837,9 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
 
-    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
 
     let results = clo
         .run_simulation(&market, as_of())

@@ -266,14 +266,15 @@ fn discrete_lookback_observes_only_contractual_dates() {
 
     // ... and a fixed-strike call pays max(S_T - K, 0): a European call.
     // Black-Scholes reference at S=K=100, r=5%, q=0, sigma=20%. The payoff
-    // standard deviation is below 15. At the default sample size the
-    // USD 0.45 limit covers at least four standard errors.
+    // standard deviation is below 15. At the default 100,000-path sample size
+    // (1 SE < 15 / sqrt(100,000) = 0.0474), the USD 0.20 limit covers at least
+    // 4.2 standard errors.
     // QuantLib 1.43 blackFormula prepared offline for 366 ACT/365F days.
     let black_scholes = 10.46814838517915;
     let fixed = lookback(LookbackType::FixedStrike, expiry, expiry_only);
     let pv = fixed.value(&market, as_of).expect("pv").amount();
     assert!(
-        (pv - black_scholes).abs() < 0.45,
+        (pv - black_scholes).abs() < 0.20,
         "expiry-only fixed lookback {pv} vs Black-Scholes {black_scholes}"
     );
 

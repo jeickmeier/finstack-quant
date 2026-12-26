@@ -13,9 +13,10 @@
 use super::{
     ast::*,
     context::SimpleContext,
-    dag::{ExecKind, ExecutionPlan, OperandRef, ROOT_SLOT, RootSource, build_plan},
+    dag::{ExecutionPlan, InteriorOp, OperandRef, build_plan},
+    eval_functions,
 };
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 
 /// Compiled expression with a deduplicated execution plan.
 ///
@@ -44,103 +45,55 @@ pub struct CompiledExpr {
     plan: ExecutionPlan,
 }
 
-/// Zero-copy resolved input operand for one instruction.
-#[derive(Clone, Copy)]
-pub(super) enum Operand<'a> {
-    /// Borrowed input column or arena slot slice of length `num_rows`.
-    Slice { data: &'a [f64], has_nan: bool },
-    /// Finite scalar literal (never NaN, never infinite).
-    Scalar(f64),
+fn allocation_error(error: impl std::fmt::Display) -> crate::Error {
+    crate::Error::Validation(format!("could not allocate expression rows: {error}"))
 }
 
-impl<'a> Operand<'a> {
-    #[inline]
-    pub(super) fn has_nan(self) -> bool {
-        match self {
-            Self::Slice { has_nan, .. } => has_nan,
-            Self::Scalar(_) => false,
-        }
-    }
-
-    #[inline]
-    pub(super) fn get(self, row: usize) -> f64 {
-        match self {
-            Self::Slice { data, .. } => data[row],
-            Self::Scalar(v) => v,
-        }
+/// Apply one operation to one row of operands, or describe why it failed.
+fn apply(op: InteriorOp, args: [f64; 3]) -> Result<f64, String> {
+    let [a, b, c] = args;
+    match op {
+        InteriorOp::BinOp(op) => bin_op(op, a, b),
+        InteriorOp::UnaryOp(UnaryOp::Neg) => Ok(-a),
+        InteriorOp::UnaryOp(UnaryOp::Not) | InteriorOp::IfThenElse if a.is_nan() => Ok(f64::NAN),
+        InteriorOp::UnaryOp(UnaryOp::Not) => Ok(f64::from(a == 0.0)),
+        InteriorOp::IfThenElse => Ok(if a != 0.0 { b } else { c }),
+        InteriorOp::Call(function) => eval_functions::call(function, args),
     }
 }
 
-struct EvalInputs<'a> {
-    cols: &'a [&'a [f64]],
-    resolved_cols: &'a [usize],
-    input_has_nan: &'a [bool],
-    num_rows: usize,
-}
-
-struct ArenaSlices<'a> {
-    before: &'a [f64],
-    after: &'a [f64],
-    out_slot: usize,
-    slot_has_nan: &'a [bool],
-}
-
-impl<'a> ArenaSlices<'a> {
-    #[inline]
-    fn resolve(&self, inputs: &EvalInputs<'a>, operand: OperandRef) -> Operand<'a> {
-        match operand {
-            OperandRef::Column(c) => {
-                let col_idx = inputs.resolved_cols[c as usize];
-                Operand::Slice {
-                    data: inputs.cols[col_idx],
-                    has_nan: inputs.input_has_nan[col_idx],
-                }
-            }
-            OperandRef::Literal(bits) => Operand::Scalar(f64::from_bits(bits)),
-            OperandRef::Slot(s) => {
-                let s = s as usize;
-                debug_assert_ne!(s, self.out_slot);
-                let data = if s < self.out_slot {
-                    let start = s * inputs.num_rows;
-                    &self.before[start..start + inputs.num_rows]
-                } else {
-                    let start = (s - self.out_slot - 1) * inputs.num_rows;
-                    &self.after[start..start + inputs.num_rows]
-                };
-                Operand::Slice {
-                    data,
-                    has_nan: self.slot_has_nan[s],
-                }
-            }
-        }
+/// Binary operators: missing (NaN) operands give a missing result, except that
+/// `false AND missing` is false and `true OR missing` is true.
+fn bin_op(op: BinOp, l: f64, r: f64) -> Result<f64, String> {
+    use std::cmp::Ordering::Equal;
+    let is_true = |v: f64| v != 0.0 && !v.is_nan();
+    match op {
+        BinOp::And if l == 0.0 || r == 0.0 => return Ok(0.0),
+        BinOp::Or if is_true(l) || is_true(r) => return Ok(1.0),
+        _ if l.is_nan() || r.is_nan() => return Ok(f64::NAN),
+        BinOp::Div | BinOp::Mod if r == 0.0 => return Err(format!("{op:?} by zero")),
+        _ => {}
     }
-}
-
-#[inline]
-fn div_zero_err(node: u64, op: BinOp, row: usize) -> crate::Error {
-    crate::Error::ExpressionEvaluation {
-        node,
-        row,
-        message: format!("{op:?} by zero"),
+    let value = match op {
+        BinOp::Add => l + r,
+        BinOp::Sub => l - r,
+        BinOp::Mul => l * r,
+        BinOp::Div => l / r,
+        BinOp::Mod => l % r,
+        BinOp::Eq => f64::from(l.partial_cmp(&r) == Some(Equal)),
+        BinOp::Ne => f64::from(l.partial_cmp(&r) != Some(Equal)),
+        BinOp::Lt => f64::from(l < r),
+        BinOp::Le => f64::from(l <= r),
+        BinOp::Gt => f64::from(l > r),
+        BinOp::Ge => f64::from(l >= r),
+        // The deciding operands returned above.
+        BinOp::And => 1.0,
+        BinOp::Or => 0.0,
+    };
+    if value.is_infinite() {
+        return Err(format!("{op:?} produced a nonfinite value"));
     }
-}
-
-#[inline]
-fn nonfinite_bin_op_err(node: u64, op: BinOp, row: usize) -> crate::Error {
-    crate::Error::ExpressionEvaluation {
-        node,
-        row,
-        message: format!("{op:?} produced a nonfinite value"),
-    }
-}
-
-fn allocate_vec(len: usize, fill: f64) -> crate::Result<Vec<f64>> {
-    let mut values = Vec::new();
-    values.try_reserve_exact(len).map_err(|error| {
-        crate::Error::Validation(format!("could not allocate expression rows: {error}"))
-    })?;
-    values.resize(len, fill);
-    Ok(values)
+    Ok(value)
 }
 
 impl TryFrom<&Expr> for CompiledExpr {
@@ -212,7 +165,6 @@ impl CompiledExpr {
             )));
         }
 
-        let mut input_has_nan: SmallVec<[bool; 32]> = SmallVec::with_capacity(cols.len());
         for (index, column) in cols.iter().enumerate() {
             if column.len() != num_rows {
                 return Err(crate::Error::Validation(format!(
@@ -220,870 +172,53 @@ impl CompiledExpr {
                     column.len()
                 )));
             }
-            let mut all_finite = true;
-            for &v in *column {
-                all_finite &= v.is_finite();
-            }
-            if !all_finite && let Some(row) = column.iter().position(|value| value.is_infinite()) {
+            if let Some(row) = column.iter().position(|value| value.is_infinite()) {
                 return Err(crate::Error::Validation(format!(
                     "infinite value in column {index}, row {row}"
                 )));
             }
-            input_has_nan.push(!all_finite);
         }
 
-        let mut resolved_cols: SmallVec<[usize; 32]> = SmallVec::with_capacity(plan.columns.len());
+        let mut columns: SmallVec<[&[f64]; 32]> = SmallVec::with_capacity(plan.columns.len());
         for name in &plan.columns {
             let idx = ctx
                 .get_index(name)
                 .ok_or_else(|| crate::InputError::NotFound {
                     id: format!("expr column:{name}"),
                 })?;
-            resolved_cols.push(idx);
+            columns.push(cols[idx]);
         }
 
-        if num_rows == 0 {
-            return Ok(Vec::new());
-        }
-
-        match plan.root {
-            RootSource::Column(col_idx) => {
-                let mut result = Vec::new();
-                result.try_reserve_exact(num_rows).map_err(|error| {
-                    crate::Error::Validation(format!("could not allocate expression rows: {error}"))
-                })?;
-                result.extend_from_slice(cols[resolved_cols[col_idx as usize]]);
-                return Ok(result);
-            }
-            RootSource::Literal(bits) => {
-                return allocate_vec(num_rows, f64::from_bits(bits));
-            }
-            RootSource::Computed => {}
-        }
-
-        let arena_entries = num_rows.checked_mul(plan.num_slots).ok_or_else(|| {
+        // One segment of `num_rows` values per operation, in plan order.
+        let total = num_rows.checked_mul(plan.ops.len()).ok_or_else(|| {
             crate::Error::Validation("expression arena size overflows usize".into())
         })?;
-        let mut result = allocate_vec(num_rows, 0.0)?;
-        let inputs = EvalInputs {
-            cols,
-            resolved_cols: &resolved_cols,
-            input_has_nan: &input_has_nan,
-            num_rows,
+        let mut values: SmallVec<[f64; 64]> = SmallVec::new();
+        values.try_reserve_exact(total).map_err(allocation_error)?;
+        let read = |values: &[f64], operand: OperandRef, row: usize| match operand {
+            OperandRef::Column(column) => columns[column as usize][row],
+            OperandRef::Literal(value) => value,
+            OperandRef::Node(index) => values[index as usize * num_rows + row],
         };
-
-        if arena_entries == 0 {
-            Self::eval_ops_into(plan, &inputs, &mut [], &mut result)?;
-        } else if arena_entries <= 256 {
-            Self::eval_ops_stack::<256>(plan, &inputs, arena_entries, &mut result)?;
-        } else if arena_entries <= 1024 {
-            Self::eval_ops_stack::<1024>(plan, &inputs, arena_entries, &mut result)?;
-        } else {
-            let mut arena = allocate_vec(arena_entries, 0.0)?;
-            Self::eval_ops_into(plan, &inputs, &mut arena, &mut result)?;
-        }
-
-        Ok(result)
-    }
-
-    #[inline(never)]
-    fn eval_ops_stack<const N: usize>(
-        plan: &ExecutionPlan,
-        inputs: &EvalInputs<'_>,
-        arena_entries: usize,
-        result: &mut [f64],
-    ) -> crate::Result<()> {
-        let mut buf = [0.0_f64; N];
-        Self::eval_ops_into(plan, inputs, &mut buf[..arena_entries], result)
-    }
-
-    fn eval_ops_into(
-        plan: &ExecutionPlan,
-        inputs: &EvalInputs<'_>,
-        arena: &mut [f64],
-        result: &mut [f64],
-    ) -> crate::Result<()> {
-        let mut slot_has_nan: SmallVec<[bool; 16]> = smallvec![false; plan.num_slots];
-        let num_rows = inputs.num_rows;
-
         for op in &plan.ops {
-            let (out_slot, before, out, after) = if op.out_slot == ROOT_SLOT {
-                (usize::MAX, &arena[..], &mut result[..], &[][..])
-            } else {
-                let slot = op.out_slot as usize;
-                let (before, from_out) = arena.split_at_mut(slot * num_rows);
-                let (out, after) = from_out.split_at_mut(num_rows);
-                (slot, &before[..], out, &after[..])
-            };
-
-            let slices = ArenaSlices {
-                before,
-                after,
-                out_slot,
-                slot_has_nan: &slot_has_nan,
-            };
-            let node = u64::from(op.node_id);
-
-            let out_has_nan = match op.kind {
-                ExecKind::BinOp { op, left, right } => {
-                    let l = slices.resolve(inputs, left);
-                    let r = slices.resolve(inputs, right);
-                    Self::eval_bin_op_into(node, op, l, r, out)?
-                }
-                ExecKind::UnaryOp { op, operand } => {
-                    let x = slices.resolve(inputs, operand);
-                    Self::eval_unary_op_into(op, x, out)
-                }
-                ExecKind::IfThenElse {
-                    cond,
-                    then_val,
-                    else_val,
-                } => {
-                    let c = slices.resolve(inputs, cond);
-                    let t = slices.resolve(inputs, then_val);
-                    let e = slices.resolve(inputs, else_val);
-                    Self::eval_if_then_else_into(c, t, e, out)
-                }
-                ExecKind::UnaryFn { func, arg } => {
-                    let x = slices.resolve(inputs, arg);
-                    Self::eval_unary_fn_into(node, func, x, out)?
-                }
-                ExecKind::Pow { base, exp } => {
-                    let b = slices.resolve(inputs, base);
-                    let e = slices.resolve(inputs, exp);
-                    Self::eval_pow_into(node, b, e, out)?
-                }
-                ExecKind::Round { arg, digits } => {
-                    let x = slices.resolve(inputs, arg);
-                    Self::eval_round_into(node, x, digits, out)?
-                }
-                ExecKind::Clamp { arg, lo, hi } => {
-                    let x = slices.resolve(inputs, arg);
-                    let l = slices.resolve(inputs, lo);
-                    let h = slices.resolve(inputs, hi);
-                    Self::eval_clamp_into(node, x, l, h, out)?
-                }
-            };
-
-            if out_slot != usize::MAX {
-                slot_has_nan[out_slot] = out_has_nan;
+            for row in 0..num_rows {
+                let args = op.args.map(|operand| read(&values, operand, row));
+                let value =
+                    apply(op.op, args).map_err(|message| crate::Error::ExpressionEvaluation {
+                        node: u64::from(op.node_id),
+                        row,
+                        message,
+                    })?;
+                values.push(value);
             }
         }
 
-        Ok(())
-    }
-
-    fn eval_bin_op_scalar(node: u64, op: BinOp, l: f64, r: f64) -> crate::Result<f64> {
-        let value = match op {
-            BinOp::Div | BinOp::Mod if r == 0.0 => return Err(div_zero_err(node, op, 0)),
-            BinOp::Add => l + r,
-            BinOp::Sub => l - r,
-            BinOp::Mul => l * r,
-            BinOp::Div => l / r,
-            BinOp::Mod => l % r,
-            BinOp::Eq => f64::from(l.partial_cmp(&r) == Some(std::cmp::Ordering::Equal)),
-            BinOp::Ne => f64::from(l.partial_cmp(&r) != Some(std::cmp::Ordering::Equal)),
-            BinOp::Lt => f64::from(l < r),
-            BinOp::Le => f64::from(l <= r),
-            BinOp::Gt => f64::from(l > r),
-            BinOp::Ge => f64::from(l >= r),
-            BinOp::And => f64::from((l != 0.0) && (r != 0.0)),
-            BinOp::Or => f64::from((l != 0.0) || (r != 0.0)),
-        };
-        if value.is_infinite() {
-            return Err(nonfinite_bin_op_err(node, op, 0));
-        }
-        Ok(value)
-    }
-
-    fn eval_bin_op_into(
-        node: u64,
-        op: BinOp,
-        left: Operand<'_>,
-        right: Operand<'_>,
-        out: &mut [f64],
-    ) -> crate::Result<bool> {
-        match (left, right) {
-            (Operand::Scalar(l), Operand::Scalar(r)) => {
-                let value = Self::eval_bin_op_scalar(node, op, l, r)?;
-                out.fill(value);
-                Ok(false)
-            }
-            (
-                Operand::Slice {
-                    data: l,
-                    has_nan: l_nan,
-                },
-                Operand::Slice {
-                    data: r,
-                    has_nan: r_nan,
-                },
-            ) => Self::eval_bin_op_slice_slice(node, op, l, r, l_nan || r_nan, out),
-            (Operand::Slice { data: l, has_nan }, Operand::Scalar(r)) => {
-                Self::eval_bin_op_slice_scalar(node, op, l, r, has_nan, out)
-            }
-            (Operand::Scalar(l), Operand::Slice { data: r, has_nan }) => {
-                Self::eval_bin_op_scalar_slice(node, op, l, r, has_nan, out)
-            }
-        }
-    }
-
-    fn eval_bin_op_slice_slice(
-        node: u64,
-        op: BinOp,
-        l: &[f64],
-        r: &[f64],
-        has_nan: bool,
-        out: &mut [f64],
-    ) -> crate::Result<bool> {
-        match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul => {
-                let mut any_inf = false;
-                match (op, has_nan) {
-                    (BinOp::Add, false) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv + rv;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (BinOp::Add, true) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv + rv;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                    (BinOp::Sub, false) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv - rv;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (BinOp::Sub, true) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv - rv;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                    (_, false) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv * rv;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (_, true) => {
-                        for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                            let v = lv * rv;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                }
-                if any_inf && let Some(row) = out.iter().position(|v| v.is_infinite()) {
-                    return Err(nonfinite_bin_op_err(node, op, row));
-                }
-                Ok(has_nan)
-            }
-            BinOp::Div => {
-                if !has_nan {
-                    let mut any_nonfinite = false;
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        let q = lv / rv;
-                        any_nonfinite |= !q.is_finite();
-                        *o = q;
-                    }
-                    if any_nonfinite && let Some(row) = out.iter().position(|v| !v.is_finite()) {
-                        return Err(if r[row] == 0.0 {
-                            div_zero_err(node, op, row)
-                        } else {
-                            nonfinite_bin_op_err(node, op, row)
-                        });
-                    }
-                    Ok(false)
-                } else {
-                    let mut any_err = false;
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        let nan_in = lv.is_nan() | rv.is_nan();
-                        let q = lv / rv;
-                        any_err |= !nan_in & ((rv == 0.0) | q.is_infinite());
-                        *o = if nan_in { f64::NAN } else { q };
-                    }
-                    if any_err {
-                        for (row, (&lv, &rv)) in l.iter().zip(r).enumerate() {
-                            if lv.is_nan() || rv.is_nan() {
-                                continue;
-                            }
-                            if rv == 0.0 {
-                                return Err(div_zero_err(node, op, row));
-                            }
-                            if (lv / rv).is_infinite() {
-                                return Err(nonfinite_bin_op_err(node, op, row));
-                            }
-                        }
-                    }
-                    Ok(true)
-                }
-            }
-            BinOp::Mod => {
-                if !has_nan {
-                    for (row, ((o, &lv), &rv)) in out.iter_mut().zip(l).zip(r).enumerate() {
-                        if rv == 0.0 {
-                            return Err(div_zero_err(node, op, row));
-                        }
-                        *o = lv % rv;
-                    }
-                    Ok(false)
-                } else {
-                    for (row, ((o, &lv), &rv)) in out.iter_mut().zip(l).zip(r).enumerate() {
-                        if lv.is_nan() || rv.is_nan() {
-                            *o = f64::NAN;
-                        } else if rv == 0.0 {
-                            return Err(div_zero_err(node, op, row));
-                        } else {
-                            *o = lv % rv;
-                        }
-                    }
-                    Ok(true)
-                }
-            }
-            BinOp::Eq => {
-                if !has_nan {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = f64::from(lv.partial_cmp(&rv) == Some(std::cmp::Ordering::Equal));
-                    }
-                } else {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = if lv.is_nan() | rv.is_nan() {
-                            f64::NAN
-                        } else {
-                            f64::from(lv.partial_cmp(&rv) == Some(std::cmp::Ordering::Equal))
-                        };
-                    }
-                }
-                Ok(has_nan)
-            }
-            BinOp::Ne => {
-                if !has_nan {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = f64::from(lv.partial_cmp(&rv) != Some(std::cmp::Ordering::Equal));
-                    }
-                } else {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = if lv.is_nan() | rv.is_nan() {
-                            f64::NAN
-                        } else {
-                            f64::from(lv.partial_cmp(&rv) != Some(std::cmp::Ordering::Equal))
-                        };
-                    }
-                }
-                Ok(has_nan)
-            }
-            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                macro_rules! cmp_loop {
-                    ($cmp:tt) => {
-                        if !has_nan {
-                            for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                                *o = f64::from(lv $cmp rv);
-                            }
-                        } else {
-                            for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                                *o = if lv.is_nan() | rv.is_nan() {
-                                    f64::NAN
-                                } else {
-                                    f64::from(lv $cmp rv)
-                                };
-                            }
-                        }
-                    };
-                }
-                match op {
-                    BinOp::Lt => cmp_loop!(<),
-                    BinOp::Le => cmp_loop!(<=),
-                    BinOp::Gt => cmp_loop!(>),
-                    _ => cmp_loop!(>=),
-                }
-                Ok(has_nan)
-            }
-            BinOp::And => {
-                if !has_nan {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = f64::from((lv != 0.0) & (rv != 0.0));
-                    }
-                    Ok(false)
-                } else {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = if (lv == 0.0) | (rv == 0.0) {
-                            0.0
-                        } else if lv.is_nan() | rv.is_nan() {
-                            f64::NAN
-                        } else {
-                            1.0
-                        };
-                    }
-                    Ok(true)
-                }
-            }
-            BinOp::Or => {
-                if !has_nan {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        *o = f64::from((lv != 0.0) | (rv != 0.0));
-                    }
-                    Ok(false)
-                } else {
-                    for ((o, &lv), &rv) in out.iter_mut().zip(l).zip(r) {
-                        let lt = lv.abs() > 0.0;
-                        let rt = rv.abs() > 0.0;
-                        *o = if lt | rt {
-                            1.0
-                        } else if lv.is_nan() | rv.is_nan() {
-                            f64::NAN
-                        } else {
-                            0.0
-                        };
-                    }
-                    Ok(true)
-                }
-            }
-        }
-    }
-
-    fn eval_bin_op_slice_scalar(
-        node: u64,
-        op: BinOp,
-        l: &[f64],
-        r: f64,
-        has_nan: bool,
-        out: &mut [f64],
-    ) -> crate::Result<bool> {
-        match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul => {
-                let mut any_inf = false;
-                match (op, has_nan) {
-                    (BinOp::Add, false) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv + r;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (BinOp::Add, true) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv + r;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                    (BinOp::Sub, false) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv - r;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (BinOp::Sub, true) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv - r;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                    (_, false) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv * r;
-                            any_inf |= v.is_infinite();
-                            *o = v;
-                        }
-                    }
-                    (_, true) => {
-                        for (o, &lv) in out.iter_mut().zip(l) {
-                            let v = lv * r;
-                            any_inf |= v.is_infinite();
-                            *o = if v.is_nan() { f64::NAN } else { v };
-                        }
-                    }
-                }
-                if any_inf && let Some(row) = out.iter().position(|v| v.is_infinite()) {
-                    return Err(nonfinite_bin_op_err(node, op, row));
-                }
-                Ok(has_nan)
-            }
-            BinOp::Div => {
-                if r == 0.0 {
-                    if !has_nan {
-                        return Err(div_zero_err(node, op, 0));
-                    }
-                    if let Some(row) = l.iter().position(|v| !v.is_nan()) {
-                        return Err(div_zero_err(node, op, row));
-                    }
-                    out.fill(f64::NAN);
-                    return Ok(true);
-                }
-                let mut any_inf = false;
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        let v = lv / r;
-                        any_inf |= v.is_infinite();
-                        *o = v;
-                    }
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        let v = lv / r;
-                        any_inf |= v.is_infinite();
-                        *o = if v.is_nan() { f64::NAN } else { v };
-                    }
-                }
-                if any_inf && let Some(row) = out.iter().position(|v| v.is_infinite()) {
-                    return Err(nonfinite_bin_op_err(node, op, row));
-                }
-                Ok(has_nan)
-            }
-            BinOp::Mod => {
-                if r == 0.0 {
-                    if !has_nan {
-                        return Err(div_zero_err(node, op, 0));
-                    }
-                    if let Some(row) = l.iter().position(|v| !v.is_nan()) {
-                        return Err(div_zero_err(node, op, row));
-                    }
-                    out.fill(f64::NAN);
-                    return Ok(true);
-                }
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = lv % r;
-                    }
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = if lv.is_nan() { f64::NAN } else { lv % r };
-                    }
-                }
-                Ok(has_nan)
-            }
-            BinOp::Eq => {
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = f64::from(lv.partial_cmp(&r) == Some(std::cmp::Ordering::Equal));
-                    }
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = if lv.is_nan() {
-                            f64::NAN
-                        } else {
-                            f64::from(lv.partial_cmp(&r) == Some(std::cmp::Ordering::Equal))
-                        };
-                    }
-                }
-                Ok(has_nan)
-            }
-            BinOp::Ne => {
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = f64::from(lv.partial_cmp(&r) != Some(std::cmp::Ordering::Equal));
-                    }
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = if lv.is_nan() {
-                            f64::NAN
-                        } else {
-                            f64::from(lv.partial_cmp(&r) != Some(std::cmp::Ordering::Equal))
-                        };
-                    }
-                }
-                Ok(has_nan)
-            }
-            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                macro_rules! cmp_scalar_loop {
-                    ($cmp:tt) => {
-                        if !has_nan {
-                            for (o, &lv) in out.iter_mut().zip(l) {
-                                *o = f64::from(lv $cmp r);
-                            }
-                        } else {
-                            for (o, &lv) in out.iter_mut().zip(l) {
-                                *o = if lv.is_nan() {
-                                    f64::NAN
-                                } else {
-                                    f64::from(lv $cmp r)
-                                };
-                            }
-                        }
-                    };
-                }
-                match op {
-                    BinOp::Lt => cmp_scalar_loop!(<),
-                    BinOp::Le => cmp_scalar_loop!(<=),
-                    BinOp::Gt => cmp_scalar_loop!(>),
-                    _ => cmp_scalar_loop!(>=),
-                }
-                Ok(has_nan)
-            }
-            BinOp::And => {
-                if r == 0.0 {
-                    out.fill(0.0);
-                    return Ok(false);
-                }
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = f64::from(lv != 0.0);
-                    }
-                    Ok(false)
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = if lv == 0.0 {
-                            0.0
-                        } else if lv.is_nan() {
-                            f64::NAN
-                        } else {
-                            1.0
-                        };
-                    }
-                    Ok(true)
-                }
-            }
-            BinOp::Or => {
-                if r != 0.0 {
-                    out.fill(1.0);
-                    return Ok(false);
-                }
-                if !has_nan {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = f64::from(lv != 0.0);
-                    }
-                    Ok(false)
-                } else {
-                    for (o, &lv) in out.iter_mut().zip(l) {
-                        *o = if lv.abs() > 0.0 {
-                            1.0
-                        } else if lv.is_nan() {
-                            f64::NAN
-                        } else {
-                            0.0
-                        };
-                    }
-                    Ok(true)
-                }
-            }
-        }
-    }
-
-    fn eval_bin_op_scalar_slice(
-        node: u64,
-        op: BinOp,
-        l: f64,
-        r: &[f64],
-        has_nan: bool,
-        out: &mut [f64],
-    ) -> crate::Result<bool> {
-        match op {
-            BinOp::Add | BinOp::Mul | BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or => {
-                Self::eval_bin_op_slice_scalar(node, op, r, l, has_nan, out)
-            }
-            BinOp::Lt => Self::eval_bin_op_slice_scalar(node, BinOp::Gt, r, l, has_nan, out),
-            BinOp::Le => Self::eval_bin_op_slice_scalar(node, BinOp::Ge, r, l, has_nan, out),
-            BinOp::Gt => Self::eval_bin_op_slice_scalar(node, BinOp::Lt, r, l, has_nan, out),
-            BinOp::Ge => Self::eval_bin_op_slice_scalar(node, BinOp::Le, r, l, has_nan, out),
-            BinOp::Sub => {
-                let mut any_inf = false;
-                if !has_nan {
-                    for (o, &rv) in out.iter_mut().zip(r) {
-                        let v = l - rv;
-                        any_inf |= v.is_infinite();
-                        *o = v;
-                    }
-                } else {
-                    for (o, &rv) in out.iter_mut().zip(r) {
-                        let v = l - rv;
-                        any_inf |= v.is_infinite();
-                        *o = if v.is_nan() { f64::NAN } else { v };
-                    }
-                }
-                if any_inf && let Some(row) = out.iter().position(|v| v.is_infinite()) {
-                    return Err(nonfinite_bin_op_err(node, op, row));
-                }
-                Ok(has_nan)
-            }
-            BinOp::Div => {
-                if !has_nan {
-                    let mut any_nonfinite = false;
-                    for (o, &rv) in out.iter_mut().zip(r) {
-                        let q = l / rv;
-                        any_nonfinite |= !q.is_finite();
-                        *o = q;
-                    }
-                    if any_nonfinite && let Some(row) = out.iter().position(|v| !v.is_finite()) {
-                        return Err(if r[row] == 0.0 {
-                            div_zero_err(node, op, row)
-                        } else {
-                            nonfinite_bin_op_err(node, op, row)
-                        });
-                    }
-                    Ok(false)
-                } else {
-                    let mut any_err = false;
-                    for (o, &rv) in out.iter_mut().zip(r) {
-                        let nan_in = rv.is_nan();
-                        let q = l / rv;
-                        any_err |= !nan_in & ((rv == 0.0) | q.is_infinite());
-                        *o = if nan_in { f64::NAN } else { q };
-                    }
-                    if any_err {
-                        for (row, &rv) in r.iter().enumerate() {
-                            if rv.is_nan() {
-                                continue;
-                            }
-                            if rv == 0.0 {
-                                return Err(div_zero_err(node, op, row));
-                            }
-                            if (l / rv).is_infinite() {
-                                return Err(nonfinite_bin_op_err(node, op, row));
-                            }
-                        }
-                    }
-                    Ok(true)
-                }
-            }
-            BinOp::Mod => {
-                if !has_nan {
-                    for (row, (o, &rv)) in out.iter_mut().zip(r).enumerate() {
-                        if rv == 0.0 {
-                            return Err(div_zero_err(node, op, row));
-                        }
-                        *o = l % rv;
-                    }
-                    Ok(false)
-                } else {
-                    for (row, (o, &rv)) in out.iter_mut().zip(r).enumerate() {
-                        if rv.is_nan() {
-                            *o = f64::NAN;
-                        } else if rv == 0.0 {
-                            return Err(div_zero_err(node, op, row));
-                        } else {
-                            *o = l % rv;
-                        }
-                    }
-                    Ok(true)
-                }
-            }
-        }
-    }
-
-    #[inline]
-    fn eval_unary_op_into(op: UnaryOp, operand: Operand<'_>, out: &mut [f64]) -> bool {
-        match operand {
-            Operand::Scalar(v) => {
-                let value = match op {
-                    UnaryOp::Neg => -v,
-                    UnaryOp::Not => f64::from(v == 0.0),
-                };
-                out.fill(value);
-                false
-            }
-            Operand::Slice { data, has_nan } => match op {
-                UnaryOp::Neg => {
-                    for (o, &v) in out.iter_mut().zip(data) {
-                        *o = -v;
-                    }
-                    has_nan
-                }
-                UnaryOp::Not => {
-                    if !has_nan {
-                        for (o, &v) in out.iter_mut().zip(data) {
-                            *o = f64::from(v == 0.0);
-                        }
-                        false
-                    } else {
-                        for (o, &v) in out.iter_mut().zip(data) {
-                            *o = if v.is_nan() {
-                                f64::NAN
-                            } else {
-                                f64::from(v == 0.0)
-                            };
-                        }
-                        true
-                    }
-                }
-            },
-        }
-    }
-
-    fn eval_if_then_else_into(
-        cond: Operand<'_>,
-        then_op: Operand<'_>,
-        else_op: Operand<'_>,
-        out: &mut [f64],
-    ) -> bool {
-        let Operand::Slice {
-            data: c,
-            has_nan: c_nan,
-        } = cond
-        else {
-            let chosen = match cond {
-                Operand::Scalar(cv) if cv != 0.0 => then_op,
-                _ => else_op,
-            };
-            match chosen {
-                Operand::Slice { data, has_nan } => {
-                    out.copy_from_slice(data);
-                    return has_nan;
-                }
-                Operand::Scalar(v) => {
-                    out.fill(v);
-                    return false;
-                }
-            }
-        };
-
-        match (then_op, else_op, c_nan) {
-            (Operand::Slice { data: t, .. }, Operand::Slice { data: e, .. }, false) => {
-                for (((o, &cv), &tv), &ev) in out.iter_mut().zip(c).zip(t).zip(e) {
-                    *o = if cv != 0.0 { tv } else { ev };
-                }
-            }
-            (Operand::Slice { data: t, .. }, Operand::Slice { data: e, .. }, true) => {
-                for (((o, &cv), &tv), &ev) in out.iter_mut().zip(c).zip(t).zip(e) {
-                    let chosen = if cv != 0.0 { tv } else { ev };
-                    *o = if cv.is_nan() { f64::NAN } else { chosen };
-                }
-            }
-            (Operand::Slice { data: t, .. }, Operand::Scalar(ev), false) => {
-                for ((o, &cv), &tv) in out.iter_mut().zip(c).zip(t) {
-                    *o = if cv != 0.0 { tv } else { ev };
-                }
-            }
-            (Operand::Slice { data: t, .. }, Operand::Scalar(ev), true) => {
-                for ((o, &cv), &tv) in out.iter_mut().zip(c).zip(t) {
-                    let chosen = if cv != 0.0 { tv } else { ev };
-                    *o = if cv.is_nan() { f64::NAN } else { chosen };
-                }
-            }
-            (Operand::Scalar(tv), Operand::Slice { data: e, .. }, false) => {
-                for ((o, &cv), &ev) in out.iter_mut().zip(c).zip(e) {
-                    *o = if cv != 0.0 { tv } else { ev };
-                }
-            }
-            (Operand::Scalar(tv), Operand::Slice { data: e, .. }, true) => {
-                for ((o, &cv), &ev) in out.iter_mut().zip(c).zip(e) {
-                    let chosen = if cv != 0.0 { tv } else { ev };
-                    *o = if cv.is_nan() { f64::NAN } else { chosen };
-                }
-            }
-            (Operand::Scalar(tv), Operand::Scalar(ev), false) => {
-                for (o, &cv) in out.iter_mut().zip(c) {
-                    *o = if cv != 0.0 { tv } else { ev };
-                }
-            }
-            (Operand::Scalar(tv), Operand::Scalar(ev), true) => {
-                for (o, &cv) in out.iter_mut().zip(c) {
-                    let chosen = if cv != 0.0 { tv } else { ev };
-                    *o = if cv.is_nan() { f64::NAN } else { chosen };
-                }
-            }
-        }
-        c_nan || then_op.has_nan() || else_op.has_nan()
+        let mut result = Vec::new();
+        result
+            .try_reserve_exact(num_rows)
+            .map_err(allocation_error)?;
+        result.extend((0..num_rows).map(|row| read(&values, plan.root, row)));
+        Ok(result)
     }
 }
 
@@ -1243,7 +378,7 @@ mod tests {
             }
         };
 
-        // Slice x Slice
+        // Column x column
         let mut a = Vec::new();
         let mut b = Vec::new();
         for &lv in &vals {
@@ -1271,7 +406,7 @@ mod tests {
             assert_eq!(or_out[i].to_bits(), expected_or(a[i], b[i]).to_bits());
         }
 
-        // Slice x Scalar and Scalar x Slice for finite literals
+        // Column x literal and literal x column
         let single_ctx = SimpleContext::new(["a"]).unwrap();
         for &lit in &[0.0, -0.0, 1.0, -3.0] {
             let and_ls = CompiledExpr::new(Expr::bin_op(
@@ -1364,7 +499,7 @@ mod tests {
             "{err:?}"
         );
 
-        // All-NaN slice / 0.0 literal yields all NaNs.
+        // All-NaN column / 0.0 literal yields all NaNs.
         let single_ctx = SimpleContext::new(["a"]).unwrap();
         let div_zero = CompiledExpr::new(Expr::bin_op(
             BinOp::Div,
@@ -1377,7 +512,7 @@ mod tests {
             .unwrap();
         assert!(out.iter().all(|v| v.to_bits() == f64::NAN.to_bits()));
 
-        // Scalar / Slice with NaN and overflow precedence.
+        // Literal / column with NaN and overflow precedence.
         let scalar_div = CompiledExpr::new(Expr::bin_op(
             BinOp::Div,
             Expr::literal(f64::MAX),
@@ -1394,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn large_slot_heap_arena_fallback() {
+    fn two_thousand_rows_match_fixed_values() {
         let ctx = SimpleContext::new(["x", "y"]).unwrap();
         // Explicit x, y and difference-of-squares values for all 2,000 rows.
         // Offline exact rational arithmetic on half and quarter increments.
@@ -1404,7 +539,6 @@ mod tests {
         let x: Vec<_> = rows.iter().map(|row| row[0]).collect();
         let y: Vec<_> = rows.iter().map(|row| row[1]).collect();
 
-        // Uses >= 2 slots -> >= 4,000 arena entries (> 1,024 stack threshold).
         let sum = Expr::bin_op(BinOp::Add, Expr::column("x"), Expr::column("y"));
         let diff = Expr::bin_op(BinOp::Sub, Expr::column("x"), Expr::column("y"));
         let prod = Expr::bin_op(BinOp::Mul, sum, diff);

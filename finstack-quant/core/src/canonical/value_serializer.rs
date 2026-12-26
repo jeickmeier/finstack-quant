@@ -2,8 +2,8 @@
 //! floats instead of serializing them as `null`.
 //!
 //! Serializes any `Serialize` value in a single pass into compact, UTF-8,
-//! recursively key-sorted JSON bytes (or streams the root object directly into
-//! a SHA-256 hasher) without building an intermediate `serde_json::Value` DOM.
+//! recursively key-sorted JSON bytes without building an intermediate
+//! `serde_json::Value` DOM.
 
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -13,7 +13,6 @@ use serde::ser::{
     SerializeTuple, SerializeTupleStruct, SerializeTupleVariant,
 };
 use serde::{Serialize, Serializer};
-use sha2::{Digest, Sha256};
 
 use crate::NonFiniteKind;
 
@@ -25,29 +24,15 @@ const SERDE_JSON_RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
 pub(super) fn to_canonical_bytes<T: ?Sized + Serialize>(
     value: &T,
 ) -> Result<Vec<u8>, CanonicalValueError> {
-    let mut state = CanonicalState::new(None);
-    value.serialize(CanonicalSerializer {
-        state: &mut state,
-        is_root: true,
-    })?;
+    let mut state = CanonicalState {
+        buf: Vec::with_capacity(256),
+        tmp: Vec::new(),
+        entries: Vec::new(),
+        key_buf: String::new(),
+        str_scratch: String::new(),
+    };
+    value.serialize(CanonicalSerializer { state: &mut state })?;
     Ok(state.buf)
-}
-
-pub(super) fn hash_canonical<T: ?Sized + Serialize>(
-    value: &T,
-    hasher: &mut Sha256,
-) -> Result<(), CanonicalValueError> {
-    let mut state = CanonicalState::new(Some(hasher));
-    value.serialize(CanonicalSerializer {
-        state: &mut state,
-        is_root: true,
-    })?;
-    if !state.root_hashed
-        && let Some(hasher) = state.root_hasher.take()
-    {
-        hasher.update(&state.buf);
-    }
-    Ok(())
 }
 
 #[derive(Debug)]
@@ -89,43 +74,12 @@ impl KeyRef {
     }
 }
 
-struct CanonicalState<'h> {
+struct CanonicalState {
     buf: Vec<u8>,
     tmp: Vec<u8>,
     entries: Vec<(KeyRef, Range<usize>)>,
     key_buf: String,
     str_scratch: String,
-    root_hasher: Option<&'h mut Sha256>,
-    root_hashed: bool,
-}
-
-impl<'h> CanonicalState<'h> {
-    fn new(root_hasher: Option<&'h mut Sha256>) -> Self {
-        Self {
-            buf: Vec::with_capacity(256),
-            tmp: Vec::new(),
-            entries: Vec::new(),
-            key_buf: String::new(),
-            str_scratch: String::new(),
-            root_hasher,
-            root_hashed: false,
-        }
-    }
-}
-
-struct Sha256Writer<'a>(&'a mut Sha256);
-
-impl std::io::Write for Sha256Writer<'_> {
-    #[inline]
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.update(buf);
-        Ok(buf.len())
-    }
-
-    #[inline]
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
 }
 
 #[inline]
@@ -146,39 +100,20 @@ fn write_json_str_vec(buf: &mut Vec<u8>, s: &str) -> Result<(), CanonicalValueEr
     }
 }
 
-#[inline]
-fn write_json_str_hasher(hasher: &mut Sha256, s: &str) -> Result<(), CanonicalValueError> {
-    if !s
-        .as_bytes()
-        .iter()
-        .any(|&b| b < 0x20 || b == b'"' || b == b'\\')
-    {
-        hasher.update(b"\"");
-        hasher.update(s.as_bytes());
-        hasher.update(b"\"");
-        Ok(())
-    } else {
-        let mut writer = Sha256Writer(hasher);
-        serde_json::to_writer(&mut writer, s)
-            .map_err(|error| CanonicalValueError::Custom(error.to_string()))
-    }
+struct CanonicalSerializer<'a> {
+    state: &'a mut CanonicalState,
 }
 
-struct CanonicalSerializer<'a, 'h> {
-    state: &'a mut CanonicalState<'h>,
-    is_root: bool,
-}
-
-impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
+impl<'a> Serializer for CanonicalSerializer<'a> {
     type Ok = ();
     type Error = CanonicalValueError;
-    type SerializeSeq = SequenceSerializer<'a, 'h>;
-    type SerializeTuple = SequenceSerializer<'a, 'h>;
-    type SerializeTupleStruct = SequenceSerializer<'a, 'h>;
-    type SerializeTupleVariant = TupleVariantSerializer<'a, 'h>;
-    type SerializeMap = MapSerializer<'a, 'h>;
-    type SerializeStruct = StructSerializer<'a, 'h>;
-    type SerializeStructVariant = StructVariantSerializer<'a, 'h>;
+    type SerializeSeq = SequenceSerializer<'a>;
+    type SerializeTuple = SequenceSerializer<'a>;
+    type SerializeTupleStruct = SequenceSerializer<'a>;
+    type SerializeTupleVariant = TupleVariantSerializer<'a>;
+    type SerializeMap = MapSerializer<'a>;
+    type SerializeStruct = StructSerializer<'a>;
+    type SerializeStructVariant = StructVariantSerializer<'a>;
 
     fn serialize_bool(self, value: bool) -> Result<(), Self::Error> {
         self.state
@@ -325,10 +260,7 @@ impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
         self.state.buf.push(b'{');
         write_json_str_vec(&mut self.state.buf, variant)?;
         self.state.buf.push(b':');
-        value.serialize(CanonicalSerializer {
-            state: self.state,
-            is_root: false,
-        })?;
+        value.serialize(CanonicalSerializer { state: self.state })?;
         self.state.buf.push(b'}');
         Ok(())
     }
@@ -370,7 +302,7 @@ impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
     }
 
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
-        Ok(MapSerializer::new(self.state, self.is_root))
+        Ok(MapSerializer::new(self.state))
     }
 
     fn serialize_struct(
@@ -387,10 +319,7 @@ impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
                 inner,
             })
         } else {
-            Ok(StructSerializer::Canonical(MapSerializer::new(
-                self.state,
-                self.is_root,
-            )))
+            Ok(StructSerializer::Canonical(MapSerializer::new(self.state)))
         }
     }
 
@@ -405,7 +334,7 @@ impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
         write_json_str_vec(&mut self.state.buf, variant)?;
         self.state.buf.push(b':');
         Ok(StructVariantSerializer {
-            map: MapSerializer::new(self.state, false),
+            map: MapSerializer::new(self.state),
         })
     }
 
@@ -421,12 +350,12 @@ impl<'a, 'h> Serializer for CanonicalSerializer<'a, 'h> {
     }
 }
 
-struct SequenceSerializer<'a, 'h> {
-    state: &'a mut CanonicalState<'h>,
+struct SequenceSerializer<'a> {
+    state: &'a mut CanonicalState,
     first: bool,
 }
 
-impl SerializeSeq for SequenceSerializer<'_, '_> {
+impl SerializeSeq for SequenceSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -435,10 +364,7 @@ impl SerializeSeq for SequenceSerializer<'_, '_> {
             self.state.buf.push(b',');
         }
         self.first = false;
-        value.serialize(CanonicalSerializer {
-            state: self.state,
-            is_root: false,
-        })
+        value.serialize(CanonicalSerializer { state: self.state })
     }
 
     fn end(self) -> Result<(), Self::Error> {
@@ -447,7 +373,7 @@ impl SerializeSeq for SequenceSerializer<'_, '_> {
     }
 }
 
-impl SerializeTuple for SequenceSerializer<'_, '_> {
+impl SerializeTuple for SequenceSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -460,7 +386,7 @@ impl SerializeTuple for SequenceSerializer<'_, '_> {
     }
 }
 
-impl SerializeTupleStruct for SequenceSerializer<'_, '_> {
+impl SerializeTupleStruct for SequenceSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -473,12 +399,12 @@ impl SerializeTupleStruct for SequenceSerializer<'_, '_> {
     }
 }
 
-struct TupleVariantSerializer<'a, 'h> {
-    state: &'a mut CanonicalState<'h>,
+struct TupleVariantSerializer<'a> {
+    state: &'a mut CanonicalState,
     first: bool,
 }
 
-impl SerializeTupleVariant for TupleVariantSerializer<'_, '_> {
+impl SerializeTupleVariant for TupleVariantSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -487,10 +413,7 @@ impl SerializeTupleVariant for TupleVariantSerializer<'_, '_> {
             self.state.buf.push(b',');
         }
         self.first = false;
-        value.serialize(CanonicalSerializer {
-            state: self.state,
-            is_root: false,
-        })
+        value.serialize(CanonicalSerializer { state: self.state })
     }
 
     fn end(self) -> Result<(), Self::Error> {
@@ -499,17 +422,16 @@ impl SerializeTupleVariant for TupleVariantSerializer<'_, '_> {
     }
 }
 
-struct MapSerializer<'a, 'h> {
-    state: &'a mut CanonicalState<'h>,
+struct MapSerializer<'a> {
+    state: &'a mut CanonicalState,
     buf_mark: usize,
     entries_mark: usize,
     key_mark: usize,
-    is_root: bool,
     next_key: Option<KeyRef>,
 }
 
-impl<'a, 'h> MapSerializer<'a, 'h> {
-    fn new(state: &'a mut CanonicalState<'h>, is_root: bool) -> Self {
+impl<'a> MapSerializer<'a> {
+    fn new(state: &'a mut CanonicalState) -> Self {
         let buf_mark = state.buf.len();
         let entries_mark = state.entries.len();
         let key_mark = state.key_buf.len();
@@ -518,12 +440,11 @@ impl<'a, 'h> MapSerializer<'a, 'h> {
             buf_mark,
             entries_mark,
             key_mark,
-            is_root,
             next_key: None,
         }
     }
 
-    fn finish(self) -> Result<&'a mut CanonicalState<'h>, CanonicalValueError> {
+    fn finish(self) -> Result<&'a mut CanonicalState, CanonicalValueError> {
         let state = self.state;
         let entries_mark = self.entries_mark;
         let key_mark = self.key_mark;
@@ -531,14 +452,7 @@ impl<'a, 'h> MapSerializer<'a, 'h> {
         let entries = &mut state.entries[entries_mark..];
 
         if entries.is_empty() {
-            if self.is_root
-                && let Some(hasher) = state.root_hasher.take()
-            {
-                hasher.update(b"{}");
-                state.root_hashed = true;
-            } else {
-                state.buf.extend_from_slice(b"{}");
-            }
+            state.buf.extend_from_slice(b"{}");
             state.entries.truncate(entries_mark);
             state.key_buf.truncate(key_mark);
             return Ok(state);
@@ -555,61 +469,31 @@ impl<'a, 'h> MapSerializer<'a, 'h> {
         }
 
         let len = entries.len();
-        if self.is_root
-            && let Some(hasher) = state.root_hasher.take()
-        {
-            debug_assert_eq!(buf_mark, 0);
-            hasher.update(b"{");
-            let mut emitted = false;
-            for i in 0..len {
-                let key = entries[i].0.as_str(key_buf);
-                if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
-                    continue;
-                }
-                if emitted {
-                    hasher.update(b",");
-                }
-                emitted = true;
-                write_json_str_hasher(hasher, key)?;
-                hasher.update(b":");
-                let range = &entries[i].1;
-                hasher.update(&state.buf[range.start..range.end]);
+        state.tmp.clear();
+        let val_bytes = state.buf.len().saturating_sub(buf_mark);
+        state.tmp.reserve(val_bytes + len * 16 + 2);
+        state.tmp.push(b'{');
+        let mut emitted = false;
+        for i in 0..len {
+            let key = entries[i].0.as_str(key_buf);
+            if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
+                continue;
             }
-            hasher.update(b"}");
-            state.root_hashed = true;
-            state.buf.truncate(buf_mark);
-        } else {
-            state.tmp.clear();
-            let val_bytes = state.buf.len().saturating_sub(buf_mark);
-            state.tmp.reserve(val_bytes + len * 16 + 2);
-            state.tmp.push(b'{');
-            let mut emitted = false;
-            for i in 0..len {
-                let key = entries[i].0.as_str(key_buf);
-                if i + 1 < len && key == entries[i + 1].0.as_str(key_buf) {
-                    continue;
-                }
-                if emitted {
-                    state.tmp.push(b',');
-                }
-                emitted = true;
-                write_json_str_vec(&mut state.tmp, key)?;
-                state.tmp.push(b':');
-                let range = &entries[i].1;
-                state
-                    .tmp
-                    .extend_from_slice(&state.buf[range.start..range.end]);
+            if emitted {
+                state.tmp.push(b',');
             }
-            state.tmp.push(b'}');
-
-            if self.is_root {
-                debug_assert_eq!(buf_mark, 0);
-                std::mem::swap(&mut state.buf, &mut state.tmp);
-            } else {
-                state.buf.truncate(buf_mark);
-                state.buf.extend_from_slice(&state.tmp);
-            }
+            emitted = true;
+            write_json_str_vec(&mut state.tmp, key)?;
+            state.tmp.push(b':');
+            let range = &entries[i].1;
+            state
+                .tmp
+                .extend_from_slice(&state.buf[range.start..range.end]);
         }
+        state.tmp.push(b'}');
+
+        state.buf.truncate(buf_mark);
+        state.buf.extend_from_slice(&state.tmp);
 
         state.entries.truncate(entries_mark);
         state.key_buf.truncate(key_mark);
@@ -619,15 +503,15 @@ impl<'a, 'h> MapSerializer<'a, 'h> {
 
 type SerdeJsonStructSerializer = <serde_json::value::Serializer as Serializer>::SerializeStruct;
 
-enum StructSerializer<'a, 'h> {
-    Canonical(MapSerializer<'a, 'h>),
+enum StructSerializer<'a> {
+    Canonical(MapSerializer<'a>),
     RawValue {
-        state: &'a mut CanonicalState<'h>,
+        state: &'a mut CanonicalState,
         inner: SerdeJsonStructSerializer,
     },
 }
 
-impl SerializeStruct for StructSerializer<'_, '_> {
+impl SerializeStruct for StructSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -658,7 +542,7 @@ impl SerializeStruct for StructSerializer<'_, '_> {
     }
 }
 
-impl SerializeMap for MapSerializer<'_, '_> {
+impl SerializeMap for MapSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -677,10 +561,7 @@ impl SerializeMap for MapSerializer<'_, '_> {
             )
         })?;
         let val_start = self.state.buf.len();
-        value.serialize(CanonicalSerializer {
-            state: self.state,
-            is_root: false,
-        })?;
+        value.serialize(CanonicalSerializer { state: self.state })?;
         let val_end = self.state.buf.len();
         self.state.entries.push((key, val_start..val_end));
         Ok(())
@@ -697,7 +578,7 @@ impl SerializeMap for MapSerializer<'_, '_> {
     }
 }
 
-impl SerializeStruct for MapSerializer<'_, '_> {
+impl SerializeStruct for MapSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 
@@ -707,10 +588,7 @@ impl SerializeStruct for MapSerializer<'_, '_> {
         value: &T,
     ) -> Result<(), Self::Error> {
         let val_start = self.state.buf.len();
-        value.serialize(CanonicalSerializer {
-            state: self.state,
-            is_root: false,
-        })?;
+        value.serialize(CanonicalSerializer { state: self.state })?;
         let val_end = self.state.buf.len();
         self.state
             .entries
@@ -724,11 +602,11 @@ impl SerializeStruct for MapSerializer<'_, '_> {
     }
 }
 
-struct StructVariantSerializer<'a, 'h> {
-    map: MapSerializer<'a, 'h>,
+struct StructVariantSerializer<'a> {
+    map: MapSerializer<'a>,
 }
 
-impl SerializeStructVariant for StructVariantSerializer<'_, '_> {
+impl SerializeStructVariant for StructVariantSerializer<'_> {
     type Ok = ();
     type Error = CanonicalValueError;
 

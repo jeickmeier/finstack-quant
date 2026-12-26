@@ -336,7 +336,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_packager(package_cashflow_schema)
     .with_summary(
-        "Optional ex-coupon rule and coupon frequency for linear quotation of the original cash coupon.",
+        "Optional ex-coupon rule for linear quotation of the original cash coupon.",
     )
     .with_examples(accrual_config_examples),
     finstack_quant_core::schema_artifact!(
@@ -474,7 +474,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     )
     .with_packager(package_cashflow_schema)
     .with_summary(
-        "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
+        "Sized principal, binding constraint, replayable amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",
     )
     .with_examples(sculpted_debt_result_examples),
     finstack_quant_core::schema_artifact!(

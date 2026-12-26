@@ -37,7 +37,7 @@ pub fn level_payment_per_unit(period_rate: f64, periods: f64) -> f64 {
 /// * `age_months` - Months from the loan's origination to the period opening.
 /// * `amortization_term_months` - Schedule length from origination, when the
 ///   loan carries one.
-/// * `months_to_maturity` - Months from the period's payment date to the
+/// * `months_to_maturity` - Months from the period's unadjusted end to the
 ///   loan's maturity, used when no term is given (the schedule then ends at
 ///   maturity, counting the current period).
 /// * `months_per_period` - Payment period length in months (at least 1).

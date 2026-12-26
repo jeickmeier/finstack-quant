@@ -142,33 +142,6 @@ where
         .serialize(serializer)
 }
 
-/// Deserialize a finite probability in the open interval `(0, 1)`.
-///
-/// # Arguments
-///
-/// * `deserializer` - Serde input containing a JSON number in `(0, 1)`.
-pub fn deserialize_open_unit_interval_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    OpenUnitIntervalF64Wire::deserialize(deserializer).map(OpenUnitIntervalF64Wire::into_inner)
-}
-
-/// Serialize a finite probability in the open interval `(0, 1)`.
-///
-/// # Arguments
-///
-/// * `value` - Probability that must lie strictly between zero and one.
-/// * `serializer` - Serde destination for the validated probability.
-pub fn serialize_open_unit_interval_f64<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    OpenUnitIntervalF64Wire::try_from(*value)
-        .map_err(serde::ser::Error::custom)?
-        .serialize(serializer)
-}
-
 /// Deserialize a finite tail confidence strictly in `(0.5, 1)`.
 ///
 /// # Arguments

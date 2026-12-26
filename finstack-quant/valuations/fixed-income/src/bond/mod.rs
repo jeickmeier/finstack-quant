@@ -49,7 +49,8 @@
 //!
 //! - **quote_date** = `as_of + settlement_days` (or `as_of` if no settlement convention)
 //! - **accrued_at_quote_date** = accrued interest computed at quote_date
-//! - **dirty_price** = clean_price * notional / 100 + accrued_at_quote_date
+//! - **dirty_price** = clean_price * principal outstanding at the quote date / 100
+//!   + accrued_at_quote_date
 //!
 //! This separation ensures that:
 //! 1. Curve discounting always uses `as_of` as the anchor

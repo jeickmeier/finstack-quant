@@ -3,6 +3,7 @@
 - Decision status: **Accepted — complete RNG/bridge/Poisson package, 2026-11-08**.
 - Implementation status: **Observed; reconciliation pending**, within the path scope below.
 - Validation status: **Production evidence inspected/located, not executed**. Independent arithmetic/conditional-Gaussian references and read-only RNG/bridge/count/caller reviews were completed on2026-11-08; these do not certify production random streams, numerical range or financial models.
+- Caller helper added 2026-12-21: `path_stream(path)`, the SplitMix64 output for state `path`, gives covenant, DCC and Bayesian VAR simulations one stream per short path. PCG streams with neighbouring selectors start out correlated. Clauses 2 and 17 stand: `Pcg64Rng::new` keeps its direct mapping, and each caller chooses its stream.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Slice scope and coverage](README.md).
 
 ## Scope and input domain

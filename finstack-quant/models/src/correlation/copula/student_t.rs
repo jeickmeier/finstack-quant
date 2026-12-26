@@ -22,7 +22,7 @@
 //! `[Z, W]` so the semi-analytic engine prices the true shared-W t-copula:
 //! - Outer integral over W ~ Gamma(ν/2, ν/2) using Gauss-Laguerre quadrature
 //! - Inner Gaussian integration over Z conditional on W
-//! - [`Copula::conditional_default_prob`] dispatches a 2-length `[z, w]`
+//! - [`super::spec::Copula::conditional_default_prob`] dispatches a 2-length `[z, w]`
 //!   realization to the (Z, W)-conditional `Φ((c·√W − √ρ·Z)/√(1−ρ))`
 //!
 //! Conditional independence across names holds only given **both** Z and W.
@@ -38,151 +38,12 @@
 //! - Correlation-dependent credit valuation: `docs/REFERENCES.md#hull-predescu-white-2005`
 //!
 
-use super::Copula;
 use finstack_quant_core::math::distributions::chi_squared_quantile;
 use finstack_quant_core::math::special_functions::student_t_cdf;
 #[cfg(test)]
 use finstack_quant_core::math::special_functions::student_t_inv_cdf;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use nalgebra::{DMatrix, SymmetricEigen};
-
-/// Student-t copula with configurable degrees of freedom.
-///
-/// Captures tail dependence - the tendency for defaults to cluster
-/// during market stress more than Gaussian correlation predicts.
-///
-/// Implements the standard multivariate t-copula (shared mixing variable)
-/// per Demarta & McNeil (2005).
-///
-/// # References
-///
-/// - `docs/REFERENCES.md#demarta-mcneil-2005-t-copula` `docs/REFERENCES.md#mcneil-frey-embrechts-qrm`
-/// - `docs/REFERENCES.md#hull-predescu-white-2005`
-#[derive(Clone, Debug)]
-pub struct StudentTCopula {
-    /// Degrees of freedom (ν > 2 required for finite variance)
-    degrees_of_freedom: f64,
-}
-
-impl StudentTCopula {
-    /// Create a Student-t copula with specified degrees of freedom.
-    ///
-    /// # Arguments
-    /// * `df` - Finite degrees of freedom in `(2, 1e8]`.
-    ///
-    /// # Returns
-    ///
-    /// A Student-t copula with `df` degrees of freedom.
-    ///
-    /// # Errors
-    /// Returns [`crate::correlation::Error::InvalidStudentTDegreesOfFreedom`] if `df` is nonfinite or outside `(2, 1e8]`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_models::correlation::{Copula, StudentTCopula};
-    ///
-    /// let copula = StudentTCopula::new(5.0).expect("valid df");
-    /// let lambda = copula.tail_dependence(0.50).unwrap();
-    ///
-    /// assert!(lambda > 0.0);
-    /// ```
-    pub fn new(df: f64) -> crate::correlation::Result<Self> {
-        super::spec::validate_student_t_degrees_of_freedom(df)?;
-        Ok(Self {
-            degrees_of_freedom: df,
-        })
-    }
-
-    /// Compute quadrature for W ~ Gamma(ν/2, ν/2) integration.
-    ///
-    /// W = χ²(ν)/ν has a Gamma(ν/2, 2/ν) distribution (shape=ν/2, scale=2/ν).
-    ///
-    /// The density is: f(w) = (ν/2)^{ν/2} / Γ(ν/2) · w^{ν/2-1} · exp(-νw/2)
-    ///
-    /// Using the substitution u = νw/2 (so w = 2u/ν, dw = 2/ν du):
-    /// ∫ g(w) f(w) dw = ∫ g(2u/ν) · u^{ν/2-1} · exp(-u) / Γ(ν/2) du
-    ///
-    /// Generalized Laguerre polynomials absorb the full Gamma weight. Their
-    /// Golub-Welsch Jacobi matrix is formed directly in `W = u / shape`
-    /// coordinates, keeping its entries finite even for very large ν. Squared
-    /// first components of its orthonormal eigenvectors are probability weights:
-    /// no Gamma function, density reweighting, or node filtering is required.
-    ///
-    /// # Arguments
-    ///
-    /// * `nu` - Student-t degrees of freedom in `(2, 1e8]`.
-    /// * `order` - Number of scale nodes from 10 through 64.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid inputs, eigensolver nonconvergence, or a rule
-    /// whose nodes, weights or first two moments fail numerical checks.
-    pub fn mixing_quadrature(nu: f64, order: u8) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
-        super::spec::validate_student_t_degrees_of_freedom(nu)?;
-        let effective_n = usize::from(order);
-        if !(MIN_LAGUERRE_ORDER..=MAX_LAGUERRE_ORDER).contains(&effective_n) {
-            return Err(finstack_quant_core::Error::Validation(
-                "Student-t mixing order must be in 10..=64".into(),
-            ));
-        }
-        let shape = nu / 2.0;
-        // Diagonalize the centered mixing variable W - 1. As nu grows,
-        // the spread of the nodes shrinks like 1/sqrt(nu). Rounding the
-        // diagonal near one before diagonalization then contaminates the
-        // eigenvectors and hence the weights. A scalar shift preserves
-        // the eigenvectors exactly and is restored only for the nodes.
-        let mut jacobi = DMatrix::<f64>::zeros(effective_n, effective_n);
-        for k in 0..effective_n {
-            let k_float = k as f64;
-            jacobi[(k, k)] = 2.0 * k_float / shape;
-            if k > 0 {
-                let off_diagonal = ((k_float / shape) * (1.0 + (k_float - 1.0) / shape)).sqrt();
-                jacobi[(k, k - 1)] = off_diagonal;
-                jacobi[(k - 1, k)] = off_diagonal;
-            }
-        }
-        let eigen = SymmetricEigen::try_new(jacobi, f64::EPSILON, 8192).ok_or_else(|| {
-            finstack_quant_core::Error::Internal(
-                "Student-t mixing quadrature eigensolver did not converge".into(),
-            )
-        })?;
-        let mut nodes_weights: Vec<_> = (0..effective_n)
-            .map(|index| {
-                let first_component = eigen.eigenvectors[(0, index)];
-                (
-                    1.0 + eigen.eigenvalues[index],
-                    first_component * first_component,
-                )
-            })
-            .collect();
-        nodes_weights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let mut mass = NeumaierAccumulator::new();
-        let mut mean = NeumaierAccumulator::new();
-        let mut variance = NeumaierAccumulator::new();
-        let mut previous = 0.0;
-        for &(node, weight) in &nodes_weights {
-            if !node.is_finite() || node <= previous || !weight.is_finite() || weight <= 0.0 {
-                return Err(finstack_quant_core::Error::Internal(
-                    "Student-t mixing quadrature has unresolved nodes or weights".into(),
-                ));
-            }
-            mass.add(weight)?;
-            mean.add(weight * node)?;
-            variance.add(weight * (node - 1.0).powi(2))?;
-            previous = node;
-        }
-        if (mass.get_total()? - 1.0).abs() > 1e-12
-            || (mean.get_total()? - 1.0).abs() > 1e-12
-            || (variance.get_total()? * shape - 1.0).abs() > 1e-8
-        {
-            return Err(finstack_quant_core::Error::Internal(
-                "Student-t mixing quadrature failed its moment checks".into(),
-            ));
-        }
-        Ok(nodes_weights)
-    }
-}
 
 /// Floor on the Student-t copula's Gauss-Laguerre outer-integration order.
 ///
@@ -196,58 +57,137 @@ const MIN_LAGUERRE_ORDER: usize = 10;
 /// erode reliable weight recovery for the highest-index nodes.
 const MAX_LAGUERRE_ORDER: usize = 64;
 
-impl Copula for StudentTCopula {
-    fn spec(&self) -> crate::correlation::CopulaSpec {
-        crate::correlation::CopulaSpec::StudentT {
-            degrees_of_freedom: self.degrees_of_freedom,
+/// Compute quadrature for W ~ Gamma(ν/2, ν/2) integration.
+///
+/// W = χ²(ν)/ν has a Gamma(ν/2, 2/ν) distribution (shape=ν/2, scale=2/ν).
+///
+/// The density is: f(w) = (ν/2)^{ν/2} / Γ(ν/2) · w^{ν/2-1} · exp(-νw/2)
+///
+/// Using the substitution u = νw/2 (so w = 2u/ν, dw = 2/ν du):
+/// ∫ g(w) f(w) dw = ∫ g(2u/ν) · u^{ν/2-1} · exp(-u) / Γ(ν/2) du
+///
+/// Generalized Laguerre polynomials absorb the full Gamma weight. Their
+/// Golub-Welsch Jacobi matrix is formed directly in `W = u / shape`
+/// coordinates, keeping its entries finite even for very large ν. Squared
+/// first components of its orthonormal eigenvectors are probability weights:
+/// no Gamma function, density reweighting, or node filtering is required.
+///
+/// # Arguments
+///
+/// * `nu` - Student-t degrees of freedom in `(2, 1e8]`.
+/// * `order` - Number of scale nodes from 10 through 64.
+///
+/// # Errors
+///
+/// Returns an error for invalid inputs, eigensolver nonconvergence, or a rule
+/// whose nodes, weights or first two moments fail numerical checks.
+pub fn student_t_mixing_quadrature(
+    nu: f64,
+    order: u8,
+) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
+    super::spec::validate_student_t_degrees_of_freedom(nu)?;
+    let effective_n = usize::from(order);
+    if !(MIN_LAGUERRE_ORDER..=MAX_LAGUERRE_ORDER).contains(&effective_n) {
+        return Err(finstack_quant_core::Error::Validation(
+            "Student-t mixing order must be in 10..=64".into(),
+        ));
+    }
+    let shape = nu / 2.0;
+    // Diagonalize the centered mixing variable W - 1. As nu grows,
+    // the spread of the nodes shrinks like 1/sqrt(nu). Rounding the
+    // diagonal near one before diagonalization then contaminates the
+    // eigenvectors and hence the weights. A scalar shift preserves
+    // the eigenvectors exactly and is restored only for the nodes.
+    let mut jacobi = DMatrix::<f64>::zeros(effective_n, effective_n);
+    for k in 0..effective_n {
+        let k_float = k as f64;
+        jacobi[(k, k)] = 2.0 * k_float / shape;
+        if k > 0 {
+            let off_diagonal = ((k_float / shape) * (1.0 + (k_float - 1.0) / shape)).sqrt();
+            jacobi[(k, k - 1)] = off_diagonal;
+            jacobi[(k - 1, k)] = off_diagonal;
         }
     }
-    fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
-        // Variance-mixture representation of the multivariate t-copula:
-        // every name shares W = χ²(ν)/ν. Inverse-CDF sampling from a single
-        // uniform keeps the draw deterministic and order-stable (no rejection
-        // loop), which is required for bit-identical serial/parallel results.
-        super::validate_mixing_uniform(u01)?;
-        let nu = self.degrees_of_freedom;
-        let mixing = chi_squared_quantile(u01, nu)? / nu;
-        if !mixing.is_finite() || mixing <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Student-t mixing transform must produce a finite positive value, got {mixing}"
-            )));
+    let eigen = SymmetricEigen::try_new(jacobi, f64::EPSILON, 8192).ok_or_else(|| {
+        finstack_quant_core::Error::Internal(
+            "Student-t mixing quadrature eigensolver did not converge".into(),
+        )
+    })?;
+    let mut nodes_weights: Vec<_> = (0..effective_n)
+        .map(|index| {
+            let first_component = eigen.eigenvectors[(0, index)];
+            (
+                1.0 + eigen.eigenvalues[index],
+                first_component * first_component,
+            )
+        })
+        .collect();
+    nodes_weights.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut mass = NeumaierAccumulator::new();
+    let mut mean = NeumaierAccumulator::new();
+    let mut variance = NeumaierAccumulator::new();
+    let mut previous = 0.0;
+    for &(node, weight) in &nodes_weights {
+        if !node.is_finite() || node <= previous || !weight.is_finite() || weight <= 0.0 {
+            return Err(finstack_quant_core::Error::Internal(
+                "Student-t mixing quadrature has unresolved nodes or weights".into(),
+            ));
         }
-        Ok(mixing)
+        mass.add(weight)?;
+        mean.add(weight * node)?;
+        variance.add(weight * (node - 1.0).powi(2))?;
+        previous = node;
     }
+    if (mass.get_total()? - 1.0).abs() > 1e-12
+        || (mean.get_total()? - 1.0).abs() > 1e-12
+        || (variance.get_total()? * shape - 1.0).abs() > 1e-8
+    {
+        return Err(finstack_quant_core::Error::Internal(
+            "Student-t mixing quadrature failed its moment checks".into(),
+        ));
+    }
+    Ok(nodes_weights)
+}
+/// Shared scale `W = χ²(ν)/ν` at one uniform draw.
+pub(super) fn mixing_scale(nu: f64, u01: f64) -> finstack_quant_core::Result<f64> {
+    let mixing = chi_squared_quantile(u01, nu)? / nu;
+    if !mixing.is_finite() || mixing <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Student-t mixing transform must produce a finite positive value, got {mixing}"
+        )));
+    }
+    Ok(mixing)
+}
 
-    fn model_name(&self) -> &'static str {
-        "Student-t Copula"
-    }
-
-    fn tail_dependence(&self, correlation: f64) -> finstack_quant_core::Result<f64> {
-        finstack_quant_core::validation::validate_f64_unit_interval(correlation, "correlation")?;
-        if correlation >= 1.0 {
-            return Ok(1.0);
-        }
-        let df = self.degrees_of_freedom + 1.0;
-        let arg = -(df * (1.0 - correlation) / (1.0 + correlation)).sqrt();
-        Ok(2.0 * student_t_cdf(arg, df)?)
-    }
+/// Tail coefficient for a correlation below one.
+pub(super) fn tail_dependence(nu: f64, correlation: f64) -> finstack_quant_core::Result<f64> {
+    let df = nu + 1.0;
+    let arg = -(df * (1.0 - correlation) / (1.0 + correlation)).sqrt();
+    Ok(2.0 * student_t_cdf(arg, df)?)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Copula, CopulaSpec};
     use super::*;
+
+    fn copula(degrees_of_freedom: f64) -> Copula {
+        CopulaSpec::StudentT { degrees_of_freedom }
+            .build()
+            .expect("valid df")
+    }
 
     #[test]
     fn mixing_orders_and_degrees_of_freedom_validate() {
         for bad_order in [0, 9, 65] {
-            assert!(StudentTCopula::mixing_quadrature(4.0, bad_order).is_err());
+            assert!(student_t_mixing_quadrature(4.0, bad_order).is_err());
         }
-        assert!(StudentTCopula::new(1e8_f64.next_up()).is_err());
+        assert!(CopulaSpec::student_t(1e8_f64.next_up()).is_err());
     }
 
     #[test]
     fn mixing_lower_tail_is_positive_and_inversion_failures_propagate() {
-        let mut copula = StudentTCopula::new(2.00001).expect("valid df");
+        let copula = copula(2.00001);
         for u in [1e-15, 1e-12, 1e-6, 0.5, 1.0 - 1e-12] {
             let mixing = copula.sample_mixing(u).expect("resolvable mixing tail");
             assert!(mixing.is_finite() && mixing > 0.0);
@@ -257,14 +197,13 @@ mod tests {
         // Exercise the numerical-transform failure itself, separately from
         // uniform validation: this must not substitute the mean W=1.
         for unsupported in [f64::INFINITY, 1e8 + 1.0] {
-            copula.degrees_of_freedom = unsupported;
-            assert!(copula.sample_mixing(0.5).is_err());
+            assert!(mixing_scale(unsupported, 0.5).is_err());
         }
     }
 
     #[test]
     fn conditional_scale_matters_at_zero_correlation() {
-        let model = StudentTCopula::new(5.0).unwrap();
+        let model = copula(5.0);
         // Evaluate the complete standard Gaussian law in 50-digit
         // decimal arithmetic, including 1/sqrt(2), before rounding once.
         // The half-erfc argument alone loses precision. Keep parity with
@@ -294,24 +233,23 @@ mod tests {
 
     #[test]
     fn test_student_t_creation() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
+        let copula = copula(5.0);
         // [Z, W]: the quadrature engine must integrate over both the Gaussian
         // systematic factor and the shared mixing variable.
         assert_eq!(copula.num_factors(), 2);
-        assert!((copula.degrees_of_freedom - 5.0).abs() < 1e-10);
         assert_eq!(copula.model_name(), "Student-t Copula");
     }
 
     #[test]
     fn test_student_t_invalid_df() {
-        assert!(StudentTCopula::new(2.0).is_err());
-        assert!(StudentTCopula::new(f64::NAN).is_err());
-        assert!(StudentTCopula::new(f64::INFINITY).is_err());
+        assert!(CopulaSpec::student_t(2.0).is_err());
+        assert!(CopulaSpec::student_t(f64::NAN).is_err());
+        assert!(CopulaSpec::student_t(f64::INFINITY).is_err());
     }
 
     #[test]
     fn test_tail_dependence_increases_with_correlation() {
-        let copula = StudentTCopula::new(5.0).expect("valid df");
+        let copula = copula(5.0);
 
         let lambda_low = copula.tail_dependence(0.2).unwrap();
         let lambda_mid = copula.tail_dependence(0.5).unwrap();
@@ -331,8 +269,8 @@ mod tests {
 
     #[test]
     fn test_tail_dependence_decreases_with_df() {
-        let copula_low_df = StudentTCopula::new(4.0).expect("valid df");
-        let copula_high_df = StudentTCopula::new(20.0).expect("valid df");
+        let copula_low_df = copula(4.0);
+        let copula_high_df = copula(20.0);
 
         let lambda_low_df = copula_low_df.tail_dependence(0.5).unwrap();
         let lambda_high_df = copula_high_df.tail_dependence(0.5).unwrap();
@@ -345,7 +283,7 @@ mod tests {
 
     #[test]
     fn test_converges_to_gaussian_for_high_df() {
-        let copula_high_df = StudentTCopula::new(100.0).expect("valid df");
+        let copula_high_df = copula(100.0);
         let lambda = copula_high_df.tail_dependence(0.5).unwrap();
 
         assert!(
@@ -481,7 +419,7 @@ mod tests {
                 ],
             ),
         ] {
-            let copula = StudentTCopula::new(df).unwrap();
+            let copula = copula(df);
             assert!((copula.spec().default_threshold(pd).unwrap() - threshold).abs() < 1e-9);
             for (factors, target) in [[-1.5, 0.25], [0.0, 1.0], [1.0, 2.0]].iter().zip(expected) {
                 let actual = copula.conditional_default_prob(pd, factors, 0.30).unwrap();
@@ -497,7 +435,7 @@ mod tests {
     fn conditional_default_curve_holds_the_other_factors_fixed() {
         // Same independent reference as above: df 5, PD 5%, rho 0.30 at
         // (Z, W) = (0, 1) gives 0.008010353692515487.
-        let copula = StudentTCopula::new(5.0).unwrap();
+        let copula = copula(5.0);
         let curve = copula
             .conditional_default_curve(0.05, &[0.0, 0.0], &[1.0], 0.30)
             .unwrap();
@@ -520,7 +458,7 @@ mod tests {
             (10.0, 0.5, 0.08186423116569319),
         ];
         for (df, rho, expected) in test_cases {
-            let copula = StudentTCopula::new(df).expect("valid df");
+            let copula = copula(df);
             let lambda = copula.tail_dependence(rho).unwrap();
             assert!((lambda - expected).abs() < 1e-12);
             assert!(
@@ -540,8 +478,8 @@ mod tests {
             );
         }
 
-        let copula_4 = StudentTCopula::new(4.0).expect("valid df");
-        let copula_10 = StudentTCopula::new(10.0).expect("valid df");
+        let copula_4 = copula(4.0);
+        let copula_10 = copula(10.0);
         assert!(
             copula_4.tail_dependence(0.5).unwrap() > copula_10.tail_dependence(0.5).unwrap(),
             "Lower df should give higher tail dependence"
@@ -652,7 +590,7 @@ mod tests {
         .unwrap();
         assert_eq!(cases.len(), 12);
         for case in cases {
-            let points = StudentTCopula::mixing_quadrature(case.df, case.order).unwrap();
+            let points = student_t_mixing_quadrature(case.df, case.order).unwrap();
             assert_eq!(points.len(), usize::from(case.order));
             assert_eq!(points.len(), case.points.len());
             for ((x, w), [node, weight]) in points.into_iter().zip(case.points) {
@@ -685,7 +623,7 @@ mod tests {
             num_paths: 2_000_000,
             seed: 31337,
             confidence: 0.99,
-            copula: StudentTCopula::new(5.0).unwrap().spec(),
+            copula: CopulaSpec::student_t(5.0).unwrap(),
             recovery_factor_index: None,
         };
         let err = simulate_portfolio_loss(&pair, &oversized, None).expect_err("path budget");
@@ -786,7 +724,7 @@ mod tests {
                 num_paths,
                 seed,
                 confidence: 0.99,
-                copula: StudentTCopula::new(df).unwrap().spec(),
+                copula: CopulaSpec::student_t(df).unwrap(),
                 recovery_factor_index: None,
             };
             let portfolio = simulate_portfolio_loss(&pair, &cfg, None).unwrap();
@@ -818,7 +756,7 @@ mod tests {
             num_paths: 8000,
             seed: 11,
             confidence: 0.99,
-            copula: StudentTCopula::new(6.0).unwrap().spec(),
+            copula: CopulaSpec::student_t(6.0).unwrap(),
             recovery_factor_index: None,
         };
         let result = simulate_portfolio_loss(&names, &cfg, None).unwrap();

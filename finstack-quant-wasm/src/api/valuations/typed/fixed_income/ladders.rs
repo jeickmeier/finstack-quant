@@ -67,7 +67,8 @@ pub fn bond_breakeven_ladder_table(
 #[wasm_bindgen(js_name = bondWorkoutLadder, unchecked_return_type = "generated.valuations.BondWorkoutLadder")]
 pub fn bond_workout_ladder(
     bond: &JsBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<JsValue, JsValue> {
     let market = load_market(&market_json, "marketJson")?;
@@ -84,7 +85,7 @@ pub fn bond_workout_ladder(
 
 /// One row per exit of a bond workout ladder (mirrors Rust `BondWorkoutLadder::to_table`).
 ///
-/// Python reaches the same table through `BondWorkoutLadder.to_dataframe`.
+/// Python reaches the same table through `BondWorkoutLadder.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param ladder - `BondWorkoutLadder` plain object or JSON string, as `bondWorkoutLadder` returns it.
 /// @returns `TableEnvelope` in date order with columns `date` (ISO string), `kind` (`call`, `put` or `maturity`), `redemption_price_pct` (percent of the principal redeemed), `redemption_amount` (float), `currency` (ISO code of the amount), `make_whole` (boolean), `yield_rate` and `i_spread` (nullable decimals) and `is_worst` (boolean). The columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `ladder` does not match the `BondWorkoutLadder` schema.
@@ -100,7 +101,7 @@ pub fn bond_workout_ladder_table(
 
 /// The quote set of a bond as a one-row table (mirrors Rust `BondQuoteSet::to_table`).
 ///
-/// Python reaches the same table through `BondQuoteSet.to_dataframe`.
+/// Python reaches the same table through `BondQuoteSet.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param quotes - `BondQuoteSet` plain object or JSON string, as `computeQuotes` returns it.
 /// @returns `TableEnvelope` with one row and one column per field in declaration order: float `clean_price_currency`, `clean_price_pct` and `dirty_price_currency`, then nullable float `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread`, `japanese_simple_yield` and `moosmuller_ytm`, null where the quote does not apply.
 /// @throws Error - Throws with kind `validation` if `quotes` does not match the `BondQuoteSet` schema.
@@ -122,11 +123,12 @@ pub fn bond_quote_set_table(
 /// @param asOf - ISO-8601 valuation date; the quote date and accrued interest follow the bond's settlement convention.
 /// @param quoteInput - One `BondQuoteInput`, a plain object or JSON string with exactly one key: `clean_price_pct` (percent of par), `dirty_price_currency` (currency, the whole notional), `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_market`, `i_spread` or `japanese_simple_yield` (decimals, `0.01` = 100bp).
 /// @returns `BondQuoteSet` plain object: `clean_price_currency`, `clean_price_pct`, `dirty_price_currency`, and `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread`, `japanese_simple_yield` and `moosmuller_ytm` as decimals, each `null` when it does not apply to the bond or has no finite value.
-/// @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_market` or `japanese_simple_yield` on a floating coupon, `z_spread` or `asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
+/// @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_market` or `japanese_simple_yield` on a floating coupon, `asw_market` on an amortizing or PIK bond, `z_spread` or `asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
 #[wasm_bindgen(js_name = computeQuotes, unchecked_return_type = "generated.valuations.BondQuoteSet")]
 pub fn compute_quotes(
     bond: &JsBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
         js_name = "quoteInput",

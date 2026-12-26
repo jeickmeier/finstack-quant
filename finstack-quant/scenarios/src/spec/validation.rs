@@ -143,7 +143,8 @@ impl OperationSpec {
     ///
     /// Checks for:
     /// - Non-NaN numeric values
-    /// - Non-empty identifiers
+    /// - Non-empty identifiers and target lists
+    /// - Parseable tenors
     /// - Logical consistency (e.g. valid currency pairs)
     ///
     /// # Returns
@@ -155,7 +156,12 @@ impl OperationSpec {
     ///
     /// Returns [`crate::error::Error::Validation`] if any identifier is empty,
     /// any numeric field is non-finite, or the variant violates its own
-    /// structural rules. FX shocks reject `pct <= -100` because driving a spot
+    /// structural rules, which include an empty list of equity ids or
+    /// instrument types and an equity id listed twice. Returns
+    /// [`crate::error::Error::InvalidTenor`] or
+    /// [`crate::error::Error::InvalidPeriod`] for a node, bucket, binding or
+    /// roll tenor that [`Tenor::parse`](finstack_quant_core::dates::Tenor::parse)
+    /// rejects. FX shocks reject `pct <= -100` because driving a spot
     /// rate to zero would propagate NaNs through triangulation. Equity and
     /// instrument price shocks reject `pct < -100`; an exact -100% wipeout is
     /// allowed, but a negative post-shock price is not.
@@ -179,8 +185,14 @@ impl OperationSpec {
                         "Equity IDs cannot be empty".into(),
                     ));
                 }
+                let mut seen = finstack_quant_core::FxHashSet::default();
                 for id in ids {
                     check_id(id, "equity id")?;
+                    if !seen.insert(id) {
+                        return Err(crate::error::Error::Validation(format!(
+                            "duplicate equity id '{id}': one operation shocks each id once"
+                        )));
+                    }
                 }
                 check_finite(*pct, "pct")?;
                 check_price_pct_floor(*pct, "pct")?;
@@ -273,6 +285,15 @@ impl OperationSpec {
                 check_id(vol_surface_id.as_str(), "vol_surface_id")?;
                 check_finite(*pct, "pct")?;
                 check_price_pct_floor(*pct, "pct")?;
+                if let OperationSpec::VolSurfaceBucketPct {
+                    tenors: Some(tenors),
+                    ..
+                } = self
+                {
+                    for tenor in tenors {
+                        check_tenor(tenor)?;
+                    }
+                }
             }
             OperationSpec::StmtForecastPercent { node_id, pct } => {
                 check_id(node_id.as_str(), "node_id")?;
@@ -296,15 +317,22 @@ impl OperationSpec {
                 }
                 check_finite(*bp, "bp")?;
             }
-            OperationSpec::InstrumentPricePctByType { pct, .. } => {
+            OperationSpec::InstrumentPricePctByType {
+                instrument_types,
+                pct,
+            } => {
+                check_instrument_types(instrument_types)?;
                 check_finite(*pct, "pct")?;
                 check_price_pct_floor(*pct, "pct")?;
             }
-            OperationSpec::InstrumentSpreadBpByType { bp, .. } => {
+            OperationSpec::InstrumentSpreadBpByType {
+                instrument_types,
+                bp,
+            } => {
+                check_instrument_types(instrument_types)?;
                 check_finite(*bp, "bp")?;
             }
-            OperationSpec::AssetCorrelationPts { delta_pts }
-            | OperationSpec::PrepayDefaultCorrelationPts { delta_pts } => {
+            OperationSpec::AssetCorrelationPts { delta_pts } => {
                 check_corr_delta(*delta_pts, "delta_pts")?;
             }
             OperationSpec::StructuredCreditAssumptions {
@@ -471,7 +499,31 @@ pub(super) fn check_nodes(nodes: &[(String, f64)]) -> crate::error::Result<()> {
                 "Curve node tenor cannot be empty".into(),
             ));
         }
+        // Node resolution reads `0Y` as the curve origin, which is not a tenor.
+        if tenor != "0Y" {
+            check_tenor(tenor)?;
+        }
         check_finite(*bp, "bp")?;
+    }
+    Ok(())
+}
+
+/// Parse `tenor` exactly as application does, so a malformed label fails
+/// before the scenario runs.
+pub(super) fn check_tenor(tenor: &str) -> crate::error::Result<()> {
+    finstack_quant_core::dates::Tenor::parse(tenor)
+        .map(|_| ())
+        .map_err(|error| crate::error::Error::InvalidTenor(error.to_string()))
+}
+
+/// Reject an empty type filter, which can match no instrument.
+fn check_instrument_types(
+    types: &[finstack_quant_valuations::pricer::InstrumentType],
+) -> crate::error::Result<()> {
+    if types.is_empty() {
+        return Err(crate::error::Error::Validation(
+            "instrument_types cannot be empty".into(),
+        ));
     }
     Ok(())
 }

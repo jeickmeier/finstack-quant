@@ -329,14 +329,15 @@ fn parallel_vol_cube_only_market_receives_vol_pnl() {
     )
     .unwrap();
     // QuantLib Black-76, 3% strike, USD 10m semiannual fixed vs
-    // quarterly USD-OIS, 2027-01-17 to 2032-01-17 at flat 3%. USNY
-    // overnight accrual dates, weekend-adjusted payments and 30/360 fixed accrual.
+    // quarterly USD-OIS, 2027-01-17 to 2032-01-17 at flat 3%. Weekend-adjusted
+    // accrual and payment dates on both legs, USNY overnight fixings and
+    // 30/360 fixed accrual.
     assert!(
-        (attribution.total_pnl.amount() - 73_136.03280756).abs() < 1e-6,
+        (attribution.total_pnl.amount() - 73_138.38974639).abs() < 1e-6,
         "{}",
         attribution.total_pnl
     );
-    assert!((attribution.vol_pnl.amount() - 73_136.03280756).abs() < 1e-6);
+    assert!((attribution.vol_pnl.amount() - 73_138.38974639).abs() < 1e-6);
     assert!(attribution.residual.amount().abs() < 1e-6);
 }
 

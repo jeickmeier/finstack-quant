@@ -14,7 +14,7 @@ const fixtures = JSON.parse(
   )
 );
 
-test('calibration plan and result expose execution order and Rust string sort order', () => {
+test('calibration result exposes Rust string sort order and a pricing market', () => {
   const envelope = structuredClone(fixtures.envelope);
   const [originalStep] = envelope.plan.steps;
   envelope.plan.steps = [
@@ -29,8 +29,6 @@ test('calibration plan and result expose execution order and Rust string sort or
       },
     },
   ];
-  assert.deepEqual(calibration.calibrationPlanStepIds(envelope.plan), ['2', '10']);
-
   const result = calibration.calibrate(envelope);
   assert.deepEqual(calibration.calibrationResultStepIds(result), ['10', '2']);
   const market = calibration.calibrationResultMarket(result);
@@ -62,18 +60,6 @@ test('calibration report accessors use the effective Rust solver settings', () =
       solver_config: { max_iterations: 0 },
     })
   );
-});
-
-test('calibration validation report checks whether structural errors exist', () => {
-  assert.equal(
-    calibration.calibrationValidationReportIsValid(calibration.dryRun(fixtures.envelope)),
-    true
-  );
-  const invalid = {
-    ...fixtures.envelope,
-    plan: { ...fixtures.envelope.plan, quote_sets: {} },
-  };
-  assert.equal(calibration.calibrationValidationReportIsValid(calibration.dryRun(invalid)), false);
 });
 
 test('rate quote implied rate includes the futures convexity adjustment', () => {

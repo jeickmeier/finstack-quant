@@ -48,7 +48,7 @@ pub fn validate_fixing_index_id(index_id: &str) -> Result<&str> {
 /// * `index_id` - Identifier of the observed rate or benchmark index whose
 ///   historical fixing series is required (without the `FIXING:` prefix).
 pub fn fixing_series_id(index_id: &str) -> String {
-    format!("{}{}", FIXING_PREFIX, index_id)
+    [FIXING_PREFIX, index_id].concat()
 }
 
 /// Look up the fixing series for a rate index in MarketContext.

@@ -1,4 +1,35 @@
-//! Shared WASM handle macros (`json_round_trip!` and `wasm_getters!`).
+//! Shared WASM macros: handle methods (`json_round_trip!`, `wasm_getters!` and
+//! `enum_factories!`) and functions that check one input (`checked_inputs!`).
+
+/// Generate functions that parse one input with its Rust type and return the
+/// checked value in canonical form.
+///
+/// Each row is the function's JSDoc, then
+/// `fn rust_name(param: RustType => "accepted type") -> "returned type" as jsName;`.
+macro_rules! checked_inputs {
+    ($(
+        $(#[$doc:meta])*
+        fn $fn_name:ident($param:ident: $ty:ty => $accepted:literal) -> $returned:literal as $js_name:ident;
+    )+) => {
+        $(
+            #[finstack_quant_wasm_macros::plain_docs]
+            $(#[$doc])*
+            #[wasm_bindgen::prelude::wasm_bindgen(
+                js_name = $js_name,
+                unchecked_return_type = $returned
+            )]
+            pub fn $fn_name(
+                #[wasm_bindgen(unchecked_param_type = $accepted)]
+                $param: wasm_bindgen::JsValue,
+            ) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
+                $crate::utils::to_js_value(&$crate::utils::input::from_js_json::<$ty>(
+                    &$param,
+                    stringify!($param),
+                )?)
+            }
+        )+
+    };
+}
 
 /// Generate the `fromJson` / `toJson` pair for a handle wrapping a serde
 /// type (or `Arc<T>`) in `inner`.
@@ -118,6 +149,26 @@ macro_rules! wasm_getters {
                 pub fn $name(&self) -> $ret {
                     let $s = self;
                     $body
+                }
+            )+
+        }
+    };
+}
+
+/// Generate one zero-argument static factory per enum value:
+/// `name as jsName => Variant`.
+macro_rules! enum_factories {
+    ($js:ident, $class:ident, $rust:ident {
+        $( $(#[$doc:meta])* $name:ident $(as $js_name:ident)? => $variant:ident, )+
+    }) => {
+        #[finstack_quant_wasm_macros::plain_docs]
+        #[wasm_bindgen::prelude::wasm_bindgen(js_class = $class)]
+        impl $js {
+            $(
+                $(#[$doc])*
+                $(#[wasm_bindgen(js_name = $js_name)])?
+                pub fn $name() -> $js {
+                    $js { inner: $rust::$variant }
                 }
             )+
         }

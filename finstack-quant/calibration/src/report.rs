@@ -4,6 +4,7 @@ use crate::constants::RESIDUAL_PENALTY_ABS_MIN;
 use crate::solver::SolverConfig;
 use finstack_quant_core::config::ResultsMeta;
 use finstack_quant_core::explain::ExplanationTrace;
+use finstack_quant_core::math::solver_multi::FiniteDiffError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -37,20 +38,6 @@ pub enum SolverMethod {
     PlanExecution,
 }
 
-impl SolverMethod {
-    /// Wire name of this method, identical to its serde representation.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::SequentialBootstrap => "sequential_bootstrap",
-            Self::GlobalFitLmWeightedLsq => "global_fit_lm_weighted_lsq",
-            Self::PerSliceLeastSquares => "per_slice_least_squares",
-            Self::ScalarRootFind => "scalar_root_find",
-            Self::ScalarMinimization => "scalar_minimization",
-            Self::PlanExecution => "plan_execution",
-        }
-    }
-}
-
 /// Units of the residuals in [`CalibrationReport::residuals`],
 /// [`CalibrationReport::max_residual`] and [`CalibrationReport::rmse`].
 ///
@@ -76,18 +63,6 @@ pub enum ResidualUnits {
     /// `|residual| / step_tolerance`, dimensionless. Used by the plan-level
     /// report, whose residual map pools steps with different native units.
     AbsoluteResidualOverStepTolerance,
-}
-
-impl ResidualUnits {
-    /// Wire name of these units, identical to the serde representation.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PvPerUnitNotional => "pv_per_unit_notional",
-            Self::QuotedVolatility => "quoted_volatility",
-            Self::DiscountedUpfrontFraction => "discounted_upfront_fraction",
-            Self::AbsoluteResidualOverStepTolerance => "absolute_residual_over_step_tolerance",
-        }
-    }
 }
 
 /// Smile-model parameters fitted to one expiry slice of a volatility surface.
@@ -157,19 +132,14 @@ pub enum DiagnosticUnavailableReason {
     NumericalFailure,
 }
 
-impl DiagnosticUnavailableReason {
-    /// Canonical lowercase snake_case label matching serialized wire output.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NotComputed => "not_computed",
-            Self::ProbeFailed => "probe_failed",
-            Self::CollapsedStep => "collapsed_step",
-            Self::IncompleteProbes => "incomplete_probes",
-            Self::Underdetermined => "underdetermined",
-            Self::ZeroMatrix => "zero_matrix",
-            Self::RankDeficient => "rank_deficient",
-            Self::NumericalFailure => "numerical_failure",
+impl From<FiniteDiffError> for DiagnosticUnavailableReason {
+    fn from(error: FiniteDiffError) -> Self {
+        match error {
+            FiniteDiffError::CollapsedStep => Self::CollapsedStep,
+            FiniteDiffError::ProbeFailed => Self::ProbeFailed,
+            FiniteDiffError::NonFiniteInput | FiniteDiffError::NonFiniteResult => {
+                Self::NumericalFailure
+            }
         }
     }
 }

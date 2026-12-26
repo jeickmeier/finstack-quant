@@ -2,7 +2,8 @@
 //!
 use crate::CalibrationReport;
 use crate::api::schema::DiscountCurveParams;
-use crate::build::prepared::PreparedQuote;
+use crate::build::RatesBuildCtx;
+use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::{CalibrationConfig, CalibrationMethod};
 use crate::constants::*;
 use crate::quotes::ExtractQuotes;
@@ -13,10 +14,7 @@ use crate::solver::global;
 use crate::solver::traits::TimeGridAndGuesses;
 use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
 use crate::targets::rate_recipe::rate_calibration_recipe;
-use crate::targets::setup::{
-    ContextScratch, discount_and_forward_curve_ids, prepare_rate_calibration_quotes,
-    pv01_residual_weight, sorted_knot_grid, validate_global_knot_grid,
-};
+use crate::targets::setup::{ContextScratch, pv01_residual_weight, sorted_knot_grid};
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -235,8 +233,6 @@ impl DiscountCurveTarget {
     }
 
     fn knots_from_params(&self, times: &[f64], params: &[f64]) -> Result<Vec<(f64, f64)>> {
-        validate_global_knot_grid(times, params, "")?;
-
         let mut knots = Vec::with_capacity(times.len() + 2);
         knots.push((0.0, 1.0));
 
@@ -380,15 +376,14 @@ impl DiscountCurveTarget {
         // bootstrap-internal swaps for OvernightRfr indices use the step-level
         // selection instead of the registry default.
         let residual_notional: f64 = 1_000_000.0;
-        let prepared = prepare_rate_calibration_quotes(
-            quotes,
+        let build_ctx = RatesBuildCtx::new(
             params.base_date,
-            discount_and_forward_curve_ids(discount_id.as_ref(), forward_id.as_ref()),
-            Some(curve_day_count),
             residual_notional,
-            params.conventions.ois_compounding,
-        )?;
-        let prepared_quotes = prepared.quotes;
+            discount_id.clone(),
+            forward_id.clone(),
+        )
+        .with_ois_compounding_override(params.conventions.ois_compounding);
+        let prepared_quotes = prepare_rate_quotes(raw_rates_quotes, &build_ctx, curve_day_count)?;
         if params.pricing_forward_id.is_some() {
             for quote in &prepared_quotes {
                 quote.require_discount_cash_dates()?;
@@ -621,25 +616,6 @@ impl BootstrapTarget for DiscountCurveTarget {
     }
 
     fn build_curve_for_solver(&self, knots: &[(f64, f64)]) -> Result<Self::Curve> {
-        if knots.len() < 2 {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: "Failed to build temp curve: need at least two knots".into(),
-                category: "bootstrapping".to_string(),
-            });
-        }
-        if knots.windows(2).any(|w| w[1].0 <= w[0].0) {
-            return Err(finstack_quant_core::Error::Calibration {
-                message: format!(
-                    "Failed to build temp curve: non-increasing knot times: {:?}",
-                    knots
-                        .windows(2)
-                        .find(|w| w[1].0 <= w[0].0)
-                        .map(|w| (w[0].0, w[1].0))
-                ),
-                category: "bootstrapping".to_string(),
-            });
-        }
-
         self.curve_builder(&self.params.curve_id, knots)
             .build()
             .map_err(|e| finstack_quant_core::Error::Calibration {
@@ -666,12 +642,6 @@ impl BootstrapTarget for DiscountCurveTarget {
     fn calculate_residual(&self, curve: &Self::Curve, quote: &Self::Quote) -> Result<f64> {
         self.scratch.with_curve(curve, |ctx| {
             let pv = quote.calibration_value_raw(ctx, self.params.base_date)?;
-            if !self.params.residual_notional.is_finite() || self.params.residual_notional <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Invalid residual_notional {}: expected finite positive value",
-                    self.params.residual_notional
-                )));
-            }
             Ok(pv / self.params.residual_notional)
         })
     }
@@ -796,12 +766,9 @@ impl GlobalSolveTarget for DiscountCurveTarget {
         residuals: &mut [f64],
     ) -> Result<()> {
         self.scratch.with_curve(curve, |ctx| {
-            for (i, quote) in quotes.iter().enumerate() {
-                if i >= residuals.len() {
-                    break;
-                }
+            for (residual, quote) in residuals.iter_mut().zip(quotes) {
                 let pv = quote.calibration_value_raw(ctx, self.params.base_date)?;
-                residuals[i] = pv / self.params.residual_notional;
+                *residual = pv / self.params.residual_notional;
             }
             Ok(())
         })
@@ -1048,12 +1015,8 @@ mod tests {
     }
 
     fn prepare(base_date: Date, notional: f64, quote: RateQuote) -> PreparedQuote<RateQuote> {
-        let ctx = crate::build::BuildCtx::new(
-            base_date,
-            notional,
-            discount_and_forward_curve_ids("USD-OIS", "USD-OIS"),
-        );
-        crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F, base_date)
+        let ctx = RatesBuildCtx::new(base_date, notional, "USD-OIS", "USD-OIS");
+        crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)
             .expect("prepare rate quote")
     }
 

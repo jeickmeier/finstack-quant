@@ -23,7 +23,20 @@ fn prepared_path_pv(
         super::super::PREPAY_RATE_SENSITIVITY,
         steps,
     );
-    spread_value(&coefficients, &steps.spread_times, oas)
+    continuous_spread_value(&coefficients, &steps.spread_times, oas)
+}
+
+/// Production value at a continuous spread, which does not depend on zero rates.
+fn continuous_spread_value(coefficients: &[f64], times: &[f64], spread: f64) -> f64 {
+    let zero_rates = vec![0.0; times.len()];
+    spread_value(
+        coefficients,
+        times,
+        &zero_rates,
+        Compounding::Continuous,
+        spread,
+    )
+    .expect("continuous spread value")
 }
 
 fn create_test_mbs() -> AgencyMbsPassthrough {
@@ -40,8 +53,9 @@ fn create_test_mbs() -> AgencyMbsPassthrough {
         .guarantee_fee_bp(25.0)
         .wam_months(360)
         .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+        .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -74,6 +88,7 @@ fn flat_path(steps: &McStepSchedule, rate: f64) -> RatePath {
         "USD-OIS",
         time::macros::date!(2024 - 01 - 01),
         rate,
+        DayCount::Act365F,
     );
     RatePath {
         rates: vec![rate; steps.len()],
@@ -179,8 +194,8 @@ fn monthly_aggregation_is_identical_across_thread_counts() {
     let times = &steps.spread_times;
     for spread in [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20] {
         assert_eq!(
-            spread_value(&serial, times, spread).to_bits(),
-            spread_value(&parallel, times, spread).to_bits()
+            continuous_spread_value(&serial, times, spread).to_bits(),
+            continuous_spread_value(&parallel, times, spread).to_bits()
         );
     }
 }
@@ -200,7 +215,7 @@ fn mc_oas_rejects_zero_paths() {
 
 #[test]
 fn paid_off_months_do_not_evaluate_spread_discount() {
-    let pv = spread_value(&[100.0, 0.0], &[0.25, 1e6], -0.10);
+    let pv = continuous_spread_value(&[100.0, 0.0], &[0.25, 1e6], -0.10);
     // Single USD 100 payment discounted for one quarter at -10%.
     let expected = 102.531_512_052_442_89_f64;
     assert_eq!(pv.to_bits(), expected.to_bits());
@@ -234,7 +249,7 @@ fn test_rate_adjusted_smm() {
 #[test]
 fn prepayment_uses_post_amortization_balance_not_gross() {
     let mut mbs = create_test_mbs();
-    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80);
+    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80).expect("valid model");
     let steps = mc_step_schedule(
         &mbs,
         mbs.issue_date,
@@ -254,7 +269,7 @@ fn prepayment_uses_post_amortization_balance_not_gross() {
     assert!((payments[0] - 129_402.650_216_682).abs() < 1e-6);
     assert!(payments[..136].iter().all(|&v| v > 0.0));
     assert!(payments[136..].iter().all(|&v| v == 0.0));
-    let pv = spread_value(&payments, &steps.spread_times, 0.0);
+    let pv = continuous_spread_value(&payments, &steps.spread_times, 0.0);
     assert!((pv - 1_004_390.398_957_444).abs() < 1e-6, "USD {pv}");
 
     // A zero pass-through coupon and zero discounting isolate all principal
@@ -280,12 +295,50 @@ fn test_mc_oas_at_model_price() {
     };
     // Clean points calculated offline from seed 365852817629753305 rate
     // observations with the annuity-ratio method, January 2024 being PSA
-    // month 1 (.plans/notebook-analyst-remediation/psa-references/t_mc_replay.py replays the dumped
-    // Hull-White paths). A zero-spread quote should recover zero within the
+    // month 1. A zero-spread quote should recover zero within the
     // Brent spread tolerance.
     let oas =
         calculate_mc_oas(&mbs, 91.514_922_636_846_12, &market, as_of, &config).expect("mc oas");
     assert!(oas.abs() <= 1e-7, "OAS {oas}");
+}
+
+/// With no prepayment and no rate volatility the pool pays a fixed level-pay
+/// schedule, and its OAS is the spread over the zero rate of each payment. An
+/// independent program amortizes the pool, rolls the agency payment dates over
+/// New York holidays, discounts on the same sloped curve and bisects the spread
+/// at a clean price of 88. An agency pool's OAS is semiannual by default.
+#[test]
+fn mc_oas_is_semiannual_unless_the_pool_says_otherwise() {
+    let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
+    let market = create_test_market(as_of);
+    let mut mbs = create_test_mbs();
+    mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    let model = &mut mbs.instrument_pricing_overrides.model_config;
+    model.mc_paths = Some(1);
+    model.hw1f_mean_reversion = Some(0.05);
+    model.hw1f_sigma = Some(0.0);
+    let monthly = Compounding::MONTHLY;
+    for (compounding, expected) in [
+        (None, 0.008_157_033_127_518),
+        (Some(Compounding::Continuous), 0.007_970_497_041_257),
+        (Some(monthly), 0.008_001_288_220_347),
+    ] {
+        mbs.instrument_pricing_overrides
+            .model_config
+            .oas_quote_compounding = compounding;
+        let config = McOasConfig::resolve(&mbs).expect("config");
+        let oas = calculate_mc_oas(&mbs, 88.0, &market, as_of, &config).expect("mc oas");
+        assert!((oas - expected).abs() <= 1e-7, "{compounding:?}: {oas}");
+    }
+
+    mbs.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(Compounding::Simple);
+    let error = McOasConfig::resolve(&mbs).expect_err("simple compounding");
+    assert!(
+        error.to_string().contains("oas_quote_compounding"),
+        "{error}"
+    );
 }
 
 /// Finding 14 regression: longer agency payment delay must lower path PV.
@@ -408,8 +461,9 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         .guarantee_fee_bp(25.0)
         .wam_months(360)
         .issue_date(fresh_issue)
+        .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2056, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -431,8 +485,9 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         .guarantee_fee_bp(25.0)
         .wam_months(360)
         .issue_date(seasoned_issue)
+        .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2051, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
@@ -535,8 +590,9 @@ fn mc_zero_vol_matches_deterministic_pricer_for_act360_seasoned_pool() {
         .guarantee_fee_bp(25.0)
         .wam_months(300)
         .issue_date(Date::from_calendar_date(2021, Month::January, 1).expect("valid"))
+        .issue_loan_age_months(0)
         .maturity(Date::from_calendar_date(2051, Month::January, 1).expect("valid"))
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Act360)
         .build()
@@ -607,4 +663,48 @@ fn test_mc_oas_deterministic_with_seed() {
         (oas1 - oas2).abs() < 1e-12,
         "Same seed should give identical OAS"
     );
+}
+
+#[test]
+fn fused_cashflows_match_pathwise_simulation_bit_for_bit() {
+    let mut mbs = create_test_mbs();
+    mbs.wam_months = 24;
+    mbs.maturity = Date::from_calendar_date(2026, Month::January, 1).expect("valid");
+    let model = fitted_test_model(&mbs);
+    let initial_rate = model.get_initial_rate().expect("initial rate");
+    let steps = mc_step_schedule(
+        &mbs,
+        mbs.issue_date,
+        24,
+        DayCount::Act365F,
+        DayCountContext::default(),
+    )
+    .expect("steps");
+    let config = McOasConfig {
+        num_paths: 65,
+        seed: 77,
+        ..McOasConfig::resolve(&mbs).expect("config")
+    };
+    let paths =
+        simulate_rate_paths(&model, &steps, config.num_paths, config.seed).expect("pathwise sim");
+    let pathwise = mean_zero_oas_cashflows(
+        &mbs,
+        &paths,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+    );
+    let fused = mean_zero_oas_cashflows_fused(
+        &mbs,
+        &model,
+        initial_rate,
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
+        &config,
+    )
+    .expect("fused sim");
+    assert_eq!(fused.len(), pathwise.len());
+    for (left, right) in fused.iter().zip(&pathwise) {
+        assert_eq!(left.to_bits(), right.to_bits());
+    }
 }

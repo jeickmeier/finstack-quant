@@ -55,25 +55,18 @@ impl FlatRatePaths {
     }
 }
 
-fn regression_with_aux_basis<B: BasisFunctions>(
+fn fit_continuation<B: BasisFunctions>(
     swap_rates: &[f64],
-    aux_values: &[f64],
     continuation_values: &[f64],
     basis: &B,
 ) -> Result<Vec<f64>> {
-    debug_assert_eq!(swap_rates.len(), aux_values.len());
     debug_assert_eq!(swap_rates.len(), continuation_values.len());
 
     let n = swap_rates.len();
     let k = basis.num_basis();
     let mut design = vec![0.0; n * k];
-    let mut basis_vals = vec![0.0; k];
-
-    for i in 0..n {
-        basis.evaluate_with_aux(swap_rates[i], Some(aux_values[i]), &mut basis_vals);
-        for j in 0..k {
-            design[i * k + j] = basis_vals[j];
-        }
+    for (&swap_rate, row) in swap_rates.iter().zip(design.chunks_exact_mut(k)) {
+        basis.evaluate(swap_rate, row);
     }
 
     solve_least_squares(&design, continuation_values, n, k)
@@ -128,7 +121,7 @@ impl SwaptionLsmcPricer {
     ///
     /// # Arguments
     ///
-    /// * `exercise_value` - Deterministic callback receiving the grid index and decimal short rate; returns the par swap rate, fixed-leg annuity and total immediate exercise value in `currency`.
+    /// * `exercise_value` - Deterministic callback receiving the grid index and decimal short rate; returns the par swap rate and total immediate exercise value in `currency`.
     ///   Event projections may evaluate the callback again on a retained pricing state.
     /// * `time_grid` - Custom time grid (should include exercise dates exactly)
     /// * `exercise_indices` - Exact step indices for exercise dates
@@ -157,7 +150,7 @@ impl SwaptionLsmcPricer {
     ) -> Result<MoneyEstimate>
     where
         B: BasisFunctions,
-        E: Fn(usize, f64) -> Result<(f64, f64, f64)>,
+        E: Fn(usize, f64) -> Result<(f64, f64)>,
     {
         if self.config.num_paths == 0 || (self.config.oos_lsmc && self.config.num_paths < 2) {
             return Err(finstack_quant_core::Error::Validation(
@@ -284,7 +277,7 @@ impl SwaptionLsmcPricer {
     ) -> Result<Vec<f64>>
     where
         B: BasisFunctions,
-        E: Fn(usize, f64) -> Result<(f64, f64, f64)>,
+        E: Fn(usize, f64) -> Result<(f64, f64)>,
     {
         let num_paths = paths.len();
         let stride = paths.stride;
@@ -309,7 +302,7 @@ impl SwaptionLsmcPricer {
         };
         for (i, path) in paths.iter().enumerate() {
             cashflows[i] = exercise_value(terminal_step, path[terminal_step])?
-                .2
+                .1
                 .max(0.0);
             exercise_step_of[i] = terminal_step;
         }
@@ -318,13 +311,12 @@ impl SwaptionLsmcPricer {
         // Pre-allocate regression and per-step cached exercise-evaluation
         // buffers so training paths are not evaluated twice per exercise step.
         let mut regression_x = Vec::with_capacity(num_paths / 2); // Swap rates
-        let mut regression_annuity = Vec::with_capacity(num_paths / 2);
         let mut regression_y = Vec::with_capacity(num_paths / 2); // Discounted continuation values
-        let mut train_evals: Vec<Option<(f64, f64, f64)>> = vec![None; num_paths];
+        let mut train_evals: Vec<Option<(f64, f64)>> = vec![None; num_paths];
         let mut basis_values = vec![0.0; basis.num_basis()];
 
-        let mut continuation_at = |swap_rate, annuity, coefficients: &[f64]| -> f64 {
-            basis.evaluate_with_aux(swap_rate, Some(annuity), &mut basis_values);
+        let mut continuation_at = |swap_rate, coefficients: &[f64]| -> f64 {
+            basis.evaluate(swap_rate, &mut basis_values);
             basis_values
                 .iter()
                 .zip(coefficients)
@@ -335,7 +327,6 @@ impl SwaptionLsmcPricer {
         for &exercise_step in earlier_steps {
             // Clear buffers for this exercise date (reuse capacity)
             regression_x.clear();
-            regression_annuity.clear();
             regression_y.clear();
 
             for (i, path) in paths.iter().enumerate() {
@@ -347,7 +338,7 @@ impl SwaptionLsmcPricer {
 
                 let eval = exercise_value(exercise_step, r_t)?;
                 train_evals[i] = Some(eval);
-                let (swap_rate, annuity, immediate_value) = eval;
+                let (swap_rate, immediate_value) = eval;
 
                 // Only regress on ITM paths
                 if immediate_value > 0.0 {
@@ -364,7 +355,6 @@ impl SwaptionLsmcPricer {
                         .exp();
                     let discounted_cf = cashflows[i] * discount;
                     regression_x.push(swap_rate);
-                    regression_annuity.push(annuity);
                     regression_y.push(discounted_cf);
                 }
             }
@@ -374,24 +364,19 @@ impl SwaptionLsmcPricer {
             // introduce look-ahead bias.
             // Perform regression if we have enough ITM paths
             if regression_x.len() > basis.num_basis() + 10 {
-                let coefficients = regression_with_aux_basis(
-                    &regression_x,
-                    &regression_annuity,
-                    &regression_y,
-                    basis,
-                )?;
+                let coefficients = fit_continuation(&regression_x, &regression_y, basis)?;
 
                 // Apply the train-fitted policy to both populations so the
                 // next regression sees consistent train-path continuation.
                 for (i, path) in paths.iter().enumerate() {
-                    let (swap_rate, annuity, immediate_value) = match train_evals[i] {
+                    let (swap_rate, immediate_value) = match train_evals[i] {
                         Some(eval) => eval,
                         None => exercise_value(exercise_step, path[exercise_step])?,
                     };
                     if immediate_value <= 0.0 {
                         continue;
                     }
-                    let continuation = continuation_at(swap_rate, annuity, &coefficients);
+                    let continuation = continuation_at(swap_rate, &coefficients);
                     if immediate_value > continuation {
                         cashflows[i] = immediate_value;
                         exercise_step_of[i] = exercise_step;
@@ -445,10 +430,9 @@ impl SwaptionLsmcPricer {
                         // The pricing kernel skipped this decision.
                         return Ok((None, None));
                     };
-                    let (rate, annuity, immediate) =
-                        exercise_value(step, paths.data[i * stride + step])?;
+                    let (rate, immediate) = exercise_value(step, paths.data[i * stride + step])?;
                     let continuation =
-                        (immediate > 0.0).then(|| continuation_at(rate, annuity, coefficients));
+                        (immediate > 0.0).then(|| continuation_at(rate, coefficients));
                     Ok((Some(immediate), continuation))
                 },
             );
@@ -513,7 +497,7 @@ mod tests {
         // A unit settlement at 5Y has the flat 3% zero-coupon PV.
         let estimate = p
             .price_bermudan_with_grid(
-                |_, r| Ok((r, 1.0, 1.0)),
+                |_, r| Ok((r, 1.0)),
                 &grid,
                 &[1],
                 &PolynomialBasis::new(2).unwrap(),
@@ -539,7 +523,6 @@ mod tests {
                 &|_, r| {
                     Ok((
                         r,
-                        1.,
                         match r {
                             -0.1 | 0.0 => 0.0,
                             0.1 => 1e-8,
@@ -565,7 +548,7 @@ mod tests {
         let values = pricer(1, false, false)
             .backward_induction_swaption_grid(
                 &paths,
-                &|step, r| Ok((r, 1., [0., 200., 100.][step])),
+                &|step, r| Ok((r, [0., 200., 100.][step])),
                 &[1, 2],
                 &PolynomialBasis::new(2).expect("valid regression basis"),
                 &grid,
@@ -606,7 +589,7 @@ mod tests {
         ] {
             let estimate = pricer(64, true, oos)
                 .price_bermudan_with_grid(
-                    |_, r| Ok((r, 1., 100.)),
+                    |_, r| Ok((r, 100.)),
                     &grid,
                     &[1],
                     &PolynomialBasis::new(2).unwrap(),
@@ -630,7 +613,7 @@ mod tests {
         let grid = TimeGrid::from_times(vec![0., 1.]).unwrap();
         let estimate = pricer(64, false, false)
             .price_bermudan_with_grid(
-                |_, r| Ok((r, 1., 100.)),
+                |_, r| Ok((r, 100.)),
                 &grid,
                 &[1],
                 &PolynomialBasis::new(2).unwrap(),
@@ -681,7 +664,6 @@ mod tests {
                     &|step, r| {
                         Ok((
                             r,
-                            1.,
                             match (step, r) {
                                 (1, _) => 60.,
                                 (2, 0.) => 100.,
@@ -774,7 +756,7 @@ mod tests {
                         )?;
                         pricer.backward_induction_swaption_grid(
                             &paths,
-                            &|_, rate| Ok((rate, 1.0, 0.0)),
+                            &|_, rate| Ok((rate, 0.0)),
                             &steps,
                             &basis,
                             &grid,
@@ -800,7 +782,7 @@ mod tests {
         let basis = PolynomialBasis::new(1)?;
         let price = || {
             pricer.price_bermudan_with_grid(
-                |step, rate| Ok((rate, 1., [0., 1., 100., 1.][step])),
+                |step, rate| Ok((rate, [0., 1., 100., 1.][step])),
                 &grid,
                 &[1, 2, 3],
                 &basis,
@@ -836,7 +818,7 @@ mod tests {
         let grid = TimeGrid::from_times(vec![0.0, 1.0]).unwrap();
         let price = || {
             pricer.price_bermudan_with_grid(
-                |_, r| Ok((r, 1., 100.)),
+                |_, r| Ok((r, 100.)),
                 &grid,
                 &[1],
                 &PolynomialBasis::new(2).unwrap(),

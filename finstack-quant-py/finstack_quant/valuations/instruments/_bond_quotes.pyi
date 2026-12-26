@@ -179,7 +179,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def clean_price_currency(self) -> float:
         """
-        Clean price in the bond's currency, for its whole notional.
+        Clean price in the bond's currency, for the principal owed at the quote date.
 
         Returns
         -------
@@ -195,7 +195,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def clean_price_pct(self) -> float:
         """
-        Clean price as percentage of par (``99.5`` = 99.5%, the quote convention).
+        Clean price as percentage of the principal owed at the quote date (``99.5`` = 99.5%, the quote convention).
 
         Returns
         -------
@@ -211,7 +211,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def dirty_price_currency(self) -> float:
         """
-        Dirty price at the quote date in the bond's currency, for its whole notional: clean price plus accrued.
+        Dirty price at the quote date in the bond's currency, for the principal owed on that date: clean price plus accrued.
 
         Returns
         -------
@@ -307,7 +307,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def asw_par(self) -> float | None:
         """
-        Asset swap spread at a price of par as a decimal: the coupon less the par swap rate, independent of the quote; ``None`` unless the bond has a fixed coupon and no custom cashflows, or custom cashflows with a floating specification.
+        Asset swap spread at a price of par as a decimal: the coupon less the par swap rate, independent of the quote; ``None`` unless the bond has a fixed coupon and no custom cashflows, or custom cashflows with a floating specification. Also ``None`` on an amortizing or PIK bond, which a swap with a constant notional does not hedge.
 
         Returns
         -------
@@ -422,8 +422,8 @@ def compute_quotes(
         date and accrued interest follow the bond's settlement convention.
     quote_input : dict[str, float]
         One ``BondQuoteInput``, a dict with exactly one key:
-        ``clean_price_pct`` (percent of par), ``dirty_price_currency`` (currency, the
-        whole notional), ``ytm``, ``ytw``, ``z_spread``, ``discount_margin``, ``oas``,
+        ``clean_price_pct`` (percent of the principal owed at the quote date),
+        ``dirty_price_currency`` (currency, for that same principal), ``ytm``, ``ytw``, ``z_spread``, ``discount_margin``, ``oas``,
         ``asw_market``, ``i_spread`` or ``japanese_simple_yield`` (decimals, ``0.01`` =
         100bp).
 
@@ -440,8 +440,9 @@ def compute_quotes(
         price is not positive, ``as_of`` is not a date, or the market is malformed. A
         quote kind the bond does not have raises it too: ``discount_margin`` on a bond
         with no floating coupons, ``asw_market`` or ``japanese_simple_yield`` on a
-        floating coupon, and ``z_spread`` or ``asw_market`` on a bond with exercise
-        rights, whose workout path depends on the price. So does a
+        floating coupon, ``asw_market`` on an amortizing or PIK bond, and ``z_spread``
+        or ``asw_market`` on a bond with exercise rights, whose workout path depends on
+        the price. So does a
         metric of the set that cannot be solved, which fails the whole set:
         ``z_spread`` on a bond with a call or put on the quote date below the price,
         or ``oas`` on a bond with exercise rights and no HW1F parameters.

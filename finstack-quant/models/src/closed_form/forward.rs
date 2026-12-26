@@ -28,12 +28,9 @@ use finstack_quant_core::validation::{
     validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
 };
 
+use super::bachelier::{bachelier_unit_greeks, bachelier_unit_price};
+use super::black::{black_unit_greeks, black_unit_price};
 use super::vanilla::checked_closed_form_value;
-use super::{
-    bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma, bachelier_put,
-    bachelier_vega, black_call, black_delta_call, black_delta_put, black_gamma, black_put,
-    black_vega,
-};
 use crate::types::OptionType;
 
 /// Undiscounted forward Greeks of a European option on a forward.
@@ -114,12 +111,12 @@ impl ForwardGreeks {
     ///
     /// Returns a validation error if table construction fails.
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new("delta", TableColumnData::Float64(vec![self.delta])),
-                TableColumn::new("gamma", TableColumnData::Float64(vec![self.gamma])),
-                TableColumn::new("vega", TableColumnData::Float64(vec![self.vega])),
+                TableColumn::float64("delta", [self.delta]),
+                TableColumn::float64("gamma", [self.gamma]),
+                TableColumn::float64("vega", [self.vega]),
             ],
             Default::default(),
         )
@@ -212,11 +209,8 @@ pub fn black76_price(
     option_type: OptionType,
 ) -> Result<f64> {
     validate_black76(forward, strike, vol, expiry)?;
-    let undiscounted = match option_type {
-        OptionType::Call => black_call(forward, strike, vol, expiry),
-        OptionType::Put => black_put(forward, strike, vol, expiry),
-    };
-    checked_closed_form_value(undiscounted, "Black-76 price")
+    let value = black_unit_price(forward, strike, vol, expiry, option_type);
+    checked_closed_form_value(value, "Black-76 price")
 }
 
 /// Undiscounted Black-76 forward Greeks.
@@ -251,17 +245,8 @@ pub fn black76_greeks(
     if vol == 0.0 || expiry == 0.0 {
         return Ok(None);
     }
-    let delta = match option_type {
-        OptionType::Call => black_delta_call(forward, strike, vol, expiry),
-        OptionType::Put => black_delta_put(forward, strike, vol, expiry),
-    };
-    ForwardGreeks::checked(
-        delta,
-        black_gamma(forward, strike, vol, expiry),
-        black_vega(forward, strike, vol, expiry),
-        "Black-76",
-    )
-    .map(Some)
+    let (delta, gamma, vega) = black_unit_greeks(forward, strike, vol, expiry, option_type);
+    ForwardGreeks::checked(delta, gamma, vega, "Black-76").map(Some)
 }
 
 /// Undiscounted Bachelier (normal-model) price on a unit annuity.
@@ -294,10 +279,7 @@ pub fn bachelier_price(
     option_type: OptionType,
 ) -> Result<f64> {
     validate_bachelier(forward, strike, normal_vol, expiry)?;
-    let value = match option_type {
-        OptionType::Call => bachelier_call(forward, strike, normal_vol, expiry),
-        OptionType::Put => bachelier_put(forward, strike, normal_vol, expiry),
-    };
+    let value = bachelier_unit_price(forward, strike, normal_vol, expiry, option_type);
     checked_closed_form_value(value, "Bachelier price")
 }
 
@@ -332,17 +314,9 @@ pub fn bachelier_greeks(
     if normal_vol == 0.0 || expiry == 0.0 {
         return Ok(None);
     }
-    let delta = match option_type {
-        OptionType::Call => bachelier_delta_call(forward, strike, normal_vol, expiry),
-        OptionType::Put => bachelier_delta_put(forward, strike, normal_vol, expiry),
-    };
-    ForwardGreeks::checked(
-        delta,
-        bachelier_gamma(forward, strike, normal_vol, expiry),
-        bachelier_vega(forward, strike, normal_vol, expiry),
-        "Bachelier",
-    )
-    .map(Some)
+    let (delta, gamma, vega) =
+        bachelier_unit_greeks(forward, strike, normal_vol, expiry, option_type);
+    ForwardGreeks::checked(delta, gamma, vega, "Bachelier").map(Some)
 }
 
 /// Undiscounted shifted (displaced) Black price for negative-rate markets.
@@ -392,10 +366,7 @@ pub fn black_shifted_price(
         let tv = super::black::time_value(m, sd, shifted_forward.max(shifted_strike));
         return checked_closed_form_value(intrinsic + tv, "shifted Black price");
     }
-    let value = match option_type {
-        OptionType::Call => black_call(shifted_forward, shifted_strike, vol, expiry),
-        OptionType::Put => black_put(shifted_forward, shifted_strike, vol, expiry),
-    };
+    let value = black_unit_price(shifted_forward, shifted_strike, vol, expiry, option_type);
     checked_closed_form_value(value, "shifted Black price")
 }
 
@@ -493,31 +464,15 @@ mod tests {
             (g.delta, -0.460_172_162_722_971),
             (g.gamma, 0.019_847_627_373_850_59),
             (g.vega, 39.695_254_747_701_18),
-            (
-                black_delta_put(100.0, 100.0, 0.2, 1.0),
-                -0.460_172_162_722_971,
-            ),
-            (
-                black_gamma(100.0, 100.0, 0.2, 1.0),
-                0.019_847_627_373_850_59,
-            ),
-            (black_vega(100.0, 100.0, 0.2, 1.0), 39.695_254_747_701_18),
         ] {
             assert!((actual - expected).abs() < 1e-13, "{actual} vs {expected}");
         }
-        // The bundle returns exactly what the leaf formulas return.
-        assert_eq!(g.delta, black_delta_put(100.0, 100.0, 0.2, 1.0));
-        assert_eq!(g.gamma, black_gamma(100.0, 100.0, 0.2, 1.0));
-        assert_eq!(g.vega, black_vega(100.0, 100.0, 0.2, 1.0));
         let n = bachelier_greeks(-0.001, 0.002, 0.0075, 2.0, OptionType::Call)
             .unwrap()
             .unwrap();
-        assert_eq!(n.delta, bachelier_delta_call(-0.001, 0.002, 0.0075, 2.0));
         assert!((n.delta - 0.388_648_705_394_760_76).abs() < 1e-14);
         assert!((n.gamma - 36.137_826_236_828_77).abs() < 1e-13);
         assert!((n.vega - 0.542_067_393_552_431_6).abs() < 1e-14);
-        let delta = bachelier_delta_call(-0.001, 0.002, 0.0075, 2.0);
-        assert!((delta - 0.388_648_705_394_760_76).abs() < 1e-14);
         let json = serde_json::to_string(&n).unwrap();
         assert_eq!(serde_json::from_str::<ForwardGreeks>(&json).unwrap(), n);
     }
@@ -536,9 +491,17 @@ mod tests {
     fn shifted_black_requires_positive_shifted_coordinates() {
         let price = black_shifted_price(-0.005, -0.005, 0.25, 1.0, 0.03, OptionType::Call).unwrap();
         assert!((price - 0.002_486_911_241_505_645).abs() < 1e-15);
-        assert!((black_call(0.025, 0.025, 0.25, 1.0) - 0.002_486_911_241_505_645).abs() < 1e-15);
+        assert!(
+            (black_unit_price(0.025, 0.025, 0.25, 1.0, OptionType::Call)
+                - 0.002_486_911_241_505_645)
+                .abs()
+                < 1e-15
+        );
         // The shifted price is exactly the leaf price at shifted coordinates.
-        assert_eq!(price, black_call(0.025, 0.025, 0.25, 1.0));
+        assert_eq!(
+            price,
+            black_unit_price(0.025, 0.025, 0.25, 1.0, OptionType::Call)
+        );
         assert!(black_shifted_price(-0.005, 0.01, 0.25, 1.0, 0.004, OptionType::Put).is_err());
         assert!(black_shifted_greeks(0.01, -0.02, 0.25, 1.0, 0.01, OptionType::Call).is_err());
         let greeks = black_shifted_greeks(-0.005, -0.005, 0.25, 1.0, 0.03, OptionType::Call)

@@ -193,9 +193,9 @@ pub struct MetricContext {
     /// Cached day count convention.
     pub day_count: Option<DayCount>,
 
-    /// Instrument-supplied face for settlement quotes. Bonds use their contractual
-    /// quote face. Structured credit uses the current balance of the note or
-    /// the sum of the current balances in the quoted deal.
+    /// Instrument-supplied face for settlement quotes. Structured credit uses the
+    /// current balance of the note or the sum of the current balances in the
+    /// quoted deal.
     pub notional: Option<Money>,
 
     /// Metric registry hint `(has_cs01, has_bucketed_cs01)` for combining/prefetching hazard batches.
@@ -671,7 +671,7 @@ impl MetricContext {
         let observations = self
             .instrument
             .projected_fixing_observations(&self.curves, self.as_of)?;
-        finstack_quant_cashflows::fixings::project_fixing_observations(
+        finstack_quant_cashflows::fixings::project_fixings(
             &self.curves,
             &observations,
             self.as_of,

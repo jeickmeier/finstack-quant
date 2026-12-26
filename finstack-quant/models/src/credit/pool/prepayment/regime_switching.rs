@@ -128,10 +128,6 @@ impl StochasticPrepayment for RegimeSwitchingPrepay {
                 + high_prob * expected_shocked_smm(self.high_cpr, volatility)?,
         )
     }
-
-    fn factor_loading(&self) -> f64 {
-        self.factor_loading
-    }
 }
 
 #[cfg(test)]

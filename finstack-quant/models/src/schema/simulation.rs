@@ -125,7 +125,7 @@ pub(super) fn tree_dataset() -> Result<Vec<Value>> {
 const PAYOFFS: [f64; 4] = [0.0, 0.0, 0.0, 10.0];
 
 fn payoffs_distribution() -> Result<DistributionSummary> {
-    DistributionSummary::from_values(&PAYOFFS, Currency::USD, "estimator_groups")
+    DistributionSummary::from_values(&mut PAYOFFS.clone(), Currency::USD, "estimator_groups")
 }
 
 pub(super) fn distribution_summary() -> Result<Vec<Value>> {

@@ -523,12 +523,16 @@ class PnlAttribution(_FactoryOnly):
     @property
     def result_invalid(self) -> bool:
         """
-        True when attribution was flagged invalid and residual checks should fail.
+        True when the factors do not explain the total.
+
+        Set when an amount is not finite, or when the metrics-based method could
+        not measure the move of a market source the instrument declares. ``notes``
+        says which. Residual checks then fail.
 
         Returns
         -------
         bool
-            True when attribution was flagged invalid and residual checks should fail.
+            True when the attribution should not be used as an explanation.
 
         Notes
         -----

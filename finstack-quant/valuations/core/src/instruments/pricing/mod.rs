@@ -8,6 +8,7 @@
 //! - [`inflation`]: inflation observation lag and reference CPI resolution
 //! - [`market_inputs`]: scalar price, unitless scalar, and optional dividend-yield lookups
 //! - [`monte_carlo`]: Monte Carlo path-count capping, override merging, and diagnostics attachment
+//! - [`observations`]: recorded observations held at opening levels over a roll
 //! - [`overnight_conventions`]: overnight-index convention checks
 //! - [`term_fixings`]: term-index tenor validation
 //! - [`volatility`]: override-then-surface volatility resolution for equity and FX consumers
@@ -28,6 +29,7 @@ pub mod hw1f_params;
 pub mod inflation;
 pub mod market_inputs;
 pub mod monte_carlo;
+pub mod observations;
 #[doc(hidden)]
 pub mod overnight;
 pub mod overnight_conventions;

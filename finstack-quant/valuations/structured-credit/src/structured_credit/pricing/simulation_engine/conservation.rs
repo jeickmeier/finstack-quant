@@ -179,6 +179,7 @@ pub(super) fn recycle_reinvestment_principal(
                 payment_date,
                 period_helpers::CollateralCoupon::for_row(&state.pool_state, i)?,
                 state.floating_rate_shift,
+                state.valuation_date,
             )?
         } else {
             state.pool_state.rates[i]
@@ -274,6 +275,7 @@ fn purchase_replacement_collateral(
                 reset_lag_days,
             },
             state.floating_rate_shift,
+            state.valuation_date,
         )?,
         None => spread,
     };

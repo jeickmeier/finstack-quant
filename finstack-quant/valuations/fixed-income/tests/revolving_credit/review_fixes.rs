@@ -27,7 +27,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 const COMMITMENT: Date = date!(2025 - 01 - 01);
 const MATURITY: Date = date!(2027 - 01 - 01);
@@ -36,10 +36,10 @@ fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("valid money fixture")
 }
 
-fn term_spec(reset: Tenor) -> FloatingRateSpec {
+fn term_spec(index: &str, reset: Tenor) -> FloatingRateSpec {
     FloatingRateSpec {
-        index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        index_id: index.into(),
+        forward_curve_id: index.into(),
         spread_bp: rust_decimal::Decimal::ZERO,
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -133,7 +133,7 @@ fn assert_principal_conserved(schedule: &finstack_quant_cashflows::builder::Cash
 #[test]
 fn seasoned_stochastic_facility_prices_and_conserves_principal() {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
 
@@ -283,8 +283,9 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
 #[test]
 fn intra_period_resets_refix_the_coupon_in_both_engines() {
     let as_of = COMMITMENT;
-    // Knots placed on the monthly reset dates using chained simple-rate factors
-    // so each monthly reset projects 2%, 4%, 6% respectively.
+    // A lender's cost-of-funds index has no tenor of its own, so each fixing is
+    // a deposit to the next reset. Knots sit on the monthly reset dates, with
+    // chained simple-rate factors that project 2%, 4% and 6%.
     let d_jan = COMMITMENT;
     let d_feb = date!(2025 - 02 - 01);
     let d_mar = date!(2025 - 03 - 01);
@@ -295,7 +296,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
     let f_apr = 0.990_069_251_036_575_4;
     let f_end = 0.791_905_097_218_945_6;
     let fwd = ForwardCurve::from_dates(
-        "USD-SOFR-3M",
+        "LENDER-COF",
         as_of,
         &[
             (d_jan, 1.0),
@@ -311,7 +312,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
     )
     .expect("forward curve");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
@@ -323,7 +324,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .drawn(usd(10_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Floating(term_spec(monthly)))
+        .rate(RateSpec::Floating(term_spec("LENDER-COF", monthly)))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -360,7 +361,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .drawn(usd(10_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Floating(term_spec(monthly)))
+        .rate(RateSpec::Floating(term_spec("LENDER-COF", monthly)))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -417,7 +418,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, curve_rate, DayCount::Act360)
         .expect("forward curve");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
@@ -436,7 +437,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let mut forward_mode = facility(
         "RC-BASIS-FWD",
         3_000_000.0,
-        RateSpec::Floating(term_spec(Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
         drifting_stochastic(0.6, Some(no_credit_config())),
         0.0,
     );
@@ -447,7 +448,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let mut hw_mode = facility(
         "RC-BASIS-HW",
         3_000_000.0,
-        RateSpec::Floating(term_spec(Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
         drifting_stochastic(0.6, Some(hull_white)),
         0.0,
     );
@@ -497,7 +498,7 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
     use finstack_quant_models::rates::clock::model_time;
     let as_of = date!(2025 - 02 - 14);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .unwrap()
         .insert(ForwardCurve::flat("USD-SOFR-3M", COMMITMENT, 0.05, DayCount::Act360).unwrap())
         .unwrap()
@@ -523,7 +524,7 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
     let mut facility = facility(
         "RC-SEASONED-HW",
         3_000_000.0,
-        RateSpec::Floating(term_spec(Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
         stochastic(0.6, 0.25, Some(config)),
         0.4,
     );
@@ -669,7 +670,7 @@ fn leq_prices_the_draw_at_default() {
 #[test]
 fn stochastic_funding_leg_conserves_cash_for_small_draws() {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
     let mut f = facility(

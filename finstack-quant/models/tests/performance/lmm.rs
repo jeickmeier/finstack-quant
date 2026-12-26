@@ -358,9 +358,8 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
         let case = &cases[id];
         let paths = simulate(case, seed, count, false);
         let process = LmmProcess::new(case.params.clone());
-        let mut initial = PathState::new(0, 0.0);
-        process.populate_path_state(&case.params.initial_forwards, &mut initial);
-        assert!((initial.get("lmm_numeraire").unwrap() - 0.3065568407738063).abs() < 1e-14);
+        let initial = case.params.bond_ratio(&case.params.initial_forwards, 0, 40);
+        assert!((initial - 0.3065568407738063).abs() < 1e-14);
         let mut stats = OnlineStats::new();
         let mut observed = Fingerprint::new();
         assert_eq!(paths.validate().unwrap(), [count, 9, 40]);
@@ -368,9 +367,8 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
             let [rate, numeraire, unit] = targets.next().unwrap();
             let mut state = PathState::new(8, 2.0);
             process.populate_path_state(&path[320..], &mut state);
-            let f2 = state.get("spot_2").unwrap();
-            let discount = state.get("lmm_numeraire").unwrap();
-            assert_eq!(state.get("lmm_first_alive"), Some(2.0));
+            let f2 = state.indexed_spot(2).unwrap();
+            let discount = case.params.bond_ratio(&path[320..], 2, 40);
             assert!((f2 - rate).abs() <= PATH_TOL);
             assert!((discount - numeraire).abs() < 1e-14);
             let cash =

@@ -125,9 +125,10 @@ fn deal_for(
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
     deal.principal_covers_senior_interest = covers;
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
     (deal, close)
 }
 
@@ -167,6 +168,7 @@ fn template_funds_senior_coupons_from_principal_only_for_clo_deals() {
     let (clo_deal, _) = deal_for(DealType::Clo, 0.08, 0.05, None);
     let waterfall = clo_deal
         .with_standard_fees()
+        .expect("starter fees")
         .create_waterfall()
         .expect("waterfall");
     let funding = |id: &str| {

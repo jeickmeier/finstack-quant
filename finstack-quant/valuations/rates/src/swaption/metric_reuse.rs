@@ -92,12 +92,14 @@ fn cash_settlement_scales_price_and_greeks_by_its_own_annuity() {
         .price_with_metrics(&market, as_of, &menu, Default::default())
         .unwrap();
     option.settlement = SettlementType::Cash;
-    // QuantLib 1.43 ACT/365F DCF (2026-12-16). USNY overnight
-    // observations and adjusted 30/360 fixed leg. Flat-yield settlement
-    // pays Jan 17, 2027, the single payment on Jan 17, 2032.
+    // QuantLib ACT/365F DCF. USNY overnight observations; both legs accrue
+    // on weekends-only dates, so the first coupon starts Monday Jan 18, 2027
+    // (MLK Day) and compounds Friday's fixing for that day. Adjusted 30/360
+    // fixed leg. Flat-yield settlement pays Jan 17, 2027, the single payment
+    // on Jan 17, 2032.
     for (method, ratio) in [
         (CashSettlementMethod::CollateralizedCashPrice, 1.0),
-        (CashSettlementMethod::ParYield, 0.9996102638106867),
+        (CashSettlementMethod::ParYield, 0.9995940975978532),
         (CashSettlementMethod::IsdaParPar, 1.0),
         (CashSettlementMethod::ZeroCoupon, 0.8908703740683973),
     ] {

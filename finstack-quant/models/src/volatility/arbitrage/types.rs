@@ -260,13 +260,13 @@ impl ArbitrageReport {
         TableEnvelope::new(
             vec![
                 TableColumn::new("violation_type", TableColumnData::String(violation_type)),
-                TableColumn::new("strike", TableColumnData::Float64(strike)),
-                TableColumn::new("expiry", TableColumnData::Float64(expiry)),
+                TableColumn::float64("strike", strike),
+                TableColumn::float64("expiry", expiry),
                 TableColumn::new(
                     "adjacent_expiry",
                     TableColumnData::NullableFloat64(adjacent_expiry),
                 ),
-                TableColumn::new("magnitude", TableColumnData::Float64(magnitude)),
+                TableColumn::float64("magnitude", magnitude),
                 TableColumn::new("description", TableColumnData::String(description)),
             ],
             Default::default(),

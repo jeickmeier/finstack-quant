@@ -3,8 +3,9 @@
 //!
 //! Dates are **epoch days** (`i32`, days since 1970-01-01).
 
-use crate::utils::input::{js_epoch_days, js_int, js_string, js_uint};
+use crate::utils::input::{js_epoch_days, js_int, js_uint};
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::{
     self as rust_dates, Date, SifmaSettlementClass, TenorUnit, days_since_epoch,
 };
@@ -31,11 +32,6 @@ fn map_date(
 
 /// Third Wednesday of a month, the standard IMM date (Rust `third_wednesday`).
 ///
-/// # Arguments
-///
-/// * `month` - Calendar month number, `1` through `12`.
-/// * `year` - Four-digit calendar year.
-///
 /// @returns The third Wednesday of that month as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
 /// `validation`) if `month` is outside `1..=12` or `year` is outside the
@@ -54,11 +50,6 @@ pub fn third_wednesday(
 }
 
 /// Third Friday of a month, the standard equity-option expiry (Rust `third_friday`).
-///
-/// # Arguments
-///
-/// * `month` - Calendar month number, `1` through `12`.
-/// * `year` - Four-digit calendar year.
 ///
 /// @returns The third Friday of that month as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -79,10 +70,6 @@ pub fn third_friday(
 
 /// Next quarterly IMM date strictly after a date (Rust `next_imm`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The next third Wednesday of March, June, September or December,
 /// as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -97,10 +84,6 @@ pub fn next_imm(
 
 /// Whether a date is a quarterly IMM date (Rust `is_imm_date`).
 ///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
-///
 /// @returns `true` on the third Wednesday of March, June, September or December.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported date range.
@@ -113,10 +96,6 @@ pub fn is_imm_date(
 }
 
 /// Whether a date is a quarterly CDS roll date (Rust `is_cds_date`).
-///
-/// # Arguments
-///
-/// * `date` - Date as days since 1970-01-01.
 ///
 /// @returns `true` on the 20th of March, June, September or December.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -131,10 +110,6 @@ pub fn is_cds_date(
 
 /// Next quarterly CDS date strictly after a date (Rust `next_cds_date`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The next 20th of March, June, September or December, as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
 /// `validation`) if it is outside the supported date range.
@@ -147,10 +122,6 @@ pub fn next_cds_date(
 }
 
 /// Previous quarterly CDS date strictly before a date (Rust `prev_cds_date`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
 ///
 /// @returns The latest 20th of March, June, September or December before
 /// `date`, as epoch days; a roll date returns the preceding roll.
@@ -167,10 +138,6 @@ pub fn prev_cds_date(
 /// Most recent semi-annual CDS roll on or before a date (Rust
 /// `prev_cds_semiannual_roll`).
 ///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
-///
 /// @returns The latest 20 March or 20 September that is not after `date`, as
 /// epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -185,10 +152,6 @@ pub fn prev_cds_semiannual_roll(
 
 /// The 20 June or 20 December on or after a date (Rust
 /// `next_semiannual_cds_maturity`).
-///
-/// # Arguments
-///
-/// * `date` - Unadjusted reference date as days since 1970-01-01.
 ///
 /// @returns The first 20 June or 20 December on or after `date`, as epoch
 /// days; a date already on that grid is returned unchanged. This is one
@@ -206,10 +169,6 @@ pub fn next_semiannual_cds_maturity(
 
 /// Next third Friday of a month strictly after a date, the monthly
 /// equity-option expiry (Rust `next_third_friday`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01.
 ///
 /// @returns The next third Friday of a month, as epoch days.
 /// @throws `TypeError` if `date` is not an integer; `FinstackError` (kind
@@ -240,46 +199,27 @@ pub struct JsSifmaSettlementClass {
     pub(crate) inner: SifmaSettlementClass,
 }
 
-impl JsSifmaSettlementClass {
-    const fn from_inner(inner: SifmaSettlementClass) -> Self {
-        Self { inner }
-    }
-}
-
-#[wasm_bindgen(js_class = SifmaSettlementClass)]
-impl JsSifmaSettlementClass {
+enum_factories!(JsSifmaSettlementClass, SifmaSettlementClass, SifmaSettlementClass {
     /// Class A: conventional 30-year pools (FNMA/FHLMC UMBS).
     ///
     /// @returns Settlement class A (the Rust default).
-    #[wasm_bindgen(js_name = a)]
-    pub fn a() -> Self {
-        Self::from_inner(SifmaSettlementClass::A)
-    }
-
+    a => A,
     /// Class B: fixed-rate 15-year agency pools.
     ///
     /// @returns Settlement class B.
-    #[wasm_bindgen(js_name = b)]
-    pub fn b() -> Self {
-        Self::from_inner(SifmaSettlementClass::B)
-    }
-
+    b => B,
     /// Class C: GNMA single-family 30-year pools.
     ///
     /// @returns Settlement class C.
-    #[wasm_bindgen(js_name = c)]
-    pub fn c() -> Self {
-        Self::from_inner(SifmaSettlementClass::C)
-    }
-
+    c => C,
     /// Class D: balloons, ARMs, multifamily and other non-standard products.
     ///
     /// @returns Settlement class D.
-    #[wasm_bindgen(js_name = d)]
-    pub fn d() -> Self {
-        Self::from_inner(SifmaSettlementClass::D)
-    }
+    d => D,
+});
 
+#[wasm_bindgen(js_class = SifmaSettlementClass)]
+impl JsSifmaSettlementClass {
     /// Lower-case class letter (`"a"` through `"d"`), the JSON wire label.
     ///
     /// @returns The class label.
@@ -294,12 +234,6 @@ impl JsSifmaSettlementClass {
 /// `sifma_settlement_date`).
 ///
 /// The class is required: there is no default class.
-///
-/// # Arguments
-///
-/// * `month` - Settlement month number, `1` through `12`.
-/// * `year` - Settlement year.
-/// * `settlement_class` - Agency-MBS settlement class whose date is requested.
 ///
 /// @param month - Settlement month number, `1` through `12`.
 /// @param year - Settlement year.
@@ -323,13 +257,6 @@ pub fn sifma_settlement_date(
 
 /// Next published SIFMA settlement for one class strictly after a date (Rust
 /// `next_sifma_settlement`).
-///
-/// # Arguments
-///
-/// * `date` - Reference date as days since 1970-01-01; a settlement on this
-///   date is not returned.
-/// * `settlement_class` - Agency-MBS settlement class whose published dates
-///   are searched.
 ///
 /// @param date - Reference date as days since 1970-01-01; a settlement on this date is not returned.
 /// @param settlementClass - Agency-MBS settlement class whose published dates are searched.
@@ -370,45 +297,28 @@ impl JsTenorUnit {
     }
 }
 
-#[wasm_bindgen(js_class = TenorUnit)]
-impl JsTenorUnit {
+enum_factories!(JsTenorUnit, TenorUnit, TenorUnit {
     /// Calendar days (`D`).
     ///
     /// @returns The days unit.
-    #[wasm_bindgen(js_name = days)]
-    pub fn days() -> Self {
-        Self::from_inner(TenorUnit::Days)
-    }
-
+    days => Days,
     /// Calendar weeks (`W`).
     ///
     /// @returns The weeks unit.
-    #[wasm_bindgen(js_name = weeks)]
-    pub fn weeks() -> Self {
-        Self::from_inner(TenorUnit::Weeks)
-    }
-
+    weeks => Weeks,
     /// Calendar months (`M`).
     ///
     /// @returns The months unit.
-    #[wasm_bindgen(js_name = months)]
-    pub fn months() -> Self {
-        Self::from_inner(TenorUnit::Months)
-    }
-
+    months => Months,
     /// Calendar years (`Y`).
     ///
     /// @returns The years unit.
-    #[wasm_bindgen(js_name = years)]
-    pub fn years() -> Self {
-        Self::from_inner(TenorUnit::Years)
-    }
+    years => Years,
+});
 
+#[wasm_bindgen(js_class = TenorUnit)]
+impl JsTenorUnit {
     /// Parse a one-letter unit code (Rust `TenorUnit::from_str`).
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Exactly one character: `D`, `W`, `M` or `Y`, in either case.
     ///
     /// @returns The matching `TenorUnit`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
@@ -419,10 +329,7 @@ impl JsTenorUnit {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsTenorUnit, JsValue> {
-        let text = js_string(&name, "name")?;
-        text.parse::<TenorUnit>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(Self::from_inner)
     }
 
     /// One-letter unit code: `"D"`, `"W"`, `"M"` or `"Y"`.

@@ -1,7 +1,7 @@
 //! Preparation and bucketing of contractual instrument schedules onto legal periods.
 
 use super::super::exercise::{ExerciseTerms, ExerciseWindow, worst_call_period};
-use super::super::state::WRITEDOWN_DE_MINIMIS;
+use super::super::state::{SimulationState, WRITEDOWN_DE_MINIMIS};
 use super::super::*;
 use super::types::{
     CollateralKind, FeeComponent, FeeKind, InstrumentSchedule, InterestComponent, MarginTerms,
@@ -20,6 +20,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
+use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::process::cir::CirProcess;
 use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
@@ -109,6 +110,29 @@ impl PreparedInstrumentSchedules {
         self.schedules
             .iter()
             .any(|s| s.revolver.as_ref().is_some_and(|r| r.utilization.is_some()))
+    }
+
+    /// Replace the closing-date balances of the materialized pool rows with
+    /// each instrument's outstanding at the valuation date. A flow source does
+    /// this before it reads its first period's rates, which are stated against
+    /// the outstanding pool.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Opening simulation state, with one pool row per schedule.
+    pub(in super::super) fn seed_opening_balances(
+        &self,
+        state: &mut SimulationState<'_>,
+    ) -> Result<()> {
+        let rows = &mut state.pool_state;
+        for (i, schedule) in self.schedules.iter().enumerate().take(rows.balances.len()) {
+            if !rows.defaulted[i] {
+                rows.balances[i] = schedule.opening_balance;
+            }
+        }
+        state.pool_outstanding =
+            Money::from_model_value(state.pool_state.balances.iter().sum(), state.currency)?;
+        Ok(())
     }
 
     /// Fresh per-name states for one run.

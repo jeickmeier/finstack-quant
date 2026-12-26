@@ -89,7 +89,7 @@ pub enum StubKind {
 impl std::fmt::Display for StubKind {
     /// Writes the serde label (`none`, `short_front`, ...).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 
@@ -153,7 +153,7 @@ pub enum GridMode {
 impl std::fmt::Display for GridMode {
     /// Writes the serde label (`natural`, `end_of_month`, `quarterly_imm`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

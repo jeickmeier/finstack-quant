@@ -179,7 +179,7 @@ impl CheyetteRoughVolParams {
 /// target), both supplied by the engine's fractional noise integration.
 ///
 /// The short rate is reconstructed as r(t) = x(t) + φ(t) and written to
-/// [`crate::monte_carlo::traits::state_keys::SHORT_RATE`] in [`populate_path_state`](StochasticProcess::populate_path_state).
+/// [`crate::monte_carlo::traits::StateKey::ShortRate`] in [`populate_path_state`](StochasticProcess::populate_path_state).
 #[derive(Debug, Clone)]
 pub struct CheyetteRoughVolProcess {
     /// Monotonic process identity for O(1) discretization cache matching.
@@ -252,7 +252,7 @@ impl StochasticProcess for CheyetteRoughVolProcess {
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         let t = state.time;
         let phi_t = self.params.phi(t);
-        state.set_key(StateKey::ShortRate, x[0] + phi_t);
+        state.set(StateKey::ShortRate, x[0] + phi_t);
     }
 }
 

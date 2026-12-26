@@ -77,28 +77,14 @@ pub(super) struct CreditTreeEngine<'a> {
     pub(super) steps: usize,
     pub(super) time_to_maturity: f64,
     pub(super) model: ConvertibleModel,
-    /// Recovery rate as a decimal fraction of principal, in `[0, 1]`
-    /// (used by Tsiveriotis-Fernandes to map hazard survival to credit spread).
-    pub(super) recovery_rate: f64,
 }
 
 impl<'a> CreditTreeEngine<'a> {
-    /// Per-step credit discount factor `exp(-s_i * dt) = Q_i^(1 - R)` for TF98.
-    fn tf_credit_step_dfs(&self) -> Result<Vec<f64>> {
-        let loss = 1.0 - self.recovery_rate;
-        self.valuator
-            .survival_factors
-            .iter()
-            .map(|&survival| {
-                if survival > 0.0 && survival.is_finite() {
-                    Ok(survival.powf(loss))
-                } else {
-                    Err(Error::Validation(format!(
-                        "Tsiveriotis-Fernandes tree requires positive per-step survival, got {survival}"
-                    )))
-                }
-            })
-            .collect()
+    /// Per-step credit discount of the cash part, or `None` on the
+    /// defaultable-equity lattice, where survival weights the whole claim.
+    fn cash_credit_dfs(&self) -> Option<&[f64]> {
+        (self.model != ConvertibleModel::DefaultableEquity)
+            .then_some(self.valuator.credit_step_dfs.as_slice())
     }
 
     pub(super) fn price(&self, market: CreditTreeMarketInputs) -> Result<(f64, f64)> {
@@ -110,10 +96,7 @@ impl<'a> CreditTreeEngine<'a> {
         } = market;
 
         let dt = self.time_to_maturity / self.steps as f64;
-        let tf_credit_dfs = match self.model {
-            ConvertibleModel::TsiveriotisFernandes => Some(self.tf_credit_step_dfs()?),
-            ConvertibleModel::DefaultableEquity => None,
-        };
+        let cash_credit_dfs = self.cash_credit_dfs();
 
         // Dividend protection (continuous-yield model): the protected rate is
         // the full dividend yield (the DividendAdjustment variants carry no
@@ -132,7 +115,7 @@ impl<'a> CreditTreeEngine<'a> {
 
         // Per-step probabilities driven by the per-step forward rates:
         // `r + lambda - q` for defaultable equity (conditional on survival),
-        // `r - q` for Tsiveriotis-Fernandes (credit enters via discounting only).
+        // `r - q` for the others (credit enters via discounting only).
         let mut step_params = Vec::with_capacity(self.steps);
         for (&df, &survival) in self
             .valuator
@@ -148,7 +131,9 @@ impl<'a> CreditTreeEngine<'a> {
             }
             let step_rate = match self.model {
                 ConvertibleModel::DefaultableEquity => -(df * survival).ln() / dt,
-                ConvertibleModel::TsiveriotisFernandes => -df.ln() / dt,
+                ConvertibleModel::TsiveriotisFernandes | ConvertibleModel::FlatSpread { .. } => {
+                    -df.ln() / dt
+                }
             };
             step_params.push(params.with_drift(step_rate - dividend_yield, dt)?);
         }
@@ -156,10 +141,13 @@ impl<'a> CreditTreeEngine<'a> {
         // State tracking: (Total Value, Cash Component)
         let mut values: Vec<(f64, f64)> = Vec::with_capacity(self.steps + 1);
 
+        let log_spot = spot.ln();
+        let log_u = params.up_factor.ln();
+        let log_d = params.down_factor.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
-            let ups = node as i32;
-            let downs = step as i32 - node as i32;
-            spot * params.up_factor.powi(ups) * params.down_factor.powi(downs)
+            let ups = node as f64;
+            let downs = (step - node) as f64;
+            (log_spot + ups * log_u + downs * log_d).exp()
         };
 
         // 1. Terminal Step
@@ -168,6 +156,7 @@ impl<'a> CreditTreeEngine<'a> {
             match self.model {
                 ConvertibleModel::DefaultableEquity => "defaultable_equity",
                 ConvertibleModel::TsiveriotisFernandes => "tsiveriotis_fernandes",
+                ConvertibleModel::FlatSpread { .. } => "flat_spread",
             },
             self.steps,
             |step| step + 1,
@@ -188,11 +177,7 @@ impl<'a> CreditTreeEngine<'a> {
         let terminal_put = self.valuator.put_price_at_step(self.steps);
 
         // Log-spot spacing between adjacent terminal nodes.
-        let terminal_log_spacing = if num_nodes > 1 {
-            (get_spot(self.steps, 1) / get_spot(self.steps, 0)).ln()
-        } else {
-            0.0
-        };
+        let terminal_log_spacing = if num_nodes > 1 { log_u - log_d } else { 0.0 };
 
         // Exercise terms of the level being resolved; `None` marks a node
         // with no decision to correct (a forced conversion).
@@ -267,13 +252,13 @@ impl<'a> CreditTreeEngine<'a> {
 
             // Per-step continuation from full term structure:
             // - DefaultableEquity: both components discounted at `rf * survival` + recovery.
-            // - TsiveriotisFernandes: canonical two-component TF98 backward induction
+            // - The others: canonical two-component TF98 backward induction
             //   discounting equity component `exp_total - exp_cash` at `rf` and
             //   cash component `exp_cash` at `rf * credit_df` (no default recovery leg).
             let rf_df = self.valuator.rf_step_dfs[step];
             let survival = self.valuator.survival_factors[step];
             let recovery = self.valuator.recovery_by_step[step];
-            let tf_credit_df = tf_credit_dfs.as_ref().map(|dfs| dfs[step]);
+            let cash_credit_df = cash_credit_dfs.map(|dfs| dfs[step]);
             let sp = &step_params[step];
             let step_accretion = ratio_accretion_at(step);
             // Exercise decisions are ex-coupon; the coupon is added after
@@ -298,7 +283,7 @@ impl<'a> CreditTreeEngine<'a> {
                 let exp_total = sp.prob_up * v_up + sp.prob_down * v_down;
                 let exp_cash = sp.prob_up * c_up + sp.prob_down * c_down;
 
-                let (continuation_total, continuation_cash) = match tf_credit_df {
+                let (continuation_total, continuation_cash) = match cash_credit_df {
                     Some(credit_df) if (credit_df - 1.0).abs() > 0.0 => {
                         let exp_equity = exp_total - exp_cash;
                         let cont_cash = exp_cash * rf_df * credit_df;
@@ -378,7 +363,11 @@ impl<'a> CreditTreeEngine<'a> {
                 // A soft call is allowed only if the trigger was met over the
                 // window ending here; the node knows only its spot, so the
                 // call is weighted by the probability of that condition.
-                let call_probability = self.valuator.soft_call_probability(node_spot);
+                let call_probability = if call_price_here.is_some() {
+                    self.valuator.soft_call_probability(node_spot)
+                } else {
+                    0.0
+                };
                 let call_allowed = call_probability > 0.0;
                 level.push(Some(NodeExercise {
                     hold: continuation_total,
@@ -465,8 +454,8 @@ impl<'a> CreditTreeEngine<'a> {
                         step,
                         time: step as f64 * dt,
                         discount_factor: Some(rf_df),
-                        cash_discount_factor: Some(rf_df * tf_credit_df.unwrap_or(survival)),
-                        recovery: tf_credit_df.is_none().then_some(recovery),
+                        cash_discount_factor: Some(rf_df * cash_credit_df.unwrap_or(survival)),
+                        recovery: cash_credit_df.is_none().then_some(recovery),
                         survival_probability: Some(survival),
                         cashflow: Some(coupon),
                         value: Some(next_values[index].0),
@@ -488,10 +477,7 @@ impl<'a> CreditTreeEngine<'a> {
 
     /// Present value of the straight cash component (no conversion or options).
     pub(super) fn bond_floor(&self) -> Result<f64> {
-        let tf_credit_dfs = match self.model {
-            ConvertibleModel::TsiveriotisFernandes => Some(self.tf_credit_step_dfs()?),
-            ConvertibleModel::DefaultableEquity => None,
-        };
+        let cash_credit_dfs = self.cash_credit_dfs();
         let payment = |step| {
             self.valuator.coupon_map.get(&step).copied().unwrap_or(0.0)
                 + self
@@ -503,7 +489,7 @@ impl<'a> CreditTreeEngine<'a> {
         };
         let mut value = payment(self.steps);
         for step in (0..self.steps).rev() {
-            value = match &tf_credit_dfs {
+            value = match cash_credit_dfs {
                 Some(credit_dfs) => {
                     payment(step) + value * self.valuator.rf_step_dfs[step] * credit_dfs[step]
                 }

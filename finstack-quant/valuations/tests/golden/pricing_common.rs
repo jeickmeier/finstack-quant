@@ -60,11 +60,8 @@ pub(crate) fn resolve_market(market: &Market) -> Result<MarketContext, String> {
                 let details = error.details();
                 format!(
                     "calibrate market envelope for plan '{plan_id}' failed \
-                     (stage={}, category={}, step={:?}): {}",
-                    details.stage.as_str(),
-                    details.category,
-                    details.step_id,
-                    details.cause,
+                     (stage={:?}, category={}, step={:?}): {}",
+                    details.stage, details.category, details.step_id, details.cause,
                 )
             })?;
             let plan_id = env.plan.id;
@@ -809,8 +806,8 @@ mod tests {
         let combined = parallel(Dv01CalculatorConfig::parallel_combined())
             .calculate(&mut context)
             .unwrap();
-        assert_close(discount, -3_082.540_892_895_311, 1e-6);
-        assert_close(projection, 2_825.344_274_302_944_5, 1e-6);
+        assert_close(discount, -3_082.607_641_989_365, 1e-6);
+        assert_close(projection, 2_825.457_191_979_512_6, 1e-6);
         assert_close(combined, fixture.expected["dv01"], 1e-6);
         assert_close(registry_result.measures["dv01"], combined, 1e-8);
     }

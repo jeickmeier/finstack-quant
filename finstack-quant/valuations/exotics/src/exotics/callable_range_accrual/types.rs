@@ -216,8 +216,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
     {
-        // Hull-White pricing reads the curves and the observed rate scalar;
-        // the range-accrual volatility surface is not a Hull-White input.
+        // Hull-White pricing reads the curves, and theta reads the observed rate
+        // scalar for fixings it rolls across. The range-accrual volatility
+        // surface is not a Hull-White input.
         let terms = &self.range_accrual;
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(terms.discount_curve_id.clone());
@@ -263,6 +264,26 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         let mut observed = self.clone();
         observed.range_accrual = terms;
         Ok(Some(Box::new(observed)))
+    }
+
+    /// Coupon the note pays when it is held to its payment date.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: finstack_quant_core::dates::Date,
+        end_date: finstack_quant_core::dates::Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        self.range_accrual
+            .paid_coupon(
+                "CallableRangeAccrual",
+                &self.id,
+                market,
+                (start_date, end_date),
+                base_currency,
+            )
+            .map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

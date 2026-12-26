@@ -79,6 +79,7 @@
         "count": 3,
         "unit": "months"
       },
+      "payment_lag_days": 2,
       "quote_calendar_id": "usny",
       "quote_currency": "USD",
       "quote_index_id": "USD-SOFR-OIS",
@@ -114,6 +115,12 @@
       "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",
       "description": "Coupon payment frequency for both legs."
     },
+    "payment_lag_days": {
+      "description": "Business days from each period end to the interest payment, for both\nlegs. Counted on the joint calendar of `base_calendar_id` and\n`quote_calendar_id`, so both currencies pay interest on one date. It\nreplaces the payment lag of each leg's own index.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
     "quote_calendar_id": {
       "description": "Quote-currency calendar identifier for business day adjustments.",
       "type": "string"
@@ -140,6 +147,7 @@
     "quote_index_id",
     "settlement_days",
     "payment_frequency",
+    "payment_lag_days",
     "day_count",
     "business_day_convention",
     "base_calendar_id",

@@ -3,10 +3,12 @@
 use super::{Dv01CalculatorConfig, UnifiedDv01Calculator};
 use crate::bond::types::construction::{SCHEDULE_COMPILES, SCHEDULE_PROJECTIONS};
 use crate::bond::{Bond, CallPut, CashflowSpec};
-use finstack_quant_cashflows::builder::FloatingRateSpec;
+use finstack_quant_cashflows::builder::{
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, StubKind};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::dates::{Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -15,6 +17,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, STANDARD_BUCKET_LABELS,
 };
+use rust_decimal::Decimal;
 use std::sync::Arc;
 use time::macros::date;
 
@@ -208,7 +211,25 @@ fn schedule_reuse_compounds_in_arrears_at_each_forward_endpoint() {
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         panic!("expected floating coupons")
     };
-    spec.rate_spec = FloatingRateSpec::sofr(spec.rate_spec.spread_bp);
+    spec.rate_spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: spec.rate_spec.spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     let mut linked = market();
     linked
         .insert_discount_with_projection(
@@ -292,10 +313,8 @@ fn callable_schedule_reuse_preserves_the_tree_and_rebuilds_for_new_markets() {
         .with_hw1f_mean_reversion(0.03);
     let market = market();
     let shifted = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(10.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+            .into_bump(BumpSpec::parallel_bp(10.0))])
         .unwrap();
     for sigma in [0.0, 0.01] {
         bond.instrument_pricing_overrides =

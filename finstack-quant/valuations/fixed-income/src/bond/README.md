@@ -154,11 +154,18 @@ risk-free benchmark PV, not a corporate market value. Choose one credit basis:
   Nonzero rate or hazard volatility on `RatesCredit` uses Monte Carlo and
   returns reproducibility and standard-error diagnostics.
 
-A hazard curve and quoted OAS can be combined: the OAS is applied inside the
-explicitly selected `HazardRate` or `RatesCredit` kernel. Other price-driving
-quotes pin settlement value; quote-aware risk metrics replace that pin with a
-model-consistent spread while preserving the selected model. Explicit
-`Discounting` and `Tree` selections ignore an attached hazard curve.
+`oas` and `quoted_oas` are the bond's whole spread over the risk-free curve after
+its options, under every model. The spread already pays for default risk, so
+`HazardRate` and `RatesCredit` price a quoted OAS on promised cash, without
+default or recovery. On `RatesCredit` with `hazard_sigma` the spread also moves
+around the OAS, with volatility `(1 - recovery) * hazard_sigma`. The OAS has the
+bond's `quote_compounding`, as the Z-spread does; set
+`model_config.oas_quote_compounding` to quote the OAS alone on another basis.
+
+Other price-driving quotes pin settlement value. Risk metrics on a credit model
+keep its default losses and hold one constant spread that reproduces the quote;
+that spread is not the OAS. Explicit `Discounting` and `Tree` selections ignore an
+attached hazard curve.
 
 ### Floating-rate notes
 

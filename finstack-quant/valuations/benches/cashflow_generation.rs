@@ -9,7 +9,7 @@
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::{CashFlowSchedule, CouponType, FixedCouponSpec};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -249,7 +249,7 @@ fn bench_schedule_builder_fixed(c: &mut Criterion) {
                     let _ = builder
                         .principal(black_box(init), black_box(issue), black_box(maturity))
                         .fixed_cf(black_box(fixed_spec.clone()));
-                    builder.build(None).expect("fixed cashflow schedule")
+                    builder.build(None, None).expect("fixed cashflow schedule")
                 },
                 |schedule| {
                     schedule.validate().expect("valid generated schedule");
@@ -303,10 +303,7 @@ fn bench_compensated_summation(c: &mut Criterion) {
             assert_eq!(flows.len(), num_flows);
             support::bench(
                 b,
-                || {
-                    aggregate_cashflows_checked(black_box(&flows), Currency::USD)
-                        .expect("cashflow aggregation")
-                },
+                || cash_total(black_box(&flows), Currency::USD).expect("cashflow aggregation"),
                 |total| {
                     assert_eq!(total.currency(), Currency::USD);
                     assert_eq!(total.amount(), 50_000.0);

@@ -197,7 +197,9 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
         .as_ref()
         .expect("carry detail present");
     // Independent US settlement schedule, ACT/365F discount at 4%,
-    // flat Street YTM solved at T+1 (4.0002694% continuous on 30/360).
+    // flat Street YTM solved at T+1 (4.0405428443% semiannual, 4.0002694%
+    // continuous, on 30/360). Held from Jan 15 to Feb 18 it returns
+    // 37,839.802396417 on the 10,300,342.777209749 opening value.
     // A cent allows for cashflow rounding and the numerical yield solve.
     assert!((cd.coupon_income.as_ref().unwrap().total.amount() - 38_958.333333333).abs() < 1e-6);
     assert!(
@@ -205,8 +207,8 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
         "{cd:?}"
     );
     assert!(
-        (cd.pull_to_par.unwrap().amount() + 1_119.19254108).abs() < 0.01,
+        (cd.pull_to_par.unwrap().amount() + 1_118.53093692).abs() < 0.01,
         "{cd:?}"
     );
-    assert!((cd.roll_down.as_ref().unwrap().total.amount() - 611.80875711).abs() < 0.01);
+    assert!((cd.roll_down.as_ref().unwrap().total.amount() - 611.14715294).abs() < 0.01);
 }

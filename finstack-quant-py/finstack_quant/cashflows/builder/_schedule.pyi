@@ -286,7 +286,8 @@ class CashFlowSchedule(_FactoryOnly):
     """
     Canonical, deterministically ordered cashflow schedule.
 
-    The output of :meth:`builder`, which is the only construction path.
+    Build one from terms with :meth:`builder`, or from classified rows with
+    :meth:`from_flows`.
 
     Examples
     --------
@@ -294,11 +295,18 @@ class CashFlowSchedule(_FactoryOnly):
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("3M"),
+    ...     day_count="act_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
     ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360()))
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
     ...     .build()
     ... )
     >>> len(schedule.get_flows())
@@ -500,11 +508,18 @@ class CashFlowSchedule(_FactoryOnly):
         >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.core.dates import Tenor
+        >>> params = ScheduleParams(
+        ...     frequency=Tenor.parse("3M"),
+        ...     day_count="act_360",
+        ...     calendar_id="weekends_only",
+        ...     business_day_convention="modified_following",
+        ... )
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
         ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360()))
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
         ...     .build()
         ... )
         >>> round_tripped = CashFlowSchedule.from_json(schedule.to_json())
@@ -548,7 +563,8 @@ class CashFlowSchedule(_FactoryOnly):
             ``amount`` (float), ``currency``, ``accrual_factor``, ``rate``
             (nullable float), ``accrual`` (nullable JSON string),
             ``principal_delta`` (nullable JSON string), ``principal_date``
-            (nullable ``Date32``), and optionally ``outstanding``.
+            (nullable ``Date32``), ``settlement_source`` (nullable JSON
+            string), and optionally ``outstanding``.
 
         Raises
         ------
@@ -577,7 +593,8 @@ class CashFlowSchedule(_FactoryOnly):
             ``accrual_factor``, ``rate`` (``NaN`` when absent), ``accrual``
             (canonical JSON metadata string or ``None``), ``principal_delta``
             (canonical JSON money string or ``None``), ``principal_date``,
-            and optionally ``outstanding``.
+            ``settlement_source`` (canonical JSON provenance string or
+            ``None``), and optionally ``outstanding``.
 
         Raises
         ------
@@ -665,79 +682,24 @@ class CashFlowSchedule(_FactoryOnly):
         """
         ...
 
-    def calendar_year_ladder(self, pvs: list[float]) -> ArrowTable:
+    def calendar_year_ladder(self) -> ArrowTable:
         """
-        Calendar-year non-principal / principal / PV ladder of this schedule.
+        Total this schedule's cash by payment year and currency.
 
-        The ladder counts cash only: non-cash rows (PIK capitalization,
-        defaulted-notional write-down) are excluded from every column.
-
-        Returns an :class:`~finstack_quant.core.table.ArrowTable` view
-        alongside :meth:`to_pandas`; use
-        :func:`finstack_quant.cashflows.aggregation.calendar_year_ladder` for raw
-        ``(year, non_principal, principal, pv)`` tuples over parallel arrays.
-
-        Parameters
-        ----------
-        pvs : list[float]
-            Present value of each flow in ``get_flows()`` order, in the flow's
-            currency units; must be finite.
+        PIK capitalization and defaulted-notional write-downs are not cash, so
+        they are left out.
 
         Returns
         -------
         ArrowTable
-            Columns ``year``, ``non_principal``, ``principal``, ``pv`` sorted
-            by year.
+            Columns ``year``, ``currency``, ``principal_cash`` (draws,
+            repayments and exchanges) and ``other_cash`` (coupons, fees,
+            recoveries and settlements), sorted by year and then currency code.
 
         Raises
         ------
         ValueError
-            If ``pvs`` does not have one entry per flow or contains a
-            non-finite value, or flow amounts mix currencies.
-        """
-        ...
-
-    def with_representation(self, representation: str) -> CashFlowSchedule:
-        """
-        Copy with the metadata representation label replaced.
-
-        Parameters
-        ----------
-        representation : str
-            One of ``"contractual"``, ``"projected"``, ``"placeholder"``,
-            ``"no_residual"``.
-
-        Returns
-        -------
-        CashFlowSchedule
-            New schedule sharing the flows.
-
-        Raises
-        ------
-        ValueError
-            If the label is not an accepted representation.
-        """
-        ...
-
-    def with_notional(self, notional: Notional) -> CashFlowSchedule:
-        """
-        Copy with the representative notional replaced (flows unchanged).
-
-        Parameters
-        ----------
-        notional : Notional
-            New representative notional.
-
-        Returns
-        -------
-        CashFlowSchedule
-            New schedule with the replaced notional.
-
-        Raises
-        ------
-        ValueError
-            If the notional is invalid, its currency differs from a tracked
-            principal movement, or a closing balance would be negative.
+            If a total cannot be represented.
         """
         ...
 
@@ -765,8 +727,9 @@ class CashFlowSchedule(_FactoryOnly):
             year fraction, required; ``0.0`` for non-coupon rows) and optional
             ``reset_date``, ``rate`` (``NaN`` / ``None`` / ``null`` = absent),
             ``accrual`` and ``principal_date`` (optional economic date),
-            ``principal_delta`` (canonical JSON-compatible dicts or None).
-            The accrual and principal columns preserve the original row metadata.
+            ``principal_delta`` and ``settlement_source`` (canonical
+            JSON-compatible dicts or None). These optional columns preserve
+            the original row metadata.
         notional : Notional
             Representative notional stamped on the schedule.
         day_count : DayCount
@@ -856,13 +819,19 @@ def merge_cashflow_schedules(
     ...     ScheduleParams,
     ...     merge_cashflow_schedules,
     ... )
-    >>> from finstack_quant.core.dates import DayCount
+    >>> from finstack_quant.core.dates import DayCount, Tenor
     >>> from finstack_quant.core.money import Money
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("3M"),
+    ...     day_count="act_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
     ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.quarterly_act360()))
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
     ...     .build()
     ... )
     >>> merged = merge_cashflow_schedules([schedule], Notional.par(1_000_000.0, "USD"), DayCount.ACT_360)

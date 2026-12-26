@@ -103,16 +103,12 @@ impl Default for DesignOptions {
 pub struct ProjectedResiduals {
     /// Observed minus fitted response in original input units.
     pub residuals: Vec<f64>,
-    /// Residuals in centered/scaled response coordinates (`2^-response_exponent * residual`).
-    pub scaled_residuals: Vec<f64>,
     /// Euclidean norm of the whitened/centered scaled response.
     pub scaled_target_norm: f64,
     /// Euclidean norm of the projected whitened/centered fitted response.
     pub scaled_fitted_norm: f64,
     /// Euclidean norm of the whitened/centered scaled residuals.
     pub scaled_residual_norm: f64,
-    /// Common power-of-two exponent extracted when scaling the response.
-    pub response_exponent: i32,
 }
 
 /// Weights divided by their maximum. The same normalization and centring
@@ -430,34 +426,9 @@ impl PreparedDesign {
         })
     }
 
-    /// Number of observations (rows) in the prepared design.
-    #[must_use]
-    pub const fn n_obs(&self) -> usize {
-        self.n_obs
-    }
-
-    /// Number of predictor features (excluding any intercept).
-    #[must_use]
-    pub const fn n_features(&self) -> usize {
-        self.n_features
-    }
-
     /// Total number of model terms (`n_features + usize::from(intercept)`).
-    #[must_use]
-    pub const fn n_terms(&self) -> usize {
+    const fn n_terms(&self) -> usize {
         self.n_features + if self.options.intercept { 1 } else { 0 }
-    }
-
-    /// Absolute rank cutoff evaluated on the prepared scaled design's singular values.
-    #[must_use]
-    pub fn cutoff(&self) -> f64 {
-        self.factors.cutoff
-    }
-
-    /// Singular values of the prepared scaled design in nonincreasing order.
-    #[must_use]
-    pub fn singular_values(&self) -> &[f64] {
-        self.factors.singular.as_slice()
     }
 
     /// Project a finite response vector onto the orthogonal complement without reconstructing slopes.
@@ -467,7 +438,7 @@ impl PreparedDesign {
     ///
     /// # Arguments
     ///
-    /// * `y` - Finite response slice of length [`n_obs`](Self::n_obs).
+    /// * `y` - Finite responses, one per observation in the design.
     ///
     /// # Errors
     ///
@@ -491,11 +462,9 @@ impl PreparedDesign {
         if self.n_obs == self.n_terms() {
             return Ok(ProjectedResiduals {
                 residuals: vec![0.0; self.n_obs],
-                scaled_residuals: vec![0.0; self.n_obs],
                 scaled_target_norm,
                 scaled_fitted_norm: scaled_target_norm,
                 scaled_residual_norm: 0.0,
-                response_exponent: y_scale.exponent,
             });
         }
 
@@ -510,11 +479,9 @@ impl PreparedDesign {
             }
             return Ok(ProjectedResiduals {
                 residuals,
-                scaled_residuals: y_scaled,
                 scaled_target_norm,
                 scaled_fitted_norm: 0.0,
                 scaled_residual_norm: scaled_target_norm,
-                response_exponent: y_scale.exponent,
             });
         }
 
@@ -534,11 +501,9 @@ impl PreparedDesign {
         }
         Ok(ProjectedResiduals {
             residuals,
-            scaled_residuals,
             scaled_target_norm,
             scaled_fitted_norm,
             scaled_residual_norm,
-            response_exponent: y_scale.exponent,
         })
     }
 
@@ -546,7 +511,7 @@ impl PreparedDesign {
     ///
     /// # Arguments
     ///
-    /// * `y` - Finite response slice of length [`n_obs`](Self::n_obs).
+    /// * `y` - Finite responses, one per observation in the design.
     ///
     /// # Errors
     ///
@@ -643,29 +608,6 @@ impl PreparedDesign {
         Ok(fit)
     }
 
-    /// Diagonal of the weighted projection in observation order, including any intercept.
-    #[must_use]
-    pub fn leverage(&self) -> Vec<f64> {
-        let add_orth_constant = self.options.intercept
-            && !matches!(
-                self.options.rank_policy,
-                DesignRankPolicy::ExplicitInterceptMaxDim
-            );
-        self.factors
-            .u
-            .row_iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let constant = if add_orth_constant {
-                    self.weights.share(i)
-                } else {
-                    0.0
-                };
-                row.norm_squared() + constant
-            })
-            .collect()
-    }
-
     /// Derivatives of each fitted coefficient with respect to original responses.
     ///
     /// Entry `j * n_obs + i` is the derivative of coefficient `j` with respect to
@@ -727,7 +669,8 @@ impl PreparedDesign {
                             -slope * scale.mean_displacement,
                         ]
                     });
-                    let base = map[(i, 0)] + self.weights.share(i);
+                    // The constant column already carries the observation share.
+                    let base = map[(i, 0)];
                     map[(i, 0)] = neumaier_sum(std::iter::once(base).chain(terms_iter))?;
                 }
             }
@@ -742,78 +685,6 @@ impl PreparedDesign {
             }
         }
         Ok(map.data.into())
-    }
-
-    /// Return sensitivity weights for one coefficient `col` in original predictor units.
-    ///
-    /// Identical to slicing column `col` from [`Self::coefficient_weights`],
-    /// while skipping the `O(n * k)` projection for all other columns when
-    /// `col` is a slope (or non-intercept term).
-    ///
-    /// # Arguments
-    ///
-    /// * `col` - Zero-based coefficient column index (`0..self.n_terms()`).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] if `col >= self.n_terms()`, or
-    /// [`Error::Internal`] if sensitivities cannot be represented in original
-    /// predictor units.
-    pub fn coefficient_weight_column(&self, col: usize) -> Result<Vec<f64>> {
-        let terms = self.n_terms();
-        if col >= terms {
-            return Err(Error::Validation(format!(
-                "coefficient column {col} out of bounds for {terms} terms"
-            )));
-        }
-        let explicit_intercept = matches!(
-            self.options.rank_policy,
-            DesignRankPolicy::ExplicitInterceptMaxDim
-        ) && self.options.intercept;
-        let orth_intercept = self.options.intercept && !explicit_intercept;
-        if col == 0 && self.options.intercept {
-            let full = self.coefficient_weights()?;
-            return Ok(full[..self.n_obs].to_vec());
-        }
-        let n = self.n_obs;
-        let start_col = usize::from(orth_intercept);
-        let factor_col = col - start_col;
-        let mut column = vec![0.0_f64; n];
-        if !self.factors.singular.is_empty() {
-            let r = self.factors.singular.len();
-            let mut weights_r = vec![0.0_f64; r];
-            for (j, &sigma) in self.factors.singular.iter().enumerate() {
-                weights_r[j] = self.factors.v_t[(j, factor_col)] / sigma;
-            }
-            for i in 0..n {
-                let mut sum = 0.0_f64;
-                for (j, &wj) in weights_r.iter().enumerate() {
-                    sum += self.factors.u[(i, j)] * wj;
-                }
-                column[i] = sum;
-            }
-            if let Some(weights) = &self.weights.relative {
-                for (v, w) in column.iter_mut().zip(weights) {
-                    *v *= w.sqrt();
-                }
-            }
-        }
-        if orth_intercept {
-            let sum = neumaier_sum(column.iter().copied())?;
-            for (i, v) in column.iter_mut().enumerate() {
-                *v -= self.weights.share(i) * sum;
-            }
-        }
-        let slope_idx = col - usize::from(self.options.intercept);
-        let scale = &self.scales[slope_idx];
-        for v in &mut column {
-            let restored = ldexp(*v / scale.divisor, -scale.exponent);
-            if !restored.is_finite() || (restored == 0.0 && *v != 0.0) {
-                return Err(representation_error());
-            }
-            *v = restored;
-        }
-        Ok(column)
     }
 }
 
@@ -1102,7 +973,8 @@ impl LeastSquares {
                             -slope * scale.mean_displacement,
                         ]
                     });
-                    let base_val = map[(i, 0)] + self.weights.share(i);
+                    // The constant column already carries the observation share.
+                    let base_val = map[(i, 0)];
                     map[(i, 0)] = neumaier_sum(std::iter::once(base_val).chain(terms))?;
                 }
             }
@@ -1674,62 +1546,206 @@ mod tests {
     }
 
     #[test]
-    fn coefficient_weight_column_matches_full_matrix_across_designs() {
+    fn fits_match_exact_rational_solve() {
+        // Three predictors and an intercept, solved in exact rational arithmetic outside
+        // this test. The designs are well conditioned, yet nalgebra 0.35's own SVD factors
+        // put these slopes off by up to 2.3e-7 and 1.2e-8.
+        struct Case {
+            x: [f64; 24],
+            y: [f64; 8],
+            weights: Option<[f64; 8]>,
+            coefficients: [f64; 4],
+            residuals: [f64; 8],
+            leverage: [f64; 8],
+            first_slope_weights: [f64; 8],
+        }
+        let cases = [
+            Case {
+                x: [
+                    3.0, -1.0, 2.0, -4.0, 2.0, 3.0, 0.0, 2.0, -5.0, -7.0, -3.0, -9.0, -4.0, -5.0,
+                    3.0, -7.0, -5.0, 9.0, -4.0, -6.0, -9.0, -9.0, -1.0, -4.0,
+                ],
+                y: [2.0, 2.0, -2.0, -9.0, -3.0, -7.0, -1.0, 8.0],
+                weights: None,
+                coefficients: [
+                    0.060124107153882306,
+                    -0.08809038451989332,
+                    0.7893423066989962,
+                    -0.011893405201528968,
+                ],
+                residuals: [
+                    3.0172761635078515,
+                    0.04450995697313902,
+                    -3.6982757465595193,
+                    -7.415770525509908,
+                    0.5699061038661121,
+                    -3.6230046184843943,
+                    3.2165275481467606,
+                    7.888831118059958,
+                ],
+                leverage: [
+                    0.6073354269201495,
+                    0.48092953993547943,
+                    0.4771420622049079,
+                    0.3947416956476847,
+                    0.31536348199936576,
+                    0.6510695499769193,
+                    0.6008320050275509,
+                    0.4725862382879424,
+                ],
+                first_slope_weights: [
+                    0.06734963521618653,
+                    -0.021457206835010102,
+                    0.02535713187889214,
+                    -0.023593574424226407,
+                    0.011045058531716579,
+                    -0.024065695503710103,
+                    0.022193894373614607,
+                    -0.05682924323746324,
+                ],
+            },
+            Case {
+                x: [
+                    7.0, 0.0, -1.0, -2.0, 7.0, -5.0, 6.0, 6.0, 2.0, 8.0, 4.0, 7.0, 2.0, 6.0, 8.0,
+                    -2.0, -5.0, 3.0, 4.0, 1.0, 7.0, -1.0, -8.0, 1.0,
+                ],
+                y: [5.0, 8.0, -6.0, 6.0, -7.0, 0.0, 0.0, 0.0],
+                weights: Some([2.0, 4.0, 1.0, 2.0, 3.0, 3.0, 3.0, 2.0]),
+                coefficients: [
+                    2.8178009590659316,
+                    0.45808929107867624,
+                    -0.024137912584104255,
+                    -0.91981998079234,
+                ],
+                residuals: [
+                    -1.9442459774090053,
+                    1.6682431072184511,
+                    -9.581869268448683,
+                    6.052776228187454,
+                    -3.2305922193799392,
+                    0.7371480025479192,
+                    1.812719654749847,
+                    -1.6329949878677497,
+                ],
+                leverage: [
+                    0.6276927393820365,
+                    0.9401659316695234,
+                    0.1478001765392534,
+                    0.3739840594016465,
+                    0.619338765471301,
+                    0.5236334118209478,
+                    0.28888878484925457,
+                    0.4784961308660368,
+                ],
+                first_slope_weights: [
+                    0.06765943801002179,
+                    -0.03870682553107246,
+                    0.01746565075736595,
+                    0.03891827751318269,
+                    -0.04296156353460664,
+                    -0.043381380608577325,
+                    0.006599385492757975,
+                    -0.0055929820990719935,
+                ],
+            },
+        ];
+        for case in &cases {
+            let weights = case.weights.as_ref().map(|w| &w[..]);
+            for rank_policy in [
+                DesignRankPolicy::CoreOls,
+                DesignRankPolicy::ExplicitInterceptMaxDim,
+            ] {
+                let options = DesignOptions {
+                    intercept: true,
+                    rank_policy,
+                    allow_saturated: false,
+                };
+                let design = PreparedDesign::new(&case.x, 8, 3, weights, options).unwrap();
+                let fit = design.solve(&case.y).unwrap();
+                close(fit.coefficients(), &case.coefficients);
+                close(fit.residuals(), &case.residuals);
+                close(&fit.leverage(), &case.leverage);
+                let slope_weights = fit.coefficient_weight_column(1).unwrap();
+                close(&slope_weights, &case.first_slope_weights);
+                close(
+                    &design.coefficient_weights().unwrap()[8..16],
+                    &case.first_slope_weights,
+                );
+                let projection = design.project_residuals(&case.y).unwrap();
+                close(&projection.residuals, &case.residuals);
+            }
+        }
+    }
+
+    #[test]
+    fn coefficient_weights_match_exact_fractions() {
+        // Derivatives of the fitted coefficients for x = (0, 1, 2), from the
+        // weighted normal equations in exact fractions.
+        let x = [0.0, 1.0, 2.0];
+        let w = [1.0, 1.0, 2.0];
+        let line = [5.0 / 6.0, 1.0 / 3.0, -1.0 / 6.0, -1.0 / 2.0, 0.0, 1.0 / 2.0];
+        let weighted_line = [
+            9.0 / 11.0,
+            4.0 / 11.0,
+            -2.0 / 11.0,
+            -5.0 / 11.0,
+            -1.0 / 11.0,
+            6.0 / 11.0,
+        ];
+        let origin = [0.0, 1.0 / 5.0, 2.0 / 5.0];
+        let weighted_origin = [0.0, 1.0 / 9.0, 4.0 / 9.0];
+        let core = DesignRankPolicy::CoreOls;
+        let explicit = DesignRankPolicy::ExplicitInterceptMaxDim;
+        for (intercept, rank_policy, weights, expected) in [
+            (false, core, None, &origin[..]),
+            (true, core, None, &line),
+            (true, explicit, None, &line),
+            (false, core, Some(&w[..]), &weighted_origin),
+            (true, core, Some(&w[..]), &weighted_line),
+            (true, explicit, Some(&w[..]), &weighted_line),
+        ] {
+            let options = DesignOptions {
+                intercept,
+                rank_policy,
+                allow_saturated: false,
+            };
+            let design = PreparedDesign::new(&x, 3, 1, weights, options).unwrap();
+            close(&design.coefficient_weights().unwrap(), expected);
+            // The weights do not depend on the response.
+            let fit = design.solve(&[0.0, 1.0, 4.0]).unwrap();
+            close(&fit.coefficient_weights().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn coefficient_weight_column_matches_full_matrix() {
         let x = [1.0, 0.5, 2.0, -1.0, 3.0, 1.5, 4.0, 0.0, 5.0, 2.5];
         let y = [1.2, 2.9, 3.1, 4.8, 7.0];
         let w = [1.0, 2.0, 0.5, 1.5, 3.0];
         let n = 5;
         let k = 2;
 
-        let configs = [
-            (false, DesignRankPolicy::CoreOls, None),
-            (true, DesignRankPolicy::CoreOls, None),
-            (true, DesignRankPolicy::ExplicitInterceptMaxDim, None),
-            (false, DesignRankPolicy::CoreOls, Some(&w[..])),
-            (true, DesignRankPolicy::CoreOls, Some(&w[..])),
-            (
-                true,
-                DesignRankPolicy::ExplicitInterceptMaxDim,
-                Some(&w[..]),
-            ),
-        ];
-        for (intercept, rank_policy, weights) in configs {
-            let options = DesignOptions {
-                intercept,
-                rank_policy,
-                allow_saturated: false,
-            };
-            let design = PreparedDesign::new(&x, n, k, weights, options).unwrap();
-            let full_design = design.coefficient_weights().unwrap();
-            let terms = design.n_terms();
+        for (intercept, weights) in [
+            (false, None),
+            (true, None),
+            (false, Some(&w[..])),
+            (true, Some(&w[..])),
+        ] {
+            let fit = LeastSquares::fit(&x, k, &y, intercept, weights).unwrap();
+            let full = fit.coefficient_weights().unwrap();
+            let terms = fit.coefficients().len();
             for col in 0..terms {
-                let got = design.coefficient_weight_column(col).unwrap();
-                let expected = &full_design[col * n..(col + 1) * n];
+                let got = fit.coefficient_weight_column(col).unwrap();
+                let expected = &full[col * n..(col + 1) * n];
                 assert_eq!(got.len(), n);
                 for (a, b) in got.iter().zip(expected) {
-                    assert!((a - b).abs() < 1e-13, "design col {col}: {a} != {b}");
+                    assert!((a - b).abs() < 1e-13, "fit col {col}: {a} != {b}");
                 }
             }
             assert!(matches!(
-                design.coefficient_weight_column(terms),
+                fit.coefficient_weight_column(terms),
                 Err(crate::Error::Validation(_))
             ));
-
-            if matches!(rank_policy, DesignRankPolicy::CoreOls) {
-                let fit = LeastSquares::fit(&x, k, &y, intercept, weights).unwrap();
-                let full_fit = fit.coefficient_weights().unwrap();
-                for col in 0..terms {
-                    let got = fit.coefficient_weight_column(col).unwrap();
-                    let expected = &full_fit[col * n..(col + 1) * n];
-                    for (a, b) in got.iter().zip(expected) {
-                        assert!((a - b).abs() < 1e-13, "fit col {col}: {a} != {b}");
-                    }
-                }
-                assert!(matches!(
-                    fit.coefficient_weight_column(terms),
-                    Err(crate::Error::Validation(_))
-                ));
-            }
         }
     }
 }

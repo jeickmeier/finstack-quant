@@ -13,64 +13,36 @@ use finstack_quant_models::credit::scoring::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Check public manufacturing Altman Z inputs before scoring.
-/// @param input - Five decimal ratios as an object or JSON text, using market equity relative to total liabilities.
-/// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = altmanZScoreInput, unchecked_return_type = "generated.models.AltmanZScoreInput")]
-pub fn altman_z_score_input(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.AltmanZScoreInput | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<AltmanZScoreInput>(&input, "input")?)
-}
+checked_inputs! {
+    /// Check public manufacturing Altman Z inputs before scoring.
+    /// @param input - Five decimal ratios as an object or JSON text, using market equity relative to total liabilities.
+    /// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn altman_z_score_input(input: AltmanZScoreInput => "generated.models.AltmanZScoreInput | string") -> "generated.models.AltmanZScoreInput" as altmanZScoreInput;
 
-/// Check private manufacturing Altman Z prime inputs before scoring.
-/// @param input - Five decimal ratios as an object or JSON text, using book equity relative to total liabilities.
-/// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = altmanZPrimeInput, unchecked_return_type = "generated.models.AltmanZPrimeInput")]
-pub fn altman_z_prime_input(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.AltmanZPrimeInput | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<AltmanZPrimeInput>(&input, "input")?)
-}
+    /// Check private manufacturing Altman Z prime inputs before scoring.
+    /// @param input - Five decimal ratios as an object or JSON text, using book equity relative to total liabilities.
+    /// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn altman_z_prime_input(input: AltmanZPrimeInput => "generated.models.AltmanZPrimeInput | string") -> "generated.models.AltmanZPrimeInput" as altmanZPrimeInput;
 
-/// Check Altman Z double prime and emerging market inputs before scoring.
-/// @param input - Four decimal ratios as an object or JSON text, using book equity and excluding sales turnover.
-/// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = altmanZDoublePrimeInput, unchecked_return_type = "generated.models.AltmanZDoublePrimeInput")]
-pub fn altman_z_double_prime_input(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.AltmanZDoublePrimeInput | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<AltmanZDoublePrimeInput>(&input, "input")?)
-}
+    /// Check Altman Z double prime and emerging market inputs before scoring.
+    /// @param input - Four decimal ratios as an object or JSON text, using book equity and excluding sales turnover.
+    /// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn altman_z_double_prime_input(input: AltmanZDoublePrimeInput => "generated.models.AltmanZDoublePrimeInput | string") -> "generated.models.AltmanZDoublePrimeInput" as altmanZDoublePrimeInput;
 
-/// Check Ohlson O inputs before scoring.
-/// @param input - Nine predictors as an object or JSON text, including log adjusted assets, decimal ratios and the two binary indicators.
-/// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = ohlsonOScoreInput, unchecked_return_type = "generated.models.OhlsonOScoreInput")]
-pub fn ohlson_o_score_input(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.OhlsonOScoreInput | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<OhlsonOScoreInput>(&input, "input")?)
-}
+    /// Check Ohlson O inputs before scoring.
+    /// @param input - Nine predictors as an object or JSON text, including log adjusted assets, decimal ratios and the two binary indicators.
+    /// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn ohlson_o_score_input(input: OhlsonOScoreInput => "generated.models.OhlsonOScoreInput | string") -> "generated.models.OhlsonOScoreInput" as ohlsonOScoreInput;
 
-/// Check Zmijewski probit inputs before scoring.
-/// @param input - Profitability, leverage and liquidity ratios as an object or JSON text, using decimals.
-/// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
-/// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
-#[wasm_bindgen(js_name = zmijewskiInput, unchecked_return_type = "generated.models.ZmijewskiInput")]
-pub fn zmijewski_input(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.ZmijewskiInput | string")]
-    input: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<ZmijewskiInput>(&input, "input")?)
+    /// Check Zmijewski probit inputs before scoring.
+    /// @param input - Profitability, leverage and liquidity ratios as an object or JSON text, using decimals.
+    /// @returns The parsed input with finite predictors. The score calculation checks model-specific constraints.
+    /// @throws TypeError for a nonfinite number in a JavaScript object. Throws FinstackError for invalid JSON, missing fields or malformed values.
+    fn zmijewski_input(input: ZmijewskiInput => "generated.models.ZmijewskiInput | string") -> "generated.models.ZmijewskiInput" as zmijewskiInput;
 }
 
 macro_rules! scoring_wasm_fn {

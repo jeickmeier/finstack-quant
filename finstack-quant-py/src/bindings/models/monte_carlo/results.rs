@@ -126,16 +126,11 @@ py_getters!(PyPathSummary("PathSummary", module = "finstack_quant.models.monte_c
     values -> Vec<f64> = s.inner.values.clone();
 });
 
-impl PyPathSummary {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyPathSummary,
     "PathSummary",
     module = "finstack_quant.models.monte_carlo._results",
+    table = to_table,
     index = ["path", "time"]
 );
 wire_methods!(
@@ -323,16 +318,11 @@ py_getters!(PyLrmGreeks("LrmGreeks", module = "finstack_quant.models.monte_carlo
     vega -> PyEstimate = PyEstimate::from_inner(s.inner.vega.clone());
 });
 
-impl PyLrmGreeks {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(crate::errors::core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyLrmGreeks,
     "LrmGreeks",
     module = "finstack_quant.models.monte_carlo._results",
+    table = to_table,
     unnamed_index = "metric"
 );
 wire_methods!(
@@ -425,7 +415,7 @@ py_getters!(PyLsmcResult("LsmcResult", module = "finstack_quant.models.monte_car
         .collect();
 });
 
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPathSummary>()?;
     m.add_class::<PyLrmGreeks>()?;
     m.add_class::<PyMoneyEstimate>()?;

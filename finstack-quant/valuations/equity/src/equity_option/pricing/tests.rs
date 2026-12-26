@@ -637,7 +637,7 @@ fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_c
     let unclocked =
         curves
             .clone()
-            .insert_surface(flat_vol_surface("SPX-VOL", &[1.0], &[100.0], 0.20));
+            .insert_surface(flat_vol_surface("SPX-VOL", &[1.0], &[100.0], 0.20, None));
     let error = call.value(&unclocked, as_of).expect_err("missing clock");
     assert!(error.to_string().contains("expiry_clock"), "{error}");
     call.instrument_pricing_overrides
@@ -883,6 +883,114 @@ fn tree_greeks_match_quantlib_leisen_reimer_references() {
     }
 }
 
+/// QuantLib 1.44.1 `FdBlackScholesVanillaEngine` (escrowed cash dividends,
+/// 1600 time by 3200 space steps) differenced over one valuation day. USD for
+/// 100 options struck at 100 with a 4% rate and quarterly cash dividends of
+/// 0.60. The reduced day count alternates between odd and even over the four
+/// dates, so consecutive thetas compare grids of both parities.
+#[test]
+fn american_dividend_theta_is_steady_across_valuation_dates() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let expiry = date(2026, 1, 2);
+    for (side, spot, vol, thetas) in [
+        (
+            OptionType::Put,
+            105.0,
+            0.25,
+            [-0.857_231, -0.859_069, -0.861_106],
+        ),
+        (
+            OptionType::Put,
+            108.0,
+            0.40,
+            [-1.620_269, -1.623_363, -1.626_657],
+        ),
+        (
+            OptionType::Call,
+            100.0,
+            0.25,
+            [-1.831_187, -1.833_119, -1.835_029],
+        ),
+    ] {
+        let mut opt = option(expiry, side, ExerciseStyle::American);
+        opt.discrete_dividends = vec![
+            (date(2025, 2, 18), 0.6),
+            (date(2025, 5, 20), 0.6),
+            (date(2025, 8, 19), 0.6),
+            (date(2025, 11, 18), 0.6),
+        ];
+        for (day, expected) in (2..).zip(thetas) {
+            let as_of = date(2025, 1, day);
+            let theta = opt
+                .price_with_metrics(
+                    &market(as_of, spot, vol, 0.04, 0.0),
+                    as_of,
+                    &[MetricId::Theta],
+                    PricingOptions::default(),
+                )
+                .expect("American theta")
+                .metric(MetricId::Theta)
+                .expect("theta");
+            // 0.0004 per option: the early-exercise error of a 201-step tree.
+            assert!(
+                (theta - expected).abs() < 0.04,
+                "{side:?} spot {spot} on {as_of}: {theta} vs {expected}"
+            );
+        }
+    }
+}
+
+/// QuantLib 1.44.1 finite differences as above, on the pricer's own gamma
+/// stencil. One cash dividend of 2.00 falls exactly halfway to expiry, which
+/// only an even step count can place on a node.
+#[test]
+fn american_gamma_holds_when_the_dividend_is_halfway_to_expiry() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = date(2025, 1, 7);
+    let expiry = date(2026, 1, 2);
+    for (side, spot, vol, price, gamma) in [
+        (OptionType::Call, 108.0, 0.40, 2_134.514, 0.857_740),
+        (OptionType::Put, 100.0, 0.20, 717.145, 2.193_047),
+        (OptionType::Call, 92.0, 0.20, 471.278, 2.170_640),
+    ] {
+        let mut opt = option(expiry, side, ExerciseStyle::American);
+        opt.discrete_dividends = vec![(date(2025, 7, 6), 2.0)];
+        let result = opt
+            .price_with_metrics(
+                &market(as_of, spot, vol, 0.04, 0.0),
+                as_of,
+                &[MetricId::Gamma],
+                PricingOptions::default(),
+            )
+            .expect("American gamma");
+        let measured = result.metric(MetricId::Gamma).expect("gamma");
+        assert!(
+            (measured / gamma - 1.0).abs() < 0.01,
+            "{side:?} spot {spot}: gamma {measured} vs {gamma}"
+        );
+        assert!((result.value.amount() - price).abs() < 0.4);
+    }
+}
+
+/// QuantLib 1.44.1 finite differences: exercise 90 and 270 days out and at
+/// expiry after 360 days, with a cash dividend of 2.00 at day 180.
+#[test]
+fn bermudan_put_prices_on_an_even_event_grid() {
+    let as_of = date(2025, 1, 7);
+    let expiry = date(2026, 1, 2);
+    let mut opt = option(expiry, OptionType::Put, ExerciseStyle::Bermudan);
+    opt.exercise_dates = Some(vec![date(2025, 4, 7), date(2025, 10, 4), expiry]);
+    opt.discrete_dividends = vec![(date(2025, 7, 6), 2.0)];
+    let pv = compute_pv(&opt, &market(as_of, 100.0, 0.25, 0.04, 0.0), as_of)
+        .expect("Bermudan put")
+        .amount();
+    assert!((pv - 887.248_9).abs() < 0.3, "{pv}");
+}
+
 #[test]
 fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
     use finstack_quant_valuations_core::instruments::PricingOptions;
@@ -926,4 +1034,36 @@ fn tree_greeks_avoid_unrequested_stochastic_shocks_and_roll_to_intrinsic() {
         .expect("one-sided vega");
     // The one-day 10% ITM call has negligible vega over the first vol point.
     assert!(result.metric(MetricId::Vega).expect("vega").abs() < 1e-8);
+}
+
+#[test]
+fn exercised_thirty360_month_end_greeks_are_finite() {
+    let as_of = date(2025, 1, 30);
+    let jan_31 = date(2025, 1, 31);
+    let feb_15 = date(2025, 2, 15);
+    let curves = market(as_of, 110.0, 0.20, 0.05, 0.0);
+
+    for settlement in [SettlementType::Cash, SettlementType::Physical] {
+        let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
+        opt.day_count = DayCount::Thirty360;
+        opt.settlement = settlement;
+        opt.quantity = 10.0;
+        opt.exercise = Some(EquityOptionExercise::new(as_of, 110.0, jan_31, true));
+        let g = compute_greeks(&opt, &curves, as_of).expect("exercised 30/360 greeks");
+        assert!(g.delta.is_finite() && g.gamma.is_finite() && g.vega.is_finite());
+        assert_eq!(g.rho, 0.0);
+        assert_eq!(g.theta, 0.0);
+    }
+
+    // Physical settlement with t > 0 but a discrete dividend on Jan 31 (dt == 0 under Thirty360).
+    let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
+    opt.day_count = DayCount::Thirty360;
+    opt.settlement = SettlementType::Physical;
+    opt.quantity = 10.0;
+    opt.discrete_dividends = vec![(jan_31, 1.5)];
+    opt.exercise = Some(EquityOptionExercise::new(as_of, 110.0, feb_15, true));
+    let g = compute_greeks(&opt, &curves, as_of).expect("exercised 30/360 div greeks");
+    assert!(g.delta.is_finite());
+    assert!(g.rho.is_finite());
+    assert!(g.theta.is_finite());
 }

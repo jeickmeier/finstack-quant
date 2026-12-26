@@ -43,7 +43,10 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
         let as_of = as_of();
         let market = MarketContext::new()
             .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS", as_of, 0.05,
+                "USD-OIS",
+                as_of,
+                0.05,
+                finstack_quant_core::dates::DayCount::Act365F,
             ))
             .expect("insert market curve");
         let tranches: Vec<CmoTranche> = [0.03, 0.031, 0.032, 0.033, 0.034]
@@ -69,6 +72,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
             .reference_tranche_id("T0".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .unwrap();
@@ -103,6 +107,7 @@ fn io_po_cmo() -> finstack_quant_core::Result<AgencyCmo> {
         .reference_tranche_id("IO".to_string())
         .collateral_wac(0.04)
         .collateral_wam_months(360)
+        .collateral_issue_loan_age_months(0)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
 }
@@ -121,7 +126,10 @@ fn bench_cmo_structure_type(c: &mut Criterion) {
             let as_of = as_of();
             let market = MarketContext::new()
                 .insert(discount_forward_curve_support::flat_discount(
-                    "USD-OIS", as_of, 0.05,
+                    "USD-OIS",
+                    as_of,
+                    0.05,
+                    finstack_quant_core::dates::DayCount::Act365F,
                 ))
                 .expect("insert market curve");
             let cmo = fixture().expect("CMO fixture");

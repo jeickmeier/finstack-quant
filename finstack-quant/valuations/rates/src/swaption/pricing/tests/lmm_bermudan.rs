@@ -557,3 +557,43 @@ fn capture_observes_actual_lmm_forward_curves_and_exercise() {
         assert!((path.pv - pv).abs() < 1e-8);
     }
 }
+
+#[test]
+fn rejects_unsupported_basis_degree_above_three() {
+    let params = test_lmm_params();
+    let mut config = test_config(16, false, false);
+    config.basis_degree = 4;
+    let swap = LmmBermudanSwap {
+        strike: 0.03,
+        payer: true,
+        notional: 1_000_000.0,
+        discount_factor_terminal: 0.886_920_436_717_157_5,
+        currency: Currency::USD,
+    };
+    assert_validation_contains(
+        price_bermudan_lmm(&params, &[1.0, 2.0, 3.0], &swap, &config),
+        "basis_degree",
+    );
+}
+
+#[test]
+fn rejects_non_positive_terminal_numeraire() {
+    let mut params = test_lmm_params();
+    // Valid at t=0 (F_3 + d_3 = 1.5 > 0, 1 + tau*F_3 = 0.5 > 0); high vol with
+    // displacement 2.0 drives simulated F_3 below -1/tau = -1.0.
+    params.displacements[3] = 2.0;
+    params.initial_forwards[3] = -0.5;
+    params.vol_values[0][3] = [1.5, 0.0, 0.0];
+    let config = test_config(16, false, false);
+    let swap = LmmBermudanSwap {
+        strike: 0.03,
+        payer: true,
+        notional: 1_000_000.0,
+        discount_factor_terminal: 0.886_920_436_717_157_5,
+        currency: Currency::USD,
+    };
+    assert_validation_contains(
+        price_bermudan_lmm(&params, &[1.0, 2.0, 3.0], &swap, &config),
+        "numeraire",
+    );
+}

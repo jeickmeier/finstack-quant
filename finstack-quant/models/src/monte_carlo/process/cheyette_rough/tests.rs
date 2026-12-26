@@ -1,5 +1,5 @@
 use super::*;
-use crate::monte_carlo::traits::{PathState, ProcessMetadata, StochasticProcess, state_keys};
+use crate::monte_carlo::traits::{PathState, ProcessMetadata, StateKey, StochasticProcess};
 use finstack_quant_core::math::fractional::HurstExponent;
 
 fn make_sigma_base() -> BaseVolatility {
@@ -39,7 +39,7 @@ fn serde_round_trip_preserves_required_curves_and_path_state() {
     let mut state = PathState::new(1, 5.0);
     process.populate_path_state(&[0.005, 0.001], &mut state);
     assert_eq!(
-        state.get(state_keys::SHORT_RATE),
+        state.get(StateKey::ShortRate),
         Some(0.005 + params.phi(5.0))
     );
 }
@@ -373,7 +373,7 @@ fn test_populate_path_state_sets_short_rate() {
     let mut state = PathState::new(5, 5.0);
     process.populate_path_state(&x, &mut state);
 
-    let short_rate = state.get(state_keys::SHORT_RATE).expect("short_rate set");
+    let short_rate = state.get(StateKey::ShortRate).expect("short_rate set");
     assert!(
         (short_rate - 0.03).abs() < 1e-14,
         "Expected short_rate = 0.03, got {short_rate}"
@@ -398,7 +398,7 @@ fn test_populate_path_state_at_t_zero() {
     let mut state = PathState::new(0, 0.0);
     process.populate_path_state(&x, &mut state);
 
-    let short_rate = state.get(state_keys::SHORT_RATE).expect("short_rate set");
+    let short_rate = state.get(StateKey::ShortRate).expect("short_rate set");
     assert!(
         (short_rate - 0.02).abs() < 1e-14,
         "Expected short_rate = 0.02, got {short_rate}"

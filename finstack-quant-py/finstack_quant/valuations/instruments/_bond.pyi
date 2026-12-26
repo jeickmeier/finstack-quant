@@ -315,8 +315,12 @@ class Bond(_FactoryOnly):
             - ``notional`` (Money | dict): principal amount, a ``Money`` or its
               wire dict ``{"amount": "1000000", "currency": "USD"}``; its
               currency is the coupon and redemption currency.
-            - ``forward_curve_id`` (str): forward curve of the coupon index
-              (e.g. ``"USD-SOFR-3M"``).
+            - ``forward_curve_id`` (str): forward curve and rate index of the
+              coupon: a term index (e.g. ``"USD-SOFR-3M"``) or an overnight
+              index (e.g. ``"USD-SOFR"``). A registered overnight index is
+              compounded in arrears with no lookback, on the registry's day
+              count and fixing calendar. For other terms, such as a lookback,
+              build the bond from its JSON form.
             - ``spread_bp`` (Decimal | str): spread over the index in basis points
               as an exact decimal, e.g. ``"125.125"`` = 1.25125%.
             - ``issue_date`` / ``maturity`` (datetime.date | str): start of the
@@ -326,7 +330,7 @@ class Bond(_FactoryOnly):
               ``{"count": 3, "unit": "months"}``.
             - ``day_count`` (DayCount | str): coupon accrual day count
               (``DayCount.ACT_360`` or its label ``"act_360"``).
-            - ``quote_compounding`` (str | dict): z-spread quote compounding
+            - ``quote_compounding`` (str | dict): z-spread and OAS quote compounding
               such as ``"continuous"`` or ``{"periodic": 4}``.
             - ``discount_curve_id`` (str): discount curve used for pricing.
 
@@ -389,8 +393,12 @@ class Bond(_FactoryOnly):
             - ``notional`` (Money | dict): principal amount, a ``Money`` or its
               wire dict ``{"amount": "1000000", "currency": "USD"}``; its
               currency is the coupon and redemption currency.
-            - ``forward_curve_id`` (str): forward curve of the coupon index
-              (e.g. ``"USD-SOFR-3M"``).
+            - ``forward_curve_id`` (str): forward curve and rate index of the
+              coupon: a term index (e.g. ``"USD-SOFR-3M"``) or an overnight
+              index (e.g. ``"USD-SOFR"``). A registered overnight index is
+              compounded in arrears with no lookback, on the registry's day
+              count and fixing calendar. For other terms, such as a lookback,
+              build the bond from its JSON form.
             - ``spread_bp`` (Decimal | str): spread over the index in basis points
               as an exact decimal, e.g. ``"125.125"`` = 1.25125%.
             - ``issue_date`` / ``maturity`` (datetime.date | str): start of the
@@ -400,7 +408,7 @@ class Bond(_FactoryOnly):
               ``{"count": 3, "unit": "months"}``.
             - ``day_count`` (DayCount | str): coupon accrual day count
               (``DayCount.ACT_360`` or its label ``"act_360"``).
-            - ``quote_compounding`` (str | dict): z-spread quote compounding
+            - ``quote_compounding`` (str | dict): z-spread and OAS quote compounding
               such as ``"continuous"`` or ``{"periodic": 4}``.
             - ``discount_curve_id`` (str): discount curve used for pricing.
         convention : str
@@ -468,7 +476,7 @@ class Bond(_FactoryOnly):
         maturity : datetime.date | datetime.datetime | pd.Timestamp | str
             Maturity (redemption) date.
         quote_compounding : Compounding | str
-            Compounding of the bond's z-spread quotes as a :class:`Compounding`
+            Compounding of the bond's z-spread and OAS quotes as a :class:`Compounding`
             instance or label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
             ``"quarterly"``, ``"monthly"`` or ``"periodic(n)"``). Required; never
             derived from the coupon grid.
@@ -811,7 +819,7 @@ class Bond(_FactoryOnly):
     @property
     def quote_compounding(self) -> Compounding:
         """
-        Quote compounding of the z-spread.
+        Quote compounding of the z-spread and OAS.
 
         Shared by spread pricing, quote inversion and CS01; stated
         independently of the coupon frequency, never derived from it.
@@ -1355,7 +1363,7 @@ class BondBuilder(_FactoryOnly):
         ...
     def quote_compounding(self, value: Compounding | str) -> BondBuilder:
         """
-        Set the quote compounding of the z-spread (required).
+        Set the quote compounding of the z-spread and OAS (required).
 
         Parameters
         ----------

@@ -12,8 +12,12 @@
 //!
 //! [`attach_submodule`] gives each compiled module a package spec and
 //! registers it in `sys.modules` under its public import path.
+//!
+//! [`register_submodule`] does both around the caller's own additions, with the
+//! module's docstring and `__all__`.
 
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 
 /// Canonical qualified name of the public Python package root.
 pub(crate) const ROOT_PACKAGE: &str = "finstack_quant";
@@ -48,6 +52,33 @@ pub(crate) fn new_submodule<'py>(
     let module = PyModule::new(parent.py(), &path)?;
     module.setattr("__package__", &path)?;
     Ok(module)
+}
+
+/// Create, fill and attach the compiled submodule `name` of `parent`.
+///
+/// # Arguments
+///
+/// * `parent` - Compiled module that receives the new one; see [`new_submodule`].
+/// * `name` - Attribute name of the new module under `parent`, without dots.
+/// * `doc` - Module docstring, from `pydoc!(module, "__module__")`.
+/// * `exports` - Public names in order, stored as `__all__`.
+/// * `add_items` - Adds the module's classes, functions and nested submodules.
+///
+/// # Errors
+///
+/// Propagates failures to create the module, add its items or attach it.
+pub(crate) fn register_submodule(
+    parent: &Bound<'_, PyModule>,
+    name: &str,
+    doc: &str,
+    exports: &[&str],
+    add_items: impl FnOnce(&Bound<'_, PyModule>) -> PyResult<()>,
+) -> PyResult<()> {
+    let module = new_submodule(parent, name)?;
+    module.setattr("__doc__", doc)?;
+    add_items(&module)?;
+    module.setattr("__all__", PyList::new(parent.py(), exports)?)?;
+    attach_submodule(parent, &module)
 }
 
 /// Attach a compiled module to its parent and register its public import path.

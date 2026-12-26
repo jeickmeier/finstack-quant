@@ -29,6 +29,8 @@ What comes from core, so that it is not written twice:
   market curves use. The spec, a constraint's grid and a published curve
   check their own axes, because they name the value at fault and allow
   fewer than two points.
+- **The Huber weight** (`math::scaled::huber_weight`): the weight of one
+  residual at a threshold.
 - **Tables** (`table`): the envelope a fit reads and the row tables a
   published curve returns.
 - **Persisted contracts** (`contract`): the marker, the strict loader and
@@ -45,7 +47,8 @@ What stays here, because core and the `features` crate have no equivalent:
   a pivot below the threshold, or an elimination that ends early, means
   for a cohort.
 - The weighted median and the scale from it, the Kish effective sample
-  size, the Huber reweighting, and the constrained program. The median is
+  size, the loop that reweights and solves again under the Huber loss, and
+  the constrained program. The median is
   found by selection, with the standard library's `select_nth_unstable_by`
   for the split. Core's median is unweighted and interpolates; `features` computes an unweighted median
   absolute deviation with the exact factor `1.482602...`, where the scale
@@ -187,7 +190,8 @@ the table as given, row order included.
   extrapolation rule.
 - **Unseen levels.** A level the cohort's training rows did not hold
   contributes zero under `unseen: "zero"` and is an error under
-  `unseen: "error"`.
+  `unseen: "error"`. A constraint that names one is skipped under either (see
+  Constraints).
 - **Units.** A penalty weight is not scale-free: it depends on the weight
   scheme and on the units of `x`. The response is fitted in the unit it is
   given in.
@@ -336,7 +340,9 @@ What a fit does with them:
 - **Otherwise the fit is the minimizer among the coefficients the rows
   allow**, found by `clarabel` as a convex quadratic program in the
   coordinates in which the penalized matrix is the identity, and checked in
-  original units before it is returned.
+  original units before it is returned. The program is scaled first, so
+  neither the scale of the weights nor the unit of the response decides
+  whether it is solved.
 - **Huber loss.** The scale and threshold are the ones the unconstrained fit
   froze. The weights are recomputed at the constrained coefficients and the
   constrained solve repeated until the coefficients stop moving by more than
@@ -347,12 +353,13 @@ What a fit does with them:
   skipped.
 - **Skipped, not dropped.** A comparison gives no rows when a cohort it
   names has no converged fit (`cohort_not_fitted`), when it names a level a
-  term did not see for that cohort and the term's `unseen` policy is `error`
-  (`unseen_level`; under `zero` the level contributes zero and the
-  comparison is enforced), or when its stepped grid has no point because the
-  two ranges do not overlap (`empty_grid`). The diagnostics list it with the
-  reason. A ladder whose middle cohort is skipped does not link the two
-  cohorts around it.
+  term did not see for that cohort (`unseen_level`, whatever the term's
+  `unseen` policy: there is no estimate of the level's effect to compare), or
+  when its stepped grid has no point because the two ranges do not overlap
+  (`empty_grid`). The diagnostics list it with the reason. A ladder does not
+  link the two sides around a step it skips: when a cohort does not hold the
+  first or last level of `within`, it is not ordered against the cohort on
+  that side of it.
 - **Rows no fit satisfies are an error**, not an outcome: `fit` returns
   `Error::Validation` naming the constraint, its two sides and the grid
   point. The row named is the first inequality with no coefficients that its

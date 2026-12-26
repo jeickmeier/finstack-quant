@@ -13,7 +13,7 @@ use finstack_quant_cashflows::fixings::materialize_fixings;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesInterpolation};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -64,7 +64,7 @@ fn benchmark_swap(tenor: i32) -> InterestRateSwap {
             frequency: Tenor::annual(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             stub: StubKind::None,
             start,
             end,
@@ -79,7 +79,7 @@ fn benchmark_swap(tenor: i32) -> InterestRateSwap {
             frequency: Tenor::annual(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             fixing_calendar_id: None,
             stub: StubKind::None,
             reset_lag_days: 0,
@@ -429,16 +429,13 @@ fn ois_baseline_retained_tenors_match_coupon_and_dv01_references() {
     let as_of = date!(2025 - 01 - 01);
     let market = benchmark_market();
     let up = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
+        .bump([
+            MarketDataTarget::DiscountCurve("USD-OIS".into()).into_bump(BumpSpec::parallel_bp(1.0))
+        ])
         .unwrap();
     let down = market
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(-1.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+            .into_bump(BumpSpec::parallel_bp(-1.0))])
         .unwrap();
     for tenor in [1, 2, 5, 10] {
         let swap = benchmark_swap(tenor);
@@ -673,7 +670,13 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         );
     }
 
-    let materialized = materialize_fixings(&market, [&schedule], origin, horizon).unwrap();
+    let materialized = materialize_fixings(
+        &market,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        horizon,
+    )
+    .unwrap();
     let observations = materialized
         .get_series("FIXING:USD-OIS")
         .unwrap()
@@ -693,7 +696,13 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
             .collect::<Vec<_>>(),
         vec![origin, date!(2025 - 01 - 03)]
     );
-    let repeated = materialize_fixings(&materialized, [&schedule], origin, horizon).unwrap();
+    let repeated = materialize_fixings(
+        &materialized,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        horizon,
+    )
+    .unwrap();
     assert_eq!(
         repeated
             .get_series("FIXING:USD-OIS")
@@ -707,10 +716,15 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
 
     // Accrual has ended on Jan10, but the delayed Jan14 coupon is still owed.
     let before_payment = date!(2025 - 01 - 13);
-    let fully_realized = materialize_fixings(&market, [&schedule], origin, before_payment)
-        .unwrap()
-        .condition(before_payment)
-        .unwrap();
+    let fully_realized = materialize_fixings(
+        &market,
+        &schedule.get_meta().projected_fixings,
+        origin,
+        before_payment,
+    )
+    .unwrap()
+    .condition(before_payment)
+    .unwrap();
     let (_, unpaid_record) = check_compact(&swap, &fully_realized, before_payment, "unpaid");
     assert_ne!(
         swap.value(&fully_realized, before_payment)

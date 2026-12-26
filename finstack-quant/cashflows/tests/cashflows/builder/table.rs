@@ -1,18 +1,19 @@
 //! Table export and row ingestion contracts for [`CashFlowSchedule`].
 
+use finstack_quant_cashflows::aggregation::calendar_year_ladder_table;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, RollRule,
     ScheduleParams,
 };
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use rust_decimal_macros::dec;
 use time::Month;
 
-const BASE_COLUMNS: [&str; 10] = [
+const BASE_COLUMNS: [&str; 11] = [
     "date",
     "reset_date",
     "kind",
@@ -23,6 +24,7 @@ const BASE_COLUMNS: [&str; 10] = [
     "accrual",
     "principal_delta",
     "principal_date",
+    "settlement_source",
 ];
 
 fn date(year: i32, month: Month, day: u8) -> Date {
@@ -40,9 +42,19 @@ fn fixed_bond_schedule() -> CashFlowSchedule {
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: ScheduleParams {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
         });
-    builder.build(None).expect("schedule")
+    builder.build(None, None).expect("schedule")
 }
 
 fn column_names(table: &TableEnvelope) -> Vec<&str> {
@@ -71,6 +83,7 @@ fn rows_from(schedule: &CashFlowSchedule) -> Vec<CashFlowRow> {
             accrual: flow.get_accrual().clone(),
             principal_delta: flow.get_principal_delta(),
             principal_date: flow.get_balance_date(),
+            settlement_source: flow.get_settlement_source().cloned(),
         })
         .collect()
 }
@@ -234,6 +247,46 @@ fn from_rows_round_trips_schedule_flows_in_canonical_order() {
 }
 
 #[test]
+fn settlement_provenance_survives_the_table_round_trip() {
+    let settlement: CashFlow = serde_json::from_value(serde_json::json!({
+        "date": "2025-07-15",
+        "reset_date": null,
+        "amount": {"amount": "12345.67", "currency": "USD"},
+        "kind": "derivative_settlement",
+        "accrual_factor": 0.0,
+        "rate": null,
+        "settlement_source": {
+            "id": "VAR-SPX",
+            "authority": {"source": "CBOE", "version": "v1", "basis": "raw"},
+            "cutoff": "2025-07-14"
+        }
+    }))
+    .expect("settlement row");
+    let schedule = CashFlowSchedule::from_flows(
+        vec![settlement],
+        Notional::par(0.0, Currency::USD).expect("notional"),
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )
+    .expect("schedule");
+    let table = schedule.to_table(false).expect("table");
+    assert_eq!(
+        table.column("settlement_source").expect("source").data,
+        TableColumnData::NullableString(vec![Some(
+            r#"{"id":"VAR-SPX","authority":{"source":"CBOE","version":"v1","basis":"raw"},"cutoff":"2025-07-14"}"#.to_owned()
+        )])
+    );
+    let rebuilt = CashFlowSchedule::from_rows(
+        &rows_from(&schedule),
+        schedule.get_notional().clone(),
+        schedule.get_day_count(),
+        schedule.get_meta().clone(),
+    )
+    .expect("rebuilt");
+    assert_eq!(rebuilt.get_flows(), schedule.get_flows());
+}
+
+#[test]
 fn from_rows_rejects_invalid_row() {
     let schedule = fixed_bond_schedule();
     let mut rows = rows_from(&schedule);
@@ -254,48 +307,22 @@ fn from_rows_rejects_invalid_row() {
 
 #[test]
 fn calendar_year_ladder_table_buckets_flows_by_year() {
-    let schedule = fixed_bond_schedule();
-    let pvs = [1.0, 1.0, 1.0, 1.0];
-    let table = schedule.calendar_year_ladder_table(&pvs).expect("ladder");
-    let rows = schedule.calendar_year_ladder(&pvs).expect("rows");
+    let rows = fixed_bond_schedule().calendar_year_ladder().expect("rows");
+    let table = calendar_year_ladder_table(&rows).expect("ladder");
 
     assert_eq!(
         column_names(&table),
-        ["year", "non_principal", "principal", "pv"]
+        ["year", "currency", "principal_cash", "other_cash"]
     );
     assert_eq!(table.row_count, rows.len());
     let TableColumnData::Int64(years) = &table.column("year").expect("year").data else {
         panic!("year column must be Int64");
     };
-    assert_eq!(years, &[2025, 2026]);
-    assert_eq!(floats(&table, "principal"), &[-1_000_000.0, 1_000_000.0]);
-    assert_eq!(floats(&table, "non_principal"), &[25_000.0, 25_000.0]);
-    assert_eq!(floats(&table, "pv"), &[2.0, 2.0]);
-    assert_eq!(
-        floats(&table, "non_principal"),
-        rows.iter().map(|r| r.non_principal).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        floats(&table, "principal"),
-        rows.iter().map(|r| r.principal).collect::<Vec<_>>()
-    );
-    let pv = floats(&table, "pv");
-    assert_eq!(pv, rows.iter().map(|r| r.pv).collect::<Vec<_>>());
     // 2026 carries the final coupon and the redemption.
-    assert!((floats(&table, "principal")[1] - 1_000_000.0).abs() < 1e-6);
-    assert!(floats(&table, "non_principal")[1] > 0.0);
-}
-
-#[test]
-fn calendar_year_ladder_table_rejects_pv_length_mismatch() {
-    let schedule = fixed_bond_schedule();
-    let short = [0.0; 3];
-    let err = schedule
-        .calendar_year_ladder_table(&short)
-        .expect_err("length mismatch");
-    assert!(err.to_string().contains("equal lengths"), "{err}");
-
-    let mut non_finite = vec![0.0; schedule.get_flows().len()];
-    non_finite[0] = f64::NAN;
-    assert!(schedule.calendar_year_ladder_table(&non_finite).is_err());
+    assert_eq!(years, &[2025, 2026]);
+    assert_eq!(
+        floats(&table, "principal_cash"),
+        &[-1_000_000.0, 1_000_000.0]
+    );
+    assert_eq!(floats(&table, "other_cash"), &[25_000.0, 25_000.0]);
 }

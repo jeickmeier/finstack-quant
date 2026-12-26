@@ -2,8 +2,7 @@
 
 use super::steps::{default_sabr_beta, default_unit_notional};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::BusinessDayConvention;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::types::{CurveId, IndexId};
 use serde::{Deserialize, Serialize};
 
@@ -50,16 +49,6 @@ pub enum FittedExpiryExtrapolation {
     Error,
     /// Hold the nearest fitted slice's total variance fixed, annualizing at the requested expiry.
     FlatTotalVariance,
-}
-
-impl FittedExpiryExtrapolation {
-    /// Canonical wire name of the selected fitted-slice extrapolation.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Error => "error",
-            Self::FlatTotalVariance => "flat_total_variance",
-        }
-    }
 }
 
 /// Parameters for calibrating swaption volatility surfaces.
@@ -179,43 +168,11 @@ pub struct BaseCorrelationParams {
     /// Each tranche receives the pool amount times its exact fractional width.
     #[serde(default = "default_unit_notional")]
     pub notional: f64,
-    /// Payment frequency for synthetic tranches (e.g., quarterly).
-    #[serde(default)]
-    pub frequency: Option<Tenor>,
-    /// Day count convention for synthetic tranche premium accrual.
-    #[serde(default)]
-    pub day_count: Option<DayCount>,
-    /// Business day convention for synthetic tranche schedule adjustments.
-    #[serde(default)]
-    pub business_day_convention: Option<BusinessDayConvention>,
-    /// Optional calendar identifier for schedule generation and date adjustments.
-    #[serde(default)]
-    pub calendar_id: Option<String>,
-    /// Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-    /// `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-    /// every quote must match one point and every point must be quoted. Distinct
-    /// fractions must also resolve to distinct percentage-point curve knots.
-    #[serde(default, deserialize_with = "deserialize_fitted_detachments")]
-    #[schemars(with = "Vec<finstack_quant_core::wire::OpenUnitIntervalF64Wire>")]
-    pub detachment_points: Vec<f64>,
     /// Contractual date regime of the synthetic tranches (record
     /// CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
     /// Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
     /// frequency and stub. Required; there is no default regime.
     pub date_regime: finstack_quant_valuations_credit::CdsDateRegime,
-}
-
-fn deserialize_fitted_detachments<'de, D>(deserializer: D) -> Result<Vec<f64>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    use finstack_quant_core::wire::OpenUnitIntervalF64Wire;
-    let strikes = Vec::<OpenUnitIntervalF64Wire>::deserialize(deserializer)
-        .map_err(|err| serde::de::Error::custom(format!("invalid detachment_points: {err}")))?;
-    Ok(strikes
-        .into_iter()
-        .map(OpenUnitIntervalF64Wire::into_inner)
-        .collect())
 }
 
 /// Parameters for Student-t copula degrees of freedom calibration.

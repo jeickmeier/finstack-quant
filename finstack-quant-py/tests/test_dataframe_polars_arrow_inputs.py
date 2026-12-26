@@ -97,6 +97,9 @@ def test_date_utils_handles_numpy_datetime64_nat_and_iso_datetimes() -> None:
     assert engine.evaluate(metrics, pd.Timestamp("2026-03-31"))["max_total_leverage"].passed is True
     assert engine.evaluate(metrics, dt.date(2026, 3, 31))["max_total_leverage"].passed is True
 
+    for text in ("20260331", "2026-W14-2", "2026-090", "-2026-03-31"):
+        with pytest.raises(ValueError, match=f"Invalid date '{text}'"):
+            engine.evaluate(metrics, text)
     with pytest.raises(ValueError, match="NaT"):
         engine.evaluate(metrics, np.datetime64("NaT", "D"))
     with pytest.raises(ValueError, match="NaT"):

@@ -634,3 +634,69 @@ fn operation_validate_requires_discount_curve_for_par_cds_bumps() {
         );
     }
 }
+
+/// Selectors that can match nothing, match twice or never parse are rejected
+/// before the scenario runs.
+#[test]
+fn operation_validate_rejects_malformed_target_lists() {
+    let node = |tenor: &str| OperationSpec::CurveNodeBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        nodes: vec![(tenor.into(), 5.0)],
+        match_mode: TenorMatchMode::Interpolate,
+    };
+    let vol_bucket = |tenor: &str| OperationSpec::VolSurfaceBucketPct {
+        vol_surface_id: "SPX".into(),
+        tenors: Some(vec![tenor.into()]),
+        strikes: None,
+        pct: 10.0,
+    };
+    let equity = |ids: &[&str]| OperationSpec::EquityPricePct {
+        ids: ids.iter().map(ToString::to_string).collect(),
+        pct: -20.0,
+    };
+    let rejected = [
+        (node("banana"), "banana"),
+        (vol_bucket("banana"), "banana"),
+        (equity(&["SPX", "NDX", "SPX"]), "duplicate equity id 'SPX'"),
+        (
+            OperationSpec::InstrumentPricePctByType {
+                instrument_types: vec![],
+                pct: -5.0,
+            },
+            "instrument_types cannot be empty",
+        ),
+        (
+            OperationSpec::InstrumentSpreadBpByType {
+                instrument_types: vec![],
+                bp: 25.0,
+            },
+            "instrument_types cannot be empty",
+        ),
+    ];
+    for (operation, expected) in rejected {
+        let error = operation
+            .validate()
+            .expect_err("malformed target list")
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    // `0Y` addresses the curve origin; an empty bucket list shocks no bucket.
+    let no_bucket = OperationSpec::VolSurfaceBucketPct {
+        vol_surface_id: "SPX".into(),
+        tenors: Some(vec![]),
+        strikes: None,
+        pct: 10.0,
+    };
+    for operation in [
+        node("0Y"),
+        node("18m"),
+        vol_bucket("6M"),
+        no_bucket,
+        equity(&["SPX", "NDX"]),
+    ] {
+        operation.validate().expect("valid target list");
+    }
+}

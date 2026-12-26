@@ -31,22 +31,9 @@ impl MarketContext {
     /// curve with `id` exists in `self.curves`.
     pub fn curve_target(&self, id: impl AsRef<str>) -> Result<MarketDataTarget> {
         let id_str = id.as_ref();
-        let storage = self
-            .get_curve_opt(id_str)
-            .ok_or_else(|| self.missing_curve_error(id_str))?;
-        let target = match storage {
-            CurveStorage::Discount(c) => MarketDataTarget::DiscountCurve(c.id().clone()),
-            CurveStorage::Forward(c) => MarketDataTarget::ForwardCurve(c.id().clone()),
-            CurveStorage::Parametric(c) => MarketDataTarget::ParametricCurve(c.id().clone()),
-            CurveStorage::Hazard(c) => MarketDataTarget::HazardCurve(c.id().clone()),
-            CurveStorage::Inflation(c) => MarketDataTarget::InflationCurve(c.id().clone()),
-            CurveStorage::Price(c) if c.kind() == PriceCurveKind::VolIndex => {
-                MarketDataTarget::VolIndexCurve(c.id().clone())
-            }
-            CurveStorage::Price(c) => MarketDataTarget::PriceCurve(c.id().clone()),
-            CurveStorage::BaseCorrelation(c) => MarketDataTarget::BaseCorrelation(c.id().clone()),
-        };
-        Ok(target)
+        self.get_curve_opt(id_str)
+            .map(CurveStorage::target)
+            .ok_or_else(|| self.missing_curve_error(id_str))
     }
     #[inline]
     fn not_found_error(id: &str) -> crate::Error {
@@ -269,19 +256,6 @@ impl MarketContext {
                 .filter(|curve| curve.kind() == PriceCurveKind::Price)
                 .map(Arc::clone)
         })
-    }
-
-    /// Iterate over all stored discount curves without cloning the context.
-    ///
-    /// Yields `(curve_id, Arc<DiscountCurve>)` pairs in arbitrary order. Use this
-    /// when you need to scan discount curves (e.g. for currency-prefix matching)
-    /// in a hot path where materializing a
-    /// [`MarketContextState`](super::MarketContextState) would be wasteful.
-    pub fn iter_discount_curves(
-        &self,
-    ) -> impl Iterator<Item = (&CurveId, Arc<DiscountCurve>)> + '_ {
-        self.iter_curves()
-            .filter_map(|(id, storage)| storage.discount().map(|c| (id, Arc::clone(c))))
     }
 
     /// Clone a volatility surface by identifier.

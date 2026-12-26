@@ -274,6 +274,36 @@ impl InflationCapFloor {
         Ok(resolved)
     }
 
+    /// Annualized YoY rate of one period on published or projected CPI.
+    fn yoy_rate(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        start: Date,
+        end: Date,
+    ) -> finstack_quant_core::Result<YoyRate> {
+        let accrual = self
+            .day_count
+            .year_fraction(start, end, DayCountContext::default())?;
+        validation::validate_f64_positive(accrual, "YoY inflation accrual year fraction")?;
+
+        // CPI values are validated inside cpi_value()
+        let cpi_start = self.cpi_value(market, as_of, start)?;
+        let cpi_end = self.cpi_value(market, as_of, end)?;
+
+        // Deterministic forward YoY ratio from the CPI curve. The YoY
+        // *rate* over the period is `ratio − 1`, and the rate the option is
+        // written on (annualized) is `(ratio − 1) / accrual`.
+        let ratio = cpi_end.value / cpi_start.value;
+        validation::validate_f64_positive(ratio, "YoY forward CPI ratio")?;
+        Ok(YoyRate {
+            accrual,
+            cpi_start,
+            cpi_end,
+            rate: (ratio - 1.0) / accrual,
+        })
+    }
+
     /// Validate that a CPI value is reasonable and won't cause numerical issues.
     fn validate_cpi_value(value: f64, date: Date) -> finstack_quant_core::Result<f64> {
         if !value.is_finite() || value <= 0.0 {
@@ -400,21 +430,12 @@ impl InflationCapFloor {
                 continue;
             }
 
-            let accrual = self
-                .day_count
-                .year_fraction(start, end, DayCountContext::default())?;
-            validation::validate_f64_positive(accrual, "YoY inflation accrual year fraction")?;
-
-            // CPI values are validated inside cpi_value()
-            let cpi_start = self.cpi_value(market, as_of, start)?;
-            let cpi_end = self.cpi_value(market, as_of, end)?;
-
-            // Deterministic forward YoY ratio from the CPI curve. The YoY
-            // *rate* over the period is `ratio − 1`, and the rate the option is
-            // written on (annualized) is `(ratio − 1) / accrual`.
-            let deterministic_ratio = cpi_end.value / cpi_start.value;
-            validation::validate_f64_positive(deterministic_ratio, "YoY forward CPI ratio")?;
-            let deterministic_rate = (deterministic_ratio - 1.0) / accrual;
+            let YoyRate {
+                accrual,
+                cpi_start,
+                cpi_end,
+                rate: deterministic_rate,
+            } = self.yoy_rate(market, as_of, start, end)?;
 
             let all_known = cpi_start.is_known && cpi_end.is_known;
             let t_fix = if all_known {
@@ -505,6 +526,16 @@ impl InflationCapFloor {
     }
 }
 
+/// CPI anchors of one period and the annualized rate the option is written on.
+struct YoyRate {
+    accrual: f64,
+    cpi_start:
+        finstack_quant_valuations_core::instruments::pricing::inflation::InflationReferenceValue,
+    cpi_end:
+        finstack_quant_valuations_core::instruments::pricing::inflation::InflationReferenceValue,
+    rate: f64,
+}
+
 impl InflationCapFloorBuilder {}
 
 impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFloor {
@@ -589,6 +620,53 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFlo
             )?,
             self.notional.currency(),
         ))
+    }
+
+    /// Coupons the option pays in `(start_date, end_date]`.
+    ///
+    /// Each pays its intrinsic value on published CPI, or on projected CPI while
+    /// the market does not know the payment date yet.
+    fn period_cash_override(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+        let strike = self.strike_f64();
+        let direction =
+            finstack_quant_models::types::OptionType::from(self.rate_option_type.is_cap());
+        let mut cash = PeriodCash::zero(base_currency);
+        for (start, end, pay) in self.schedule()? {
+            if pay <= start_date || pay > end_date {
+                continue;
+            }
+            let period = self.yoy_rate(market, start_date, start, end)?;
+            let settled = market
+                .get_fixings_known_through()
+                .is_some_and(|known| known >= pay);
+            if settled && !(period.cpi_start.is_known && period.cpi_end.is_known) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "InflationCapFloor '{}' settled a coupon on {pay} but the market holds no \
+                     published CPI for its period {start} to {end}",
+                    self.id
+                )));
+            }
+            let paid = Money::from_model_value(
+                self.notional.amount() * period.accrual * direction.intrinsic(period.rate, strike),
+                self.notional.currency(),
+            )?;
+            cash = cash.checked_add(PeriodCash::paid_on(
+                paid,
+                false,
+                market,
+                pay,
+                base_currency,
+            )?)?;
+        }
+        Ok(Some(cash))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

@@ -69,10 +69,7 @@ impl DeltaHedgeLedger {
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         let float = |name: &str, read: fn(&DeltaHedgeRow) -> f64| {
-            TableColumn::new(
-                name,
-                TableColumnData::Float64(self.rows.iter().map(read).collect()),
-            )
+            TableColumn::float64(name, self.rows.iter().map(read))
         };
         TableEnvelope::new(
             vec![

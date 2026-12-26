@@ -1221,7 +1221,9 @@ test('Hull White restores scale only on the requested output', () => {
     const params = hullWhite.HullWhiteParams.piecewise(0, [0, 0.5], [sigma, sigma]);
     assert.throws(() => params.stateVariance(1), kind('computation'));
     assert.ok(Math.abs(params.bondVol(0, 1, 2) / sigma - 1) < 1e-13);
-    assert.ok(Math.abs(hullWhite.hwBondVol(0, sigma, 0, 1, 2) / sigma - 1) < 1e-13);
+    const constant = new hullWhite.HullWhiteParams(0, sigma);
+    assert.ok(Math.abs(constant.bondVol(0, 1, 2) / sigma - 1) < 1e-13);
+    constant.free();
     params.free();
   }
   const model = new hullWhite.HullWhiteParams(1, 1e150);
@@ -1246,10 +1248,11 @@ test('rates handles expose their accessors and reject bad input', () => {
     () => hullWhite.HullWhiteParams.piecewise(0.05, [0], [0.01, 0.02]),
     kind('validation')
   );
-  const short = hullWhite.hwBondVol(1e-10, 0.01, 0, 1e-7, 1.0000001);
-  assert.ok(Math.abs(short - 3.16227766e-6) < 1e-15);
-  assert.throws(() => hullWhite.hwBondVol(0, 0.01, 1, 0.5, 2), kind('validation'));
-  assert.equal(hullWhite.hwBondVol(Number.MIN_VALUE, 1, 0, 1, 2.5), 1.5);
+  const slow = new hullWhite.HullWhiteParams(1e-10, 0.01);
+  assert.ok(Math.abs(slow.bondVol(0, 1e-7, 1.0000001) - 3.16227766e-6) < 1e-15);
+  assert.throws(() => slow.bondVol(1, 0.5, 2), kind('validation'));
+  const subnormal = new hullWhite.HullWhiteParams(Number.MIN_VALUE, 1);
+  assert.equal(subnormal.bondVol(0, 1, 2.5), 1.5);
   const extreme = new hullWhite.HullWhiteParams(0, 30);
   const flat = new core.DiscountCurve({
     id: 'USD-FLAT',

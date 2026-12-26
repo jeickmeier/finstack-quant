@@ -286,7 +286,7 @@ impl BermudanSwaption {
                 swap_end,
                 CurveId::new("USD-OIS"),
                 CurveId::new("USD-OIS"),
-            ));
+            ))?;
 
         Ok(Self {
             id: InstrumentId::new("BERM-10NC2-USD"),
@@ -342,7 +342,7 @@ impl BermudanSwaption {
                 swap_end,
                 discount_curve_id,
                 forward_curve_id,
-            ));
+            ))?;
         let swaption = Self {
             id,
             option_type,
@@ -507,6 +507,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for BermudanSwaptio
         Err(Error::Validation(
             "BermudanSwaption requires tree or LSMC pricing via BermudanSwaptionPricer".into(),
         ))
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_core::dates::Date>> {
+        Ok(self.exercise_schedule.effective_dates().last().copied())
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

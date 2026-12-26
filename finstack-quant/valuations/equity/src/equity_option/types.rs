@@ -69,7 +69,8 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::instruments::{
-    OptionGreekKind, OptionGreeks, OptionGreeksProvider, OptionGreeksRequest, SettlementType,
+    HorizonHold, OptionGreekKind, OptionGreeks, OptionGreeksProvider, OptionGreeksRequest,
+    SettlementType,
 };
 use time::macros::date;
 
@@ -480,10 +481,10 @@ impl EquityOption {
     ///
     /// * `market` - Spot, dividend and discount inputs; trial volatility replaces any surface or scalar volatility override.
     /// * `as_of` - Valuation date, strictly before expiry and any observed exercise.
-    /// * `target_price` - Observed option premium: finite non-negative total trade PV in the notional currency, including the contract multiplier.
+    /// * `target_price` - Observed option premium: finite total trade PV in the notional currency, including the signed contract multiplier (non-negative for long positions, non-positive for short positions).
     ///
     /// # Errors
-    /// Returns a validation error for non-positive quantity, settled exercise, invalid prices or an unidentifiable deterministic limit; propagates market, pricing and convergence errors.
+    /// Returns a validation error for non-finite or zero quantity, settled exercise, non-finite or sign-mismatched prices, or an unidentifiable deterministic limit; propagates market, pricing and convergence errors.
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -492,13 +493,15 @@ impl EquityOption {
     ) -> finstack_quant_core::Result<f64> {
         use finstack_quant_core::{Error, math::solver::BrentSolver};
         let quantity = self.quantity;
-        if !target_price.is_finite()
-            || target_price < 0.0
-            || !quantity.is_finite()
-            || quantity <= 0.0
-        {
+        if !target_price.is_finite() || !quantity.is_finite() || quantity.abs() < f64::EPSILON {
             return Err(Error::Validation(
-                "equity implied vol requires finite non-negative PV and positive quantity".into(),
+                "equity implied vol requires finite PV and finite non-zero quantity".into(),
+            ));
+        }
+        let target = target_price / quantity;
+        if !target.is_finite() || target < 0.0 {
+            return Err(Error::Validation(
+                "equity implied vol requires target_price to match the sign of quantity".into(),
             ));
         }
         if as_of >= self.expiry || self.exercise.is_some_and(|exercise| as_of >= exercise.date) {
@@ -513,7 +516,6 @@ impl EquityOption {
                 .with_implied_volatility(sigma);
             super::pricing::compute_pv(&trial, market, as_of).map(|pv| pv.amount() / quantity)
         };
-        let target = target_price / quantity;
         // A tiny positive volatility can have an unrepresentable tail.
         // Evaluate the deterministic endpoint on its own pricing branch.
         let low = price(0.0)?;
@@ -770,8 +772,29 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
         Some(self.expiry)
     }
 
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(Some(
+            self.exercise
+                .map_or(self.expiry, |state| state.settlement_date),
+        ))
+    }
+
+    /// Physical delivery is worth the spot on the delivery date, which the
+    /// exercise record does not hold.
+    fn has_settlement_record(&self) -> bool {
+        self.exercise
+            .is_some_and(|state| !state.exercised || self.settlement == SettlementType::Cash)
+    }
+
     /// Before expiry a Black or 1D PDE roll holds the opening effective volatility.
-    /// A roll that reaches expiry exercises an in-the-money option at the held spot.
+    /// A roll that reaches expiry exercises an in-the-money option at the held spot
+    /// and settles it on the recorded settlement date, or at expiry without a record.
+    /// An exercise recorded after `as_of` is unknown to the opening valuation, so
+    /// the roll ignores it.
     ///
     /// # Arguments
     ///
@@ -788,27 +811,54 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.exercise.is_some_and(|state| state.date <= rolled_date) {
+        self.horizon_observed_state(
+            market,
+            as_of,
+            rolled_date,
+            model,
+            HorizonHold {
+                observations: true,
+                volatility: true,
+            },
+        )
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold: HorizonHold,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        if self.exercise.is_some_and(|state| state.date <= as_of) {
             return Ok(None);
         }
+        let mut held = self.clone();
         if rolled_date < self.expiry {
-            use finstack_quant_valuations_core::pricer::ModelKey;
-            if self
-                .instrument_pricing_overrides
-                .market_quotes
-                .implied_volatility
-                .is_some()
-                || !matches!(model, ModelKey::Black76 | ModelKey::PdeCrankNicolson1D)
-            {
+            let quotes = &mut held.instrument_pricing_overrides.market_quotes;
+            let hold_volatility = hold.volatility
+                && quotes.implied_volatility.is_none()
+                && matches!(model, ModelKey::Black76 | ModelKey::PdeCrankNicolson1D);
+            let forget_exercise = hold.observations && self.exercise.is_some();
+            if !hold_volatility && !forget_exercise {
                 return Ok(None);
             }
-            // Freeze the opening quote in model units before shortening the model horizon.
-            let sigma = super::pricing::collect_inputs(self, market, as_of)?.sigma;
-            let mut held = self.clone();
-            held.instrument_pricing_overrides
-                .market_quotes
-                .implied_volatility = Some(sigma);
+            if hold_volatility {
+                // Freeze the opening quote in model units before shortening the model horizon.
+                quotes.implied_volatility =
+                    Some(super::pricing::collect_inputs(self, market, as_of)?.sigma);
+            }
+            if forget_exercise {
+                held.exercise = None;
+            }
             return Ok(Some(Box::new(held)));
+        }
+        if !hold.observations {
+            return Ok(None);
         }
         let spot =
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
@@ -819,30 +869,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
             OptionType::Call => spot > self.strike,
             OptionType::Put => spot < self.strike,
         };
-        let mut observed = self.clone();
-        observed.exercise = Some(EquityOptionExercise::new(
+        let settlement_date = self
+            .exercise
+            .map_or(self.expiry, |state| state.settlement_date.max(self.expiry));
+        held.exercise = Some(EquityOptionExercise::new(
             self.expiry,
             spot,
-            self.expiry,
+            settlement_date,
             in_the_money,
         ));
-        Ok(Some(Box::new(observed)))
-    }
-
-    fn horizon_observed_state(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-        rolled_date: Date,
-        model: finstack_quant_valuations_core::pricer::ModelKey,
-        hold_opening_vol: bool,
-    ) -> finstack_quant_core::Result<
-        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
-    > {
-        if !hold_opening_vol && rolled_date < self.expiry {
-            return Ok(None);
-        }
-        self.theta_observed_state(market, as_of, rolled_date, model)
+        Ok(Some(Box::new(held)))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

@@ -78,9 +78,10 @@ fn abs(rows: impl FnOnce(&mut PoolAsset, &mut PoolAsset)) -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal
 }
 
@@ -112,7 +113,7 @@ fn dated_rows_read_the_abs_curve_at_their_own_age() {
         a.origination_date = Some(close());
         b.origination_date = Some(d(2022, 1, 1));
     });
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015).expect("valid model");
     // USD references use 1.5% of original principal each month. Month
     // 25 has 64% of par left and month 13 has 82%. Allow a dollar for rounding.
     let expected = 38_437.50;
@@ -135,7 +136,7 @@ fn origination_date_is_preferred_over_acquisition_for_seasoning() {
         a.acquisition_date = Some(close());
         b.acquisition_date = Some(d(2023, 1, 1));
     });
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015).expect("valid model");
     let expected = 41_730.182_927;
     let principal = first_period_principal(&deal);
     assert!(
@@ -144,7 +145,7 @@ fn origination_date_is_preferred_over_acquisition_for_seasoning() {
     );
 
     let mut undated = abs(|_, _| {});
-    undated.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
+    undated.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015).expect("valid model");
     let principal = first_period_principal(&undated);
     let expected = 30_000.0;
     assert!(
@@ -161,7 +162,7 @@ fn dated_rows_read_the_sda_curve_at_their_own_age() {
         a.origination_date = Some(close());
         b.origination_date = Some(d(2021, 7, 1));
     });
-    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0);
+    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
     // Monthly equivalents of annual 0.02% and 0.6% on USD 1m per row.
     let expected = 518.048_489;
     let defaults = first_period_defaults(&deal);

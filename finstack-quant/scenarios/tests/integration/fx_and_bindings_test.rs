@@ -5,10 +5,10 @@ use finstack_quant_core::dates::{Date, build_periods};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
-use finstack_quant_core::money::fx::FxMatrix;
-use finstack_quant_core::money::fx::SimpleFxProvider;
+use finstack_quant_core::money::fx::{FxConfig, FxMatrix, SimpleFxProvider};
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec,
+    Warning,
 };
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
@@ -244,4 +244,153 @@ fn test_rate_binding() {
         }
         AmountOrScalar::Amount(_) => panic!("Expected scalar value"),
     }
+}
+
+/// USD-pivot matrix holding `quotes` as explicit matrix quotes.
+fn usd_pivot_market(quotes: &[(Currency, Currency, f64)]) -> MarketContext {
+    let fx = FxMatrix::with_config(
+        Arc::new(SimpleFxProvider::new()),
+        FxConfig::new(Some(Currency::USD)),
+    )
+    .expect("fx config");
+    fx.set_quotes(quotes).expect("quotes");
+    MarketContext::new().insert_fx(fx)
+}
+
+/// Details of the triangulation warnings raised by shocking `pairs` in order.
+fn triangulation_warnings(
+    market: &mut MarketContext,
+    pairs: &[(Currency, Currency, f64)],
+) -> Vec<String> {
+    let scenario = ScenarioSpec {
+        id: "fx_cross".into(),
+        operations: pairs
+            .iter()
+            .map(|&(base, quote, pct)| OperationSpec::MarketFxPct { base, quote, pct })
+            .collect(),
+        ..Default::default()
+    };
+    let mut ctx = ExecutionContext {
+        market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: Date::from_calendar_date(2025, Month::January, 1).expect("date"),
+    };
+    let report = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .expect("FX shocks apply");
+    report
+        .warnings
+        .into_iter()
+        .map(|warning| match warning {
+            Warning::FxTriangulationInconsistent { detail } => detail,
+            other => panic!("unexpected warning: {other}"),
+        })
+        .collect()
+}
+
+/// EUR/JPY is implied by EUR/USD 1.10 and USD/JPY 150, so it is 165. A +10%
+/// shock pins it at 181.50 while both legs stay put; a later -10% on EUR/USD
+/// takes the implied cross to 148.50 and leaves the pinned one at 181.50. Each
+/// step reports the cross once, in the direction the shock named it.
+#[test]
+fn shocking_an_implied_cross_warns_that_it_no_longer_matches_its_legs() {
+    let quotes = [
+        (Currency::EUR, Currency::USD, 1.10),
+        (Currency::USD, Currency::JPY, 150.0),
+    ];
+    let warnings = triangulation_warnings(
+        &mut usd_pivot_market(&quotes),
+        &[
+            (Currency::EUR, Currency::JPY, 10.0),
+            (Currency::EUR, Currency::USD, -10.0),
+        ],
+    );
+    assert_eq!(
+        warnings,
+        [
+            "FX shock on EUR/JPY leaves direct quote EUR/JPY inconsistent with \
+             USD-triangulated cross (direct=181.5000000000, implied=165.0000000000)",
+            "FX shock on EUR/USD leaves direct quote EUR/JPY inconsistent with \
+             USD-triangulated cross (direct=181.5000000000, implied=148.5000000000)",
+        ]
+    );
+
+    // 1/165 = 0.0060606061 per yen, up 10% to 0.0066666667.
+    let reverse = triangulation_warnings(
+        &mut usd_pivot_market(&quotes),
+        &[(Currency::JPY, Currency::EUR, 10.0)],
+    );
+    assert_eq!(
+        reverse,
+        [
+            "FX shock on JPY/EUR leaves direct quote JPY/EUR inconsistent with \
+             USD-triangulated cross (direct=0.0066666667, implied=0.0060606061)"
+        ]
+    );
+}
+
+/// A shock reports only the crosses it can move out of line. EUR/JPY 180 is
+/// already off its 165 implied level, but a EUR/GBP shock touches neither it nor
+/// its legs; EUR/GBP itself goes from 0.88 to 0.968 against 1.10 / 1.25 = 0.88.
+#[test]
+fn a_cross_shock_reports_only_the_crosses_it_affects() {
+    let warnings = triangulation_warnings(
+        &mut usd_pivot_market(&[
+            (Currency::EUR, Currency::USD, 1.10),
+            (Currency::GBP, Currency::USD, 1.25),
+            (Currency::USD, Currency::JPY, 150.0),
+            (Currency::EUR, Currency::GBP, 0.88),
+            (Currency::EUR, Currency::JPY, 180.0),
+        ]),
+        &[(Currency::EUR, Currency::GBP, 10.0)],
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("EUR/GBP inconsistent")
+            && warnings[0].contains("direct=0.9680000000")
+            && warnings[0].contains("implied=0.8800000000"),
+        "{warnings:?}"
+    );
+}
+
+/// A cross quoted by the provider is checked like one set on the matrix:
+/// EUR/JPY 180 against 1.20 x 1.10 x 150 = 198. The provider's stale JPY/EUR is
+/// shadowed by the matrix EUR/JPY in the second market, so it is not reported.
+#[test]
+fn provider_crosses_are_checked_and_shadowed_ones_are_not() {
+    let provider = |cross: (Currency, Currency, f64)| {
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[
+                (Currency::EUR, Currency::USD, 1.20),
+                (Currency::USD, Currency::JPY, 150.0),
+                cross,
+            ])
+            .expect("provider quotes");
+        FxMatrix::with_config(Arc::new(provider), FxConfig::new(Some(Currency::USD)))
+            .expect("fx config")
+    };
+    let shock = [(Currency::EUR, Currency::USD, 10.0)];
+
+    let from_provider = triangulation_warnings(
+        &mut MarketContext::new().insert_fx(provider((Currency::EUR, Currency::JPY, 180.0))),
+        &shock,
+    );
+    assert_eq!(from_provider.len(), 1, "{from_provider:?}");
+    assert!(
+        from_provider[0].contains("EUR/JPY inconsistent")
+            && from_provider[0].contains("direct=180.0000000000")
+            && from_provider[0].contains("implied=198.0000000000"),
+        "{from_provider:?}"
+    );
+
+    let shadowed = provider((Currency::JPY, Currency::EUR, 0.01));
+    shadowed
+        .set_quotes(&[(Currency::EUR, Currency::JPY, 180.0)])
+        .expect("matrix quote");
+    let warnings = triangulation_warnings(&mut MarketContext::new().insert_fx(shadowed), &shock);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("EUR/JPY inconsistent"), "{warnings:?}");
 }

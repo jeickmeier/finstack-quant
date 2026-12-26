@@ -6,8 +6,9 @@
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
+use crate::bindings::module_utils::register_submodule;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::schema_registry::{register_schema_namespace, schema_registry_functions};
+use crate::bindings::schema_registry::schema_registry_functions;
 
 schema_registry_functions!("finstack_quant.schema");
 
@@ -24,8 +25,9 @@ fn domains() -> Vec<&'static str> {
 ///
 /// Returns a `PyErr` if any function cannot be registered.
 pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    register_schema_namespace(
+    register_submodule(
         parent,
+        "schema",
         pydoc!("finstack_quant.schema", "__module__"),
         &["domains", "get", "index", "validate"],
         |m| {

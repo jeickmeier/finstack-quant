@@ -16,6 +16,7 @@ import inspect
 import json
 import pickle
 
+import pandas as pd
 import pytest
 
 from finstack_quant.core.currency import Currency
@@ -470,7 +471,7 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert (tree.start_step, tree.end_step) == (0, 2)
     nodes = tree.nodes_table().to_pandas()
     edges = tree.edges_table().to_pandas()
-    assert {"cash_discount_factor", "recovery", "call_friction"} <= set(nodes)
+    assert {"cash_discount_factor", "recovery", "call_friction", "call_probability"} <= set(nodes)
     assert "log_probability" in edges
     fields = json.loads(tree.to_json())
     assert tree.settlement_discount_factor == fields.get("settlement_discount_factor")
@@ -630,6 +631,34 @@ def test_term_loan_builder_and_getters() -> None:
         .build()
     )
     assert type(floating.rate).__name__ == "FloatingRateSpec"
+
+
+def test_term_loan_selects_its_call_rule_in_the_model_inputs() -> None:
+    document = json.loads(TermLoan.example_callable().to_json())
+    spec = document["instrument"]["spec"]
+    spec["credit_curve_id"] = "ACME-HZD"
+    call_rate = {
+        "base_rate": 0.22,
+        "premium_scale_points": 0.5,
+        "discount_halving_points": 1.25,
+        "maturity_refinanced_share": 0.9,
+    }
+
+    def nodes(**model_config: object) -> pd.DataFrame:
+        spec["instrument_pricing_overrides"] = {"model_config": {"tree_steps": 28, **model_config}}
+        result = price_instrument(
+            document, _market(), AS_OF, model="tree", extras={"capture": {"tree": {"start_step": 20, "levels": 2}}}
+        )
+        return result.capture.tree.nodes_table().to_pandas()
+
+    rate = nodes(call_rate=call_rate)
+    assert rate["call_probability"].between(0.0, 1.0).all()
+    assert rate["call_friction"].isna().all()
+    friction = nodes(call_friction_cents=50.0)
+    assert friction["call_probability"].isna().all()
+    assert (friction["call_friction"] > 0.0).all()
+    with pytest.raises(ValueError, match="not both"):
+        nodes(call_rate=call_rate, call_friction_cents=50.0)
 
 
 # --------------------------------------------------------------------------- swaptions / caps

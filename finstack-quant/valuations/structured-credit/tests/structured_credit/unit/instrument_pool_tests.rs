@@ -2,7 +2,7 @@
 //! funding of draws, replenishment, and call/put exercise policies.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
+use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::cashflow::CFKind;
@@ -24,9 +24,8 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 pub(crate) fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("valid money fixture")
@@ -120,8 +119,9 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     deal
 }
 
@@ -131,7 +131,7 @@ fn note_cash(run: &SimulationRun) -> f64 {
         .values()
         .flat_map(|tranche| tranche.cashflows.iter().copied())
         .collect();
-    aggregate_cashflows_checked(&flows, Currency::USD)
+    cash_total(&flows, Currency::USD)
         .expect("note cash")
         .amount()
 }
@@ -142,7 +142,7 @@ pub(crate) fn market_with_curves(base: Date) -> MarketContext {
         .map(|days| (base - time::Duration::days(days), 0.04))
         .collect();
     MarketContext::new()
-        .insert(flat_discount_curve(0.03, base, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", base, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(0.04, base, "USD-SOFR-3M"))
         .expect("insert market curve")
@@ -177,7 +177,7 @@ fn assert_standalone_cash(
         .iter()
         .map(|cf| (cf.get_date(), cf.get_amount()))
         .collect();
-    let actual = aggregate_cashflows_checked(&flows, Currency::USD).expect("standalone cash");
+    let actual = cash_total(&flows, Currency::USD).expect("standalone cash");
     assert!(
         (actual.amount() - expected).abs() < 1.0,
         "standalone cash {actual} vs USD {expected}"
@@ -212,7 +212,7 @@ fn single_revolver_pool_reproduces_the_standalone_schedule() {
     let run = deal.run_simulation(&market, closing).expect("pool run");
     // The registry valuation path routes through the same engine.
     let market_with_discount = MarketContext::new()
-        .insert(flat_discount_curve(0.03, closing, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", closing, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let pv = finstack_quant_valuations_core::instruments::Instrument::value(
         &deal,
@@ -386,7 +386,7 @@ fn exercise_policies_redeem_when_they_should() {
     let call_date = date!(2026 - 01 - 15);
     let put_date = date!(2027 - 01 - 15);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, closing, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", closing, 0.03, DayCount::Act360))
         .expect("insert market curve");
 
     let run_with = |policy: CallExercisePolicy, put: PutExercisePolicy, price: Option<f64>| {
@@ -559,7 +559,7 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
             .copied()
             .filter(|(date, _)| *date == first)
             .collect();
-        aggregate_cashflows_checked(&period, Currency::USD)
+        cash_total(&period, Currency::USD)
             .expect("first-period cash")
             .amount()
     };

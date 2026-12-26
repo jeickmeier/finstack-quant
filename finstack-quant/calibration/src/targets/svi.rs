@@ -297,7 +297,7 @@ pub(crate) fn solve(
     .with_fitted_slices(fitted_slices);
     report.update_metadata(
         "expiry_extrapolation_policy",
-        params.expiry_extrapolation.as_str(),
+        finstack_quant_core::wire::serde_label(&params.expiry_extrapolation)?,
     );
     report.update_metadata(
         "slice_vol_tolerance",

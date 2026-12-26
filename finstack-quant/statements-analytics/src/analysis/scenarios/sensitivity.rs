@@ -5,7 +5,7 @@ use super::types::{
     SensitivityResult, SensitivityScenario, SensitivityTarget, TornadoEntry,
 };
 use finstack_quant_core::dates::{Date, PeriodId};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff, StatementResult};
@@ -477,8 +477,8 @@ pub(crate) fn rate_shock_to_bump(
     let id = CurveId::new(curve_id);
     let spec = BumpSpec::parallel_bp(shift_bp);
     match curve_kind {
-        RateShockCurveKind::Forward => MarketBump::ForwardCurve { id, spec },
-        RateShockCurveKind::Discount => MarketBump::DiscountCurve { id, spec },
+        RateShockCurveKind::Forward => MarketDataTarget::ForwardCurve(id).into_bump(spec),
+        RateShockCurveKind::Discount => MarketDataTarget::DiscountCurve(id).into_bump(spec),
     }
 }
 

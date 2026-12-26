@@ -39,7 +39,6 @@ use crate::pnl_support::*;
 use crate::{AttributionFactor, AttributionMethod, ExecutionPolicy, PnlAttribution, WaterfallStep};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
@@ -212,6 +211,8 @@ pub(crate) fn attribute_pnl_waterfall(
     }
 
     let (instrument_t0, val_t0, val_t1) = endpoint_values(request)?;
+    let dependencies = attribution_dependencies(instrument_t0.as_ref(), market_t0)?;
+    let window = HorizonWindow::for_request(request, instrument_t0.as_ref(), &dependencies);
     let mut attribution = seed_attribution(
         request,
         val_t0,
@@ -265,13 +266,11 @@ pub(crate) fn attribute_pnl_waterfall(
     let mut ctx = WaterfallContext {
         target_instrument: instrument,
         current_instrument: instrument_t0,
-        source_market: market_t0,
+        window,
         current_market: frozen,
-        holds_opening_vol: true,
+        opening_families: MarketRestoreFlags::all(),
         current_val: val_t0,
         market_t1,
-        as_of_t0,
-        as_of_t1,
         strict_validation,
         notes: Vec::new(),
         num_repricings: 2, // T₀ and T₁ repricings already performed
@@ -282,7 +281,7 @@ pub(crate) fn attribute_pnl_waterfall(
     // The carry step's projected cash and instrument, for the realized-cash
     // booking after every factor.
     let mut projected_cash = None;
-    for (step_index, factor) in factor_order.into_iter().enumerate() {
+    for (step_index, factor) in factor_order.iter().cloned().enumerate() {
         // The running value before and after each step is the audit trail of
         // the waterfall: `step_pnl == pv_after − pv_before` by construction.
         let pv_before = ctx.current_val;
@@ -335,10 +334,10 @@ pub(crate) fn attribute_pnl_waterfall(
                 let theta = factor_pnl;
                 let carry_inputs = total_return_carry_inputs(
                     ctx.current_instrument.as_ref(),
-                    ctx.source_market,
+                    ctx.window.opening,
                     &ctx.current_market,
-                    ctx.as_of_t0,
-                    ctx.as_of_t1,
+                    ctx.window.as_of_t0,
+                    ctx.window.as_of_t1,
                     factor_pnl.currency(),
                 )?;
                 projected_cash =
@@ -383,14 +382,15 @@ pub(crate) fn attribute_pnl_waterfall(
         attribution.credit_factor_detail = Some(detail);
     }
 
-    // After every factor: the fixing surprise in the window's cash adds to rates.
+    // After every factor: cash the window paid beyond its opening projection. A
+    // factor the order leaves out keeps its part in the residual.
     if let Some((cash, carry_instrument)) = projected_cash {
-        crate::pnl_support::book_realized_period_cash(
+        book_realized_period_cash(
             &mut attribution,
             carry_instrument.as_ref(),
-            (market_t0, market_t1),
-            (as_of_t0, as_of_t1),
+            &window,
             cash,
+            |factor| factor_order.contains(factor),
         )?;
     }
 
@@ -410,13 +410,12 @@ struct WaterfallContext<'a> {
     target_instrument: &'a Arc<dyn Instrument>,
     current_instrument: Arc<dyn Instrument>,
     factor_use: InstrumentFactorUse,
-    source_market: &'a MarketContext,
+    window: HorizonWindow<'a>,
     current_market: MarketContext,
-    holds_opening_vol: bool,
+    /// Families the running market still carries in their opening state.
+    opening_families: MarketRestoreFlags,
     current_val: Money,
     market_t1: &'a MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
     strict_validation: bool,
     /// Soft factor failures recorded when `strict_validation` is off.
     notes: Vec<String>,
@@ -448,14 +447,14 @@ impl<'a> WaterfallContext<'a> {
         // own effect joins the curve-shape step below.
         let base_val = self.current_val;
         let replay_market = cascade.replay_base_market(
-            self.source_market,
+            self.window.opening,
             &credit_base,
             self.recalibration_provider,
         )?;
         let replay_val = self.value_at_horizon(
             self.current_instrument.as_ref(),
             &replay_market,
-            self.holds_opening_vol,
+            self.opening_families,
         )?;
         self.num_repricings += 1;
         let replay_effect = compute_pnl(
@@ -463,7 +462,7 @@ impl<'a> WaterfallContext<'a> {
             replay_val,
             base_currency,
             &replay_market,
-            self.as_of_t1,
+            self.window.as_of_t1,
         )?;
         self.update_current_value(base_val, replay_effect)?;
         total = total.checked_add(replay_effect)?;
@@ -476,7 +475,7 @@ impl<'a> WaterfallContext<'a> {
             let new_market = cascade.step_market(
                 step,
                 cumulative_bp,
-                self.source_market,
+                self.window.opening,
                 &credit_base,
                 self.market_t1,
                 self.recalibration_provider,
@@ -484,11 +483,16 @@ impl<'a> WaterfallContext<'a> {
             let new_val = self.value_at_horizon(
                 self.current_instrument.as_ref(),
                 &new_market,
-                self.holds_opening_vol,
+                self.opening_families,
             )?;
             self.num_repricings += 1;
-            let step_pnl =
-                compute_pnl(prev_val, new_val, base_currency, &new_market, self.as_of_t1)?;
+            let step_pnl = compute_pnl(
+                prev_val,
+                new_val,
+                base_currency,
+                &new_market,
+                self.window.as_of_t1,
+            )?;
             step_pnls.push(step_pnl);
             total = total.checked_add(step_pnl).map_err(|_| {
                 finstack_quant_core::Error::Validation(
@@ -528,14 +532,16 @@ impl<'a> WaterfallContext<'a> {
         }
 
         // Carry only changes the date, so it reprices the running market as is.
-        let new_market = match MarketRestoreFlags::for_factor(factor) {
-            Some(flags) => Some(self.restore_t1_family(flags)?),
-            None => None,
+        let (new_market, opening_families) = match MarketRestoreFlags::for_factor(factor) {
+            Some(flags) => (
+                Some(self.restore_t1_family(flags)?),
+                self.opening_families.without(flags),
+            ),
+            None => (None, self.opening_families),
         };
         let market = new_market.as_ref().unwrap_or(&self.current_market);
-        let holds_opening_vol = self.holds_opening_vol && *factor != AttributionFactor::Volatility;
         let new_val =
-            self.value_at_horizon(self.current_instrument.as_ref(), market, holds_opening_vol)?;
+            self.value_at_horizon(self.current_instrument.as_ref(), market, opening_families)?;
         self.num_repricings += 1;
 
         let factor_pnl = if matches!(factor, AttributionFactor::Fx) {
@@ -545,14 +551,20 @@ impl<'a> WaterfallContext<'a> {
                 base_currency,
                 &self.current_market,
                 market,
-                self.as_of_t0,
-                self.as_of_t1,
+                self.window.as_of_t0,
+                self.window.as_of_t1,
             )?
         } else {
-            compute_pnl(prev_val, new_val, base_currency, market, self.as_of_t1)?
+            compute_pnl(
+                prev_val,
+                new_val,
+                base_currency,
+                market,
+                self.window.as_of_t1,
+            )?
         };
 
-        self.holds_opening_vol = holds_opening_vol;
+        self.opening_families = opening_families;
         if let Some(new_market) = new_market {
             self.current_market = new_market;
         }
@@ -569,7 +581,7 @@ impl<'a> WaterfallContext<'a> {
         match self.value_at_horizon(
             self.target_instrument.as_ref(),
             &self.current_market,
-            self.holds_opening_vol,
+            self.opening_families,
         ) {
             Ok(new_val) => {
                 self.num_repricings += 1;
@@ -578,7 +590,7 @@ impl<'a> WaterfallContext<'a> {
                     new_val,
                     base_currency,
                     &self.current_market,
-                    self.as_of_t1,
+                    self.window.as_of_t1,
                 )?;
                 self.current_instrument = Arc::clone(self.target_instrument);
                 self.update_current_value(prev_val, factor_pnl)?;
@@ -606,16 +618,9 @@ impl<'a> WaterfallContext<'a> {
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
-        holds_opening_vol: bool,
+        opening_families: MarketRestoreFlags,
     ) -> Result<Money> {
-        crate::pnl_support::horizon_value(
-            instrument,
-            market,
-            self.source_market,
-            holds_opening_vol,
-            self.as_of_t0,
-            self.as_of_t1,
-        )
+        self.window.value(instrument, market, opening_families)
     }
 
     /// The running market with one family advanced to its T₁ state.
@@ -699,17 +704,22 @@ mod tests {
         let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> = Arc::new(
             TestInstrument::new("TEST-DEC", Money::from((0_i64, Currency::USD))),
         );
+        let deps = finstack_quant_valuations::instruments::MarketDependencies::new();
         let mut ctx = WaterfallContext {
             target_instrument: &instrument,
             current_instrument: Arc::clone(&instrument),
             factor_use: InstrumentFactorUse::of(instrument.as_ref(), &market),
-            source_market: &market,
+            window: HorizonWindow::new(
+                instrument.as_ref(),
+                &deps,
+                (&market, &market),
+                (date!(2025 - 01 - 15), date!(2025 - 01 - 16)),
+                false,
+            ),
             current_market: market.clone(),
-            holds_opening_vol: true,
+            opening_families: MarketRestoreFlags::all(),
             current_val: Money::new(1.0e9, Currency::USD).expect("valid money fixture"),
             market_t1: &market,
-            as_of_t0: date!(2025 - 01 - 15),
-            as_of_t1: date!(2025 - 01 - 16),
             strict_validation: true,
             notes: Vec::new(),
             num_repricings: 0,
@@ -745,17 +755,22 @@ mod tests {
         let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> = Arc::new(
             TestInstrument::new("TEST-CCY", Money::from((0_i64, Currency::USD))),
         );
+        let deps = finstack_quant_valuations::instruments::MarketDependencies::new();
         let mut ctx = WaterfallContext {
             target_instrument: &instrument,
             current_instrument: Arc::clone(&instrument),
             factor_use: InstrumentFactorUse::of(instrument.as_ref(), &market),
-            source_market: &market,
+            window: HorizonWindow::new(
+                instrument.as_ref(),
+                &deps,
+                (&market, &market),
+                (date!(2025 - 01 - 15), date!(2025 - 01 - 16)),
+                false,
+            ),
             current_market: market.clone(),
-            holds_opening_vol: true,
+            opening_families: MarketRestoreFlags::all(),
             current_val: Money::from((100_i64, Currency::USD)),
             market_t1: &market,
-            as_of_t0: date!(2025 - 01 - 15),
-            as_of_t1: date!(2025 - 01 - 16),
             strict_validation: true,
             notes: Vec::new(),
             num_repricings: 0,

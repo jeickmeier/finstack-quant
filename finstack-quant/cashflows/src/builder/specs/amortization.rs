@@ -82,6 +82,10 @@ pub enum LevelPaymentResetPolicy {
 /// Policy controlling how unscheduled prepayments (`CFKind::PrePayment`, such as
 /// cash sweeps, proceeds sweeps, or external waterfall postings) reduce future
 /// scheduled amortization installments.
+///
+/// [`AmortizationSpec::StepRemaining`] fixes the balance after each date instead
+/// of the installments, so no order changes it: a prepayment always reduces the
+/// next payments.
 #[derive(
     Debug,
     Clone,
@@ -141,7 +145,9 @@ pub enum AmortizationSpec {
     /// Explicit schedule of remaining principal amounts after given economic dates.
     /// Targets include PIK capitalized and principal events effective on that date.
     /// A target may exceed initial or earlier remaining principal when funded by
-    /// intervening draws or PIK, but must not exceed the live balance on its date.
+    /// intervening draws or PIK, but must not exceed the live balance on its date
+    /// by more than the principal prepaid so far. A prepayment reduces the next
+    /// payments to a target, whatever [`PrepaymentApplicationOrder`] is selected.
     /// Each pair stores `(date, remaining_principal_after_date)`.
     StepRemaining {
         /// Ordered list of `(date, remaining_principal_after_date)`.
@@ -201,6 +207,8 @@ pub enum AmortizationSpec {
     /// Signed debt-service installments at coupon accrual boundaries.
     /// A positive installment repays principal in cash. A negative installment
     /// converts that much of the current cash coupon into capitalized interest.
+    /// When it equals the coupon rounded half-even to 12 decimal places, the
+    /// whole coupon is deferred and no cash is left.
     Sculpted {
         /// Strictly increasing economic dates and signed amounts in the loan currency.
         #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, Money)>")]

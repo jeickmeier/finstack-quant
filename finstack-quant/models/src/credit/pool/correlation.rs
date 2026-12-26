@@ -2,23 +2,22 @@
 //!
 //! This module provides correlation specifications that capture:
 //! - Asset correlation (intra-pool default correlation)
-//! - Prepay-default correlation (typically negative)
 //! - Sector correlation (intra vs inter-sector)
+//!
+//! Prepayments and defaults share one systematic factor in the pool models, so
+//! no separate correlation links them.
 //!
 //! # Industry Standard Calibrations
 //!
 //! ## RMBS
 //! - Asset correlation: 5-10% (diversified mortgage pools)
-//! - Prepay-default correlation: -20% to -40% (refi incentive vs credit)
 //!
 //! ## CLO
 //! - Intra-sector correlation: 25-35%
 //! - Inter-sector correlation: 10-15%
-//! - Prepay-default correlation: -15% to -25%
 //!
 //! ## CMBS
 //! - Asset correlation: 15-25% (concentrated property types)
-//! - Prepay-default correlation: -10% to -20%
 
 /// Correlation structure specification.
 ///
@@ -39,8 +38,6 @@ pub enum CorrelationStructure {
     Flat {
         /// Asset (default) correlation
         asset_correlation: f64,
-        /// Correlation between prepayment and default factors
-        prepay_default_correlation: f64,
     },
 
     /// Sectored correlation structure.
@@ -51,8 +48,6 @@ pub enum CorrelationStructure {
         intra_sector: f64,
         /// Inter-sector asset correlation
         inter_sector: f64,
-        /// Prepay-default correlation
-        prepay_default: f64,
     },
 
     /// Full correlation matrix.
@@ -71,12 +66,10 @@ pub enum CorrelationStructure {
 enum RawCorrelationStructure {
     Flat {
         asset_correlation: f64,
-        prepay_default_correlation: f64,
     },
     Sectored {
         intra_sector: f64,
         inter_sector: f64,
-        prepay_default: f64,
     },
     Matrix {
         correlations: Vec<f64>,
@@ -89,15 +82,11 @@ impl TryFrom<RawCorrelationStructure> for CorrelationStructure {
 
     fn try_from(raw: RawCorrelationStructure) -> Result<Self, Self::Error> {
         match raw {
-            RawCorrelationStructure::Flat {
-                asset_correlation,
-                prepay_default_correlation,
-            } => Self::flat(asset_correlation, prepay_default_correlation),
+            RawCorrelationStructure::Flat { asset_correlation } => Self::flat(asset_correlation),
             RawCorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
-                prepay_default,
-            } => Self::sectored(intra_sector, inter_sector, prepay_default),
+            } => Self::sectored(intra_sector, inter_sector),
             RawCorrelationStructure::Matrix {
                 correlations,
                 labels,
@@ -110,7 +99,6 @@ impl Default for CorrelationStructure {
     fn default() -> Self {
         CorrelationStructure::Flat {
             asset_correlation: 0.10,
-            prepay_default_correlation: -0.20,
         }
     }
 }
@@ -121,19 +109,12 @@ impl CorrelationStructure {
     /// # Arguments
     ///
     /// * `asset_correlation` - Pairwise default correlation in `[0, 0.99]`.
-    /// * `prepay_default_correlation` - Prepayment/default correlation in `[-0.99, 0.99]`.
     ///
     /// # Errors
     ///
-    /// Returns an error when either correlation is non-finite or outside its range.
-    pub fn flat(
-        asset_correlation: f64,
-        prepay_default_correlation: f64,
-    ) -> finstack_quant_core::Result<Self> {
-        let structure = Self::Flat {
-            asset_correlation,
-            prepay_default_correlation,
-        };
+    /// Returns an error when the correlation is non-finite or outside its range.
+    pub fn flat(asset_correlation: f64) -> finstack_quant_core::Result<Self> {
+        let structure = Self::Flat { asset_correlation };
         structure.validate()?;
         Ok(structure)
     }
@@ -144,20 +125,14 @@ impl CorrelationStructure {
     ///
     /// * `intra_sector` - Same-sector default correlation in `[0, 0.99]`.
     /// * `inter_sector` - Cross-sector default correlation in `[0, 0.99]`.
-    /// * `prepay_default` - Prepayment/default correlation in `[-0.99, 0.99]`.
     ///
     /// # Errors
     ///
     /// Returns an error when a correlation is non-finite or outside its range.
-    pub fn sectored(
-        intra_sector: f64,
-        inter_sector: f64,
-        prepay_default: f64,
-    ) -> finstack_quant_core::Result<Self> {
+    pub fn sectored(intra_sector: f64, inter_sector: f64) -> finstack_quant_core::Result<Self> {
         let structure = Self::Sectored {
             intra_sector,
             inter_sector,
-            prepay_default,
         };
         structure.validate()?;
         Ok(structure)
@@ -190,13 +165,10 @@ impl CorrelationStructure {
     /// For sectored structures, returns the average correlation.
     pub fn asset_correlation(&self) -> f64 {
         match self {
-            CorrelationStructure::Flat {
-                asset_correlation, ..
-            } => *asset_correlation,
+            CorrelationStructure::Flat { asset_correlation } => *asset_correlation,
             CorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
-                ..
             } => {
                 // Average correlation (simplified)
                 0.5 * intra_sector + 0.5 * inter_sector
@@ -224,18 +196,6 @@ impl CorrelationStructure {
                 }
                 if count > 0 { sum / count as f64 } else { 0.0 }
             }
-        }
-    }
-
-    /// Get the prepay-default correlation.
-    pub fn prepay_default_correlation(&self) -> f64 {
-        match self {
-            CorrelationStructure::Flat {
-                prepay_default_correlation,
-                ..
-            } => *prepay_default_correlation,
-            CorrelationStructure::Sectored { prepay_default, .. } => *prepay_default,
-            CorrelationStructure::Matrix { .. } => -0.20, // Default assumption
         }
     }
 
@@ -268,10 +228,7 @@ impl CorrelationStructure {
         const LO: f64 = 0.0;
         const HI: f64 = 0.99;
         match self {
-            CorrelationStructure::Flat {
-                asset_correlation,
-                prepay_default_correlation,
-            } => {
+            CorrelationStructure::Flat { asset_correlation } => {
                 let target = asset_correlation + delta;
                 let new_asset = target.clamp(LO, HI);
                 let clamp_info = if (new_asset - target).abs() > 1e-12 {
@@ -284,7 +241,6 @@ impl CorrelationStructure {
                 (
                     CorrelationStructure::Flat {
                         asset_correlation: new_asset,
-                        prepay_default_correlation: *prepay_default_correlation,
                     },
                     clamp_info,
                 )
@@ -292,7 +248,6 @@ impl CorrelationStructure {
             CorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
-                prepay_default,
             } => {
                 let intra_target = intra_sector + delta;
                 let inter_target = inter_sector + delta * 0.5;
@@ -317,7 +272,6 @@ impl CorrelationStructure {
                     CorrelationStructure::Sectored {
                         intra_sector: new_intra,
                         inter_sector: new_inter,
-                        prepay_default: *prepay_default,
                     },
                     clamp_info,
                 )
@@ -366,9 +320,8 @@ impl CorrelationStructure {
 
     /// Validate the correlation structure.
     ///
-    /// For `Flat` and `Sectored` variants, checks that asset correlations are
-    /// within \[0, 0.99\] and prepay-default correlations are within
-    /// \[-0.99, 0.99\]. For `Matrix`, verifies that:
+    /// For `Flat` and `Sectored` variants, checks that correlations are within
+    /// \[0, 0.99\]. For `Matrix`, verifies that:
     /// - diagonal elements are 1.0
     /// - the matrix is symmetric
     /// - all entries are within \[-1, 1\]
@@ -378,28 +331,15 @@ impl CorrelationStructure {
     /// Returns [`finstack_quant_core::Error::Validation`] on the first validation failure found.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         match self {
-            CorrelationStructure::Flat {
-                asset_correlation,
-                prepay_default_correlation,
-            } => {
-                validate_correlation_value(*asset_correlation, 0.0, 0.99, "asset_correlation")?;
-                validate_correlation_value(
-                    *prepay_default_correlation,
-                    -0.99,
-                    0.99,
-                    "prepay_default_correlation",
-                )?;
-                Ok(())
+            CorrelationStructure::Flat { asset_correlation } => {
+                validate_correlation_value(*asset_correlation, 0.0, 0.99, "asset_correlation")
             }
             CorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
-                prepay_default,
             } => {
                 validate_correlation_value(*intra_sector, 0.0, 0.99, "intra_sector")?;
-                validate_correlation_value(*inter_sector, 0.0, 0.99, "inter_sector")?;
-                validate_correlation_value(*prepay_default, -0.99, 0.99, "prepay_default")?;
-                Ok(())
+                validate_correlation_value(*inter_sector, 0.0, 0.99, "inter_sector")
             }
             CorrelationStructure::Matrix {
                 correlations,
@@ -409,80 +349,6 @@ impl CorrelationStructure {
                 labels.len(),
             )
             .map_err(Into::into),
-        }
-    }
-
-    /// Bump prepay-default correlation by the given amount and report
-    /// whether the underlying field was clamped.
-    ///
-    /// Returns `(new_structure, clamp_info)` as [`Self::bump_asset`] does.
-    ///
-    /// # Arguments
-    ///
-    /// * `delta` - Amount to add to the correlation, in correlation points;
-    ///   the result is clamped to `[-0.99, 0.99]`.
-    pub fn bump_prepay_default(&self, delta: f64) -> (Self, Option<String>) {
-        const LO: f64 = -0.99;
-        const HI: f64 = 0.99;
-        match self {
-            CorrelationStructure::Flat {
-                asset_correlation,
-                prepay_default_correlation,
-            } => {
-                let target = prepay_default_correlation + delta;
-                let new_pd = target.clamp(LO, HI);
-                let clamp_info = if (new_pd - target).abs() > 1e-12 {
-                    Some(format!(
-                        "prepay_default_correlation clamped to {new_pd:.4} \
-                         (requested {target:.4})"
-                    ))
-                } else {
-                    None
-                };
-                (
-                    CorrelationStructure::Flat {
-                        asset_correlation: *asset_correlation,
-                        prepay_default_correlation: new_pd,
-                    },
-                    clamp_info,
-                )
-            }
-            CorrelationStructure::Sectored {
-                intra_sector,
-                inter_sector,
-                prepay_default,
-            } => {
-                let target = prepay_default + delta;
-                let new_pd = target.clamp(LO, HI);
-                let clamp_info = if (new_pd - target).abs() > 1e-12 {
-                    Some(format!(
-                        "prepay_default clamped to {new_pd:.4} (requested {target:.4})"
-                    ))
-                } else {
-                    None
-                };
-                (
-                    CorrelationStructure::Sectored {
-                        intra_sector: *intra_sector,
-                        inter_sector: *inter_sector,
-                        prepay_default: new_pd,
-                    },
-                    clamp_info,
-                )
-            }
-            CorrelationStructure::Matrix { .. } => {
-                // Matrix structure doesn't have explicit prepay-default correlation;
-                // the shock is a no-op rather than a clamp. Surface it to the caller
-                // so the scenario report can distinguish "applied" from "no-op".
-                (
-                    self.clone(),
-                    Some(
-                        "CorrelationStructure::Matrix has no prepay_default field; \
-                         bump_prepay_default is a no-op for matrix structures"
-                            .into(),
-                    ),
-                )
-            }
         }
     }
 }
@@ -508,22 +374,19 @@ mod tests {
 
     #[test]
     fn test_flat_correlation() {
-        let corr = CorrelationStructure::flat(0.10, -0.30).expect("valid flat correlation");
+        let corr = CorrelationStructure::flat(0.10).expect("valid flat correlation");
 
         assert!((corr.asset_correlation() - 0.10).abs() < 1e-10);
-        assert!((corr.prepay_default_correlation() - (-0.30)).abs() < 1e-10);
         assert!(matches!(corr, CorrelationStructure::Flat { .. }));
     }
 
     #[test]
     fn test_sectored_correlation() {
-        let corr =
-            CorrelationStructure::sectored(0.30, 0.10, -0.20).expect("valid sector correlation");
+        let corr = CorrelationStructure::sectored(0.30, 0.10).expect("valid sector correlation");
 
         let CorrelationStructure::Sectored {
             intra_sector,
             inter_sector,
-            ..
         } = corr
         else {
             panic!("should be sectored");
@@ -534,8 +397,8 @@ mod tests {
 
     #[test]
     fn constructors_and_serde_reject_invalid_input() {
-        assert!(CorrelationStructure::flat(1.5, -0.3).is_err());
-        assert!(CorrelationStructure::sectored(0.3, -0.1, -0.2).is_err());
+        assert!(CorrelationStructure::flat(1.5).is_err());
+        assert!(CorrelationStructure::sectored(0.3, -0.1).is_err());
         assert!(
             CorrelationStructure::matrix(
                 vec![1.0, 0.2, 0.2],
@@ -544,9 +407,13 @@ mod tests {
             .is_err()
         );
 
-        let invalid =
-            r#"{"structure":"flat","asset_correlation":1.5,"prepay_default_correlation":-0.3}"#;
-        assert!(serde_json::from_str::<CorrelationStructure>(invalid).is_err());
+        for invalid in [
+            r#"{"structure":"flat","asset_correlation":1.5}"#,
+            // Prepayments and defaults share one factor, so no such field exists.
+            r#"{"structure":"flat","asset_correlation":0.2,"prepay_default_correlation":-0.3}"#,
+        ] {
+            assert!(serde_json::from_str::<CorrelationStructure>(invalid).is_err());
+        }
     }
 
     #[test]
@@ -558,23 +425,20 @@ mod tests {
 
     #[test]
     fn test_bump_asset_flat() {
-        let corr = CorrelationStructure::flat(0.20, -0.30).expect("valid flat correlation");
+        let corr = CorrelationStructure::flat(0.20).expect("valid flat correlation");
         let bumped = corr.bump_asset(0.05).0;
 
         assert!((bumped.asset_correlation() - 0.25).abs() < 1e-10);
-        assert!((bumped.prepay_default_correlation() - (-0.30)).abs() < 1e-10);
     }
 
     #[test]
     fn test_bump_asset_sectored() {
-        let corr =
-            CorrelationStructure::sectored(0.30, 0.10, -0.20).expect("valid sector correlation");
+        let corr = CorrelationStructure::sectored(0.30, 0.10).expect("valid sector correlation");
         let bumped = corr.bump_asset(0.10).0;
 
         let CorrelationStructure::Sectored {
             intra_sector,
             inter_sector,
-            ..
         } = bumped
         else {
             panic!("should be sectored");
@@ -587,32 +451,15 @@ mod tests {
 
     #[test]
     fn test_bump_asset_clamping() {
-        let corr = CorrelationStructure::flat(0.95, -0.30).expect("valid flat correlation");
+        let corr = CorrelationStructure::flat(0.95).expect("valid flat correlation");
         let bumped = corr.bump_asset(0.10).0;
 
         assert!(bumped.asset_correlation() <= 0.99);
     }
 
     #[test]
-    fn test_bump_prepay_default() {
-        let corr = CorrelationStructure::flat(0.20, -0.30).expect("valid flat correlation");
-        let bumped = corr.bump_prepay_default(0.10).0;
-
-        assert!((bumped.asset_correlation() - 0.20).abs() < 1e-10);
-        assert!((bumped.prepay_default_correlation() - (-0.20)).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_bump_prepay_default_clamping() {
-        let corr = CorrelationStructure::flat(0.20, -0.95).expect("valid flat correlation");
-        let bumped = corr.bump_prepay_default(-0.10).0;
-
-        assert!(bumped.prepay_default_correlation() >= -0.99);
-    }
-
-    #[test]
     fn test_validate_flat_ok() {
-        let corr = CorrelationStructure::flat(0.20, -0.30).expect("valid flat correlation");
+        let corr = CorrelationStructure::flat(0.20).expect("valid flat correlation");
         assert!(corr.validate().is_ok());
     }
 

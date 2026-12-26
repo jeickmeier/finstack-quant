@@ -13,6 +13,7 @@ use finstack_quant_core::{
 };
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive, TrsScheduleSpec};
 use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, ShockBasis};
 use rust_decimal::Decimal;
@@ -51,10 +52,11 @@ use rust_decimal::Decimal;
 /// # Construction
 ///
 /// ```
+/// use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
 /// use finstack_quant_core::{
 ///     currency::Currency, dates::DayCount, money::Money, types::InstrumentId,
 /// };
-/// use finstack_quant_cashflows::builder::ScheduleParams;
+/// use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 /// use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};
 /// use finstack_quant_valuations_fixed_income::IndexUnderlyingParams;
 /// use finstack_quant_core::types::Attributes;
@@ -79,7 +81,17 @@ use rust_decimal::Decimal;
 ///     .schedule(TrsScheduleSpec::from_params(
 ///         date!(2026 - 01 - 02),
 ///         date!(2027 - 01 - 02),
-///         ScheduleParams::quarterly_act360(),
+///         ScheduleParams {
+///             frequency: Tenor::quarterly(),
+///             day_count: DayCount::Act360,
+///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
+///             calendar_id: "weekends_only".into(),
+///             stub: StubKind::ShortFront,
+///             end_of_month: false,
+///             payment_lag_days: 0,
+///             adjust_accrual_dates: false,
+///             roll_rule: RollRule::None,
+///         },
 ///     ))
 ///     .side(PayReceive::Receive)
 ///     .initial_level_opt(None)
@@ -402,33 +414,34 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
-        let series = self
-            .fixing_series_id
-            .as_deref()
-            .and_then(|id| market.get_series(id).ok());
+        let series = match self.fixing_series_id.as_deref() {
+            Some(id) => match market.get_series(id) {
+                Ok(series) => Some(series),
+                Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound { .. },
+                )) => None,
+                Err(err) => return Err(err),
+            },
+            None => None,
+        };
         let resets = self.schedule.reset_dates()?;
         let first_reset = resets.first().copied();
-        let mut missing: Vec<Date> = resets
-            .into_iter()
-            .filter(|&date| {
-                date >= as_of
-                    && date <= rolled_date
-                    && !(Some(date) == first_reset && self.initial_level.is_some())
-                    && !self.theta_fixings.iter().any(|&(d, _)| d == date)
-                    && series.is_none_or(|s| s.get_value_exact(date).is_err())
-            })
-            .collect();
-        missing.dedup();
-        if missing.is_empty() {
-            return Ok(None);
-        }
-        let level = crate::fi_trs::pricer::extract_index_level(self, market)?;
-        let mut observed = self.clone();
-        observed
-            .theta_fixings
-            .extend(missing.into_iter().map(|date| (date, level)));
-        observed.theta_fixings.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+        let crossed = resets.into_iter().filter(|&date| {
+            date >= as_of
+                && date <= rolled_date
+                && !(Some(date) == first_reset && self.initial_level.is_some())
+                && (date > as_of || series.is_none_or(|s| s.get_value_exact(date).is_err()))
+        });
+        let mut theta_fixings = self.theta_fixings.clone();
+        let changed = hold_observations(&mut theta_fixings, crossed, as_of, |_| {
+            crate::fi_trs::pricer::extract_index_level(self, market)
+        })?;
+        Ok(changed.then(|| {
+            Box::new(Self {
+                theta_fixings,
+                ..self.clone()
+            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

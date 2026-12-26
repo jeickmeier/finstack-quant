@@ -147,6 +147,7 @@ def build_zero_coupon_convertible() -> dict[str, Any]:
                     "notional": {"amount": str(int(NOTIONAL)), "currency": "USD"},
                     "issue_date": VALUATION_DATE,
                     "maturity": MATURITY,
+                    "quote_compounding": {"periodic": 2},
                     "discount_curve_id": "USD-OIS",
                     "conversion": {
                         "ratio": CONVERSION_RATIO,
@@ -252,6 +253,7 @@ def _credit_convertible(
         "notional": {"amount": str(int(NOTIONAL)), "currency": "USD"},
         "issue_date": VALUATION_DATE,
         "maturity": MATURITY,
+        "quote_compounding": {"periodic": 2},
         "discount_curve_id": "USD-OIS",
         "credit_curve_id": "ACME-HAZARD",
         "recovery_rate": 0.0,

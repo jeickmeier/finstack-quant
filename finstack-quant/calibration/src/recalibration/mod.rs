@@ -1,11 +1,11 @@
 //! Quote-space market replay and batch-local recalibration caches.
 //!
-//! # Entry points by asset class
+//! # Entry point
 //!
-//! | Asset class       | Functions                                                   |
-//! |-------------------|-------------------------------------------------------------|
-//! | Discount rates    | `bump_discount_rate_quote`, `CachedRecalibrationProvider` |
-//! | Credit hazard     | `bump_hazard_spreads`                                        |
+//! Every quote shock goes through
+//! [`CachedRecalibrationProvider`](crate::recalibration::CachedRecalibrationProvider),
+//! which holds the caches of one pricing batch.
+//! [`pricing_options`](crate::recalibration::pricing_options) attaches a fresh provider.
 //!
 //! # Convention
 //!
@@ -35,9 +35,8 @@ pub(crate) mod rates;
 mod replay_fit;
 
 pub use coordinates::quote_coordinates;
-pub use hazard::{bump_hazard_spreads, hazard_pillar_par_spreads, hazard_tenor_pillar_time};
+pub use hazard::{hazard_pillar_par_spreads, hazard_tenor_pillar_time};
 pub use provider::{CachedRecalibrationProvider, pricing_options};
-pub use rates::discount::{CalibrationQuoteCoordinate, bump_discount_rate_quote};
-pub use rates::forward_ois::{bump_forward_rate_quote, bump_linked_ois_rate_quote};
+pub use rates::discount::CalibrationQuoteCoordinate;
 
 use replay_fit::ensure_replay_fit_accepted;

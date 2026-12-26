@@ -20,9 +20,8 @@
 2. **Use one applied discount per interval.** Follow
    [003](tree-discounting-and-induction.md#accepted-decision-for-checked-tree-discounting-and-rollback)
    for the native OAS quote, applied interval discount and checked weighted
-   expectation. The live stochastic joint routes accept Continuous OAS.
-   Deterministic routes can use a different explicit quote basis where their
-   product and 003 qualify it. Use the same applied log discount in the
+   expectation. Every joint route takes a continuous or periodic OAS (amended
+   2026-12-22, [bond record 12](../valuations-bonds/12-spread-quotes.md)). Use the same applied log discount in the
    hold, coupon fold and any qualified recovery on that interval. Keep OAS
    out of fitting and rate-only coupon projection.
 
@@ -228,7 +227,8 @@
 
 [pricing.rs](../../../../finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs)
 rolls claims on the full square joint lattice. It discounts at the raw
-calibrated short rate plus continuously compounded OAS in bp/10000.
+calibrated short rate plus the OAS, converted at each node from its quote
+compounding to a continuous shift (amended 2026-12-22).
 The `TreeValuator` callback applies ordinary survival and recovery.
 Callback rates are floored to 1e−8. Discounting and sampling use raw
 rates. The callback uses max(raw hazard, 0).

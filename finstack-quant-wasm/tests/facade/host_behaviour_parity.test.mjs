@@ -105,7 +105,16 @@ test('rateTable and overnight fixings match Python', () => {
   ]);
   market.insertSeries(new core.ScalarTimeSeries('FIXING:USD-SOFR', fixings, 'step', 'error'));
   const table = cashflows.floatingRateSpecOvernightFixings(
-    cashflows.floatingRateSpecSofr('0'),
+    {
+      index_id: 'USD-SOFR',
+      forward_curve_id: 'USD-SOFR',
+      spread_bp: '0',
+      reset_frequency: { count: 3, unit: 'months' },
+      reset_lag_days: 0,
+      fixing_calendar_id: 'sofr',
+      compounding: { compounded_in_arrears: { lookback_days: 0 } },
+      overnight_basis: 'act_360',
+    },
     '2025-01-06',
     '2025-01-13',
     market,

@@ -67,7 +67,7 @@
       ]
     },
     "BreakevenTarget": {
-      "description": "Which valuation parameter to solve the breakeven for.\n\n# Result units\n\nThe breakeven metric is a bare `f64` whose unit depends on the target. Read\nthe per-variant docs before interpreting a value:\n\n| Target             | Sensitivity     | Result unit          |\n|--------------------|-----------------|----------------------|\n| `ZSpread`          | CS01            | basis points         |\n| `Ytm`              | DV01            | basis points         |\n| `Oas`              | CS01            | basis points         |\n| `ImpliedVol`       | Vega            | vol points (1 = 1%)  |\n| `BaseCorrelation`  | Correlation01   | correlation points   |\n| `Price`            | Delta           | underlying points    |\n| `Fx`               | FX01            | relative percent     |\n| `VolIndex`         | DeltaVol        | index points         |\n| `Wacc`             | DCF WACC01      | basis points         |\n| `DiscountRate`     | property rate01 | basis points         |\n| `Nav`              | NAV01           | relative percent     |\n| `BasketMark`       | BasketMarkShock | relative percent     |",
+      "description": "Which valuation parameter to solve the breakeven for.\n\n# Result units\n\nThe breakeven metric is a bare `f64` whose unit depends on the target. Read\nthe per-variant docs before interpreting a value:\n\n| Target             | Sensitivity     | Result unit          |\n|--------------------|-----------------|----------------------|\n| `ZSpread`          | CS01            | basis points         |\n| `Ytm`              | DV01            | basis points         |\n| `Oas`              | unavailable (no dedicated OAS sensitivity metric) | basis points |\n| `ImpliedVol`       | Vega            | vol points (1 = 1%)  |\n| `BaseCorrelation`  | Correlation01   | correlation points   |\n| `Price`            | Delta           | underlying points    |\n| `Fx`               | FX01            | relative percent     |\n| `VolIndex`         | DeltaVol        | index points         |\n| `Wacc`             | DCF WACC01      | basis points         |\n| `DiscountRate`     | property rate01 | basis points         |\n| `Nav`              | NAV01           | relative percent     |\n| `BasketMark`       | BasketMarkShock | relative percent     |",
       "oneOf": [
         {
           "const": "z_spread",
@@ -91,7 +91,7 @@
         },
         {
           "const": "oas",
-          "description": "OAS breakeven, in **basis points** (sensitivity: CS01).\n\nNote that under [`BreakevenMode::Iterative`] the solve applies a\nparallel discount-curve shift. For an instrument with embedded\noptionality that is a duration-space answer, not a true OAS shift,\nbecause OAS is defined relative to the option model.",
+          "description": "OAS breakeven, in **basis points**.\n\nCurrently unavailable: [`BreakevenTarget::sensitivity_metric`] returns\n`None` because no dedicated OAS sensitivity metric exists yet. Per\nVALUATIONS-BONDS-16 and VALUATIONS-FRAMEWORK-13, neither\n[`MetricId::Cs01`] nor a parallel discount-curve shift is substituted.",
           "type": "string"
         },
         {

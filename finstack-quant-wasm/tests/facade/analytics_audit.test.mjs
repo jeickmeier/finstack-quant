@@ -380,3 +380,28 @@ test('constrained and multi-factor regressions preserve zero loadings under extr
     /underflowed/
   );
 });
+
+test('a price back at its peak ends the drawdown, also after a JSON round trip', () => {
+  const prices = [100, 96, 100, 90, 100, 86, 100, 105];
+  const panel = new analytics.Performance({
+    dates: prices.map((_, day) => `2024-01-0${day + 1}`),
+    series: [prices],
+    kind: 'prices',
+    ticker_names: ['A'],
+    frequency: 'daily',
+  });
+  const restored = analytics.Performance.fromJson(panel.toJson());
+  for (const source of [panel, restored]) {
+    assert.deepEqual(Array.from(source.getDrawdownSeries()[0]), [-0.04, 0, -0.1, 0, -0.14, 0, 0]);
+    assert.deepEqual(source.maxDrawdownDuration(), [2]);
+  }
+  const state = JSON.parse(panel.toJson());
+  assert.deepEqual(state.prices, [prices]);
+  state.prices[0][1] = 97;
+  assert.throws(
+    () => analytics.Performance.fromJson(JSON.stringify(state)),
+    (error) => error.name === 'FinstackError' && /do not reproduce/.test(error.message)
+  );
+  panel.free();
+  restored.free();
+});

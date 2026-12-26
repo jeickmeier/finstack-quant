@@ -330,8 +330,8 @@ fn compounded_ois_schedule_matches_leg_pricer_without_forward_curve() {
         lagged.float_leg.payment_lag_days = lag;
         let pv = compute_pv_raw(&lagged, &ctx, as_of).expect("leg PV");
         assert!((pv - expected).abs() < 1e-8, "lag={lag} pv={pv:.14}");
-        let schedule = full_signed_schedule_with_curves_as_of(&lagged, Some(&ctx), None)
-            .expect("signed schedule");
+        let schedule =
+            full_signed_schedule_with_curves_as_of(&lagged, &ctx, as_of).expect("signed schedule");
         assert_eq!(schedule.get_flows().len(), 2);
         for flow in schedule.get_flows() {
             assert_eq!(flow.get_date(), date);
@@ -440,7 +440,7 @@ fn compounded_ois_schedule_matches_seasoned_fixings_and_projection() {
     let pv = compute_pv_raw(&swap, &ctx, as_of).expect("leg PV");
     assert!((pv - 3140.8237228161493).abs() < 1e-8);
     let schedule =
-        full_signed_schedule_with_curves_as_of(&swap, Some(&ctx), None).expect("signed schedule");
+        full_signed_schedule_with_curves_as_of(&swap, &ctx, as_of).expect("signed schedule");
     let flow = schedule
         .get_flows()
         .iter()
@@ -541,4 +541,42 @@ fn ois_floating_leg_matches_analytical_identity() {
         (pv_float - 74_656.428_639_839_9).abs() < 1.0,
         "pv_float={pv_float}"
     );
+}
+
+#[test]
+fn irs_rate_view_reprice_returns_base_value_for_unrelated_curve() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::metrics::MetricContext;
+    use std::sync::Arc;
+
+    let as_of = date(2023, 12, 20);
+    let market = Arc::new(
+        MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
+            .unwrap()
+            .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.045, DayCount::Act365F).unwrap())
+            .unwrap(),
+    );
+    let unrelated = CurveId::new("EUR-ESTR");
+
+    for (side, base_npv) in [
+        (PayReceive::Pay, 123_456.78),
+        (PayReceive::Receive, -123_456.78),
+    ] {
+        let mut swap = InterestRateSwap::example().unwrap();
+        swap.side = side;
+        swap.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.10);
+        let (_legs, view) = IrsRateView::prepare(&swap, &market, as_of, false).unwrap();
+        let context = MetricContext::new(
+            Arc::new(swap),
+            Arc::clone(&market),
+            as_of,
+            Money::new(base_npv, Currency::USD).unwrap(),
+            MetricContext::default_config(),
+        );
+        let repriced = view
+            .reprice(&context, &market, Some(&unrelated))
+            .expect("reprice with unrelated curve");
+        assert_eq!(repriced, base_npv);
+    }
 }

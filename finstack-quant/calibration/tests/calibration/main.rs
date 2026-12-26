@@ -16,7 +16,6 @@ mod failure_modes;
 mod hull_white_regressions;
 mod inflation;
 mod lmm;
-mod market_quote;
 mod parametric;
 mod quote_schemas;
 mod reference_envelopes;

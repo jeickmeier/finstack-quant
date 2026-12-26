@@ -34,7 +34,10 @@ pub struct FloatingBondParams {
     pub id: InstrumentId,
     /// Principal amount; its currency is the coupon and redemption currency.
     pub notional: Money,
-    /// Forward (projection) curve of the coupon index, e.g. `USD-SOFR-3M`.
+    /// Forward (projection) curve and rate index of the coupon: a term index
+    /// such as `USD-SOFR-3M`, or an overnight index such as `USD-SOFR`. A
+    /// registered overnight index accrues daily with the registry's method, day
+    /// count and fixing calendar (compounded in arrears, no lookback).
     pub forward_curve_id: CurveId,
     /// Exact spread over the index in basis points (200 = 2%).
     #[serde(with = "finstack_quant_core::wire::decimal")]
@@ -578,7 +581,7 @@ impl Bond {
     /// let schedule = CashFlowSchedule::builder()
     ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue_date, maturity)
     ///     .fixed_cf(fixed_spec)
-    ///     .build(None)?;
+    ///     .build(None, None)?;
     ///
     /// let bond = Bond::from_cashflows("PIK-001", schedule, finstack_quant_core::math::Compounding::SEMI_ANNUAL, "USD-HY", Some(95.0))?;
     /// # let _ = bond;
@@ -735,7 +738,7 @@ impl Bond {
     /// # let bond = Bond::example().unwrap();
     /// # let schedule = CashFlowSchedule::builder()
     /// #     .principal(Money::from((1_000_000_i64, Currency::USD)), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2034, time::Month::January, 1).unwrap())
-    /// #     .build(None).unwrap();
+    /// #     .build(None, None).unwrap();
     /// let bond_with_custom = bond.with_custom_cashflows(schedule);
     /// ```
     pub fn with_custom_cashflows(mut self, schedule: CashFlowSchedule) -> Self {

@@ -194,16 +194,11 @@ impl McEngine {
         Ok(())
     }
 
-    pub(crate) fn validate_payoff_schedule<F: Payoff>(&self, payoff: &F) -> Result<()> {
-        payoff.validate_events(&self.config.time_grid)
-    }
-
     pub(crate) fn validate_runtime<P>(
         &self,
         process: &P,
         initial_state: &[f64],
         discount_factor: f64,
-        process_params: Option<&ProcessParams>,
     ) -> Result<()>
     where
         P: StochasticProcess,
@@ -271,7 +266,7 @@ impl McEngine {
         }
 
         process.validate_time_grid(&self.config.time_grid)?;
-        if let Some(params) = process_params {
+        if let Some(params) = &self.config.process_params {
             params.validate()?;
             if !params.factor_names.is_empty() && params.factor_names.len() != process.dim() {
                 return Err(finstack_quant_core::Error::Validation(
@@ -405,7 +400,7 @@ impl McEngine {
         )
         .entered();
 
-        self.validate_inputs(inputs, self.config.process_params.as_ref())?;
+        let prepared = self.prepare(&inputs)?;
         let mut recorder = self.recorder(
             inputs.currency,
             inputs.discount_factor,
@@ -415,6 +410,7 @@ impl McEngine {
         )?;
         let acc = self.run_loops(
             inputs,
+            &prepared,
             recorder.as_mut(),
             || IndependentEstimatorAccumulator::new(self.config.antithetic),
             |acc: &mut IndependentEstimatorAccumulator, _, _, price| {
@@ -464,7 +460,7 @@ impl McEngine {
         C: Fn(&F, Currency) -> Result<Money> + Sync,
     {
         let _capture_scope = crate::capture::enter_direct_price(self.config.capture);
-        self.validate_inputs(inputs, self.config.process_params.as_ref())?;
+        let prepared = self.prepare(&inputs)?;
         if self.config.antithetic {
             return Err(finstack_quant_core::Error::Validation(
                 "paired moments do not support antithetic sampling".to_string(),
@@ -479,6 +475,7 @@ impl McEngine {
         )?;
         let moments = self.run_loops(
             inputs,
+            &prepared,
             recorder.as_mut(),
             OnlineCovariance::new,
             |moments: &mut OnlineCovariance, payoff, id, target| {
@@ -491,32 +488,6 @@ impl McEngine {
             OnlineCovariance::merge,
         )?;
         Ok((moments, self.finish_capture(recorder)))
-    }
-
-    /// Validate model, scheme and payoff inputs before drawing any paths.
-    fn validate_inputs<R, P, D, F>(
-        &self,
-        inputs: McPricingInputs<'_, R, P, D, F>,
-        process_params: Option<&ProcessParams>,
-    ) -> Result<()>
-    where
-        R: RandomStream,
-        P: StochasticProcess,
-        D: Discretization<P>,
-        F: Payoff,
-    {
-        self.validate_rng(inputs.rng)?;
-        self.validate_runtime(
-            inputs.process,
-            inputs.initial_state,
-            inputs.discount_factor,
-            process_params,
-        )?;
-        Self::validate_scheme_pairing(inputs.process, inputs.disc)?;
-        inputs
-            .disc
-            .validate_grid(inputs.process, &self.config.time_grid)?;
-        self.validate_payoff_schedule(inputs.payoff)
     }
 
     fn run_metadata(&self) -> RunMetadata {
@@ -606,24 +577,31 @@ impl McEngine {
         Ok(result)
     }
 
-    /// Prepare the scheme and correlation factor shared by every path of a run.
+    /// Validate a run, then prepare the scheme and correlation factor its paths share.
     ///
     /// Hoists per-run, path-independent scheme constants out of the per-step
     /// hot path (e.g. exp(-κΔt) in exact rate / QE variance schemes). The
     /// prepared copy is shared read-only by every path (it is `Sync`).
-    pub(crate) fn prepare_run<P, D>(
+    pub(crate) fn prepare<R, P, D, F>(
         &self,
-        process: &P,
-        disc: &D,
+        run: &McPricingInputs<'_, R, P, D, F>,
     ) -> Result<(D, Option<CorrelationFactor>)>
     where
+        R: RandomStream,
         P: StochasticProcess,
         D: Discretization<P> + Clone,
+        F: Payoff,
     {
-        let mut prepared_disc = disc.clone();
-        prepared_disc.prepare(process, &self.config.time_grid);
-        let correlation = build_correlation_factor(process, &prepared_disc)?;
-        Ok((prepared_disc, correlation))
+        let grid = &self.config.time_grid;
+        self.validate_rng(run.rng)?;
+        self.validate_runtime(run.process, run.initial_state, run.discount_factor)?;
+        Self::validate_scheme_pairing(run.process, run.disc)?;
+        run.disc.validate_grid(run.process, grid)?;
+        run.payoff.validate_events(grid)?;
+        let mut disc = run.disc.clone();
+        disc.prepare(run.process, grid);
+        let correlation = build_correlation_factor(run.process, &disc)?;
+        Ok((disc, correlation))
     }
 
     /// Simulate a valuation group using a caller-supplied stream, including Sobol points.
@@ -720,6 +698,7 @@ impl McEngine {
     fn run_loops<R, P, D, F, A>(
         &self,
         run: McPricingInputs<'_, R, P, D, F>,
+        (disc, correlation): &(D, Option<CorrelationFactor>),
         mut recorder: Option<&mut PathRecorder>,
         init: impl Fn() -> A + Sync,
         observe: impl Fn(&mut A, &F, usize, f64) -> Result<Option<f64>> + Sync,
@@ -748,10 +727,9 @@ impl McEngine {
             meta.use_parallel,
             capture_bytes,
         )? - capture_bytes;
-        let (disc, correlation) = self.prepare_run(run.process, run.disc)?;
         let inputs = PathInputs {
             process: run.process,
-            disc: &disc,
+            disc,
             initial_state: run.initial_state,
             correlation: correlation.as_ref(),
             currency: run.currency,
@@ -999,8 +977,8 @@ pub struct McPricingInputs<'a, R, P, D, F> {
     /// non-negative. Scalar only: the engine multiplies every path by this
     /// single factor and does not apply a pathwise numeraire. Hull-White and
     /// LMM derivative pricing belongs in the valuations pathwise-numeraire
-    /// pricers. Do not pass a curve discount factor on top of
-    /// `lmm_numeraire`. Callers holding a flat continuously compounded rate
+    /// pricers. Do not pass a curve discount factor on top of a pathwise
+    /// numeraire. Callers holding a flat continuously compounded rate
     /// and a year fraction should build the scalar with
     /// [`finstack_quant_core::cashflow::flat_discount_factor`].
     pub discount_factor: f64,
@@ -1018,7 +996,7 @@ impl<R, P, D, F> Copy for McPricingInputs<'_, R, P, D, F> {}
 pub(crate) struct PathInputs<'a, P, D> {
     /// Process driving the simulated state.
     pub(crate) process: &'a P,
-    /// Prepared discretization (see [`McEngine::prepare_run`]).
+    /// Prepared discretization (see [`McEngine::prepare`]).
     pub(crate) disc: &'a D,
     /// State at time zero; its length equals `process.dim()`.
     pub(crate) initial_state: &'a [f64],

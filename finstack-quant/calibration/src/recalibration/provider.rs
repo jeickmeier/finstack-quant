@@ -1,18 +1,14 @@
-use super::hazard::{
-    HazardRecalibrationCache, deal_spread_center, hazard_spread_risk_buckets,
-    recalibrate_hazard_with_recovery, replay_hazard_on_dependency_market,
-    replay_spread_on_target_market,
-};
+use super::hazard::{HazardRecalibrationCache, hazard_spread_risk_buckets};
 use super::rates::{
-    RateRecalibrationCache, bump_discount_curve_from_rate_calibration_cached,
-    bump_market_via_rate_quote_shock_cached, bump_single_ois_market_via_rate_quote_shock_cached,
+    RateRecalibrationCache, bump_discount_curve, bump_market_via_rate_quote_shock_cached,
+    bump_single_ois_market_via_rate_quote_shock_cached,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::recalibration::{
-    DiscountCurveRecalibrationRequest, HazardRecalibrationAction, HazardRecalibrationRequest,
-    HazardSpreadRiskBucket, RateMarketRecalibrationRequest, RecalibrationProvider,
+    DiscountCurveRecalibrationRequest, HazardRecalibrationRequest, HazardSpreadRiskBucket,
+    RateMarketRecalibrationRequest, RecalibrationProvider,
 };
 use std::sync::Arc;
 
@@ -95,82 +91,14 @@ impl RecalibrationProvider for CachedRecalibrationProvider {
         &self,
         request: &DiscountCurveRecalibrationRequest,
     ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
-        request.bump.validate()?;
-        bump_discount_curve_from_rate_calibration_cached(
-            &self.rate,
-            request.curve.as_ref(),
-            &request.recipe,
-            request.market.as_ref(),
-            &request.bump,
-        )
+        bump_discount_curve(&self.rate, &request.curve, &request.market, &request.bump)
     }
 
     fn rebuild_hazard_curve(
         &self,
         request: &HazardRecalibrationRequest,
     ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
-        let hazard = match request.deal_quote_override {
-            Some(deal_override) => deal_spread_center(&self.hazard, request, deal_override)?,
-            None => Arc::clone(&request.hazard),
-        };
-        let discount_id = &request.discount_curve_id;
-        let doc_clause = request.doc_clause;
-        let convention = request.cds_valuation_convention;
-        match &request.action {
-            HazardRecalibrationAction::TimeRollReplay => {
-                super::hazard::replay_hazard_at_horizon(request).map(Arc::new)
-            }
-            HazardRecalibrationAction::SpreadBump(bump) => {
-                bump.validate()?;
-                replay_spread_on_target_market(
-                    &self.hazard,
-                    request,
-                    hazard.as_ref(),
-                    Some(bump),
-                    None,
-                )
-            }
-            HazardRecalibrationAction::ExactQuoteIndexBump {
-                quote_index,
-                bump_bp,
-            } => {
-                if !bump_bp.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "exact quote bump must be finite".to_string(),
-                    ));
-                }
-                replay_spread_on_target_market(
-                    &self.hazard,
-                    request,
-                    hazard.as_ref(),
-                    None,
-                    Some((*quote_index, *bump_bp)),
-                )
-            }
-            HazardRecalibrationAction::SpreadRiskCenterReplay => {
-                replay_spread_on_target_market(&self.hazard, request, hazard.as_ref(), None, None)
-            }
-            HazardRecalibrationAction::DependencyMarketReplay => {
-                replay_hazard_on_dependency_market(&self.hazard, request, &hazard)
-            }
-            HazardRecalibrationAction::RecoveryRateReplay { recovery_rate } => {
-                if !recovery_rate.is_finite() || !(0.0..1.0).contains(recovery_rate) {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "hazard recovery replay requires a finite recovery rate in [0, 1)"
-                            .to_string(),
-                    ));
-                }
-                recalibrate_hazard_with_recovery(
-                    hazard.as_ref(),
-                    *recovery_rate,
-                    request.target_market.as_ref(),
-                    discount_id,
-                    doc_clause,
-                    convention,
-                )
-                .map(Arc::new)
-            }
-        }
+        super::hazard::rebuild_hazard_curve(&self.hazard, request)
     }
 
     fn get_hazard_discount_curve_id(

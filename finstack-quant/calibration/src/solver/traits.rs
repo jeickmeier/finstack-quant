@@ -113,20 +113,6 @@ pub(crate) trait BootstrapTarget {
     fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
         (None, None)
     }
-
-    /// Whether this target may accept a best-effort knot when the solver finds
-    /// no sign-change bracket. The accepted knot's residual is still validated
-    /// against the target tolerance, and the report flags it via the
-    /// `approximate_knots` metadata.
-    ///
-    /// Defaults to `false`: a no-bracket knot is a hard failure.
-    /// Targets whose objective is monotone and whose market quotes can
-    /// legitimately sit outside the model-reachable range — notably
-    /// base-correlation bootstrapping against tranche upfronts — override this
-    /// to `true`.
-    fn allow_approximate_knots(&self) -> bool {
-        false
-    }
 }
 
 /// Trait defining the specific physics for a global optimization process.

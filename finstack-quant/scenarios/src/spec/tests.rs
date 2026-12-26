@@ -98,11 +98,11 @@ fn one_of_each() -> Vec<OperationSpec> {
             bp: 1.0,
         },
         OperationSpec::AssetCorrelationPts { delta_pts: 0.01 },
-        OperationSpec::PrepayDefaultCorrelationPts { delta_pts: 0.01 },
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec: None,
             default_spec: Some(
-                finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02),
+                finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02)
+                    .expect("valid model"),
             ),
             recovery_spec: None,
         },
@@ -143,7 +143,7 @@ fn one_of_each() -> Vec<OperationSpec> {
 #[test]
 fn kind_is_the_serde_tag_for_every_variant() {
     let operations = one_of_each();
-    assert_eq!(operations.len(), 28);
+    assert_eq!(operations.len(), 27);
     for operation in operations {
         let wire = serde_json::to_value(&operation).expect("operation serializes");
         assert_eq!(Some(operation.kind()), wire["kind"].as_str(), "{wire}");
@@ -283,9 +283,7 @@ fn operations_table_reads_every_operation_variant() {
         let kind = kinds[row].as_str();
         let targetless = matches!(
             kind,
-            "asset_correlation_pts"
-                | "prepay_default_correlation_pts"
-                | "structured_credit_assumptions"
+            "asset_correlation_pts" | "structured_credit_assumptions"
         );
         assert_eq!(targets[row].is_none(), targetless, "target of {kind}");
         let sizeless = matches!(

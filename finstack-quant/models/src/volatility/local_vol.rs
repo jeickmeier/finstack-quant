@@ -314,7 +314,7 @@ impl LocalVolSurface {
     /// Returns a validation error if the stored local-vol vector length disagrees
     /// with `expiries.len() * strikes.len()`.
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         let expected = self.expiries.len() * self.strikes.len();
         if self.local_vols.len() != expected {
             return Err(Error::Validation(format!(
@@ -334,12 +334,9 @@ impl LocalVolSurface {
         }
         TableEnvelope::new(
             vec![
-                TableColumn::new("expiry", TableColumnData::Float64(exp_col)),
-                TableColumn::new("strike", TableColumnData::Float64(strike_col)),
-                TableColumn::new(
-                    "local_vol",
-                    TableColumnData::Float64(self.local_vols.clone()),
-                ),
+                TableColumn::float64("expiry", exp_col),
+                TableColumn::float64("strike", strike_col),
+                TableColumn::float64("local_vol", self.local_vols.clone()),
             ],
             Default::default(),
         )

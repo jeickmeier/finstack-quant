@@ -456,9 +456,9 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
 
     // Positive deterministic rates leave the par call unexercised. USD 1,000
     // due 1,824 ACT/365F days after settlement on a 0.80 five-year
-    // curve with a continuous 20 bp OAS.
+    // curve with a semiannual 20 bp OAS.
     assert!(
-        (quotes.dirty_price_currency - 792.1410564694494).abs() < 1.0e-12,
+        (quotes.dirty_price_currency - 792.3195676865741).abs() < 1.0e-12,
         "{}",
         quotes.dirty_price_currency
     );

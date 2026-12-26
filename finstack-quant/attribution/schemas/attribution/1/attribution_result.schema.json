@@ -1512,7 +1512,7 @@
           "description": "Residual P&L (total - sum of attributed factors)."
         },
         "result_invalid": {
-          "description": "True if residual computation encountered non-finite (NaN/Inf) inputs,\nor if any factor P&L value is non-finite. When `true`, `residual` and\n`meta.residual_pct` are not meaningful and downstream callers should\ntreat the attribution as invalid.",
+          "description": "True if residual computation encountered non-finite (NaN/Inf) inputs,\nif any factor P&L value is non-finite, or if the metrics-based method\ncould not measure the move of a market source the instrument declares.\n`meta.notes` says which. When `true`, the factors do not explain the\ntotal and downstream callers should treat the attribution as invalid.",
           "type": "boolean"
         },
         "sensitivity_steps": {
@@ -1850,10 +1850,13 @@
           "type": "number"
         },
         "vol_bump": {
-          "default": 0.01,
-          "description": "Vol bump size for vega computation (absolute vol points, e.g. 0.01 = 1%).",
+          "default": null,
+          "description": "Vol bump size for vega, in the unit the surface is quoted in: `0.01` is\none Black vol point and `0.0001` is one normal basis point. It must be\nbelow the lowest quote on the surface. When absent, a Black surface is\nbumped by one vol point and a normal surface by one basis point, or by\nhalf the lowest quote if that is smaller.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"

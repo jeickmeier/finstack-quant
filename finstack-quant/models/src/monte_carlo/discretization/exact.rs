@@ -7,14 +7,55 @@ use super::super::process::gbm::GbmProcess;
 use super::super::traits::{
     Discretization, ProportionalDiffusion, StepInterval, StochasticProcess,
 };
+use finstack_quant_core::math::time_grid::TimeGrid;
 
-/// Precomputed exact-GBM step constants for one grid interval.
+/// Log-drift and volatility of one scalar GBM interval.
 #[derive(Debug, Clone, Copy)]
-struct PreparedGbmStep {
-    t: f64,
-    dt: f64,
-    drift: f64,
-    vol_sqrt_dt: f64,
+pub(crate) struct GbmStep {
+    pub(crate) t: f64,
+    pub(crate) dt: f64,
+    pub(crate) drift: f64,
+    pub(crate) vol_sqrt_dt: f64,
+}
+
+impl GbmStep {
+    /// Spot at the end of the interval for one standard normal shock.
+    #[inline]
+    pub(crate) fn next(&self, spot: f64, z: f64) -> finstack_quant_core::Result<f64> {
+        gbm_spot(spot, self.drift + self.vol_sqrt_dt * z)
+    }
+}
+
+/// Scalar GBM steps prepared for one process instance and time grid.
+#[derive(Debug, Clone)]
+pub(crate) struct GbmSteps {
+    process_id: u64,
+    steps: Vec<GbmStep>,
+}
+
+impl GbmSteps {
+    /// Prepare every interval; `step` maps `(t, next grid time, dt)`.
+    /// An empty grid prepares nothing.
+    pub(crate) fn new(
+        process_id: u64,
+        grid: &TimeGrid,
+        step: impl Fn(f64, f64, f64) -> GbmStep,
+    ) -> Option<Self> {
+        let steps: Vec<_> = (0..grid.num_steps())
+            .map(|i| step(grid.time(i), grid.time(i + 1), grid.dt(i)))
+            .collect();
+        (!steps.is_empty()).then_some(Self { process_id, steps })
+    }
+
+    /// The step prepared for exactly this process and interval.
+    #[inline]
+    pub(crate) fn get(&self, process_id: u64, interval: StepInterval) -> Option<&GbmStep> {
+        let step = self.steps.get(interval.index)?;
+        (self.process_id == process_id
+            && step.t.to_bits() == interval.t.to_bits()
+            && step.dt.to_bits() == interval.dt.to_bits())
+        .then_some(step)
+    }
 }
 
 /// Exact GBM discretization using the analytical log-normal solution:
@@ -29,21 +70,33 @@ struct PreparedGbmStep {
 /// from it (a non-flat rate curve); otherwise it is the constant `(r - q)·Δt`.
 #[derive(Debug, Clone, Default)]
 pub struct ExactGbm {
-    /// Process identity for which `prepared` steps were computed.
-    prepared_process_id: Option<u64>,
-    /// Per-step constants populated by [`Discretization::prepare`]. Empty until
-    /// prepared, in which case `step` computes drift and `σ√Δt` inline.
-    prepared: Vec<PreparedGbmStep>,
+    /// Steps populated by [`Discretization::prepare`]; `step` computes its own.
+    prepared: Option<GbmSteps>,
 }
 
 impl ExactGbm {
-    pub(in crate::monte_carlo) const STEP_BYTES: usize = size_of::<PreparedGbmStep>();
+    pub(in crate::monte_carlo) const STEP_BYTES: usize = size_of::<GbmStep>();
 
     /// Create a new exact GBM discretization.
     pub fn new() -> Self {
-        Self {
-            prepared_process_id: None,
-            prepared: Vec::new(),
+        Self::default()
+    }
+
+    #[inline]
+    fn constants(process: &GbmProcess, t: f64, next: f64, dt: f64) -> GbmStep {
+        let params = process.params();
+        // Risk-neutral log-drift increment ∫(r−q) over the step: the
+        // time-varying schedule when attached (non-flat curve), else the
+        // constant (r−q)·Δt.
+        let drift_increment = match process.drift_schedule() {
+            Some(schedule) => schedule.log_drift_increment(t, next),
+            None => carry(params.r, params.q, dt),
+        };
+        GbmStep {
+            t,
+            dt,
+            drift: drift_increment - half_variance(params.sigma, dt),
+            vol_sqrt_dt: params.sigma * dt.sqrt(),
         }
     }
 }
@@ -53,35 +106,10 @@ impl Discretization<GbmProcess> for ExactGbm {
         "exact_gbm"
     }
 
-    fn prepare(
-        &mut self,
-        process: &GbmProcess,
-        time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
-    ) {
-        if time_grid.num_steps() == 0 {
-            self.prepared.clear();
-            self.prepared_process_id = None;
-            return;
-        }
-        let params = process.params();
-        let drift_schedule = process.drift_schedule();
-        self.prepared = (0..time_grid.num_steps())
-            .map(|step| {
-                let t = time_grid.time(step);
-                let dt = time_grid.dt(step);
-                let drift_increment = match drift_schedule {
-                    Some(schedule) => schedule.log_drift_increment(t, time_grid.time(step + 1)),
-                    None => carry(params.r, params.q, dt),
-                };
-                PreparedGbmStep {
-                    t,
-                    dt,
-                    drift: drift_increment - half_variance(params.sigma, dt),
-                    vol_sqrt_dt: params.sigma * dt.sqrt(),
-                }
-            })
-            .collect();
-        self.prepared_process_id = Some(process.instance_id());
+    fn prepare(&mut self, process: &GbmProcess, time_grid: &TimeGrid) {
+        self.prepared = GbmSteps::new(process.instance_id(), time_grid, |t, next, dt| {
+            Self::constants(process, t, next, dt)
+        });
     }
 
     #[inline]
@@ -93,12 +121,10 @@ impl Discretization<GbmProcess> for ExactGbm {
         z: &[f64],
         work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        if self.prepared_process_id == Some(process.instance_id())
-            && let Some(c) = self.prepared.get(interval.index)
-            && c.t.to_bits() == interval.t.to_bits()
-            && c.dt.to_bits() == interval.dt.to_bits()
+        if let Some(steps) = &self.prepared
+            && let Some(step) = steps.get(process.instance_id(), interval)
         {
-            x[0] = gbm_spot(x[0], c.drift + c.vol_sqrt_dt * z[0])?;
+            x[0] = step.next(x[0], z[0])?;
             return Ok(());
         }
         self.step(process, interval.t, interval.dt, x, z, work)
@@ -113,19 +139,7 @@ impl Discretization<GbmProcess> for ExactGbm {
         z: &[f64],
         _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        let params = process.params();
-
-        // Risk-neutral log-drift increment ∫(r−q) over [t, t+dt]: the
-        // time-varying schedule when attached (non-flat curve), else the
-        // constant (r−q)·Δt.
-        let drift_increment = match process.drift_schedule() {
-            Some(schedule) => schedule.log_drift_increment(t, t + dt),
-            None => carry(params.r, params.q, dt),
-        };
-
-        // Drift component: ∫(r−q) − ½σ²Δt
-        let drift = drift_increment - half_variance(params.sigma, dt);
-        x[0] = gbm_spot(x[0], drift + params.sigma * dt.sqrt() * z[0])?;
+        x[0] = Self::constants(process, t, t + dt, dt).next(x[0], z[0])?;
         Ok(())
     }
 
@@ -312,7 +326,7 @@ impl<P> Discretization<P> for ExactMultiGbm
 where
     P: StochasticProcess + ProportionalDiffusion,
 {
-    fn prepare(&mut self, process: &P, time_grid: &finstack_quant_core::math::time_grid::TimeGrid) {
+    fn prepare(&mut self, process: &P, time_grid: &TimeGrid) {
         self.prepared = None;
         let Some(process_id) = process.cache_instance_id() else {
             return;

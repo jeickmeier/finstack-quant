@@ -111,7 +111,7 @@ impl CorrelatedRecovery {
         let shock =
             self.factor_correlation * market_factor + self.residual_loading * idiosyncratic_normal;
         if !self.is_stochastic() || shock == 0.0 {
-            return super::fixed_loss_amount(notional, 1.0 - self.mean_recovery);
+            return super::spec::fixed_loss_amount(notional, 1.0 - self.mean_recovery);
         }
         let logit = self.sample_logit(shock);
         let amount = if logit > -f64::MIN_POSITIVE.ln() {

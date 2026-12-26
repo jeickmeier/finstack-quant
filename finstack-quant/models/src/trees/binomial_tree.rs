@@ -7,6 +7,7 @@ use crate::capture::{TreeNode, TreeRecorder};
 use crate::closed_form::{bs_price, d1_d2};
 use crate::types::{OptionMarketParams, OptionType};
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::special_functions::{log_beta_quantile, log_norm_cdf};
 use finstack_quant_core::{Error, Result};
 
 /// Early-exercise rights on a prepared uniform lattice.
@@ -24,7 +25,7 @@ const EX_RIGHT: u8 = 1;
 /// Exercise-right bitmask flag for pre-dividend (cum-dividend) exercise.
 const CUM_RIGHT: u8 = 2;
 
-/// Retain log moves and the small PP2 weight even when their standalone
+/// Retain log moves and the small branch weight even when their standalone
 /// binary64 values cannot represent a branch's contribution.
 #[derive(Clone, Copy)]
 struct Branches {
@@ -35,10 +36,43 @@ struct Branches {
     log_small: f64,
 }
 
+impl Branches {
+    fn validated(self) -> Result<Self> {
+        if !self.log_up.is_finite()
+            || !self.log_down.is_finite()
+            || self.log_up <= self.log_down
+            || !self.log_small.is_finite()
+        {
+            return Err(Error::Validation(
+                "Leisen-Reimer log branches must be distinct and finite".into(),
+            ));
+        }
+        Ok(self)
+    }
+}
+
+/// Natural logs of the up and down weights for which at least `majority` of
+/// `majority + minority - 1` moves are up with probability `Phi(z)`.
+///
+/// The binomial tail is an incomplete beta, `P(Bin(n, p) >= j) = I_p(j, n-j+1)`.
+/// Solving for the smaller weight on log scale resolves both branches however
+/// far `z` is in the wings.
+fn majority_log_weights(majority: f64, minority: f64, z: f64) -> Result<(f64, f64)> {
+    let log_tail = log_norm_cdf(-z.abs())?;
+    if z < 0.0 {
+        let log_up = log_beta_quantile(log_tail, majority, minority)?;
+        Ok((log_up, (-log_up.exp()).ln_1p()))
+    } else {
+        let log_down = log_beta_quantile(log_tail, minority, majority)?;
+        Ok(((-log_down.exp()).ln_1p(), log_down))
+    }
+}
+
 /// Branch-parameterization method for a uniform binomial lattice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BinomialMethod {
-    /// Leisen–Reimer (Peizer–Pratt inversion), requiring an odd step count.
+    /// Leisen–Reimer: Peizer–Pratt inversion on odd step counts and exact
+    /// binomial inversion on even ones.
     #[default]
     LeisenReimer,
     /// Cox–Ross–Rubinstein (symmetric log steps), supporting even or odd step counts.
@@ -196,7 +230,8 @@ impl BinomialTree {
     ///
     /// # Arguments
     ///
-    /// * `steps` - Literal positive interval count; Leisen–Reimer requires an odd count.
+    /// * `steps` - Literal positive interval count, odd or even. The strike sits
+    ///   between two terminal nodes for either parity.
     pub fn new(steps: usize) -> Self {
         Self {
             steps,
@@ -254,7 +289,12 @@ impl BinomialTree {
         })
     }
 
-    /// Leisen–Reimer factors for admitted inputs with positive volatility.
+    /// Leisen–Reimer factors for admitted inputs with positive volatility:
+    /// `p = P(d2)`, `u = e^{(r-q)dt} P(d1)/P(d2)` and
+    /// `d = e^{(r-q)dt} (1-P(d1))/(1-P(d2))`. `P` inverts the binomial majority
+    /// probability to the normal one: by the Peizer–Pratt approximation when
+    /// the step count is odd, and exactly when it is even, where that
+    /// approximation does not apply.
     fn calculate_parameters(
         &self,
         spot: f64,
@@ -266,10 +306,43 @@ impl BinomialTree {
     ) -> Result<Branches> {
         let dt = t / self.steps as f64;
 
-        // QuantLib / Leisen-Reimer: p=PP(d2), p'=PP(d1),
-        // u=exp((r-q)dt)*p'/p, d=exp((r-q)dt)*(1-p')/(1-p).
         let (d1, d2) = d1_d2(spot, strike, r, sigma, t, q)?;
+        let ratio = spot / strike;
+        let log_ratio = if ratio.is_normal() {
+            ratio.ln()
+        } else {
+            spot.ln() - strike.ln()
+        };
+        let log_moneyness = log_ratio + (r - q) * t;
         let n = self.steps as f64;
+        if self.steps.is_multiple_of(2) {
+            // The strike lies between the terminal nodes with half and with
+            // one more than half of the moves up.
+            let (majority, minority) = (0.5 * n + 1.0, 0.5 * n);
+            let (up1, down1) = majority_log_weights(majority, minority, d1)?;
+            let (up2, down2) = majority_log_weights(majority, minority, d2)?;
+            // Subtracting two logs of order d² loses their ratio once the
+            // volatility is negligible. Out there the tail is the single power
+            // weight^shape, and d1²-d2² = 2*log(F/K) gives the ratio directly.
+            // At this cutoff the neglected term is 1e-8 of the ratio, and the
+            // weight is too small to reach any representable premium.
+            const FAR_WING: f64 = 1e4;
+            let (log_up_ratio, log_down_ratio) = if d2 > FAR_WING {
+                (up1 - up2, -log_moneyness / minority)
+            } else if d1 < -FAR_WING {
+                (-log_moneyness / majority, down1 - down2)
+            } else {
+                (up1 - up2, down1 - down2)
+            };
+            return Branches {
+                log_up: (r - q) * dt + log_up_ratio,
+                log_down: (r - q) * dt + log_down_ratio,
+                p_up: up2.exp(),
+                p_down: down2.exp(),
+                log_small: up2.min(down2),
+            }
+            .validated();
+        }
         let denominator = n + 1.0 / 3.0 + 0.1 / (n + 1.0);
         let coefficient = (n + 1.0 / 6.0) / denominator.powi(2);
         let beta1 = coefficient * d1 * d1;
@@ -279,13 +352,7 @@ impl BinomialTree {
         let large_change = root1.ln_1p() - root2.ln_1p();
         // d1²-d2² = 2*log(F/K): avoid subtracting huge squares
         // in near-deterministic deep-ITM/OTM inversion brackets.
-        let ratio = spot / strike;
-        let log_ratio = if ratio.is_normal() {
-            ratio.ln()
-        } else {
-            spot.ln() - strike.ln()
-        };
-        let beta_change = 2.0 * coefficient * (log_ratio + (r - q) * t);
+        let beta_change = 2.0 * coefficient * log_moneyness;
         let small_change = -beta_change - large_change;
         let (log_up_ratio, log_down_ratio) = if d2 >= 0.0 {
             (large_change, small_change)
@@ -303,25 +370,14 @@ impl BinomialTree {
         } else {
             (small, 1.0 - small)
         };
-        let log_up = (r - q) * dt + log_up_ratio;
-        let log_down = (r - q) * dt + log_down_ratio;
-        let log_small = -beta2 - std::f64::consts::LN_2 - root2.ln_1p();
-        if !log_up.is_finite()
-            || !log_down.is_finite()
-            || log_up <= log_down
-            || !log_small.is_finite()
-        {
-            return Err(Error::Validation(
-                "Leisen-Reimer log branches must be distinct and finite".into(),
-            ));
-        }
-        Ok(Branches {
-            log_up,
-            log_down,
+        Branches {
+            log_up: (r - q) * dt + log_up_ratio,
+            log_down: (r - q) * dt + log_down_ratio,
             p_up,
             p_down,
-            log_small,
-        })
+            log_small: -beta2 - std::f64::consts::LN_2 - root2.ln_1p(),
+        }
+        .validated()
     }
 
     /// Direct vanilla backward induction using double buffers and exact
@@ -596,11 +652,9 @@ impl BinomialTree {
         exercise: LatticeExercise<'_>,
         dividends: &[(usize, f64)],
     ) -> Result<f64> {
-        if self.steps == 0
-            || (self.method == BinomialMethod::LeisenReimer && self.steps.is_multiple_of(2))
-        {
+        if self.steps == 0 {
             return Err(Error::Validation(
-                "a positive step count and odd Leisen–Reimer grid are required".into(),
+                "binomial tree requires a positive step count".into(),
             ));
         }
         market_params.validate_allow_zero_vol()?;

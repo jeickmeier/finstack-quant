@@ -1,7 +1,7 @@
 //! Deterministic schedule-backed pool flow source.
 
 use super::super::exercise::RateView;
-use super::super::pool_flow_source::{period_averaged_monthly_rate, period_mortality};
+use super::super::pool_flow_source::{period_mortality, pool_period_rates};
 use super::super::pool_flows::PoolFlows;
 use super::super::*;
 use super::period::{NamePeriod, PeriodModel, hazard_period_default, run_period};
@@ -60,20 +60,15 @@ impl PoolFlowSource for InstrumentScheduleFlowSource {
         self.next_period += 1;
         let deal = request.instrument;
 
+        if k == 0 {
+            self.prepared.seed_opening_balances(request.state)?;
+        }
+
         // Deal-level behavioural rates for instruments without a hazard curve.
-        let deal_mdr = period_averaged_monthly_rate(
-            request.seasoning_months,
-            request.months_per_period,
-            |seasoning| deal.credit_model.default_spec.mdr(seasoning),
-        )?;
-        let deal_smm = period_averaged_monthly_rate(
-            request.seasoning_months,
-            request.months_per_period,
-            |seasoning| deal.credit_model.prepayment_spec.smm(seasoning),
-        )?;
+        let (deal_smm, deal_mdr) = pool_period_rates(&request)?;
         let period_pd = period_mortality(deal_mdr.clamp(0.0, 1.0), request.months_per_period);
         let period_smm = period_mortality(deal_smm.clamp(0.0, 1.0), request.months_per_period);
-        let deal_recovery = deal.credit_model.recovery_spec.rate;
+        let deal_recovery = request.deal_recovery_rate()?;
 
         self.inputs.clear();
         for (i, schedule) in self.prepared.schedules.iter().enumerate() {

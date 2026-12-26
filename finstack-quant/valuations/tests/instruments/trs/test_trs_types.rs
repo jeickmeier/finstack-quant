@@ -3,9 +3,23 @@
 //! Tests for the TRS side, TrsScheduleSpec, and related type functionality.
 
 use super::test_utils::*;
-use finstack_quant_cashflows::builder::ScheduleParams;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_valuations::instruments::TrsScheduleSpec;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 // Trade side
 
@@ -36,7 +50,7 @@ fn test_trs_schedule_spec_creation() {
     // Arrange
     let start = d(2025, 1, 2);
     let end = d(2026, 1, 2);
-    let params = ScheduleParams::quarterly_act360();
+    let params = quarterly_act360();
 
     // Act
     let spec = TrsScheduleSpec::from_params(start, end, params);
@@ -53,7 +67,7 @@ fn test_trs_schedule_spec_period_schedule_quarterly() {
     // Arrange
     let start = d(2025, 1, 2);
     let end = d(2026, 1, 2);
-    let params = ScheduleParams::quarterly_act360();
+    let params = quarterly_act360();
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act
@@ -140,7 +154,7 @@ fn test_trs_schedule_spec_different_day_counts() {
     let start = d(2025, 1, 2);
     let end = d(2026, 1, 2);
 
-    let params_act360 = ScheduleParams::quarterly_act360();
+    let params_act360 = quarterly_act360();
     let params_30_360 = ScheduleParams {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Thirty360,
@@ -176,7 +190,7 @@ fn test_trs_schedule_spec_short_tenor() {
     // Arrange - 3 month tenor
     let start = d(2025, 1, 2);
     let end = d(2025, 4, 2);
-    let params = ScheduleParams::quarterly_act360();
+    let params = quarterly_act360();
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act
@@ -198,7 +212,7 @@ fn test_trs_schedule_spec_long_tenor() {
     // Arrange - 5 year tenor
     let start = d(2025, 1, 2);
     let end = d(2030, 1, 2);
-    let params = ScheduleParams::quarterly_act360();
+    let params = quarterly_act360();
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act
@@ -220,7 +234,7 @@ fn test_trs_schedule_spec_clone() {
     // Arrange
     let start = d(2025, 1, 2);
     let end = d(2026, 1, 2);
-    let params = ScheduleParams::quarterly_act360();
+    let params = quarterly_act360();
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act

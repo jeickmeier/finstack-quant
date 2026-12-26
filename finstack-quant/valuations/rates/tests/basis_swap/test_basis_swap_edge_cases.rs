@@ -136,7 +136,7 @@ fn basis_swap_cashflows_have_no_notional_exchange() {
             .get_flows()
             .iter()
             .any(|cf| cf.get_kind() == CFKind::Floating),
-        "coupon flows must remain without retain_flows"
+        "coupon flows must remain"
     );
 }
 

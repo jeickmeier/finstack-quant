@@ -68,7 +68,7 @@
     },
     "forward_curve_id": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-      "description": "Forward (projection) curve of the coupon index, e.g. `USD-SOFR-3M`."
+      "description": "Forward (projection) curve and rate index of the coupon: a term index\nsuch as `USD-SOFR-3M`, or an overnight index such as `USD-SOFR`. A\nregistered overnight index accrues daily with the registry's method, day\ncount and fixing calendar (compounded in arrears, no lookback)."
     },
     "frequency": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/tenor.schema.json",

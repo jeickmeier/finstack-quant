@@ -4,8 +4,9 @@
 //! cache in `finstack_quant::schema`, so a Python process never compiles or
 //! pins duplicate copies of the valuations schemas or validators.
 
+use crate::bindings::module_utils::register_submodule;
 use crate::bindings::pydoc::pydoc;
-use crate::bindings::schema_registry::{register_schema_namespace, schema_registry_functions};
+use crate::bindings::schema_registry::schema_registry_functions;
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
@@ -23,8 +24,9 @@ schema_registry_functions!("valuations", "finstack_quant.valuations.schema");
 /// Register the `finstack_quant.valuations.schema` Python namespace.
 pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     let exports = ["get", "index", "instrument_types", "validate"];
-    register_schema_namespace(
+    register_submodule(
         parent,
+        "schema",
         pydoc!("finstack_quant.valuations.schema", "__module__"),
         &exports,
         |module| {

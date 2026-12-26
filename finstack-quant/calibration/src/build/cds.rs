@@ -1,6 +1,6 @@
 //! Builders for credit instruments from market quotes.
 
-use crate::build::BuildCtx;
+use crate::build::CreditBuildCtx;
 use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::Pillar;
 use crate::quotes::{CdsQuote, CdsUpfrontBasis};
@@ -11,7 +11,7 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::market::conventions::{CdsConventionSpec, ConventionRegistry};
 use finstack_quant_valuations_credit::cds::{CreditDefaultSwap, IsdaCdsSchedule};
@@ -174,8 +174,11 @@ fn resolve_cds_dates(
 /// # See Also
 ///
 /// - [`CdsQuote`] for supported quote types
-/// - [`BuildCtx`] for build context configuration
-pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<CreditDefaultSwap> {
+/// - [`CreditBuildCtx`] for build context configuration
+pub(crate) fn build_cds_instrument(
+    quote: &CdsQuote,
+    ctx: &CreditBuildCtx,
+) -> Result<CreditDefaultSwap> {
     tracing::debug!(quote_id = %quote.id(), "building CDS instrument");
     quote.validate()?;
     let registry = ConventionRegistry::try_global()?;
@@ -193,19 +196,14 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
     };
 
     let conv = registry.resolve_cds(convention_key)?;
-    let valuation_convention = ctx.cds_valuation_convention().unwrap_or_default();
+    let valuation_convention = ctx.cds_valuation_convention.unwrap_or_default();
     let clean = valuation_convention.uses_clean_price();
-    let dates = resolve_cds_dates(ctx.as_of(), conv, pillar, clean)?;
-
-    let discount_id = ctx.require_curve_id("discount")?.to_string();
-
-    // Credit curve ID: usually defaulted to entity name if not mapped
-    let credit_id = ctx.require_curve_id("credit")?.to_string();
+    let dates = resolve_cds_dates(ctx.as_of, conv, pillar, clean)?;
 
     let mut cds = CreditDefaultSwap {
         include_valuation_date_cashflows: false,
         id: InstrumentId::new(quote.id().as_str()),
-        notional: Money::new(ctx.notional(), convention_key.currency)?,
+        notional: Money::new(ctx.notional, convention_key.currency)?,
         // Calibration instruments buy protection and pay premium.
         side: PayReceive::Pay,
         convention: conv.family,
@@ -219,10 +217,10 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
             calendar_id: Some(conv.calendar_id.clone().into()),
             day_count: conv.day_count,
             coupon_bp: finstack_quant_core::decimal::f64_to_decimal(spread_bp)?,
-            discount_curve_id: CurveId::new(discount_id),
+            discount_curve_id: ctx.discount_curve_id.clone(),
         },
         protection_leg: ProtectionLegSpec {
-            credit_curve_id: CurveId::new(credit_id),
+            credit_curve_id: ctx.credit_curve_id.clone(),
             recovery_rate: quote.recovery_rate(),
             settlement_delay: if clean { 0 } else { conv.settlement_days },
         },
@@ -244,15 +242,15 @@ pub(crate) fn build_cds_instrument(quote: &CdsQuote, ctx: &BuildCtx) -> Result<C
             // on the actual-cash basis under `IsdaDirty`.
             (true, CdsUpfrontBasis::Clean) | (false, CdsUpfrontBasis::ActualCash) => fraction,
             (true, CdsUpfrontBasis::ActualCash) => {
-                fraction + spread_bp / 10_000.0 * cds.clean_quote_accrual(ctx.as_of())?
+                fraction + spread_bp / 10_000.0 * cds.clean_quote_accrual(ctx.as_of)?
             }
             (false, CdsUpfrontBasis::Clean) => {
-                fraction - spread_bp / 10_000.0 * cds.clean_quote_accrual(ctx.as_of())?
+                fraction - spread_bp / 10_000.0 * cds.clean_quote_accrual(ctx.as_of)?
             }
         };
         cds.upfront = Some((
             dates.spot,
-            Money::new(ctx.notional() * booked_fraction, convention_key.currency)?,
+            Money::new(ctx.notional * booked_fraction, convention_key.currency)?,
         ));
     }
 
@@ -264,7 +262,6 @@ mod tests {
     use super::*;
     use crate::quotes::CdsQuote;
     use crate::quotes::{Pillar, QuoteId};
-    use finstack_quant_core::FxHashMap;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::Date;
     use finstack_quant_valuations_core::market::conventions::ids::{
@@ -272,13 +269,10 @@ mod tests {
     };
     use time::Month;
 
-    fn cds_build_ctx() -> BuildCtx {
+    fn cds_build_ctx() -> CreditBuildCtx {
         let as_of =
             Date::from_calendar_date(2024, Month::January, 2).expect("valid CDS build date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "ABC-CORP".to_string());
-        BuildCtx::new(as_of, 10_000_000.0, curve_ids)
+        CreditBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "ABC-CORP")
     }
 
     /// Regression test: CDS maturity roll alignment should not jump to the next quarter
@@ -410,10 +404,7 @@ mod tests {
         for ((ty, tm, td), (ey, em, ed)) in cases {
             let as_of =
                 Date::from_calendar_date(ty, tm, td).expect("valid CDS trade-date test case");
-            let mut curve_ids = FxHashMap::default();
-            curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-            curve_ids.insert("credit".to_string(), "ABC-CORP".to_string());
-            let ctx = BuildCtx::new(as_of, 10_000_000.0, curve_ids);
+            let ctx = CreditBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "ABC-CORP");
 
             let quote = CdsQuote::CdsParSpread {
                 id: QuoteId::new("CDS-TEST-5Y"),
@@ -446,10 +437,7 @@ mod tests {
     fn test_cds_tenor_pillar_runs_from_spot_not_prior_imm_start() -> Result<()> {
         let as_of = Date::from_calendar_date(2026, Month::May, 2)
             .expect("valid CDS spot-date regression date");
-        let mut curve_ids = FxHashMap::default();
-        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-        curve_ids.insert("credit".to_string(), "IBM-USD-SENIOR".to_string());
-        let ctx = BuildCtx::new(as_of, 10_000_000.0, curve_ids);
+        let ctx = CreditBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "IBM-USD-SENIOR");
 
         let quote = CdsQuote::CdsParSpread {
             id: QuoteId::new("CDS-IBM-5Y"),

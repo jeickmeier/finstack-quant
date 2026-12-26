@@ -17,7 +17,7 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_ytw_is_minimum_of_ytm_and_ytc() {
@@ -55,7 +55,7 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
         }],
     });
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -129,7 +129,7 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
         }],
     });
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -215,7 +215,7 @@ fn test_ytw_matches_ytm_for_noncallable_ddtl_with_future_draws() {
     // April 1, preserving the unique-return IRR contract's single sign change.
     let loan = noncallable_ddtl_with_future_draws(date!(2025 - 03 - 31));
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -265,7 +265,7 @@ fn test_ddtl_yields_solve_draws_after_coupon_receipts() {
     let as_of = date!(2025 - 01 - 01);
     let loan = noncallable_ddtl_with_future_draws(date!(2025 - 09 - 15));
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
 
     for metric in [MetricId::Ytm, MetricId::Ytw] {
@@ -328,7 +328,7 @@ fn test_ytw_includes_standing_call_for_seasoned_callable_loan() {
     loan.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(101.0);
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -394,7 +394,7 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
         }],
     });
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -457,7 +457,7 @@ fn weekend_maturity_loan(convention: BusinessDayConvention) -> TermLoan {
 
 fn yields(loan: &TermLoan, as_of: Date) -> (f64, f64, f64) {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
     let result = loan
         .price_with_metrics(
@@ -532,26 +532,23 @@ fn test_ytw_maturity_leg_includes_rolled_final_payment_for_callable_loan() {
 }
 
 #[test]
-fn test_yt2y_capped_at_weekend_maturity_equals_ytm() {
-    // Two-year horizon lies past maturity, so YT2Y is the hold-to-maturity
-    // yield and must keep the final payment rolled to Monday.
+fn a_horizon_yield_past_maturity_is_unavailable() {
     let as_of = date!(2028 - 06 - 14);
     let loan = weekend_maturity_loan(BusinessDayConvention::ModifiedFollowing);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
-    let result = loan
+    let error = loan
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Ytm, MetricId::Yt2y],
+            &[MetricId::Yt2y],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("pricing should succeed");
-    let ytm = *result.measures.get("ytm").expect("ytm");
-    let yt2y = *result.measures.get("yt2y").expect("yt2y");
+        .expect_err("the exit is six months after maturity")
+        .to_string();
     assert!(
-        (yt2y - ytm).abs() < 1e-12,
-        "YT2Y capped at maturity must equal YTM: yt2y={yt2y}, ytm={ytm}"
+        error.contains("2 years after settlement, on 2030-06-16, falls after maturity"),
+        "{error}"
     );
 }

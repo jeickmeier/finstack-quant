@@ -27,6 +27,29 @@ macro_rules! observation_calendar {
     };
 }
 
+// The `Payoff` methods every payoff with an observation calendar repeats. With
+// a component name, the settlement is one undated payment under that name.
+macro_rules! observation_methods {
+    () => {
+        fn observation_dates(&self) -> &[Option<time::Date>] {
+            self.calendar.as_deref().unwrap_or_default()
+        }
+    };
+    ($component:literal) => {
+        observation_methods!();
+
+        fn capture_settlement(
+            &self,
+            step: usize,
+            time: f64,
+            amount: finstack_quant_core::money::Money,
+            path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
+        ) -> finstack_quant_core::Result<()> {
+            super::record_settlement(path, step, time, None, amount, $component)
+        }
+    };
+}
+
 /// Economic observations for one selected pricing leg. The engine owns the
 /// trajectory and shares the remaining storage limit across active recorders.
 pub struct PayoffCapture<'a> {

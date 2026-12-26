@@ -189,45 +189,13 @@ finstack_quant_core::wire_fields! {
     struct ResultWire;
 }
 
-impl serde::Serialize for ExerciseBoundaryPoint {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        PointWire::serialize(self, serializer)
-    }
-}
+finstack_quant_core::checked_wire!(
+    ExerciseBoundaryPoint,
+    PointWire,
+    ExerciseBoundaryPoint::validate
+);
 
-impl<'de> serde::Deserialize<'de> for ExerciseBoundaryPoint {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = PointWire::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
-
-impl serde::Serialize for LsmcResult {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        ResultWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for LsmcResult {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = ResultWire::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_core::checked_wire!(LsmcResult, ResultWire, LsmcResult::validate);
 
 impl ExerciseBoundaryPoint {
     pub(super) fn predictor_size(&self) -> Result<usize> {
@@ -529,8 +497,9 @@ impl LsmcSettings {
         // One rule per decision and a copy for published diagnostics.
         let policy = 2 * interior as u64 * (size_of::<ExerciseBoundaryPoint>() as u64 + 2 * p * 8);
         // Two slots per selected (step, cash) plus response storage. Interior
-        // dates also retain eligible indices and spots. Only a dense fit needs
-        // design, thin U, bidiagonalization buffers, RHS, V and solve scratch.
+        // dates also retain eligible indices and spots. Only a dense fit needs a
+        // design and small square factors. Its allowance of `3p + 6` columns is
+        // an upper bound on the `p + 1` columns that the QR reduction works in.
         let mut train = training * 8 * (nodes + 3);
         if interior != 0 {
             train += training * 2 * 8;

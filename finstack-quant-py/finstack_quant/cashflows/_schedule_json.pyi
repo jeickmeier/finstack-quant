@@ -31,8 +31,8 @@ def build_cashflow_schedule(
         Provides historical index fixings and the forward curves used to
         project outstanding resets.
     as_of : datetime.date or str, optional
-        Valuation cutoff overriding ``spec["as_of"]``. Published observations
-        require exact fixings. On the release date, the snapshot must mark
+        Valuation date overriding ``spec["as_of"]``; a floating coupon needs one
+        of the two. Published observations require exact fixings. On the release date, the snapshot must mark
         the index as published to use its fixing.
 
     Returns
@@ -46,9 +46,10 @@ def build_cashflow_schedule(
     ValueError
         If the spec or ``as_of`` is malformed or the schedule fails validation,
         including unsupported roll-grid/ICMA anchors, negative lags, supplied
-        historical fixing gaps, or curve/date/day-count/arithmetic failures.
+        historical fixing gaps, curve/date/day-count/arithmetic failures, or a
+        floating coupon without ``market`` and a valuation date.
     KeyError
-        If required market data is unavailable.
+        If a forward curve or fixing that ``market`` should supply is missing.
 
     Examples
     --------

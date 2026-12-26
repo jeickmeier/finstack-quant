@@ -100,6 +100,7 @@ def pool_deal(
         .first_payment_date(datetime.date(2024, 4, 15))
         .maturity(MATURITY)
         .frequency("3M")
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))

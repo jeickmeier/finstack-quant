@@ -77,25 +77,7 @@ impl SobolProfile {
     }
 }
 
-impl serde::Serialize for SobolProfile {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.total_points().map_err(serde::ser::Error::custom)?;
-        SobolProfileWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for SobolProfile {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let profile = SobolProfileWire::deserialize(deserializer)?;
-        profile.total_points().map_err(serde::de::Error::custom)?;
-        Ok(profile)
-    }
-}
+finstack_quant_core::checked_wire!(SobolProfile, SobolProfileWire, SobolProfile::total_points);
 
 /// Configuration for path-dependent option pricing.
 #[derive(Debug, Clone)]

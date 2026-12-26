@@ -252,6 +252,7 @@ fn test_final_cashflow_includes_interest() {
         repo.total_repayment().unwrap(),
         Money::from((1_012_500_i64, Currency::USD)),
         0.01,
+        "repo total repayment",
     );
 }
 

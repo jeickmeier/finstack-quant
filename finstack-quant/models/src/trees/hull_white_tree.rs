@@ -37,6 +37,7 @@
 //! - Hull, J. (2018). *Options, Futures, and Other Derivatives*, 10th ed.
 //!   Chapter 31: Interest Rate Derivatives: Models of the Short Rate `docs/REFERENCES.md#hull-options-futures`
 
+use super::tree_framework::LevelDiscounts;
 use crate::capture::{TreeNode, TreeRecorder};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
@@ -330,7 +331,6 @@ impl HullWhiteTree {
         state_offsets.push(1);
 
         let comp = config.compounding;
-        const REANCHOR_STRIDE: usize = 16;
 
         for step in 0..n {
             let dt_i = dts[step];
@@ -370,38 +370,17 @@ impl HullWhiteTree {
             let df_start = node_dfs.len();
             if matches!(comp, Compounding::Continuous) {
                 let curr_q = &state_prices[q_start..q_end];
-                let step_df = (-dx_curr * dt_i).exp();
-                let use_geom = dx_curr * dt_i <= 1.0 && step_df.is_finite() && step_df > 0.0;
+                let mut dfs = LevelDiscounts::new(dx_curr, dt_i);
                 let mut weighted_sum = 0.0;
-                if use_geom {
-                    let mut e_val = 0.0;
-                    for (idx, &q) in curr_q.iter().enumerate() {
-                        if !q.is_finite() || q < 0.0 {
-                            return Err(Error::Validation(
-                                "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
-                            ));
-                        }
-                        if idx.is_multiple_of(REANCHOR_STRIDE) {
-                            let x_j = (j_min + idx as i32) as f64 * dx_curr;
-                            e_val = (-x_j * dt_i).exp();
-                        } else {
-                            e_val *= step_df;
-                        }
-                        node_dfs.push(e_val);
-                        weighted_sum += q * e_val;
+                for (idx, &q) in curr_q.iter().enumerate() {
+                    if !q.is_finite() || q < 0.0 {
+                        return Err(Error::Validation(
+                            "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
+                        ));
                     }
-                } else {
-                    for (idx, &q) in curr_q.iter().enumerate() {
-                        if !q.is_finite() || q < 0.0 {
-                            return Err(Error::Validation(
-                                "Hull-White calibration requires a finite positive discount target and finite non-negative state prices".into(),
-                            ));
-                        }
-                        let x_j = (j_min + idx as i32) as f64 * dx_curr;
-                        let e_val = (-x_j * dt_i).exp();
-                        node_dfs.push(e_val);
-                        weighted_sum += q * e_val;
-                    }
+                    let df = dfs.at((j_min + idx as i32) as f64 * dx_curr);
+                    node_dfs.push(df);
+                    weighted_sum += q * df;
                 }
                 if !weighted_sum.is_finite() || weighted_sum <= 0.0 {
                     return Err(Error::Validation(

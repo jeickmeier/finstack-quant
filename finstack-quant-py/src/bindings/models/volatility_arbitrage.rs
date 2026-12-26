@@ -4,7 +4,6 @@
 //! the Rust `ArbitrageCheckConfig` wire form and returns an `ArbitrageReport`.
 
 use crate::bindings::core::market_data::curves::PyVolSurface;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -49,17 +48,11 @@ serde_getters!(
         }
 );
 
-impl PyArbitrageReport {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyArbitrageReport,
     "ArbitrageReport",
-    module = "finstack_quant.models.volatility._volatility_arbitrage"
+    module = "finstack_quant.models.volatility._volatility_arbitrage",
+    table = to_table
 );
 wire_methods!(
     PyArbitrageReport,
@@ -84,7 +77,7 @@ fn check_surface(
 }
 
 /// Register volatility arbitrage functions on `finstack_quant.models.volatility`.
-pub fn register(_py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
     parent.add_class::<PyArbitrageReport>()?;
     parent.add_function(wrap_pyfunction!(check_surface, parent)?)?;
 

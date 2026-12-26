@@ -385,6 +385,25 @@ fn mc_converges_to_analytic_lognormal_probability() {
 }
 
 #[test]
+fn mc_reported_standard_error_covers_the_analytic_probability() {
+    // Correct 95% intervals miss in Binomial(100, 0.05) of the seeds, and
+    // P(more than 14 misses) is 1.4e-4. Numbering the PCG streams by path left
+    // neighbouring paths correlated, and 51 of these intervals missed.
+    let (spec, mts, periods) = atm_spec_and_model();
+    let misses = (0..100)
+        .filter(|&seed| {
+            let mc =
+                forecast_covenant_generic(&spec, &mts, &periods, mc_config(100_000, false, seed))
+                    .expect("mc");
+            // Independent normal survival function at half the horizon volatility.
+            let error = mc.breach_probability[0] - 0.47526182752855145;
+            error.abs() > 1.96 * mc.breach_probability_stderr[0]
+        })
+        .count();
+    assert!(misses <= 14, "{misses} of 100 intervals miss");
+}
+
+#[test]
 fn mc_is_deterministic_for_a_fixed_seed() {
     let (spec, mts, periods) = atm_spec_and_model();
     let a = forecast_covenant_generic(&spec, &mts, &periods, mc_config(10_000, true, 42))

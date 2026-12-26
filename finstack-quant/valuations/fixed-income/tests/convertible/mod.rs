@@ -10,6 +10,7 @@
 //! - `test_sensitivities`: Market parameter sensitivities
 //! - `test_edge_cases`: Edge cases, error handling, currency safety
 //! - `test_metrics`: Metric calculator framework integration
+//! - `test_oas`: Option-adjusted spread
 //! - `quantlib_parity`: QuantLib parity tests for convertible bonds
 
 mod fixtures;
@@ -20,6 +21,7 @@ mod test_embedded_options;
 mod test_greeks;
 mod test_hazard_credit;
 mod test_metrics;
+mod test_oas;
 mod test_pricing_basic;
 mod test_production_audit;
 mod test_sensitivities;

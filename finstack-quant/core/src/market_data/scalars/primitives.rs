@@ -87,7 +87,7 @@ pub enum SeriesExtrapolation {
 impl std::fmt::Display for SeriesExtrapolation {
     /// Writes the serde label (`flat` or `error`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 
@@ -103,7 +103,7 @@ impl std::str::FromStr for SeriesExtrapolation {
 impl std::fmt::Display for SeriesInterpolation {
     /// Writes the serde label (`step` or `linear`).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        crate::wire::write_serde_label(self, f)
+        serde::Serialize::serialize(self, f)
     }
 }
 

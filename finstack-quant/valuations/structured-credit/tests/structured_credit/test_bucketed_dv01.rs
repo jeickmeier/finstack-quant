@@ -5,8 +5,8 @@
 //! opening par, 1.5% ABS speed from month 12 and 2% annual CDR.
 //! Pay 45% recoveries after 12 months. Discount at 4% ACT/365F.
 //! DV01 uses the central change for a 1 bp triangular yield shock.
-//! CS01 allocates the 1 bp widening P&L by payment tenor. All amounts
-//! are USD. The 1e-6 USD tolerance covers subtraction of million-dollar PVs.
+//! CS01 widens the semiannually compounded spread by 1 bp and allocates the
+//! P&L by payment tenor. All amounts are USD. The 1e-6 USD tolerance covers subtraction of million-dollar PVs.
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
@@ -138,18 +138,18 @@ fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
     assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 11);
     for key in ["cs01", "cs01::TEST_ABS", "bucketed_cs01"] {
         assert!(
-            (result.measures[key] - (-1_015.494_286_989_793_2)).abs() < 1e-6,
+            (result.measures[key] - (-995.364_597_097_519)).abs() < 1e-6,
             "{key}"
         );
     }
     for (tenor, expected) in [
-        ("3m", -8.963_009_573_037_645),
-        ("6m", -25.743_062_947_530_38),
-        ("1y", -100.977_820_942_445_77),
-        ("2y", -214.385_145_882_110_4),
-        ("3y", -476.674_848_368_590_5),
-        ("5y", -188.749_859_702_018_1),
-        ("7y", -0.000_539_574_018_118_542_7),
+        ("3m", -8.785_317_110_520),
+        ("6m", -25.232_713_363_821),
+        ("1y", -98.976_022_674_234),
+        ("2y", -210.135_316_916_797),
+        ("3y", -467.226_160_253_447),
+        ("5y", -185.008_537_899_300),
+        ("7y", -0.000_528_879_401),
         ("10y", 0.0),
         ("15y", 0.0),
         ("20y", 0.0),

@@ -29,6 +29,7 @@ mod performance_lmm_extreme;
 mod portfolio_loss;
 mod production_audit;
 mod production_equity_audit;
+mod rates_credit_outcomes;
 mod rates_credit_tree;
 mod recovery_waterfall;
 mod rough_paths;

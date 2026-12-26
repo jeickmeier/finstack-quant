@@ -3391,13 +3391,13 @@
        10.0
       ],
       "iterations": 30,
-      "degrees_of_freedom": 4.174606212658387,
+      "degrees_of_freedom": 4.174606212658386,
       "binding_rows": 6,
       "scale": 1.5018963656863153,
       "threshold": 2.0200506118480943,
-      "min_pivot": 0.5472825364254558,
+      "min_pivot": 0.5472825364254574,
       "min_curve_value": 84.16085747291586,
-      "tabulation_error": 5.684341886080802e-14
+      "tabulation_error": 7.105427357601002e-14
      },
      {
       "cohort": "BBB",
@@ -3419,9 +3419,9 @@
       "binding_rows": 6,
       "scale": 2.2506763232016724,
       "threshold": 3.0271596547062494,
-      "min_pivot": 0.5472825364254558,
-      "min_curve_value": 172.43319242422695,
-      "tabulation_error": 5.684341886080802e-14
+      "min_pivot": 0.5472825364254574,
+      "min_curve_value": 172.4331924242267,
+      "tabulation_error": 8.526512829121202e-14
      },
      {
       "cohort": "BB",
@@ -3513,215 +3513,215 @@
        {
         "high_x": 0.6,
         "low_x": 0.6,
-        "slack": 8.272334951311095,
+        "slack": 8.27233495131081,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 1.0,
         "low_x": 1.0,
-        "slack": 4.593269956304127,
+        "slack": 4.593269956303857,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 1.1,
         "low_x": 1.1,
-        "slack": 3.6735481978520284,
+        "slack": 3.6735481978517583,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 1.5,
         "low_x": 1.5,
-        "slack": 3.410605131648481e-13,
+        "slack": 7.105427357601002e-14,
         "binding": true,
-        "multiplier": 0.9892868484994854
+        "multiplier": 1.252742432525628
        },
        {
         "high_x": 1.6,
         "low_x": 1.6,
-        "slack": 2.5579538487363607e-13,
+        "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 1.2101685055315312
+        "multiplier": 1.2090564587489911
        },
        {
         "high_x": 2.1,
         "low_x": 2.1,
-        "slack": 0.0,
+        "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 11.344908118191302
+        "multiplier": 10.505315593529096
        },
        {
         "high_x": 2.6,
         "low_x": 2.6,
-        "slack": 0.0,
+        "slack": 2.842170943040401e-14,
         "binding": true,
-        "multiplier": 5.642360549825062
+        "multiplier": 6.547377452853148
        },
        {
         "high_x": 3.0,
         "low_x": 3.0,
-        "slack": 2.5579538487363607e-13,
+        "slack": 4.263256414560601e-14,
         "binding": true,
-        "multiplier": 1.1578795498866452
+        "multiplier": 0.830111638687635
        },
        {
         "high_x": 3.1,
         "low_x": 3.1,
-        "slack": 0.00013421013825620776,
+        "slack": 0.00013421013794356895,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 3.6,
         "low_x": 3.6,
-        "slack": 0.028989389787355435,
+        "slack": 0.02898938978643173,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 4.1,
         "low_x": 4.1,
-        "slack": 0.17863369354630265,
+        "slack": 0.17863369354462577,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 4.6,
         "low_x": 4.6,
-        "slack": 0.5497247248395212,
+        "slack": 0.5497247248372901,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.0,
         "low_x": 5.0,
-        "slack": 1.0736811032000304,
+        "slack": 1.073681103197643,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.1,
         "low_x": 5.1,
-        "slack": 1.242574811208442,
+        "slack": 1.2425748112060404,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.6,
         "low_x": 5.6,
-        "slack": 2.284297792989207,
+        "slack": 2.2842977929872603,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 6.1,
         "low_x": 6.1,
-        "slack": 3.538692017838031,
+        "slack": 3.5386920178367802,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 6.6,
         "low_x": 6.6,
-        "slack": 4.847458176896296,
+        "slack": 4.847458176895884,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.0,
         "low_x": 7.0,
-        "slack": 5.827241761220876,
+        "slack": 5.827241761220932,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.1,
         "low_x": 7.1,
-        "slack": 6.052559264122237,
+        "slack": 6.052559264122394,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.6,
         "low_x": 7.6,
-        "slack": 7.051566470601813,
+        "slack": 7.051566470602154,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 8.1,
         "low_x": 8.1,
-        "slack": 7.866120219692647,
+        "slack": 7.8661202196929025,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 8.5,
         "low_x": 8.5,
-        "slack": 8.410780213679871,
+        "slack": 8.410780213679814,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 8.6,
         "low_x": 8.6,
-        "slack": 8.13543937207244,
+        "slack": 8.135439372072383,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 9.1,
         "low_x": 9.1,
-        "slack": 6.784921176888659,
+        "slack": 6.784921176888574,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 9.6,
         "low_x": 9.6,
-        "slack": 5.4654127337681615,
+        "slack": 5.465412733767991,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.0,
         "low_x": 10.0,
-        "slack": 4.420556026653699,
+        "slack": 4.420556026653472,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.1,
         "low_x": 10.1,
-        "slack": 4.159709372862508,
+        "slack": 4.1597093728622525,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.6,
         "low_x": 10.6,
-        "slack": 2.8554761039065255,
+        "slack": 2.855476103906156,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 11.1,
         "low_x": 11.1,
-        "slack": 1.5512428349505143,
+        "slack": 1.551242834950088,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 11.4,
         "low_x": 11.4,
-        "slack": 0.7687028735769132,
+        "slack": 0.7687028735764585,
         "binding": false,
         "multiplier": 0.0
        }
       ],
-      "max_violation": 7.105427357601002e-14
+      "max_violation": 1.4210854715202004e-14
      },
      {
       "comparison": {
@@ -3811,189 +3811,189 @@
        {
         "high_x": 1.0,
         "low_x": 0.6,
-        "slack": 3.679064995006967,
+        "slack": 3.6790649950069554,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 1.1,
         "low_x": 1.0,
-        "slack": 0.9197217584521006,
+        "slack": 0.9197217584520995,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 1.6,
         "low_x": 1.1,
-        "slack": 4.589265829336283,
+        "slack": 4.58926582933628,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 2.1,
         "low_x": 1.6,
-        "slack": 4.549224559661103,
+        "slack": 4.549224559661139,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 2.6,
         "low_x": 2.1,
-        "slack": 4.475815565256595,
+        "slack": 4.475815565256707,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 3.0,
         "low_x": 2.6,
-        "slack": 3.5053748652159245,
+        "slack": 3.5053748652160883,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 3.1,
         "low_x": 3.0,
-        "slack": 0.8635659710746066,
+        "slack": 0.8635659710746615,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 3.6,
         "low_x": 3.1,
-        "slack": 4.2078222883305125,
+        "slack": 4.207822288330835,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 4.1,
         "low_x": 3.6,
-        "slack": 3.9461012707324987,
+        "slack": 3.9461012707328313,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 4.6,
         "low_x": 4.1,
-        "slack": 3.5775051542338687,
+        "slack": 3.577505154234113,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.0,
         "low_x": 4.6,
-        "slack": 2.5247948530468944,
+        "slack": 2.5247948530469557,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.1,
         "low_x": 5.0,
-        "slack": 0.5775341210710672,
+        "slack": 0.5775341210710574,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 5.6,
         "low_x": 5.1,
-        "slack": 2.583120210445135,
+        "slack": 2.5831202104449495,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 6.1,
         "low_x": 5.6,
-        "slack": 2.159430552218072,
+        "slack": 2.159430552217733,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 6.6,
         "low_x": 6.1,
-        "slack": 1.8501422575681716,
+        "slack": 1.85014225756778,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.0,
         "low_x": 6.6,
-        "slack": 1.3343039502305025,
+        "slack": 1.3343039502302254,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.1,
         "low_x": 7.0,
-        "slack": 0.3208218113002457,
+        "slack": 0.32082181130018816,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 7.6,
         "low_x": 7.1,
-        "slack": 1.5469132915845982,
+        "slack": 1.5469132915843815,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 8.1,
         "low_x": 7.6,
-        "slack": 1.4642206194157978,
+        "slack": 1.4642206194156842,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 8.6,
         "low_x": 8.1,
-        "slack": 1.3987555872822313,
+        "slack": 1.3987555872822064,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 9.1,
         "low_x": 8.6,
-        "slack": 1.3505181951837706,
+        "slack": 1.3505181951838061,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 9.6,
         "low_x": 9.1,
-        "slack": 1.319508443120494,
+        "slack": 1.3195084431205686,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.0,
         "low_x": 9.6,
-        "slack": 1.0448567071144659,
+        "slack": 1.0448567071145298,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.1,
         "low_x": 10.0,
-        "slack": 0.26084665379118643,
+        "slack": 0.2608466537912051,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 10.6,
         "low_x": 10.1,
-        "slack": 1.3042332689560112,
+        "slack": 1.3042332689561036,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 11.1,
         "low_x": 10.6,
-        "slack": 1.3042332689559792,
+        "slack": 1.3042332689560716,
         "binding": false,
         "multiplier": 0.0
        },
        {
         "high_x": 11.4,
         "low_x": 11.1,
-        "slack": 0.782539961373601,
+        "slack": 0.7825399613736579,
         "binding": false,
         "multiplier": 0.0
        }
@@ -4045,9 +4045,9 @@
        {
         "high_x": 4.0,
         "low_x": 4.0,
-        "slack": 3.019806626980426e-14,
+        "slack": 8.881784197001252e-15,
         "binding": true,
-        "multiplier": 4.083300440854681
+        "multiplier": 4.083300440857313
        }
       ],
       "max_violation": 0.0
@@ -4267,13 +4267,13 @@
         10.0
        ],
        "iterations": 30,
-       "degrees_of_freedom": 4.174606212658387,
+       "degrees_of_freedom": 4.174606212658386,
        "binding_rows": 6,
        "scale": 1.5018963656863153,
        "threshold": 2.0200506118480943,
-       "min_pivot": 0.5472825364254558,
+       "min_pivot": 0.5472825364254574,
        "min_curve_value": 84.16085747291586,
-       "tabulation_error": 5.684341886080802e-14
+       "tabulation_error": 7.105427357601002e-14
       },
       "curve": {
        "x_min": 0.6,
@@ -4285,44 +4285,44 @@
         },
         {
          "x": 1.0,
-         "value": 87.83992246792283
+         "value": 87.83992246792282
         },
         {
          "x": 3.0,
-         "value": 105.87932504584484
+         "value": 105.87932504584514
         },
         {
          "x": 5.0,
-         "value": 120.99911458326322
+         "value": 120.99911458326453
         },
         {
          "x": 7.0,
-         "value": 129.50364567479616
+         "value": 129.50364567479627
         },
         {
          "x": 10.0,
-         "value": 137.94924032979776
+         "value": 137.94924032979765
         },
         {
          "x": 11.4,
-         "value": 141.60109348287455
+         "value": 141.60109348287466
         }
        ],
        "effects": [
         {
          "term": "sector",
          "level": "FIN",
-         "value": 6.0492011467251965
+         "value": 6.049201146725299
         },
         {
          "term": "sector",
          "level": "TECH",
-         "value": -6.63567633756695
+         "value": -6.6356763375670145
         },
         {
          "term": "sector",
          "level": "UTIL",
-         "value": 1.364323662433081
+         "value": 1.3643236624329946
         }
        ]
       }
@@ -4348,9 +4348,9 @@
        "binding_rows": 6,
        "scale": 2.2506763232016724,
        "threshold": 3.0271596547062494,
-       "min_pivot": 0.5472825364254558,
-       "min_curve_value": 172.43319242422695,
-       "tabulation_error": 5.684341886080802e-14
+       "min_pivot": 0.5472825364254574,
+       "min_curve_value": 172.4331924242267,
+       "tabulation_error": 8.526512829121202e-14
       },
       "curve": {
        "x_min": 1.5,
@@ -4358,48 +4358,48 @@
        "nodes": [
         {
          "x": 1.0,
-         "value": 167.83992246792354
+         "value": 167.83992246792292
         },
         {
          "x": 1.5,
-         "value": 172.43319242422695
+         "value": 172.4331924242267
         },
         {
          "x": 3.0,
-         "value": 185.8793250458451
+         "value": 185.87932504584518
         },
         {
          "x": 5.0,
-         "value": 202.07279568646325
+         "value": 202.07279568646217
         },
         {
          "x": 7.0,
-         "value": 215.33088743601704
+         "value": 215.3308874360172
         },
         {
          "x": 8.5,
-         "value": 222.36979635645145
+         "value": 222.3697963564511
         },
         {
          "x": 10.0,
-         "value": 227.906008298125
+         "value": 227.9060082981229
         }
        ],
        "effects": [
         {
          "term": "sector",
          "level": "FIN",
-         "value": 6.0492011467251965
+         "value": 6.049201146725299
         },
         {
          "term": "sector",
          "level": "TECH",
-         "value": -6.63567633756695
+         "value": -6.6356763375670145
         },
         {
          "term": "sector",
          "level": "UTIL",
-         "value": 1.364323662433081
+         "value": 1.3643236624329946
         }
        ]
       }
@@ -4496,7 +4496,7 @@
       "outcome": {
        "status": "enforced"
       },
-      "max_violation": 7.105427357601002e-14
+      "max_violation": 1.4210854715202004e-14
      },
      {
       "comparison": {
@@ -4629,12 +4629,12 @@
     ]
    },
    "predicted": [
-    90.21005861964106,
-    109.37795519391797,
-    142.96541714530764,
-    178.48239357095215,
-    205.77184229077847,
-    223.73412001888454
+    90.21005861964117,
+    109.37795519391902,
+    142.96541714530767,
+    178.48239357095198,
+    205.7718422907783,
+    223.7341200188841
    ],
    "infeasible": {
     "exception": "ValueError",

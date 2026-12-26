@@ -24,7 +24,7 @@ use crate::convertible::ConvertibleBond;
 use crate::convertible::pricing::{ConvertibleModel, price_convertible_bond_with_model};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::types::CurveId;
@@ -93,10 +93,9 @@ fn cs01_setup(
 impl Cs01Setup {
     /// Reprice after shocking the hazard curve with `spec`.
     fn pv_with(&self, spec: BumpSpec, as_of: Date) -> Result<f64> {
-        let bumped = self.market.bump([MarketBump::HazardCurve {
-            id: self.curve_id.clone(),
-            spec,
-        }])?;
+        let bumped = self
+            .market
+            .bump([MarketDataTarget::HazardCurve(self.curve_id.clone()).into_bump(spec)])?;
         self.pv(&bumped, as_of)
     }
 
@@ -251,6 +250,7 @@ mod tests {
             notional: Money::from((1000_i64, Currency::USD)),
             issue_date: issue,
             maturity,
+            quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             discount_curve_id: "USD-OIS".into(),
             credit_curve_id: None,
             settlement_days: None,

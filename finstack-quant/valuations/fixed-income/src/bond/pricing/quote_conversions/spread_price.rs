@@ -176,6 +176,8 @@ pub fn price_from_dm(
 ///
 /// `price_pct = 1.0 + (coupon - par_rate) * fixed_annuity - ASW_mkt * float_annuity`.
 ///
+/// An amortizing or PIK bond is rejected: the swap notional is constant.
+///
 /// A bond with exercise rights is rejected at every spread: the `asw_market`
 /// metric runs the swap to the worst exit, which depends on the price this solves
 /// for, while this inverse runs it to maturity.
@@ -250,7 +252,7 @@ pub(crate) fn quoted_workout_path(
 
     let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
     let dirty_now = Money::from_model_value(
-        quote_ctx.dirty_from_clean_pct(clean_px, bond.notional.amount()),
+        quote_ctx.dirty_from_clean_pct(clean_px)?,
         bond.notional.currency(),
     )?;
     let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
@@ -326,42 +328,13 @@ impl BondZSpreadPricingKernel {
         };
         let disc = curves.get_discount(&bond.discount_curve_id)?;
         let day_count = disc.day_count();
-        let periods = if day_count == finstack_quant_core::dates::DayCount::Act365L {
-            crate::bond::pricing::time_basis::bond_coupon_periods(bond)?
-        } else {
-            Vec::new()
-        };
-        let icma_ref_period = if day_count != finstack_quant_core::dates::DayCount::Act365L {
-            finstack_quant_cashflows::builder::icma_reference_period(
-                day_count,
-                bond.cashflow_spec.frequency(),
-                spread_flows.iter().map(|(d, _)| *d),
-                quote_date,
-            )
-        } else {
-            None
-        };
         let cached_flows = spread_flows
             .iter()
             .filter(|(date, _)| *date > quote_date)
             .map(
                 |(date, amount)| -> finstack_quant_core::Result<(f64, f64, f64)> {
-                    // Supply the coupon frequency so ICMA-style curve day
-                    // counts (which require a reference frequency) don't
-                    // hard-error; ignored by ACT/30-360 conventions.
-                    let t = if day_count == finstack_quant_core::dates::DayCount::Act365L {
-                        crate::bond::pricing::time_basis::act365l_year_fraction(
-                            &periods, quote_date, *date,
-                        )?
-                    } else {
-                        finstack_quant_cashflows::builder::icma_year_fraction(
-                            day_count,
-                            Some(bond.cashflow_spec.frequency()),
-                            icma_ref_period,
-                            quote_date,
-                            *date,
-                        )?
-                    };
+                    let t =
+                        day_count.year_fraction(quote_date, *date, DayCountContext::default())?;
                     let df_base = disc.df_between_dates(quote_date, *date)?;
                     Ok((t, df_base, amount.amount()))
                 },

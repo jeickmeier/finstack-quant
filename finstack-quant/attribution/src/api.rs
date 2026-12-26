@@ -13,6 +13,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
+use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
 
 /// Inputs shared by the repricing-based attribution methods.
@@ -85,6 +86,17 @@ pub struct AttributionRequest<'a> {
     /// Unscaled instrument values at `(T₀, T₁)` already priced by a portfolio
     /// engine; when `Some`, the two ordinary endpoint repricings are skipped.
     pub prepared_endpoints: Option<(Money, Money)>,
+    /// Metrics-based only: the unscaled `(T₀, T₁)` valuations already priced
+    /// by a portfolio engine, the first with its metrics. When `Some`, neither
+    /// date is priced again, and `metrics` and `pricing_options` are not read.
+    pub prepared_measures: Option<(&'a ValuationResult, &'a ValuationResult)>,
+    /// The closing market is a simulated horizon rather than a recorded close.
+    /// A scenario roll publishes no closing prices, so a level the instrument
+    /// observes inside the window (an averaging fixing, a barrier, an exercise
+    /// spot) is held at its opening value in every reprice, and period cash is
+    /// the opening projection. Defaults to `false`: observed levels come from
+    /// the closing market and the instrument's own record.
+    pub simulated_closing: bool,
     /// Reporting currency. When it differs from the instrument's pricing
     /// currency the result is translated with
     /// [`translate_to_target_currency`]; `None` reports in the pricing
@@ -119,7 +131,7 @@ impl<'a> AttributionRequest<'a> {
     /// Build a request with default optional fields: serial execution,
     /// strict waterfall validation, no cross-factor detail, no model-parameter
     /// snapshot, no credit-factor model, default detail options, no
-    /// prepared endpoints, the pricing currency, the method's default
+    /// prepared endpoints, a recorded closing market, the pricing currency, the method's default
     /// tolerances, the default metric menu, the default pricing options and
     /// a recalibration cache of its own.
     ///
@@ -157,6 +169,8 @@ impl<'a> AttributionRequest<'a> {
             credit_factor_model: None,
             credit_factor_detail_options: &CreditFactorDetailOptions::DEFAULT,
             prepared_endpoints: None,
+            prepared_measures: None,
+            simulated_closing: false,
             target_currency: None,
             tolerance_abs: None,
             tolerance_pct: None,
@@ -199,6 +213,12 @@ pub fn attribute_pnl(
     if let Some(model) = request.credit_factor_model {
         model.validate()?;
     }
+    // Methods hold the opening instrument and restate it at the closing date.
+    let instrument = pnl_support::recorded_instrument(request.instrument, request.as_of_t0);
+    let request = &AttributionRequest {
+        instrument: &instrument,
+        ..*request
+    };
     let mut attribution = match method {
         AttributionMethod::Parallel => parallel::attribute_pnl_parallel(request)?,
         AttributionMethod::Waterfall(order) => {
@@ -374,8 +394,8 @@ pub fn pnl_bridge(
     as_of_t1: Date,
     target_currency: Currency,
 ) -> finstack_quant_core::Result<Money> {
-    let v_t0 = instrument.value(market_t0, as_of_t0)?;
-    let v_t1 = instrument.value(market_t1, as_of_t1)?;
+    let v_t0 = pnl_support::recorded_instrument(instrument, as_of_t0).value(market_t0, as_of_t0)?;
+    let v_t1 = pnl_support::recorded_instrument(instrument, as_of_t1).value(market_t1, as_of_t1)?;
     pnl_support::compute_pnl_with_fx(
         v_t0,
         v_t1,

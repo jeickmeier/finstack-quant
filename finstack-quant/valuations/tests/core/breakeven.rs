@@ -1,8 +1,9 @@
 //! Breakeven spread widening over built-in instruments.
 
+use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -265,7 +266,14 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
         .expect("params");
         let sched = ScheduleParams {
             stub: StubKind::ShortBack,
-            ..ScheduleParams::quarterly_act360()
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
         };
         let mut tranche = CdsTranche::new(
             "CDX_IG42_3_7_5Y",
@@ -376,7 +384,6 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
             .notional(Money::from((1_i64, Currency::USD)))
-            .discount_curve_id("USD-OIS".into())
             .attributes(Default::default())
             .pricing_config(BasketPricingConfig::default())
             .build()
@@ -825,4 +832,34 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
         )
         .expect_err("quoted future");
     assert!(error.to_string().contains("cannot move Ytm"), "{error}");
+}
+
+#[test]
+fn oas_breakeven_target_has_no_cs01_substitute() {
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+
+    assert!(BreakevenTarget::Oas.sensitivity_metric().is_none());
+
+    let mut context = bond_context();
+    context.computed.insert(MetricId::CarryTotal, 100.0);
+    context.computed.insert(MetricId::Cs01, -50.0);
+
+    for mode in [BreakevenMode::Linear, BreakevenMode::Iterative] {
+        let overrides = MetricPricingOverrides::default().with_breakeven_config(BreakevenConfig {
+            target: BreakevenTarget::Oas,
+            mode,
+        });
+        context.set_metric_pricing_overrides(Some(overrides));
+        let deps = BreakevenCalculator.dynamic_dependencies(&context);
+        assert_eq!(deps.as_ref(), &[MetricId::CarryTotal]);
+        let error = BreakevenCalculator
+            .calculate(&mut context)
+            .expect_err("OAS breakeven must not substitute CS01 or discount-curve shift");
+        assert!(
+            error
+                .to_string()
+                .contains("dedicated OAS sensitivity metric"),
+            "{mode:?}: {error}"
+        );
+    }
 }

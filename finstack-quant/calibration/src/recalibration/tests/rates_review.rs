@@ -3,7 +3,6 @@
 #![allow(clippy::expect_used)]
 
 use super::discount::*;
-use super::forward_ois::*;
 use crate::CalibrationConfig;
 use crate::api::engine;
 use crate::api::schema::DiscountCurveParams;
@@ -15,7 +14,7 @@ use crate::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, RateCalibrationRecipe};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::{CurveId, IndexId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -202,7 +201,7 @@ fn linked_rate_quote_replay_composes_both_curve_recipes()
 
 fn discount_floor_fixture(
     rate: f64,
-) -> std::result::Result<(DiscountCurve, RateCalibrationRecipe), Box<dyn std::error::Error>> {
+) -> std::result::Result<DiscountCurve, Box<dyn std::error::Error>> {
     let base_date = Date::from_calendar_date(2025, time::Month::January, 2)?;
     let mut quotes = Vec::new();
     for tenor in ["1Y", "2Y"] {
@@ -227,23 +226,21 @@ fn discount_floor_fixture(
             ois_compounding: None,
         },
     };
-    let curve = solve_discount_curve(
+    Ok(solve_discount_curve(
         &quotes,
         &params,
         &MarketContext::new(),
         &CalibrationConfig::default(),
-    )?;
-    let recipe = required_discount_rate_calibration(&curve)?.clone();
-    Ok((curve, recipe))
+    )?)
 }
 
 #[test]
 fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let (source, recipe) = discount_floor_fixture(-0.015)?;
-    let replay = bump_discount_curve_from_rate_calibration(
+    let source = discount_floor_fixture(-0.015)?;
+    let replay = bump_discount_curve(
+        &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(0.0),
     )?;
@@ -261,10 +258,10 @@ fn discount_replay_preserves_absent_forward_floor_in_negative_rate_market()
 #[test]
 fn discount_replay_supports_negative_shifted_positive_curve()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let (source, recipe) = discount_floor_fixture(0.03)?;
-    let replay = bump_discount_curve_from_rate_calibration(
+    let source = discount_floor_fixture(0.03)?;
+    let replay = bump_discount_curve(
+        &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(0.0),
     )?;
@@ -276,9 +273,9 @@ fn discount_replay_supports_negative_shifted_positive_curve()
         );
     }
 
-    let down = bump_discount_curve_from_rate_calibration(
+    let down = bump_discount_curve(
+        &RateRecalibrationCache::default(),
         &source,
-        &recipe,
         &MarketContext::new(),
         &QuoteBump::ParallelBp(-400.0),
     )?;
@@ -345,17 +342,8 @@ fn projection_swap(
     years: u32,
     rate: f64,
     maturity: Date,
-) -> std::result::Result<Box<dyn Instrument>, Box<dyn std::error::Error>> {
-    let ctx = crate::build::BuildCtx::new(
-        as_of,
-        1_000_000.,
-        [
-            ("discount".into(), "USD-OIS".into()),
-            ("forward".into(), "USD-SOFR-3M".into()),
-        ]
-        .into_iter()
-        .collect(),
-    );
+) -> std::result::Result<Arc<dyn Instrument>, Box<dyn std::error::Error>> {
+    let ctx = crate::build::RatesBuildCtx::new(as_of, 1_000_000., "USD-OIS", "USD-SOFR-3M");
     let quote = RateQuote::Swap {
         id: QuoteId::new(format!("FWD-{years}Y")),
         index: IndexId::new("USD-SOFR-3M"),
@@ -363,7 +351,7 @@ fn projection_swap(
         rate,
         spread_decimal: None,
     };
-    let (swap, pillar) = crate::build::rates::build_rate_instrument_with_dates(&quote, &ctx)?;
-    assert_eq!(pillar, maturity);
-    Ok(swap)
+    let swap = crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F)?;
+    assert_eq!(swap.pillar_date, maturity);
+    Ok(swap.instrument)
 }

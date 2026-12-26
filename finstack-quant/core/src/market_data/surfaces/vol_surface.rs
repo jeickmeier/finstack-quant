@@ -804,30 +804,6 @@ impl VolSurface {
             NativeSurfaceShock::Multiplicative(factor) => factor.total_cmp(&1.0).is_eq(),
         };
 
-        // Fast path for unfiltered full-grid bumps: no mask allocations, single flat loop,
-        // and no duplicate clone of `self.vols`.
-        if expiries_filter.is_none() && secondary_filter.is_none() {
-            if is_noop_shock {
-                return Ok(self.clone());
-            }
-            let mut next_vols = Vec::with_capacity(self.vols.len());
-            for &prev in &self.vols {
-                next_vols.push(apply_shock_to_vol(prev, shock, &self.id)?);
-            }
-            return Ok(Self {
-                id: self.id.clone(),
-                expiries: self.expiries.clone(),
-                secondary_values: self.secondary_values.clone(),
-                secondary_axis: self.secondary_axis,
-                quote_type: self.quote_type,
-                interpolation_mode: self.interpolation_mode,
-                displacements: self.displacements.clone(),
-                expiry_clock: self.expiry_clock.clone(),
-                flat: self.flat,
-                vols: next_vols.into_boxed_slice(),
-            });
-        }
-
         let exp_mask =
             resolve_exact_axis_mask(&self.expiries, expiries_filter, "expiry", &self.id)?;
         let sec_mask = resolve_exact_axis_mask(

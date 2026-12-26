@@ -224,6 +224,33 @@ impl LmmParams {
         }
     }
 
+    /// Ratio of tenor bonds `P(t, T_to) / P(t, T_from)`, the product
+    /// `Π_{from ≤ j < to} 1 / (1 + τ_j F_j(t))`.
+    ///
+    /// It equals `P(t, T_to)` only when `t = T_from`. A forward that fixes at
+    /// `t` belongs to the product although it no longer evolves.
+    ///
+    /// # Arguments
+    ///
+    /// * `forwards` - Simple forward rates at `t` as decimals, one per period.
+    /// * `from` - Tenor index of the denominator bond.
+    /// * `to` - Tenor index of the numerator bond, from `from` to
+    ///   [`Self::num_forwards`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if `from > to` or `to` exceeds the number of forwards.
+    pub fn bond_ratio(&self, forwards: &[f64], from: usize, to: usize) -> f64 {
+        let mut ratio = 1.0;
+        for (fwd, tau) in forwards[from..to]
+            .iter()
+            .zip(&self.accrual_factors[from..to])
+        {
+            ratio /= 1.0 + tau * fwd;
+        }
+        ratio
+    }
+
     /// Return factor loadings for forward `i` at time `t`.
     #[cfg(test)]
     #[inline]
@@ -239,16 +266,11 @@ impl LmmParams {
 ///
 /// The process uses the terminal measure (`T_N`) numeraire convention.
 /// [`populate_path_state`](StochasticProcess::populate_path_state) stores
-/// each forward rate as `indexed_spot(i)` and additionally stores, under
-/// `"lmm_numeraire"`, the product `Π_{j ≥ first_period} 1/(1 + τ_j F_j)` —
-/// i.e. `P(t, T_N) / P(t, T_{first_period})`, **not** `P(t, T_N)` itself:
-/// the stub discount over `[t, T_{first_period})` is omitted (and nothing
-/// divides by `P(0, T_N)`). Consumers must either evaluate only at tenor
-/// dates where the stub is empty, or — like the Bermudan LSMC pricer —
-/// form ratios in which the common `T_{first_period}` reference cancels.
-/// A forward fixing exactly at `t` enters this discount product but is frozen
-/// for subsequent evolution. Simulation grids must include all fixing dates
-/// and volatility knots within the simulation horizon.
+/// each forward rate as `indexed_spot(i)`. Bond ratios for discounting come
+/// from [`LmmParams::bond_ratio`].
+/// A forward fixing exactly at `t` is frozen for subsequent evolution.
+/// Simulation grids must include all fixing dates and volatility knots within
+/// the simulation horizon.
 #[derive(Debug, Clone)]
 pub struct LmmProcess {
     /// Model parameters.
@@ -272,12 +294,6 @@ impl LmmProcess {
     #[inline]
     pub(crate) fn first_alive(&self, t: f64) -> usize {
         self.params.tenors[..self.params.num_forwards].partition_point(|&v| v <= t)
-    }
-
-    /// First accrual period in the terminal-numeraire ratio. Unlike evolution,
-    /// the product includes the forward that has just fixed at this instant.
-    fn first_numeraire_period(&self, t: f64) -> usize {
-        self.params.tenors[..self.params.num_forwards].partition_point(|&v| v < t)
     }
 
     /// Validate that coefficients and evolution eligibility are constant inside
@@ -371,159 +387,59 @@ impl LmmProcess {
         x: &[f64],
         out: &mut [f64],
     ) {
+        let loadings = &self.params.vol_values[period];
+        let contracted = match self.params.num_factors {
+            2 => self.contract_drift_rates::<2>(first, loadings, x, out),
+            3 => self.contract_drift_rates::<3>(first, loadings, x, out),
+            _ => false,
+        };
+        if !contracted {
+            self.compute_drift_rates_pairwise(first, loadings, x, out);
+        }
+    }
+
+    /// Reverse factor-tail contraction over `K` factors. Returns `false` when a
+    /// loading, a weight or a rate leaves the safe range; `out` then holds
+    /// partial results that the caller must overwrite.
+    fn contract_drift_rates<const K: usize>(
+        &self,
+        first: usize,
+        loadings: &[[f64; MAX_FACTORS]],
+        x: &[f64],
+        out: &mut [f64],
+    ) -> bool {
         let n = self.params.num_forwards;
         out[..first.min(n)].fill(0.0);
-        if first >= n {
-            return;
-        }
-        let last = n - 1;
-        if first == last {
-            out[last] = 0.0;
-            return;
-        }
-
-        let loadings = &self.params.vol_values[period];
-        let accruals = &self.params.accrual_factors;
-        let displacements = &self.params.displacements;
-        let nf = self.params.num_factors;
-
-        match nf {
-            2 => {
-                let lam_last = loadings[last];
-                if !(is_safe_contraction_magnitude(lam_last[0])
-                    & is_safe_contraction_magnitude(lam_last[1]))
-                {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                out[last] = 0.0;
-                let mut tail0 = 0.0_f64;
-                let mut tail1 = 0.0_f64;
-                let tau_last = accruals[last];
-                let f_last = x[last];
-                let denom_last = 1.0 + tau_last * f_last;
-                if denom_last.is_nan() || denom_last.abs() >= 1e-15 {
-                    let w = tau_last * (f_last + displacements[last]) / denom_last;
-                    if !is_safe_contraction_magnitude(w) {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    tail0 = w * lam_last[0];
-                    tail1 = w * lam_last[1];
-                }
-                for i in (first + 1..last).rev() {
-                    let lam = loadings[i];
-                    let (l0, l1) = (lam[0], lam[1]);
-                    if !(is_safe_contraction_magnitude(l0) & is_safe_contraction_magnitude(l1)) {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    let mu = 0.0 - (l0 * tail0 + l1 * tail1);
-                    if !mu.is_finite() {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    out[i] = mu;
-                    let tau = accruals[i];
-                    let f_i = x[i];
-                    let denom = 1.0 + tau * f_i;
-                    if denom.is_nan() || denom.abs() >= 1e-15 {
-                        let w = tau * (f_i + displacements[i]) / denom;
-                        if !is_safe_contraction_magnitude(w) {
-                            self.compute_drift_rates_pairwise(first, loadings, x, out);
-                            return;
-                        }
-                        tail0 += w * l0;
-                        tail1 += w * l1;
-                    }
-                }
-                let lam_first = loadings[first];
-                let (l0, l1) = (lam_first[0], lam_first[1]);
-                if !(is_safe_contraction_magnitude(l0) & is_safe_contraction_magnitude(l1)) {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                let mu_first = 0.0 - (l0 * tail0 + l1 * tail1);
-                if !mu_first.is_finite() {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                out[first] = mu_first;
+        let mut tail = [0.0; K];
+        for i in (first..n).rev() {
+            let lam = &loadings[i];
+            let mut safe = true;
+            let mut dot = 0.0;
+            for k in 0..K {
+                safe &= is_safe_contraction_magnitude(lam[k]);
+                dot += lam[k] * tail[k];
             }
-            3 => {
-                let lam_last = loadings[last];
-                if !(is_safe_contraction_magnitude(lam_last[0])
-                    & is_safe_contraction_magnitude(lam_last[1])
-                    & is_safe_contraction_magnitude(lam_last[2]))
-                {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                out[last] = 0.0;
-                let mut tail0 = 0.0_f64;
-                let mut tail1 = 0.0_f64;
-                let mut tail2 = 0.0_f64;
-                let tau_last = accruals[last];
-                let f_last = x[last];
-                let denom_last = 1.0 + tau_last * f_last;
-                if denom_last.is_nan() || denom_last.abs() >= 1e-15 {
-                    let w = tau_last * (f_last + displacements[last]) / denom_last;
-                    if !is_safe_contraction_magnitude(w) {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    tail0 = w * lam_last[0];
-                    tail1 = w * lam_last[1];
-                    tail2 = w * lam_last[2];
-                }
-                for i in (first + 1..last).rev() {
-                    let lam = loadings[i];
-                    let (l0, l1, l2) = (lam[0], lam[1], lam[2]);
-                    if !(is_safe_contraction_magnitude(l0)
-                        & is_safe_contraction_magnitude(l1)
-                        & is_safe_contraction_magnitude(l2))
-                    {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    let mu = 0.0 - (l0 * tail0 + l1 * tail1 + l2 * tail2);
-                    if !mu.is_finite() {
-                        self.compute_drift_rates_pairwise(first, loadings, x, out);
-                        return;
-                    }
-                    out[i] = mu;
-                    let tau = accruals[i];
-                    let f_i = x[i];
-                    let denom = 1.0 + tau * f_i;
-                    if denom.is_nan() || denom.abs() >= 1e-15 {
-                        let w = tau * (f_i + displacements[i]) / denom;
-                        if !is_safe_contraction_magnitude(w) {
-                            self.compute_drift_rates_pairwise(first, loadings, x, out);
-                            return;
-                        }
-                        tail0 += w * l0;
-                        tail1 += w * l1;
-                        tail2 += w * l2;
-                    }
-                }
-                let lam_first = loadings[first];
-                let (l0, l1, l2) = (lam_first[0], lam_first[1], lam_first[2]);
-                if !(is_safe_contraction_magnitude(l0)
-                    & is_safe_contraction_magnitude(l1)
-                    & is_safe_contraction_magnitude(l2))
-                {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                let mu_first = 0.0 - (l0 * tail0 + l1 * tail1 + l2 * tail2);
-                if !mu_first.is_finite() {
-                    self.compute_drift_rates_pairwise(first, loadings, x, out);
-                    return;
-                }
-                out[first] = mu_first;
+            if !(safe && dot.is_finite()) {
+                return false;
             }
-            _ => self.compute_drift_rates_pairwise(first, loadings, x, out),
+            // `0.0 - dot` keeps the zero rate of the last forward positive.
+            out[i] = 0.0 - dot;
+            if i == first {
+                break;
+            }
+            let tau = self.params.accrual_factors[i];
+            let denom = 1.0 + tau * x[i];
+            if denom.is_nan() || denom.abs() >= 1e-15 {
+                let w = tau * (x[i] + self.params.displacements[i]) / denom;
+                if !is_safe_contraction_magnitude(w) {
+                    return false;
+                }
+                for k in 0..K {
+                    tail[k] += w * lam[k];
+                }
+            }
         }
+        true
     }
 
     /// Compute terminal-measure drift for all alive forwards.
@@ -622,27 +538,7 @@ impl StochasticProcess for LmmProcess {
     }
 
     fn populate_path_state(&self, x: &[f64], state: &mut super::super::traits::PathState) {
-        let n = self.params.num_forwards;
-        // Store each forward rate as indexed_spot(i)
-        for (i, &fwd) in x.iter().enumerate().take(n) {
-            state.set_indexed_spot(i, fwd);
-        }
-
-        // Compute numeraire ratio P(t, T_N) from forwards:
-        // P(t, T_N) / P(t, T_{first_alive}) = Π_{j=first_alive}^{N-1} 1/(1 + τ_j F_j)
-        // We store the product of discount factors from first alive to terminal.
-        let first = self.first_numeraire_period(state.time);
-        let mut numeraire = 1.0;
-        for (fwd, tau) in x[first..n]
-            .iter()
-            .zip(&self.params.accrual_factors[first..n])
-        {
-            numeraire /= 1.0 + tau * fwd;
-        }
-        state.set("lmm_numeraire", numeraire);
-
-        // Also store the first alive index for downstream payoffs
-        state.set("lmm_first_alive", first as f64);
+        state.set_indexed_spots(&x[..self.params.num_forwards]);
     }
 
     /// Only [`LmmPredictorCorrector`](crate::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector)
@@ -765,12 +661,12 @@ mod tests {
         let mut state = PathState::new(0, 0.0);
         process.populate_path_state(&x, &mut state);
 
-        assert!((state.get("spot_0").expect("set") - 0.03).abs() < 1e-12);
-        assert!((state.get("spot_1").expect("set") - 0.035).abs() < 1e-12);
-        assert!((state.get("spot_2").expect("set") - 0.04).abs() < 1e-12);
+        assert!((state.indexed_spot(0).expect("set") - 0.03).abs() < 1e-12);
+        assert!((state.indexed_spot(1).expect("set") - 0.035).abs() < 1e-12);
+        assert!((state.indexed_spot(2).expect("set") - 0.04).abs() < 1e-12);
 
-        // Numeraire should be product of discount factors
-        let num = state.get("lmm_numeraire").expect("set");
+        // Bond ratio over all three periods
+        let num = process.params().bond_ratio(&x, 0, 3);
         let expected = 0.9019637554884494;
         assert!((num - expected).abs() < 1e-10);
     }

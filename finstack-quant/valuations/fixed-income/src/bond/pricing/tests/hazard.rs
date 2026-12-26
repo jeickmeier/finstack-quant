@@ -4,6 +4,7 @@ use super::*;
 use crate::bond::pricing::discount;
 use crate::bond::pricing::tree::{TreePricer, bond_tree_settings};
 use crate::bond::{BondSettlementConvention, CallPut, CallPutSchedule, CashflowSpec};
+use crate::rates_credit::CreditFactor;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
@@ -222,7 +223,7 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
         .expect("stochastic quoted-OAS hazard price");
 
     assert!(result.value.amount().is_finite());
-    let expected_direct = TreePricer::rates_credit(bond_tree_settings(&bond))
+    let expected_direct = TreePricer::rates_credit(bond_tree_settings(&bond), CreditFactor::Spread)
         .price_at_oas(&bond, &market, issue, 25.0)
         .expect("direct as-of quoted-OAS value");
     assert!(
@@ -542,4 +543,41 @@ fn remote_origin_survival_underflow_still_prices_the_living_claim() {
 
     let value = price(&bond, &market, as_of).expect("locally conditioned price");
     assert!(value.amount() > 0.0);
+}
+
+#[test]
+fn spread_pair_grid_leaves_base_recovery_factors_empty_when_recovery_is_zero() {
+    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
+    let bond = build_test_bond(issue, maturity);
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(issue)
+        .knots([(0.0, 1.0), (5.0, 0.85)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .build()
+        .expect("discount curve");
+    let zero_recovery_hazard = build_flat_hazard("USD-CREDIT", issue, 0.02, 0.0);
+    let positive_recovery_hazard = build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4);
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(zero_recovery_hazard.clone())
+        .expect("insert hazard");
+    let prepared = PreparedHazardBond::prepare(&bond, &market, issue).expect("prepare");
+    let disc_grid = prepared
+        .get_discount_grid(market.get_discount("USD-OIS").expect("disc"))
+        .expect("disc grid");
+    let zero_haz_grid = prepared
+        .get_hazard_grid(Arc::new(zero_recovery_hazard))
+        .expect("zero hazard grid");
+    let zero_pair = prepared.build_spread_pair_grid(&disc_grid, &zero_haz_grid);
+    assert!(zero_pair.base_recovery_factors.is_empty());
+
+    let pos_haz_grid = prepared
+        .get_hazard_grid(Arc::new(positive_recovery_hazard))
+        .expect("pos hazard grid");
+    let pos_pair = prepared.build_spread_pair_grid(&disc_grid, &pos_haz_grid);
+    assert_eq!(pos_pair.base_recovery_factors.len(), prepared.steps);
 }

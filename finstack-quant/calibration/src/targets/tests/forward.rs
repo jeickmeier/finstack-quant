@@ -21,24 +21,18 @@ fn deposits(base_date: Date, clock: DayCount, rates: [f64; 2]) -> Vec<PreparedQu
         ("DEP-90D", date!(2025 - 04 - 02), rates[0]),
         ("DEP-180D", date!(2025 - 07 - 01), rates[1]),
     ]
-    .map(|(id, end, rate)| {
-        MarketQuote::Rates(RateQuote::Deposit {
-            id: QuoteId::new(id),
-            index: "USD-SOFR-3M".into(),
-            pillar: Pillar::Date(end),
-            rate,
-        })
+    .map(|(id, end, rate)| RateQuote::Deposit {
+        id: QuoteId::new(id),
+        index: "USD-SOFR-3M".into(),
+        pillar: Pillar::Date(end),
+        rate,
     });
-    prepare_rate_calibration_quotes(
-        &quotes,
-        base_date,
-        discount_and_forward_curve_ids("USD-OIS", "USD-FWD"),
-        Some(clock),
-        1.,
-        None,
+    prepare_rate_quotes(
+        quotes.into(),
+        &RatesBuildCtx::new(base_date, 1., "USD-OIS", "USD-FWD"),
+        clock,
     )
     .expect("prepare deposits")
-    .quotes
 }
 
 /// Forward steps are always global solves; a `method` key is rejected.
@@ -311,19 +305,16 @@ fn par_deposit_and_par_swap_share_pv_per_notional_residuals() {
 #[test]
 fn futures_initial_guess_subtracts_convexity_adjustment() {
     let base_date = date!(2025 - 01 - 10);
-    let quotes = prepare_rate_calibration_quotes(
-        &[MarketQuote::Rates(RateQuote::Futures {
+    let quotes = prepare_rate_quotes(
+        vec![RateQuote::Futures {
             id: QuoteId::new("SR3"),
             contract: IrFutureContractId::new("CME:SR3"),
             expiry: date!(2025 - 12 - 16),
             price: 98.50,
             convexity_adjustment: 0.0010,
-        })],
-        base_date,
-        discount_and_forward_curve_ids("USD-OIS", "USD-FWD"),
-        Some(DayCount::Act365F),
-        1.,
-        None,
+        }],
+        &RatesBuildCtx::new(base_date, 1., "USD-OIS", "USD-FWD"),
+        DayCount::Act365F,
     )
     .expect("SR3");
     let target = ForwardCurveTarget::new(
@@ -341,9 +332,9 @@ fn futures_initial_guess_subtracts_convexity_adjustment() {
         MarketContext::new(),
     );
     let grid = target
-        .build_time_grid_and_guesses(&quotes.quotes)
+        .build_time_grid_and_guesses(&quotes)
         .expect("SR3 grid");
-    assert_eq!(quotes.quotes[0].pillar_date, date!(2025 - 12 - 17));
+    assert_eq!(quotes[0].pillar_date, date!(2025 - 12 - 17));
     assert_eq!(grid.times, [0.9342465753424658]);
     assert_eq!(grid.initials.len(), 1);
     assert!((grid.initials[0] - 0.014).abs() < 1e-12);
@@ -479,16 +470,13 @@ fn futures_recover_contractual_rate_across_curve_clocks() {
             )
             .expect("future calibration");
             assert!(report.success, "{}", report.convergence_reason);
-            let prepared = prepare_rate_calibration_quotes(
-                std::slice::from_ref(&quote),
-                base_date,
-                discount_and_forward_curve_ids("USD-OIS", "USD-FWD"),
-                Some(curve_day_count),
-                1_000_000.0,
-                None,
+            let prepared = prepare_rate_quotes(
+                std::slice::from_ref(&quote).extract_quotes(),
+                &RatesBuildCtx::new(base_date, 1_000_000.0, "USD-OIS", "USD-FWD"),
+                curve_day_count,
             )
             .expect("prepared future");
-            let prepared = &prepared.quotes[0];
+            let prepared = &prepared[0];
             let future = prepared
                 .instrument
                 .as_any()

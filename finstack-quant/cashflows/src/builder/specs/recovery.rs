@@ -27,16 +27,18 @@ impl RecoveryModelSpec {
     ///
     /// # Returns
     ///
-    /// Recovery model with the supplied rate and lag. Call
-    /// [`validate`](Self::validate) for range checking.
+    /// Recovery model with the supplied rate and lag.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if `rate` is non-finite or outside `[0, 1]`.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::RecoveryModelSpec;
     ///
-    /// let spec = RecoveryModelSpec::with_lag(0.40, 12);
-    /// spec.validate()?;
+    /// let spec = RecoveryModelSpec::with_lag(0.40, 12)?;
     /// assert_eq!(spec.recovery_lag, 12);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
@@ -44,12 +46,14 @@ impl RecoveryModelSpec {
     /// # References
     ///
     /// - `docs/REFERENCES.md#isda-cds-standard-model`
-    pub fn with_lag(rate: f64, recovery_lag: u32) -> Self {
-        Self {
+    pub fn with_lag(rate: f64, recovery_lag: u32) -> finstack_quant_core::Result<Self> {
+        let model = Self {
             rate,
             recovery_lag,
             severity_vector: None,
-        }
+        };
+        model.validate()?;
+        Ok(model)
     }
 
     /// Attach a loss-severity vector by month of default.
@@ -65,19 +69,28 @@ impl RecoveryModelSpec {
     /// The model with the vector attached; `rate` stays as the documented
     /// flat fallback but no longer drives recoveries.
     ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if the vector is empty or holds a value
+    /// outside `[0, 1]`, or `self` is already invalid.
+    ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::RecoveryModelSpec;
     ///
-    /// let spec = RecoveryModelSpec::with_lag(0.40, 12).with_severity_vector(vec![0.7, 0.6]);
+    /// let spec = RecoveryModelSpec::with_lag(0.40, 12)?.with_severity_vector(vec![0.7, 0.6])?;
     /// assert!((spec.recovery_rate(1)? - 0.3).abs() < 1e-15);
     /// assert!((spec.recovery_rate(24)? - 0.4).abs() < 1e-15);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
-    pub fn with_severity_vector(mut self, severity_vector: Vec<f64>) -> Self {
+    pub fn with_severity_vector(
+        mut self,
+        severity_vector: Vec<f64>,
+    ) -> finstack_quant_core::Result<Self> {
         self.severity_vector = Some(severity_vector);
-        self
+        self.validate()?;
+        Ok(self)
     }
 
     /// Recovery rate for a default in the given seasoning month.

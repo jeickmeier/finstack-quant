@@ -229,19 +229,23 @@ fn integrate_interval(
     integrate_interval_with_breakpoints(f, lower, upper, tolerance, &[], 0.0)
 }
 
-fn integrate_interval_with_breakpoints(
-    f: &dyn Fn(f64) -> Result<f64>,
+fn integrate_lobatto9_panels<const N: usize, F, S>(
     lower: f64,
     upper: f64,
     tolerance: f64,
     marginals: &[PreparedMarginal],
     correlation: f64,
-) -> Result<f64> {
+    eval_fn: &mut F,
+    mut simpson_fallback: S,
+) -> Result<[f64; N]>
+where
+    F: FnMut(f64) -> Result<[f64; N]>,
+    S: FnMut(f64, f64, f64) -> Result<[f64; N]>,
+{
     let pts = gaussian_breakpoints(lower, upper, marginals, correlation);
     let span = upper - lower;
-    let mut eval_fn = |x: f64| -> Result<[f64; 1]> { Ok([finite_integrand(f(x)?, x)?]) };
     let mut prev_val = eval_fn(pts[0].0)?;
-    let mut result = 0.0;
+    let mut result = [0.0; N];
     for window in pts.windows(2) {
         let (left, left_is_barrier) = window[0];
         let (right, _) = window[1];
@@ -253,10 +257,10 @@ fn integrate_interval_with_breakpoints(
         };
         let next_val = eval_fn(right)?;
         let mut evals = 2_usize;
-        let attempt = lobatto9_rule(&mut eval_fn, left, right, left_val, next_val, &mut evals)
-            .and_then(|(whole, fm)| {
+        let attempt = lobatto9_rule(eval_fn, left, right, left_val, next_val, &mut evals).and_then(
+            |(whole, fm)| {
                 lobatto9_adaptive_with_endpoints(
-                    &mut eval_fn,
+                    eval_fn,
                     Lobatto9Panel {
                         a: left,
                         b: right,
@@ -269,23 +273,51 @@ fn integrate_interval_with_breakpoints(
                     },
                     &mut evals,
                 )
-            });
-        match attempt {
-            Ok(est) => result += est[0],
+            },
+        );
+        let est = match attempt {
+            Ok(est) => est,
             Err(Error::Input(InputError::SolverConvergenceFailed { .. })) => {
-                result += adaptive_simpson(
-                    |x| finite_integrand(f(x)?, x),
-                    left,
-                    right,
-                    share,
-                    INTEGRATION_MAX_DEPTH,
-                    INTEGRATION_MAX_EVALS,
-                )?;
+                simpson_fallback(left, right, share)?
             }
             Err(err) => return Err(err),
+        };
+        for j in 0..N {
+            result[j] += est[j];
         }
         prev_val = next_val;
     }
+    Ok(result)
+}
+
+fn integrate_interval_with_breakpoints(
+    f: &dyn Fn(f64) -> Result<f64>,
+    lower: f64,
+    upper: f64,
+    tolerance: f64,
+    marginals: &[PreparedMarginal],
+    correlation: f64,
+) -> Result<f64> {
+    let eval_scalar = |x: f64| finite_integrand(f(x)?, x);
+    let [result] = integrate_lobatto9_panels::<1, _, _>(
+        lower,
+        upper,
+        tolerance,
+        marginals,
+        correlation,
+        &mut |x| Ok([eval_scalar(x)?]),
+        |left, right, share| {
+            adaptive_simpson(
+                eval_scalar,
+                left,
+                right,
+                share,
+                INTEGRATION_MAX_DEPTH,
+                INTEGRATION_MAX_EVALS,
+            )
+            .map(|est| [est])
+        },
+    )?;
     Ok(result)
 }
 
@@ -307,77 +339,34 @@ fn integrate_normal_pair(
     marginals: &[PreparedMarginal],
     correlation: f64,
 ) -> Result<(f64, f64)> {
-    let lower = -NORMAL_LIMIT;
-    let upper = NORMAL_LIMIT;
-    let pts = gaussian_breakpoints(lower, upper, marginals, correlation);
-    let span = upper - lower;
-    let mut eval_fn = |z: f64| -> Result<[f64; 2]> {
+    let eval_pair = |z: f64| -> Result<(f64, f64)> {
         let (first, second) = f(z)?;
         let density = norm_pdf_unchecked(z);
-        Ok([
+        Ok((
             finite_integrand(first, z)? * density,
             finite_integrand(second, z)? * density,
-        ])
+        ))
     };
-    let mut prev_val = eval_fn(pts[0].0)?;
-    let mut result = (0.0, 0.0);
-    for window in pts.windows(2) {
-        let (left, left_is_barrier) = window[0];
-        let (right, _) = window[1];
-        let share = tolerance * (right - left) / span;
-        let left_val = if left_is_barrier {
-            eval_fn(left.next_up().min(right))?
-        } else {
-            prev_val
-        };
-        let next_val = eval_fn(right)?;
-        let mut evals = 2_usize;
-        let attempt = lobatto9_rule(&mut eval_fn, left, right, left_val, next_val, &mut evals)
-            .and_then(|(whole, fm)| {
-                lobatto9_adaptive_with_endpoints(
-                    &mut eval_fn,
-                    Lobatto9Panel {
-                        a: left,
-                        b: right,
-                        fa: left_val,
-                        fm,
-                        fb: next_val,
-                        whole,
-                        tol: share,
-                        depth: INTEGRATION_MAX_DEPTH,
-                    },
-                    &mut evals,
-                )
-            });
-        match attempt {
-            Ok(est) => {
-                result.0 += est[0];
-                result.1 += est[1];
-            }
-            Err(Error::Input(InputError::SolverConvergenceFailed { .. })) => {
-                let (first, second) = adaptive_simpson_pair(
-                    |z| {
-                        let (first, second) = f(z)?;
-                        let density = norm_pdf_unchecked(z);
-                        Ok((
-                            finite_integrand(first, z)? * density,
-                            finite_integrand(second, z)? * density,
-                        ))
-                    },
-                    left,
-                    right,
-                    [share, share],
-                    INTEGRATION_MAX_DEPTH,
-                    INTEGRATION_MAX_EVALS,
-                )?;
-                result.0 += first;
-                result.1 += second;
-            }
-            Err(err) => return Err(err),
-        }
-        prev_val = next_val;
-    }
-    Ok(result)
+    let [first, second] = integrate_lobatto9_panels::<2, _, _>(
+        -NORMAL_LIMIT,
+        NORMAL_LIMIT,
+        tolerance,
+        marginals,
+        correlation,
+        &mut |z| eval_pair(z).map(|(a, b)| [a, b]),
+        |left, right, share| {
+            adaptive_simpson_pair(
+                eval_pair,
+                left,
+                right,
+                [share, share],
+                INTEGRATION_MAX_DEPTH,
+                INTEGRATION_MAX_EVALS,
+            )
+            .map(|(a, b)| [a, b])
+        },
+    )?;
+    Ok((first, second))
 }
 
 impl CdsTranchePricer {

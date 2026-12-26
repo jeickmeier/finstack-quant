@@ -111,9 +111,10 @@ fn clo(policy: Option<LossAllocationPolicy>) -> (StructuredCredit, Date) {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 18);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 18).expect("valid model");
     deal.loss_allocation = policy;
     (deal, close)
 }
@@ -301,9 +302,10 @@ fn rmbs(recognition: Option<LossRecognition>) -> (StructuredCredit, Date) {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 24);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 24).expect("valid model");
     deal.loss_allocation = Some(LossAllocationPolicy::WriteDown);
     deal.loss_recognition = recognition;
     deal.waterfall_rules = Some(WaterfallRules {
@@ -374,7 +376,7 @@ fn collateral_outstanding_at_legal_final_is_realized_not_written_off() {
         LossAllocationPolicy::WriteDown,
     ] {
         let (mut deal, as_of) = clo(Some(policy));
-        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         for asset in &mut deal.pool.assets {
             asset.maturity = d(2034, 1, 1);
         }

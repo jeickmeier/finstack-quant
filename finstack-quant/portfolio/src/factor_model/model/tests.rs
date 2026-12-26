@@ -3,6 +3,7 @@ use crate::Portfolio;
 use crate::position::{Position, PositionUnit};
 use crate::sensitivity::DeltaBasedEngine;
 use crate::types::{DUMMY_ENTITY_ID, PositionId};
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::BumpUnits;
@@ -782,7 +783,9 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
     fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
         .unwrap();
     let market = credit_market(as_of, id.clone()).insert_fx(FxMatrix::new(fx, None));
-    let bumped = bump_credit_spreads(&market, &id, 1.0).unwrap();
+    let provider = CachedRecalibrationProvider::default();
+    let shared = Arc::new(market.clone());
+    let bumped = bump_credit_spreads(&provider, &shared, &id, 1.0).unwrap();
     let base = market.get_hazard(id.as_str()).unwrap();
     let base_recipe = base.hazard_calibration().unwrap();
     let bumped_recipe = bumped.hazard_calibration().unwrap();
@@ -822,7 +825,8 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
         .build()
         .unwrap();
     let error = bump_credit_spreads(
-        &market.insert(raw).expect("insert market curve"),
+        &provider,
+        &Arc::new(market.insert(raw).expect("insert market curve")),
         &CurveId::new("RAW"),
         1.0,
     )
@@ -1736,7 +1740,7 @@ fn default_unmatched_policy_rejects_unmapped_risk() {
 /// (Before: the curve-mapped exposure WAS the intensity-bump exposure.)
 #[test]
 fn curve_mapped_credit_factor_is_a_par_spread_bp() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
     let as_of = date!(2024 - 01 - 01);
     let curve_id = CurveId::new("ISSUER-B-HAZ");
     let market = credit_market(as_of, curve_id.clone());
@@ -1745,10 +1749,8 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
     // instantaneous hazard on the calibrated ACT/360 curve, no quote refit.
     for (bp, pv) in [(1., 945_405.604493910), (-1., 945_989.259170268)] {
         let shifted = market
-            .bump([MarketBump::HazardCurve {
-                id: curve_id.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
+            .bump([MarketDataTarget::HazardCurve(curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(bp))])
             .expect("intensity bump");
         let mark = bond.value_raw(&shifted, as_of).expect("intensity PV");
         assert!((mark - pv).abs() < 1e-6, "{bp}: {mark}");

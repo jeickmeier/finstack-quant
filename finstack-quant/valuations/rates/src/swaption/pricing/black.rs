@@ -548,12 +548,13 @@ mod tests {
             .expect("shocked swaption registry raw price");
 
         // QuantLib BlackCalculator, 744 ACT/365F days to expiry,
-        // US settlement-calendar overnight fixings compounded daily,
-        // weekends-only payments. Forward 0.03023923564816159 and
+        // US settlement-calendar overnight fixings compounded daily over
+        // weekends-only coupon dates on both legs: the first coupon starts
+        // Monday Jan 18, 2027 (MLK Day). Forward 0.030241477969225022 and
         // discounted fixed-leg annuity 4.336104499858436.
         // USD 10m payer, 20% volatility. The scenario reduces PV by 10%.
-        const BASE_USD: f64 = 153_514.612_858_125_53;
-        const SHOCKED_USD: f64 = 138_163.151_572_312_99;
+        const BASE_USD: f64 = 153_569.817_480_734_7;
+        const SHOCKED_USD: f64 = 138_212.835_732_661_22;
         assert!(
             (baseline_result.value.amount() - BASE_USD).abs() < 1e-8,
             "{baseline_raw:?}"

@@ -6,6 +6,18 @@
 - **Validation status:** Live source and primary references inspected. Independent refinancing response, rate risk, dated discount, spread-fit and estimator arithmetic checked. Market, model, runtime and host qualification pending.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
+> **Amended 2026-12-22 (owner: "semi-annual for US securities"; agency MBS too).**
+> The OAS is semiannual, not continuous. The pool's
+> `model_config.oas_quote_compounding` changes it, for example to `continuous`
+> for the old numbers. In item 7, replace `exp(−s τ)` by
+> `(1 + z/m)^(m τ) / (1 + (z + s)/m)^(m τ)` for `m` periods a year, where `z` is
+> the discount curve's zero rate to the payment on the same basis. The factor is
+> the same on every path, so the mean coefficients `A_j` are unchanged. The
+> frozen-strip Z-spread of item 8, which an agency CMO reports, is semiannual too.
+> The spread arithmetic below is continuous. On a flat 5% curve a continuous OAS of −35.6 bp is
+> −36.5 bp semiannual. No vendor screen for an MBS OAS was available to confirm
+> the basis.
+
 ## Accepted decision for checked agency MBS rate risk and OAS
 
 1. **Bind the exact claim and elect the experiment.** Use record 13's
@@ -202,8 +214,9 @@
    [Accepted exact joint Hull–White discount path](../models-analytic/hw1f-monte-carlo-discounting.md),
    [Hull and White rate model](https://doi.org/10.1093/rfs/3.4.573).
 
-7. **Fit the continuous OAS on the original-origin buyer claim.**
-   Use annual decimal continuous spread `s` on the accepted
+7. **Fit the OAS on the original-origin buyer claim.**
+   Use annual decimal spread `s`, on the compounding of the
+   2026-12-22 amendment above, on the accepted
    ACT/365F payment time measured from `S). For a pure
    settlement quote spread exposure starts at settlement.
    Let`J(s)=E_V[Σ C_j × D_path(V,T_j) × exp(−s τ(S,T_j))]`
@@ -330,7 +343,7 @@ MBS duration/convexity reproject cashflows after rate shocks, while OAS fits a s
 1. Convert the clean quote per 100 current face to dirty money with settlement accrual and a quote-basis pool excluding seller-owned delayed P&I.
 2. Fit the Hull–White drift to the discount curve using caller scalar mean reversion/sigma or defaults `.05` and `.01`; a partial pair or sigma schedule is rejected. No swaption-volatility calibration occurs. Default paths are 512; deterministic seed comes from instrument/model configuration.
 3. Generate Philox substream paths on a monthly `dt=1/12` grid. Each transition is `r_next=r exp(−κdt)+theta(t)(1−exp(−κdt))+step_stddev z`.
-4. At each month, multiply the **base SMM**, not CPR, by `exp(−β(r−r0))`, clamp to `[0,.9999]`, and use the shared level-pay pool step. Discount with accumulated left-endpoint `exp(−(r+oas)dt)` and an additional same-rate factor for the exact agency payment-date offset on the curve day count.
+4. At each month, multiply the **base SMM**, not CPR, by `exp(−β(r−r0))`, clamp to `[0,.9999]`, and use the shared level-pay pool step. Discount with accumulated left-endpoint `exp(−r dt)` and an additional same-rate factor for the exact agency payment-date offset. Then multiply the monthly means by the OAS discount factor to each payment on the curve day count, semiannual by default.
 5. Reuse the same simulated paths for every candidate spread. Average path PVs and solve average minus dirty target with Brent, tolerance `1e-7`, 200 iterations, bounds `[-.10,.20]`, initial bracket size `.05`. Return decimal OAS; convergence failure is a validation error.
 
 ### Scope, conventions and limitations

@@ -59,7 +59,7 @@ pub(crate) fn has_forecast_targets(model: &FinancialModelSpec, node_id: &str) ->
 }
 
 /// Apply `edit` to the forecast periods of `node_id` and return how many
-/// values changed.
+/// values changed. An error in any period leaves the node unchanged.
 fn edit_forecast_values(
     model: &mut FinancialModelSpec,
     node_id: &str,
@@ -103,7 +103,7 @@ fn edit_forecast_values(
         .ok_or_else(|| Error::NodeNotFound {
             node_id: node_id.to_string(),
         })?;
-    let values = node.values.get_or_insert_with(IndexMap::new);
+    let mut values = node.values.clone().unwrap_or_default();
     for &(period_id, explicit) in &targets {
         if explicit {
             let value = values.get_mut(&period_id).ok_or_else(|| {
@@ -145,6 +145,7 @@ fn edit_forecast_values(
         }
     }
     values.sort_by_cached_key(|period_id, _| order.get(period_id).copied().unwrap_or(usize::MAX));
+    node.values = Some(values);
     Ok(targets.len())
 }
 

@@ -14,7 +14,8 @@ pub struct MertonMcRun {
     /// Number of independent estimators; antithetic sampling simulates two
     /// paths per estimator.
     pub num_paths: usize,
-    /// Root RNG seed; every estimator draws from its own stream of it.
+    /// Root RNG seed; estimator `p` draws from stream
+    /// [`path_stream(p)`](finstack_quant_core::math::random::path_stream) of it.
     pub seed: u64,
     /// Whether each estimator pairs its path with the sign-flipped mirror.
     pub antithetic: bool,
@@ -83,7 +84,8 @@ finstack_quant_core::wire_fields! {
         pub expected_shortfall_95: Option<f64>,
         /// Average PIK fraction across all coupon dates and paths.
         pub average_pik_fraction: f64,
-        /// Effective spread in basis points against the same no-default payments.
+        /// Effective spread in basis points against the same no-default payments,
+        /// in the bond's `quote_compounding`.
         /// Null when the benchmark is unavailable.
         pub effective_spread_bp: Option<f64>,
         /// Path-level statistics.

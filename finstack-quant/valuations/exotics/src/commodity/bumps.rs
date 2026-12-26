@@ -19,15 +19,16 @@ pub(crate) fn bump_price_curve_fraction(
     bump_fraction: f64,
 ) -> finstack_quant_core::Result<finstack_quant_core::market_data::context::MarketContext> {
     use finstack_quant_core::market_data::bumps::{
-        BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+        BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
     };
-    market.bump([MarketBump::PriceCurve {
-        id: finstack_quant_core::types::CurveId::new(curve_id),
-        spec: BumpSpec {
-            bump_type: BumpType::Parallel,
-            mode: BumpMode::Multiplicative,
-            units: BumpUnits::Percent,
-            value: bump_fraction * finstack_quant_core::math::units::DECIMAL_TO_PERCENT,
-        },
-    }])
+    market.bump([
+        MarketDataTarget::PriceCurve(finstack_quant_core::types::CurveId::new(curve_id)).into_bump(
+            BumpSpec {
+                bump_type: BumpType::Parallel,
+                mode: BumpMode::Multiplicative,
+                units: BumpUnits::Percent,
+                value: bump_fraction * finstack_quant_core::math::units::DECIMAL_TO_PERCENT,
+            },
+        ),
+    ])
 }

@@ -4,10 +4,10 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, CreditModelConfig, DealFees, DealType, PoolAsset, StructuredCredit, Tranche,
-    TrancheStructure,
+    AssetPool, DealFees, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
 };
 use time::Month;
 
@@ -131,43 +131,48 @@ fn per_type_constructors_set_expected_assumptions() {
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "ABS".into(), pool: p(), tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Abs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CLO".into(), pool: AssetPool { deal_type: DealType::Clo, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Clo,
             Tenor::quarterly(),
+            Compounding::QUARTERLY,
             0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Cmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CMBS".into(), pool: AssetPool { deal_type: DealType::Cmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Cmbs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.000_417_624_589_193,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "RMBS".into(), pool: AssetPool { deal_type: DealType::Rmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Rmbs,
             Tenor::monthly(),
+            Compounding::SEMI_ANNUAL,
             0.000_501_380_294_002,
         ),
     ];
 
-    for (sc, deal_type, expected_frequency, expected_mdr) in cases {
+    for (sc, deal_type, expected_frequency, expected_compounding, expected_mdr) in cases {
         let sc = sc.expect("valid structured-credit dates");
 
         assert_eq!(sc.deal_type, deal_type);
         assert_eq!(sc.frequency, expected_frequency);
+        assert_eq!(sc.quote_compounding, expected_compounding);
         assert!((sc.credit_model.default_spec.mdr(1).unwrap() - expected_mdr).abs() < 1e-12);
     }
 }
 
 /// One CLO profile in the registry: the BSL fee convention (small senior
 /// fee, larger subordinated fee), a senior-secured-loan recovery, and the
-/// serde credit-model defaults equal to what `new_standard(DealType::Clo, ...)` applies.
+/// explicit starter credit-model specs `new_standard(DealType::Clo, ...)` applies.
 #[test]
 fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
-    let fees = DealFees::clo_standard(Currency::USD);
+    let fees = DealFees::clo_standard(Currency::USD).expect("CLO starter fees");
     assert!(
         fees.senior_mgmt_fee_bp < fees.subordinated_mgmt_fee_bp,
         "senior {} bp must be below subordinated {} bp",
@@ -195,18 +200,19 @@ fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
         "senior secured loans recover at least 55%: {}",
         clo.credit_model.recovery_spec.rate
     );
-    let defaults = CreditModelConfig::default();
     assert_eq!(
-        format!("{:?}", clo.credit_model.prepayment_spec),
-        format!("{:?}", defaults.prepayment_spec)
+        clo.credit_model.prepayment_spec,
+        finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.20)
+            .expect("valid CPR")
     );
     assert_eq!(
-        format!("{:?}", clo.credit_model.default_spec),
-        format!("{:?}", defaults.default_spec)
+        clo.credit_model.default_spec,
+        finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02).expect("valid CDR")
     );
     assert_eq!(
-        format!("{:?}", clo.credit_model.recovery_spec),
-        format!("{:?}", defaults.recovery_spec)
+        clo.credit_model.recovery_spec,
+        finstack_quant_cashflows::builder::RecoveryModelSpec::with_lag(0.60, 12)
+            .expect("valid recovery")
     );
 }
 
@@ -240,15 +246,15 @@ fn test_prepayment_spec_shapes_drive_monthly_rates() {
     )
     .expect("valid structured-credit dates");
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.02);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.02).expect("valid model");
     let abs_rate = sc.credit_model.prepayment_spec.smm(1).unwrap();
     assert!((abs_rate - 0.02).abs() < 1e-12);
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12).expect("valid model");
     let cpr_rate = sc.credit_model.prepayment_spec.smm(1).unwrap();
     assert!((cpr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
     // 200% PSA in month three implies annual CPR of 1.2%.
     let psa_rate = sc.credit_model.prepayment_spec.smm(3).unwrap();
     assert!((psa_rate - 0.001_005_542_539_128).abs() < 1e-12);
@@ -272,11 +278,11 @@ fn test_default_spec_shapes_drive_monthly_rates() {
     )
     .expect("valid structured-credit dates");
 
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
     let cdr_rate = sc.credit_model.default_spec.mdr(1).unwrap();
     assert!((cdr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
-    sc.credit_model.default_spec = DefaultModelSpec::sda(1.5);
+    sc.credit_model.default_spec = DefaultModelSpec::sda(1.5).expect("valid model");
 
     // At 150% SDA the plateau and mid-decline CDRs are 0.9% and
     // 0.4725%. Compare their monthly equivalents calculated offline.

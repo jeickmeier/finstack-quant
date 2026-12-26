@@ -89,7 +89,7 @@ pub(super) struct ScaledSliceMoments {
 
 /// Compute shifted, power-of-two scaled compensated mean and centered second moment
 /// for a validated non-constant finite slice of length >= 2 using pre-scanned bounds.
-pub(super) fn scaled_slice_moments_from_scan(
+fn scaled_slice_moments_from_scan(
     xs: &[f64],
     first: f64,
     max_diff: f64,
@@ -1142,31 +1142,6 @@ impl CenterScale {
         self.standardize_with(x, self.sample_std_scaled())
     }
 
-    fn inverse_with(&self, z: f64, sd_z: Option<f64>) -> crate::Result<f64> {
-        if !z.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(z),
-            }
-            .into());
-        }
-        if self.is_constant {
-            return Ok(self.origin);
-        }
-        let sd_z = sd_z.ok_or_else(|| {
-            crate::Error::Validation(
-                "inverse standardization requires at least two observations for sample scale"
-                    .into(),
-            )
-        })?;
-        let val = self.origin + ldexp(self.mean_z + z * sd_z, self.exp);
-        if !val.is_finite() {
-            return Err(crate::Error::Internal(
-                "inverse standardized coordinate overflowed finite binary64 range".into(),
-            ));
-        }
-        Ok(normalize_zero(val))
-    }
-
     /// Invert a population-standardized score `z` back to input units
     /// (`origin + 2^exp * (mean_z + z * pop_std_z)`).
     ///
@@ -1180,24 +1155,27 @@ impl CenterScale {
     ///   when `z` is `NaN` or infinite.
     /// * Returns [`crate::Error::Internal`] if the restored value overflows.
     pub fn inverse_population(&self, z: f64) -> crate::Result<f64> {
-        self.inverse_with(z, self.population_std_scaled())
-    }
-
-    /// Invert a sample-standardized score `z` back to input units
-    /// (`origin + 2^exp * (mean_z + z * sample_std_z)`).
-    ///
-    /// # Arguments
-    ///
-    /// * `z` - Finite standardized score.
-    ///
-    /// # Errors
-    ///
-    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
-    ///   when `z` is `NaN` or infinite.
-    /// * Returns [`crate::Error::Validation`] when `count < 2`.
-    /// * Returns [`crate::Error::Internal`] if the restored value overflows.
-    pub fn inverse_sample(&self, z: f64) -> crate::Result<f64> {
-        self.inverse_with(z, self.sample_std_scaled())
+        if !z.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(z),
+            }
+            .into());
+        }
+        if self.is_constant {
+            return Ok(self.origin);
+        }
+        let sd_z = self.population_std_scaled().ok_or_else(|| {
+            crate::Error::Validation(
+                "inverse standardization requires at least one observation".into(),
+            )
+        })?;
+        let val = self.origin + ldexp(self.mean_z + z * sd_z, self.exp);
+        if !val.is_finite() {
+            return Err(crate::Error::Internal(
+                "inverse standardized coordinate overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(val))
     }
 
     /// Compute `(mean - reference) / std` directly in shifted scaled coordinates

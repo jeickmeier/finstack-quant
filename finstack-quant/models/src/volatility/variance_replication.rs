@@ -22,19 +22,17 @@
 //!
 //! # Integration mesh
 //!
-//! The integral is the continuous strike integral over the smile the
-//! volatility callback interpolates, not a sum over the quoted strikes
-//! alone. Cash-strike trapezoids (`(b − a)/2 · (Q(a)/a² + Q(b)/b²)` per panel)
-//! run over the union of
+//! Between the outermost quoted strikes the integral is the continuous strike
+//! integral over the smile the volatility callback interpolates, not a sum
+//! over the quoted strikes alone. Cash-strike trapezoids
+//! (`(b − a)/2 · (Q(a)/a² + Q(b)/b²)` per panel) run over the union of
 //!
-//! - the quoted strikes and the forward,
+//! - the quoted strikes and the forward, and
 //! - a forward-centred refinement `F·exp(j·s/8)` for `|j| ≤ 64`, where
 //!   `s = σ_F·√T` uses the volatility sampled at the forward, so the ATM
 //!   option's ±8-standard-deviation body is resolved at an eighth of a
 //!   standard deviation whatever the quoted spacing (an upward bias of about
-//!   `(1/8)²/6 ≈ 0.26%` of the ATM variance from the kink at the forward),
-//!   and
-//! - the uniform synthetic wing nodes described below.
+//!   `(1/8)²/6 ≈ 0.26%` of the ATM variance from the kink at the forward).
 //!
 //! Every node moves continuously with `F` and `T` and leaves the mesh only by
 //! merging with an outer endpoint, so the replicated variance is continuous
@@ -46,22 +44,33 @@
 //! crosses a quoted strike and can turn the replicated variance negative at
 //! short expiries.
 //!
-//! # Wing truncation
+//! # Wings
 //!
-//! A real strike grid is finite. Deep-OTM options outside `[k_min, k_max]`
-//! are recovered with synthetic wings: the implied volatility is held flat at
-//! the edge value from `k_min / 3` to `k_min` and from `k_max` to `3·k_max`,
-//! each sampled at 64 uniform panels. Without them a grid that does not reach
-//! far into the wings biases forward variance **low**, silently. When even the
-//! synthetic wings are too narrow to capture the tail a diagnostic is emitted.
+//! Options struck outside `[k_min, k_max]` carry variance too. They are valued
+//! with the implied volatility held flat at each edge, down to a strike of
+//! zero and up to infinity. A flat-volatility wing of Black premiums has a
+//! bounded one-dimensional form, so it needs no synthetic strikes and no
+//! cutoff.
+//!
+//! The flat continuation is a model assumption. A surface quoted over a narrow
+//! range takes most of a long-dated variance from it: for strikes 80% to 120%
+//! of the forward, five years and 50% volatility, the wings are three quarters
+//! of the total. Quote strikes further out when the smile there matters.
 
 use crate::types::OptionType;
-use finstack_quant_core::{dates::Date, market_data::surfaces::VolSurface};
+use finstack_quant_core::{
+    dates::Date,
+    market_data::surfaces::VolSurface,
+    math::{
+        integration::adaptive_simpson, special_functions::norm_cdf_unchecked,
+        stable_positive_log_ratio, summation::NeumaierAccumulator,
+    },
+};
 
 /// Minimum implied volatility considered a usable surface value.
 ///
 /// A quote at or below this threshold at any sampled strike makes the
-/// replication fail, including at the endpoints used for synthetic wings.
+/// replication fail, including at the endpoints whose volatility the wings hold.
 const MIN_USABLE_VOL: f64 = 1e-6;
 
 /// Minimum forward / strike level treated as economically meaningful.
@@ -70,25 +79,16 @@ const MIN_USABLE_VOL: f64 = 1e-6;
 /// so the integral returns a validation error.
 const MIN_USABLE_LEVEL: f64 = 1e-9;
 
-/// Wing half-width (in log-moneyness) below which the strike grid is considered
-/// too narrow to capture the variance tails even after synthetic extension.
-///
-/// `ln(F/k_min)` and `ln(k_max/F)` are each compared against this; a grid
-/// reaching ±~3 forward-vol standard deviations is comfortably wider. A grid
-/// narrower than this still produces a number, but the tail correction cannot
-/// fully compensate, so a diagnostic is logged.
-const MIN_WING_LOG_MONEYNESS: f64 = 0.35;
+/// Absolute budget of each flat wing's probability integral, which lies
+/// between zero and one. In annual variance it is this times `σ_edge²`.
+const WING_TOLERANCE: f64 = 1e-11;
 
-/// Factor by which the synthetic wing extends past the outermost quoted strike.
-///
-/// The lower wing runs from `k_min / WING_EXTENSION_FACTOR` up to `k_min`; the
-/// upper wing from `k_max` to `k_max * WING_EXTENSION_FACTOR`. Flat-vol
-/// extrapolation makes the integrand negligible well before these bounds for
-/// any realistic surface, so the exact factor is not delicate.
-const WING_EXTENSION_FACTOR: f64 = 3.0;
+/// Deepest bisection of a wing's adaptive Simpson panel.
+const WING_MAX_DEPTH: usize = 40;
 
-/// Number of trapezoidal sub-intervals used inside each synthetic wing.
-const WING_SUBDIVISIONS: usize = 64;
+/// Limit on the samples of one wing panel. Edges and widths met in
+/// practice take a few hundred.
+const WING_MAX_EVALUATIONS: usize = 4_096;
 
 /// Forward-centred refinement nodes per ATM total standard deviation `σ_F·√T`.
 const REFINEMENT_NODES_PER_SD: f64 = 8.0;
@@ -97,16 +97,16 @@ const REFINEMENT_NODES_PER_SD: f64 = 8.0;
 ///
 /// Together with [`REFINEMENT_NODES_PER_SD`] the refinement spans ±8 total
 /// standard deviations, beyond which an OTM Black premium is below
-/// `φ(8)·F·s ≈ 5e-15·F·s` and the remaining quoted and wing nodes suffice.
+/// `φ(8)·F·s ≈ 5e-15·F·s` and the remaining quoted nodes suffice.
 const REFINEMENT_NODES_PER_SIDE: usize = 64;
 
 /// Upper bound on the Black option evaluations for one expiry of the Carr–Madan strip.
 ///
 /// The bound covers every quoted strike, the forward node priced as both put
-/// and call, the forward-centred refinement nodes on both sides and the
-/// interior nodes of both synthetic wings. Nodes that coincide or fall
-/// outside the wings are evaluated once or not at all, so the strip may
-/// perform fewer evaluations.
+/// and call and the forward-centred refinement nodes on both sides. Nodes that
+/// coincide or fall outside the quoted range are evaluated once or not at all,
+/// so the strip may perform fewer evaluations. The wings price no options;
+/// each costs a few hundred normal probabilities.
 ///
 /// # Arguments
 ///
@@ -117,7 +117,7 @@ const REFINEMENT_NODES_PER_SIDE: usize = 64;
 /// Rejects an undersized grid or an unrepresentable work count.
 pub fn carr_madan_option_evaluations(strike_count: usize) -> finstack_quant_core::Result<usize> {
     strike_count
-        .checked_add(2 + 2 * WING_SUBDIVISIONS + 2 * REFINEMENT_NODES_PER_SIDE)
+        .checked_add(2 + 2 * REFINEMENT_NODES_PER_SIDE)
         .filter(|_| strike_count >= 3)
         .ok_or_else(|| {
             finstack_quant_core::Error::Validation(
@@ -183,12 +183,15 @@ pub fn replication_quote_time(
 /// Computes forward variance from a quoted strike grid using the
 /// log-contract replication approach (Carr & Madan, 1998; Demeterfi et al., 1999).
 /// The put/call split is at the forward and the strike integral runs over a
-/// forward-centred refinement of the grid (see the module documentation), so
-/// the result is continuous in `forward` and `time_to_expiry` for any grid
-/// that straddles the forward.
+/// forward-centred refinement of the grid, plus flat-volatility wings from the
+/// outermost strikes to zero and infinity (see the module documentation). The
+/// result is continuous in `forward` and `time_to_expiry` for any grid that
+/// straddles the forward.
 ///
 /// `vol_fn(t, k)` returns implied volatility at time `t` and strike `k`.
-/// `bs_price_fn(strike, vol, option_type)` returns the Black-Scholes option price.
+/// `bs_price_fn(strike, vol, option_type)` returns the Black-Scholes option price
+/// on the same forward, expiry and discounting: the wings are computed from
+/// `forward` and `time_to_expiry` alone, without the callback.
 /// All other parameters (spot, rates, etc.) should be captured by the closures.
 ///
 /// # Arguments
@@ -204,7 +207,7 @@ pub fn replication_quote_time(
 /// * `vol_fn` - Implied-volatility surface queried as `(expiry_years, strike)`
 ///   and returning a finite positive annualized decimal volatility. It is
 ///   sampled at the quoted strikes, at the forward and at refinement strikes
-///   between `k_min` and `k_max`; the synthetic wings reuse the edge values.
+///   between `k_min` and `k_max`; the wings hold the edge values.
 /// * `bs_price_fn` - Pricing callback receiving `(strike, volatility,
 ///   option_type)` and returning the discounted call or put value in the same
 ///   monetary units as the forward.
@@ -273,15 +276,11 @@ pub fn carr_madan_forward_variance(
 
     // --- Integration mesh: (strike, implied vol) nodes ------------------------
     //
-    // Quoted strikes and the forward, the flat-vol synthetic wings and the
-    // forward-centred refinement (module documentation, "Integration mesh").
+    // Quoted strikes, the forward and the forward-centred refinement (module
+    // documentation, "Integration mesh").
     let k_min = strikes[0];
     let k_max = strikes[strikes.len() - 1];
-    let lower = k_min / WING_EXTENSION_FACTOR;
-    let upper = k_max * WING_EXTENSION_FACTOR;
-    let mut nodes = Vec::with_capacity(
-        strikes.len() + 1 + 2 * WING_SUBDIVISIONS + 2 * REFINEMENT_NODES_PER_SIDE,
-    );
+    let mut nodes = Vec::with_capacity(strikes.len() + 1 + 2 * REFINEMENT_NODES_PER_SIDE);
     for &k in strikes {
         nodes.push((k, checked_vol(k)?));
     }
@@ -290,32 +289,14 @@ pub fn carr_madan_forward_variance(
     let forward_vol = checked_vol(forward)?;
     nodes.push((forward, forward_vol));
 
-    let lower_step = (k_min - lower) / (WING_SUBDIVISIONS as f64);
-    let upper_step = (upper - k_max) / (WING_SUBDIVISIONS as f64);
-    for j in 0..WING_SUBDIVISIONS {
-        nodes.push((lower + lower_step * (j as f64), vol_low));
-        nodes.push((k_max + upper_step * ((j + 1) as f64), vol_high));
-    }
-
     let log_step = forward_vol * time_to_expiry.sqrt() / REFINEMENT_NODES_PER_SD;
     for j in 1..=REFINEMENT_NODES_PER_SIDE {
         let offset = log_step * (j as f64);
         for k in [forward * (-offset).exp(), forward * offset.exp()] {
-            if k <= lower || k >= upper {
-                continue;
+            if k > k_min && k < k_max {
+                nodes.push((k, checked_vol(k)?));
             }
-            let vol = if k < k_min {
-                vol_low
-            } else if k > k_max {
-                vol_high
-            } else {
-                checked_vol(k)?
-            };
-            nodes.push((k, vol));
         }
-    }
-    if !nodes.iter().all(|&(k, _)| k.is_finite() && k > 0.0) {
-        return Err(invalid());
     }
     nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
     nodes.dedup_by(|a, b| a.0.total_cmp(&b.0).is_eq());
@@ -326,7 +307,7 @@ pub fn carr_madan_forward_variance(
     // at it. The integrand spans a wide dynamic range (deep-OTM option prices
     // are tiny, near-ATM prices are O(F·σ·√T)), so the accumulation uses
     // Neumaier compensation per the workspace summation invariant.
-    let mut integral = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut integral = NeumaierAccumulator::new();
     let mut previous: Option<(f64, f64)> = None;
     for &(k, vol) in &nodes {
         let integrand = otm_option_price(k, forward, vol, &bs_price_fn)? / (k * k);
@@ -337,34 +318,91 @@ pub fn carr_madan_forward_variance(
         previous = Some((k, integrand));
     }
 
-    // Diagnostic: even with the synthetic wings, a grid that barely straddles
-    // the forward cannot reproduce the full tail. Warn so a too-narrow surface
-    // is visible rather than silently biasing variance low.
-    let lower_wing_lm = (forward / k_min).ln();
-    let upper_wing_lm = (k_max / forward).ln();
-    if lower_wing_lm < MIN_WING_LOG_MONEYNESS || upper_wing_lm < MIN_WING_LOG_MONEYNESS {
-        tracing::warn!(
-            target = "finstack_quant.variance_replication",
-            k_min,
-            k_max,
-            forward,
-            lower_wing_log_moneyness = lower_wing_lm,
-            upper_wing_log_moneyness = upper_wing_lm,
-            min_wing_log_moneyness = MIN_WING_LOG_MONEYNESS,
-            "Carr-Madan replication: strike grid is narrow; the wing-truncation \
-             correction may not fully capture the variance tails (forward variance \
-             biased low)"
-        );
-    }
-
-    let variance =
+    let strip =
         (2.0 * (risk_free_rate * time_to_expiry).exp() / time_to_expiry) * integral.get_total()?;
+    let put_wing = flat_wing_variance(k_min, forward, vol_low, time_to_expiry)?;
+    let call_wing = flat_wing_variance(k_max, forward, vol_high, time_to_expiry)?;
+    tracing::debug!(
+        target = "finstack_quant.variance_replication",
+        k_min,
+        k_max,
+        forward,
+        strip,
+        put_wing,
+        call_wing,
+        "Carr-Madan replication: annual variance from the quoted range and the flat wings"
+    );
+    let variance = strip + put_wing + call_wing;
 
     if variance.is_finite() && variance > 0.0 {
         Ok(variance)
     } else {
         Err(invalid())
     }
+}
+
+/// Annual variance carried by one flat-volatility wing, from the outermost
+/// quoted strike to zero or to infinity.
+///
+/// With `x = K/F`, the derivative of the normalized Black premium in total
+/// standard deviation `s` is `φ(d₁)`, and `φ(d₁)/x = φ(d₂)`. Integrating over
+/// the wing's strikes and then from zero to `v = σ√T`, with `s = v·u`, gives
+///
+/// ```text
+/// (2/T)·∫_wing Q(K)/K² dK = σ²·∫₀¹ 2u·Φ(η·(ℓ/(v·u) + v·u/2)) du,   ℓ = ln(K_edge/F)
+/// ```
+///
+/// for undiscounted `Q`, with `η = 1` for the put wing and `−1` for the call
+/// wing. The integrand is positive and vanishes at `u = 0`, so nothing
+/// cancels. A wing whose probability never exceeds [`WING_TOLERANCE`] is
+/// below the numerical budget and returns zero.
+fn flat_wing_variance(
+    edge_strike: f64,
+    forward: f64,
+    edge_vol: f64,
+    time_to_expiry: f64,
+) -> finstack_quant_core::Result<f64> {
+    let log_moneyness = stable_positive_log_ratio(edge_strike, forward)?;
+    let total_sd = edge_vol * time_to_expiry.sqrt();
+    let side = -log_moneyness.signum();
+    let probability = |u: f64| {
+        let sd = total_sd * u;
+        norm_cdf_unchecked(side * (log_moneyness / sd + 0.5 * sd))
+    };
+    // The put-wing probability rises with `u`. The call-wing one peaks where
+    // `sd² = 2ℓ`; a node there keeps a narrow peak from being missed.
+    let peak = if log_moneyness > 0.0 {
+        ((2.0 * log_moneyness).sqrt() / total_sd).min(1.0)
+    } else {
+        1.0
+    };
+    if probability(peak) <= WING_TOLERANCE {
+        return Ok(0.0);
+    }
+    let integrand = |u: f64| {
+        let weighted = if u > 0.0 {
+            2.0 * u * probability(u)
+        } else {
+            0.0
+        };
+        // A subnormal sample cannot carry a Simpson panel's weight.
+        Ok(if weighted < f64::MIN_POSITIVE {
+            0.0
+        } else {
+            weighted
+        })
+    };
+    let panel = |from: f64, to: f64| {
+        adaptive_simpson(
+            integrand,
+            from,
+            to,
+            0.5 * WING_TOLERANCE,
+            WING_MAX_DEPTH,
+            WING_MAX_EVALUATIONS,
+        )
+    };
+    Ok(edge_vol * edge_vol * (panel(0.0, peak)? + panel(peak, 1.0)?))
 }
 
 /// Price of the out-of-the-money option at mesh strike `k`.
@@ -406,10 +444,10 @@ mod tests {
     use crate::closed_form::bs_price;
 
     #[test]
-    fn work_counts_include_the_forward_node_and_both_wings() {
-        // 5 quoted strikes, the forward priced as put and call, 64 refinement
-        // nodes and 64 interior wing nodes on each side.
-        assert_eq!(carr_madan_option_evaluations(5).unwrap(), 263);
+    fn work_counts_include_the_forward_node_and_the_refinement() {
+        // 5 quoted strikes, the forward priced as put and call and 64
+        // refinement nodes on each side. The wings price no options.
+        assert_eq!(carr_madan_option_evaluations(5).unwrap(), 135);
         assert!(carr_madan_option_evaluations(2).is_err());
         assert!(carr_madan_option_evaluations(usize::MAX).is_err());
     }
@@ -436,12 +474,12 @@ mod tests {
         (10..=400).map(|k| k as f64).collect()
     }
 
-    fn overflowing_wing() -> finstack_quant_core::Result<f64> {
-        // Equal rates hold the forward fixed. The last quoted discounted
-        // strike 3.4e286 × exp(50) fits, but upper wing points from
-        // 3.50625e286 × exp(50) exceed the finite double range.
-        carr_madan_forward_variance(
-            &[8e285, 1e286, 3.4e286],
+    #[test]
+    fn replication_propagates_failed_strip_premium() {
+        // Equal rates hold the forward fixed. The last quoted strike
+        // 3.6e286 × exp(50) exceeds the finite double range.
+        let err = carr_madan_forward_variance(
+            &[8e285, 9e285, 3.6e286],
             1e286,
             -50.,
             1.,
@@ -458,12 +496,88 @@ mod tests {
                 })
             },
         )
+        .expect_err("out-of-range discounted option strike");
+        assert!(err.to_string().contains("discounted strike"), "{err}");
     }
 
+    /// Annual variance of each flat-volatility wing against closed-form
+    /// truncated lognormal moments, evaluated offline with
+    /// `z = (ln(K/F) + v²/2)/v` and `v = σ√T`:
+    /// `∫₀^K P/k² dk = v(zΦ(z) + φ(z)) − Φ(z) + (F/K)Φ(z − v)` and
+    /// `∫_K^∞ C/k² dk = (F/K)Φ(v − z) − Φ(−z) − v(φ(z) − zΦ(−z))`, times `2/T`.
+    ///
+    /// The one-year rows are the fixture of record MODELS-ANALYTIC-21. The
+    /// five-year rows are the wings of an 80 to 120 grid at 50% volatility.
+    /// In the last pair the upper integrand has a narrow peak near zero total
+    /// standard deviation.
     #[test]
-    fn replication_propagates_failed_wing_premium() {
-        let err = overflowing_wing().expect_err("out-of-range discounted option strike");
-        assert!(err.to_string().contains("discounted strike"), "{err}");
+    fn flat_wings_match_truncated_lognormal_moments() {
+        for (edge, volatility, time, expected) in [
+            (0.8, 0.25, 1.0, 0.0069754572297150985),
+            (1.2, 0.25, 1.0, 0.007201193926199084),
+            (0.8, 0.5, 5.0, 0.1260629000405287),
+            (1.2, 0.5, 5.0, 0.06238666830189096),
+            (0.99, 4.0, 1.0, 14.139742363994362),
+            (1.01, 4.0, 1.0, 1.8221751070006067),
+        ] {
+            let actual = flat_wing_variance(edge, 1.0, volatility, time).expect("wing");
+            assert!(
+                (actual - expected).abs() < 2e-9 * volatility * volatility,
+                "edge={edge} volatility={volatility} time={time} wing={actual}"
+            );
+        }
+    }
+
+    /// Both wing estimates are zero to their numerical budget when the strike
+    /// edge is tens of standard deviations away, as on the daily expiries of
+    /// a variance swap.
+    #[test]
+    fn far_edges_have_no_wing() {
+        for edge in [0.1, 6.0] {
+            let wing = flat_wing_variance(edge, 1.0, 0.2, 1.0 / 365.0).expect("far wing");
+            assert_eq!(wing, 0.0);
+        }
+    }
+
+    /// A flat surface has annual variance σ² whatever strikes it is quoted
+    /// at, because the wings hold the edge volatility to zero and infinity.
+    ///
+    /// The 0.5% budget covers the trapezoids' upward bias of about 0.26%.
+    /// Wings stopped at `k_min/3` and `3·k_max` left out 13% of the variance
+    /// in the first case, 3.3 volatility points.
+    #[test]
+    fn flat_variance_does_not_depend_on_the_quoted_range() {
+        for (strikes, volatility, time, expected) in [
+            (vec![80.0, 90.0, 100.0, 110.0, 120.0], 0.5, 5.0, 0.25),
+            (vec![50.0, 75.0, 100.0, 125.0, 150.0], 0.5, 5.0, 0.25),
+            (vec![30.0, 100.0, 250.0], 0.5, 5.0, 0.25),
+            (vec![80.0, 100.0, 120.0], 0.4, 5.0, 0.16),
+            (vec![90.0, 100.0, 110.0], 1.0, 1.0, 1.0),
+        ] {
+            let variance = carr_madan_forward_variance(
+                &strikes,
+                100.0,
+                0.0,
+                time,
+                |_, _| Ok(volatility),
+                |strike, volatility, option_type| {
+                    bs_price(&crate::types::OptionMarketParams {
+                        spot: 100.0,
+                        strike,
+                        rate: 0.0,
+                        dividend_yield: 0.0,
+                        volatility,
+                        time_to_expiry: time,
+                        option_type,
+                    })
+                },
+            )
+            .expect("flat strip");
+            assert!(
+                (variance - expected).abs() < 5e-3 * expected,
+                "strikes={strikes:?} volatility={volatility} variance={variance}"
+            );
+        }
     }
 
     #[test]
@@ -560,11 +674,10 @@ mod tests {
     }
 
     /// Regression for [P5-6](b): a strike grid that does not reach into the
-    /// wings biases forward variance LOW unless a tail correction is applied.
+    /// wings biases forward variance LOW unless the wings are added.
     ///
-    /// Failure mode locked in: without the wing-truncation term a narrow grid
-    /// systematically under-reports flat-vol variance. With the correction the
-    /// narrow-grid result is materially closer to vol².
+    /// Failure mode locked in: without the wings a narrow grid systematically
+    /// under-reports flat-vol variance.
     #[test]
     fn test_carr_madan_wing_truncation_recovers_low_bias() {
         let vol = 0.20;
@@ -590,12 +703,11 @@ mod tests {
         let narrow_var = carr_madan_forward_variance(&narrow, fwd, r, t, vol_fn, bs_fn)
             .expect("narrow-grid variance");
 
-        // The corrected narrow-grid variance should be close to vol². Before
-        // the fix the same grid under-reported by several percent of variance.
+        // The strip alone under-reports by several percent of variance.
         let target = 0.04;
         assert!(
             (narrow_var - target).abs() < 0.10 * target,
-            "wing-truncation correction should keep narrow-grid variance near \
+            "the wings should keep narrow-grid variance near \
              vol²={target}, got {narrow_var}"
         );
         // And it must not collapse to a grossly low value.
@@ -722,9 +834,8 @@ mod tests {
     /// The flat Black log contract gives exactly σ² = 0.04. The 2e-4 budget
     /// (0.5% of variance) covers trapezoids at an eighth of a total standard
     /// deviation, which carry an upward bias of about (1/8)²/6 ≈ 0.26% of
-    /// variance from the kink at the forward, plus the flat wings truncated
-    /// at k_min/3 and 3·k_max. A quadrature over the five quoted strikes
-    /// alone was off by up to 1.5e-3 here.
+    /// variance from the kink at the forward. A quadrature over the five
+    /// quoted strikes alone was off by up to 1.5e-3 here.
     ///
     /// Continuity: a forward move of 0.1 points changes the replicated
     /// variance by its forward slope times 0.1. Offline evaluation of the

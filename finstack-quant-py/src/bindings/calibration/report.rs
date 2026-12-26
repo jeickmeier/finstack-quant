@@ -1,6 +1,7 @@
 //! Typed calibration report, diagnostics, quote-quality and validation-report wrappers.
 
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::extract::label;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -29,8 +30,8 @@ py_getters!(PyQuoteQuality("QuoteQuality", module = "finstack_quant.calibration.
     quote_value -> Option<f64> = s.inner.quote_value;
     residual -> f64 = s.inner.residual;
     sensitivity -> Option<f64> = s.inner.sensitivity;
-    sensitivity_unavailable_reason -> Option<&'static str> =
-        s.inner.sensitivity_unavailable_reason.map(|r| r.as_str());
+    sensitivity_unavailable_reason -> PyResult<Option<String>> =
+        s.inner.sensitivity_unavailable_reason.as_ref().map(label).transpose();
 });
 
 serde_repr!(PyQuoteQuality, "QuoteQuality");
@@ -69,8 +70,8 @@ py_getters!(PyCalibrationDiagnostics("CalibrationDiagnostics", module = "finstac
         .collect();
     condition_number -> Option<f64> = s.inner.condition_number;
     numerical_rank -> Option<usize> = s.inner.numerical_rank;
-    conditioning_unavailable_reason -> Option<&'static str> =
-        s.inner.conditioning_unavailable_reason.map(|r| r.as_str());
+    conditioning_unavailable_reason -> PyResult<Option<String>> =
+        s.inner.conditioning_unavailable_reason.as_ref().map(label).transpose();
     jacobian -> Option<Vec<Vec<Option<f64>>>> = s.inner.jacobian.clone();
     max_residual -> f64 = s.inner.max_residual;
     rms_residual -> f64 = s.inner.rms_residual;
@@ -136,8 +137,8 @@ py_getters!(PyCalibrationReport("CalibrationReport", module = "finstack_quant.ca
     worst_quote_id -> Option<String> = s.inner.worst_quote_id.clone();
     worst_quote_residual -> Option<f64> = s.inner.worst_quote_residual;
     success_tolerance -> Option<f64> = s.inner.success_tolerance;
-    solver_method -> Option<&'static str> = s.inner.solver_method.map(|method| method.as_str());
-    residual_units -> Option<&'static str> = s.inner.residual_units.map(|units| units.as_str());
+    solver_method -> PyResult<Option<String>> = s.inner.solver_method.as_ref().map(label).transpose();
+    residual_units -> PyResult<Option<String>> = s.inner.residual_units.as_ref().map(label).transpose();
 });
 
 py_py_getters!(PyCalibrationReport("CalibrationReport", module = "finstack_quant.calibration._report") |s, py, 'py| {

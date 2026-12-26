@@ -43,11 +43,11 @@ fn main() -> Result<()> {
     let command = SchemaGenerationCommand::from_env()?;
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let fixtures = fixture_artifacts()?;
-    let schemas = finstack_quant_valuations::schema::artifacts();
+    let schemas = finstack_quant_valuations::schema::artifacts_slice();
     run_schema_generator(
         manifest_dir,
         &["schemas/common", "schemas/instruments", "schemas/results"],
-        &schemas,
+        schemas,
         Some(std::path::Path::new("schemas/index.json")),
         &command,
     )?;

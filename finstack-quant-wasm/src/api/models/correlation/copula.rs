@@ -120,7 +120,7 @@ wasm_getters!(JsCopulaSpec, CopulaSpec |s| {
 /// ```
 #[wasm_bindgen(js_name = Copula)]
 pub struct JsCopula {
-    inner: Box<dyn Copula + Send + Sync>,
+    inner: Copula,
 }
 
 wasm_getters!(JsCopula, Copula |s| {

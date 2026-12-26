@@ -376,8 +376,6 @@ pub struct TotalReturnLegParams<'a> {
 ///   will propagate through PV calculations and break determinism guarantees.
 /// - **Reasonable bounds**: While there's no hard limit, returns outside [-1.0, 10.0] per period
 ///   are unusual and may indicate a bug. Returns below -1.0 imply more than 100% loss.
-///
-/// # Example Implementation
 pub trait TrsReturnModel: Send + Sync {
     /// Computes total return over a period.
     ///
@@ -805,7 +803,7 @@ fn financing_spread_decimal(financing: &FinancingLegSpec) -> finstack_quant_core
             "TRS financing spread_bp ({}) is not representable as f64",
             financing.spread_bp
         ))
-    })? / 10_000.0)
+    })? / BASIS_POINTS_PER_UNIT)
 }
 
 fn for_each_total_return_period(

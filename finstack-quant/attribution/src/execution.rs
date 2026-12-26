@@ -247,7 +247,9 @@ impl AttributionOptions {
             );
         let prepared_endpoints = match (reuses_probe, rounding_probe.value) {
             (true, Some(value_t0)) => {
-                Some((value_t0, instrument_arc.value(market_t1, self.as_of_t1)?))
+                let closing =
+                    crate::pnl_support::recorded_instrument(&instrument_arc, self.as_of_t1);
+                Some((value_t0, closing.value(market_t1, self.as_of_t1)?))
             }
             _ => None,
         };

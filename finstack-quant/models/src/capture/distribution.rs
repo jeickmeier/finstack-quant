@@ -3,7 +3,6 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::stats::quantile_sorted;
 use finstack_quant_core::{Error, Result};
-use serde::{Deserialize, Serialize};
 
 finstack_quant_core::wire_fields! {
     /// Five-number summary of one population of discounted monetary values.
@@ -38,7 +37,7 @@ finstack_quant_core::wire_fields! {
 }
 
 impl DistributionSummary {
-    /// Summarize finite monetary observations without changing their order.
+    /// Summarize finite monetary observations, sorting them in place.
     ///
     /// # Arguments
     ///
@@ -48,18 +47,8 @@ impl DistributionSummary {
     ///
     /// # Errors
     ///
-    /// Returns a validation error for invalid observations, an empty label, or
-    /// insufficient space for the sorting buffer.
-    pub fn from_values(values: &[f64], currency: Currency, population: &str) -> Result<Self> {
-        let mut copy = Vec::new();
-        copy.try_reserve_exact(values.len()).map_err(|_| {
-            Error::Validation("cannot allocate distribution statistics buffer".into())
-        })?;
-        copy.extend_from_slice(values);
-        Self::from_buffer(&mut copy, currency, population)
-    }
-
-    pub(crate) fn from_buffer(
+    /// Returns a validation error for invalid observations or an empty label.
+    pub(crate) fn from_values(
         values: &mut [f64],
         currency: Currency,
         population: &str,
@@ -109,25 +98,11 @@ impl DistributionSummary {
     }
 }
 
-impl Serialize for DistributionSummary {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        DistributionSummaryWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for DistributionSummary {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let summary = DistributionSummaryWire::deserialize(deserializer)?;
-        summary.validate().map_err(serde::de::Error::custom)?;
-        Ok(summary)
-    }
-}
+finstack_quant_core::checked_wire!(
+    DistributionSummary,
+    DistributionSummaryWire,
+    DistributionSummary::validate
+);
 
 #[cfg(test)]
 mod tests {
@@ -135,9 +110,9 @@ mod tests {
 
     #[test]
     fn captured_quantiles_keep_population_order_and_units() {
-        let values = [0.625, 0.125, 0.375, 0.5, 0.25];
+        let mut values = [0.625, 0.125, 0.375, 0.5, 0.25];
         let summary =
-            DistributionSummary::from_values(&values, Currency::USD, "retained_paths").unwrap();
+            DistributionSummary::from_values(&mut values, Currency::USD, "retained_paths").unwrap();
         assert_eq!(summary.population, "retained_paths");
         assert_eq!(summary.currency, Currency::USD);
         assert_eq!(summary.count, values.len());
@@ -146,14 +121,16 @@ mod tests {
         assert_eq!(summary.median, 0.375);
         assert_eq!(summary.percentile_75, 0.5);
         assert_eq!(summary.max, 0.625);
-        assert_eq!(values[0], 0.625);
     }
 
     #[test]
     fn captured_quantiles_interpolate_even_populations() {
-        let summary =
-            DistributionSummary::from_values(&[4., 1., 3., 2.], Currency::CAD, "estimator_groups")
-                .unwrap();
+        let summary = DistributionSummary::from_values(
+            &mut [4., 1., 3., 2.],
+            Currency::CAD,
+            "estimator_groups",
+        )
+        .unwrap();
         assert_eq!(summary.median, 2.5);
         assert_eq!(summary.percentile_25, 1.75);
         assert_eq!(summary.percentile_75, 3.25);
@@ -176,10 +153,10 @@ mod tests {
     #[test]
     fn unavailable_and_zero_are_distinct() {
         let summarize =
-            |values: &[f64]| DistributionSummary::from_values(values, Currency::USD, "paths");
-        assert!(summarize(&[]).is_err());
-        assert!(summarize(&[1., f64::NAN]).is_err());
-        let mut summary = summarize(&[0.]).unwrap();
+            |values: &mut [f64]| DistributionSummary::from_values(values, Currency::USD, "paths");
+        assert!(summarize(&mut []).is_err());
+        assert!(summarize(&mut [1., f64::NAN]).is_err());
+        let mut summary = summarize(&mut [0.]).unwrap();
         assert_eq!(summary.median, 0.);
         summary.median = f64::INFINITY;
         assert!(serde_json::to_value(summary).is_err());

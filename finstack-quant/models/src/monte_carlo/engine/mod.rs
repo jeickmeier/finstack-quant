@@ -62,4 +62,6 @@ pub(crate) use pricing::{
     DiscountedGroup, PathInputs, PathScratch, adaptive_chunk_size, build_correlation_factor,
     parallel_path_chunks,
 };
-pub(crate) use simulation::{NoiseHook, dispatch, fill_shocks, run_path_loop};
+pub(crate) use simulation::{
+    NoiseHook, PathBuffers, PathLoop, fill_shocks, run_path_events, run_path_loop,
+};

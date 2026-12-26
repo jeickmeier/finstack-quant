@@ -80,6 +80,7 @@ use crate as fi;
 #[path = "../tests/performance/cashflow_accrual_support.rs"]
 mod cashflow_accrual_support;
 
+mod balance_path;
 mod earned_interest;
 mod pre_delivery;
 
@@ -88,6 +89,7 @@ pub mod cs01_z_spread;
 pub(crate) mod floating_reset_descriptors;
 #[doc(hidden)]
 pub mod hazard01;
+pub(crate) mod oas_solve;
 pub(crate) mod rates_credit;
 
 pub mod bond;

@@ -32,8 +32,8 @@ fn maturity_date() -> Date {
 fn test_prepayment_spec_all_variants_serialize() {
     // Arrange
     let specs = vec![
-        PrepaymentModelSpec::psa(100.0),
-        PrepaymentModelSpec::constant_cpr(0.15),
+        PrepaymentModelSpec::psa(100.0).expect("valid model"),
+        PrepaymentModelSpec::constant_cpr(0.15).expect("valid model"),
     ];
 
     for spec in specs {
@@ -51,8 +51,8 @@ fn test_prepayment_spec_all_variants_serialize() {
 fn test_default_spec_all_variants_serialize() {
     // Arrange
     let specs = vec![
-        DefaultModelSpec::constant_cdr(0.02),
-        DefaultModelSpec::sda(100.0),
+        DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
+        DefaultModelSpec::sda(100.0).expect("valid model"),
     ];
 
     for spec in specs {
@@ -70,8 +70,8 @@ fn test_default_spec_all_variants_serialize() {
 fn test_recovery_spec_all_variants_serialize() {
     // Arrange
     let specs = vec![
-        RecoveryModelSpec::with_lag(0.70, 12),
-        RecoveryModelSpec::with_lag(0.40, 18),
+        RecoveryModelSpec::with_lag(0.70, 12).expect("valid model"),
+        RecoveryModelSpec::with_lag(0.40, 18).expect("valid model"),
     ];
 
     for spec in specs {
@@ -146,8 +146,8 @@ fn test_rmbs_credit_model_serialization() {
     .expect("valid structured-credit dates");
 
     // Set the credit model
-    rmbs.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5);
-    rmbs.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01);
+    rmbs.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
+    rmbs.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01).expect("valid model");
 
     // Act
     let json = serde_json::to_string(&rmbs).expect("Serialization failed");
@@ -157,11 +157,11 @@ fn test_rmbs_credit_model_serialization() {
     // Assert
     assert_eq!(
         deserialized.credit_model.prepayment_spec,
-        PrepaymentModelSpec::psa(1.5)
+        PrepaymentModelSpec::psa(1.5).expect("valid model")
     );
     assert_eq!(
         deserialized.credit_model.default_spec,
-        DefaultModelSpec::constant_cdr(0.01)
+        DefaultModelSpec::constant_cdr(0.01).expect("valid model")
     );
 }
 
@@ -170,7 +170,7 @@ fn test_rmbs_credit_model_serialization() {
 #[test]
 fn test_prepayment_spec_json_format() {
     // Arrange
-    let spec = PrepaymentModelSpec::psa(150.0);
+    let spec = PrepaymentModelSpec::psa(150.0).expect("valid model");
 
     // Act
     let json = serde_json::to_string(&spec).unwrap();
@@ -185,7 +185,7 @@ fn test_prepayment_spec_json_format() {
 #[test]
 fn test_default_spec_json_format() {
     // Arrange
-    let spec = DefaultModelSpec::constant_cdr(0.02);
+    let spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
 
     // Act
     let json = serde_json::to_string(&spec).unwrap();
@@ -198,7 +198,7 @@ fn test_default_spec_json_format() {
 #[test]
 fn test_recovery_spec_json_format() {
     // Arrange
-    let spec = RecoveryModelSpec::with_lag(0.70, 12);
+    let spec = RecoveryModelSpec::with_lag(0.70, 12).expect("valid model");
 
     // Act
     let json = serde_json::to_string(&spec).unwrap();
@@ -346,14 +346,15 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         .with_tag("full")
         .with_meta("book", "structured_credit");
 
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(175.0);
-    deal.credit_model.default_spec = DefaultModelSpec::sda(125.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.55, 10);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(175.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::sda(125.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.55, 10).expect("valid model");
 
-    deal.market_conditions =
+    deal.market_conditions = Some(
         finstack_quant_valuations::instruments::fixed_income::structured_credit::MarketConditions {
             refi_rate: 0.035,
-        };
+        },
+    );
 
     deal.deal_metadata =
         finstack_quant_valuations::instruments::fixed_income::structured_credit::Metadata {
@@ -365,7 +366,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         };
 
     deal.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
-        PrepaymentModelSpec::psa(1.1),
+        PrepaymentModelSpec::psa(1.1).expect("valid model"),
         0.25,
         0.12,
     ));
@@ -376,7 +377,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.025, 0.35));
     deal.credit_model.correlation_structure =
-        Some(CorrelationStructure::sectored(0.28, 0.12, -0.18).expect("valid correlation"));
+        Some(CorrelationStructure::sectored(0.28, 0.12).expect("valid correlation"));
 
     let swap = crate::instruments::test_support::rates::usd_irs_swap(
         InstrumentId::new("HEDGE-SWAP"),
@@ -465,8 +466,8 @@ fn test_structured_credit_full_feature_json_roundtrip() {
 
     // Market and credit factors
     assert_eq!(
-        original.market_conditions.refi_rate,
-        parsed.market_conditions.refi_rate
+        original.market_conditions.as_ref().map(|m| m.refi_rate),
+        parsed.market_conditions.as_ref().map(|m| m.refi_rate)
     );
 
     // Instrument tags
@@ -779,7 +780,9 @@ fn retired_behavior_and_credit_factor_channels_are_rejected() {
 #[test]
 // schema-rejection-test: fees.trustee_fee_annual (now fees.trustee_fee)
 fn retired_trustee_fee_annual_key_is_rejected() {
-    let deal = build_full_feature_structured_credit().with_standard_fees();
+    let deal = build_full_feature_structured_credit()
+        .with_standard_fees()
+        .expect("starter fees");
     let mut v = serde_json::to_value(InstrumentEnvelope {
         schema: finstack_quant_valuations::instruments::envelope::InstrumentSchema::CURRENT,
         instrument: InstrumentJson::StructuredCredit(Box::new(deal)),

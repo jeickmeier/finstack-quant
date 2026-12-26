@@ -1,19 +1,35 @@
 //! Bond price, yield, spread, duration, and risk metric calculations.
 //!
 use crate::bond::Bond;
-use finstack_quant_core::math::solver::BrentSolver;
+use crate::oas_solve::{check_held_today, largest_oas_bp, solve_oas_bp};
+use crate::rates_credit::CreditFactor;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-
-/// OAS root tolerance in basis points (0.01 bp precision on OAS).
-const OAS_TOLERANCE: f64 = 1e-6;
-/// Iteration cap for the Brent OAS solve; Brent typically converges in 10-20.
-const OAS_MAX_ITERATIONS: usize = 50;
-/// Initial bracket width in basis points for the OAS root search.
-const OAS_INITIAL_BRACKET_BP: f64 = 1000.0;
 
 #[cfg(test)]
 thread_local! {
     static OAS_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The bond without call friction and the bond without calls, when friction
+/// applies. Their OAS values bound the search under friction.
+fn friction_limits(bond: &Bond) -> Option<(Bond, Bond)> {
+    let friction = |bond: &mut Bond| {
+        bond.instrument_pricing_overrides
+            .model_config
+            .call_friction_cents
+            .take()
+    };
+    let mut frictionless = bond.clone();
+    if friction(&mut frictionless).unwrap_or(0.0) <= 0.0 {
+        return None;
+    }
+    let mut uncalled = frictionless.clone();
+    let mut callable = uncalled.return_floor.take().is_some();
+    if let Some(rights) = &mut uncalled.call_put {
+        callable |= !rights.calls.is_empty();
+        rights.calls.clear();
+    }
+    callable.then_some((frictionless, uncalled))
 }
 
 /// Resolve the bond's OAS from any supported price-driving quote.
@@ -26,40 +42,73 @@ pub(crate) fn oas_decimal_from_quote_overrides(
     bond: &Bond,
     context: &MetricContext,
 ) -> finstack_quant_core::Result<Option<f64>> {
-    bond.instrument_pricing_overrides.market_quotes.validate()?;
-    if let Some(oas) = bond.instrument_pricing_overrides.market_quotes.quoted_oas {
-        return Ok(Some(oas));
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    quotes.validate()?;
+    match quotes.quoted_oas {
+        Some(oas) => Ok(Some(oas)),
+        None => spread_from_quote(bond, context, CreditFactor::Spread),
     }
+}
 
+/// Continuously compounded spread, as a decimal, at which the default model
+/// (`hazard_rate` or `rates_credit`) reproduces the bond's quote.
+///
+/// It is what the quote pays beyond the hazard curve's default losses, so it is
+/// near zero when the bond trades in line with its curve. Curve risk needs the
+/// default model at the market price and holds this spread. It is not an OAS and
+/// is never reported.
+pub(crate) fn curve_fit_spread(
+    bond: &Bond,
+    context: &MetricContext,
+) -> finstack_quant_core::Result<f64> {
+    spread_from_quote(bond, context, CreditFactor::Default)?.ok_or_else(|| {
+        finstack_quant_core::Error::Internal("bond risk found no quote to fit its spread to".into())
+    })
+}
+
+/// Value today at a quoted OAS, with a right that could be exercised today
+/// withheld, so that it depends on the spread even when that right is used.
+fn value_held_at_oas(
+    bond: &Bond,
+    context: &MetricContext,
+    model: finstack_quant_valuations_core::pricer::ModelKey,
+    standard_dispatch: bool,
+    oas: f64,
+) -> finstack_quant_core::Result<f64> {
+    use crate::bond::pricing::tree::{TreePricer, bond_tree_settings};
+    let market = context.curves.as_ref();
+    finstack_quant_models::capture::without_capture(|| {
+        if standard_dispatch
+            && model == finstack_quant_valuations_core::pricer::ModelKey::RatesCredit
+        {
+            bond.validate_model_contract(model, market)?;
+            let mut prepared = TreePricer::rates_credit(
+                bond_tree_settings(bond),
+                CreditFactor::Spread,
+            )
+            .prepare(bond, market, context.as_of)?;
+            prepared.set_exercise_today(false);
+            return Ok(prepared.price(oas * 10_000.0)?.amount);
+        }
+        crate::bond::metrics::reprice_selected(context, bond, model, market, context.as_of)
+    })
+}
+
+/// Solve the spread that reproduces the bond's quote.
+///
+/// `factor` says what the spread is under a model that reads a hazard curve: the
+/// whole OAS, or a spread on top of default losses. A quoted OAS values the bond
+/// on the valuation date, so its default-model spread is solved there. Every
+/// other quote is for settlement. `None` without a quote.
+fn spread_from_quote(
+    bond: &Bond,
+    context: &MetricContext,
+    factor: CreditFactor,
+) -> finstack_quant_core::Result<Option<f64>> {
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    quotes.validate()?;
     let model = crate::bond::metrics::active_model(context, bond);
     let pricing_dispatch = context.clone_pricer_dispatch();
-    let Some(dirty_at_quote) =
-        crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides(
-            bond,
-            context.curves.as_ref(),
-            context.as_of,
-            model,
-            Some(&pricing_dispatch),
-        )?
-    else {
-        return Ok(None);
-    };
-    let config = crate::bond::pricing::tree::bond_tree_settings(bond);
-    let quote_context = crate::bond::pricing::settlement::QuoteDateContext::new(
-        bond,
-        context.curves.as_ref(),
-        context.as_of,
-    )?;
-    let market_at_quote = quote_context.oas_market(bond, &context.curves, context.as_of)?;
-    let mut trial_template = bond.clone();
-    crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut trial_template);
-    // A precision target belongs to the final estimate. Enforcing it on every
-    // noisy root trial can reject a valid OAS before the solver reaches it.
-    let final_ci_target = trial_template
-        .instrument_pricing_overrides
-        .model_config
-        .mc_target_ci_half_width
-        .take();
     // The fixed-income family's tree models calibrate once and reprice the
     // prepared lattice per root trial. A custom registry stays authoritative
     // and is repriced through its own dispatch.
@@ -72,6 +121,48 @@ pub(crate) fn oas_decimal_from_quote_overrides(
             model,
         ),
     };
+    let quoted_oas = quotes
+        .quoted_oas
+        .filter(|_| factor == CreditFactor::Default);
+    let (dirty_at_quote, quote_date, market_at_quote) = if let Some(oas) = quoted_oas {
+        (
+            value_held_at_oas(bond, context, model, standard_dispatch, oas)?,
+            context.as_of,
+            context.curves.as_ref().clone(),
+        )
+    } else {
+        let Some(dirty) =
+            crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides(
+                bond,
+                context.curves.as_ref(),
+                context.as_of,
+                model,
+                Some(&pricing_dispatch),
+            )?
+        else {
+            return Ok(None);
+        };
+        let quote_context = crate::bond::pricing::settlement::QuoteDateContext::new(
+            bond,
+            context.curves.as_ref(),
+            context.as_of,
+        )?;
+        (
+            dirty,
+            quote_context.quote_date,
+            quote_context.oas_market(bond, &context.curves, context.as_of)?,
+        )
+    };
+    let config = crate::bond::pricing::tree::bond_tree_settings(bond);
+    let mut trial_template = bond.clone();
+    crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut trial_template);
+    // A precision target belongs to the final estimate. Enforcing it on every
+    // noisy root trial can reject a valid OAS before the solver reaches it.
+    let final_ci_target = trial_template
+        .instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width
+        .take();
     let (prepared_tree, prepared_hazard) = if standard_dispatch
         && trial_template
             .scenario_pricing_overrides
@@ -82,42 +173,32 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         use crate::bond::pricing::tree::{TreePricer, bond_tree_config};
         use finstack_quant_valuations_core::pricer::ModelKey;
         match model {
-            ModelKey::Tree => {
+            ModelKey::Tree | ModelKey::RatesCredit => {
                 trial_template.validate_model_contract(model, context.curves.as_ref())?;
-                let pricer =
-                    TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?);
-                (
-                    Some(pricer.prepare(
-                        &trial_template,
-                        &market_at_quote,
-                        quote_context.quote_date,
-                    )?),
-                    None,
-                )
+                let pricer = if model == ModelKey::Tree {
+                    TreePricer::with_config(bond_tree_config(bond, context.curves.as_ref())?)
+                } else {
+                    TreePricer::rates_credit(config, factor)
+                };
+                let prepare = |bond: &Bond| pricer.prepare(bond, &market_at_quote, quote_date);
+                let limits = friction_limits(&trial_template)
+                    .map(|(frictionless, uncalled)| {
+                        Ok::<_, finstack_quant_core::Error>((
+                            prepare(&frictionless)?,
+                            prepare(&uncalled)?,
+                        ))
+                    })
+                    .transpose()?;
+                (Some((prepare(&trial_template)?, limits)), None)
             }
-            ModelKey::RatesCredit => {
-                trial_template.validate_model_contract(model, context.curves.as_ref())?;
-                let pricer = TreePricer::rates_credit(config);
-                (
-                    Some(pricer.prepare(
-                        &trial_template,
-                        &market_at_quote,
-                        quote_context.quote_date,
-                    )?),
-                    None,
-                )
-            }
-            ModelKey::HazardRate => {
+            ModelKey::HazardRate if factor == CreditFactor::Default => {
                 trial_template.validate_model_contract(model, context.curves.as_ref())?;
                 trial_template
                     .instrument_pricing_overrides
                     .market_quotes
                     .validate()?;
-                let prepared = PreparedHazardBond::prepare(
-                    &trial_template,
-                    &market_at_quote,
-                    quote_context.quote_date,
-                )?;
+                let prepared =
+                    PreparedHazardBond::prepare(&trial_template, &market_at_quote, quote_date)?;
                 (None, Some(prepared))
             }
             _ => (None, None),
@@ -126,34 +207,78 @@ pub(crate) fn oas_decimal_from_quote_overrides(
         (None, None)
     };
 
-    let objective = |oas_bp: f64| -> finstack_quant_core::Result<f64> {
-        let priced = if let Some(prepared) = prepared_tree.as_ref() {
-            prepared.price(oas_bp).map(|outcome| outcome.amount)
-        } else if let Some(prepared) = prepared_hazard.as_ref() {
-            prepared.price_with_oas(&market_at_quote, oas_bp / 10_000.0)
-        } else {
-            let mut trial = trial_template.clone();
-            trial.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas_bp / 10_000.0);
-            crate::bond::metrics::reprice_selected(
-                context,
-                &trial,
-                model,
-                &market_at_quote,
-                quote_context.quote_date,
-            )
-        };
-        priced.map(|value| value - dirty_at_quote)
+    let set_spread = |trial: &mut Bond, spread: f64| match factor {
+        CreditFactor::Spread => {
+            trial.instrument_pricing_overrides.market_quotes.quoted_oas = Some(spread);
+        }
+        CreditFactor::Default => trial.curve_fit_spread = Some(spread),
     };
+
     #[cfg(test)]
     OAS_SOLVES.with(|calls| calls.set(calls.get() + 1));
     let oas_bp = finstack_quant_models::capture::without_capture(|| {
-        BrentSolver::new(OAS_TOLERANCE, OAS_MAX_ITERATIONS)?.solve(
-            objective,
-            0.0,
-            -10_000.0,
-            20_000.0,
-            OAS_INITIAL_BRACKET_BP,
-            20,
+        if let Some((mut prepared, limits)) = prepared_tree {
+            let instrument = format!("Bond '{}'", bond.id);
+            // Whether a right is used today at a quoted OAS is already known.
+            let exercise_today = prepared.has_exercise_today() && quoted_oas.is_none();
+            prepared.set_exercise_today(false);
+            let held_today = |oas| Ok(prepared.price(oas)?.amount);
+            let oas_bp = if let Some((mut frictionless, uncalled)) = limits {
+                frictionless.set_exercise_today(false);
+                let limits_bp = (
+                    solve_oas_bp(|oas| Ok(frictionless.price(oas)?.amount), dirty_at_quote)?,
+                    solve_oas_bp(|oas| Ok(uncalled.price(oas)?.amount), dirty_at_quote)?,
+                );
+                let days = (bond.maturity - quote_date).whole_days();
+                largest_oas_bp(
+                    &instrument,
+                    held_today,
+                    dirty_at_quote,
+                    limits_bp,
+                    days as f64 / 365.0,
+                )?
+            } else {
+                solve_oas_bp(held_today, dirty_at_quote)?
+            };
+            if exercise_today {
+                let held_today = held_today(oas_bp)?;
+                prepared.set_exercise_today(true);
+                let repriced = prepared.price(oas_bp)?.amount;
+                let callable = bond
+                    .call_put
+                    .as_ref()
+                    .is_some_and(|rights| !rights.calls.is_empty());
+                check_held_today(
+                    &instrument,
+                    oas_bp,
+                    dirty_at_quote,
+                    held_today,
+                    repriced,
+                    if callable {
+                        "An issuer who does not call at this price needs call_friction_cents"
+                    } else {
+                        ""
+                    },
+                )?;
+            }
+            return Ok(oas_bp);
+        }
+        solve_oas_bp(
+            |oas_bp| {
+                if let Some(prepared) = prepared_hazard.as_ref() {
+                    return prepared.price_with_spread(&market_at_quote, oas_bp / 10_000.0);
+                }
+                let mut trial = trial_template.clone();
+                set_spread(&mut trial, oas_bp / 10_000.0);
+                crate::bond::metrics::reprice_selected(
+                    context,
+                    &trial,
+                    model,
+                    &market_at_quote,
+                    quote_date,
+                )
+            },
+            dirty_at_quote,
         )
     })?;
     let oas_decimal = oas_bp / 10_000.0;
@@ -164,16 +289,13 @@ pub(crate) fn oas_decimal_from_quote_overrides(
             .instrument_pricing_overrides
             .model_config
             .mc_target_ci_half_width = Some(target);
-        final_trial
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_oas = Some(oas_decimal);
+        set_spread(&mut final_trial, oas_decimal);
         crate::bond::metrics::reprice_selected(
             context,
             &final_trial,
             model,
             &market_at_quote,
-            quote_context.quote_date,
+            quote_date,
         )?;
     }
 
@@ -182,14 +304,22 @@ pub(crate) fn oas_decimal_from_quote_overrides(
 
 /// Calculates Option-Adjusted Spread for bonds with embedded options.
 ///
-/// Uses the model selected by the metric context: scalar discounting or
-/// hazard-rate pricing for non-callable bonds, a short-rate tree for `tree`,
-/// and the joint rates-credit model for `rates_credit`. The option models value
-/// call, put, and return-floor rights and solve for the spread (in
-/// **decimal units**, e.g. `0.01 = 100bp`) that makes the model price equal to
-/// the market price.
+/// The OAS is the bond's **whole spread** over the risk-free curve after removing
+/// its embedded rights, the market-standard figure: one constant spread (in
+/// **decimal units**, e.g. `0.01 = 100bp`) at which the promised cash is worth
+/// the market price. It pays for default risk as well as everything else, so the
+/// level of a hazard curve does not enter it under any model.
+///
+/// Uses the model selected by the metric context. `discounting` and
+/// `hazard_rate` discount the promised cash of a non-callable bond. `tree` moves
+/// the short rate and values call, put, and return-floor rights. `rates_credit`
+/// also moves the bond's spread, by `(1 - recovery) * hazard_sigma` a year.
 ///
 /// OAS accounts for embedded exercise rights through model-consistent rollback.
+/// Rights exercisable at settlement are withheld while solving, because they
+/// make the price flat at the strike. A quote at which one would be exercised
+/// at once is an error. With call friction the price also jumps, and the result
+/// is the largest OAS found that reproduces the quote to 5 cents per 100.
 ///
 /// # Dependencies
 ///
@@ -399,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn quoted_risk_metrics_share_one_oas_solve_in_any_order() {
+    fn quoted_risk_metrics_share_one_spread_solve_in_any_order() {
         use finstack_quant_core::dates::{DayCount, StubKind};
         use finstack_quant_core::market_data::term_structures::HazardCurve;
         use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
@@ -432,12 +562,7 @@ mod tests {
             InstrumentPricingOverrides::default().with_quoted_oas(0.001),
         ] {
             bond.instrument_pricing_overrides = quote;
-            let expected = usize::from(
-                bond.instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_oas
-                    .is_none(),
-            );
+            let quoted_oas = bond.instrument_pricing_overrides.market_quotes.quoted_oas;
             let mut prior = None;
             for menu in [
                 vec![MetricId::Dv01, MetricId::BucketedDv01],
@@ -448,6 +573,10 @@ mod tests {
                 let result = bond
                     .price_with_metrics(&market, as_of, &menu, Default::default())
                     .expect("quoted hazard-rate risk");
+                // Curve risk shares one solve on the default model. An OAS is
+                // another spread, solved only when it is not the quote itself.
+                let expected =
+                    1 + usize::from(quoted_oas.is_none() && menu.contains(&MetricId::Oas));
                 assert_eq!(OAS_SOLVES.with(std::cell::Cell::get), expected, "{menu:?}");
                 let risks = [MetricId::Dv01, MetricId::BucketedDv01].map(|id| result.measures[&id]);
                 assert!(
@@ -533,10 +662,10 @@ mod tests {
             .expect("custom-model OAS solve")
             .expect("price-driving quote");
         // Independent ACT/365F PV solve for the ten USNY semiannual
-        // coupons and USD 1,000 principal, 4% flat rate and 2% hazard
-        // with zero recovery, to USD 980.
+        // coupons and USD 1,000 principal at a 4% flat rate plus the
+        // semiannual spread, to USD 980. The 2% hazard is part of that spread.
         assert!(
-            (solved + 0.016005211938514938).abs() < 1e-10,
+            (solved - 0.004079561022555241).abs() < 1e-10,
             "solved={solved}"
         );
         assert!(

@@ -1,4 +1,4 @@
-use super::super::tree_framework::{NodeState, TreeValuator};
+use super::super::tree_framework::{LatticeSpread, NodeClaim, NodeState, TreeValuator};
 use super::tree::held_node_terms;
 use finstack_quant_core::{Error, Result};
 
@@ -126,8 +126,7 @@ fn extrema_correlation_scan_matches_independent_exhaustive_bounds() {
         ..Default::default()
     });
     tree.calibrate(&market("sloped_5y_16")).expect("calibrate");
-    let dt = tree.calibrated_dt().expect("dt");
-    let (extrema_lo, extrema_hi, _) = tree.scan_correlation_feasibility(dt, None);
+    let (extrema_lo, extrema_hi, _) = tree.scan_correlation_feasibility(None);
 
     // Exhaustive offline Frechet bounds over the independently fitted
     // rate and hazard nodes. Tolerance reflects binary64 probability rounding.
@@ -538,7 +537,7 @@ fn infeasible_correlation_fails_at_calibration_with_bound() {
         .calibrate(&market("sloped_5y_40"))
         .expect("a correlation inside the reported bound must calibrate");
     feasible
-        .price_with_node_coupons(0.0, &TerminalClaim(1.0), &[])
+        .price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
         .expect("and must price");
 }
 
@@ -557,7 +556,7 @@ fn hazard_floor_saturation_reports_binding_floor() {
         .expect("calibrate calm");
     let calm_saturation = calm.hazard_floor_saturation();
     assert!(
-        !calm_saturation.is_saturated(),
+        calm_saturation.max_mass_at_floor == 0.0,
         "a small absolute hazard vol must not floor: {calm_saturation:?}"
     );
     assert_eq!(calm_saturation.unreachable_steps, 0);
@@ -574,7 +573,7 @@ fn hazard_floor_saturation_reports_binding_floor() {
         .expect("calibrate violent");
     let violent_saturation = violent.hazard_floor_saturation();
     assert!(
-        violent_saturation.is_saturated() && violent_saturation.max_mass_at_floor > 0.25,
+        violent_saturation.max_mass_at_floor > 0.25,
         "an absurd absolute hazard vol must report heavy floor saturation: \
          {violent_saturation:?}"
     );
@@ -711,7 +710,7 @@ fn variance_retention_matches_independent_node_scan() {
         tree.calibrate(&market(scenario)).unwrap();
         let retention = tree.rate_variance_retention();
         assert_eq!(retention.total_nodes, count);
-        assert!(!retention.has_clamped_nodes());
+        assert_eq!(retention.clamped_nodes, 0);
         assert!(
             (retention.min_retention - expected).abs() < 1e-12,
             "{scenario} kappa={kappa} {retention:?}"
@@ -761,8 +760,9 @@ fn long_horizon_clamping_is_reported_not_silent() {
     short
         .calibrate(&market("sloped_5y_40"))
         .expect("calibrate short");
-    assert!(
-        !short.rate_variance_retention().has_clamped_nodes(),
+    assert_eq!(
+        short.rate_variance_retention().clamped_nodes,
+        0,
         "kappa*T = 0.75 must not clamp: {:?}",
         short.rate_variance_retention()
     );
@@ -779,7 +779,7 @@ fn long_horizon_clamping_is_reported_not_silent() {
         .expect("calibrate long");
     let retention = long.rate_variance_retention();
     assert!(
-        retention.has_clamped_nodes(),
+        retention.clamped_nodes > 0,
         "kappa*T = 1.5 must clamp the lattice wings: {retention:?}"
     );
     assert_eq!(
@@ -787,9 +787,8 @@ fn long_horizon_clamping_is_reported_not_silent() {
         "a clamped marginal has zero conditional variance"
     );
     assert!(
-        retention.clamped_share() > 0.0 && retention.clamped_share() < 1.0,
-        "clamping must hit the wings, not the whole lattice: {}",
-        retention.clamped_share()
+        retention.clamped_nodes < retention.total_nodes,
+        "clamping must hit the wings, not the whole lattice: {retention:?}"
     );
 }
 
@@ -839,7 +838,7 @@ fn zero_volatility_factors_are_deterministic_limits() {
             ..RatesCreditConfig::default()
         });
         tree.calibrate(&market("sloped_5y_40")).expect("calibrate");
-        tree.price_with_node_coupons(0.0, &TerminalClaim(1.0), &[])
+        tree.price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
             .expect("price")
     };
 
@@ -921,25 +920,25 @@ fn remediation_joint_invalid_oas_is_rejected() {
     tree.calibrate(&market("sloped_2y_4")).unwrap();
     for bp in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
         assert!(
-            tree.price_with_node_coupons(bp, &TerminalClaim(1.0), &[])
+            tree.price_with_node_coupons(LatticeSpread::continuous(bp), &TerminalClaim(1.0), &[])
                 .is_err()
         );
     }
 }
 
 impl TreeValuator for TerminalClaim {
-    fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+    fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         assert_eq!(
             (state.interest_rate, state.hazard_rate, state.df),
             (None, None, None)
         );
-        Ok(self.0)
+        Ok(NodeClaim::settled(self.0))
     }
-    fn value_at_node(&self, state: &NodeState, continuation: f64, _dt: f64) -> Result<f64> {
+    fn claim_at_node(&self, state: &NodeState, continuation: f64, _dt: f64) -> Result<NodeClaim> {
         assert!(state.interest_rate.expect("departing rate").is_finite());
         assert!(state.hazard_rate.expect("departing hazard") >= 0.);
         assert!(state.df.expect("departing discount") > 0.);
-        Ok(continuation)
+        Ok(NodeClaim::settled(continuation))
     }
 }
 
@@ -1089,8 +1088,12 @@ fn pure_forward_increment_folds_to_zero_without_correlation() {
         tree.calibrate(&market("sloped_5y_40"))
             .expect("calibration");
         let oas_bp = 175.0;
-        tree.price_with_node_coupons(oas_bp, &valuator, std::slice::from_ref(&coupon))
-            .expect("pricing")
+        tree.price_with_node_coupons(
+            LatticeSpread::continuous(oas_bp),
+            &valuator,
+            std::slice::from_ref(&coupon),
+        )
+        .expect("pricing")
     };
 
     let uncorrelated = price_with_rho(0.0);
@@ -1148,14 +1151,18 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
     // hazard intervals. The 1e-8 cash tolerance covers binary64 rounding
     // of the one million notional on each independent route.
     let reset_values = tree
-        .folded_increment_values(&coupon, 0.0125)
+        .folded_increment_values(&coupon, &LatticeSpread::continuous(125.0))
         .expect("folded claim");
     assert_eq!(reset_values.len(), 9);
     for value in reset_values {
         assert!((value - 56393.94967676732).abs() < 1e-8, "{value}");
     }
     let price = tree
-        .price_with_node_coupons(oas_bp, &TerminalClaim(0.), &[coupon])
+        .price_with_node_coupons(
+            LatticeSpread::continuous(oas_bp),
+            &TerminalClaim(0.),
+            &[coupon],
+        )
         .expect("node coupon");
     assert!((price - 54910.29645791807).abs() < 1e-8, "{price}");
 }
@@ -1171,7 +1178,11 @@ fn empty_node_coupons_match_plain_price() {
     });
     tree.calibrate(&market("sloped_5y_30")).unwrap();
     let price = tree
-        .price_with_node_coupons(0., &TerminalClaim(1_000_000.), &[])
+        .price_with_node_coupons(
+            LatticeSpread::continuous(0.),
+            &TerminalClaim(1_000_000.),
+            &[],
+        )
         .expect("plain price");
     assert!((price - 780_000.).abs() < 1e-8);
 }
@@ -1206,7 +1217,11 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         ..base.clone()
     };
     let err = tree
-        .price_with_node_coupons(0.0, &valuator, std::slice::from_ref(&collapsed))
+        .price_with_node_coupons(
+            LatticeSpread::continuous(0.0),
+            &valuator,
+            std::slice::from_ref(&collapsed),
+        )
         .expect_err("collapsed reset/payment must be rejected");
     assert!(
         err.to_string().contains("too coarse"),
@@ -1218,8 +1233,12 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         ..base.clone()
     };
     assert!(
-        tree.price_with_node_coupons(0.0, &valuator, std::slice::from_ref(&beyond))
-            .is_err()
+        tree.price_with_node_coupons(
+            LatticeSpread::continuous(0.0),
+            &valuator,
+            std::slice::from_ref(&beyond)
+        )
+        .is_err()
     );
 
     let bad_accrual = NodeCoupon {
@@ -1227,8 +1246,12 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         ..base
     };
     assert!(
-        tree.price_with_node_coupons(0.0, &valuator, std::slice::from_ref(&bad_accrual))
-            .is_err()
+        tree.price_with_node_coupons(
+            LatticeSpread::continuous(0.0),
+            &valuator,
+            std::slice::from_ref(&bad_accrual)
+        )
+        .is_err()
     );
 }
 
@@ -1248,7 +1271,7 @@ fn rates_credit_calibrated_prices_positive() {
     let oas_bp = 0.0;
     let val = TerminalClaim(1.0);
     let price = tree
-        .price_with_node_coupons(oas_bp, &val, &[])
+        .price_with_node_coupons(LatticeSpread::continuous(oas_bp), &val, &[])
         .expect("should succeed");
     assert!((price - 0.78).abs() < 1e-12);
 }
@@ -1272,7 +1295,7 @@ fn calibration_quality_zcb_repricing() {
     let oas_bp = 0.0;
     let val = TerminalClaim(1.0);
     let tree_price = tree
-        .price_with_node_coupons(oas_bp, &val, &[])
+        .price_with_node_coupons(LatticeSpread::continuous(oas_bp), &val, &[])
         .expect("price");
     let market_df = 0.78;
 
@@ -1302,7 +1325,7 @@ fn assert_survival_folds(tree: &RatesCreditTree, first_survival: f64, reference:
             params: FloatingRateParams::default(),
         };
         let price = tree
-            .price_with_node_coupons(0., &TerminalClaim(0.), &[coupon])
+            .price_with_node_coupons(LatticeSpread::continuous(0.), &TerminalClaim(0.), &[coupon])
             .expect("production survival fold");
         assert!(
             (price - expected).abs() < 1e-8,
@@ -1336,7 +1359,7 @@ fn near_zero_rates_with_mean_reversion_price_finitely() {
     tree.calibrate(&market("near_zero")).expect("calibration");
 
     let price = tree
-        .price_with_node_coupons(0.0, &TerminalClaim(1.0), &[])
+        .price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
         .expect("pricing should succeed");
 
     assert!((price - 0.999998000002).abs() < 1e-12, "price={price}");
@@ -1368,7 +1391,7 @@ fn calibration_reprices_disc_curve_with_rate_mean_reversion() {
         tree.calibrate(&market("sloped_5y_60")).expect("calibrate");
 
         let price = tree
-            .price_with_node_coupons(0.0, &TerminalClaim(1.0), &[])
+            .price_with_node_coupons(LatticeSpread::continuous(0.0), &TerminalClaim(1.0), &[])
             .expect("price");
         let market_df = 0.78;
         assert!(
@@ -1554,7 +1577,7 @@ fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_inter
     assert!((state.short_rate + 0.01).abs() < 1e-13);
     assert!((state.discount_to_next - 1.010050167084168).abs() < 1e-14);
     let pv = tree
-        .price_with_node_coupons(0., &TerminalClaim(0.), &[coupon])
+        .price_with_node_coupons(LatticeSpread::continuous(0.), &TerminalClaim(0.), &[coupon])
         .expect("floorlet");
     assert!((pv - 1015117.2942587753).abs() < 1e-6, "{pv}");
 }
@@ -1581,7 +1604,8 @@ fn captured_joint_topology_and_rollback_share_the_calibrated_states() -> Result<
     };
     let ((), topology) = with_capture(Some(&request), || tree.capture_topology())?;
     let topology = topology.expect("captured").tree.expect("topology");
-    let price = || tree.price_with_node_coupons(125.0, &TerminalClaim(1.), &[]);
+    let price =
+        || tree.price_with_node_coupons(LatticeSpread::continuous(125.0), &TerminalClaim(1.), &[]);
     let uncaptured = price()?;
     let expected = 0.9480746884741261;
     let (actual, rollback) = with_capture(Some(&request), price)?;
@@ -1662,12 +1686,20 @@ fn rates_credit_rollback_matches_forward_state_prices() {
         .expect("calibration");
     let oas_bp = 175.0;
     let price = tree
-        .price_with_node_coupons(oas_bp, &TerminalClaim(1.), std::slice::from_ref(&coupon))
+        .price_with_node_coupons(
+            LatticeSpread::continuous(oas_bp),
+            &TerminalClaim(1.),
+            std::slice::from_ref(&coupon),
+        )
         .expect("price");
     // The floating increment is negative here. Assert its price separately
     // to catch a missed reset even when the unit zero dominates.
     let reset = tree
-        .price_with_node_coupons(oas_bp, &TerminalClaim(0.), &[coupon])
+        .price_with_node_coupons(
+            LatticeSpread::continuous(oas_bp),
+            &TerminalClaim(0.),
+            &[coupon],
+        )
         .expect("pure reset");
     assert!(
         (reset - (-0.0014649248264687002)).abs() < 1e-12,

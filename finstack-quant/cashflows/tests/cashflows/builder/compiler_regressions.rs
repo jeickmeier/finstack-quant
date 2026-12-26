@@ -26,10 +26,13 @@ fn spec(issue: &str, maturity: &str) -> Value {
     })
 }
 
-fn build(value: Value, market: Option<&MarketContext>) -> CashFlowSchedule {
+fn build(value: Value, market: Option<(&MarketContext, &str)>) -> CashFlowSchedule {
     serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("valid build spec")
-        .build(market, None)
+        .build(
+            market.map(|(market, _)| market),
+            market.map(|(_, as_of)| date(as_of)),
+        )
         .expect("valid schedule")
 }
 
@@ -606,7 +609,7 @@ fn overnight_spec() -> Value {
         "index_id": "RFR", "forward_curve_id": "RFR", "spread_bp": "0",
         "reset_frequency": {"count": 3, "unit": "months"}, "reset_lag_days": 0,
         "compounding": {"compounded_in_arrears": {"lookback_days": 0}},
-        "overnight_index_constraints": "period"
+        "overnight_index_constraints": "period", "overnight_basis": "act_360"
     });
     value["principal_events"] = json!([{
         "date": "2025-01-07", "payment_date": "2025-01-07", "kind": "amortization",
@@ -642,7 +645,7 @@ fn assert_segment_cash(schedule: &CashFlowSchedule, payment: &str, expected: &[f
 #[test]
 fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
     let market = overnight_market();
-    let unbounded = build(overnight_spec(), Some(&market));
+    let unbounded = build(overnight_spec(), Some((&market, "2025-01-06")));
     // Two daily deposits at 10% and 0%. The period accrues at 5% before
     // bounds. A binding bound shifts each day by 200 bp on USD 1m / 0.5m.
     // Same-date cash rows appear in ascending amount order.
@@ -660,7 +663,7 @@ fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
     ] {
         let mut value = overnight_spec();
         value["coupon_program"][0]["spec"]["rate_spec"][field] = json!(bound);
-        let schedule = build(value, Some(&market));
+        let schedule = build(value, Some((&market, "2025-01-06")));
         assert_segment_cash(&schedule, "2025-01-08", &expected);
     }
 }
@@ -672,7 +675,7 @@ fn overnight_daily_bounds_are_applied_before_compounding() {
     let rate = &mut value["coupon_program"][0]["spec"]["rate_spec"];
     rate["overnight_index_constraints"] = json!("daily");
     rate["index_cap_bp"] = json!("600");
-    let schedule = build(value, Some(&market));
+    let schedule = build(value, Some((&market, "2025-01-06")));
     assert_segment_cash(&schedule, "2025-01-08", &[0.0, 166.66666666666666]);
 }
 
@@ -698,7 +701,7 @@ fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
         let mut value = overnight_spec();
         value["coupon_program"][0]["spec"]["coupon_type"] = coupon_type;
         value["coupon_program"][0]["spec"]["rate_spec"]["index_cap_bp"] = json!("300");
-        let schedule = build(value, Some(&market));
+        let schedule = build(value, Some((&market, "2025-01-06")));
         assert_segment_cash(&schedule, "2025-01-08", &cash);
         let postings: Vec<_> = schedule
             .get_flows()
@@ -733,24 +736,24 @@ fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
 }
 
 #[test]
-fn overnight_zero_daycount_segment_keeps_replay_clock_and_emits_zero() {
+fn overnight_zero_daycount_segment_keeps_its_index_growth() {
     let mut value = overnight_spec();
     value["issue_date"] = json!("2025-01-30");
     value["maturity"] = json!("2025-02-03");
     value["principal_events"][0]["date"] = json!("2025-01-31");
     value["principal_events"][0]["payment_date"] = json!("2025-01-31");
     value["coupon_program"][0]["spec"]["day_count"] = json!("30_360");
-    value["coupon_program"][0]["spec"]["rate_spec"]["overnight_basis"] = json!("act_360");
     let cont_rate = 0.09998611368259186;
     let curve = ForwardCurve::flat("RFR", date("2025-01-30"), cont_rate, DayCount::Act360)
         .expect("flat curve");
     let schedule = build(
         value,
-        Some(
+        Some((
             &MarketContext::new()
                 .insert(curve)
                 .expect("insert market curve"),
-        ),
+            "2025-01-30",
+        )),
     );
     let zero = schedule
         .coupons()
@@ -761,7 +764,9 @@ fn overnight_zero_daycount_segment_keeps_replay_clock_and_emits_zero() {
         })
         .expect("zero-daycount segment");
     close(zero.get_accrual_factor(), 0.0);
-    close(zero.get_amount().amount(), 0.0);
+    // One of the four observed days, at 10% on USD 1m, times the 3 coupon days
+    // that 30/360 counts for those four: 277.7778 x 3/4.
+    close(zero.get_amount().amount(), 208.33333333333334);
     assert!(
         schedule
             .coupons()
@@ -790,7 +795,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let schedule = build(value.clone(), Some(&market));
+    let schedule = build(value.clone(), Some((&market, "2025-01-03")));
     let known: Vec<_> = schedule
         .get_meta()
         .projected_fixings
@@ -803,7 +808,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     close(known[0].value.expect("raw fixing"), expected);
     let realized = finstack_quant_cashflows::fixings::materialize_fixings(
         &market,
-        [&schedule],
+        &schedule.get_meta().projected_fixings,
         date("2025-01-02"),
         date("2025-01-07"),
     )
@@ -813,7 +818,7 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
             .expect("post-roll curve"),
     )
     .expect("insert market curve");
-    let replayed = build(value, Some(&realized));
+    let replayed = build(value, Some((&realized, "2025-01-07")));
     // One Friday-weighted day at USD 1m, then the second Friday day
     // and Monday deposit on the USD 0.5m balance.
     let reference = [416.9271918741946, 417.01409393690454];

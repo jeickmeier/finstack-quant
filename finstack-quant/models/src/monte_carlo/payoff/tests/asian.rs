@@ -1,5 +1,5 @@
 use super::*;
-use crate::monte_carlo::traits::state_keys;
+use crate::monte_carlo::traits::StateKey;
 
 fn create_state(step: usize, spot: f64) -> PathState {
     let mut state = PathState::new(
@@ -18,7 +18,7 @@ fn create_state(step: usize, spot: f64) -> PathState {
             1.,
         ][step],
     );
-    state.set(state_keys::SPOT, spot);
+    state.set(StateKey::Spot, spot);
     state
 }
 

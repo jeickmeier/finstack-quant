@@ -118,7 +118,7 @@ fn linear_methods_book_no_rates_pnl_when_the_curve_rolls_down_its_forwards() {
 /// What remains without gamma is the convexity term, about 0.2% here.
 #[test]
 fn taylor_dv01_is_measured_at_the_horizon() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
     use finstack_quant_core::types::CurveId;
     let as_of_t0 = date!(2025 - 01 - 15);
     let as_of_t1 = date!(2025 - 04 - 15);
@@ -136,10 +136,8 @@ fn taylor_dv01_is_measured_at_the_horizon() {
     let market_t0 = MarketContext::new().insert(sloped_curve(as_of_t0)).unwrap();
     let rolled = market_t0.condition(as_of_t1).unwrap();
     let market_t1 = rolled
-        .bump([MarketBump::DiscountCurve {
-            id: CurveId::new("USD-OIS"),
-            spec: BumpSpec::parallel_bp(50.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(50.0))])
         .unwrap();
     // Two remaining payments of USD 225k and USD 10.225m.
     // Independently discounted using log-linear 6m and 12m factors

@@ -2,7 +2,6 @@
 
 use finstack_quant_calibration::{
     CalibrationDiagnostics, CalibrationReport, DiagnosticUnavailableReason, QuoteQuality,
-    ResidualUnits, SolverMethod,
 };
 use std::collections::BTreeMap;
 
@@ -167,28 +166,4 @@ fn quote_quality_struct_construction_and_access() {
     let cloned = qq.clone();
     assert_eq!(cloned.quote_label, qq.quote_label);
     assert!((cloned.residual - qq.residual).abs() < 1e-15);
-}
-
-#[test]
-fn solver_method_and_residual_units_wire_names_match_serde() {
-    for method in [
-        SolverMethod::SequentialBootstrap,
-        SolverMethod::GlobalFitLmWeightedLsq,
-        SolverMethod::PerSliceLeastSquares,
-        SolverMethod::ScalarRootFind,
-        SolverMethod::ScalarMinimization,
-        SolverMethod::PlanExecution,
-    ] {
-        let json = serde_json::to_string(&method).expect("serialize method");
-        assert_eq!(json, format!("\"{}\"", method.as_str()));
-    }
-    for units in [
-        ResidualUnits::PvPerUnitNotional,
-        ResidualUnits::QuotedVolatility,
-        ResidualUnits::DiscountedUpfrontFraction,
-        ResidualUnits::AbsoluteResidualOverStepTolerance,
-    ] {
-        let json = serde_json::to_string(&units).expect("serialize units");
-        assert_eq!(json, format!("\"{}\"", units.as_str()));
-    }
 }

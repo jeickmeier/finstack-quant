@@ -1661,8 +1661,8 @@
       "tolerance_reason": "Bloomberg YAS I-spread is workout-based for this callable bond; tolerance allows the remaining small difference between visible stripped-curve zero interpolation and Bloomberg internal swap interpolation."
     },
     "oas": {
-      "abs": 0.0003,
-      "tolerance_reason": "The Bloomberg OAS screen quotes 477.1 bp. The fixture allows 3 bp around this semiannually compounded spread, solved against the settlement dirty price."
+      "abs": 5e-06,
+      "tolerance_reason": "Half a 0.1 bp OAS1 display tick in decimal spread."
     },
     "asw_market": {
       "abs": 0.0001,
@@ -1689,12 +1689,12 @@
       "tolerance_reason": "OAS1 shows -1.98 per 100 at settlement. The USD 10 tolerance applies directly to the unrounded holder value in currency at the valuation date. The difference in dates is part of the unresolved comparison."
     },
     "option_free_ytm": {
-      "abs": 0.000005,
+      "abs": 5e-06,
       "tolerance_reason": "OAS1 displays an option-free yield of 8.815%. Half the final displayed 0.001 percentage point is 0.000005 in decimal yield. The option-free yield uses the callable bond's fitted OAS and settlement conventions."
     },
     "embedded_option_vega": {
-      "abs": 200.0,
-      "tolerance_reason": "Bloomberg OAS displays -0.06 per 100 face per +0.01 BDT sigma. Scale the screen value and 0.02 point tolerance by 1,000,000 / 100 to report native cash; residual gap reflects the same BDT model differences that drive the embedded option value gap."
+      "abs": 50.0,
+      "tolerance_reason": "Half a 0.01 price-point tick on USD 1 million face per 0.01 BDT sigma."
     }
   }
 }

@@ -51,7 +51,8 @@ fn market(as_of: Date) -> MarketContext {
 
 #[test]
 fn production_barrier_ndf_reciprocal_quotes_keep_long_base_payoff() {
-    let as_of = date!(2024 - 01 - 02);
+    // The fixing date: the recorded fixing is known from here on.
+    let as_of = date!(2024 - 06 - 28);
     let market = market(as_of);
     let mut inverse = Ndf::example().expect("example");
     inverse.base_currency = Currency::CNY;
@@ -171,6 +172,7 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
     note.terms.lower_bound = 80.0;
     note.terms.upper_bound = 120.0;
     note.terms.bounds_type = BoundsType::Absolute;
+    note.terms.initial_level = None;
     note.terms.div_yield_id = None;
     note.terms.quanto = Some(
         serde_json::from_value(serde_json::json!({

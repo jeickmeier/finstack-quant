@@ -63,7 +63,7 @@ impl BondConvention {
         }
     }
 
-    /// Quote compounding of the z-spread for this market.
+    /// Quote compounding of the z-spread and OAS for this market.
     pub fn quote_compounding(&self) -> Compounding {
         match self {
             BondConvention::UsTreasury

@@ -2,7 +2,9 @@
 
 use super::super::types::YieldCompounding;
 use crate::bond::Bond;
-use finstack_quant_cashflows::builder::{icma_reference_period, icma_year_fraction};
+use finstack_quant_cashflows::builder::{
+    BuildPeriodsParams, SchedulePeriod, build_periods, period_accrual,
+};
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
@@ -15,29 +17,22 @@ pub(crate) type TimedCashflows = Vec<(Date, f64, Money)>;
 ///
 /// # Arguments
 ///
-/// * `day_count` - Convention for elapsed yield time; ACT/365L requires unavailable coupon metadata.
-/// * `frequency` - Contractual coupon tenor for ICMA reference-period inference.
+/// * `day_count` - Convention for elapsed yield time. ACT/365L and ACT/ACT (ICMA)
+///   are errors: they need contractual coupons.
 /// * `flows` - Dated signed cashflows in payment order.
 /// * `as_of` - Yield settlement date; earlier or equal payments receive zero time.
 pub(crate) fn flow_times(
     day_count: finstack_quant_core::dates::DayCount,
-    frequency: finstack_quant_core::dates::Tenor,
     flows: &[(Date, Money)],
     as_of: Date,
 ) -> finstack_quant_core::Result<TimedCashflows> {
-    let ref_period = icma_reference_period(
-        day_count,
-        frequency,
-        flows.iter().map(|(date, _)| *date),
-        as_of,
-    );
     flows
         .iter()
         .map(|&(date, amount)| {
             let time = if date <= as_of {
                 0.0
             } else {
-                icma_year_fraction(day_count, Some(frequency), ref_period, as_of, date)?
+                day_count.year_fraction(as_of, date, DayCountContext::default())?
             };
             Ok((date, time, amount))
         })
@@ -69,71 +64,129 @@ pub(crate) fn bond_flow_times(
     use finstack_quant_core::dates::DayCount;
 
     let day_count = bond.cashflow_spec.day_count();
-    let frequency = bond.cashflow_spec.frequency();
     match day_count {
         DayCount::Act365L => {
             let coupons = crate::bond::pricing::time_basis::bond_coupon_dates(bond)?;
             act365l_flow_times(&coupons, flows, as_of)
         }
-        DayCount::ActActIsma => icma_bond_flow_times(bond, flows, as_of),
-        _ => flow_times(day_count, frequency, flows, as_of),
+        DayCount::ActActIsma => IcmaClock::for_bond(bond)?.flow_times(flows, as_of),
+        _ => flow_times(day_count, flows, as_of),
     }
 }
 
-fn icma_bond_flow_times(
-    bond: &Bond,
-    flows: &[(Date, Money)],
-    as_of: Date,
-) -> finstack_quant_core::Result<TimedCashflows> {
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods, period_accrual};
+/// ACT/ACT (ICMA) time on a contractual coupon grid.
+///
+/// The grid is unadjusted: payment adjustment and lag move cash, not time.
+pub(crate) struct IcmaClock<'a> {
+    params: BuildPeriodsParams<'a>,
+    periods: Vec<SchedulePeriod>,
+}
 
-    if bond.custom_cashflows.is_some() {
-        return Err(finstack_quant_core::Error::Validation(
-            "ICMA quoted yield requires a qualified contractual coupon grid".into(),
-        ));
+impl<'a> IcmaClock<'a> {
+    /// Clock of a bond's own coupon schedule.
+    ///
+    /// # Arguments
+    ///
+    /// * `bond` - Bond supplying the schedule, issue date and maturity.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for a custom cashflow schedule, which carries
+    /// no contractual coupon grid.
+    pub(crate) fn for_bond(bond: &'a Bond) -> finstack_quant_core::Result<Self> {
+        if bond.custom_cashflows.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "ICMA bond timing requires a qualified contractual coupon grid".into(),
+            ));
+        }
+        Self::new(BuildPeriodsParams::from_schedule(
+            bond.cashflow_spec.schedule(),
+            bond.issue_date,
+            bond.maturity,
+            None,
+        ))
     }
-    let mut params = BuildPeriodsParams::from_schedule(
-        bond.cashflow_spec.schedule(),
-        bond.issue_date,
-        bond.maturity,
-        None,
-    );
-    let mut periods = build_periods(params)?;
-    params.adjust_accrual_dates = false;
-    for period in &mut periods {
-        period.accrual_start = period.unadjusted_start;
-        period.accrual_end = period.unadjusted_end;
+
+    /// Clock of a coupon schedule, whatever its accrual day count.
+    ///
+    /// # Arguments
+    ///
+    /// * `params` - Contractual schedule from issue to maturity.
+    pub(crate) fn new(mut params: BuildPeriodsParams<'a>) -> finstack_quant_core::Result<Self> {
+        params.day_count = finstack_quant_core::dates::DayCount::ActActIsma;
+        let mut periods = build_periods(params)?;
+        params.adjust_accrual_dates = false;
+        for period in &mut periods {
+            period.accrual_start = period.unadjusted_start;
+            period.accrual_end = period.unadjusted_end;
+        }
+        // Time past maturity, such as a payment lag, continues the nominal grid.
+        if let Some(last) = periods.last_mut() {
+            last.accrual_end = Date::MAX;
+        }
+        Ok(Self { params, periods })
     }
-    flows
-        .iter()
-        .map(|&(date, amount)| {
-            if date <= as_of {
-                return Ok((date, 0.0, amount));
+
+    /// Years from `start` to `end`.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive start, on or after issue.
+    /// * `end` - Exclusive end. A date past maturity continues the coupon grid.
+    pub(crate) fn years(&self, start: Date, end: Date) -> finstack_quant_core::Result<f64> {
+        if start < self.params.start || end < start {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ICMA time from {start} to {end} needs dates in order on or after issue {}",
+                self.params.start
+            )));
+        }
+        let mut years = NeumaierAccumulator::new();
+        for period in &self.periods {
+            let start = start.max(period.accrual_start);
+            let end = end.min(period.accrual_end);
+            if start < end {
+                years.add(period_accrual(period, start, end, &self.params)?)?;
             }
-            let mut matching_periods = periods.iter().filter(|period| period.payment_date == date);
-            let contractual_date = matching_periods
-                .next()
-                .map_or(date, |period| period.unadjusted_end);
-            if matching_periods.any(|period| period.unadjusted_end != contractual_date)
-                || contractual_date <= as_of
-                || contractual_date > bond.maturity
-                || as_of < bond.issue_date
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "ICMA quoted yield cannot resolve a contractual time for cash on {date}"
-                )));
-            }
-            let mut years = NeumaierAccumulator::new();
-            for period in &periods {
-                let start = as_of.max(period.unadjusted_start);
-                let end = contractual_date.min(period.unadjusted_end);
-                if start < end {
-                    years.add(period_accrual(period, start, end, &params)?)?;
+        }
+        years.get_total()
+    }
+
+    /// Time each cashflow at its contractual coupon end.
+    ///
+    /// # Arguments
+    ///
+    /// * `flows` - Dated signed cashflows in payment order.
+    /// * `as_of` - Yield settlement date; earlier or equal payments receive zero time.
+    pub(crate) fn flow_times(
+        &self,
+        flows: &[(Date, Money)],
+        as_of: Date,
+    ) -> finstack_quant_core::Result<TimedCashflows> {
+        flows
+            .iter()
+            .map(|&(date, amount)| {
+                if date <= as_of {
+                    return Ok((date, 0.0, amount));
                 }
-            }
-            Ok((date, years.get_total()?, amount))
-        })
-        .collect()
+                let mut matching_periods = self
+                    .periods
+                    .iter()
+                    .filter(|period| period.payment_date == date);
+                let contractual_date = matching_periods
+                    .next()
+                    .map_or(date, |period| period.unadjusted_end);
+                if matching_periods.any(|period| period.unadjusted_end != contractual_date)
+                    || contractual_date <= as_of
+                    || contractual_date > self.params.end
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "ICMA quoted yield cannot resolve a contractual time for cash on {date}"
+                    )));
+                }
+                Ok((date, self.years(as_of, contractual_date)?, amount))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

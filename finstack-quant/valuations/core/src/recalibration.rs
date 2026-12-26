@@ -8,9 +8,7 @@ use crate::market::conventions::CdsValuationConvention;
 use crate::market::conventions::ids::CdsDocClause;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, HazardCurve, RateCalibrationRecipe,
-};
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::types::CurveId;
 use std::sync::Arc;
 
@@ -21,8 +19,8 @@ pub enum QuoteBump {
     ParallelBp(f64),
     /// Apply additive basis-point shocks to matching tenor buckets.
     ///
-    /// Each tuple is `(tenor_years, bump_bp)`. Repeated matching targets are
-    /// additive and retain their input order.
+    /// Each tuple is `(tenor_years, bump_bp)`. A tenor listed twice adds up in
+    /// a rate replay and is rejected in a hazard replay.
     TenorsBp(Vec<(f64, f64)>),
     /// Shock one identified market-rate quote in a recorded curve execution.
     RateQuoteBp {
@@ -128,13 +126,11 @@ pub enum RateMarketRecalibrationRequest {
     },
 }
 
-/// Request to rebuild one discount curve from its stored core recipe.
+/// Request to rebuild one discount curve from the recipe it carries.
 #[derive(Clone)]
 pub struct DiscountCurveRecalibrationRequest {
-    /// Stored curve whose shape and metadata are preserved.
+    /// Stored curve whose recipe is replayed and whose metadata are preserved.
     pub curve: Arc<DiscountCurve>,
-    /// Lossless core replay recipe attached when the curve was built.
-    pub recipe: RateCalibrationRecipe,
     /// Immutable market supplying calibration dependencies.
     pub market: Arc<MarketContext>,
     /// Quote-space shock to apply before replay.
@@ -269,7 +265,7 @@ pub trait RecalibrationProvider: Send + Sync {
     ///
     /// # Arguments
     ///
-    /// * `request` - Curve, replay recipe, dependency market, and quote shock.
+    /// * `request` - Calibrated curve, dependency market, and quote shock.
     fn rebuild_discount_curve(
         &self,
         request: &DiscountCurveRecalibrationRequest,

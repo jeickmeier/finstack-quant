@@ -1,6 +1,5 @@
 //! Python bindings for `finstack_quant_models::credit::recovery_waterfall`.
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -8,7 +7,7 @@ use finstack_quant_models::credit::recovery_waterfall::{
     self as waterfall, RecoveryAllocation, RecoveryClaim, RecoveryWaterfallResult,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 #[doc = pydoc!("finstack_quant.models.credit.recovery_waterfall", "RecoveryClaim")]
 #[pyclass(
@@ -93,16 +92,11 @@ py_getters!(PyRecoveryAllocation("RecoveryAllocation", module = "finstack_quant.
     deficiency -> f64 = s.inner.deficiency;
 });
 
-impl PyRecoveryAllocation {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyRecoveryAllocation,
     "RecoveryAllocation",
-    module = "finstack_quant.models.credit.recovery_waterfall"
+    module = "finstack_quant.models.credit.recovery_waterfall",
+    table = to_table
 );
 wire_methods!(
     PyRecoveryAllocation,
@@ -137,16 +131,11 @@ py_getters!(PyRecoveryWaterfallResult("RecoveryWaterfallResult", module = "finst
         .collect();
 });
 
-impl PyRecoveryWaterfallResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyRecoveryWaterfallResult,
     "RecoveryWaterfallResult",
-    module = "finstack_quant.models.credit.recovery_waterfall"
+    module = "finstack_quant.models.credit.recovery_waterfall",
+    table = to_table
 );
 wire_methods!(
     PyRecoveryWaterfallResult,
@@ -173,31 +162,26 @@ fn allocate_recovery(
 }
 
 /// Build the `finstack_quant.models.credit.recovery_waterfall` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "recovery_waterfall")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "recovery_waterfall",
         pydoc!(
             "finstack_quant.models.credit.recovery_waterfall",
             "__module__"
         ),
-    )?;
-
-    m.add_class::<PyRecoveryClaim>()?;
-    m.add_class::<PyRecoveryAllocation>()?;
-    m.add_class::<PyRecoveryWaterfallResult>()?;
-    m.add_function(wrap_pyfunction!(allocate_recovery, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "RecoveryAllocation",
             "RecoveryClaim",
             "RecoveryWaterfallResult",
             "allocate_recovery",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+        |m| {
+            m.add_class::<PyRecoveryClaim>()?;
+            m.add_class::<PyRecoveryAllocation>()?;
+            m.add_class::<PyRecoveryWaterfallResult>()?;
+            m.add_function(wrap_pyfunction!(allocate_recovery, m)?)?;
+            Ok(())
+        },
+    )
 }

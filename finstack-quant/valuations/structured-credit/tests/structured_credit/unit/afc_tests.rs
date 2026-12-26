@@ -95,9 +95,9 @@ fn deal(carryover: bool) -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     sc.waterfall_rules = Some(WaterfallRules {
         afc: Some(AfcSpec {
             capped_tranches: vec!["SR".to_string()],
@@ -149,4 +149,53 @@ fn withheld_interest_accrues_as_a_carryover_and_is_repaid_from_excess_before_equ
     assert!((with.tranches["SR"].total_interest.amount() - 242_911.111_111).abs() < 0.01);
     assert!((without.tranches["SR"].total_interest.amount() - 203_000.0).abs() < 0.01);
     assert_eq!(with.tranches["SR"].total_deferred.amount(), 0.0);
+}
+
+/// On Feb 2024 the pool pays 4,166.67 (30/360 at 5%). Senior 800k at 6%
+/// uncapped ACT/360 owes 4,133.33 (IC = 1.008), while capped at the 5% WAC it
+/// owes 3,444.44 (IC = 1.2097). A 1.10 IC trigger with `TrapExcessSpread` must
+/// match the AFC-capped waterfall diagnostic and leave equity untrapped.
+#[test]
+fn ic_trigger_matches_afc_capped_waterfall_diagnostics() {
+    use finstack_quant_valuations_structured_credit::structured_credit::{
+        CoverageTestSpec, CoverageTrigger, TriggerConsequence,
+    };
+
+    let mut sc_diag = deal(false);
+    let mut wf = sc_diag.create_waterfall().expect("base waterfall");
+    let mut ic_spec = CoverageTestSpec::ic("SR", 1.10);
+    ic_spec.id = "sr_ic_diag".to_string();
+    wf.insert_coverage_test(ic_spec);
+    sc_diag.waterfall = Some(wf);
+
+    let diag_run = sc_diag
+        .run_simulation(&market(), close())
+        .expect("diagnostic simulation");
+    let diag = diag_run.diagnostics.periods[0]
+        .coverage_tests
+        .iter()
+        .find(|t| t.test_id == "sr_ic_diag")
+        .expect("IC diagnostic");
+    assert!(diag.passing, "AFC-capped waterfall IC diagnostic must pass");
+    assert!(
+        (diag.ratio.expect("finite ratio") - 1.209_677_419_354_838_7).abs() < 1e-4,
+        "unexpected IC ratio: {:?}",
+        diag.ratio
+    );
+
+    let mut sc_trigger = deal(false);
+    sc_trigger.tranches.tranches[0].ic_trigger = Some(CoverageTrigger::new(
+        1.10,
+        TriggerConsequence::TrapExcessSpread,
+    ));
+    let trigger_run = sc_trigger
+        .run_simulation(&market(), close())
+        .expect("trigger simulation");
+    // If triggers::advance had used the uncapped coupon (1.008 < 1.10), it
+    // would have trapped excess spread and left equity with zero cash.
+    assert!(
+        (trigger_run.tranches["EQ"].interest_flows[0].1.amount() - 722.222_222).abs() < 0.01,
+        "AFC-capped IC trigger must not trap excess spread; EQ got {:?}",
+        trigger_run.tranches["EQ"].interest_flows[0].1
+    );
 }

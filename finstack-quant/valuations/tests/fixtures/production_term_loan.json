@@ -1,0 +1,160 @@
+{
+  "description": "One-year USD 10 million quarterly floating loan at 900 bp over a zero index, callable at par, quoted at 99 and settled seven business days after trade, on a tree with one step per day. The chance of a call does not depend on the loan's value. See term_loan_outcomes in host_valuation_references.json.",
+  "as_of": "2025-01-01",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "term_loan",
+      "spec": {
+        "id": "TL-OAS",
+        "currency": "USD",
+        "notional_limit": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "issue_date": "2025-01-01",
+        "maturity": "2026-01-01",
+        "rate": {
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "900",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_frequency": {
+              "count": 3,
+              "unit": "months"
+            },
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null
+          }
+        },
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "quote_compounding": {
+          "periodic": 4
+        },
+        "day_count": "act_360",
+        "yield_basis": "act_360",
+        "business_day_convention": "modified_following",
+        "calendar_id": null,
+        "stub": "none",
+        "discount_curve_id": "USD-OIS",
+        "credit_curve_id": "USD-HAZ",
+        "amortization": "none",
+        "coupon_type": "cash",
+        "upfront_fee": null,
+        "ddtl": null,
+        "covenants": null,
+        "instrument_pricing_overrides": {
+          "market_quotes": {
+            "quoted_clean_price_pct": 99.0
+          },
+          "model_config": {
+            "vol_surface_extrapolation": "error",
+            "tree_steps": 356,
+            "call_rate": {
+              "base_rate": 0.22,
+              "premium_scale_points": 1000000000000.0,
+              "discount_halving_points": 1000000000000.0,
+              "maturity_refinanced_share": 0.9
+            },
+            "hw1f_sigma": 0.0,
+            "oas_quote_compounding": "continuous"
+          }
+        },
+        "oid_eir": null,
+        "call_schedule": {
+          "calls": [
+            {
+              "date": "2025-01-01",
+              "price_pct_of_par": 100.0,
+              "call_type": "hard"
+            }
+          ]
+        },
+        "settlement_days": 7,
+        "attributes": {}
+      }
+    }
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "hazard",
+        "id": "USD-HAZ",
+        "base": "2025-01-01",
+        "day_count": "act_365f",
+        "recovery_rate": 0.0,
+        "knot_points": [
+          [
+            1.0,
+            0.02
+          ]
+        ],
+        "issuer": null,
+        "seniority": null,
+        "currency": null,
+        "hazard_calibration": null,
+        "fx_policy": null
+      },
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-01-01",
+        "day_count": "act_365f",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            0.951229424500714
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      },
+      {
+        "type": "forward",
+        "id": "USD-SOFR-3M",
+        "base": "2025-01-01",
+        "day_count": "act_360",
+        "knot_points": [
+          [
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  }
+}

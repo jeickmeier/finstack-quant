@@ -333,7 +333,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
     use finstack_quant_core::currency::Currency;
     use finstack_quant_models::monte_carlo::{
         payoff::vanilla::Forward,
-        traits::{PathState, Payoff, state_keys},
+        traits::{PathState, Payoff, StateKey},
     };
     // QuantLib 1.43 HullWhite.discountBondOption on a flat 4% curve.
     // 61 strikes span roughly ten exercise cells.
@@ -407,7 +407,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
             .map(|&bond| {
                 let mut forward = Forward::long(strike, 1.0, last);
                 let mut state = PathState::new(last, expiry);
-                state.set(state_keys::SPOT, bond);
+                state.set(StateKey::Spot, bond);
                 forward.on_event(&mut state).unwrap();
                 forward.value_amount(Currency::USD).unwrap()
             })

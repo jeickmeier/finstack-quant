@@ -290,6 +290,21 @@ fn test_bond_with_pricing_overrides() {
 }
 
 #[test]
+fn bond_rejects_the_term_loan_call_rate_rule() {
+    use finstack_quant_valuations_core::instruments::pricing_overrides::CallRateModel;
+    let mut bond = Bond::example().expect("example bond");
+    bond.validate().expect("valid example");
+    bond.instrument_pricing_overrides.model_config.call_rate = Some(CallRateModel {
+        base_rate: 0.22,
+        premium_scale_points: 0.5,
+        discount_halving_points: 1.25,
+        maturity_refinanced_share: 0.9,
+    });
+    let error = bond.validate().expect_err("loan-only rule").to_string();
+    assert!(error.contains("call_rate"), "{error}");
+}
+
+#[test]
 fn test_bond_with_settlement_convention() {
     use crate::bond::BondSettlementConvention;
 

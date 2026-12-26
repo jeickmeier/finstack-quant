@@ -198,7 +198,7 @@ impl CmsSpreadOptionPricer {
         }
         let payment_delay = (inst.payment_date - swap_start).whole_days() as f64 / 365.0;
         let convexity = if time_to_expiry > 0.0 {
-            crate::cms_option::pricer::convexity_adjustment_with_frequency(
+            crate::cms_option::pricer::convexity_adjustment(
                 atm_volatility,
                 time_to_expiry,
                 tenor_years,
@@ -396,7 +396,12 @@ impl Pricer for CmsSpreadOptionPricer {
     }
 }
 
-fn cms_spread_payoff(long_rate: f64, short_rate: f64, strike: f64, option_type: OptionType) -> f64 {
+pub(super) fn cms_spread_payoff(
+    long_rate: f64,
+    short_rate: f64,
+    strike: f64,
+    option_type: OptionType,
+) -> f64 {
     let spread = long_rate - short_rate;
     match option_type {
         OptionType::Call => (spread - strike).max(0.0),

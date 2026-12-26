@@ -8,7 +8,9 @@ use finstack_quant_core::math::integration::gauss_legendre_adaptive_components;
 use finstack_quant_core::math::special_functions::{norm_cdf_unchecked, norm_pdf_unchecked};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, InputError, Result};
-use finstack_quant_models::correlation::{CopulaSpec, FactorPairIntegrand, StudentTCopula};
+use finstack_quant_models::correlation::{
+    CopulaSpec, FactorPairIntegrand, student_t_mixing_quadrature,
+};
 
 const NORMAL_LIMIT: i32 = 10;
 // Every conditional tranche payoff is bounded by one original pool notional.
@@ -46,8 +48,8 @@ impl CdsTranchePricer {
             .student_t_rules
             .get_or_init(|| {
                 Ok(StudentTScaleRules {
-                    coarse: StudentTCopula::mixing_quadrature(df, 32)?,
-                    fine: StudentTCopula::mixing_quadrature(df, 64)?,
+                    coarse: student_t_mixing_quadrature(df, 32)?,
+                    fine: student_t_mixing_quadrature(df, 64)?,
                 })
             })
             .as_ref()

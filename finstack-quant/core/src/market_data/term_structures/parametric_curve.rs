@@ -1127,7 +1127,6 @@ impl Bumpable for ParametricCurve {
     /// Apply an additive continuous-zero shock on the retained analytic source.
     fn apply_bump(&self, spec: BumpSpec) -> crate::Result<Self> {
         let mut bumped = self.clone();
-        bumped.id = spec.standard_bump_id(self.id());
         bumped.bump_in_place(&spec)?;
         Ok(bumped)
     }

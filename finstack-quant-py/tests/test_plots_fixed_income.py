@@ -126,8 +126,8 @@ def test_relative_value_preserves_each_security_and_both_metric_choices() -> Non
     np.testing.assert_allclose(
         np.asarray(ax.collections[0].get_offsets()),
         # Independent 1 bp forward change in dirty PV and flat-curve spread in bp.
-        # The amortizer quotes per original 100, with 84 left after two repayments of 8.
-        [[7.305359402945966, -33.12301433481782], [2.4739086487568507, -603.0318442037493]],
+        # The amortizer quotes per 100 of the USD 840,000 still owed after two repayments of 80,000.
+        [[7.305359402945966, -33.12301433481782], [2.27405814709499, 126.77201247908827]],
         rtol=0,
         atol=1e-6,
     )
@@ -139,7 +139,7 @@ def test_relative_value_preserves_each_security_and_both_metric_choices() -> Non
     np.testing.assert_allclose(
         np.asarray(second.collections[0].get_offsets()),
         # Modified duration and street yield less the par annuity rate (ICMA stub on the Treasury).
-        [[7.299035084501764, -32.86960888886643], [2.4696869940786974, -607.4481106865757]],
+        [[7.299035084501764, -32.86960888886643], [2.269911727019531, 123.7744202281823]],
         rtol=0,
         atol=1e-6,
     )

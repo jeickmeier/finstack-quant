@@ -207,7 +207,7 @@ source-observed behavior is retained separately below.
 | Nonzero z at float output resolution produces same positive D | Permitted ordinary rounding; not a failed-calculation fallback or a promise of usable risk-bump resolution. |
 | Human semi_annual versus canonical periodic wire object | Same admitted m=2 via deliberately distinct representations; not wire aliases. |
 | periodic(+2),periodic(02),padded/case-altered labels | Error under the selected strict human grammar. |
-| Bond public OAS restriction to continuous/semiannual | Does not establish supported Simple OAS or adopt a market basis for another product. |
+| Public OAS restriction to continuous or periodic bases | Does not establish supported Simple OAS or adopt a market basis for another product. |
 
 ## Observed algorithm
 

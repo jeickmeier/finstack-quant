@@ -18,6 +18,20 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use time::Month;
 
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
+
 fn d(y: i32, m: u8, day: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).expect("valid month"), day)
         .expect("valid test date")
@@ -98,14 +112,14 @@ fn fixed_schedule(
     if let Some((window_start, split)) = payment_window {
         let _ = builder.add_payment_window(window_start, end, split);
     }
-    builder.build(None).expect("coupon schedule")
+    builder.build(None, None).expect("coupon schedule")
 }
 
 #[test]
 fn imm_coupons_accrue_through_off_grid_maturity() {
     // A back-stub IMM leg starts on the IMM lattice; its maturity may be
     // off-grid (the declared stub side).
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.roll_rule = RollRule::Imm;
     params.stub = StubKind::ShortBack;
     params.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -159,7 +173,7 @@ fn imm_roll_rule_honours_the_leg_frequency_and_stub() {
     // A semi-annual leg rolled on IMM dates, generated backward from its
     // on-cycle maturity: regular periods run IMM to IMM six months apart and
     // only the declared front stub opens an irregular period.
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.frequency = Tenor::semi_annual();
     params.stub = StubKind::ShortFront;
     params.roll_rule = RollRule::Imm;

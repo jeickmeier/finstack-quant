@@ -568,8 +568,8 @@ pub fn attribute_scenario_pnl(
         (portfolio.as_of, as_of),
         config,
         method,
-        &opening,
-        &market_only,
+        (&opening, &market_only),
+        true,
     )?;
     let (valuation, contract_pnl) = match contract_job {
         Some(job) => {

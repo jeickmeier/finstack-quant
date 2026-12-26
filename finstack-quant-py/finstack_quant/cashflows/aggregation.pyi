@@ -3,9 +3,9 @@ Currency-preserving aggregation of dated cashflows into periods and totals.
 
 Typed bindings for ``finstack_quant_cashflows::aggregation``.
 :func:`aggregate_by_period` groups dated flows into reporting periods while
-preserving currency separation; :func:`aggregate_cashflows_checked` sums flows
-into a single currency, rejecting mismatches; and :func:`calendar_year_ladder`
-rolls non-principal / principal / PV totals by calendar year.
+preserving currency separation; :func:`cash_total` totals flows in one
+currency, rejecting mismatches; and :func:`calendar_year_ladder` totals
+principal and other cash by payment year and currency.
 
 Examples
 --------
@@ -28,6 +28,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.cashflow import CashFlow
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import Period
 from finstack_quant.core.money import Money
@@ -36,8 +37,8 @@ from finstack_quant.core.table import ArrowTable
 __all__ = [
     "PeriodAggregation",
     "aggregate_by_period",
-    "aggregate_cashflows_checked",
     "calendar_year_ladder",
+    "cash_total",
 ]
 
 class PeriodAggregation(_FactoryOnly):
@@ -84,25 +85,25 @@ class PeriodAggregation(_FactoryOnly):
         ...
 
     def get_period(self, period: str) -> dict[str, Money] | None:
-        """Read the currency totals for one exact period label.
+        """Read the currency totals for one period.
 
         Parameters
         ----------
         period : str
-            Exact case-sensitive display label, such as ``"2025Q1"``. Whitespace
-            is not trimmed and aliases are not parsed.
+            Period label that ``PeriodId.parse`` accepts, such as ``"2025Q1"``.
 
         Returns
         -------
         dict[str, Money] or None
             Independent dictionary of currency totals, with no FX conversion.
             Returns an empty dictionary for a stored empty bucket, or ``None``
-            for an absent or malformed label. Editing the dictionary does not
-            change the aggregation.
+            for a period with no flow. Editing the dictionary does not change
+            the aggregation.
 
-        Notes
-        -----
-        This accessor does not raise for absent or malformed labels.
+        Raises
+        ------
+        ValueError
+            If ``period`` is not a period label.
         """
         ...
 
@@ -113,8 +114,7 @@ class PeriodAggregation(_FactoryOnly):
         Parameters
         ----------
         period : str
-            Exact case-sensitive display label (e.g. ``"2025Q1"``); whitespace
-            is not trimmed. An absent or malformed label returns ``None``.
+            Period label that ``PeriodId.parse`` accepts, such as ``"2025Q1"``.
         currency : Currency or str
             ISO 4217 currency of the requested total.
 
@@ -126,7 +126,8 @@ class PeriodAggregation(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``currency`` is not a valid ISO 4217 code.
+            If ``period`` is not a period label or ``currency`` is not a valid
+            ISO 4217 code.
         """
         ...
 
@@ -373,95 +374,81 @@ def aggregate_by_period(
     """
     ...
 
-def aggregate_cashflows_checked(
+def cash_total(
     flows: list[tuple[datetime.date, Money]],
-    target: Currency | str,
+    currency: Currency | str,
 ) -> Money:
     """
-    Currency-checked single-currency aggregation with an explicit target currency.
+    Total dated cash that must all be in one currency.
 
     Parameters
     ----------
     flows : list[tuple[datetime.date, Money]]
-        Dated cashflows; every flow must be in ``target`` currency.
-    target : Currency or str
+        Dated cashflows; every flow must be in ``currency``. The dates have no
+        effect on the total.
+    currency : Currency or str
         Required currency for every flow and the returned total.
 
     Returns
     -------
     Money
-        Single total in ``target`` currency. Empty ``flows`` returns a zero
-        total.
+        Total in ``currency``. Empty ``flows`` returns a zero total.
 
     Raises
     ------
     ValueError
-        If any flow currency differs from ``target``; currency mismatches
-        are rejected, never silently converted.
+        If any flow is in another currency; mismatches are rejected, never
+        silently converted.
 
     Examples
     --------
     >>> import datetime
-    >>> from finstack_quant.cashflows.aggregation import aggregate_cashflows_checked
+    >>> from finstack_quant.cashflows.aggregation import cash_total
     >>> from finstack_quant.core.money import Money
     >>> flows = [(datetime.date(2025, 1, 15), Money(50_000.0, "USD"))]
-    >>> aggregate_cashflows_checked(flows, "USD").amount
+    >>> cash_total(flows, "USD").amount
     50000.0
     """
     ...
 
-def calendar_year_ladder(
-    dates: list[datetime.date],
-    kinds: list[str],
-    amounts: list[float],
-    pvs: list[float],
-) -> list[tuple[int, float, float, float]]:
+def calendar_year_ladder(flows: list[CashFlow]) -> ArrowTable:
     """
-    Group dated cashflows into a calendar-year non-principal / principal / PV ladder.
+    Total cash rows by payment year and currency.
 
-    The ladder counts cash only: non-cash rows (``pik`` capitalization,
-    ``defaulted_notional`` write-down) are validated but excluded from every
-    column, so a year with only such rows has no tuple.
-
-    Returns raw ``(year, non_principal, principal, pv)`` tuples over parallel
-    array inputs; use :meth:`finstack_quant.cashflows.builder.CashFlowSchedule.calendar_year_ladder`
-    for a ``pandas.DataFrame`` view of a built schedule.
+    :meth:`finstack_quant.cashflows.builder.CashFlowSchedule.calendar_year_ladder`
+    gives the same table for the cash rows of a schedule.
 
     Parameters
     ----------
-    dates : list[datetime.date]
-        Payment dates; the Gregorian year of each date is the bucket.
-    kinds : list[str]
-        Canonical cashflow kind labels (``"fixed"``, ``"notional"``,
-        ``"pre_payment"``). Surrounding whitespace and ASCII case are ignored.
-        Unknown labels raise ``ValueError``.
-    amounts : list[float]
-        Signed finite cashflow amounts, one per date, in native currency units.
-    pvs : list[float]
-        Finite present values, one per date, in the same units as ``amounts``.
+    flows : list[CashFlow]
+        Cash rows in any order and currency. Past and future payment dates are
+        both counted.
 
     Returns
     -------
-    list[tuple[int, float, float, float]]
-        One ``(year, non_principal, principal, pv)`` row per calendar year,
-        sorted by year.
+    ArrowTable
+        Columns ``year``, ``currency``, ``principal_cash`` (draws, repayments
+        and exchanges) and ``other_cash`` (coupons, fees, recoveries and
+        settlements), sorted by year and then currency code.
 
     Raises
     ------
     ValueError
-        If the four lists have different lengths, a kind label is unknown, or
-        an amount or PV is non-finite.
+        If a row is not cash (``pik`` capitalization, ``defaulted_notional``
+        write-down), or a total cannot be represented.
 
     Examples
     --------
     >>> import datetime
     >>> from finstack_quant.cashflows.aggregation import calendar_year_ladder
-    >>> calendar_year_ladder(
-    ...     [datetime.date(2027, 3, 15), datetime.date(2034, 3, 15)],
-    ...     ["fixed", "notional"],
-    ...     [100.0, 1000.0],
-    ...     [90.0, 700.0],
-    ... )
-    [(2027, 100.0, 0.0, 90.0), (2034, 0.0, 1000.0, 700.0)]
+    >>> from finstack_quant.core.cashflow import CashFlow, CFKind
+    >>> from finstack_quant.core.money import Money
+    >>> coupon = CashFlow(datetime.date(2027, 3, 15), Money(100.0, "USD"), CFKind.FIXED, 0.5)
+    >>> maturity = datetime.date(2034, 3, 15)
+    >>> repaid = (Money(-1000.0, "USD"), maturity)
+    >>> repayment = CashFlow(maturity, Money(1000.0, "USD"), CFKind.NOTIONAL, 0.0, principal=repaid)
+    >>> table = calendar_year_ladder([coupon, repayment]).to_polars()
+    >>> table["year"].to_list(), table["other_cash"].to_list()
+    ([2027, 2034], [100.0, 0.0])
     """
     ...

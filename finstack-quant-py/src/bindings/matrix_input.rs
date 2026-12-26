@@ -8,7 +8,10 @@ use finstack_quant_core::math::linalg::flatten_square_matrix as core_flatten_squ
 use numpy::{PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::prelude::*;
 
-use crate::bindings::dataframe_utils::{NumericSequence, extract_2d_f64, extract_numeric_sequence};
+use crate::bindings::dataframe_utils::{
+    NumericSequence, extract_2d_f64, extract_numeric_sequence, materialize_arrow_input,
+    table_axis_labels,
+};
 use crate::errors::{core_to_py, value_error};
 
 /// Extract a rectangular matrix in logical row-major order regardless of NumPy strides.
@@ -77,6 +80,45 @@ pub(crate) fn extract_square_matrix(
         )));
     }
     Ok(flat)
+}
+
+/// Extract the `n x n` matrix of `n` ordered row labels and `n` ordered column labels.
+///
+/// Values are read by position. A DataFrame or Arrow table that names an axis
+/// must therefore name it in the given order: another order, such as the
+/// alphabetical one of a pivot, would attach the values to the wrong labels.
+pub(crate) fn extract_labeled_square_matrix(
+    matrix: &Bound<'_, PyAny>,
+    row_labels: &[String],
+    column_labels: &[String],
+    label: &str,
+) -> PyResult<Vec<f64>> {
+    // An Arrow stream can be read once, so both reads share one table.
+    let matrix = &materialize_arrow_input(matrix)?;
+    let flat = extract_square_matrix(matrix.py(), matrix, row_labels.len(), label)?;
+    if let Some((rows, columns)) = table_axis_labels(matrix)? {
+        check_axis_labels(rows, row_labels, &format!("{label} rows"))?;
+        check_axis_labels(columns, column_labels, &format!("{label} columns"))?;
+    }
+    Ok(flat)
+}
+
+/// Refuse an axis named in another order than `expected`.
+///
+/// Default positions name nothing, unless they are the expected names themselves.
+fn check_axis_labels(found: Vec<String>, expected: &[String], axis: &str) -> PyResult<()> {
+    let unnamed = found
+        .iter()
+        .enumerate()
+        .all(|(i, name)| *name == i.to_string() || *name == format!("column_{i}"))
+        && !found.iter().all(|name| expected.contains(name));
+    if unnamed || found == expected {
+        return Ok(());
+    }
+    Err(value_error(format!(
+        "{axis} are labelled {found:?} but the order must be {expected:?}; reorder the table, \
+         for example frame.loc[labels, labels] in pandas"
+    )))
 }
 
 /// Extract a square matrix, leaving the flat input's declared size to its caller.

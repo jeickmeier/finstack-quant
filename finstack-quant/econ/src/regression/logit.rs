@@ -9,12 +9,13 @@ use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
+        linalg::{BoundedSvd, SvdOptions},
         special_functions::{logistic, logistic_tails, softplus},
         stats::LeastSquares,
         summation::neumaier_sum,
     },
 };
-use nalgebra::{DMatrix, DVector, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -163,12 +164,10 @@ impl LogitSpec {
         let solved = if let Some(chol) = h_scaled.clone().cholesky() {
             Some(chol.solve(&g_scaled))
         } else {
-            let svd = SVD::try_new(h_scaled, true, true, f64::EPSILON, 1000).ok_or_else(|| {
-                Error::Internal("logit normal system SVD did not converge".into())
-            })?;
-            let max_sv = svd.singular_values.amax();
+            let svd = BoundedSvd::compute(h_scaled, SvdOptions::thin())?;
+            let max_sv = svd.singular_values()[0];
             let cutoff = 8.0 * f64::EPSILON * y.len() as f64 * max_sv.max(1.0);
-            if svd.singular_values.iter().any(|&s| s <= cutoff) {
+            if svd.singular_values().iter().any(|&s| s <= cutoff) {
                 if self.ridge == 0.0 {
                     return Err(Error::Validation(
                         "logit Fisher information is rank deficient under large margins".into(),
@@ -176,9 +175,8 @@ impl LogitSpec {
                 }
                 None
             } else {
-                Some(svd.solve(&g_scaled, cutoff).map_err(|e| {
-                    Error::Internal(format!("logit normal system solve failed: {e}"))
-                })?)
+                let rhs = DMatrix::from_column_slice(k, 1, g_scaled.as_slice());
+                Some(svd.solve(&rhs, cutoff)?.column(0).into_owned())
             }
         };
         if let Some(mut delta) = solved {

@@ -139,10 +139,10 @@ fn eur_usd(rate: f64) -> FxMatrix {
 }
 
 #[test]
-fn carry_helper_counts_all_attempted_metric_flat_and_funding_valuations() {
+fn carry_helper_counts_all_attempted_metric_and_funding_valuations() {
     for (fail_metrics, fail_values, has_yield, has_funding, expected) in [
         (false, false, false, false, 2),
-        (false, false, true, true, 5),
+        (false, false, true, true, 4),
         (true, false, false, true, 4),
         (false, true, true, false, 3),
     ] {
@@ -237,7 +237,7 @@ fn unavailable_yield_preserves_the_independently_available_accrual_change() {
         inputs.delta_accrued.expect("recovered accrued").amount(),
         1.0
     );
-    assert_eq!(inputs.flat_window_diff, None);
+    assert_eq!(inputs.constant_yield_return, None);
     assert_eq!(inputs.num_repricings, 3);
 }
 
@@ -254,7 +254,7 @@ fn carry_partition_separates_principal_and_coupon_accrual() {
         cash_paid: Money::from((55_i64, Currency::USD)),
         income_cash_paid: Money::from((5_i64, Currency::USD)),
         delta_accrued: Some(Money::from((-4_i64, Currency::USD))),
-        flat_window_diff: Some(Money::from((-49_i64, Currency::USD))),
+        constant_yield_return: Some(Money::from((6_i64, Currency::USD))),
         funding_cost: None,
         warnings: Vec::new(),
         num_repricings: 0,
@@ -331,151 +331,6 @@ fn discount_only_bond_does_not_use_unused_book_families() {
     ] {
         assert!(undeclared.uses_attribution_factor(&factor), "{factor:?}");
     }
-}
-
-/// Flat-YTM window curve must invert Street compounding at the bond's
-/// coupon frequency. US corporate (`Bond::fixed`) is semi-annual:
-/// ytm = 5% at t = 1y → DF = (1 + 0.05/2)^(−2), NOT exp(−0.05).
-/// Knot grid must reach 100y for ultra-long bonds.
-#[test]
-fn flat_ytm_market_uses_street_semiannual_compounding() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-
-    let as_of = date!(2025 - 01 - 01);
-    let bond = Bond::fixed(
-        "FLAT-YTM-BOND",
-        Money::from((1_000_000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2024 - 01 - 01),
-        date!(2034 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond construction");
-    let base_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
-        .interp(InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("base curve");
-    let market = MarketContext::new()
-        .insert(base_curve)
-        .expect("insert market curve");
-
-    let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
-    let curve = flat.get_discount("USD-OIS").expect("flat curve");
-
-    let expected_1y = 0.9518143961927426;
-    assert!(
-        (curve.df(1.0).expect("df") - expected_1y).abs() < 1e-12,
-        "DF(1y) at 5% street (semi-annual) YTM must be (1.025)^-2 = \
-         {expected_1y}, got {} (continuous exp(-0.05) = {})",
-        curve.df(1.0).expect("df"),
-        0.951229424500714
-    );
-
-    // Grid must stay on the semi-annual flat curve out to 100y (log-linear
-    // extrapolation of a flat yield is exact) without building a 201-knot
-    // 0..=200 half-year grid for a 10y bond.
-    let expected_100y = 0.0071651769750182065;
-    assert!(
-        ((curve.df(100.0).expect("df") - expected_100y) / expected_100y).abs() < 1e-9,
-        "DF(100y) must be on the semi-annual flat curve, expected \
-         {expected_100y}, got {}",
-        curve.df(100.0).expect("df")
-    );
-    assert!(
-        curve.knots().len() < 50,
-        "10y bond flat-YTM grid should be maturity-sized, got {} knots",
-        curve.knots().len()
-    );
-}
-
-/// The flat-YTM curve measures time on the bond's coupon day count, the
-/// yield's clock, not the market curve's. A US corporate accrues 30/360:
-/// 2025-01-01 → 2025-08-31 is 240/360 years, so DF = 1.025^(−2·240/360).
-#[test]
-fn flat_ytm_market_measures_time_on_the_coupon_day_count() {
-    let as_of = date!(2025 - 01 - 01);
-    let bond = Bond::fixed(
-        "FLAT-YTM-30360",
-        Money::from((1_000_000_i64, Currency::USD)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2024 - 01 - 01),
-        date!(2034 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond construction");
-    assert_eq!(
-        bond.cashflow_spec.day_count(),
-        finstack_quant_core::dates::DayCount::Thirty360
-    );
-    let market = MarketContext::new()
-        .insert(
-            DiscountCurve::builder("USD-OIS")
-                .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
-                .interp(InterpStyle::LogLinear)
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("base curve"),
-        )
-        .expect("insert market curve");
-    let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
-    let curve = flat.get_discount("USD-OIS").expect("flat curve");
-    let expected = 0.9676125951303353; // Street semiannual at 240/360;
-    use finstack_quant_core::market_data::traits::Discounting;
-    let df = curve
-        .df_between_dates(as_of, date!(2025 - 08 - 31))
-        .expect("df");
-    assert!((df - expected).abs() < 1e-12, "df {df} vs {expected}");
-}
-
-/// Annual-pay bonds (Bund / EUR corporate) solve Street YTM at frequency 1.
-/// DF(1y) at 5% must be 1/1.05, not the hardcoded Street-2 (1.025)^-2.
-#[test]
-fn flat_ytm_market_uses_bond_coupon_frequency() {
-    use finstack_quant_valuations::instruments::fixed_income::BondConvention;
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-
-    let as_of = date!(2025 - 01 - 01);
-    let bond = Bond::with_convention(
-        "FLAT-YTM-BUND",
-        Money::from((1_000_000_i64, Currency::EUR)),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2024 - 01 - 01),
-        date!(2034 - 01 - 01),
-        BondConvention::GermanBund,
-        "EUR-OIS",
-    )
-    .expect("bund construction");
-    let base_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(as_of)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("base curve");
-    let market = MarketContext::new()
-        .insert(base_curve)
-        .expect("insert market curve");
-
-    let flat = build_flat_ytm_market(&bond, &market, 0.05).expect("flat market");
-    let curve = flat.get_discount("EUR-OIS").expect("flat curve");
-
-    let expected_1y = 0.9523809523809523;
-    let street2_1y = 0.9518143961927426;
-    assert!(
-        (curve.df(1.0).expect("df") - expected_1y).abs() < 1e-12,
-        "DF(1y) at 5% annual Street YTM must be 1/1.05 = {expected_1y}, \
-         got {} (hardcoded Street-2 would be {street2_1y})",
-        curve.df(1.0).expect("df")
-    );
 }
 
 #[test]

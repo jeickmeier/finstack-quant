@@ -7,6 +7,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Date conventions rather than markets. They have no source-backed history, so
+/// they cover the whole date domain and need no `supported_periods`.
+const CONVENTION_IDS: [&str; 2] = ["weekday-me", "weekends_only"];
+
 /// One maintained calendar definition. Unknown fields are rejected and every
 /// financial control is explicit (CORE-CONVENTIONS-004 item 10).
 #[derive(Debug, Deserialize)]
@@ -15,6 +19,9 @@ struct CalendarDef {
     id: String,
     name: String,
     ignore_weekends: bool,
+    /// Open the last calendar day of every month even on a Saturday or Sunday.
+    #[serde(default)]
+    open_month_ends: bool,
     #[serde(default)]
     supported_periods: Option<Vec<PeriodDef>>,
     notes: Option<String>,
@@ -591,12 +598,13 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
     }
     let invalid =
         |message: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{context}: {message}"));
-    if cal.id != "weekends_only" && cal.supported_periods.is_none() {
+    let is_market = !CONVENTION_IDS.contains(&cal.id.as_str());
+    if is_market && cal.supported_periods.is_none() {
         return Err(invalid("market calendars must declare supported_periods"));
     }
     if let Some(periods) = &cal.supported_periods {
         for period in periods {
-            if cal.id != "weekends_only" && period.from.is_none() {
+            if is_market && period.from.is_none() {
                 return Err(invalid("market coverage requires an exact starting date"));
             }
             if let (Some(from), Some(through)) = (period.from, period.through)
@@ -663,15 +671,14 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
             })?;
             let valid_id = !cal.id.is_empty()
                 && cal.id.len() <= 32
-                && cal
-                    .id
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+                && cal.id.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-')
+                });
             if !valid_id {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!(
-                        "{}: calendar id '{}' must be 1..=32 lowercase ASCII letters, digits or '_'",
+                        "{}: calendar id '{}' must be 1..=32 lowercase ASCII letters, digits, '_' or '-'",
                         path.display(),
                         cal.id
                     ),
@@ -705,7 +712,7 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
     // Generate constants for each calendar
     let mut calendar_names = Vec::new();
     for (id, cal) in &calendars {
-        let const_name = id.to_uppercase();
+        let const_name = id.to_uppercase().replace('-', "_");
         calendar_names.push((id.clone(), const_name.clone()));
 
         // Generate rules array
@@ -768,8 +775,13 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
             })
             .collect::<Vec<_>>()
             .join(", ");
+        let month_ends = if cal.open_month_ends {
+            ".with_open_month_ends()"
+        } else {
+            ""
+        };
         output.push_str(&format!(
-            "{visibility} static {const_name}: Calendar = Calendar::new(\n    {id:?},\n    {name:?},\n    {ignore_weekends},\n    {const_name}_RULES,\n    &[{periods}],\n    &[{exceptions}],\n);\n\n",
+            "{visibility} static {const_name}: Calendar = Calendar::new(\n    {id:?},\n    {name:?},\n    {ignore_weekends},\n    {const_name}_RULES,\n    &[{periods}],\n    &[{exceptions}],\n){month_ends};\n\n",
             name = cal.name, ignore_weekends = cal.ignore_weekends,
         ));
     }

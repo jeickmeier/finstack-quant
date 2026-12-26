@@ -3,7 +3,7 @@
 //! This module provides MBS-specific risk metrics including:
 //!
 //! - **OAS (Option-Adjusted Spread)**: Spread over risk-free that equates
-//!   model price to market price
+//!   model price to market price, semiannual by default
 //! - **Effective Duration**: Duration accounting for prepayment sensitivity
 //! - **Effective Convexity**: Convexity accounting for prepayment sensitivity
 //! - **Bucketed DV01**: Key-rate bucketed interest-rate sensitivities via

@@ -14,8 +14,8 @@ use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::cap_floor::RateOptionType;
 use finstack_quant_valuations_rates::inflation_cap_floor::InflationCapFloor;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use finstack_quant_valuations_test_support::inflation::{flat_inflation_curve, simple_index};
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
 use finstack_quant_valuations_test_support::volatility::{
     flat_vol_surface, flat_vol_surface_with_quote_type,
 };
@@ -50,17 +50,18 @@ fn build_caplet() -> InflationCapFloor {
 
 fn build_market(as_of: Date, vol: f64) -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.02,
-            as_of,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F))
         .expect("insert market curve")
         .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-        .insert_surface(flat_vol_surface("US-CPI-VOL", &[1.0, 5.0], &[0.025], vol))
+        .insert_surface(flat_vol_surface(
+            "US-CPI-VOL",
+            &[1.0, 5.0],
+            &[0.025],
+            vol,
+            None,
+        ))
 }
 
 #[test]
@@ -98,12 +99,7 @@ fn risk_uses_selected_model_and_declared_bump_units() {
         ),
     ] {
         let market = MarketContext::new()
-            .insert(flat_discount_curve_with_day_count(
-                0.02,
-                as_of,
-                "USD-OIS",
-                DayCount::Act365F,
-            ))
+            .insert(flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F))
             .expect("insert market curve")
             .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation).unwrap())
             .expect("insert market curve")
@@ -114,6 +110,7 @@ fn risk_uses_selected_model_and_declared_bump_units() {
                 &[strike],
                 sigma,
                 quote_type,
+                None,
             ));
         let mut option = build_caplet();
         option.strike = Decimal::try_from(strike).unwrap();
@@ -210,6 +207,7 @@ fn risk_retains_custom_registered_pricing_dispatch() {
         &[0.025],
         0.02,
         VolQuoteType::Normal,
+        None,
     ));
     let option = build_caplet();
     let pricers = finstack_quant_valuations_rates::RATES.pricers();
@@ -461,12 +459,7 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
     assert!((surface_vega - 670.763_175_259_006_9).abs() < 1e-6);
 
     let low_vol_market = MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.02,
-            as_of,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F))
         .expect("insert market curve")
         .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
@@ -477,6 +470,7 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
             &[0.025],
             0.005,
             VolQuoteType::Normal,
+            None,
         ));
     let low_vol_vega = *build_caplet()
         .price_with_metrics(

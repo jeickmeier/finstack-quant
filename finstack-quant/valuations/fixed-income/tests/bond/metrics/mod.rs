@@ -4,6 +4,7 @@
 //!
 //! - `accrued`: Accrued interest calculation
 //! - `prices`: Clean and dirty price
+//! - `quote_face`: Principal a price per 100 applies to
 //! - `ytm`: Yield to maturity
 //! - `duration`: Macaulay and modified duration
 //! - `convexity`: Bond convexity
@@ -31,8 +32,11 @@ mod g_spread;
 mod japanese_simple_yield;
 mod moosmuller_ytm;
 mod oas;
+mod oas_live_option;
+mod oas_whole_spread;
 mod prices;
 mod quote_engine;
+mod quote_face;
 mod quote_set;
 mod spreads;
 mod theta;

@@ -28,6 +28,16 @@ for (lambda in c(0.2, 0.5)) {
     print(c(lambda = lambda, log_evidence = sum(ll[1:6]), log_score = sum(ll[7:8])))
 }
 
+# Scalar AR(1) through the origin with unit scale and tightness. One-step
+# predictive mean, and 1.96 standard errors of an average of 100,000
+# independent draws. More than 5 of 20 such intervals miss with probability p.
+y <- c(1, -1, 2, 1, -2, 1, 3, 2)
+V <- 1 / (1 + sum(head(y, -1)^2))
+b <- V * sum(head(y, -1) * tail(y, -1))
+variance <- (1 + sum(tail(y, -1)^2) - b^2 / V) / (3 + 7 - 2)
+print(c(center = b * 2, band = 1.96 * sqrt(variance * (1 + V * 2^2) / 1e5),
+    p = pbinom(5, 20, 0.05, lower.tail = FALSE)))
+
 # The posterior coordinate moments use the marginal inverse-chi-square law
 # of each diagonal covariance. Its denominator has df - k + 1 degrees of
 # freedom. Degree h requires the inverse moment of order h/2, which can

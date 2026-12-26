@@ -408,25 +408,10 @@ enum VariationSource {
 }
 
 fn load_div_yield(inst: &VarianceSwap, context: &MarketContext) -> Result<f64> {
-    let q = match &inst.div_yield_id {
-        None => 0.0,
-        Some(div_yield_id) => context
-            .get_price(div_yield_id)?
-            .get_unitless()
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "VarianceSwap '{}' div_yield_id '{}' must be a unitless scalar",
-                    inst.id, div_yield_id
-                ))
-            })?,
-    };
-    if !q.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "VarianceSwap '{}' dividend yield must be finite, got {q}",
-            inst.id
-        )));
-    }
-    Ok(q)
+    finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+        context,
+        inst.div_yield_id.as_ref(),
+    )
 }
 
 fn project_pending_summary(

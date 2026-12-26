@@ -4,73 +4,87 @@ use crate::engine::ExecutionContext;
 use crate::engine::ScenarioEffect;
 use crate::error::Result;
 use crate::warning::Warning;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::MarketBump;
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrixState, FxQuery};
+use std::collections::BTreeSet;
 
+/// Directed pairs that answer a lookup on `as_of` from their own stored quote.
+///
+/// A matrix quote in either direction outranks the provider's, so the
+/// provider's quotes for that pair are shadowed and left out.
+fn quoted_pairs(state: &FxMatrixState, as_of: Date) -> BTreeSet<(Currency, Currency)> {
+    let in_scope = |&(from, to, on, policy, _): &(_, _, Date, FxConversionPolicy, f64)| {
+        ((on, policy) == (as_of, FxConversionPolicy::CashflowDate)).then_some((from, to))
+    };
+    let global = |&(from, to, _): &(Currency, Currency, f64)| (from, to);
+    let mut pairs: BTreeSet<_> = state
+        .pinned_quotes
+        .iter()
+        .filter_map(in_scope)
+        .chain(state.quotes.iter().map(global))
+        .collect();
+    let provider: Vec<_> = state
+        .provider_pinned_quotes
+        .iter()
+        .filter_map(in_scope)
+        .chain(state.provider_quotes.iter().map(global))
+        .filter(|&(from, to)| !pairs.contains(&(from, to)) && !pairs.contains(&(to, from)))
+        .collect();
+    pairs.extend(provider);
+    pairs
+}
+
+/// Report each quoted cross the shock leaves out of line with its pivot legs.
+///
+/// The check runs on the shocked matrix, so it covers a cross that had no quote
+/// until the shock pinned it. Only a cross that is the shocked pair, or has it
+/// as a pivot leg, can move out of line. The shocked matrix stores a pinned
+/// pair in both directions, so a cross already reported is not repeated for its
+/// reverse; the shocked pair is reported as the caller named it.
 fn post_shock_triangulation_warnings(
     market: &finstack_quant_core::market_data::context::MarketContext,
-    base: finstack_quant_core::currency::Currency,
-    quote: finstack_quant_core::currency::Currency,
+    base: Currency,
+    quote: Currency,
     pct: f64,
-    as_of: finstack_quant_core::dates::Date,
+    as_of: Date,
 ) -> Result<Vec<Warning>> {
     let Some(fx) = market.fx() else {
         return Ok(Vec::new());
     };
-    let state = fx.get_serializable_state()?;
-    let Some(pivot) = state.config.pivot_currency else {
+    let Some(pivot) = fx.config().pivot_currency else {
         return Ok(Vec::new());
     };
-    let bumped = fx.with_bumped_rate(
-        finstack_quant_core::money::fx::FxQuery::new(
-            base,
-            quote,
-            as_of,
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ),
-        pct / 100.0,
-    )?;
+    let query = |from, to| FxQuery::new(from, to, as_of, FxConversionPolicy::CashflowDate);
+    let bumped = fx.with_bumped_rate(query(base, quote), pct / 100.0)?;
+    let is_shocked = |a, b| (a, b) == (base, quote) || (a, b) == (quote, base);
+    let mut pairs: Vec<_> = quoted_pairs(&bumped.get_serializable_state()?, as_of)
+        .into_iter()
+        .collect();
+    pairs.sort_by_key(|&pair| pair != (base, quote));
+    let mut reported = BTreeSet::new();
     let mut warnings = Vec::new();
 
-    for &(from, to, _) in &state.quotes {
-        if from == to || from == pivot || to == pivot {
+    for (from, to) in pairs {
+        if from == to || from == pivot || to == pivot || reported.contains(&(to, from)) {
             continue;
         }
-        if from != base && from != quote && to != base && to != quote {
+        if !is_shocked(from, to) && !is_shocked(from, pivot) && !is_shocked(pivot, to) {
             continue;
         }
 
-        let direct = bumped
-            .rate(finstack_quant_core::money::fx::FxQuery::new(
-                from,
-                to,
-                as_of,
-                finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-            ))
-            .map(|r| r.rate);
+        let direct = bumped.rate(query(from, to)).map(|r| r.rate);
         let via_pivot = bumped
-            .rate(finstack_quant_core::money::fx::FxQuery::new(
-                from,
-                pivot,
-                as_of,
-                finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-            ))
-            .and_then(|lhs| {
-                bumped
-                    .rate(finstack_quant_core::money::fx::FxQuery::new(
-                        pivot,
-                        to,
-                        as_of,
-                        finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                    ))
-                    .map(|rhs| lhs.rate * rhs.rate)
-            });
+            .rate(query(from, pivot))
+            .and_then(|lhs| bumped.rate(query(pivot, to)).map(|rhs| lhs.rate * rhs.rate));
 
         let (Ok(direct), Ok(implied)) = (direct, via_pivot) else {
             continue;
         };
 
-        let tolerance = 1.0e-8 * direct.abs().max(implied.abs()).max(1.0);
-        if (direct - implied).abs() > tolerance {
+        if (direct - implied).abs() > 1.0e-8 * direct.max(implied) {
+            reported.insert((from, to));
             warnings.push(Warning::FxTriangulationInconsistent {
                 detail: format!(
                     "FX shock on {base}/{quote} leaves direct quote {from}/{to} inconsistent with {pivot}-triangulated cross (direct={direct:.10}, implied={implied:.10})"
@@ -84,8 +98,8 @@ fn post_shock_triangulation_warnings(
 
 /// Generate effects for an FX percent shock.
 pub(crate) fn fx_pct_effects(
-    base: finstack_quant_core::currency::Currency,
-    quote: finstack_quant_core::currency::Currency,
+    base: Currency,
+    quote: Currency,
     pct: f64,
     ctx: &ExecutionContext,
 ) -> Result<Vec<ScenarioEffect>> {
@@ -94,7 +108,7 @@ pub(crate) fn fx_pct_effects(
         quote,
         pct,
         as_of: ctx.as_of,
-        policy: finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        policy: FxConversionPolicy::CashflowDate,
     };
     let mut effects = vec![ScenarioEffect::MarketBump(bump)];
     effects.extend(
@@ -108,7 +122,6 @@ pub(crate) fn fx_pct_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::money::fx::{FxConfig, FxMatrix, SimpleFxProvider};
     use std::sync::Arc;

@@ -1,6 +1,6 @@
 //! Curve kind, tenor-match, time-roll, and rate-binding specification types.
 
-use super::validation::check_id;
+use super::validation::{check_id, check_tenor};
 #[cfg(doc)]
 use crate::OperationSpec;
 use finstack_quant_core::dates::DayCount;
@@ -239,10 +239,6 @@ impl RateBindingSpec {
         check_id(self.node_id.as_str(), "node_id")?;
         check_id(self.curve_id.as_str(), "curve_id")?;
         check_id(&self.tenor, "RateBinding tenor")?;
-        // Parsed exactly as application parses it: a padded tenor is rejected
-        // here rather than failing after the market is committed.
-        finstack_quant_core::dates::Tenor::parse(&self.tenor)
-            .map_err(|error| crate::error::Error::InvalidTenor(error.to_string()))?;
-        Ok(())
+        check_tenor(&self.tenor)
     }
 }

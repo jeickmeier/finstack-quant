@@ -31,6 +31,7 @@ fn overnight_coupon(
     spec.rate_spec.index_id = "TEST-ON".into();
     spec.rate_spec.forward_curve_id = "TEST-ON".into();
     spec.rate_spec.compounding = Some(method);
+    spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     CashFlowSchedule::builder()
         .principal(
             Money::from_decimal(Decimal::from(1_000_000), Currency::USD),
@@ -38,7 +39,7 @@ fn overnight_coupon(
             end,
         )
         .floating_cf(spec)
-        .build_as_of(market, as_of)
+        .build(Some(market), Some(as_of))
 }
 
 fn overnight_rate(start: Date, market: &MarketContext, as_of: Date) -> f64 {
@@ -274,7 +275,6 @@ fn build_term_reset_schedule(
     issue: Date,
     maturity: Date,
     spec: FloatingCouponSpec,
-    reset_starts: Vec<Date>,
     market: &finstack_quant_core::market_data::context::MarketContext,
     mid_draw: Option<Date>,
     level_payment: bool,
@@ -286,7 +286,6 @@ fn build_term_reset_schedule(
             issue,
             maturity,
         )
-        .term_reset_starts(reset_starts)
         .floating_cf(spec);
     if let Some(draw_date) = mid_draw {
         let _ = builder.add_principal_event(PrincipalEventSpec::new(
@@ -305,7 +304,9 @@ fn build_term_reset_schedule(
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         });
     }
-    builder.build(Some(market)).expect("build schedule")
+    builder
+        .build(Some(market), Some(issue))
+        .expect("build schedule")
 }
 
 #[test]
@@ -313,10 +314,6 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
     let issue = Date::from_calendar_date(2025, Month::January, 31).expect("issue");
     let feb28 = Date::from_calendar_date(2025, Month::February, 28).expect("feb28");
     let mar15 = Date::from_calendar_date(2025, Month::March, 15).expect("mar15");
-    let mar31 = Date::from_calendar_date(2025, Month::March, 31).expect("mar31");
-    let apr30 = Date::from_calendar_date(2025, Month::April, 30).expect("apr30");
-    let may31 = Date::from_calendar_date(2025, Month::May, 31).expect("may31");
-    let jun30 = Date::from_calendar_date(2025, Month::June, 30).expect("jun30");
     let maturity = Date::from_calendar_date(2025, Month::July, 31).expect("maturity");
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
@@ -329,26 +326,17 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
         DayCount::Thirty360,
         true,
     );
-    let reset_starts = vec![issue, feb28, mar31, apr30, may31, jun30];
 
     // Independent continuous deposit return for 31 days at 5% ACT/360, 30/360 quoted component.
     let reference = 0.051778053321621734;
 
     for level_payment in [false, true] {
-        let one_seg = build_term_reset_schedule(
-            issue,
-            maturity,
-            spec.clone(),
-            reset_starts.clone(),
-            &market,
-            None,
-            level_payment,
-        );
+        let one_seg =
+            build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, level_payment);
         let two_seg = build_term_reset_schedule(
             issue,
             maturity,
             spec.clone(),
-            reset_starts.clone(),
             &market,
             Some(mar15),
             level_payment,
@@ -379,9 +367,6 @@ fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_le
 fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
     let issue = Date::from_calendar_date(2023, Month::July, 1).expect("issue");
     let aug15 = Date::from_calendar_date(2023, Month::August, 15).expect("aug15");
-    let oct01 = Date::from_calendar_date(2023, Month::October, 1).expect("oct01");
-    let jan01 = Date::from_calendar_date(2024, Month::January, 1).expect("jan01");
-    let apr01 = Date::from_calendar_date(2024, Month::April, 1).expect("apr01");
     let maturity = Date::from_calendar_date(2024, Month::July, 1).expect("maturity");
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act365F).expect("curve");
@@ -394,29 +379,12 @@ fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
         DayCount::Act365L,
         false,
     );
-    let reset_starts = vec![issue, oct01, jan01, apr01];
 
     // Independent continuous deposit return for 92 days at 5% ACT/365F, ACT/365L non-leap quarter.
     let reference = 0.05031639624925801;
 
-    let one_seg = build_term_reset_schedule(
-        issue,
-        maturity,
-        spec.clone(),
-        reset_starts.clone(),
-        &market,
-        None,
-        false,
-    );
-    let two_seg = build_term_reset_schedule(
-        issue,
-        maturity,
-        spec,
-        reset_starts,
-        &market,
-        Some(aug15),
-        false,
-    );
+    let one_seg = build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, false);
+    let two_seg = build_term_reset_schedule(issue, maturity, spec, &market, Some(aug15), false);
     let one_seg_rates: Vec<f64> = one_seg
         .get_flows()
         .iter()
@@ -442,8 +410,6 @@ fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
 fn term_reset_starts_one_one_uses_unit_component_accrual() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("issue");
     let jan15 = Date::from_calendar_date(2025, Month::January, 15).expect("jan15");
-    let feb01 = Date::from_calendar_date(2025, Month::February, 1).expect("feb01");
-    let mar01 = Date::from_calendar_date(2025, Month::March, 1).expect("mar01");
     let maturity = Date::from_calendar_date(2025, Month::April, 1).expect("maturity");
 
     let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
@@ -456,29 +422,12 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
         DayCount::OneOne,
         false,
     );
-    let reset_starts = vec![issue, feb01, mar01];
 
     // Independent continuous deposit return for 31 days at 5% ACT/360, unit contractual accrual.
     let reference = 0.004314837776801811;
 
-    let one_seg = build_term_reset_schedule(
-        issue,
-        maturity,
-        spec.clone(),
-        reset_starts.clone(),
-        &market,
-        None,
-        false,
-    );
-    let two_seg = build_term_reset_schedule(
-        issue,
-        maturity,
-        spec,
-        reset_starts,
-        &market,
-        Some(jan15),
-        false,
-    );
+    let one_seg = build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, false);
+    let two_seg = build_term_reset_schedule(issue, maturity, spec, &market, Some(jan15), false);
     let one_seg_rates: Vec<f64> = one_seg
         .get_flows()
         .iter()
@@ -498,4 +447,25 @@ fn term_reset_starts_one_one_uses_unit_component_accrual() {
     assert!((one_seg_rates[0] - reference).abs() < 1e-14);
     assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
     assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
+}
+
+#[test]
+fn a_split_coupon_needs_shares_that_sum_to_one() {
+    use rust_decimal_macros::dec;
+
+    let coupon = CouponType::split(dec!(0.6), dec!(0.4)).expect("valid shares");
+    assert_eq!(coupon.get_cash_fraction(), dec!(0.6));
+    assert_eq!(coupon.get_pik_fraction(), dec!(0.4));
+    for (cash, pik, message) in [
+        (dec!(0.6), dec!(0.5), "must sum to one"),
+        (dec!(1.25), dec!(-0.25), "must lie in [0, 1]"),
+        (
+            dec!(0.5),
+            dec!(0.4999999999999999999999999999),
+            "must sum to one",
+        ),
+    ] {
+        let error = CouponType::split(cash, pik).expect_err("invalid shares");
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }

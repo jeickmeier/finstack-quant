@@ -5,6 +5,25 @@
 **Validation status:** Source, primary references and independent arithmetic reviewed. Runtime, stochastic convergence, market and host qualification pending.
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: spreads use their market compounding).** The
+> effective spread of item 10 has the bond's own `quote_compounding`, not a
+> continuous one, so it compares with the bond's Z-spread. Replace `exp(−s τ_i)` by
+> `(1 + z/m)^(m τ_i) / (1 + (z + s)/m)^(m τ_i)` for `m` periods a year, where `z` is
+> the zero rate to the payment on the same basis. The Rust-only engine for a bond
+> described by its coupon alone uses semiannual.
+>
+> **Amended 2026-12-22 (owner: independent path streams).** In item 7 the PCG64
+> stream of the zero-based group ID `g` is `path_stream(g)`, the SplitMix64 output
+> for state `g`, not `g` itself. The map is one-to-one, so every group keeps its
+> own stream. The first draws of PCG streams with neighbouring selectors are
+> correlated, so groups numbered directly were not independent and the standard
+> error of item 8 was too small. Measured on a one-month bond with a terminal
+> barrier at 97% of the assets, 100,000 groups and 100 seeds: nominal 95%
+> intervals missed the closed-form price for 57 seeds, and now miss for 3. All
+> seeded results change. A nested action comparison keeps its own consecutive
+> per-election streams; with the root seed it is refused if any of them is a
+> group's stream.
+
 ## Accepted decision for checked structural bond simulation and outputs
 
 1. **Elect the exact structural model and separate discount basis.**
@@ -313,7 +332,7 @@
 
 ### Algorithm and controls
 
-Use `ceil(T·steps_per_year)`, at least one step, with `dt=T/n`; embedded defaults are 5,000 independent estimators, antithetic on, 12 steps/year. PCG64 streams are indexed by seed and estimator. Per path draw all Gaussian steps, bridge uniforms and coupon-toggle uniforms. Antithetic legs negate Gaussians and complement bridge uniforms; toggle uniforms are reused.
+Use `ceil(T·steps_per_year)`, at least one step, with `dt=T/n`; embedded defaults are 5,000 independent estimators, antithetic on, 12 steps/year. PCG64 streams are indexed by seed and the SplitMix64-mixed estimator number (since 2026-12-22). Per path draw all Gaussian steps, bridge uniforms and coupon-toggle uniforms. Antithetic legs negate Gaussians and complement bridge uniforms; toggle uniforms are reused.
 
 Evolve `V_next=V exp[(r_model−payout−σ²/2)dt+σ√dt Z]`. The drift uses `config.merton.risk_free_rate`, not the separate `discount_rate` argument (some surrounding docstrings say otherwise). Terminal default occurs only at final step if `V<B`. First-passage uses growing barrier `B exp(g t)`; endpoint crossing defaults, or Brownian-bridge probability `exp(−2 log(V_prev/B_prev) log(V/B)/(σ²dt))` when both log distances are positive. Constructor default is bridge for first-passage and discrete for terminal. Recovery is paid at the detecting step end on then-current notional; dynamic recovery overrides flat recovery. Default is checked before coupon processing, so intrastep coupon/default ordering is an approximation.
 
@@ -325,7 +344,7 @@ Survivors repay accreted principal. DF inputs use log-linear interpolation with 
 
 Dirty price is mean PV/initial face×100; clean subtracts contractual accrued. Expected loss is `1−meanPV/risk_free_PV` (zero if denominator nonpositive); baseline follows PIK schedule but treats Toggle as Cash. Unexpected loss is physical-path PV sample standard deviation/face. `expected_shortfall_95` is mean of the lowest `ceil(5%·physical_paths)` PVs as percent of face, not a tail loss. Average PIK fraction counts coupon periods with any PIK, not capitalized amount fraction. Terminal notional averages survivors; when none survive it returns initial face. Default time/recovery average defaulters, otherwise zero. Standard error uses antithetic pair means and is in price percentage points.
 
-Effective spread Newton-solves a nonnegative continuous spread on the risk-free baseline, finite-difference derivative at 1 bp, 50 iterations and residual `1e−10·face`. Nonpositive targets, nonpositive maturity or price above baseline return zero; a tiny derivative or iteration exhaustion returns the last iterate without convergence error.
+Effective spread Newton-solves a nonnegative spread, on the bond's quote compounding, over the risk-free baseline, finite-difference derivative at 1 bp, 50 iterations and residual `1e−10·face`. Nonpositive targets, nonpositive maturity or price above baseline return zero; a tiny derivative or iteration exhaustion returns the last iterate without convergence error.
 
 ## Evidence and qualification
 

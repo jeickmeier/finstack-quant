@@ -11,6 +11,7 @@
 //! - Accrued interest
 //! - Clean price
 //! - Greeks: Delta, Gamma, Vega, Rho, Theta
+//! - Option-adjusted spread
 //! - Jump to default
 
 mod accrued_interest;

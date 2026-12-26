@@ -212,8 +212,12 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     let totals = envelope
         .native_pv_by_period(&[far_period])
         .expect("native PV buckets");
-    let usd = totals.get_amount("2024Q4", Currency::USD).expect("USD leg");
-    let eur = totals.get_amount("2024Q4", Currency::EUR).expect("EUR leg");
+    let usd = totals
+        .get_amount("2024Q4".parse().expect("period id"), Currency::USD)
+        .expect("USD leg");
+    let eur = totals
+        .get_amount("2024Q4".parse().expect("period id"), Currency::EUR)
+        .expect("EUR leg");
     assert!((usd.amount() - 95_000_000.0).abs() < 1e-7);
     assert!((eur.amount() + 98_000_000.0).abs() < 1e-7);
     assert_eq!(envelope.scenario_price_shock_decimal, Some(-0.10));
@@ -246,7 +250,7 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
 
 #[test]
 fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
-    use finstack_quant_valuations_rates::schedule_pv_raw;
+    use finstack_quant_valuations_core::instruments::pricing::discounting::schedule_pv_raw;
 
     let issue = Date::from_calendar_date(2025, Month::January, 15).expect("date");
     let maturity = Date::from_calendar_date(2030, Month::January, 15).expect("date");
@@ -1087,6 +1091,54 @@ fn revolver_balances_follow_draws_and_repayments() {
     };
     assert_eq!(at(draw).ending_balance, Some(15_000_000.0));
     assert_eq!(at(repay).ending_balance, Some(13_000_000.0));
+}
+
+/// A coupon row shows the balance its period opened with. A draw on the opening
+/// date is in it; a draw inside the period changes only the coupon.
+#[test]
+fn revolver_accrual_notional_is_the_opening_balance() {
+    let date = |year, month, day| Date::from_calendar_date(year, month, day).expect("date");
+    let usd = |amount| Money::new(amount, Currency::USD).expect("money");
+    let mut facility = RevolvingCredit::example().expect("example facility");
+    facility.issue_date = date(2025, Month::January, 1);
+    facility.maturity = date(2025, Month::July, 1);
+    facility.rate = RateSpec::Fixed { rate: 0.05 };
+    facility.day_count = DayCount::Act360;
+    facility.frequency = Tenor::quarterly();
+    facility.drawn = usd(10_000_000.0);
+    facility.commitment = usd(50_000_000.0);
+    facility.draw_repay_spec = DrawRepaySpec::Deterministic(
+        [
+            (date(2025, Month::February, 15), 5_000_000.0),
+            (date(2025, Month::April, 1), 3_000_000.0),
+        ]
+        .into_iter()
+        .map(|(date, amount)| {
+            finstack_quant_valuations::instruments::fixed_income::revolving_credit::DrawRepayEvent {
+                date,
+                amount: usd(amount),
+                is_draw: true,
+            }
+        })
+        .collect(),
+    );
+    let envelope = export(&facility, facility.issue_date);
+    let coupons: Vec<_> = envelope
+        .flows
+        .iter()
+        .filter(|row| row.kind == CFKind::Fixed)
+        .collect();
+    assert_eq!(coupons.len(), 2);
+    for (row, (start, opening, amount)) in coupons.iter().zip([
+        // 10m for 45 days, then 15m for 45 days, at 5% on ACT/360.
+        (date(2025, Month::January, 1), 10_000_000.0, 156_250.0),
+        // 18m for 91 days: the April 1 draw is in the opening balance.
+        (date(2025, Month::April, 1), 18_000_000.0, 227_500.0),
+    ]) {
+        assert_eq!(row.accrual_start, Some(start));
+        assert_eq!(row.accrual_notional, Some(opening));
+        assert!((row.amount - amount).abs() < 1e-6, "{}", row.amount);
+    }
 }
 
 #[test]

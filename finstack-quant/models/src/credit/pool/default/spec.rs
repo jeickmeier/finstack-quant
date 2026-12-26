@@ -88,7 +88,7 @@ fn default_correlation() -> f64 {
 
 impl Default for StochasticDefaultSpec {
     fn default() -> Self {
-        StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(0.02))
+        StochasticDefaultSpec::Deterministic(DefaultModelSpec::Constant { cdr: 0.02 })
     }
 }
 
@@ -102,20 +102,6 @@ impl StochasticDefaultSpec {
         StochasticDefaultSpec::Copula {
             base_cdr,
             copula_spec: CopulaSpec::Gaussian,
-            correlation,
-        }
-    }
-
-    /// Create a copula-based default spec with Student-t copula.
-    ///
-    /// # Arguments
-    /// * `base_cdr` - Unconditional annual default probability in [0, 1], validated on build.
-    /// * `correlation` - Latent asset correlation in [0, 1], validated on build.
-    /// * `degrees_of_freedom` - Shared Student-t scale degrees of freedom in (2, 1e8].
-    pub fn student_t_copula(base_cdr: f64, correlation: f64, degrees_of_freedom: f64) -> Self {
-        StochasticDefaultSpec::Copula {
-            base_cdr,
-            copula_spec: CopulaSpec::StudentT { degrees_of_freedom },
             correlation,
         }
     }
@@ -395,8 +381,10 @@ mod tests {
     #[test]
     fn factor_correlated_default_rejects_bad_curves_and_preserves_zero() {
         for base in [
-            DefaultModelSpec::constant_cdr(-0.01),
-            DefaultModelSpec::vector(vec![]),
+            DefaultModelSpec::Constant { cdr: -0.01 },
+            DefaultModelSpec::Vector {
+                monthly_cdr: vec![],
+            },
         ] {
             assert!(
                 StochasticDefaultSpec::factor_correlated(base, 0.4, 0.2)
@@ -404,11 +392,14 @@ mod tests {
                     .is_err()
             );
         }
-        let model =
-            StochasticDefaultSpec::factor_correlated(DefaultModelSpec::constant_cdr(0.0), 0.4, 0.2)
-                .build()
-                .unwrap()
-                .unwrap();
+        let model = StochasticDefaultSpec::factor_correlated(
+            DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
+            0.4,
+            0.2,
+        )
+        .build()
+        .unwrap()
+        .unwrap();
         assert_eq!(model.conditional_mdr(1, &[-2.0]).unwrap(), 0.0);
         assert_eq!(model.expected_mdr(1).unwrap(), 0.0);
         assert!(model.conditional_mdr(0, &[]).is_err());
@@ -418,7 +409,7 @@ mod tests {
     #[test]
     fn test_factor_correlated_spec_builds_model() {
         let spec = StochasticDefaultSpec::factor_correlated(
-            DefaultModelSpec::constant_cdr(0.02),
+            DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
             0.4,
             0.2,
         );
@@ -438,12 +429,14 @@ mod tests {
 
     #[test]
     fn test_deterministic_build_returns_none() {
-        let spec = StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(0.02));
+        let spec = StochasticDefaultSpec::Deterministic(
+            DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
+        );
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().expect("deterministic spec is valid").is_none());
         assert!(
-            StochasticDefaultSpec::Deterministic(DefaultModelSpec::constant_cdr(-0.01))
+            StochasticDefaultSpec::Deterministic(DefaultModelSpec::Constant { cdr: -0.01 })
                 .build()
                 .is_err()
         );

@@ -92,9 +92,9 @@ pub struct BondWorkoutLadder {
     /// Settlement date of the quote; every yield is timed from it.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub quote_date: Date,
-    /// Clean price every row is solved at, as percent of the original notional:
-    /// the quoted clean price, or for a bond with no exercise rights and no quote
-    /// the model price at the quote date.
+    /// Clean price every row is solved at, as percent of the principal
+    /// outstanding at the quote date: the quoted clean price, or for a bond with no
+    /// exercise rights and no quote the model price at the quote date.
     pub clean_price_pct: f64,
     /// `clean_price_pct` plus accrued interest at the quote date, in the bond's
     /// currency. Exits are alternatives for one price, so the rows share it.
@@ -177,10 +177,10 @@ impl BondWorkoutLadder {
 ///
 /// # Arguments
 ///
-/// * `bond` - Bond whose quote, notional and exercise rights decide the target.
+/// * `bond` - Bond whose quote and exercise rights decide the target.
 /// * `curves` - Market context used to carry a model value to the quote date.
 /// * `as_of` - Valuation date the model value is anchored at.
-/// * `quote_ctx` - Quote date and the accrued interest there.
+/// * `quote_ctx` - Quote date and the outstanding principal and accrued interest there.
 /// * `model_pv` - Model present value at `as_of` in currency, evaluated only
 ///   for a bond with no quote and no exercise rights.
 pub(crate) fn workout_dirty_target(
@@ -195,7 +195,7 @@ pub(crate) fn workout_dirty_target(
         .market_quotes
         .quoted_clean_price_pct
     {
-        Some(clean_px) => Ok(quote_ctx.dirty_from_clean_pct(clean_px, bond.notional.amount())),
+        Some(clean_px) => quote_ctx.dirty_from_clean_pct(clean_px),
         None if !bond.has_exercise_rights() => {
             model_dirty_at_quote_date(bond, curves, as_of, quote_ctx.quote_date, model_pv()?)
         }

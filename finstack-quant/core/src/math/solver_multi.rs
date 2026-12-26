@@ -61,6 +61,8 @@ pub enum FiniteDiffError {
     CollapsedStep,
     /// The divided difference overflowed or produced a non-finite derivative.
     NonFiniteResult,
+    /// The function could not be evaluated at a perturbed coordinate.
+    ProbeFailed,
 }
 
 impl std::fmt::Display for FiniteDiffError {
@@ -81,6 +83,9 @@ impl std::fmt::Display for FiniteDiffError {
             Self::NonFiniteResult => {
                 write!(f, "finite-difference derivative produced non-finite value")
             }
+            Self::ProbeFailed => {
+                write!(f, "finite-difference probe could not be evaluated")
+            }
         }
     }
 }
@@ -89,7 +94,7 @@ impl std::error::Error for FiniteDiffError {}
 
 /// Pre-qualified represented-step finite-difference evaluation stencil around `x0`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum FiniteDiffStencil {
+enum FiniteDiffStencil {
     /// Interior 3-point stencil `(x_minus, x0, x_plus)` with actual represented spans.
     Central {
         /// Downward probe coordinate `x_minus < x0`.
@@ -136,7 +141,7 @@ pub enum FiniteDiffStencil {
 ///   `step_scale <= 0.0`, bounds are inverted (`lower > upper`), or `x0` lies outside `[lower, upper]`.
 /// - Returns [`FiniteDiffError::CollapsedStep`] if `lower == upper` or the binary64 perturbation
 ///   collapses or overflows.
-pub fn plan_finite_diff_stencil(
+fn plan_finite_diff_stencil(
     x0: f64,
     step_scale: f64,
     lower: Option<f64>,
@@ -230,7 +235,7 @@ pub fn plan_finite_diff_stencil(
 /// - Returns [`FiniteDiffError::CollapsedStep`] if `span_minus <= 0.0`, `span_plus <= 0.0`,
 ///   or `span_plus + span_minus` is non-finite or non-positive.
 /// - Returns [`FiniteDiffError::NonFiniteResult`] if the resulting derivative is non-finite.
-pub fn fornberg_three_point_derivative(
+fn fornberg_three_point_derivative(
     r_minus: f64,
     r_0: f64,
     r_plus: f64,
@@ -280,7 +285,7 @@ pub fn fornberg_three_point_derivative(
 /// - Returns [`FiniteDiffError::NonFiniteInput`] if any input is non-finite.
 /// - Returns [`FiniteDiffError::CollapsedStep`] if `signed_step == 0.0`.
 /// - Returns [`FiniteDiffError::NonFiniteResult`] if the resulting derivative is non-finite.
-pub fn one_sided_derivative(
+fn one_sided_derivative(
     r_base: f64,
     r_bumped: f64,
     signed_step: f64,
@@ -296,6 +301,75 @@ pub fn one_sided_derivative(
         return Err(FiniteDiffError::NonFiniteResult);
     }
     Ok(deriv)
+}
+
+/// Differentiate a vector-valued function in one coordinate.
+///
+/// The stencil is central in the interior and one-sided only when `x0` sits on a
+/// declared bound. A central stencil evaluates the upward and then the downward
+/// coordinate, and evaluates both even when the first one fails.
+///
+/// # Arguments
+///
+/// * `x0` - Coordinate where the derivative is evaluated.
+/// * `step_scale` - Positive dimensionless relative step `h_0`, forming `h = h_0 * (1 + |x0|)`.
+/// * `lower` - Optional inclusive lower bound of the coordinate.
+/// * `upper` - Optional inclusive upper bound of the coordinate.
+/// * `base` - Function values at `x0`. Its length sets the length of the column.
+/// * `probe` - Writes the function values at the given coordinate into a zeroed
+///   slice of the same length as `base`.
+///
+/// # Returns
+///
+/// One entry per element of `base`: its derivative, or the reason that this
+/// element alone has none.
+///
+/// # Errors
+///
+/// - Returns [`FiniteDiffError::NonFiniteInput`] for a non-finite coordinate, step or
+///   bound, a non-positive step, inverted bounds, or `x0` outside its bounds.
+/// - Returns [`FiniteDiffError::CollapsedStep`] when the bounds fix the coordinate or
+///   the perturbation vanishes in binary64.
+/// - Returns [`FiniteDiffError::ProbeFailed`] when `probe` fails at a perturbed coordinate.
+pub fn finite_diff_column(
+    x0: f64,
+    step_scale: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    base: &[f64],
+    mut probe: impl FnMut(f64, &mut [f64]) -> Result<()>,
+) -> std::result::Result<Vec<std::result::Result<f64, FiniteDiffError>>, FiniteDiffError> {
+    let mut evaluate = |x: f64| {
+        let mut values = vec![0.0; base.len()];
+        probe(x, &mut values)
+            .map(|()| values)
+            .map_err(|_| FiniteDiffError::ProbeFailed)
+    };
+    let one_sided = |bumped: Vec<f64>, signed_step: f64| {
+        base.iter()
+            .zip(bumped)
+            .map(|(&r_0, r)| one_sided_derivative(r_0, r, signed_step))
+            .collect()
+    };
+    match plan_finite_diff_stencil(x0, step_scale, lower, upper)? {
+        FiniteDiffStencil::Central {
+            x_minus,
+            x_plus,
+            span_minus,
+            span_plus,
+        } => {
+            let (up, down) = (evaluate(x_plus), evaluate(x_minus));
+            Ok(base
+                .iter()
+                .zip(up?.into_iter().zip(down?))
+                .map(|(&r_0, (r_plus, r_minus))| {
+                    fornberg_three_point_derivative(r_minus, r_0, r_plus, span_minus, span_plus)
+                })
+                .collect())
+        }
+        FiniteDiffStencil::Forward { x_plus, span } => Ok(one_sided(evaluate(x_plus)?, span)),
+        FiniteDiffStencil::Backward { x_minus, span } => Ok(one_sided(evaluate(x_minus)?, -span)),
+    }
 }
 
 fn try_vec_filled(len: usize, value: f64) -> Result<Vec<f64>> {

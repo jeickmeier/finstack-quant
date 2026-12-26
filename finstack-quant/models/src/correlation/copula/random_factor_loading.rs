@@ -41,177 +41,141 @@
 //! - Random recovery and random-factor-loading extensions: `docs/REFERENCES.md#andersen-sidenius-2005-rfl`
 //!
 
-use super::Copula;
 use finstack_quant_core::math::{
     solver::BrentSolver,
-    special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
+    special_functions::{
+        norm_cdf, norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf,
+    },
 };
 
 use finstack_quant_core::{Error, Result};
 
-/// One common clipped-normal loading, calibrated to pair correlation.
-#[derive(Clone, Debug)]
-pub struct RandomFactorLoadingCopula {
-    loading_volatility: f64,
-}
-
-impl RandomFactorLoadingCopula {
-    /// Configure the dispersion of the shared factor loading.
-    ///
-    /// # Arguments
-    /// * `loading_vol` - Standard deviation before clipping, finite in [0, 0.5].
-    pub fn new(loading_vol: f64) -> crate::correlation::Result<Self> {
-        super::spec::validate_rfl_loading_volatility(loading_vol)?;
-        Ok(Self {
-            loading_volatility: loading_vol,
-        })
-    }
-
-    // For X ~ N(location,σ²), the first and second positive-part moments
-    // determine both clipped moments. Reflect X about 1 for the upper tail
-    // so computing a tiny 1-E[B²] never subtracts two numbers near one.
-    fn log_moment(&self, location: f64, upper: bool) -> Result<f64> {
-        let sigma = self.loading_volatility;
-        let mu = if upper { 1.0 - location } else { location };
-        let lower = -mu / sigma;
-        // Factor out the density of the nearest clipping point in deep tails.
-        let log_scale = if lower > 8.0 {
-            -0.5 * lower * lower - 0.5 * std::f64::consts::TAU.ln()
-        } else {
-            0.0
-        };
-        let moments = |mean: f64| {
-            let z = -mean / sigma;
-            if z > 40.0 && (z * z - lower * lower > 1600.0 || !z.is_finite()) {
-                return (0.0, 0.0);
-            }
-            if z > 8.0 {
-                // Integrate the expansion of exp(-t²/2) against t^n exp(-zt).
-                // Stop at the least term of the asymptotic series.
-                let density = (-0.5 * z * z - 0.5 * std::f64::consts::TAU.ln() - log_scale).exp();
-                let moment = |n: i32| {
-                    let mut term = 1.0;
-                    let mut sum = term;
-                    for k in 1..=64 {
-                        let next = term
-                            * (-f64::from((n + 2 * k) * (n + 2 * k - 1))
-                                / (2.0 * f64::from(k) * z * z));
-                        if next.abs() >= term.abs() || next.abs() <= f64::EPSILON * sum.abs() {
-                            break;
-                        }
-                        sum += next;
-                        term = next;
+// For X ~ N(location,σ²), the first and second positive-part moments
+// determine both clipped moments. Reflect X about 1 for the upper tail
+// so computing a tiny 1-E[B²] never subtracts two numbers near one.
+fn log_moment(sigma: f64, location: f64, upper: bool) -> Result<f64> {
+    let mu = if upper { 1.0 - location } else { location };
+    let lower = -mu / sigma;
+    // Factor out the density of the nearest clipping point in deep tails.
+    let log_scale = if lower > 8.0 {
+        -0.5 * lower * lower - 0.5 * std::f64::consts::TAU.ln()
+    } else {
+        0.0
+    };
+    let moments = |mean: f64| {
+        let z = -mean / sigma;
+        if z > 40.0 && (z * z - lower * lower > 1600.0 || !z.is_finite()) {
+            return (0.0, 0.0);
+        }
+        if z > 8.0 {
+            // Integrate the expansion of exp(-t²/2) against t^n exp(-zt).
+            // Stop at the least term of the asymptotic series.
+            let density = (-0.5 * z * z - 0.5 * std::f64::consts::TAU.ln() - log_scale).exp();
+            let moment = |n: i32| {
+                let mut term = 1.0;
+                let mut sum = term;
+                for k in 1..=64 {
+                    let next = term
+                        * (-f64::from((n + 2 * k) * (n + 2 * k - 1))
+                            / (2.0 * f64::from(k) * z * z));
+                    if next.abs() >= term.abs() || next.abs() <= f64::EPSILON * sum.abs() {
+                        break;
                     }
-                    density * sum / z.powi(n + 1)
-                };
-                return (sigma * moment(1), 2.0 * sigma * sigma * moment(2));
-            }
-            let mass = norm_cdf_unchecked(-z);
-            let density = norm_pdf_unchecked(z);
-            (
-                mean * mass + sigma * density,
-                (mean * mean + sigma * sigma) * mass + mean * sigma * density,
-            )
-        };
-        let (first, second) = moments(mu);
-        let (excess, excess_squared) = moments(mu - 1.0);
-        let value = if upper {
-            2.0 * first - second + excess_squared
-        } else {
-            second - 2.0 * excess - excess_squared
-        };
-        if value.is_nan() || value < 0.0 {
-            return Err(Error::Validation(
-                "RFL clipped moment could not be resolved".into(),
-            ));
+                    sum += next;
+                    term = next;
+                }
+                density * sum / z.powi(n + 1)
+            };
+            return (sigma * moment(1), 2.0 * sigma * sigma * moment(2));
         }
-        Ok(value.ln() + log_scale)
+        let mass = norm_cdf_unchecked(-z);
+        let density = norm_pdf_unchecked(z);
+        (
+            mean * mass + sigma * density,
+            (mean * mean + sigma * sigma) * mass + mean * sigma * density,
+        )
+    };
+    let (first, second) = moments(mu);
+    let (excess, excess_squared) = moments(mu - 1.0);
+    let value = if upper {
+        2.0 * first - second + excess_squared
+    } else {
+        second - 2.0 * excess - excess_squared
+    };
+    if value.is_nan() || value < 0.0 {
+        return Err(Error::Validation(
+            "RFL clipped moment could not be resolved".into(),
+        ));
     }
-
-    pub(super) fn loading_location(&self, rho: f64) -> Result<f64> {
-        let upper = rho > 0.5;
-        let target = if upper { (-rho).ln_1p() } else { rho.ln() };
-        let difference = |mu| {
-            self.log_moment(mu, upper)
-                .map(|x| if upper { target - x } else { x - target })
-        };
-        let tail = 40.0 * self.loading_volatility;
-        let location = BrentSolver::new(1e-14, 150)?.solve_in_bracket(
-            |mu| {
-                let d = difference(mu)?;
-                Ok(d.signum() * -(-d.abs()).exp_m1())
-            },
-            -tail,
-            1.0 + tail,
-        )?;
-        let error = difference(location)?;
-        if !error.is_finite() || error.abs() > 1e-8 {
-            return Err(Error::Validation(format!(
-                "RFL calibration log residual {error} exceeds tolerance"
-            )));
-        }
-        Ok(location)
-    }
+    Ok(value.ln() + log_scale)
 }
 
-impl Copula for RandomFactorLoadingCopula {
-    fn spec(&self) -> crate::correlation::CopulaSpec {
-        crate::correlation::CopulaSpec::RandomFactorLoading {
-            loading_volatility: self.loading_volatility,
-        }
+/// Pre-clipping mean `μ` giving `E[β²] = rho` for `rho` strictly inside (0, 1).
+pub(super) fn loading_location(sigma: f64, rho: f64) -> Result<f64> {
+    let upper = rho > 0.5;
+    let target = if upper { (-rho).ln_1p() } else { rho.ln() };
+    let difference =
+        |mu| log_moment(sigma, mu, upper).map(|x| if upper { target - x } else { x - target });
+    let tail = 40.0 * sigma;
+    let location = BrentSolver::new(1e-14, 150)?.solve_in_bracket(
+        |mu| {
+            let d = difference(mu)?;
+            Ok(d.signum() * -(-d.abs()).exp_m1())
+        },
+        -tail,
+        1.0 + tail,
+    )?;
+    let error = difference(location)?;
+    if !error.is_finite() || error.abs() > 1e-8 {
+        return Err(Error::Validation(format!(
+            "RFL calibration log residual {error} exceeds tolerance"
+        )));
     }
-    fn sample_mixing(&self, u01: f64) -> finstack_quant_core::Result<f64> {
-        // The shared per-period mixing variable for RFL is the loading shock
-        // η ~ N(0,1): one inverse-CDF draw keeps the realization
-        // deterministic and order-stable, mirroring the Student-t W draw.
-        super::validate_mixing_uniform(u01)?;
-        let mixing = standard_normal_inv_cdf(u01)?;
-        if !mixing.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "RFL mixing transform must produce a finite loading shock".into(),
-            ));
-        }
-        Ok(mixing)
+    Ok(location)
+}
+/// Loading shock `η ~ N(0,1)` at one uniform draw.
+pub(super) fn loading_shock(u01: f64) -> Result<f64> {
+    let mixing = standard_normal_inv_cdf(u01)?;
+    if !mixing.is_finite() {
+        return Err(Error::Validation(
+            "RFL mixing transform must produce a finite loading shock".into(),
+        ));
     }
+    Ok(mixing)
+}
 
-    fn model_name(&self) -> &'static str {
-        "Random Factor Loading Copula"
-    }
-
-    fn tail_dependence(&self, correlation: f64) -> Result<f64> {
-        finstack_quant_core::validation::validate_f64_unit_interval(correlation, "correlation")?;
-        if self.loading_volatility == 0.0 || correlation == 0.0 || correlation >= 1.0 {
-            return Ok(f64::from(correlation >= 1.0));
-        }
-        let location = self.loading_location(correlation)?;
-        finstack_quant_core::math::special_functions::norm_cdf(
-            (location - 1.0) / self.loading_volatility,
-        )
-    }
+/// Probability `Φ((μ - 1) / σ_β)` that the clipped loading equals one.
+pub(super) fn unit_loading_mass(sigma: f64, rho: f64) -> Result<f64> {
+    norm_cdf((loading_location(sigma, rho)? - 1.0) / sigma)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::GaussianCopula;
+    use super::super::{Copula, CopulaSpec};
     use super::*;
+
+    fn build(loading_volatility: f64) -> Copula {
+        CopulaSpec::RandomFactorLoading { loading_volatility }
+            .build()
+            .expect("valid loading vol")
+    }
 
     #[test]
     fn test_rfl_creation() {
-        let copula = RandomFactorLoadingCopula::new(0.15).expect("valid loading vol");
+        let copula = build(0.15);
         assert_eq!(copula.num_factors(), 2);
-        assert!((copula.loading_volatility - 0.15).abs() < 1e-10);
         assert_eq!(copula.model_name(), "Random Factor Loading Copula");
     }
 
     #[test]
     fn test_rfl_loading_volatility_rejected_outside_bounds() {
-        assert!(RandomFactorLoadingCopula::new(1.0).is_err());
-        assert!(RandomFactorLoadingCopula::new(-0.1).is_err());
-        assert!(RandomFactorLoadingCopula::new(f64::NAN).is_err());
-        assert!(RandomFactorLoadingCopula::new(f64::INFINITY).is_err());
+        assert!(CopulaSpec::random_factor_loading(1.0).is_err());
+        assert!(CopulaSpec::random_factor_loading(-0.1).is_err());
+        assert!(CopulaSpec::random_factor_loading(f64::NAN).is_err());
+        assert!(CopulaSpec::random_factor_loading(f64::INFINITY).is_err());
     }
 
-    fn loading(copula: &RandomFactorLoadingCopula, eta: f64, rho: f64) -> f64 {
+    fn loading(copula: &Copula, eta: f64, rho: f64) -> f64 {
         copula
             .spec()
             .prepare(rho)
@@ -223,7 +187,7 @@ mod tests {
 
     #[test]
     fn test_conditional_prob_varies_with_loading_shock() {
-        let copula = RandomFactorLoadingCopula::new(0.15).expect("valid loading vol");
+        let copula = build(0.15);
         let correlation = 0.30;
 
         // Same market factor Z=0, different loading shocks
@@ -258,7 +222,7 @@ mod tests {
 
     #[test]
     fn conditional_pds_match_clipped_loading_reference() {
-        let copula = RandomFactorLoadingCopula::new(0.15).unwrap();
+        let copula = build(0.15);
         // Independent normal CDF and bisection on the clipped second moment.
         for (z, eta, expected) in [
             (-2.0, -2.0, 0.1106569213198799),
@@ -276,22 +240,21 @@ mod tests {
 
     #[test]
     fn tail_dependence_tracks_the_perfect_loading_atom() {
-        let copula = RandomFactorLoadingCopula::new(0.5).expect("valid loading vol");
+        let copula = build(0.5);
         assert_eq!(copula.tail_dependence(0.0).unwrap(), 0.0);
         assert_eq!(copula.tail_dependence(1.0).unwrap(), 1.0);
         let rho = 0.9;
-        assert!((copula.loading_location(rho).unwrap() - 1.3726245060640534).abs() < 1e-13);
+        assert!((loading_location(0.5, rho).unwrap() - 1.3726245060640534).abs() < 1e-13);
         assert_eq!(loading(&copula, -0.7452490021281068, rho), 1.0);
         assert!(loading(&copula, -0.7452490221281068, rho) < 1.0);
         assert!((copula.tail_dependence(rho).unwrap() - 0.7719394007367266).abs() < 1e-14);
-        let zero_vol = RandomFactorLoadingCopula::new(0.0).expect("valid loading vol");
+        let zero_vol = build(0.0);
         assert_eq!(zero_vol.tail_dependence(0.5).unwrap(), 0.0);
         assert_eq!(zero_vol.tail_dependence(1.0).unwrap(), 1.0);
     }
 
     #[test]
     fn loading_calibration_preserves_correlations_below_the_loading_variance() {
-        let copula = RandomFactorLoadingCopula::new(0.5).expect("valid loading vol");
         // Offline Gauss-Legendre on the interior loading, plus the
         // perfect-loading atom. Check the raw location and log moment.
         for (rho, expected, log_target) in [
@@ -301,9 +264,9 @@ mod tests {
             (0.01, -0.6339064831909851, -4.605170185988091),
             (0.04, -0.3101955441452334, -3.2188758248682006),
         ] {
-            let actual = copula.loading_location(rho).unwrap();
+            let actual = loading_location(0.5, rho).unwrap();
             assert!((actual - expected).abs() < 1e-10);
-            assert!((copula.log_moment(actual, false).unwrap() - log_target).abs() < 1e-10);
+            assert!((log_moment(0.5, actual, false).unwrap() - log_target).abs() < 1e-10);
         }
     }
     #[test]
@@ -395,7 +358,7 @@ mod tests {
             (0.5, 0.999, [0.8351689857402036, 1.0, 1.0, 1.0, 1.0]),
             (0.5, 1.0, [1.0, 1.0, 1.0, 1.0, 1.0]),
         ] {
-            let copula = RandomFactorLoadingCopula::new(sigma).unwrap();
+            let copula = build(sigma);
             for (eta, target) in [-3.0, -1.0, 0.0, 1.0, 3.0].into_iter().zip(expected) {
                 assert!((loading(&copula, eta, rho) - target).abs() < 1e-12);
             }
@@ -404,7 +367,7 @@ mod tests {
 
     #[test]
     fn conditional_default_prob_matches_latent_loading_including_atoms() {
-        let copula = RandomFactorLoadingCopula::new(0.5).expect("valid loading vol");
+        let copula = build(0.5);
         let threshold = -0.5;
         let z = -0.25;
         for (rho, pds) in [
@@ -460,8 +423,8 @@ mod tests {
 
     #[test]
     fn test_zero_volatility_equals_gaussian() {
-        let rfl_copula = RandomFactorLoadingCopula::new(0.0).expect("valid loading vol");
-        let gaussian_copula = GaussianCopula::new();
+        let rfl_copula = build(0.0);
+        let gaussian_copula = CopulaSpec::Gaussian.build().unwrap();
 
         let correlation = 0.30;
 

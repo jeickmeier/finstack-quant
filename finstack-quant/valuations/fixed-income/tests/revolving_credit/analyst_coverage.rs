@@ -847,8 +847,8 @@ fn lc_draw_at_default_enters_the_default_leg() {
     // monthly recovery at 5% hazard, 40% recovery and 4% discount.
     // The half-draw case funds a further $1m on default.
     assert!(half < no_draw);
-    assert!((no_draw - 3_196_302.033_547_5).abs() < 1e-6, "{no_draw}");
-    assert!((half - 3_141_392.116_754_335).abs() < 1e-6, "{half}");
+    assert!((no_draw - 3_196_309.460_316_677).abs() < 1e-6, "{no_draw}");
+    assert!((half - 3_141_399.543_523_512).abs() < 1e-6, "{half}");
 }
 
 /// A stochastic utilization path never exceeds `1 − LC / C`.
@@ -1225,18 +1225,18 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
     // Offline quarterly DCF with ±1 bp on the quarterly-compounded
     // zero curve. Allow rounding in the USD per bp central difference.
     assert!(
-        (z_spread - (-316.630_992_374_732_16)).abs() < 1e-8,
+        (z_spread - (-316.631_330_621_195_96)).abs() < 1e-8,
         "{z_spread}"
     );
     // Same DCF with a monthly default grid, hazards of 3%, 4%
     // and 5% to years 1, 3 and 5. Central ±1 bp in USD per bp. The
     // contingent draw more than doubles the loss sensitivity.
     assert!(
-        (hazard_no_leq - (-186.712_640_099_809_5)).abs() < 1e-8,
+        (hazard_no_leq - (-186.712_966_460_828_85)).abs() < 1e-8,
         "{hazard_no_leq}"
     );
     assert!(
-        (hazard_leq - (-872.164_981_338_835_8)).abs() < 1e-8,
+        (hazard_leq - (-872.165_307_699_855_1)).abs() < 1e-8,
         "{hazard_leq}"
     );
     // Bucketed direct-intensity series reconciles to the parallel figure.
@@ -1284,7 +1284,7 @@ fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_z
     let base = market.insert(hazard)?;
     // Offline quarterly DCF and monthly default integration on $1m
     // drawn, $4.5m contingent. Central ±1 bp at 3%, USD per bp.
-    let expected = -888.987_057_857_797_5;
+    let expected = -888.987_385_500_881_7;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -1311,7 +1311,7 @@ fn parallel_hazard01_uses_forward_difference_when_a_live_parameter_is_zero()
     let base = market.insert(hazard)?;
     // Same offline DCF with the first 364 days at zero hazard,
     // then 3%. One-sided +1 bp, USD per bp.
-    let expected = -915.753_178_803_250_2;
+    let expected = -915.753_516_373_293_9;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,

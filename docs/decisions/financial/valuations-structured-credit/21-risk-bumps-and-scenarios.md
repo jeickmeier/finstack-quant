@@ -20,6 +20,14 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: spreads use their market compounding).** The Z
+> of item 3 has the deal's `quote_compounding`
+> ([record 20](20-quotes-and-inverse-pricing.md)), and so has its `+1 bp`. For `m`
+> periods a year, spread convexity is
+> `Σ(PV_i × τ_i × (τ_i + 1/m) / (1 + (r_i + Z)/m)²)/dirty PV`, where `r_i` is the
+> zero rate to the payment on the same basis. The spread arithmetic below is
+> continuous.
+
 ## Accepted decision for structured-credit risk and scenarios
 
 1. **Calculate yield risk on the frozen buyer strip.** Use record 20's

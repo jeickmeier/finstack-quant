@@ -481,7 +481,8 @@ host and product qualification are pending.
 
 The fifteenth Monte Carlo package was accepted on 2026-11-11.
 Independent rough Heston checks cover actual-knot weights, newest-cell
-covariance, the projected zero atom and two-cell European pricing.
+moments, the zero atom and two-cell European pricing. The variance step
+was amended on 2026-12-22 to match conditional moments.
 Runtime, host and product qualification are pending.
 [Monte Carlo record 15](models-monte-carlo/15-rough-heston.md#accepted-decision-for-checked-rough-heston-paths-and-pricing).
 

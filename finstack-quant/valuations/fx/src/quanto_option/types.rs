@@ -396,10 +396,9 @@ impl QuantoOption {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
     ) -> finstack_quant_core::Result<f64> {
-        Ok(
-            finstack_quant_valuations_core::metrics::scalar_numeric_value(
-                market.get_price(&self.spot_id)?,
-            ),
+        finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+            market.get_price(&self.spot_id)?,
+            self.base_currency,
         )
     }
 }
@@ -454,11 +453,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         as_of: Date,
         rolled_date: Date,
         model: finstack_quant_valuations_core::pricer::ModelKey,
-        hold_opening_vol: bool,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold_opening_vol {
+        if !hold.volatility {
             return Ok(None);
         }
         self.theta_observed_state(market, as_of, rolled_date, model)
@@ -495,7 +494,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
                 ),
             );
         }
-        deps.add_fx_pair(self.base_currency, self.quote_currency);
+        // The spot scalar replaces the FX matrix when it is named.
+        if self.fx_spot_id.is_none() {
+            deps.add_fx_pair(self.base_currency, self.quote_currency);
+        }
         Ok(deps)
     }
 
@@ -599,6 +601,13 @@ mod tests {
                 .map(|id| id.as_str()),
             option.fx_spot_id.as_deref()
         );
+        assert!(
+            deps.fx_pairs.is_empty(),
+            "the named FX spot scalar replaces the FX matrix"
+        );
+        let mut on_matrix = option.clone();
+        on_matrix.fx_spot_id = None;
+        let deps = on_matrix.market_dependencies().expect("dependencies");
         assert_eq!(deps.fx_pairs[0].base, option.base_currency);
         assert_eq!(deps.fx_pairs[0].quote, option.quote_currency);
     }
@@ -708,5 +717,52 @@ mod tests {
                 "expected finite {metric}, got {v:?}"
             );
         }
+    }
+
+    #[test]
+    fn spot_price_rejects_wrong_currency_price_scalar() {
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+
+        let mut option = QuantoOption::example().expect("example");
+        option.base_currency = Currency::JPY;
+        option.quote_currency = Currency::USD;
+        let spot_id = option.spot_id.as_str().to_string();
+
+        let wrong_currency = MarketContext::new().insert_price(
+            spot_id.clone(),
+            MarketScalar::price(Money::from((35_000_i64, Currency::USD))),
+        );
+        let err = option
+            .spot_price(&wrong_currency)
+            .expect_err("USD spot price must be rejected for JPY base currency");
+        assert!(
+            matches!(
+                err,
+                finstack_quant_core::Error::CurrencyMismatch {
+                    expected: Currency::JPY,
+                    actual: Currency::USD,
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+
+        let matching = MarketContext::new().insert_price(
+            spot_id.clone(),
+            MarketScalar::price(Money::from((35_000_i64, Currency::JPY))),
+        );
+        assert_eq!(
+            option.spot_price(&matching).expect("matching currency"),
+            35_000.0
+        );
+
+        let unitless = MarketContext::new().insert_price(
+            spot_id,
+            MarketScalar::unitless(35_000.0).expect("valid scalar"),
+        );
+        assert_eq!(
+            option.spot_price(&unitless).expect("unitless scalar"),
+            35_000.0
+        );
     }
 }

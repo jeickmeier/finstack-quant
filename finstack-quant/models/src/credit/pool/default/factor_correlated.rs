@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn zero_loading_preserves_small_positive_defaults() {
-        let base = DefaultModelSpec::constant_cdr(1e-15);
+        let base = DefaultModelSpec::constant_cdr(1e-15).expect("valid model");
         let monthly = 8.333333333333339e-17;
         assert_eq!(base.mdr(1).unwrap(), monthly);
         let model = FactorCorrelatedDefault::new(base, 0.0, 0.4).unwrap();
@@ -103,9 +103,12 @@ mod tests {
                 0.04313242810379561,
             ),
         ] {
-            let model =
-                FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(base_cdr), 1.0, 1.0)
-                    .unwrap();
+            let model = FactorCorrelatedDefault::new(
+                DefaultModelSpec::constant_cdr(base_cdr).expect("valid model"),
+                1.0,
+                1.0,
+            )
+            .unwrap();
             assert!((model.expected_mdr(30).unwrap() - mean).abs() < 1e-8);
             for (z, rate) in [(-4.0, 0.5), (0.0, at_zero), (2.0, at_two)] {
                 assert!((model.conditional_mdr(30, &[z]).unwrap() - rate).abs() < 1e-14);
@@ -115,8 +118,12 @@ mod tests {
 
     #[test]
     fn deterministic_expected_mdr_matches_the_conditional_cap() {
-        let model =
-            FactorCorrelatedDefault::new(DefaultModelSpec::constant_cdr(1.0), 1.0, 0.0).unwrap();
+        let model = FactorCorrelatedDefault::new(
+            DefaultModelSpec::constant_cdr(1.0).expect("valid model"),
+            1.0,
+            0.0,
+        )
+        .unwrap();
         assert_eq!(model.expected_mdr(30).unwrap(), 0.50);
         assert_eq!(model.conditional_mdr(30, &[0.0]).unwrap(), 0.50);
     }

@@ -2,7 +2,10 @@
 //! own terms after a principal change settled outside the schedule.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, CouponType, RateSpec};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, CouponType, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, RateSpec,
+};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
@@ -15,8 +18,31 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
     DrawRepayEvent, DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
 };
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
+use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::macros::date;
+
+fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    }
+}
 
 fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("finite amount")
@@ -751,7 +777,6 @@ fn a_dated_coupon_election_splits_the_coupons_it_covers() {
 
 #[test]
 fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date() {
-    use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
@@ -764,7 +789,7 @@ fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date(
     facility.drawn = facility.commitment;
     facility.calendar_id = Some("weekends_only".into());
     facility.business_day_convention = BusinessDayConvention::Unadjusted;
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = sofr_rate(0.into());
     spec.reset_frequency = Tenor::monthly();
     facility.frequency = Tenor::monthly();
     facility.rate = RateSpec::Floating(spec);
@@ -797,6 +822,126 @@ fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date(
         assert!(
             (earned.amount() - 77_804.02).abs() < 0.005,
             "earned {earned} at {future}"
+        );
+    }
+}
+
+/// Saturday March 15 and the two days after it each count back two business days
+/// to Thursday the 13th, so the 3% of Wednesday March 12 is earned with the
+/// first weekend day and nothing is added until Tuesday.
+#[test]
+fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    let mut facility = revolver(vec![]);
+    facility.issue_date = date!(2025 - 03 - 03);
+    facility.maturity = date!(2025 - 03 - 31);
+    facility.commitment = usd(100_000_000.0);
+    facility.drawn = facility.commitment;
+    facility.calendar_id = Some("weekends_only".into());
+    facility.business_day_convention = BusinessDayConvention::Unadjusted;
+    facility.frequency = Tenor::monthly();
+    let mut spec = sofr_rate(0.into());
+    spec.reset_frequency = Tenor::monthly();
+    spec.compounding =
+        Some(FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 });
+    facility.rate = RateSpec::Floating(spec);
+    // SOFR is 2%, except 3% on March 12.
+    let first = date!(2025 - 02 - 27);
+    let history = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR",
+        (0..14)
+            .map(|n| {
+                (
+                    first + time::Duration::days(n),
+                    if n == 13 { 0.03 } else { 0.02 },
+                )
+            })
+            .chain([(date!(2025 - 03 - 13), 0.02), (date!(2025 - 03 - 14), 0.02)])
+            .collect(),
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("historical SOFR");
+    let reporting = date!(2025 - 03 - 17);
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-SOFR", reporting, 0.02, DayCount::Act360).expect("curve"))
+        .expect("market")
+        .insert_series(history)
+        .with_published_fixings(reporting, vec!["USD-SOFR".into()])
+        .expect("publication");
+    let schedule = facility
+        .raw_cashflow_schedule(&market, reporting)
+        .expect("facility schedule");
+    for (cutoff, expected) in [
+        (date!(2025 - 03 - 14), 72_244.448_285_735_81),
+        (date!(2025 - 03 - 15), 80_583.801_989_759_62),
+        (date!(2025 - 03 - 16), 80_583.801_989_759_62),
+        (date!(2025 - 03 - 17), 80_583.801_989_759_62),
+    ] {
+        let earned = facility
+            .earned_cash_interest(&schedule, cutoff)
+            .expect("earned cash");
+        assert!(
+            (earned.amount() - expected).abs() < 1e-6,
+            "earned {earned} through {cutoff}"
+        );
+    }
+}
+
+/// 10m is drawn from March 1, 2027 and 20m more from Good Friday, when SOFR is
+/// closed, to the Monday. Thursday's fixing covers all three days of the larger
+/// balance.
+#[test]
+fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations_core::instruments::Instrument;
+    let event = |date, is_draw| DrawRepayEvent {
+        date,
+        amount: usd(20_000_000.0),
+        is_draw,
+    };
+    let mut facility = revolver(vec![
+        event(date!(2027 - 03 - 26), true),
+        event(date!(2027 - 03 - 29), false),
+    ]);
+    facility.issue_date = date!(2027 - 03 - 01);
+    facility.maturity = date!(2027 - 04 - 01);
+    facility.commitment = usd(50_000_000.0);
+    facility.drawn = usd(10_000_000.0);
+    facility.frequency = Tenor::monthly();
+    let mut spec = sofr_rate(0.into());
+    spec.reset_frequency = Tenor::monthly();
+    facility.rate = RateSpec::Floating(spec);
+    let as_of = facility.issue_date;
+    let market = MarketContext::new()
+        .insert(ForwardCurve::flat("USD-SOFR", as_of, 0.04, DayCount::Act360).expect("forward"))
+        .expect("market");
+    let schedule = facility
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("facility schedule");
+    // Offline daily products on the SOFR calendar at 4% continuous ACT/360.
+    let interest = total(&schedule, &[CFKind::Floating], facility.maturity);
+    assert!(
+        (interest - 41_152.690_988_123_1).abs() < 0.01,
+        "coupon {interest}"
+    );
+    for (cutoff, expected) in [
+        (date!(2027 - 03 - 26), 27_816.579_486_023_8),
+        (date!(2027 - 03 - 28), 34_484.727_853_675),
+        (date!(2027 - 03 - 29), 37_818.802_037_500_7),
+        (date!(2027 - 03 - 30), 38_929.974_879_293_1),
+    ] {
+        let earned = facility
+            .earned_cash_interest(&schedule, cutoff)
+            .expect("earned cash");
+        assert!(
+            (earned.amount() - expected).abs() < 0.01,
+            "earned {earned} through {cutoff}"
         );
     }
 }
@@ -898,7 +1043,6 @@ fn fitted_bank_discounts_commitment_segment_funding_and_lagged_repayment() {
 
 #[test]
 fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reporting() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
@@ -921,7 +1065,7 @@ fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reportin
         fixing_calendar_id: Some("weekends_only".into()),
         compounding: Some(FloatingLegCompounding::Simple),
         overnight_basis: None,
-        ..FloatingRateSpec::sofr(0.into())
+        ..sofr_rate(0.into())
     });
     let observed = date!(2025 - 11 - 28);
     let as_of = date!(2025 - 12 - 01);
@@ -1119,7 +1263,6 @@ fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_ac
 
 #[test]
 fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
-    use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
 
@@ -1137,7 +1280,7 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
         index_tenor: Some(Tenor::monthly()),
         compounding: Some(FloatingLegCompounding::Simple),
         overnight_basis: None,
-        ..FloatingRateSpec::sofr(dec!(0))
+        ..sofr_rate(dec!(0))
     });
     facility.term_out = Some(RevolverTermOutSpec {
         conversion_date: conversion,
@@ -1163,4 +1306,76 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
         schedule.outstanding_by_date().unwrap().last().unwrap().1,
         usd(0.0)
     );
+}
+
+/// A margin step after conversion reprices whole coupons from its date and
+/// leaves every month-end coupon date in place.
+#[test]
+fn converted_revolver_margin_step_moves_no_coupon_date() {
+    use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    use finstack_quant_valuations_fixed_income::revolving_credit::RevolverTermOutSpec;
+
+    let issue = date!(2024 - 12 - 31);
+    let conversion = date!(2025 - 06 - 30);
+    let mut facility = revolver(vec![]);
+    facility.issue_date = issue;
+    facility.maturity = date!(2026 - 12 - 31);
+    facility.drawn = usd(50.0);
+    facility.frequency = Tenor::quarterly();
+    facility.day_count = DayCount::Act360;
+    facility.term_out = Some(RevolverTermOutSpec {
+        conversion_date: conversion,
+        amortization: AmortizationSpec::None,
+        term_out_fee_bp: dec!(0),
+        term_out_margin_step_bp: dec!(0),
+    });
+    let curve = ForwardCurve::flat("USD-SOFR-3M", issue, 0.04, DayCount::Act360).unwrap();
+    let market = MarketContext::new().insert(curve).unwrap();
+    let floating = RateSpec::Floating(FloatingRateSpec {
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: "USD-SOFR-3M".into(),
+        reset_lag_days: 0,
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        compounding: Some(FloatingLegCompounding::Simple),
+        overnight_basis: None,
+        ..sofr_rate(dec!(0))
+    });
+    let coupons = |facility: &RevolvingCredit| -> Vec<(Date, f64)> {
+        facility
+            .raw_cashflow_schedule(&market, issue)
+            .unwrap()
+            .get_flows()
+            .iter()
+            .filter(|flow| {
+                matches!(flow.get_kind(), CFKind::Floating | CFKind::Fixed)
+                    && flow.get_date() > conversion
+            })
+            .map(|flow| (flow.get_date(), flow.get_rate().unwrap()))
+            .collect()
+    };
+    for rate in [floating, RateSpec::Fixed { rate: 0.04 }] {
+        facility.rate = rate;
+        facility.margin_steps.clear();
+        let level = coupons(&facility);
+        facility.margin_steps = vec![MarginStep {
+            date: date!(2026 - 06 - 30),
+            delta_bp: dec!(25),
+        }];
+        let stepped = coupons(&facility);
+        for ((date, rate), ((level_date, level_rate), (expected_date, margin))) in
+            stepped.iter().zip(level.iter().zip([
+                (date!(2025 - 09 - 30), 0.0),
+                (date!(2025 - 12 - 31), 0.0),
+                (date!(2026 - 03 - 31), 0.0),
+                (date!(2026 - 06 - 30), 0.0),
+                (date!(2026 - 09 - 30), 0.0025),
+                (date!(2026 - 12 - 31), 0.0025),
+            ]))
+        {
+            assert_eq!([*date, *level_date], [expected_date; 2]);
+            assert!((rate - level_rate - margin).abs() < 1e-15, "{date}: {rate}");
+        }
+        assert_eq!([stepped.len(), level.len()], [6; 2]);
+    }
 }

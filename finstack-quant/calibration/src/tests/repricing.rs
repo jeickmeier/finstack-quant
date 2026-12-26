@@ -8,15 +8,14 @@ use crate::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationStep, DiscountCurveParams, ForwardCurveParams,
     HazardCurveParams, InflationCurveParams, StepParams,
 };
-use crate::build::BuildCtx;
 use crate::build::cds::build_cds_instrument;
-use crate::build::rates::build_rate_instrument;
+use crate::build::prepared::build_rate_instrument;
+use crate::build::{CreditBuildCtx, RatesBuildCtx};
 use crate::quotes::CdsQuote;
 use crate::quotes::InflationQuote;
 use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::{Pillar, QuoteId};
-use crate::recalibration::bump_hazard_spreads;
 use crate::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
@@ -179,12 +178,11 @@ fn discount_curve_deposit_repricing() {
 
     let ctx = run_plan(&envelope);
 
-    let build_ctx = BuildCtx::new(
+    let build_ctx = RatesBuildCtx::new(
         base_date,
         cal_utils::STANDARD_NOTIONAL,
-        [("discount".to_string(), "USD-OIS".to_string())]
-            .into_iter()
-            .collect(),
+        "USD-OIS",
+        "USD-OIS",
     );
 
     for q in &deposit_quotes {
@@ -296,15 +294,11 @@ fn discount_curve_swap_repricing() {
     };
 
     let ctx = run_plan(&envelope);
-    let build_ctx = BuildCtx::new(
+    let build_ctx = RatesBuildCtx::new(
         base_date,
         cal_utils::STANDARD_NOTIONAL,
-        [
-            ("discount".to_string(), "USD-OIS".to_string()),
-            ("forward".to_string(), "USD-OIS".to_string()),
-        ]
-        .into_iter()
-        .collect(),
+        "USD-OIS",
+        "USD-OIS",
     );
 
     for q in &swap_quotes {
@@ -434,15 +428,11 @@ fn forward_curve_fra_repricing() {
     let forward = ctx
         .get_forward("USD-SOFR-3M")
         .expect("calibrated forward curve");
-    let build_ctx = BuildCtx::new(
+    let build_ctx = RatesBuildCtx::new(
         base_date,
         cal_utils::STANDARD_NOTIONAL,
-        [
-            ("discount".to_string(), "USD-OIS".to_string()),
-            ("forward".to_string(), "USD-SOFR-3M".to_string()),
-        ]
-        .into_iter()
-        .collect(),
+        "USD-OIS",
+        "USD-SOFR-3M",
     );
 
     for q in &fra_quotes {
@@ -545,15 +535,11 @@ fn forward_curve_future_global_solve_reprices_compounded_settlement_quote() {
     let context = MarketContext::try_from(output.result.final_market).expect("calibrated context");
     let curve = context.get_forward("USD-SOFR").expect("forward curve");
     let projection_grid = curve.knots();
-    let build_ctx = BuildCtx::new(
+    let build_ctx = RatesBuildCtx::new(
         base_date,
         cal_utils::STANDARD_NOTIONAL,
-        [
-            ("discount".to_string(), "USD-OIS".to_string()),
-            ("forward".to_string(), "USD-SOFR".to_string()),
-        ]
-        .into_iter()
-        .collect(),
+        "USD-OIS",
+        "USD-SOFR",
     );
     let instrument = build_rate_instrument(&quote, &build_ctx).expect("future instrument");
     let future = instrument
@@ -610,15 +596,11 @@ fn forward_curve_swap_global_solve_reprices_df_implied_periods() {
     );
     let context = MarketContext::try_from(output.result.final_market).expect("calibrated context");
     let curve = context.get_forward("USD-LIBOR-3M").expect("forward curve");
-    let build_ctx = BuildCtx::new(
+    let build_ctx = RatesBuildCtx::new(
         base_date,
         cal_utils::STANDARD_NOTIONAL,
-        [
-            ("discount".to_string(), "USD-OIS".to_string()),
-            ("forward".to_string(), "USD-LIBOR-3M".to_string()),
-        ]
-        .into_iter()
-        .collect(),
+        "USD-OIS",
+        "USD-LIBOR-3M",
     );
     let instrument = build_rate_instrument(&quote, &build_ctx).expect("swap instrument");
     let _swap = instrument
@@ -753,10 +735,12 @@ fn hazard_curve_cds_repricing() {
 
     let ctx = run_plan(&envelope);
 
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "REPRICE-ACME-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = CreditBuildCtx::new(
+        base_date,
+        cal_utils::STANDARD_NOTIONAL,
+        "USD-OIS",
+        "REPRICE-ACME-SENIOR",
+    );
 
     for quote in &cds_quotes {
         let inst = build_cds_instrument(quote, &build_ctx).expect("build cds instrument");
@@ -832,10 +816,12 @@ fn hazard_curve_cds_survival_and_repricing() {
     let hazard = market
         .get_hazard("ACME-SENIOR")
         .expect("fitted hazard curve");
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "ACME-SENIOR".to_string());
-    let build = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
+    let build = CreditBuildCtx::new(
+        base_date,
+        cal_utils::STANDARD_NOTIONAL,
+        "USD-OIS",
+        "ACME-SENIOR",
+    );
 
     // Independent 70-digit Decimal worksheet. Integrate the protection and
     // affine ACT/360 default accrual over constant-intensity intervals, with
@@ -976,20 +962,19 @@ fn hazard_curve_step_report_matches_market_built_cds_repricing() {
         .get("haz")
         .expect("hazard step report");
 
-    let mut unit_curve_ids = FxHashMap::default();
-    unit_curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    unit_curve_ids.insert("credit".to_string(), "REPRICE-DIAG-SENIOR".to_string());
-    let unit_build_ctx = BuildCtx::new(base_date, 1.0, unit_curve_ids);
+    let unit_build_ctx = CreditBuildCtx::new(base_date, 1.0, "USD-OIS", "REPRICE-DIAG-SENIOR");
     let unit_inst =
         build_cds_instrument(&quote, &unit_build_ctx).expect("build unit cds instrument");
     let prepared_pv = unit_inst
         .value_raw(&ctx, base_date)
         .expect("unit cds valuation");
 
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "REPRICE-DIAG-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids);
+    let build_ctx = CreditBuildCtx::new(
+        base_date,
+        cal_utils::STANDARD_NOTIONAL,
+        "USD-OIS",
+        "REPRICE-DIAG-SENIOR",
+    );
     let inst = build_cds_instrument(&quote, &build_ctx).expect("build cds instrument");
     let pv = inst.value(&ctx, base_date).expect("cds valuation");
 
@@ -1132,39 +1117,43 @@ fn hazard_recipe_upfront_inputs_support_par_space_replay() {
         recipe.spread_risk_inputs()[0].quote["type"],
         "cds_par_spread"
     );
-    let spread_bumped = bump_hazard_spreads(
-        hazard.as_ref(),
-        &ctx,
-        &QuoteBump::ParallelBp(1.0),
-        &CurveId::new("USD-OIS"),
+    use finstack_quant_valuations_core::recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
+    };
+    let provider = crate::recalibration::CachedRecalibrationProvider::default();
+    let market = std::sync::Arc::new(ctx.clone());
+    let replay = |cds_valuation_convention, action| {
+        provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard: std::sync::Arc::clone(&hazard),
+            source_market: std::sync::Arc::clone(&market),
+            target_market: std::sync::Arc::clone(&market),
+            discount_curve_id: CurveId::new("USD-OIS"),
+            doc_clause: None,
+            cds_valuation_convention,
+            deal_quote_override: None,
+            action,
+        })
+    };
+    let spread_bumped = replay(
         None,
-        None,
+        HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(1.0)),
     )
     .expect("upfront-calibrated curve should support par-space CS01 replay");
     assert!(spread_bumped.hazard_calibration().is_some());
 
-    let mut curve_ids = FxHashMap::default();
-    curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
-    curve_ids.insert("credit".to_string(), "REPRICE-UPFRONT-SENIOR".to_string());
-    let build_ctx = BuildCtx::new(base_date, cal_utils::STANDARD_NOTIONAL, curve_ids)
-        .with_cds_valuation_convention(Some(convention));
+    let build_ctx = CreditBuildCtx::new(
+        base_date,
+        cal_utils::STANDARD_NOTIONAL,
+        "USD-OIS",
+        "REPRICE-UPFRONT-SENIOR",
+    )
+    .with_cds_valuation_convention(Some(convention));
 
-    use finstack_quant_valuations_core::recalibration::{
-        HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
-    };
-    let market = std::sync::Arc::new(ctx.clone());
-    let restored = crate::recalibration::CachedRecalibrationProvider::default()
-        .rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: std::sync::Arc::clone(&hazard),
-            source_market: std::sync::Arc::clone(&market),
-            target_market: market,
-            discount_curve_id: CurveId::new("USD-OIS"),
-            doc_clause: None,
-            cds_valuation_convention: Some(convention),
-            deal_quote_override: None,
-            action: HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.2 },
-        })
-        .expect("reprice original upfronts at changed recovery");
+    let restored = replay(
+        Some(convention),
+        HazardRecalibrationAction::RecoveryRateReplay { recovery_rate: 0.2 },
+    )
+    .expect("reprice original upfronts at changed recovery");
     let recovery_market = ctx
         .clone()
         .insert(restored.as_ref().clone())

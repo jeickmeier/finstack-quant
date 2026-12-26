@@ -530,7 +530,7 @@ fn monotone_convex_forward_continuity_at_knots() {
 fn parallel_bump_lowers_discount_factors() {
     let curve = sample_discount_curve("USD-OIS");
     let bumped = curve.apply_bump(BumpSpec::parallel_bp(15.0)).unwrap();
-    assert_eq!(bumped.id().as_str(), "USD-OIS_bump_15bp");
+    assert_eq!(bumped.id().as_str(), "USD-OIS");
 
     let times = [0.5, 1.0, 2.0];
     for &t in &times {

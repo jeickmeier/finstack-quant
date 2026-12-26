@@ -68,7 +68,8 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// `z_spread`, and a bond with exercise rights and no HW1F parameters fails its
 /// `oas`. Discount margin is omitted for non-floating bonds. Asset-swap quotes
 /// require a fixed coupon or a custom cashflow schedule with an explicit floating
-/// specification; otherwise they are left unset.
+/// specification, and principal repaid at face on one date; otherwise, as on an
+/// amortizing or PIK bond, they are left unset.
 ///
 /// A quote kind that does not apply to the bond is an error rather than an empty
 /// set:
@@ -76,7 +77,7 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// | `quote_input` | Fails on |
 /// | --- | --- |
 /// | `DiscountMargin` | a bond with no floating coupons |
-/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on custom cashflows |
+/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on custom cashflows and on an amortizing or PIK bond |
 /// | `ZSpread`, `AswMarket` | a bond with exercise rights, whose workout path depends on the price |
 /// | any | a non-finite value, or a non-positive `DirtyPriceCurrency` |
 ///
@@ -176,8 +177,7 @@ pub fn compute_quotes(
         )
     })?;
     let clean_price_currency = dirty_price_currency - accrued_currency;
-    let clean_price_pct =
-        finstack_quant_valuations_core::metrics::price_per_100(clean_price_currency, notional)?;
+    let clean_price_pct = quote_ctx.price_pct(clean_price_currency)?;
 
     // Stamp the canonical clean price quote into instrument_pricing_overrides.market_quotes so that all
     // existing metric calculators interpret this as the market price.
@@ -233,13 +233,14 @@ pub fn compute_quotes(
         MetricId::MoosmullerYtm,
     ];
 
-    let asset_swap_applicable = matches!(
-        (
-            &bond_for_metrics.custom_cashflows,
-            &bond_for_metrics.cashflow_spec
-        ),
-        (None, CashflowSpec::Fixed(_)) | (Some(_), CashflowSpec::Floating(_))
-    );
+    let asset_swap_applicable =
+        matches!(
+            (
+                &bond_for_metrics.custom_cashflows,
+                &bond_for_metrics.cashflow_spec
+            ),
+            (None, CashflowSpec::Fixed(_)) | (Some(_), CashflowSpec::Floating(_))
+        ) && super::annuity::has_bullet_principal(&bond_for_metrics, market, as_of)?;
     for metric_id in &metric_ids {
         // The Tokyo simple yield is defined only for fixed-coupon bonds.
         if (*metric_id == MetricId::DiscountMargin && !bond_for_metrics.has_floating_coupons())
@@ -319,11 +320,10 @@ pub(crate) fn settlement_dirty_from_quote_overrides(
         return Ok(None);
     }
     let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
-    let notional = bond.notional.amount();
     let dirty = if let Some(dirty) = quotes.quoted_dirty_price_currency {
         dirty
     } else if let Some(clean_pct) = quotes.quoted_clean_price_pct {
-        quote_ctx.dirty_from_clean_pct(clean_pct, notional)
+        quote_ctx.dirty_from_clean_pct(clean_pct)?
     } else if let Some(ytm) = quotes.quoted_ytm {
         let flows = quote_ctx.entitled_flows(bond, curves, as_of)?;
         price_from_ytm(bond, &flows, quote_ctx.quote_date, ytm)?
@@ -344,10 +344,11 @@ pub(crate) fn settlement_dirty_from_quote_overrides(
     } else if let Some(asw) = quotes.quoted_asw_market {
         price_from_asw_market(bond, curves, quote_ctx.quote_date, asw)?
     } else if let Some(simple_yield) = quotes.quoted_japanese_simple_yield {
-        quote_ctx.dirty_from_clean_pct(
-            clean_price_from_japanese_simple_yield(bond, quote_ctx.quote_date, simple_yield)?,
-            bond.notional.amount(),
-        )
+        quote_ctx.dirty_from_clean_pct(clean_price_from_japanese_simple_yield(
+            bond,
+            quote_ctx.quote_date,
+            simple_yield,
+        )?)?
     } else {
         return Ok(None);
     };

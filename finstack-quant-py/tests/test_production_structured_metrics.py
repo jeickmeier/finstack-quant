@@ -141,8 +141,8 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
     tranche_id = spec["tranches"]["tranches"][0]["id"]
     metrics = tranche_metrics(deal, tranche_id, market, as_of, clean)
     assert abs(metrics.z_spread_bp) < 1e-6
-    assert metrics.cs01 == pytest.approx(-96_085.49944742024, abs=1e-6)
-    assert metrics.spread_duration == pytest.approx(7.605690081597949, abs=1e-10)
+    assert metrics.cs01 == pytest.approx(-95_366.685535621, abs=1e-6)
+    assert metrics.spread_duration == pytest.approx(7.548792049418742, abs=1e-10)
     config = {
         "num_paths": 1,
         "stochastic_rates": False,
@@ -167,8 +167,8 @@ def test_clean_dirty_settlement_target_and_typed_date() -> None:
             ["z_spread", "cs01", "spread_duration"],
         )
         assert abs(priced.get_metric("z_spread")) < 1e-8
-        assert priced.get_metric("cs01") == pytest.approx(-96_085.49944742024, abs=1e-6)
-        assert priced.get_metric("spread_duration") == pytest.approx(7.605690081597949, abs=1e-10)
+        assert priced.get_metric("cs01") == pytest.approx(-95_366.685535621, abs=1e-6)
+        assert priced.get_metric("spread_duration") == pytest.approx(7.548792049418742, abs=1e-10)
 
 
 def test_paid_down_note_keeps_cash_and_null_quotes() -> None:
@@ -185,3 +185,25 @@ def test_paid_down_note_keeps_cash_and_null_quotes() -> None:
     assert result.dirty_price_pct is None
     assert result.target_price_pct is None
     assert json.loads(result.to_json())["dirty_price_pct"] is None
+
+
+@pytest.mark.parametrize(
+    ("compounding", "expected"),
+    [("quarterly", 317.0494274489677), ("semi_annual", 320.6927417474550), ("periodic(1)", 328.1104877405139)],
+)
+def test_deal_quotes_its_spreads_on_its_own_compounding(compounding: str, expected: float) -> None:
+    """Quarterly on the CLO, another basis when the deal says so."""
+    from finstack_quant.valuations.instruments import StructuredCredit, tranche_metrics
+
+    f = fixture()
+    deal = StructuredCredit.from_json(json.dumps(f["instrument"]))
+    assert str(deal.quote_compounding) == "quarterly"
+    deal = deal.to_builder().quote_compounding(compounding).build()
+    assert str(deal.quote_compounding) == compounding
+    tranche_id = f["instrument"]["instrument"]["spec"]["tranches"]["tranches"][0]["id"]
+    market = MarketContext.from_json(json.dumps(f["market"]))
+    # The semiannual spread is bisected offline at a clean 99.25, which settles at
+    # par on 2024-02-15. On this flat 3% curve the one compounded n times a
+    # year is n(e^((r+c)/n) - e^(r/n)), with c the continuous spread.
+    metrics = tranche_metrics(deal, tranche_id, market, "2024-02-15", 99.25)
+    assert metrics.z_spread_bp == pytest.approx(expected, abs=1e-5)

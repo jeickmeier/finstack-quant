@@ -628,3 +628,34 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
     .unwrap();
     assert!((inverse.dirty_price_currency - 106.0).abs() < 1e-10);
 }
+
+/// The public forward helpers accept custom cashflows, so they carry the same
+/// refusal as the metrics (record VALUATIONS-BONDS-13 #2).
+#[test]
+fn forward_asw_helpers_refuse_changing_principal() {
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_valuations_fixed_income::bond::{
+        asw_market_with_forward, asw_par_with_forward,
+    };
+    let as_of = date!(2025 - 01 - 15);
+    let market = MarketContext::new()
+        .insert(simple_discount_curve("USD-OIS", as_of))
+        .expect("insert market curve")
+        .insert(simple_forward_curve("USD-SOFR-3M", as_of))
+        .expect("insert market curve");
+    let mut bond = simple_fixed_bond(as_of);
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    bond.cashflow_spec = CashflowSpec::amortizing(
+        bond.cashflow_spec.clone(),
+        AmortizationSpec::LinearTo {
+            final_notional: Money::new(40.0, Currency::USD).expect("money"),
+        },
+    );
+    let par = asw_par_with_forward(&bond, &market, as_of, "USD-SOFR-3M", 0.0, None);
+    let quoted =
+        asw_market_with_forward(&bond, &market, as_of, "USD-SOFR-3M", 0.0, Some(100.0), None);
+    for result in [par, quoted] {
+        let message = result.expect_err("refused").to_string();
+        assert!(message.contains("repays its face amount"), "{message}");
+    }
+}

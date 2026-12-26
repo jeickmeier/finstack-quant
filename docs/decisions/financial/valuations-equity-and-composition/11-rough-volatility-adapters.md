@@ -37,8 +37,8 @@
    the bounded Lewis time and frequency refinement, preserve the
    actual numerical failure, and check strict unit-price bounds
    through payment composition. Monte Carlo uses the accepted
-   hybrid history and positive-part variance projection, adapted
-   left-node spot variance, and direct call and put observations.
+   hybrid history, moment-matched variance step with exact spot mean
+   (amended 2026-12-22), and direct call and put observations.
    [Accepted Fourier policy](../models-analytic/rough-heston-riccati.md),
    [accepted hybrid simulation](../models-monte-carlo/15-rough-heston.md),
    [El Euch and Rosenbaum](https://doi.org/10.1111/mafi.12173).
@@ -95,7 +95,7 @@
    and stream, standard error and fixed-sample 95% Student-t interval
    with literal sampled zero dispersion preserved. Apply any elected
    positive PV-currency half-width tolerance after the run. Qualify
-   time and history bias, variance projection and transform
+   time and history bias and transform
    convergence separately from sampling uncertainty.
    [Accepted estimation](../models-monte-carlo/01-engine-and-estimation.md),
    [accepted fractional history plan](../models-monte-carlo/13-fractional-noise.md).

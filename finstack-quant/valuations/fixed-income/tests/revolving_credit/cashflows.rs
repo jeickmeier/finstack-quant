@@ -15,7 +15,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_interest_on_drawn_amounts() {
@@ -40,7 +40,12 @@ fn test_interest_on_drawn_amounts() {
 
     // Act
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, date!(2025 - 01 - 01), "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            date!(2025 - 01 - 01),
+            0.03,
+            DayCount::Act360,
+        ))
         .expect("insert market curve");
     let cashflows = facility
         .cashflow_schedule(&market, date!(2025 - 01 - 01))
@@ -74,7 +79,12 @@ fn test_commitment_fee_on_undrawn() {
 
     // Act
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, date!(2025 - 01 - 01), "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            date!(2025 - 01 - 01),
+            0.03,
+            DayCount::Act360,
+        ))
         .expect("insert market curve");
     let cashflows = facility
         .cashflow_schedule(&market, date!(2025 - 01 - 01))
@@ -108,7 +118,12 @@ fn test_utilization_fee_at_threshold() {
 
     // Act
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, date!(2025 - 01 - 01), "USD-OIS"))
+        .insert(flat_discount(
+            "USD-OIS",
+            date!(2025 - 01 - 01),
+            0.03,
+            DayCount::Act360,
+        ))
         .expect("insert market curve");
     let cashflows = facility
         .cashflow_schedule(&market, date!(2025 - 01 - 01))

@@ -13,7 +13,7 @@ use crate::metrics::{MetricId, MetricUnit};
 /// |--------------------|-----------------|----------------------|
 /// | `ZSpread`          | CS01            | basis points         |
 /// | `Ytm`              | DV01            | basis points         |
-/// | `Oas`              | CS01            | basis points         |
+/// | `Oas`              | unavailable (no dedicated OAS sensitivity metric) | basis points |
 /// | `ImpliedVol`       | Vega            | vol points (1 = 1%)  |
 /// | `BaseCorrelation`  | Correlation01   | correlation points   |
 /// | `Price`            | Delta           | underlying points    |
@@ -42,12 +42,12 @@ pub enum BreakevenTarget {
     /// strongly non-linear, so a first-order breakeven here is a coarser
     /// approximation than for spread or yield targets.
     BaseCorrelation,
-    /// OAS breakeven, in **basis points** (sensitivity: CS01).
+    /// OAS breakeven, in **basis points**.
     ///
-    /// Note that under [`BreakevenMode::Iterative`] the solve applies a
-    /// parallel discount-curve shift. For an instrument with embedded
-    /// optionality that is a duration-space answer, not a true OAS shift,
-    /// because OAS is defined relative to the option model.
+    /// Currently unavailable: [`BreakevenTarget::sensitivity_metric`] returns
+    /// `None` because no dedicated OAS sensitivity metric exists yet. Per
+    /// VALUATIONS-BONDS-16 and VALUATIONS-FRAMEWORK-13, neither
+    /// [`MetricId::Cs01`] nor a parallel discount-curve shift is substituted.
     Oas,
     /// Absolute move in the spot or forward price underlying the position's
     /// signed delta. One point is one quote unit. Linear only.
@@ -72,20 +72,23 @@ pub enum BreakevenTarget {
 }
 
 impl BreakevenTarget {
-    /// Returns the sensitivity [`MetricId`] used to compute the linear breakeven.
-    pub fn sensitivity_metric(&self) -> MetricId {
+    /// Returns the sensitivity [`MetricId`] used to compute the linear breakeven,
+    /// or `None` when no dedicated sensitivity metric exists (currently
+    /// [`Self::Oas`]).
+    pub fn sensitivity_metric(&self) -> Option<MetricId> {
         match self {
-            Self::ZSpread | Self::Oas => MetricId::Cs01,
-            Self::Ytm => MetricId::Dv01,
-            Self::ImpliedVol => MetricId::Vega,
-            Self::BaseCorrelation => MetricId::Correlation01,
-            Self::Price => MetricId::Delta,
-            Self::Fx => MetricId::Fx01,
-            Self::VolIndex => MetricId::DeltaVol,
-            Self::Wacc => MetricId::custom("dcf::wacc01"),
-            Self::DiscountRate => MetricId::custom("real_estate::discount_rate01"),
-            Self::Nav => MetricId::Nav01,
-            Self::BasketMark => MetricId::BasketMarkShock,
+            Self::ZSpread => Some(MetricId::Cs01),
+            Self::Oas => None,
+            Self::Ytm => Some(MetricId::Dv01),
+            Self::ImpliedVol => Some(MetricId::Vega),
+            Self::BaseCorrelation => Some(MetricId::Correlation01),
+            Self::Price => Some(MetricId::Delta),
+            Self::Fx => Some(MetricId::Fx01),
+            Self::VolIndex => Some(MetricId::DeltaVol),
+            Self::Wacc => Some(MetricId::custom("dcf::wacc01")),
+            Self::DiscountRate => Some(MetricId::custom("real_estate::discount_rate01")),
+            Self::Nav => Some(MetricId::Nav01),
+            Self::BasketMark => Some(MetricId::BasketMarkShock),
         }
     }
 

@@ -326,7 +326,7 @@ mod tests {
                 .rate(rate)
                 .build()
                 .unwrap();
-            assert_usd(&loan, &market, 5_180_094.528_168_947);
+            assert_usd(&loan, &market, 5_180_100.362_366_015);
         }
     }
 

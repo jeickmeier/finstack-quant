@@ -86,7 +86,9 @@ fn default_cpr_volatility() -> f64 {
 
 impl Default for StochasticPrepaySpec {
     fn default() -> Self {
-        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::psa(1.0))
+        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Psa {
+            speed_multiplier: 1.0,
+        })
     }
 }
 
@@ -127,37 +129,6 @@ impl StochasticPrepaySpec {
             burnout_rate: burnout_rate.clamp(0.0, 1.0),
             factor_loading: 0.4,
             cpr_volatility: 0.20,
-        }
-    }
-
-    /// Create a regime-switching prepayment spec.
-    ///
-    /// Starts in the low regime at origination, with one transition before
-    /// each monthly prepayment observation.
-    ///
-    /// # Arguments
-    ///
-    /// * `low_cpr` - Annual conditional prepayment rate in the low regime as a
-    ///   decimal fraction, clamped to `[0, 1]`.
-    /// * `high_cpr` - Annual conditional prepayment rate in the high regime as a
-    ///   decimal fraction, clamped to `[0, 1]`.
-    /// * `transition_up` - Monthly probability of switching from low to high,
-    ///   clamped to `[0, 1]`.
-    /// * `transition_down` - Monthly probability of switching from high to low,
-    ///   clamped to `[0, 1]`.
-    pub fn regime_switching(
-        low_cpr: f64,
-        high_cpr: f64,
-        transition_up: f64,
-        transition_down: f64,
-    ) -> Self {
-        StochasticPrepaySpec::RegimeSwitching {
-            low_cpr: low_cpr.clamp(0.0, 1.0),
-            high_cpr: high_cpr.clamp(0.0, 1.0),
-            transition_up: transition_up.clamp(0.0, 1.0),
-            transition_down: transition_down.clamp(0.0, 1.0),
-            factor_loading: default_factor_loading(),
-            cpr_volatility: default_cpr_volatility(),
         }
     }
 
@@ -225,16 +196,6 @@ impl StochasticPrepaySpec {
     pub fn is_stochastic(&self) -> bool {
         !matches!(self, StochasticPrepaySpec::Deterministic(_))
     }
-
-    /// Get the factor loading if this is a stochastic model.
-    pub fn factor_loading(&self) -> Option<f64> {
-        match self {
-            StochasticPrepaySpec::Deterministic(_) => None,
-            StochasticPrepaySpec::FactorCorrelated { factor_loading, .. }
-            | StochasticPrepaySpec::RichardRoll { factor_loading, .. }
-            | StochasticPrepaySpec::RegimeSwitching { factor_loading, .. } => Some(*factor_loading),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -250,8 +211,10 @@ mod tests {
     #[test]
     fn factor_correlated_prepayment_rejects_bad_curves_and_preserves_zero() {
         for base in [
-            PrepaymentModelSpec::constant_cpr(1.01),
-            PrepaymentModelSpec::vector(vec![]),
+            PrepaymentModelSpec::Constant { cpr: 1.01 },
+            PrepaymentModelSpec::Vector {
+                monthly_cpr: vec![],
+            },
         ] {
             assert!(
                 StochasticPrepaySpec::factor_correlated(base, 0.4, 0.2)
@@ -260,7 +223,7 @@ mod tests {
             );
         }
         let model = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::constant_cpr(0.0),
+            PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"),
             0.4,
             0.2,
         )
@@ -286,11 +249,13 @@ mod tests {
 
     #[test]
     fn test_factor_correlated_spec() {
-        let spec =
-            StochasticPrepaySpec::factor_correlated(PrepaymentModelSpec::psa(1.0), 0.4, 0.20);
+        let spec = StochasticPrepaySpec::factor_correlated(
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
+            0.4,
+            0.20,
+        );
 
         assert!(spec.is_stochastic());
-        assert_eq!(spec.factor_loading(), Some(0.4));
 
         let model = spec.build().unwrap();
         assert!(model.is_some());
@@ -301,7 +266,6 @@ mod tests {
         let spec = StochasticPrepaySpec::richard_roll(0.06, 2.0, 0.045, 0.10);
 
         assert!(spec.is_stochastic());
-        assert!(spec.factor_loading().is_some());
 
         let model = spec.build().unwrap();
         assert!(model.is_some());
@@ -312,10 +276,16 @@ mod tests {
 
     #[test]
     fn test_regime_switching_spec_builds_model() {
-        let spec = StochasticPrepaySpec::regime_switching(0.04, 0.18, 0.10, 0.20);
+        let spec = StochasticPrepaySpec::RegimeSwitching {
+            low_cpr: 0.04,
+            high_cpr: 0.18,
+            transition_up: 0.10,
+            transition_down: 0.20,
+            factor_loading: default_factor_loading(),
+            cpr_volatility: default_cpr_volatility(),
+        };
 
         assert!(spec.is_stochastic());
-        assert!(spec.factor_loading().is_some());
 
         let model = spec
             .build()
@@ -329,12 +299,14 @@ mod tests {
 
     #[test]
     fn test_deterministic_build_returns_none() {
-        let spec = StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::psa(1.0));
+        let spec = StochasticPrepaySpec::Deterministic(
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
+        );
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().unwrap().is_none());
         assert!(
-            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::constant_cpr(1.1))
+            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Constant { cpr: 1.1 })
                 .build()
                 .is_err()
         );
@@ -344,11 +316,18 @@ mod tests {
     fn test_clamping() {
         // Factor loading should be clamped to [-1, 1]
         let spec = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::psa(1.0),
+            PrepaymentModelSpec::psa(1.0).expect("valid model"),
             5.0, // Too high
             2.0, // Too high
         );
 
-        assert_eq!(spec.factor_loading(), Some(1.0));
+        assert!(matches!(
+            spec,
+            StochasticPrepaySpec::FactorCorrelated {
+                factor_loading: 1.0,
+                cpr_volatility: 1.0,
+                ..
+            }
+        ));
     }
 }

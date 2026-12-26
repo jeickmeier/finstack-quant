@@ -90,7 +90,9 @@ pub struct ProtectionLegSpec {
     /// Recovery rate as a decimal fraction in `[0.0, 1.0)`.
     pub recovery_rate: f64,
     /// Business days from default to protection payment. Standard CDS pay
-    /// at default (zero). Spot upfront and accrued cash settle independently.
+    /// at default (zero). A positive delay requires an explicit
+    /// `premium_leg.calendar_id` (use `"weekends_only"` for weekdays only).
+    /// Spot upfront and accrued cash settle independently.
     pub settlement_delay: u16,
 }
 
@@ -103,6 +105,8 @@ impl ProtectionLegSpec {
     ///   (e.g., 0.4 = 40%).
     /// * `settlement_delay` - Business days from default to protection payment.
     ///   Zero models payment at default, independently of upfront settlement.
+    ///   A positive delay requires an explicit `premium_leg.calendar_id` at
+    ///   pricing and cashflow-projection time.
     ///
     /// # Errors
     /// Returns an error if `recovery_rate` is outside `[0.0, 1.0)`.

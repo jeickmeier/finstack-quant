@@ -340,6 +340,15 @@ and implementation and validation evidence.
   Derivatives Definitions*. Overnight RFR compounded-in-arrears swap
   conventions.
 
+<a id="isda-supplement-70"></a>
+
+### ISDA Supplement 70 (IBOR Fallbacks)
+
+- International Swaps and Derivatives Association (2020). [Supplement 70 to the
+  2006 ISDA Definitions](https://www.newyorkfed.org/medialibrary/Microsites/fmlg/files/2020/isda-ibor-fallbacks-supplement.pdf),
+  checked 2026-12-22. Compounded RFR formula with a two-business-day observation
+  shift: whole calendar-day weights, annualized on the observation period.
+
 <a id="bloomberg-swpm"></a>
 
 ### Bloomberg SWPM
@@ -373,6 +382,19 @@ and implementation and validation evidence.
 - Alternative Reference Rates Committee. *SOFR: A User's Guide*. Practitioner
   reference for SOFR floating-rate conventions, including in-arrears
   compounding, observation shifts, lookbacks, and payment lags.
+
+<a id="arrc-sofr-frn-matrix"></a>
+
+### ARRC SOFR FRN Matrix and Cross-Currency Conventions
+
+- Alternative Reference Rates Committee (2019). [SOFR Floating Rate Notes
+  Conventions Matrix, appendix](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2019/ARRC_SOFR_FRN_Matrix_Appendix.pdf),
+  checked 2026-12-22. Worked July 2019 coupons for lookback, observation shift
+  and lockout.
+- Alternative Reference Rates Committee (2020). [Recommendations for Interdealer
+  Cross-Currency Swap Market Conventions](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/Recommendations_for_Interdealer_Cross-Currency_Swap_Market_Conventions.pdf),
+  checked 2026-12-22. Section 1.4: overnight swap payment lags of two days for
+  USD and one for EUR, with principal dates aligned.
 
 <a id="fixing-publication-timing"></a>
 
@@ -1112,7 +1134,9 @@ and implementation and validation evidence.
 - Leisen and Reimer, section 4, use odd step counts and
   Peizer–Pratt inversion for strike-centered constructions.
   [Record 001](decisions/financial/models-numerical/equity-binomial-construction.md#accepted-decision-for-checked-crr-and-leisenreimer-lattices)
-  selects method 2 and checked complementary-weight arithmetic.
+  selects method 2 for odd counts and checked complementary-weight
+  arithmetic. Even counts, outside the paper, invert the binomial
+  tail exactly.
   The paper distinguishes European convergence analysis from
   its early-exercise results.
   [Binomial Models for Option Valuation](https://wiwi.uni-bonn.de/sfb303/papers/1995/b/bonnsfb309.pdf)
@@ -1819,24 +1843,34 @@ and implementation and validation evidence.
 - El Euch and Rosenbaum give the fractional variance equation.
   Abi Jaber, Larsson and Pulido cover the fractional case in
   Example 7.2 and prove the continuous stock martingale in
-  Lemma 7.3. The proposed grid uses exact newest-cell Gaussian
-  covariance and an older-cell projection onto Brownian increments.
+  Lemma 7.3. The grid of record 15 matches the newest cell's conditional
+  mean and variance and projects older cells onto Brownian increments.
   [Fractional Heston law](https://arxiv.org/pdf/1609.02108),
   [Affine Volterra Processes](https://arxiv.org/pdf/1708.08796).
 - Bennedsen, Lunde and Pakkanen describe exact near-cell integrals
   and average-kernel projection. Richard, Tan and Yang analyze
   related rough Heston Euler schemes using positive parts in their
-  coefficients. Convergence of the proposed projected hybrid
-  requires its own evidence.
+  coefficients.
   [Hybrid cell projection](https://pure.au.dk/ws/files/135819738/Bennedsen2017_Article_HybridSchemeForBrownianSemista.pdf),
   [Related discrete-time simulation schemes](https://arxiv.org/pdf/2107.07835).
 - Gerhold, Gerstenecker and Pinter analyze continuum moment
-  explosions. The finite-grid Gaussian power-moment bound in
-  record 15 follows from its square-root history recursion.
+  explosions.
   Bayer and Brêneis provide a separate weak simulation approach
-  for benchmark comparisons.
+  and publish the accuracy of Gatheral's HQE scheme by step count.
   [Continuum moment explosions](https://arxiv.org/pdf/1801.09458),
   [Weak simulation benchmark](https://arxiv.org/abs/2310.04146).
+
+<a id="gatheral-2022-hqe"></a>
+
+### Gatheral 2022 HQE
+
+- Gatheral, J. "Efficient simulation of affine forward variance models."
+  *Risk*, February 2022. The hybrid quadratic-exponential (HQE) scheme splits
+  the next variance into two moment-matched non-negative draws, one correlated
+  with the spot. Record 15 follows it with stated differences.
+  [Working paper](https://www.ssrn.com/abstract=3876680),
+  [author's R code](https://github.com/jgatheral/AFVsimulationCode),
+  [author's slides](https://jgatheral.github.io/assets/slides/AFVPricingDevelopmentsQuantminds2022.pdf).
 
 <a id="rough-heston-lewis-and-tail-comparison"></a>
 

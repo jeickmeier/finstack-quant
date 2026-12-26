@@ -9,7 +9,7 @@ use crate::mbs_passthrough::pricer::price_mbs;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 
@@ -29,25 +29,25 @@ fn rate_shift_prepayment(model: &PrepaymentModelSpec, rate_shift: f64) -> Prepay
         PrepaymentModelSpec::Psa { speed_multiplier } => PrepaymentModelSpec::Psa {
             speed_multiplier: (speed_multiplier * multiplier).max(0.0),
         },
-        PrepaymentModelSpec::Abs { speed } => {
-            PrepaymentModelSpec::abs((speed * multiplier).clamp(0.0, 1.0))
-        }
-        PrepaymentModelSpec::Vector { monthly_cpr } => PrepaymentModelSpec::vector(
-            monthly_cpr
+        PrepaymentModelSpec::Abs { speed } => PrepaymentModelSpec::Abs {
+            speed: (speed * multiplier).clamp(0.0, 1.0),
+        },
+        PrepaymentModelSpec::Vector { monthly_cpr } => PrepaymentModelSpec::Vector {
+            monthly_cpr: monthly_cpr
                 .iter()
                 .map(|cpr| (cpr * multiplier).clamp(0.0, 1.0))
                 .collect(),
-        ),
-        PrepaymentModelSpec::Constant { cpr } => {
-            PrepaymentModelSpec::constant_cpr((cpr * multiplier).clamp(0.0, 1.0))
-        }
+        },
+        PrepaymentModelSpec::Constant { cpr } => PrepaymentModelSpec::Constant {
+            cpr: (cpr * multiplier).clamp(0.0, 1.0),
+        },
         PrepaymentModelSpec::CmbsLockout {
             lockout_months,
             post_lockout_cpr,
-        } => PrepaymentModelSpec::cmbs_with_lockout(
-            *lockout_months,
-            (post_lockout_cpr * multiplier).clamp(0.0, 1.0),
-        ),
+        } => PrepaymentModelSpec::CmbsLockout {
+            lockout_months: *lockout_months,
+            post_lockout_cpr: (post_lockout_cpr * multiplier).clamp(0.0, 1.0),
+        },
     }
 }
 
@@ -120,14 +120,16 @@ pub(crate) fn duration_convexity(
     }
 
     // Create bumped markets using shared calibration bump helpers (parallel bump in bp).
-    let market_up = market.bump([MarketBump::DiscountCurve {
-        id: mbs.discount_curve_id.clone(),
-        spec: BumpSpec::parallel_bp(shock_bp),
-    }])?;
-    let market_down = market.bump([MarketBump::DiscountCurve {
-        id: mbs.discount_curve_id.clone(),
-        spec: BumpSpec::parallel_bp(-shock_bp),
-    }])?;
+    let market_up =
+        market.bump([
+            MarketDataTarget::DiscountCurve(mbs.discount_curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(shock_bp)),
+        ])?;
+    let market_down =
+        market.bump([
+            MarketDataTarget::DiscountCurve(mbs.discount_curve_id.clone())
+                .into_bump(BumpSpec::parallel_bp(-shock_bp)),
+        ])?;
 
     // Effective measures require the prepayment speed to respond to the rate
     // bump — otherwise the projected cashflows are identical up and down and
@@ -185,8 +187,9 @@ mod tests {
             .guarantee_fee_bp(25.0)
             .wam_months(360)
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-TSY"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -294,8 +297,9 @@ mod tests {
             .guarantee_fee_bp(25.0)
             .wam_months(360)
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(2.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(2.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-TSY"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -306,7 +310,7 @@ mod tests {
 
         // Offline annuity-ratio projection with 200 PSA, the USNY
         // payment calendar and ±50 bp shocks, the accrual month starting on
-        // the issue date being PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
+        // the issue date being PSA month 1.
         // Units are years squared.
         assert!((result.convexity - (-338.424_154_622_414)).abs() < 1e-6);
         // A premium agency MBS exhibits negative effective convexity.
@@ -321,7 +325,7 @@ mod tests {
     /// fall and slow it when rates rise.
     #[test]
     fn rate_shift_prepayment_responds_to_rate_direction() {
-        let base = PrepaymentModelSpec::psa(1.0);
+        let base = PrepaymentModelSpec::psa(1.0).expect("valid model");
 
         // Rates up (+50 bp): prepayment slows → speed multiplier below base.
         let up = rate_shift_prepayment(&base, 0.005);
@@ -410,7 +414,7 @@ mod production_mortgage_audit {
         // Offline 348-month annuity-ratio projection on 950k face
         // including the December receivable and full principal at Jan 2052 maturity.
         // Pool age counts calendar months from the January 2022 issue month
-        // to each accrual month's end (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
+        // to each accrual month's end.
         // A ±1 bp shift on the flat 4% curve scales PSA by 2^(∓0.01).
         // Compare years and USD per bp separately, allowing only rounding
         // in the price differences.
@@ -454,7 +458,7 @@ mod production_mortgage_audit {
     fn duration_is_positive_for_a_fixed_prepayment_pool() {
         let as_of = date!(2024 - 01 - 15);
         let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
-        mbs.prepayment_spec = PrepaymentModelSpec::psa(0.0);
+        mbs.prepayment_spec = PrepaymentModelSpec::psa(0.0).expect("valid model");
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")

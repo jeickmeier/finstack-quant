@@ -285,7 +285,7 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                 assert!(first[0] > 0.0 && first[1] >= 0.0);
                 let repeated = path(&mut work);
                 assert_eq!(first.map(f64::to_bits), repeated.map(f64::to_bits));
-                assert_eq!(work[2 * n], n as f64);
+                assert_eq!(work[n], n as f64);
                 b.iter(|| black_box(path(&mut work)));
             },
         );

@@ -81,7 +81,7 @@ pub(crate) fn fx_spot(inst: &FxTouchOption, curves: &MarketContext, as_of: Date)
     input_request(inst, curves, as_of).spot()
 }
 
-fn input_request<'a>(
+pub(crate) fn input_request<'a>(
     inst: &'a FxTouchOption,
     curves: &'a MarketContext,
     as_of: Date,

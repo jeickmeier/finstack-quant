@@ -3,14 +3,15 @@
 
 use crate::capital_structure::waterfall::run_waterfall;
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::builder::CouponType;
-use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingRateSpec, Notional,
+    OvernightIndexConstraintApplication, RateSpec,
+};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::dates::{Date, DayCount, StubKind, build_periods};
+use finstack_quant_core::dates::{PeriodId, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -274,8 +275,25 @@ fn canonical_negative_debt_coupons_are_income() {
         .into_periods()
         .remove(0);
     let mut negative_loan = loan(as_of);
-    let mut floating =
-        finstack_quant_cashflows::builder::FloatingRateSpec::euribor_3m(Decimal::ZERO);
+    let mut floating = FloatingRateSpec {
+        index_id: "EUR-EURIBOR-3M".into(),
+        forward_curve_id: "EUR-EURIBOR-3M".into(),
+        spread_bp: Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: Some(Tenor::quarterly()),
+        reset_lag_days: 2,
+        fixing_calendar_id: Some("target2".into()),
+        compounding: None,
+        overnight_basis: None,
+        index_day_count: None,
+    };
     floating.forward_curve_id = "USD-SOFR-3M".into();
     floating.reset_lag_days = 0;
     negative_loan.rate = RateSpec::Floating(floating);

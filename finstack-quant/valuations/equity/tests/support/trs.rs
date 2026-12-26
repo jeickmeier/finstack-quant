@@ -2,7 +2,8 @@
 //! umbrella crate's cross-family TRS tests).
 
 use super::trs_market::{as_of_date, d};
-use finstack_quant_cashflows::builder::ScheduleParams;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
 use finstack_quant_core::{
     currency::Currency,
     dates::{Date, DayCount},
@@ -103,8 +104,21 @@ impl TestEquityTrsBuilder {
             DayCount::Act360,
         );
 
-        let schedule =
-            TrsScheduleSpec::from_params(self.start, self.end, ScheduleParams::quarterly_act360());
+        let schedule = TrsScheduleSpec::from_params(
+            self.start,
+            self.end,
+            ScheduleParams {
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::ShortFront,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
+        );
 
         let mut builder = EquityTotalReturnSwap::builder()
             .id(self.id.into())

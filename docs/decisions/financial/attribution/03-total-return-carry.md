@@ -17,6 +17,38 @@
 
 An independent fixture reconciled USD `2` of gross carry to USD `3` of income, USD `1` of pull-to-par and USD `−2` of roll-down. It produced USD `1` of net carry after a USD `1` funding charge.
 
+## Implementation update on 2026-12-22
+
+Clause 3 is implemented for cash whose amount is fixed inside the window. Carry
+holds the cash projected at the opening. The closing ledger is collected on the
+opening market with every level observed by the closing date, and the difference
+`C_close − C_held` enters the total and is booked once: to the rate fixings for
+the part that disappears when only they go back to their projections, and to the
+family the contract observes (spot, FX, volatility, inflation or rates) for the
+rest. A result note states both amounts. Before this change the total left the
+cash out for products whose payment is decided inside the window, or booked it at
+the opening level.
+
+A window that jumps over the payment date of a product without a settlement
+record is an error that names the missing record. These are quanto, FX digital,
+commodity spread, commodity swaption, swaption and CDS option contracts, and an
+FX option unless it is physically settled and recorded as not exercised.
+
+Clause 4 is implemented for the benchmark mark. The pull to par is
+`V_Y − V0 + O` with `V_Y` the flows discounted at the instrument's own opening
+yield and quote convention. The synthetic flat curve and its knot grid are gone.
+The old split replaced only the first discount curve and kept the hazard curve,
+so a par bond with a 200 bp credit spread reported +2,899 per million over 90
+days instead of −115.
+
+Clause 2's payment-date phases and clause 5 are unchanged. Remaining gaps are an
+equity total return swap that pays dividends on the dividend date, a range
+accrual whose window contains an observation date, and Snowball and TARN windows
+that contain a coupon. The first leaves the dividend out of period cash. The
+others are errors.
+
+Steps 2 and 4 of the algorithm below describe the earlier split.
+
 ## Observed choice and scope
 
 Repricing methods define theta as opening-market PV at the closing date minus opening PV, using opening model parameters. Carry includes period economic cash; headline total P&L also adds that cash to MTM. Funding is a diagnostic deduction for presentation and is not subtracted from gross total return. This applies through the instrument cashflow/metric contracts; absence of a YTM/accrual capability limits the partition, not headline carry.

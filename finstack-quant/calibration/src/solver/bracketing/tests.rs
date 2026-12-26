@@ -39,7 +39,6 @@ mod unit_tests {
             .expect("solver error");
 
         assert!(root.is_some());
-        assert!(diag.bracket_found);
         // At least 1 eval (initial) + some scan points before finding bracket
         assert!(diag.eval_count >= 1, "eval_count={}", diag.eval_count);
         assert!(
@@ -256,7 +255,6 @@ mod unit_tests {
             .expect("solver error");
 
         assert!(root.is_none());
-        assert!(!diag.bracket_found);
         assert!(diag.eval_count >= 5);
         // Best point should be at x=0 where f(0)=1 is minimum
         assert!(diag.best_point.is_some());
@@ -296,7 +294,10 @@ mod unit_tests {
             (root - 0.15).abs() < 1e-8,
             "unexpected root from bounded fallback: {root}"
         );
-        assert!(diag.bracket_found, "fallback root should be bracket-safe");
+        assert!(
+            diag.is_sign_change_bracket,
+            "fallback root should be bracket-safe"
+        );
     }
 
     /// Item 8 (regression): an objective that is identically zero (emitting `-0.0`
@@ -324,8 +325,8 @@ mod unit_tests {
     /// A genuinely converged root with no grid/iterate sign-change evidence
     /// (valid scan points all one-sided because the other side is penalized)
     /// must be certified exact via the local ±δ sign-change probe — not left
-    /// flagged approximate, which would hard-fail strict targets through the
-    /// `allow_approximate_knots` gate despite a machine-precision residual.
+    /// uncertified, which would fail the knot despite a machine-precision
+    /// residual.
     #[test]
     fn converged_root_without_grid_straddle_is_certified_exact() {
         // Root at 0.5; everything below 0.4995 is penalized, so all *valid*
@@ -415,7 +416,6 @@ mod unit_tests {
                 .expect("diagnostics");
         assert!(root.is_none());
         assert!(diag.is_sign_change_bracket);
-        assert!(!diag.bracket_found);
         assert_eq!(diag.best_value.expect("finite values").abs(), 1.0);
     }
 

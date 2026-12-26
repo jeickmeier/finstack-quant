@@ -1,14 +1,17 @@
 //! Option-Adjusted Spread (OAS) for convertible bonds.
 //!
-//! OAS solves a parallel decimal intensity adjustment when the instrument has
-//! an issuer hazard curve. The full defaultable-equity model is repriced,
-//! including survival, recovery and survival-conditioned equity drift, against
-//! the settlement-date dirty value implied by the clean quote. This is an
-//! intensity-space quotation, not a CDS quote-recalibration sensitivity.
+//! The OAS is the bond's **whole spread** over the risk-free curve after its
+//! conversion, call and put rights: the one constant spread at which the lattice
+//! reproduces the quote. It pays for default risk as well as everything else, so
+//! no hazard curve is read, and a quote has the same OAS under either pricing
+//! model.
 //!
-//! Without a hazard curve the solver adjusts the risk-free discount curve,
-//! including equity carry. Negative intensities are prohibited, so the lower
-//! intensity bound is minus the minimum base hazard rate.
+//! The spread discounts the bond's cash claims only. Shares received on
+//! conversion carry no issuer credit risk, so their value is discounted at the
+//! risk-free rate and the stock drifts at the risk-free rate less dividends, as
+//! in Tsiveriotis and Fernandes (`docs/REFERENCES.md#tsiveriotis-fernandes-1998`).
+//! With a flat hazard rate `h` and recovery `R`, a `tsiveriotis_fernandes` price
+//! has an OAS of `h * (1 - R)`.
 //!
 //! # Dependencies
 //!
@@ -16,16 +19,18 @@
 //!
 //! # Units
 //!
-//! Returned in **decimal** (e.g., 0.01 = 100bp), consistent with other spread
-//! metrics in the library.
+//! Returned in **decimal** (e.g., 0.01 = 100bp), on the bond's
+//! `quote_compounding` unless `oas_quote_compounding` is set, and ACT/365F from
+//! the settlement date. The spread is added to the risk-free rate on that
+//! compounding.
 
 use crate::convertible::ConvertibleBond;
-use crate::convertible::pricing::{price_convertible_bond_with_model, settlement_dirty_price};
-use finstack_quant_core::Result;
-use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_valuations_core::metrics::{
-    MetricCalculator, MetricContext, bump_discount_curve_parallel,
+use crate::convertible::pricing::{
+    ConvertibleModel, price_convertible_bond_held, settlement_date, settlement_dirty_price,
 };
+use crate::oas_solve::{check_held_today, solve_oas_bp};
+use finstack_quant_core::{Error, InputError, Result};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 pub(crate) struct OasCalculator;
 
@@ -33,100 +38,54 @@ impl MetricCalculator for OasCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond: &ConvertibleBond = context.instrument_as()?;
         let as_of = context.as_of;
-        let Some(target_dirty) = super::quoted_dirty_target(bond, &context.curves, as_of)? else {
+        let market = context.curves.as_ref();
+        let Some(target_dirty) = super::quoted_dirty_target(bond, market, as_of)? else {
             return Ok(0.0);
         };
+        let from = settlement_date(bond, as_of)?;
+        let compounding = bond.oas_compounding()?;
 
-        // Use the same tree discretization as the registry pricer and every
-        // other convertible metric so the solved OAS reprices to the quote
-        // on the production tree (no discretization basis baked into the spread).
-        let base_market = context.curves.as_ref();
-
-        // Validate the unbumped pricing path before entering the solver. This
-        // surfaces missing curves / vol surfaces / equity IDs with their real
-        // error messages instead of letting the solver report opaque "did not
-        // converge" failures driven by NaN objective values.
-        let model = super::model::selected_model(context)?;
-        let _ = price_convertible_bond_with_model(bond, base_market, as_of, model)?;
-
-        // Shift the issuer hazard curve when available (affects the cash/debt
-        // component, default recovery and survival-conditioned equity drift).
-        // Adjust the discount curve when no credit
-        // curve is set.
-        let hazard = bond
-            .credit_curve_id
-            .as_ref()
-            .map(|id| base_market.get_hazard(id.as_str()))
-            .transpose()?;
-        let curve_to_bump = bond
-            .credit_curve_id
-            .as_ref()
-            .unwrap_or(&bond.discount_curve_id);
-        let shifted_market = |spread: f64| -> finstack_quant_core::Result<
-            finstack_quant_core::market_data::context::MarketContext,
-        > {
-            let spread_bp = spread * 10_000.0;
-            match &hazard {
-                Some(curve) => base_market
-                    .clone()
-                    .insert(curve.with_parallel_hazard_rate_bump_bp(spread_bp)?),
-                None => bump_discount_curve_parallel(base_market, curve_to_bump, spread_bp),
-            }
-        };
-        // A pricing failure inside the objective aborts the solve; it is
-        // reported as the cause rather than as a generic bracket failure.
-        let objective = |spread: f64| -> finstack_quant_core::Result<f64> {
-            shifted_market(spread)
-                .and_then(|bumped| {
-                    let pv = price_convertible_bond_with_model(bond, &bumped, as_of, model)?;
-                    settlement_dirty_price(bond, &bumped, as_of, pv.amount(), model)
-                })
-                .map(|dirty| dirty - target_dirty)
-                .map_err(|inner| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "Convertible OAS solver failed because pricing failed inside the \
-                         objective: {inner}"
-                    ))
-                })
+        // Settlement value on the pricer's own lattice, so that the solved OAS
+        // reprices the quote with no discretization basis in the spread.
+        let dirty_at = |oas_bp: f64, exercise_today: bool| -> Result<f64> {
+            let model = ConvertibleModel::FlatSpread {
+                spread: oas_bp / 10_000.0,
+                compounding,
+                from,
+            };
+            let pv = price_convertible_bond_held(bond, market, as_of, model, exercise_today)?;
+            settlement_dirty_price(bond, market, as_of, pv.amount(), model)
         };
 
-        // Lower bound: the most negative spread the shifted curve admits.
-        let (lower_spread, intensity_floor) = match &hazard {
-            Some(curve) => {
-                let min_hazard = curve
-                    .iter_knots()
-                    .map(|(_, lambda)| lambda)
-                    .fold(f64::INFINITY, f64::min);
-                ((-min_hazard).max(-0.10), Some(0.0))
-            }
-            None => (-0.10_f64, None),
-        };
-        let lower_spread = (lower_spread + 1e-12).min(0.0);
-        let upper_spread = 0.50;
-        let solver = BrentSolver::new(1e-8, 100)?;
-
-        let price_tolerance = 1e-10 * target_dirty.abs().max(1.0);
-        if objective(0.0)?.abs() <= price_tolerance {
-            return Ok(0.0);
-        }
-        match solver.solve(objective, 0.0, lower_spread, upper_spread, 0.05, 20) {
-            Ok(oas) => Ok(oas),
-            Err(mut solver_err) => {
-                if let finstack_quant_core::Error::Input(
-                    finstack_quant_core::InputError::SolverConvergenceFailed { reason, .. },
-                ) = &mut solver_err
-                {
-                    let floor_note = intensity_floor.map_or_else(String::new, |floor| {
-                        format!("; curve imposes an intensity floor of {floor:.6e} (decimal)")
-                    });
-                    *reason = format!(
-                        "Convertible OAS on curve '{curve_to_bump}' failed within decimal spread bounds \
-                         [{lower_spread:.6e}, {upper_spread:.6e}]{floor_note}: {reason}",
-                    );
-                }
-                Err(solver_err)
-            }
-        }
+        finstack_quant_models::capture::without_capture(|| {
+            // A right that would be exercised today fixes the price at every
+            // spread on one side of the boundary. Solve for a bond held through
+            // today, then confirm that it is held.
+            let oas_bp = solve_oas_bp(|oas_bp| dirty_at(oas_bp, false), target_dirty).map_err(
+                |mut error| {
+                    if let Error::Input(InputError::SolverConvergenceFailed { reason, .. }) =
+                        &mut error
+                    {
+                        *reason = format!(
+                            "Convertible '{}': no OAS reproduces a settlement value of \
+                             {target_dirty:.2}. A quote at or below the value of the shares has \
+                             none, because the OAS applies only to the bond's cash: {reason}",
+                            bond.id
+                        );
+                    }
+                    error
+                },
+            )?;
+            check_held_today(
+                &format!("Convertible '{}'", bond.id),
+                oas_bp,
+                target_dirty,
+                dirty_at(oas_bp, false)?,
+                dirty_at(oas_bp, true)?,
+                "",
+            )?;
+            Ok(oas_bp / 10_000.0)
+        })
     }
 }
 
@@ -184,6 +143,7 @@ mod tests {
             notional: Money::new(notional_usd, Currency::USD).expect("valid money fixture"),
             issue_date: issue,
             maturity,
+            quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             discount_curve_id: "USD-OIS".into(),
             credit_curve_id: None,
             settlement_days: None,
@@ -247,7 +207,8 @@ mod tests {
     fn oas_quoted_clean_price_pct_scaled_to_notional() {
         let notional = 1_000_000.0;
         let quoted_clean_pct = 102.0; // 102% of par
-        let bond = make_bond_with_quote(notional, quoted_clean_pct);
+        let mut bond = make_bond_with_quote(notional, quoted_clean_pct);
+        bond.quote_compounding = finstack_quant_core::math::Compounding::Continuous;
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let market = make_market(as_of);
         let instrument: Arc<dyn Instrument> = Arc::new(bond);
@@ -266,8 +227,75 @@ mod tests {
         assert!((oas - 0.034_724_142_591_53).abs() < 1e-8, "{oas}");
     }
 
+    /// Shares worth a cent leave a two-year 8% annual bond that the issuer can
+    /// call or the holder can put at par today only. Quoted at 100 and held, it
+    /// yields its coupon, so its semiannual OAS is `2 * (1.08^0.5 - exp(0.025))`
+    /// over the 5% continuous rate.
     #[test]
-    fn oas_search_solves_negative_discount_spread() {
+    fn a_quote_at_todays_strike_has_the_oas_of_the_bond_held() {
+        use crate::bond::{CallPut, CallPutSchedule};
+
+        let as_of = Date::from_calendar_date(2025, Month::June, 2).unwrap();
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (10.0, (-0.5_f64).exp())])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let market = make_market(as_of)
+            .insert(curve)
+            .expect("insert market curve")
+            .insert_price("AAPL", MarketScalar::unitless(0.01).expect("valid scalar"));
+        let solve = |calls, puts, quote| {
+            let mut bond = make_bond_with_quote(1_000_000.0, quote);
+            bond.issue_date = as_of;
+            bond.maturity = Date::from_calendar_date(2027, Month::June, 2).unwrap();
+            let crate::bond::CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec else {
+                panic!("fixed coupon fixture");
+            };
+            coupon.rate = rust_decimal::Decimal::new(8, 2);
+            coupon.schedule.frequency = Tenor::annual();
+            coupon.schedule.day_count = DayCount::Thirty360;
+            bond.call_put = Some(CallPutSchedule { calls, puts });
+            let base_value = bond.value(&market, as_of).unwrap();
+            let mut ctx = MetricContext::new(
+                Arc::new(bond),
+                Arc::new(market.clone()),
+                as_of,
+                base_value,
+                Arc::new(FinstackConfig::default()),
+            );
+            super::OasCalculator.calculate(&mut ctx)
+        };
+        let par = || {
+            vec![CallPut {
+                start: as_of,
+                end: as_of,
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }]
+        };
+        for solved in [
+            solve(par(), vec![], 100.0).unwrap(),
+            solve(vec![], par(), 100.0).unwrap(),
+        ] {
+            assert!((solved - 0.027_830_728_034).abs() < 1e-8, "{solved}");
+        }
+        for error in [
+            solve(par(), vec![], 100.25).unwrap_err(),
+            solve(vec![], par(), 99.75).unwrap_err(),
+        ] {
+            assert!(
+                error.to_string().contains("exercised today for 1000000.00"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn oas_search_solves_negative_and_large_spreads() {
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -287,84 +315,8 @@ mod tests {
             (127.858_217_919_265_71, -0.01),
             (97.485_631_606_407_44, 0.05),
         ] {
-            let bond = make_bond_with_quote(1_000_000.0, clean);
-            let base_value = bond.value(&market, as_of).unwrap();
-            let mut ctx = MetricContext::new(
-                Arc::new(bond),
-                Arc::new(market.clone()),
-                as_of,
-                base_value,
-                Arc::new(FinstackConfig::default()),
-            );
-            let solved = super::OasCalculator.calculate(&mut ctx).unwrap();
-            assert!((solved - expected_spread).abs() < 1e-8, "{solved}");
-        }
-    }
-
-    #[test]
-    fn oas_floor_curve_reports_search_constraints_and_accepts_boundary_root() {
-        use finstack_quant_core::market_data::term_structures::HazardCurve;
-
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        let hazard = HazardCurve::flat("CREDIT", as_of, 0.005, 0.4, DayCount::Act365F).unwrap();
-        let market = make_market(as_of)
-            .insert(hazard)
-            .expect("insert market curve");
-        let mut bond = make_bond_with_quote(1_000_000.0, 100.0);
-        bond.credit_curve_id = Some("CREDIT".into());
-        bond.recovery_rate = Some(0.4);
-        // A quote richer than zero-intensity credit spread lies below the
-        // admissible non-negative hazard bound (-0.005).
-        bond.instrument_pricing_overrides
-            .market_quotes
-            .quoted_clean_price_pct = Some(125.0);
-        let base_value = bond.value(&market, as_of).unwrap();
-        let mut ctx = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            base_value,
-            Arc::new(FinstackConfig::default()),
-        );
-        let error = super::OasCalculator.calculate(&mut ctx).unwrap_err();
-        assert!(matches!(
-            error,
-            finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::SolverConvergenceFailed { .. }
-            )
-        ));
-        let message = error.to_string();
-        for detail in [
-            "Convertible OAS",
-            "CREDIT",
-            "decimal spread bounds",
-            "intensity floor",
-            "no sign change",
-        ] {
-            assert!(message.contains(detail), "{message}");
-        }
-    }
-
-    #[test]
-    fn oas_shifts_the_issuer_hazard_curve() {
-        use finstack_quant_core::market_data::term_structures::HazardCurve;
-
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        let hazard = HazardCurve::flat("CREDIT", as_of, 0.02, 0.4, DayCount::Act365F).unwrap();
-        let market = make_market(as_of)
-            .insert(hazard)
-            .expect("insert market curve");
-        // Independent 200-step survival-weighted CRR valuation per 100
-        // with continuous 40% principal recovery. Flat annual intensities
-        // of 1%, 2% and 7% against a 2% issuer curve, no settlement lag.
-        for (clean, expected_spread) in [
-            (115.937_230_654_247_68, -0.01),
-            (112.708_506_816_866_6, 0.0),
-            (98.663_426_626_620_04, 0.05),
-        ] {
             let mut bond = make_bond_with_quote(1_000_000.0, clean);
-            bond.credit_curve_id = Some("CREDIT".into());
-            bond.recovery_rate = Some(0.4);
+            bond.quote_compounding = finstack_quant_core::math::Compounding::Continuous;
             let base_value = bond.value(&market, as_of).unwrap();
             let mut ctx = MetricContext::new(
                 Arc::new(bond),

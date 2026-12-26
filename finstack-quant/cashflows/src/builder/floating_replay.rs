@@ -15,6 +15,7 @@ use super::overnight::{
     OvernightRateConstraints,
 };
 use super::rate_helpers::{FloatingRateParams, calculate_floating_rate};
+use super::specs::OvernightIndexConstraintApplication;
 
 /// Contractual dates and year fraction for one floating coupon.
 #[derive(Debug, Clone, Copy)]
@@ -117,8 +118,9 @@ pub enum FloatingRateObservation {
         schedule: OvernightObservationSchedule,
         /// Annual overnight day-count basis, normally 360 or 365.
         day_count_basis: f64,
-        /// Daily or period-level index floor and cap rules.
-        constraints: OvernightRateConstraints,
+        /// Whether the coupon's index floor and cap apply to each daily fixing
+        /// or once to the period rate.
+        application: OvernightIndexConstraintApplication,
     },
 }
 
@@ -129,6 +131,8 @@ pub struct CompiledFloatingCoupon {
     multi_period_accrual: Option<CashFlowAccrual>,
     economics: FloatingCouponEconomics,
     observation: FloatingRateObservation,
+    /// Index bounds that overnight replay applies; unused by a term fixing.
+    index_bounds: OvernightRateConstraints,
 }
 
 /// Cloneable path state for one compiled floating coupon.
@@ -185,7 +189,8 @@ impl CompiledFloatingCoupon {
     /// # Arguments
     ///
     /// * `period` - Accrual dates, payment date, contractual day count and full accrual factor.
-    /// * `economics` - Cash and PIK shares and index rate adjustments.
+    /// * `economics` - Cash and PIK shares and rate adjustments. Its index floor and cap
+    ///   apply to each daily fixing or to the period rate, as `observation` selects.
     /// * `observation` - Term fixing or overnight observation rule.
     /// * `nominal_dates` - Consecutive nominal coupon boundaries for a multi-period ICMA
     ///   accrual. An empty list uses the reference in `period.day_count_context`.
@@ -206,7 +211,7 @@ impl CompiledFloatingCoupon {
     /// An ICMA period crossing a nominal boundary requires a non-empty
     /// `nominal_dates`; an explicit grid incompatible with the accrual's dates,
     /// frequency, or convention is rejected.
-    pub fn compile_with_nominal_dates(
+    pub fn compile(
         period: FloatingCouponPeriod,
         mut economics: FloatingCouponEconomics,
         observation: FloatingRateObservation,
@@ -271,52 +276,37 @@ impl CompiledFloatingCoupon {
                 period.accrual_factor,
             )));
         }
-        match &observation {
-            FloatingRateObservation::Overnight {
-                schedule,
-                day_count_basis,
-                constraints,
-            } => {
-                if schedule.accrual_period() != (period.accrual_start, period.accrual_end) {
-                    return Err(Error::Validation(
-                        "overnight observations must match the contractual coupon period".into(),
-                    ));
-                }
-                let _ = schedule.accumulator(*day_count_basis, *constraints)?;
-                if constraints.application
-                    == super::specs::OvernightIndexConstraintApplication::Daily
-                {
-                    for (name, economic_bound, observation_bound) in [
-                        (
-                            "index_floor_bp",
-                            economics.rate_params.index_floor_bp,
-                            constraints.index_floor_bp,
-                        ),
-                        (
-                            "index_cap_bp",
-                            economics.rate_params.index_cap_bp,
-                            constraints.index_cap_bp,
-                        ),
-                    ] {
-                        if economic_bound.is_some() && economic_bound != observation_bound {
-                            return Err(Error::Validation(format!(
-                                "overnight daily {name} must match the observation constraint"
-                            )));
-                        }
-                    }
-                    // Daily index bounds belong to observation replay, not the
-                    // annualized compound rate produced by that replay.
-                    economics.rate_params.index_floor_bp = None;
-                    economics.rate_params.index_cap_bp = None;
-                }
+        let mut index_bounds = OvernightRateConstraints::default();
+        if let FloatingRateObservation::Overnight {
+            schedule,
+            day_count_basis,
+            application,
+        } = &observation
+        {
+            if schedule.accrual_period() != (period.accrual_start, period.accrual_end) {
+                return Err(Error::Validation(
+                    "overnight observations must match the contractual coupon period".into(),
+                ));
             }
-            FloatingRateObservation::Term { .. } => {}
+            index_bounds = OvernightRateConstraints {
+                application: *application,
+                index_floor_bp: economics.rate_params.index_floor_bp,
+                index_cap_bp: economics.rate_params.index_cap_bp,
+            };
+            let _ = schedule.accumulator(*day_count_basis, index_bounds)?;
+            if *application == OvernightIndexConstraintApplication::Daily {
+                // Daily index bounds belong to observation replay, not the
+                // annualized compound rate produced by that replay.
+                economics.rate_params.index_floor_bp = None;
+                economics.rate_params.index_cap_bp = None;
+            }
         }
         Ok(Self {
             period,
             multi_period_accrual,
             economics,
             observation,
+            index_bounds,
         })
     }
 
@@ -403,10 +393,10 @@ impl CompiledFloatingCoupon {
         if let FloatingRateObservation::Overnight {
             schedule,
             day_count_basis,
-            constraints,
+            ..
         } = &self.observation
         {
-            state.overnight = Some(schedule.accumulator(*day_count_basis, *constraints)?);
+            state.overnight = Some(schedule.accumulator(*day_count_basis, self.index_bounds)?);
         }
         state.notional = Some(notional);
         Ok(())

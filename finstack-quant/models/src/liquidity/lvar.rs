@@ -68,12 +68,9 @@ impl LvarBangiaScalar {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new("var", TableColumnData::Float64(vec![self.var])),
-                TableColumn::new(
-                    "spread_cost",
-                    TableColumnData::Float64(vec![self.spread_cost]),
-                ),
-                TableColumn::new("lvar", TableColumnData::Float64(vec![self.lvar])),
+                TableColumn::float64("var", [self.var]),
+                TableColumn::float64("spread_cost", [self.spread_cost]),
+                TableColumn::float64("lvar", [self.lvar]),
                 TableColumn::new(
                     "lvar_ratio",
                     TableColumnData::NullableFloat64(vec![self.lvar_ratio]),
@@ -230,22 +227,19 @@ pub fn lvar_bangia_table(
         .zip(stressed_spreads)
         .map(|((&var, &value), &spread)| lvar_bangia_from_return_var(var, value, spread))
         .collect::<Result<Vec<_>>>()?;
-    let floats = |name: &str, value: fn(&LvarBangiaScalar) -> f64| {
-        TableColumn::new(
-            name,
-            TableColumnData::Float64(rows.iter().map(value).collect()),
-        )
-    };
     TableEnvelope::new(
         vec![
             TableColumn::new(
                 "position_id",
                 TableColumnData::String(position_ids.to_vec()),
             ),
-            TableColumn::new("value", TableColumnData::Float64(position_values.to_vec())),
-            floats("var", LvarBangiaScalar::var),
-            floats("spread_cost", LvarBangiaScalar::spread_cost),
-            floats("lvar", LvarBangiaScalar::lvar),
+            TableColumn::float64("value", position_values.iter().copied()),
+            TableColumn::float64("var", rows.iter().map(LvarBangiaScalar::var)),
+            TableColumn::float64(
+                "spread_cost",
+                rows.iter().map(LvarBangiaScalar::spread_cost),
+            ),
+            TableColumn::float64("lvar", rows.iter().map(LvarBangiaScalar::lvar)),
             TableColumn::new(
                 "lvar_ratio",
                 TableColumnData::NullableFloat64(

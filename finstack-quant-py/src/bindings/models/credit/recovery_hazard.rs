@@ -1,6 +1,5 @@
 //! Dynamic recovery and endogenous hazard Python specifications.
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract;
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -108,16 +107,11 @@ serde_getters!(
         }
 );
 
-impl PyDynamicRecoverySpec {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyDynamicRecoverySpec,
     "DynamicRecoverySpec",
-    module = "finstack_quant.models.credit._recovery_hazard"
+    module = "finstack_quant.models.credit._recovery_hazard",
+    table = to_table
 );
 wire_methods!(
     PyDynamicRecoverySpec,
@@ -202,16 +196,11 @@ serde_getters!(
         }
 );
 
-impl PyEndogenousHazardSpec {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyEndogenousHazardSpec,
     "EndogenousHazardSpec",
-    module = "finstack_quant.models.credit._recovery_hazard"
+    module = "finstack_quant.models.credit._recovery_hazard",
+    table = to_table
 );
 wire_methods!(
     PyEndogenousHazardSpec,

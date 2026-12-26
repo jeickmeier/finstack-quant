@@ -5,13 +5,15 @@ use super::irr_helpers::exercisable_call_candidates;
 use super::irr_helpers::solve_irr_to_exercise;
 use super::irr_helpers::target_price_from_quote_or_model;
 use super::{
-    DiscountMarginCalculator, OasCalculator, Yt2yCalculator, Yt3yCalculator, Yt4yCalculator,
+    AssumedLifeYieldCalculator, DiscountMarginCalculator, OasCalculator, OutcomeCalculator,
     YtmCalculator, YtwCalculator,
 };
 use crate::term_loan::TermLoan;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
+use std::borrow::Cow;
 
 /// Register all term loan metrics with the global registry.
 ///
@@ -20,8 +22,9 @@ use finstack_quant_valuations_core::metrics::MetricRegistry;
 ///
 /// # Registered Metrics
 ///
-/// YTM, YTW, YTC, YT2Y/3Y/4Y, Discount Margin, All-In Rate, OID EIR amortization
-/// and effective rate, OAS, embedded option value, DV01, BucketedDV01, CS01,
+/// YTM, YTW, YTC, YT2Y/3Y/4Y, Discount Margin, DM3Y/4Y, All-In Rate, OID EIR amortization
+/// and effective rate, OAS, embedded option value, call, default and
+/// maturity probabilities, expected call time and life, DV01, BucketedDV01, CS01,
 /// BucketedCS01, Recovery01 and Jump to Default.
 ///
 /// # Examples
@@ -52,17 +55,24 @@ pub(crate) fn register_term_loan_metrics(
             (Recovery01, super::default_risk::TermLoanRecovery01Calculator),
             (JumpToDefault, super::default_risk::TermLoanJumpToDefaultCalculator),
             (Ytm, YtmCalculator),
-            (DiscountMargin, DiscountMarginCalculator),
+            (DiscountMargin, DiscountMarginCalculator { years: None }),
+            (Dm3y, DiscountMarginCalculator { years: Some(3) }),
+            (Dm4y, DiscountMarginCalculator { years: Some(4) }),
             // Callable-tree metrics
             (Oas, OasCalculator),
             (EmbeddedOptionValue, EmbeddedOptionValueCalculator),
+            (CallProbability, OutcomeCalculator(MetricId::CallProbability)),
+            (DefaultProbability, OutcomeCalculator(MetricId::DefaultProbability)),
+            (MaturityProbability, OutcomeCalculator(MetricId::MaturityProbability)),
+            (ExpectedCallTime, OutcomeCalculator(MetricId::ExpectedCallTime)),
+            (ExpectedLife, OutcomeCalculator(MetricId::ExpectedLife)),
             (AllInRate, AllInRateCalculator),
             (OidEirAmortization, OidEirAmortizationCalculator),
             (OidEirRate, OidEirRateCalculator),
             (Ytc, YtcCalculator),
-            (Yt2y, Yt2yCalculator),
-            (Yt3y, Yt3yCalculator),
-            (Yt4y, Yt4yCalculator),
+            (Yt2y, AssumedLifeYieldCalculator { years: 2 }),
+            (Yt3y, AssumedLifeYieldCalculator { years: 3 }),
+            (Yt4y, AssumedLifeYieldCalculator { years: 4 }),
         ]
     }
 
@@ -125,10 +135,13 @@ impl MetricCalculator for AllInRateCalculator {
 
 /// Embedded option value calculator for term loans (callability only).
 ///
-/// Prices the callable and straight loans through the same selected model at
-/// one OAS:
+/// Prices the callable and straight loans on the same tree at one spread:
 /// 1) With call schedule -> P_callable
 /// 2) Without call schedule -> P_straight
+///
+/// The spread is the loan's OAS when it has a quote, so `P_callable` is the
+/// quote and `P_straight` the price of the same loan without the call at that
+/// OAS. An unquoted loan is priced on its curves both times.
 ///
 /// The metric is the holder/lender value:
 /// V_embedded = P_callable - P_straight
@@ -138,6 +151,10 @@ impl MetricCalculator for AllInRateCalculator {
 pub(crate) struct EmbeddedOptionValueCalculator;
 
 impl MetricCalculator for EmbeddedOptionValueCalculator {
+    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
+        super::oas::quoted_oas_dependency(context)
+    }
+
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let loan: &TermLoan = context.instrument_as()?;
 
@@ -150,7 +167,7 @@ impl MetricCalculator for EmbeddedOptionValueCalculator {
         }
         super::oas::require_tree_model(loan, context)?;
 
-        super::risk_view::with_term_loan_risk_view(context, |ctx| {
+        super::risk_view::with_loan_at_oas(context, |ctx| {
             let priced: TermLoan = ctx.instrument_as::<TermLoan>()?.clone();
             let price_callable =
                 ctx.reprice_instrument_raw(&priced, ctx.curves.as_ref(), ctx.as_of)?;

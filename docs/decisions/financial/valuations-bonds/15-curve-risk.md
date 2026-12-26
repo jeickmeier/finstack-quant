@@ -202,7 +202,7 @@
 
 ### Choice and selection
 
-A fixed price quote must be replaced by a model spread before curve-bump repricing can move its value. Plain noncredit quoted bonds are pinned with their solved periodic Z-spread; exercise-bearing or active hazard-model bonds are pinned with OAS on the original market. The selected pricing model/registry is preserved, price-driving overrides cleared, and the context restored after the risk calculation. Existing computed OAS is reused, otherwise solved from the quote. This is a calibrated risk representation, not a claim that the quote identifies a unique structural credit model.
+A fixed price quote must be replaced by a model spread before curve-bump repricing can move its value. Plain noncredit quoted bonds are pinned with their solved periodic Z-spread; exercise-bearing bonds on a rates-only tree are pinned with OAS on the original market. Bonds on an active hazard model are pinned with one constant spread on that model that reproduces the quote; it is internal and is not the OAS (amended 2026-12-22, [record 12](12-spread-quotes.md)). The selected pricing model/registry is preserved, price-driving overrides cleared, and the context restored after the risk calculation. Existing computed OAS is reused on a rates-only tree, otherwise solved from the quote. This is a calibrated risk representation, not a claim that the quote identifies a unique structural credit model.
 
 ### Algorithms and controls
 

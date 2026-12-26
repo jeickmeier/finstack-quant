@@ -52,6 +52,7 @@ function overnight(start, end, market) {
             reset_frequency: { count: 3, unit: 'months' },
             reset_lag_days: 0,
             compounding: 'simple_average',
+            overnight_basis: 'act_360',
           },
         },
       },
@@ -130,11 +131,11 @@ function levelPayment(rate, periods) {
   });
 }
 
-// Independent 120-digit annuity, one ACT/360 quarter and 19 synthetic quarters.
+// Independent 120-digit annuity over the 20 ACT/360 quarters from January 15, 2025.
 for (const [rate, interest, principal, balloon] of [
   ['0', 0, 50000, 950000],
-  ['0.000000000002', 0.0000005, 49999.9999997625, 950000.0000002375],
-  ['0.05', 12500, 44320.389631804384, 955679.6103681956],
+  ['0.000000000002', 0.0000005, 49999.99999976601, 950000.000000234],
+  ['0.05', 12500, 44414.71783344695, 955585.2821665531],
 ]) {
   test(`level-payment synthetic tail at annual rate ${rate}`, () => {
     const rows = levelPayment(rate, 20);

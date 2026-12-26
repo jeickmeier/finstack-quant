@@ -50,13 +50,13 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// @returns Underlying symbol (equity/index). A label only; market data is read through spot_id, vol_surface_id and div_yield_id.
     underlying_ticker as underlyingTicker: "string" => text(i.underlying_ticker),
     /// Read the contract's spot id.
-    /// @returns Market-scalar id (MarketContext::get_price) of the underlying spot level. It is also the default close-price series id.
+    /// @returns Market price scalar id of the underlying spot level. It is also the default close-price series id.
     spot_id as spotId: "string" => text(i.spot_id),
     /// Read the contract's vol surface id.
     /// @returns Volatility surface used to replicate the unobserved variance.
     vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
     /// Read the contract's div yield id.
-    /// @returns Optional unitless continuous dividend-yield scalar id (decimal, 0.02 = 2%). None means a zero dividend yield.
+    /// @returns Optional unitless continuous dividend-yield scalar id (decimal, 0.02 = 2%). Null means a zero dividend yield.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Read the contract's notional.
     /// @returns Amount in settlement currency per 1.0 of annualized decimal variance.
@@ -95,7 +95,7 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// @returns Method for calculating realized variance (defaults to CloseToClose)
     realized_var_method as realizedVarMethod: "generated.valuations.VarianceSwap['realized_var_method']" => json(i.realized_var_method),
     /// Read the contract's trading days per year.
-    /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
+    /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to 252 trading days per year.
     trading_days_per_year as tradingDaysPerYear: "number" => json(i.trading_days_per_year),
     /// Read the contract's open series id.
     /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
@@ -165,7 +165,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     underlying_ticker as underlyingTicker: "string" => id,
     /// Set the contract's spot id.
-    /// @param value - Market-scalar id (MarketContext::get_price) of the underlying spot level. It is also the default close-price series id.
+    /// @param value - Market price scalar id of the underlying spot level. It is also the default close-price series id.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     spot_id as spotId: "string" => id,
@@ -175,7 +175,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
     /// Set the contract's div yield id.
-    /// @param value - Optional unitless continuous dividend-yield scalar id (decimal, 0.02 = 2%). None means a zero dividend yield.
+    /// @param value - Optional unitless continuous dividend-yield scalar id (decimal, 0.02 = 2%). Null means a zero dividend yield.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
@@ -235,7 +235,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     realized_var_method as realizedVarMethod: "generated.valuations.VarianceSwap['realized_var_method']" => js_wire,
     /// Set the contract's trading days per year.
-    /// @param value - Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
+    /// @param value - Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to 252 trading days per year.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     trading_days_per_year as tradingDaysPerYear: "number" => js_f64,

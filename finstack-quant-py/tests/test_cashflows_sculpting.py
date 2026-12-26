@@ -80,7 +80,7 @@ def test_sculpted_pik_replays_with_cash_interest_and_exact_principal() -> None:
     assert restored.amortization.kind == "sculpted"
     terms = AmortizationSpec.sculpted(restored.amortization.items)
     assert terms == result.amortization
-    assert Decimal(json.loads(terms.to_json())["sculpted"]["items"][0][1]["amount"]) == Decimal("-12.034812812242699")
+    assert Decimal(json.loads(terms.to_json())["sculpted"]["items"][0][1]["amount"]) == Decimal("-12.034812812243")
     coupon = FixedCouponSpec.from_json(json.dumps({**request["schedule"], "rate": "0.07", "coupon_type": "cash"}))
     replay = (
         CashFlowSchedule
@@ -97,6 +97,15 @@ def test_sculpted_pik_replays_with_cash_interest_and_exact_principal() -> None:
     assert all(Decimal(p["capitalized_interest"]["amount"]) == 0 for p in default.periods)
 
 
-def test_sculpting_cannot_capitalize_fee_shortfalls() -> None:
-    with pytest.raises(ValueError, match=r"(?i)fee|coupon|capitaliz"):
-        sculpt_debt({**REQUESTS["capitalizing"], "periodic_fee_bp": "1000"})
+def test_cash_fees_limit_the_size_when_interest_capitalizes() -> None:
+    """The first year's 20 / 1.3 of debt service pays a 10% fee on at most 153.846."""
+    result = sculpt_debt({**REQUESTS["capitalizing"], "periodic_fee_bp": "1000"})
+    assert result.sized_principal.amount == pytest.approx(153.84615384615384, rel=1e-14)
+    first = result.periods[0]
+    for field, expected in (
+        ("fees", "15.38461538461538"),
+        ("interest", "0"),
+        ("capitalized_interest", "10.76923076923077"),
+        ("scheduled_principal", "0"),
+    ):
+        assert Decimal(first[field]["amount"]) == pytest.approx(Decimal(expected), abs=Decimal("1e-11"))

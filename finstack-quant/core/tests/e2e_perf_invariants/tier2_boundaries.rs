@@ -97,10 +97,7 @@ fn flat_hc(id: &str, h: f64) -> HazardCurve {
     HazardCurve::flat(id, dt(2025, 1, 1), h, 0.4, DayCount::Act365F).expect("hc")
 }
 fn dc_b(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::DiscountCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::DiscountCurve(CurveId::new(id)).into_bump(spec)
 }
 fn add_spec(value: f64) -> BumpSpec {
     BumpSpec {
@@ -1114,7 +1111,7 @@ fn fa5_t2_quantiles_and_tail_means_boundaries_and_errors() -> Res {
             && median(&[])?.is_none()
     );
     is_val(expected_shortfall(&[], 0.95));
-    is_val(empirical_tail_mean(&[], 0.1));
+    is_val(quantile_and_tail_mean_sorted(&[], 0.1));
     is_val(empirical_upper_tail_mean(&[], 0.1));
     is_val(quantile_ratio(&[], 0.5, 0.5));
     for p in [-0.1, 1.1, f64::NAN] {
@@ -1123,15 +1120,15 @@ fn fa5_t2_quantiles_and_tail_means_boundaries_and_errors() -> Res {
     for c in [0.0, 1.0, -0.1, f64::NAN] {
         is_val(expected_shortfall(&[1.0, 2.0], c));
     }
-    is_val(empirical_tail_mean(&[1.0, 2.0], 0.0));
-    assert!(empirical_tail_mean(&[1.0, 3.0], 1.0)? == 2.0);
+    is_val(quantile_and_tail_mean_sorted(&[1.0, 2.0], 0.0));
+    assert!(quantile_and_tail_mean_sorted(&[1.0, 3.0], 1.0)?.1 == 2.0);
     is_val(quantile_sorted(&[2.0, 1.0], 0.5));
-    is_val(empirical_tail_mean(&[2.0, 1.0], 0.5));
+    is_val(quantile_and_tail_mean_sorted(&[2.0, 1.0], 0.5));
     let mut u = [3.0, f64::NAN, 1.0];
     err_in!(quantile(&mut u, 0.5), InputError::NonFiniteValue { .. });
     assert!(u[0] == 3.0 && u[2] == 1.0);
     assert!(expected_shortfall(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.8)? == 1.0);
-    assert!(empirical_tail_mean(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.05)? == 1.0);
+    assert!(quantile_and_tail_mean_sorted(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.05)?.1 == 1.0);
     Ok(())
 }
 
@@ -1571,10 +1568,7 @@ fn fa7_t2_context_lookup_type_mismatches_and_replace_kind_rejection() -> Res {
     err_in!(ctx.get_discount("HZD"), WrongCurveType { .. });
     is_val(ctx.clone().insert(flat_hc("OIS", 0.02)));
     is_val(ctx.bump([dc_b("HZD", BumpSpec::parallel_bp(1.0))]));
-    let pb = MarketBump::PriceScalar {
-        id: CurveId::new("U"),
-        spec: BumpSpec::multiplier(1.1),
-    };
+    let pb = MarketDataTarget::PriceScalar(CurveId::new("U")).into_bump(BumpSpec::multiplier(1.1));
     is_val(ctx.bump([pb]));
     err_in!(
         ctx.bump([dc_b("MISSING", BumpSpec::parallel_bp(1.0))]),
@@ -1681,10 +1675,7 @@ fn fa7_t2_scratch_bump_safety_lifo_and_series_fixing_immutability() -> Res {
         UnsupportedBump { .. }
     );
     let fctx = MarketContext::new().insert_series(fix);
-    let sb = MarketBump::Series {
-        id: CurveId::new("FIXING:USD-SOFR"),
-        spec: add_spec(0.0),
-    };
+    let sb = MarketDataTarget::Series(CurveId::new("FIXING:USD-SOFR")).into_bump(add_spec(0.0));
     is_val(fctx.bump([sb]));
     Ok(())
 }

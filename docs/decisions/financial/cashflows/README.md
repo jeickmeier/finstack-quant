@@ -79,6 +79,7 @@ adjustments with live-balance/remaining-date installments. It discloses all seve
 laws, no implicit financial rounding and exact par cash/principal effects, with
 strict admission and existing consumer/host reconciliation. The package is
 accepted; runtime/host reconciliation and independent qualification remain pending.
+Since 2026-12-21 [generated installments are bounded to 12 decimal places](04-amortization.md#amendment-2026-12-21-bounded-installment-scale).
 
 The complete accepted005 package selects original-parent cumulative accrual
 increments instead of re-anchored balance-slice day counts, one whole-parent
@@ -89,6 +90,7 @@ zero with the accepted dates/effects. It identifies strict nested coupon ingress
 and actual replay/host/consumer reconciliation without adopting later rate,
 observation, entitlement or reporting laws. The package is accepted; runtime/host reconciliation and independent
 qualification remain pending.
+Since 2026-12-22 [capitalized interest is bounded to 12 decimal places and cash takes the remainder](05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest).
 
 The complete accepted006 package inherits index-specific factor projection and
 qualified observed identity, separates index annualization from coupon weights,
@@ -99,6 +101,7 @@ one bounded Decimal contractual-rate stage, and retains truthful provenance and
 product/host reconciliation. Rates feed accepted005 monetary amounts without a
 float round trip; overnight/model owners retain their decisions. The package
 is accepted; runtime/host reconciliation and independent qualification remain pending.
+Since 2026-12-22 [a rate that names no fixing calendar uses the index's own](06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar).
 
 The complete accepted007 package separates actual overnight index periods from
 coupon carry weights, selects full-business-block lookback/shift/cutoff geometry
@@ -109,6 +112,7 @@ changing principal. Period reference caps need not cap weighted cash; partial
 state cannot manufacture future bound adjustments. Actual input/state/host and
 cross-engine qualification retain their separate owners. The package is accepted; runtime/host/state reconciliation and independent
 qualification remain pending.
+Since 2026-12-22 [the observation shift follows ISDA](07-overnight-compounding.md#amendment-2026-12-22-isda-observation-shift), without proportional partial weights.
 
 The complete accepted008 package binds state to its immutable original parent,
 separates qualified observation progress from exact principal capture, and keeps

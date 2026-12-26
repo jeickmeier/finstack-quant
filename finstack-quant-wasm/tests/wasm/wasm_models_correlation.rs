@@ -2,7 +2,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use finstack_quant_models::correlation::{Copula, RandomFactorLoadingCopula};
+use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_wasm::api::models::correlation::*;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
@@ -111,8 +111,12 @@ fn wasm_copula_rfl_tail_dependence() {
     // RFL λ_L is the mass at unit loading under the calibrated clipped-normal
     // loading distribution: finite, in [0, 1], and equal to the Rust model.
     let lambda = rfl.tail_dependence(JsValue::from(0.3)).unwrap();
-    let expected =
-        Copula::tail_dependence(&RandomFactorLoadingCopula::new(0.2).unwrap(), 0.3).unwrap();
+    let expected = CopulaSpec::random_factor_loading(0.2)
+        .unwrap()
+        .build()
+        .unwrap()
+        .tail_dependence(0.3)
+        .unwrap();
     assert!((0.0..=1.0).contains(&lambda), "λ_L out of range: {lambda}");
     // Independent 128-point Gauss-Legendre integration of clipped normal
     // loadings, with the second moment constrained to 0.30.

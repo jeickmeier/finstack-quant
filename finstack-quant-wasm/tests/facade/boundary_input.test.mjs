@@ -65,6 +65,25 @@ test('epoch-day arguments reject ISO strings, fractions and NaN', () => {
   assert.throws(() => dc.yearFraction(true, end), invalidType('startEpochDays'));
 });
 
+test('date arguments take YYYY-MM-DD only and never drop a time or offset', () => {
+  // Local midnight on 31 March 2025 in Tokyo is 30 March in UTC, so keeping
+  // only the date part of toISOString() would move the curve back a day.
+  const tokyoMidnight = new Date('2025-03-31T00:00:00+09:00').toISOString();
+  assert.equal(tokyoMidnight, '2025-03-30T15:00:00.000Z');
+  for (const text of [tokyoMidnight, '2025-03-31T00:00:00+09:00', '20250331', '2025-W14-1']) {
+    const rejected = (error) =>
+      error.kind === 'validation' && error.message.includes(`Invalid date '${text}'`);
+    assert.throws(() => core.DiscountCurve.flat('USD-OIS', text, 0.04, 'act_365f'), rejected);
+    assert.throws(
+      () => priceInstrument(golden.instrument, golden.market.data, text, MODEL),
+      rejected
+    );
+  }
+  const curve = core.DiscountCurve.flat('USD-OIS', '2025-03-31', 0.04, 'act_365f');
+  assert.equal(curve.baseDate, '2025-03-31');
+  curve.free();
+});
+
 test('structured inputs accept a JSON string or the same plain object', () => {
   const fromText = priceInstrument(
     JSON.stringify(golden.instrument),

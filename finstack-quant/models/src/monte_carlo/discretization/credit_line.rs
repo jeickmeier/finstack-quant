@@ -8,17 +8,17 @@
 //! When correlation is present, applies Cholesky decomposition to generate
 //! correlated Brownian motions.
 
-use crate::monte_carlo::discretization::qe_common::{
-    QeStepConstants, qe_regime_from_constants, qe_step_variance,
+use crate::monte_carlo::discretization::qe_common::{QeStepConstants, qe_regime_from_constants};
+use crate::monte_carlo::process::credit_line::{
+    CreditLineProcess, CreditLineProcessParams, InterestRateSpec, interpolate_rate,
 };
-use crate::monte_carlo::process::credit_line::{CreditLineProcess, InterestRateSpec};
 use crate::monte_carlo::traits::{Discretization, StepInterval};
 use crate::rates::hull_white::ou_transition_std_dev;
 use finstack_quant_core::math::linalg::{CorrelationFactor, factor_correlation_matrix};
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 #[derive(Debug, Clone, Copy)]
-enum PreparedRateStep {
+enum RateStep {
     Fixed,
     Floating {
         exp_kappa_dt: f64,
@@ -30,20 +30,101 @@ enum PreparedRateStep {
     },
 }
 
+/// Transition constants of one credit-line interval.
 #[derive(Debug, Clone, Copy)]
-struct PreparedCreditLineStep {
-    t_bits: u64,
-    dt_bits: u64,
+struct CreditLineStep {
+    t: f64,
+    dt: f64,
     util_one_minus_exp_kappa_dt: f64,
     util_std: f64,
-    rate: PreparedRateStep,
+    rate: RateStep,
     cir_qe: QeStepConstants,
+}
+
+impl CreditLineStep {
+    #[inline]
+    fn compute(
+        params: &CreditLineProcessParams,
+        t: f64,
+        dt: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        let util = &params.utilization;
+        let cir = &params.credit_spread.cir;
+        // The curve-aligned model clock; the offset can be negative.
+        let start = params.time_offset + t;
+        let rate = match &params.interest_rate {
+            InterestRateSpec::Fixed { .. } => RateStep::Fixed,
+            // Exact Hull-White transition: the piecewise theta and volatility
+            // schedules are integrated across every knot in the step.
+            InterestRateSpec::Floating { params: hw, .. } => RateStep::Floating {
+                exp_kappa_dt: (-hw.model.kappa * dt).exp(),
+                theta_contribution: hw.theta_mean_contribution(start, dt),
+                std_dev: hw.sigma_variance(start, dt)?.sqrt(),
+            },
+            InterestRateSpec::DeterministicForward { times, rates } => {
+                RateStep::DeterministicForward {
+                    rate: interpolate_rate(start + dt, times, rates),
+                }
+            }
+        };
+        Ok(Self {
+            t,
+            dt,
+            util_one_minus_exp_kappa_dt: -(-util.kappa * dt).exp_m1(),
+            util_std: ou_transition_std_dev(util.kappa, util.sigma, dt),
+            rate,
+            cir_qe: QeStepConstants::new(cir.kappa, cir.theta, cir.sigma, dt),
+        })
+    }
+
+    /// Advance `[utilization, short rate, credit spread]` by correlated shocks.
+    #[inline]
+    fn apply(
+        &self,
+        params: &CreditLineProcessParams,
+        x: &mut [f64],
+        z: &[f64; 3],
+    ) -> finstack_quant_core::Result<()> {
+        // The exact OU transition carries the conditional mean and variance
+        // for any step. Adverse selection moves its target with the
+        // start-of-step spread, so `x[2]` is stepped last. Utilization is a
+        // fraction, so the effective process is a clamped OU: the clamp fires
+        // on tail excursions, or often when the target sits near a boundary
+        // (documented on `UtilizationProcess::MeanReverting`).
+        let util = &params.utilization;
+        let theta = spread_linked_target(
+            util.theta,
+            util.spread_sensitivity,
+            x[2].max(0.0),
+            params.credit_spread.initial,
+        );
+        x[0] = (x[0] + (theta - x[0]) * self.util_one_minus_exp_kappa_dt + self.util_std * z[0])
+            .clamp(0.0, 1.0);
+
+        match self.rate {
+            RateStep::Fixed => {}
+            RateStep::Floating {
+                exp_kappa_dt,
+                theta_contribution,
+                std_dev,
+            } => {
+                let mean = x[1] * exp_kappa_dt + theta_contribution;
+                x[1] = mean + std_dev * z[1];
+            }
+            RateStep::DeterministicForward { rate } => x[1] = rate,
+        }
+
+        // CIR credit spread: Andersen QE with ψ_c = 1.5.
+        let sigma = params.credit_spread.cir.sigma;
+        x[2] = qe_regime_from_constants(x[2], sigma, self.dt, 1.5, self.cir_qe).sample(z[2])?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone)]
 struct PreparedCreditLine {
     process_id: u64,
-    steps: Vec<PreparedCreditLineStep>,
+    steps: Vec<CreditLineStep>,
 }
 
 /// Discretization scheme for revolving credit process.
@@ -137,6 +218,23 @@ pub fn spread_linked_target(
 }
 
 impl CreditLineDiscretization {
+    /// Check the state and shock lengths and return the correlated shocks.
+    #[inline]
+    fn correlate(&self, x: &[f64], z: &[f64]) -> finstack_quant_core::Result<[f64; 3]> {
+        let (3, &[z_util, z_rate, z_spread]) = (x.len(), z) else {
+            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
+        };
+        let mut correlated = [z_util, z_rate, z_spread];
+        if let Some(factor) = &self.cholesky_factor {
+            factor.apply(z, &mut correlated).map_err(|err| {
+                finstack_quant_core::Error::Validation(format!(
+                    "correlating credit-line shocks: {err}"
+                ))
+            })?;
+        }
+        Ok(correlated)
+    }
+
     /// Advance the credit line and return the correlated rate innovation for joint bank sampling.
     ///
     /// # Arguments
@@ -146,7 +244,6 @@ impl CreditLineDiscretization {
     /// * `dt` - Length of the simulation interval in years.
     /// * `x` - Mutable utilization, short-rate and credit-spread coordinates, in that order.
     /// * `z` - Three independent standard normal shocks in the process factor order.
-    /// * `work` - Scratch space of the size requested by the discretization.
     pub fn step_with_rate_shock(
         &self,
         process: &CreditLineProcess,
@@ -154,107 +251,14 @@ impl CreditLineDiscretization {
         dt: f64,
         x: &mut [f64],
         z: &[f64],
-        work: &mut [f64],
     ) -> finstack_quant_core::Result<f64> {
-        if x.len() != 3 || z.len() != 3 || work.len() < self.work_size(process) {
-            return Err(finstack_quant_core::InputError::DimensionMismatch.into());
-        }
-        // Apply correlation if present
-        let z_corr = if let Some(ref chol) = self.cholesky_factor {
-            // Split work buffer: [z_corr | ...]
-            let z_corr_buf = &mut work[0..3];
-            chol.apply(z, z_corr_buf).map_err(|err| {
-                finstack_quant_core::Error::Validation(format!(
-                    "correlating credit-line shocks: {err}"
-                ))
-            })?;
-            z_corr_buf
-        } else {
-            // No correlation, use original shocks
-            z
-        };
-
-        // Step 1: Utilization (OU process) — exact transition.
-        //
-        // dU = κ_U (θ_U - U) dt + σ_U dW
-        //
-        // The exact (analytical) conditional distribution of an OU process is
-        //   U_{t+Δt} = θ + (U_t - θ) e^{-κΔt}
-        //              + σ √[(1 - e^{-2κΔt}) / (2κ)] · Z
-        // which has the exact mean and variance for any Δt. The previous
-        // Euler-Maruyama step `U += κ(θ-U)Δt + σ√Δt·Z` has an O(Δt) bias in
-        // both moments, and that bias was being *masked* by the hard [0,1]
-        // clamp — i.e. the clamp was load-bearing for the simulated mean. With
-        // the exact transition the moments are correct before any clamp, so
-        // the (retained) clamp is now purely a defensive guard against rare
-        // tail excursions rather than a bias-correction crutch.
-        let util_params = &process.get_params().utilization;
-        // Adverse selection: the target follows the start-of-step spread
-        // relative to its initial level (`x[2]` is stepped afterwards).
-        let theta = spread_linked_target(
-            util_params.theta,
-            util_params.spread_sensitivity,
-            x[2].max(0.0),
-            process.get_params().credit_spread.initial,
-        );
-        x[0] = ou_exact_step(
-            x[0],
-            theta,
-            util_params.kappa,
-            util_params.sigma,
-            dt,
-            z_corr[0],
-        );
-        // Utilization is a fraction in [0, 1], so the effective process is a
-        // *clamped* OU. With θ well inside the interval and moderate σ the
-        // exact transition already carries the correct moments and the clamp
-        // fires only on rare tail excursions; with θ near a boundary or high
-        // σ the clamp binds often and biases the simulated mean toward the
-        // interior (documented on `UtilizationProcess::MeanReverting`).
-        x[0] = x[0].clamp(0.0, 1.0);
-
-        // Step 2: Short rate
-        match &process.get_params().interest_rate {
-            InterestRateSpec::Fixed { .. } => {
-                // Fixed rate: no change
-                // x[1] stays constant
-            }
-            InterestRateSpec::Floating { params, .. } => {
-                // Floating rate: exact Hull-White transition, inlined.
-                //
-                // For HW1F:
-                // Integrate the piecewise theta schedule across every knot in the step.
-                let kappa = params.model.kappa;
-                let theta_contribution =
-                    params.theta_mean_contribution(process.get_params().time_offset + t, dt);
-
-                let exp_kappa_dt = (-kappa * dt).exp();
-                let mean = x[1] * exp_kappa_dt + theta_contribution;
-
-                let std_dev = params
-                    .sigma_variance(process.get_params().time_offset + t, dt)?
-                    .sqrt();
-
-                x[1] = mean + std_dev * z_corr[1];
-            }
-            InterestRateSpec::DeterministicForward { times, rates } => {
-                // Deterministic forward curve: set short rate to fwd(time_offset + t+dt).
-                // The spec is validated at the path-generator boundary (equal
-                // lengths, strictly increasing finite knots, finite rates), so
-                // interpolation is total and cannot produce non-finite values.
-                let t_total = process.get_params().time_offset + t + dt;
-                x[1] = crate::monte_carlo::process::credit_line::interpolate_rate(
-                    t_total, times, rates,
-                );
-            }
-        }
-
-        // Step 3: Credit spread (CIR process): Andersen QE with ψ_c = 1.5.
-        let cir = &process.get_params().credit_spread.cir;
-        x[2] = qe_step_variance(x[2], cir.kappa, cir.theta, cir.sigma, dt, z_corr[2], 1.5)?;
-        Ok(z_corr[1])
+        let z = self.correlate(x, z)?;
+        let params = process.get_params();
+        CreditLineStep::compute(params, t, dt)?.apply(params, x, &z)?;
+        Ok(z[1])
     }
 }
+
 impl Discretization<CreditLineProcess> for CreditLineDiscretization {
     fn scheme_id(&self) -> &'static str {
         "credit_line"
@@ -262,57 +266,16 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
 
     fn prepare(&mut self, process: &CreditLineProcess, time_grid: &TimeGrid) {
         self.prepared = None;
-        let num_steps = time_grid.num_steps();
-        if num_steps == 0 {
+        if time_grid.num_steps() == 0 {
             return;
         }
-        let params = process.get_params();
-        let util = &params.utilization;
-        let cir = &params.credit_spread.cir;
-        let time_offset = params.time_offset;
-
-        let mut steps = Vec::with_capacity(num_steps);
-        for idx in 0..num_steps {
-            let t = time_grid.time(idx);
-            let dt = time_grid.dt(idx);
-
-            let util_one_minus_exp_kappa_dt = -(-util.kappa * dt).exp_m1();
-            let util_std = ou_transition_std_dev(util.kappa, util.sigma, dt);
-
-            let rate = match &params.interest_rate {
-                InterestRateSpec::Fixed { .. } => PreparedRateStep::Fixed,
-                InterestRateSpec::Floating { params: hw, .. } => {
-                    let kappa = hw.model.kappa;
-                    let Ok(sigma_var) = hw.sigma_variance(time_offset + t, dt) else {
-                        return;
-                    };
-                    PreparedRateStep::Floating {
-                        exp_kappa_dt: (-kappa * dt).exp(),
-                        theta_contribution: hw.theta_mean_contribution(time_offset + t, dt),
-                        std_dev: sigma_var.sqrt(),
-                    }
-                }
-                InterestRateSpec::DeterministicForward { times, rates } => {
-                    PreparedRateStep::DeterministicForward {
-                        rate: crate::monte_carlo::process::credit_line::interpolate_rate(
-                            time_offset + t + dt,
-                            times,
-                            rates,
-                        ),
-                    }
-                }
-            };
-
-            steps.push(PreparedCreditLineStep {
-                t_bits: t.to_bits(),
-                dt_bits: dt.to_bits(),
-                util_one_minus_exp_kappa_dt,
-                util_std,
-                rate,
-                cir_qe: QeStepConstants::new(cir.kappa, cir.theta, cir.sigma, dt),
-            });
-        }
-        self.prepared = Some(PreparedCreditLine {
+        let steps: finstack_quant_core::Result<Vec<_>> = (0..time_grid.num_steps())
+            .map(|i| {
+                CreditLineStep::compute(process.get_params(), time_grid.time(i), time_grid.dt(i))
+            })
+            .collect();
+        // An invalid coefficient is reported by the direct step.
+        self.prepared = steps.ok().map(|steps| PreparedCreditLine {
             process_id: process.instance_id(),
             steps,
         });
@@ -329,55 +292,12 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
     ) -> finstack_quant_core::Result<()> {
         if let Some(prep) = &self.prepared
             && prep.process_id == process.instance_id()
-            && let Some(&s) = prep.steps.get(interval.index)
-            && s.t_bits == interval.t.to_bits()
-            && s.dt_bits == interval.dt.to_bits()
-            && x.len() == 3
-            && z.len() == 3
-            && work.len() >= self.work_size(process)
+            && let Some(step) = prep.steps.get(interval.index)
+            && step.t.to_bits() == interval.t.to_bits()
+            && step.dt.to_bits() == interval.dt.to_bits()
         {
-            let mut z_buf = [0.0_f64; 3];
-            let z_corr: &[f64] = if let Some(ref chol) = self.cholesky_factor {
-                chol.apply(z, &mut z_buf).map_err(|err| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "correlating credit-line shocks: {err}"
-                    ))
-                })?;
-                &z_buf
-            } else {
-                z
-            };
-
-            let params = process.get_params();
-            let util = &params.utilization;
-            let theta = spread_linked_target(
-                util.theta,
-                util.spread_sensitivity,
-                x[2].max(0.0),
-                params.credit_spread.initial,
-            );
-            x[0] = (x[0] + (theta - x[0]) * s.util_one_minus_exp_kappa_dt + s.util_std * z_corr[0])
-                .clamp(0.0, 1.0);
-
-            match s.rate {
-                PreparedRateStep::Fixed => {}
-                PreparedRateStep::Floating {
-                    exp_kappa_dt,
-                    theta_contribution,
-                    std_dev,
-                } => {
-                    let mean = x[1] * exp_kappa_dt + theta_contribution;
-                    x[1] = mean + std_dev * z_corr[1];
-                }
-                PreparedRateStep::DeterministicForward { rate } => {
-                    x[1] = rate;
-                }
-            }
-
-            let cir = &params.credit_spread.cir;
-            x[2] = qe_regime_from_constants(x[2], cir.sigma, interval.dt, 1.5, s.cir_qe)
-                .sample(z_corr[2])?;
-            return Ok(());
+            let z = self.correlate(x, z)?;
+            return step.apply(process.get_params(), x, &z);
         }
         self.step(process, interval.t, interval.dt, x, z, work)
     }
@@ -389,19 +309,13 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
         dt: f64,
         x: &mut [f64],
         z: &[f64],
-        work: &mut [f64],
+        _work: &mut [f64],
     ) -> finstack_quant_core::Result<()> {
-        self.step_with_rate_shock(process, t, dt, x, z, work)
-            .map(|_| ())
+        self.step_with_rate_shock(process, t, dt, x, z).map(|_| ())
     }
 
     fn work_size(&self, _process: &CreditLineProcess) -> usize {
-        // Need space for correlated shocks (3) + any additional workspace
-        if self.cholesky_factor.is_some() {
-            3 // For z_corr
-        } else {
-            0 // No workspace needed if no correlation
-        }
+        0
     }
 
     fn applies_correlation_internally(&self) -> bool {
@@ -412,10 +326,7 @@ impl Discretization<CreditLineProcess> for CreditLineDiscretization {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::monte_carlo::process::credit_line::{
-        CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
-        UtilizationParams,
-    };
+    use crate::monte_carlo::process::credit_line::{CreditSpreadParams, UtilizationParams};
     use crate::monte_carlo::process::ou::HullWhite1FParams;
 
     #[test]

@@ -114,6 +114,10 @@ fn ndf_fx01_base_per_settlement() {
 
     let fx01 = fx01_of(&ndf, &base_market, as_of);
     assert!((fx01 - FX01_USD).abs() < 1e-6 * FX01_USD, "FX01 {fx01}");
+    // A fixing recorded later does not settle the contract before its date.
+    let mut recorded = ndf.clone();
+    recorded.observed_fixing = Some(7.40);
+    assert_eq!(fx01_of(&recorded, &base_market, as_of), fx01);
     let mut reciprocal = ndf.clone();
     reciprocal.quote_convention = NdfQuoteConvention::SettlementPerBase;
     reciprocal.contract_rate = Some(0.136_986_301_369_863);

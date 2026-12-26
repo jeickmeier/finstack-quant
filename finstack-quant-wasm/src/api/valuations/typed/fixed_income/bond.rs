@@ -46,7 +46,7 @@ impl JsBond {
     /// @param discountCurveId - Identifier of the market discount curve for the scheduled cashflows.
     /// @param quotedCleanPricePct - Optional clean price in percent of par (99.5 means 99.5%).
     /// @returns A bond ready to price against the discount curve.
-    /// @throws FinstackWasmError if the schedule, quote compounding or bond terms are invalid.
+    /// @throws Error - Throws with kind `invalid_type` for a mistyped argument, or kind `validation` if the schedule, quote compounding or bond terms are invalid.
     #[wasm_bindgen(js_name = fromCashflows)]
     pub fn from_cashflows(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -155,7 +155,7 @@ impl JsBond {
         #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
         #[wasm_bindgen(
-            unchecked_param_type = "| 'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
+            unchecked_param_type = "'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
         )]
         convention: JsValue,
         #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
@@ -215,8 +215,10 @@ impl JsBond {
     /// @param params - `FloatingBondParams` (plain object or JSON text), every key
     /// required: `id`; `notional` - Money wire object
     /// `{ amount: "1000000", currency: "USD" }` (decimal string amount), the
-    /// coupon and redemption currency; `forward_curve_id` - index projection curve
-    /// (e.g. `"USD-SOFR-3M"`); `spread_bp` - exact basis-point spread over
+    /// coupon and redemption currency; `forward_curve_id` - projection curve and
+    /// rate index, a term index (e.g. `"USD-SOFR-3M"`) or an overnight index
+    /// (e.g. `"USD-SOFR"`, compounded in arrears with no lookback on the
+    /// registry's day count and fixing calendar); `spread_bp` - exact basis-point spread over
     /// the index, as a decimal string such as `"25.125"`;
     /// `issue_date` / `maturity` - ISO-8601 dates; `frequency` - coupon tenor
     /// object (e.g. `{ count: 3, unit: "months" }`); `day_count` - accrual day
@@ -263,7 +265,7 @@ impl JsBond {
         )]
         params: JsValue,
         #[wasm_bindgen(
-            unchecked_param_type = "| 'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
+            unchecked_param_type = "'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
         )]
         convention: JsValue,
     ) -> Result<JsBond, JsValue> {
@@ -286,7 +288,7 @@ impl JsBond {
     /// @param notional - Principal repaid at maturity.
     /// @param issueDate - Issue date as an ISO-8601 string (`"YYYY-MM-DD"`).
     /// @param maturity - Maturity date as an ISO-8601 string (`"YYYY-MM-DD"`).
-    /// @param quoteCompounding - Compounding of the bond's z-spread quotes, in `Compounding` wire form (`"continuous"`, `"simple"` or `{ periodic: n }`); required.
+    /// @param quoteCompounding - Compounding of the bond's z-spread and OAS quotes, in `Compounding` wire form (`"continuous"`, `"simple"` or `{ periodic: n }`); required.
     /// @param discountCurveId - Discount curve identifier used for pricing.
     /// @returns The validated zero-coupon bond.
     /// @throws Error - Throws with kind `validation` if a date is malformed or
@@ -385,7 +387,7 @@ getters!(JsBond, "Bond", |i| {
         /// Coupon/cashflow specification in serde form.
         /// @returns One-key plain object: `{"fixed": {...}}`, `{"floating": {...}}`, `{"step_up": {...}}` or `{"amortizing": {...}}`.
         cashflow_spec as cashflowSpec: "generated.valuations.Bond['cashflow_spec']" => json(i.cashflow_spec),
-        /// Quote compounding of the z-spread (spread pricing, quote inversion and CS01), stated independently of the coupon frequency.
+        /// Quote compounding of the z-spread and OAS (spread pricing, quote inversion and CS01), stated independently of the coupon frequency.
         /// @returns The `Compounding` wire value.
         quote_compounding as quoteCompounding: "generated.valuations.Bond['quote_compounding']" => json(i.quote_compounding),
         /// Discount curve identifier.
@@ -464,7 +466,7 @@ builder_class!(
 );
 
 setters!(JsBondBuilder, "BondBuilder", {
-        /// Set the quote compounding of the z-spread (required; never derived from the coupon frequency).
+        /// Set the quote compounding of the z-spread and OAS (required; never derived from the coupon frequency).
         /// @param value - `Compounding` wire value: `"continuous"`, `"simple"` or `{ periodic: n }`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
@@ -510,7 +512,7 @@ setters!(JsBondBuilder, "BondBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         call_put as callPut: "NonNullable<generated.valuations.Bond['call_put']>" => from_js_json,
         /// Set the return-floor specification (minimum MOIC / XIRR on early redemption).
-        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string), e.g. `Bond.example().min_moic(1.25).return_floor`.
+        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string), e.g. `Bond.example().minMoic(1.25).returnFloor`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         return_floor as returnFloor: "NonNullable<generated.valuations.Bond['return_floor']>" => from_js_json,

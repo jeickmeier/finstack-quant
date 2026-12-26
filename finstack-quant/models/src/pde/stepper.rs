@@ -5,9 +5,7 @@
 //! spurious oscillations near payoff discontinuities.
 
 use super::grid::Grid1D;
-use super::operator::{
-    TridiagOperator, apply_lower_boundary_row, apply_upper_boundary_row, check_pivot, node_stencil,
-};
+use super::operator::TridiagOperator;
 use super::problem::PdeProblem1D;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::{Error, Result};
@@ -254,150 +252,6 @@ pub(super) fn backward_time_levels(maturity: f64, n: usize, graded: bool) -> Res
     Ok(levels)
 }
 
-/// Fused streaming assembly + exact-division Thomas solve for a fully implicit
-/// (`theta == 1.0`, `beta == 0.0`) standalone step on `n >= 2` interior nodes.
-///
-/// Leaves `u` untouched if any pivot is degenerate and produces results
-/// bit-identical to assembling [`TridiagOperator`] and calling `solve_thomas`.
-pub(super) fn fused_implicit_step<P: PdeProblem1D + ?Sized>(
-    problem: &P,
-    grid: &Grid1D,
-    u: &mut [f64],
-    t_to: f64,
-    alpha: f64,
-) -> Result<()> {
-    let n = grid.n_interior();
-    debug_assert!(n >= 2);
-    debug_assert_eq!(u.len(), n);
-    let pts = grid.points();
-
-    with_step_scratch(3 * n, |buf| {
-        let (d, rest) = buf.split_at_mut(n);
-        let (c_upper, y_fwd) = rest.split_at_mut(n);
-
-        // Row k = 0 (grid index 1)
-        let (mut d_prev, mut c_prev, mut y_prev) = {
-            let x = pts[1];
-            let h_m = pts[1] - pts[0];
-            let h_p = pts[2] - pts[1];
-            let (mut lo, mi, mut up) = node_stencil(
-                problem.diffusion(x, t_to),
-                problem.convection(x, t_to),
-                h_m,
-                h_p,
-            );
-            let mut main0 = mi + problem.reaction(x, t_to);
-            let src0 = problem.source(x, t_to);
-            let (_scale, bc_lower_rhs) = apply_lower_boundary_row(
-                problem.lower_boundary(t_to),
-                &mut lo,
-                &mut main0,
-                &mut up,
-                n,
-                grid,
-            );
-
-            let mut rhs0 = u[0] + 0.0;
-            if src0 != 0.0 {
-                rhs0 += alpha * src0;
-            }
-            rhs0 += alpha * bc_lower_rhs;
-
-            let d0 = 1.0 - alpha * main0;
-            check_pivot(d0, 1.0, alpha * main0, 0, n)?;
-            let c0 = -alpha * up;
-            d[0] = d0;
-            c_upper[0] = c0;
-            y_fwd[0] = rhs0;
-            (d0, c0, rhs0)
-        };
-
-        // Interior rows k = 1..n - 1 (grid index k + 1)
-        for k in 1..n - 1 {
-            let i = k + 1;
-            let x = pts[i];
-            let h_m = pts[i] - pts[i - 1];
-            let h_p = pts[i + 1] - pts[i];
-            let (lo, mi, up) = node_stencil(
-                problem.diffusion(x, t_to),
-                problem.convection(x, t_to),
-                h_m,
-                h_p,
-            );
-            let main_k = mi + problem.reaction(x, t_to);
-            let src_k = problem.source(x, t_to);
-
-            let mut rhs_k = u[k] + 0.0;
-            if src_k != 0.0 {
-                rhs_k += alpha * src_k;
-            }
-
-            let a_k = -alpha * lo;
-            let w = a_k / d_prev;
-            let diag = 1.0 - alpha * main_k;
-            let off = w * c_prev;
-            let d_k = diag - off;
-            check_pivot(d_k, diag, off, k, n)?;
-            let y_k = rhs_k - w * y_prev;
-            let c_k = -alpha * up;
-
-            d[k] = d_k;
-            c_upper[k] = c_k;
-            y_fwd[k] = y_k;
-            d_prev = d_k;
-            c_prev = c_k;
-            y_prev = y_k;
-        }
-
-        // Last row k = n - 1 (grid index n)
-        {
-            let x = pts[n];
-            let h_m = pts[n] - pts[n - 1];
-            let h_p = pts[n + 1] - pts[n];
-            let (mut lo, mi, mut up) = node_stencil(
-                problem.diffusion(x, t_to),
-                problem.convection(x, t_to),
-                h_m,
-                h_p,
-            );
-            let mut main_last = mi + problem.reaction(x, t_to);
-            let src_last = problem.source(x, t_to);
-            let (_scale, bc_upper_rhs) = apply_upper_boundary_row(
-                problem.upper_boundary(t_to),
-                &mut lo,
-                &mut main_last,
-                &mut up,
-                n,
-                grid,
-            );
-
-            let mut rhs_last = u[n - 1] + 0.0;
-            if src_last != 0.0 {
-                rhs_last += alpha * src_last;
-            }
-            rhs_last += alpha * bc_upper_rhs;
-
-            let a_last = -alpha * lo;
-            let w = a_last / d_prev;
-            let diag = 1.0 - alpha * main_last;
-            let off = w * c_prev;
-            let d_last = diag - off;
-            check_pivot(d_last, diag, off, n - 1, n)?;
-            let y_last = rhs_last - w * y_prev;
-            d[n - 1] = d_last;
-            y_fwd[n - 1] = y_last;
-        }
-
-        // Reuse the forward scratch so a nonfinite source or overflow
-        // cannot publish a partially solved state.
-        y_fwd[n - 1] /= d[n - 1];
-        for k in (0..n - 1).rev() {
-            y_fwd[k] = (y_fwd[k] - c_upper[k] * y_fwd[k + 1]) / d[k];
-        }
-        commit_step(u, y_fwd)
-    })
-}
-
 fn commit_step(state: &mut [f64], solved: &[f64]) -> Result<()> {
     if solved.iter().any(|x| !x.is_finite()) {
         return Err(Error::Validation("non-finite PDE step result".into()));
@@ -482,12 +336,10 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
     let alpha = theta * dt;
     let n = grid.n_interior();
 
-    if beta == 0.0 && n >= 2 {
-        return fused_implicit_step(problem, grid, u, t_to, alpha);
-    }
-
     let is_homogeneous = problem.is_time_homogeneous();
-    let mut op = TridiagOperator::assemble(problem, grid, t_from);
+    // A fully implicit step never reads the operator at `t_from`.
+    let explicit = beta != 0.0;
+    let mut op = TridiagOperator::assemble(problem, grid, if explicit { t_from } else { t_to });
 
     with_step_scratch(3 * n, |buf| {
         let (rhs, rest) = buf.split_at_mut(n);
@@ -497,7 +349,7 @@ fn theta_step<P: PdeProblem1D + ?Sized>(
 
         if is_homogeneous {
             op.set_boundary_rhs(problem.lower_boundary(t_to), problem.upper_boundary(t_to));
-        } else {
+        } else if explicit {
             op.assemble_into(problem, grid, t_to);
         }
 
@@ -761,79 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn fused_implicit_step_matches_unfused_bit_for_bit_and_preserves_u_on_pivot_error() {
-        struct General1D {
-            lower: BoundaryCondition,
-            upper: BoundaryCondition,
-            diff: f64,
-            react: f64,
-        }
-        impl PdeProblem1D for General1D {
-            fn diffusion(&self, _x: f64, _t: f64) -> f64 {
-                self.diff
-            }
-            fn convection(&self, x: f64, _t: f64) -> f64 {
-                0.05 - 0.02 * x
-            }
-            fn reaction(&self, _x: f64, _t: f64) -> f64 {
-                self.react
-            }
-            fn source(&self, x: f64, t: f64) -> f64 {
-                0.25 * (x + t)
-            }
-            fn terminal_condition(&self, x: f64) -> f64 {
-                x.sin() + 1.5
-            }
-            fn lower_boundary(&self, _t: f64) -> BoundaryCondition {
-                self.lower
-            }
-            fn upper_boundary(&self, _t: f64) -> BoundaryCondition {
-                self.upper
-            }
-        }
-
-        let bcs = [
-            BoundaryCondition::Dirichlet(0.75),
-            BoundaryCondition::Neumann(-0.2),
-            BoundaryCondition::Linear,
-            BoundaryCondition::LinearInExp,
-        ];
-        for n in [1_usize, 2, 17, 200] {
-            let grid = Grid1D::sinh_concentrated(-1.0, 1.5, n + 2, 0.2, 0.25).expect("grid");
-            let u0: Vec<f64> = grid.points()[1..=n]
-                .iter()
-                .map(|&x| x.sin() + 1.5)
-                .collect();
-            let dt = 0.02;
-            for lower in bcs {
-                for upper in bcs {
-                    let prob = General1D {
-                        lower,
-                        upper,
-                        diff: 0.04,
-                        react: -0.03,
-                    };
-                    let mut u_step = u0.clone();
-                    ThetaStepper::implicit(1)
-                        .step(&prob, &grid, &mut u_step, dt, 0.0, 0)
-                        .expect("implicit step");
-
-                    let op = TridiagOperator::assemble(&prob, &grid, 0.0);
-                    let mut rhs = op.apply_explicit(0.0, &u0);
-                    op.add_implicit_corrections(dt, &mut rhs);
-                    let u_ref = op.solve_thomas(dt, &rhs).expect("reference solve");
-
-                    assert!(
-                        u_step
-                            .iter()
-                            .map(|v| v.to_bits())
-                            .eq(u_ref.iter().map(|v| v.to_bits())),
-                        "mismatch at n={n}, ({lower:?}, {upper:?})"
-                    );
-                }
-            }
-        }
-
+    fn degenerate_pivot_leaves_the_step_state_untouched() {
         // Degenerate pivot: diff = 0, conv = 0, react = 1.0, alpha = 1.0 => d[0] = 1 - 1*1 = 0.
         let deg_grid = Grid1D::uniform(0.0, 1.0, 6).expect("grid");
         struct ZeroConvDegenerate;
@@ -862,9 +642,6 @@ mod tests {
         let err =
             ThetaStepper::implicit(1).step(&ZeroConvDegenerate, &deg_grid, &mut u, 1.0, 0.0, 0);
         assert!(matches!(err, Err(Error::Internal(ref m)) if m.contains("degenerate pivot")));
-        assert_eq!(
-            u, orig,
-            "u must remain untouched when fused_implicit_step fails"
-        );
+        assert_eq!(u, orig, "a failed step must not change its state");
     }
 }

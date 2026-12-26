@@ -240,6 +240,54 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
         Some(self.expiry)
     }
 
+    /// Before expiry a roll holds the opening effective volatility, as an FX
+    /// option does. The payoff has no observation before expiry.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Opening market supplying the volatility quote, spot and curves.
+    /// * `as_of` - Opening valuation date at which the quote is read.
+    /// * `rolled_date` - Horizon date the prepared copy will be priced at.
+    /// * `_model` - Selected pricing model. Every model reads the same volatility.
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let Some(sigma) = crate::market_inputs::held_volatility(
+            pricer::input_request(self, market, as_of),
+            rolled_date,
+        )?
+        else {
+            return Ok(None);
+        };
+        let mut held = self.clone();
+        held.instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(sigma);
+        Ok(Some(Box::new(held)))
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold: finstack_quant_valuations_core::instruments::HorizonHold,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if !hold.volatility {
+            return Ok(None);
+        }
+        self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
     fn valuation_details(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,

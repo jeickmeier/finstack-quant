@@ -1202,7 +1202,7 @@ fn test_vanna_alone_does_not_produce_spot_vol_cross_pnl() {
 fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
     use finstack_quant_core::dates::{DayCount, Tenor};
     use finstack_quant_core::market_data::bumps::{
-        BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+        BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
     };
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::types::CurveId;
@@ -1264,15 +1264,14 @@ fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
         .expect("insert market curve")
         .insert_surface(surface);
     let market_t1 = market_t0
-        .bump([MarketBump::VolSurface {
-            id: CurveId::from("USD-CAP-VOL"),
-            spec: BumpSpec {
+        .bump([
+            MarketDataTarget::VolSurface(CurveId::from("USD-CAP-VOL")).into_bump(BumpSpec {
                 mode: BumpMode::Multiplicative,
                 units: BumpUnits::Factor,
                 value: 1.10,
                 bump_type: BumpType::Parallel,
-            },
-        }])
+            }),
+        ])
         .expect("vol shock");
     let options = PricingOptions::default().with_model(ModelKey::HullWhite1F);
     let err = cap

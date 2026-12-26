@@ -14,7 +14,7 @@
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowBuilder, CashFlowSchedule, CouponType, FeeSpec, FixedCouponSpec,
     FloatingCouponSpec, FloatingRateSpec, OvernightIndexConstraintApplication, PrincipalEventSpec,
-    ScheduleParams, StepUpCouponSpec,
+    RollRule, ScheduleParams, StepUpCouponSpec,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -24,6 +24,20 @@ use rust_decimal_macros::dec;
 use time::Month;
 
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+
+fn semiannual_30360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::semi_annual(),
+        day_count: DayCount::Thirty360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 // Principal Event Date Validation
 
@@ -48,7 +62,7 @@ fn principal_events_after_maturity_rejected() {
             ..PrincipalEventSpec::new(post_maturity, post_maturity, draw, CFKind::Notional)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_err(),
         "Build should fail when principal event is after maturity"
@@ -83,7 +97,7 @@ fn principal_events_at_maturity_accepted() {
             ..PrincipalEventSpec::new(maturity, maturity, draw, CFKind::Notional)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_ok(),
         "Build should succeed when principal event is exactly at maturity"
@@ -113,7 +127,7 @@ fn principal_events_before_issue_included_and_adjusts_outstanding() {
             ..PrincipalEventSpec::new(pre_issue, pre_issue, draw, CFKind::Notional)
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     // Pre-issue event should appear in flows
     assert!(
@@ -159,7 +173,7 @@ fn principal_events_at_issue_accepted() {
             ..PrincipalEventSpec::new(issue, issue, draw, CFKind::Notional)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_ok(),
         "Build should succeed when principal event is at issue date"
@@ -188,7 +202,7 @@ fn prepayment_order_applies_identically_before_on_and_after_issue() {
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate: Decimal::ZERO,
-                    schedule: ScheduleParams::semiannual_30360(),
+                    schedule: semiannual_30360(),
                 })
                 .amortization(AmortizationSpec::LinearTo {
                     final_notional: usd(40),
@@ -199,7 +213,7 @@ fn prepayment_order_applies_identically_before_on_and_after_issue() {
                     settlement_cash: Some(usd(30)),
                     ..PrincipalEventSpec::new(date, date, usd(-20), CFKind::PrePayment)
                 })
-                .build(None)
+                .build(None, None)
                 .expect("prepaid amortizing loan");
             let repayments: Vec<_> = schedule
                 .get_flows()
@@ -213,7 +227,8 @@ fn prepayment_order_applies_identically_before_on_and_after_issue() {
             assert_eq!(
                 repayments,
                 [
-                    (date, CFKind::PrePayment, usd(20)),
+                    // The cap does not bind, so the supplied cash settles as is.
+                    (date, CFKind::PrePayment, usd(30)),
                     (date!(2025 - 07 - 15), CFKind::Amortization, usd(first)),
                     (maturity, CFKind::Amortization, usd(second)),
                     (maturity, CFKind::Notional, usd(balloon)),
@@ -247,7 +262,7 @@ fn principal_events_currency_mismatch_rejected() {
             ..PrincipalEventSpec::new(mid_date, mid_date, eur_draw, CFKind::Notional)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_err(),
         "Build should fail when principal event currency differs from notional"
@@ -273,7 +288,7 @@ fn principal_event_delta_cash_currency_mismatch_rejected() {
             ..PrincipalEventSpec::new(mid_date, mid_date, usd_delta, CFKind::Notional)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_err(),
         "Build should fail when principal event delta/cash currencies differ"
@@ -308,7 +323,7 @@ fn multiple_principal_events_same_date_accepted() {
             ..PrincipalEventSpec::new(mid_date, mid_date, repay_delta, CFKind::Amortization)
         });
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_ok(),
         "Build should succeed with multiple events on same date"
@@ -372,7 +387,7 @@ fn principal_event_draw_increases_outstanding() {
             ..PrincipalEventSpec::new(mid_date, mid_date, draw, CFKind::Notional)
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
     let outstanding = schedule.outstanding_by_date().unwrap();
 
     // Find outstanding at mid_date
@@ -414,7 +429,7 @@ fn principal_event_repay_effect_on_outstanding() {
             CFKind::Amortization,
         ));
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     let notional_flows: Vec<_> = schedule
         .get_flows()
@@ -496,7 +511,7 @@ fn principal_event_preserves_explicit_signed_cash() {
             )
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
     let draw_flow = schedule
         .get_flows()
         .iter()
@@ -534,7 +549,7 @@ fn empty_principal_events_accepted() {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity);
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(
         result.is_ok(),
         "Build should succeed with empty events list"
@@ -580,7 +595,7 @@ fn pre_issue_and_at_issue_events_emit_once_each() {
             CFKind::Notional,
         ));
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     assert_eq!(
         count_flows(&schedule, pre_issue, CFKind::Notional),
@@ -646,7 +661,7 @@ fn two_pre_issue_events_on_different_dates_emit_once_each() {
             CFKind::Notional,
         ));
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     assert_eq!(count_flows(&schedule, pre_a, CFKind::Notional), 1);
     assert_eq!(count_flows(&schedule, pre_b, CFKind::Notional), 1);
@@ -687,7 +702,7 @@ fn pre_issue_event_with_issue_dated_fixed_fee_emits_fee_once() {
             amount: Money::new(5_000.0, Currency::USD).expect("valid money fixture"),
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     assert_eq!(
         count_flows(&schedule, issue, CFKind::Fee),
@@ -715,7 +730,7 @@ fn fixed_fee_before_issue_emitted_once_at_its_date() {
             amount: Money::new(2_500.0, Currency::USD).expect("valid money fixture"),
         });
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     assert_eq!(
         count_flows(&schedule, fee_date, CFKind::Fee),
@@ -768,7 +783,7 @@ fn weekend_maturity_redemption_matches_final_coupon_date() {
     let mut builder = CashFlowSchedule::builder();
     let _ = builder.principal(init, issue, maturity).fixed_cf(fixed);
 
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
 
     let redemption = schedule
         .get_flows()
@@ -806,6 +821,33 @@ fn weekend_maturity_redemption_matches_final_coupon_date() {
 
 // Principal Event Sign Conventions
 
+/// 100 is outstanding. A cap that does not bind leaves a 3% premium alone.
+#[test]
+fn a_cap_that_does_not_bind_keeps_a_premium() {
+    use time::macros::date;
+
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let day = date!(2025 - 06 - 15);
+    for (repaid, cash) in [(-60, 63), (-100, 103)] {
+        let schedule = CashFlowSchedule::builder()
+            .principal(usd(100), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+            .add_principal_event(PrincipalEventSpec {
+                cap_to_outstanding: true,
+                settlement_cash: Some(usd(cash)),
+                ..PrincipalEventSpec::new(day, day, usd(repaid), CFKind::PrePayment)
+            })
+            .build(None, None)
+            .unwrap();
+        let row = schedule
+            .get_flows()
+            .iter()
+            .find(|flow| flow.get_kind() == CFKind::PrePayment)
+            .unwrap();
+        assert_eq!(row.get_amount(), usd(cash));
+        assert_eq!(row.get_principal_delta(), Some(usd(repaid)));
+    }
+}
+
 #[test]
 fn capped_repayments_resolve_signed_cash_on_both_sides_of_issue() {
     use time::macros::date;
@@ -830,7 +872,7 @@ fn capped_repayments_resolve_signed_cash_on_both_sides_of_issue() {
                     .principal(usd(100), issue, maturity)
                     .add_principal_event(event.clone())
                     .add_principal_event(event)
-                    .build(None)
+                    .build(None, None)
                     .unwrap();
                 let mut rows = schedule
                     .get_flows()
@@ -876,7 +918,7 @@ fn capped_events_share_the_balance_after_uncapped_changes_in_input_order() {
             usd(40),
             CFKind::RevolvingDraw,
         ))
-        .build(None)
+        .build(None, None)
         .unwrap();
     for (kind, expected) in [
         (CFKind::RevolvingDraw, -40),
@@ -919,7 +961,7 @@ fn principal_event_rejects_invalid_kinds_and_signs_before_capping() {
                 cap_to_outstanding: true,
                 ..PrincipalEventSpec::new(date, date, usd(delta), kind)
             })
-            .build(None);
+            .build(None, None);
         assert!(result.is_err(), "invalid {kind} accepted");
     }
 }
@@ -947,7 +989,7 @@ fn signed_cash_only_exchanges_are_independent_of_noncash_movements() {
             ..PrincipalEventSpec::new(date, date, usd(0), CFKind::Notional)
         });
     }
-    let schedule = builder.build(None).unwrap();
+    let schedule = builder.build(None, None).unwrap();
     let flows = schedule.dated_flows().unwrap();
     assert!(flows.contains(&(date, usd(-98))));
     assert!(flows.contains(&(date, usd(110))));
@@ -972,7 +1014,7 @@ fn amortization_event_with_positive_delta_rejected() {
             CFKind::Amortization,
         ));
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(result.is_err(), "Amortization events require delta <= 0");
     let msg = format!("{}", result.unwrap_err());
     assert!(
@@ -998,7 +1040,7 @@ fn notional_event_with_negative_delta_rejected() {
             CFKind::Notional,
         ));
 
-    let result = builder.build(None);
+    let result = builder.build(None, None);
     assert!(result.is_err(), "Notional events require delta >= 0");
     let msg = format!("{}", result.unwrap_err());
     assert!(
@@ -1079,11 +1121,17 @@ fn assert_program_order_independent<F>(
 
     assert_eq!(
         first
-            .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+            .build(
+                Some(&super::zero_index_market(issue, "USD-SOFR-3M")),
+                Some(issue)
+            )
             .unwrap()
             .get_flows(),
         second
-            .build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))
+            .build(
+                Some(&super::zero_index_market(issue, "USD-SOFR-3M")),
+                Some(issue)
+            )
             .unwrap()
             .get_flows()
     );
@@ -1111,8 +1159,8 @@ fn principal_and_amortization_are_order_independent() {
         .principal(principal, issue, maturity);
 
     assert_eq!(
-        principal_first.build(None).unwrap().get_flows(),
-        amortization_first.build(None).unwrap().get_flows()
+        principal_first.build(None, None).unwrap().get_flows(),
+        amortization_first.build(None, None).unwrap().get_flows()
     );
 }
 
@@ -1161,7 +1209,7 @@ fn full_horizon_coupon_programs_are_order_independent() {
             coupon_type: CouponType::Cash,
             initial_rate: dec!(0.04),
             step_schedule: Vec::new(),
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: semiannual_30360(),
         });
     });
     assert_program_order_independent(principal, issue, maturity, |builder| {
@@ -1173,7 +1221,7 @@ fn full_horizon_coupon_programs_are_order_independent() {
     let fixed_window = || FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: dec!(0.04),
-        schedule: ScheduleParams::semiannual_30360(),
+        schedule: semiannual_30360(),
     };
     assert_program_order_independent(principal, issue, maturity, |builder| {
         let _ = builder.fixed_to_float(switch, fixed_window(), order_independence_float_spec());
@@ -1193,7 +1241,7 @@ fn principal_does_not_clear_the_first_builder_error() {
             coupon_type: CouponType::Cash,
             initial_rate: dec!(0.04),
             step_schedule: vec![(issue, dec!(0.05)), (issue, dec!(0.06))],
-            schedule: ScheduleParams::semiannual_30360(),
+            schedule: semiannual_30360(),
         })
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -1201,7 +1249,7 @@ fn principal_does_not_clear_the_first_builder_error() {
             maturity,
         );
 
-    let error = builder.build(None).unwrap_err().to_string();
+    let error = builder.build(None, None).unwrap_err().to_string();
     assert!(error.contains("strictly increasing"), "{error}");
 }
 
@@ -1220,7 +1268,10 @@ fn margin_step_coupons(steps: &[(Date, Decimal)]) -> finstack_quant_core::Result
             maturity,
         )
         .float_margin_steps(steps, order_independence_float_spec());
-    let schedule = builder.build(Some(&super::zero_index_market(issue, "USD-SOFR-3M")))?;
+    let schedule = builder.build(
+        Some(&super::zero_index_market(issue, "USD-SOFR-3M")),
+        Some(issue),
+    )?;
     let flows: Vec<_> = schedule
         .get_flows()
         .iter()

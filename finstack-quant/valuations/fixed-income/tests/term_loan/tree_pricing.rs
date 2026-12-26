@@ -14,9 +14,8 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 use rust_decimal::Decimal;
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 fn build_callable_loan(as_of: Date) -> TermLoan {
     let maturity = date!(2030 - 01 - 01);
@@ -56,7 +55,7 @@ fn build_callable_loan(as_of: Date) -> TermLoan {
 }
 
 fn base_market(as_of: Date) -> MarketContext {
-    let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -289,7 +288,7 @@ fn credit_tree_higher_hazard_lowers_price() {
 
     let as_of = date!(2025 - 01 - 01);
 
-    let disc = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
 
     let low_hazard = HazardCurve::builder("USD-HAZ")
         .base_date(as_of)
@@ -553,7 +552,7 @@ fn floating_callable_deterministic_short_rate_still_prices() {
     let mut loan = build_floating_callable(as_of);
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
@@ -570,7 +569,7 @@ fn floating_callable_defaults_to_frozen_projection() {
     let as_of = date!(2025 - 01 - 01);
     let loan = build_floating_callable(as_of);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
         .insert(flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
         .expect("insert market curve");
@@ -591,9 +590,9 @@ fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.02);
     let market = base_market(as_of);
     // Independent DCF of the twenty quarterly 6% Act/360 coupons plus
-    // par, with modified-following payments. Continuous rates are 5%
-    // to settlement and 7% from Jan 2 onward. USD, within one dollar.
-    let expected = 9_550_704.364_809_91;
+    // par, with modified-following payments. The continuous rate is
+    // 5%, plus a quarterly 200 bp from Jan 2 onward. USD, within one dollar.
+    let expected = 9_563_166.457_865;
     let actual = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("tree OAS PV")
@@ -663,7 +662,9 @@ fn off_cycle_immediate_par_call_includes_accrued() {
 
 /// Settlement values at a non-zero quoted OAS on both the short-rate lattice
 /// and the rates-credit lattice: the OAS reaches the valuator and the
-/// induction unchanged. Prices are pinned per libm.
+/// induction unchanged. Prices are pinned per libm. On the rates-credit lattice
+/// the OAS replaces the 3% default losses: an independent rollback of the
+/// promised cash at 5% plus a continuous 75 bp gives 10,090,821.879782.
 #[test]
 fn term_loan_tree_prices_are_bit_pinned() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
@@ -673,6 +674,9 @@ fn term_loan_tree_prices_are_bit_pinned() {
 
     let mut loan = build_callable_loan(as_of);
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0075);
+    loan.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let short_rate = pricer
         .price_callable(&loan, &base_market(as_of), as_of)
         .unwrap()
@@ -700,7 +704,7 @@ fn term_loan_tree_prices_are_bit_pinned() {
     let got = [short_rate.to_bits(), rates_credit.to_bits()];
     // Single-step non-smearing placement pinned across macOS and Linux libm (<= 32 ULPs tolerance).
     // The short-rate value includes the level-wide call correction.
-    const PINNED: [u64; 2] = [4_711_601_901_462_419_541, 4_711_280_112_189_332_247];
+    const PINNED: [u64; 2] = [4_711_601_901_462_419_541, 4_711_679_079_347_596_481];
     assert!(
         got[0].abs_diff(PINNED[0]) <= 32 && got[1].abs_diff(PINNED[1]) <= 32,
         "term loan tree prices moved off the pinned single-step baseline: short_rate={short_rate} rates_credit={rates_credit} bits={got:?}"
@@ -760,5 +764,108 @@ fn term_loan_short_rate_tree_conditions_curve_to_origin_date() {
     assert!(
         (pv_from_unconditioned - pv_from_conditioned).abs() < 1e-10,
         "term loan short-rate tree should condition discount curve to origin={origin}: {pv_from_unconditioned} vs {pv_from_conditioned}"
+    );
+}
+
+#[test]
+fn term_loan_tree_prices_prepayment_sweeps_matching_discounting() {
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_fixed_income::loan_terms::{
+        LoanScheduleAdjustments, PrincipalPosting, ProceedsEvent, ProceedsSource, ProceedsSweepRule,
+    };
+    use finstack_quant_valuations_fixed_income::term_loan::{
+        CashSweepEvent, TermLoanCovenantEvents, TermLoanDiscountingPricer, TermLoanTreePricer,
+    };
+
+    let as_of = date!(2025 - 01 - 01);
+    let market = base_market(as_of);
+
+    let mut loan = build_callable_loan(as_of);
+    loan.call_schedule = None;
+    loan.credit_curve_id = None;
+    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    loan.covenants = Some(TermLoanCovenantEvents {
+        cash_sweeps: vec![CashSweepEvent {
+            date: date!(2026 - 04 - 15),
+            amount: Money::new(2_000_000.0, Currency::USD).expect("valid sweep"),
+        }],
+        proceeds_rules: vec![ProceedsSweepRule {
+            source: ProceedsSource::AssetDisposal,
+            sweep_fraction: 0.75,
+            de_minimis_threshold: Some(
+                Money::new(500_000.0, Currency::USD).expect("valid threshold"),
+            ),
+            reinvestment_window_days: Some(30),
+            application_order: None,
+        }],
+        proceeds_events: vec![ProceedsEvent {
+            date: date!(2027 - 07 - 01),
+            source: ProceedsSource::AssetDisposal,
+            net_proceeds: Money::new(2_500_000.0, Currency::USD).expect("valid proceeds"),
+            reinvested_amount: None,
+        }],
+        ..Default::default()
+    });
+
+    let schedule = loan
+        .cashflow_schedule(&market, as_of)
+        .expect("loan schedule");
+    let prepayments: Vec<(Date, f64)> = schedule
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_kind() == CFKind::PrePayment)
+        .map(|cf| (cf.get_date(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(
+        prepayments,
+        vec![
+            (date!(2026 - 04 - 15), 2_000_000.0),
+            (date!(2027 - 07 - 31), 1_500_000.0),
+        ]
+    );
+
+    let tree_pv = TermLoanTreePricer
+        .price_callable(&loan, &market, as_of)
+        .expect("tree pv")
+        .amount();
+    let disc_pv = finstack_quant_valuations_core::pricer::Pricer::price_dyn(
+        &TermLoanDiscountingPricer,
+        &loan,
+        &market,
+        as_of,
+    )
+    .expect("discounting pv")
+    .value
+    .amount();
+    assert!(
+        (tree_pv - disc_pv).abs() < 1e-6,
+        "zero-vol no-credit tree PV ({tree_pv}) must match discounting PV ({disc_pv}) with PrePayment sweeps"
+    );
+
+    // Non-cash PrincipalPosting rows carry CFKind::PrePayment with settlement_cash = 0,
+    // so booking PrePayment cashflows contributes 0.0 and cannot double-count them.
+    let postings = [PrincipalPosting {
+        effective_date: date!(2026 - 07 - 01),
+        delta: Money::new(-500_000.0, Currency::USD).expect("valid posting"),
+    }];
+    let adjustments = LoanScheduleAdjustments {
+        postings: &postings,
+        ..Default::default()
+    };
+    let posted_schedule = loan
+        .cashflow_schedule_with_adjustments(&market, as_of, &adjustments)
+        .expect("posted schedule");
+    let posted_row = posted_schedule
+        .get_flows()
+        .iter()
+        .find(|cf| cf.get_kind() == CFKind::PrePayment && cf.get_date() == date!(2026 - 07 - 01))
+        .expect("posted PrePayment row");
+    assert_eq!(posted_row.get_amount().amount(), 0.0);
+    assert_eq!(
+        posted_row
+            .get_principal_delta()
+            .expect("principal delta")
+            .amount(),
+        -500_000.0
     );
 }

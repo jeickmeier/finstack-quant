@@ -75,7 +75,7 @@ fn estimate_panel(
     crate::bindings::core::table::PyArrowTable::from_envelope(&table)
 }
 
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate_paths, m)?)?;
     m.add_function(wrap_pyfunction!(strong_error_table, m)?)?;
     m.add_function(wrap_pyfunction!(estimate_panel, m)?)?;

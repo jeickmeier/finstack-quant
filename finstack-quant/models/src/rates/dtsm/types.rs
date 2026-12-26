@@ -120,33 +120,6 @@ impl YieldPanel {
         finstack_quant_core::dates::Tenor::parse(label).map(|tenor| tenor.to_years_approx())
     }
 
-    /// Construct a yield panel from tenor labels and row-major yield observations.
-    ///
-    /// Each entry in `tenor_labels` is converted to year-fraction coordinates via
-    /// [`Self::parse_tenor_label`] and validated through [`Self::from_rows`].
-    ///
-    /// # Arguments
-    ///
-    /// * `tenor_labels` - Column labels in years (e.g. `"2.0"`) or tenor strings (e.g. `"5Y"`).
-    /// * `yield_rows` - Row-major yield observations (`yield_rows[date_idx][tenor_idx]`).
-    /// * `dates` - Optional observation dates aligned with `yield_rows`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if any tenor label cannot be parsed or any
-    /// invariant enforced by [`Self::from_rows`] fails.
-    pub fn from_labeled_rows(
-        tenor_labels: &[String],
-        yield_rows: Vec<Vec<f64>>,
-        dates: Option<Vec<finstack_quant_core::dates::Date>>,
-    ) -> finstack_quant_core::Result<Self> {
-        let tenors: Vec<f64> = tenor_labels
-            .iter()
-            .map(|label| Self::parse_tenor_label(label))
-            .collect::<finstack_quant_core::Result<_>>()?;
-        Self::from_rows(tenors, yield_rows, dates)
-    }
-
     /// Construct a yield panel from row-major yield observations.
     ///
     /// `yield_rows[date_idx][tenor_idx]` is converted into a matrix
@@ -521,18 +494,9 @@ impl FactorTimeSeries {
                 TableColumnData::Date(dates.clone()),
             ));
         }
-        columns.push(TableColumn::new(
-            "level",
-            TableColumnData::Float64(factor_col(0)),
-        ));
-        columns.push(TableColumn::new(
-            "slope",
-            TableColumnData::Float64(factor_col(1)),
-        ));
-        columns.push(TableColumn::new(
-            "curvature",
-            TableColumnData::Float64(factor_col(2)),
-        ));
+        columns.push(TableColumn::float64("level", factor_col(0)));
+        columns.push(TableColumn::float64("slope", factor_col(1)));
+        columns.push(TableColumn::float64("curvature", factor_col(2)));
         TableEnvelope::new(columns, Default::default())
     }
 }
@@ -546,13 +510,13 @@ impl YieldForecast {
     pub fn to_table(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new("tenor", TableColumnData::Float64(self.tenors.clone())),
-                TableColumn::new("yield", TableColumnData::Float64(self.yields.clone())),
-                TableColumn::new("lower_95", TableColumnData::Float64(self.lower_95.clone())),
-                TableColumn::new("upper_95", TableColumnData::Float64(self.upper_95.clone())),
+                TableColumn::float64("tenor", self.tenors.clone()),
+                TableColumn::float64("yield", self.yields.clone()),
+                TableColumn::float64("lower_95", self.lower_95.clone()),
+                TableColumn::float64("upper_95", self.upper_95.clone()),
             ],
             Default::default(),
         )

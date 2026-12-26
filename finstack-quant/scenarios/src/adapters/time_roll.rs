@@ -183,7 +183,7 @@ pub(crate) fn apply_time_roll_forward(
             pre_roll_observations.extend(obs);
         }
     }
-    let projected_market = finstack_quant_cashflows::fixings::materialize_fixing_observations(
+    let projected_market = finstack_quant_cashflows::fixings::materialize_fixings(
         ctx.market,
         &pre_roll_observations,
         old_date,

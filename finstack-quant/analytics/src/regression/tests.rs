@@ -5,10 +5,10 @@ fn subnormal_identity_retains_exact_zero_intercept() {
     use nalgebra::DMatrix;
     let x = [1e-320, 2e-320, 3e-320, 4e-320];
     let design = DMatrix::from_fn(4, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(4, 1, &x);
+    let target = x;
     let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert_eq!(fit.coefficients[(0, 0)], 0.0);
-    assert_eq!(fit.coefficients[(1, 0)], 1.0);
+    assert_eq!(fit.coefficients[0], 0.0);
+    assert_eq!(fit.coefficients[1], 1.0);
     let exposures: Vec<f64> = x.into_iter().flat_map(|value| [1.0, value]).collect();
     for weights in [[0.0; 4], [1.0; 4]] {
         let constrained = constrained_least_squares(&exposures, 2, &x, &weights).unwrap();
@@ -19,13 +19,7 @@ fn subnormal_identity_retains_exact_zero_intercept() {
 #[test]
 fn genuinely_unrepresentable_coefficient_is_not_silently_zero() {
     use nalgebra::DMatrix;
-    assert!(
-        super::normalized_svd_fit(
-            DMatrix::from_element(1, 1, 1e308),
-            &DMatrix::from_element(1, 1, 1e-320)
-        )
-        .is_err()
-    );
+    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, 1e308), &[1e-320]).is_err());
 }
 
 #[test]
@@ -33,16 +27,16 @@ fn overdetermined_noisy_ols_retains_zero_loading_across_extreme_scales() {
     use nalgebra::DMatrix;
     let x = [1e-320, 2e-320, 3e-320, 4e-320];
     let design = DMatrix::from_fn(4, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(4, 1, &[2e-320, 1e-320, 2e-320, 5e-320]);
+    let target = [2e-320, 1e-320, 2e-320, 5e-320];
     let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert_eq!(fit.coefficients[(0, 0)], 0.0);
-    assert!((fit.coefficients[(1, 0)] - 1.0).abs() < 1e-12);
+    assert_eq!(fit.coefficients[0], 0.0);
+    assert!((fit.coefficients[1] - 1.0).abs() < 1e-12);
 
     let large_design = DMatrix::from_row_slice(3, 2, &[1.0, 1e308, 1.0, -1e308, 1.0, 0.0]);
-    let ordinary_target = DMatrix::from_column_slice(3, 1, &[1.1, 1.1, 0.8]);
+    let ordinary_target = [1.1, 1.1, 0.8];
     let large_fit = super::normalized_svd_fit(large_design, &ordinary_target).unwrap();
-    assert!((large_fit.coefficients[(0, 0)] - 1.0).abs() < 1e-12);
-    assert_eq!(large_fit.coefficients[(1, 0)], 0.0);
+    assert!((large_fit.coefficients[0] - 1.0).abs() < 1e-12);
+    assert_eq!(large_fit.coefficients[1], 0.0);
 }
 
 #[test]
@@ -83,7 +77,7 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
     use nalgebra::DMatrix;
     let err_decoupled = super::normalized_svd_fit(
         DMatrix::from_row_slice(2, 2, &[1.0, 0.0, 0.0, 1e308]),
-        &DMatrix::from_column_slice(2, 1, &[1.0, 1e-320]),
+        &[1.0, 1e-320],
     )
     .err()
     .expect("decoupled subnormal loading on 1e308 column must fail closed");
@@ -92,12 +86,10 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
         "{err_decoupled}"
     );
 
-    let err_cancelled = super::normalized_svd_fit(
-        DMatrix::from_element(3, 1, 1e308),
-        &DMatrix::from_column_slice(3, 1, &[1.0, -1.0, 1e-320]),
-    )
-    .err()
-    .expect("residual surviving 1e308 cancellation must fail closed");
+    let err_cancelled =
+        super::normalized_svd_fit(DMatrix::from_element(3, 1, 1e308), &[1.0, -1.0, 1e-320])
+            .err()
+            .expect("residual surviving 1e308 cancellation must fail closed");
     assert!(
         err_cancelled.to_string().contains("underflowed"),
         "{err_cancelled}"
@@ -154,12 +146,12 @@ fn subnormal_design_and_response_recover_finite_coefficients() {
 fn roundoff_rank_gate_keeps_resolvable_near_collinearity() {
     use nalgebra::DMatrix;
     let design = DMatrix::from_row_slice(3, 2, &[1.0, 1.0, 0.0, 1e-12, 0.0, 0.0]);
-    let target = DMatrix::from_column_slice(3, 1, &[2.0, 1e-12, 0.0]);
+    let target = [2.0, 1e-12, 0.0];
     let fit = super::normalized_svd_fit(design, &target)
         .unwrap()
         .coefficients;
-    assert!((fit[(0, 0)] - 1.0).abs() < 1e-3, "{}", fit[(0, 0)]);
-    assert!((fit[(1, 0)] - 1.0).abs() < 1e-3);
+    assert!((fit[0] - 1.0).abs() < 1e-3, "{}", fit[0]);
+    assert!((fit[1] - 1.0).abs() < 1e-3);
 }
 
 #[test]
@@ -167,12 +159,10 @@ fn shared_solve_rejects_nonfinite_entries_and_underdetermined_models() {
     use nalgebra::DMatrix;
     let finite = DMatrix::from_element(1, 1, 1.0);
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, bad), &finite).is_err());
-        assert!(
-            super::normalized_svd_fit(finite.clone(), &DMatrix::from_element(1, 1, bad)).is_err()
-        );
+        assert!(super::normalized_svd_fit(DMatrix::from_element(1, 1, bad), &[1.0]).is_err());
+        assert!(super::normalized_svd_fit(finite.clone(), &[bad]).is_err());
     }
-    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 2, 1.0), &finite).is_err());
+    assert!(super::normalized_svd_fit(DMatrix::from_element(1, 2, 1.0), &[1.0]).is_err());
 }
 
 #[test]
@@ -424,13 +414,145 @@ fn shifted_solve_coordinates_resolve_exact_offset_intercept_fit() {
     let x = [1.0 - delta, 1.0, 1.0 + delta];
     let y = [-0.01, 0.0, 0.01];
     let design = DMatrix::from_fn(3, 2, |i, j| if j == 0 { 1.0 } else { x[i] });
-    let target = DMatrix::from_column_slice(3, 1, &y);
-    let fit = super::normalized_svd_fit(design, &target).unwrap();
-    assert!((fit.coefficients[(1, 0)] - 2621.44).abs() < 1e-10);
-    assert!((fit.coefficients[(0, 0)] + 2621.44).abs() < 1e-10);
+    let fit = super::normalized_svd_fit(design, &y).unwrap();
+    assert!((fit.coefficients[1] - 2621.44).abs() < 1e-10);
+    assert!((fit.coefficients[0] + 2621.44).abs() < 1e-10);
 
     let exposures: Vec<f64> = x.iter().flat_map(|&v| [1.0, v]).collect();
     let cls = constrained_least_squares(&exposures, 2, &y, &[0.2, 0.5, 0.3]).unwrap();
     assert!((cls[1] - 2621.44).abs() < 1e-8);
     assert!((cls[0] + 2621.44).abs() < 1e-8);
+}
+
+/// Two factors that differ by about one part in 1e6 and in 1e8. Exact rational
+/// solutions of the normal equations (Python `fractions`), rounded once.
+struct NearCollinear {
+    first: [f64; 12],
+    second: [f64; 12],
+    response: [f64; 12],
+    ols: [f64; 3],
+    constrained: [f64; 3],
+    tolerance: f64,
+}
+
+const NEAR_COLLINEAR: [NearCollinear; 2] = [
+    NearCollinear {
+        first: [
+            0.0009, 0.0125, -0.0093, 0.0099, -0.0026, -0.0026, 0.019, 0.0016, -0.0004, 0.0073,
+            0.0113, -0.0003,
+        ],
+        second: [
+            0.0009000058999999999,
+            0.012499990300000001,
+            -0.0093000037,
+            0.009899995600000001,
+            -0.0026000133,
+            -0.0026000151,
+            0.0189999837,
+            0.0015999976000000001,
+            -0.0004000017,
+            0.0072999968,
+            0.0113000007,
+            -0.0003000134,
+        ],
+        response: [
+            0.0001, 0.0072, -0.0016, 0.0016, -0.0029, -0.0094, 0.0075, -0.008, -0.0059, 0.0081,
+            -0.0032, 0.003,
+        ],
+        ols: [-0.0025160193975761404, 75696.85671539832, -75696.414984164],
+        constrained: [0.0016142868001076385, -78060.43491223146, 78060.90391827645],
+        tolerance: 1e-14,
+    },
+    NearCollinear {
+        first: [
+            0.0033, -0.0031, 0.0046, 0.0053, 0.0105, -0.0023, -0.0059, -0.006, -0.0099, -0.0004,
+            -0.0079, 0.0107,
+        ],
+        second: [
+            0.003299999813,
+            -0.003100000109,
+            0.004599999905,
+            0.005299999791,
+            0.01050000019,
+            -0.002300000241,
+            -0.005900000028,
+            -0.006000000053,
+            -0.009899999834,
+            -0.00040000019900000004,
+            -0.007899999893000002,
+            0.010699999927,
+        ],
+        response: [
+            0.001, -0.0042, 0.0049, -0.0019, 0.0049, 0.0003, 0.0044, -0.0126, 0.0012, 0.0036,
+            -0.0059, 0.0066,
+        ],
+        ols: [0.0005038422154438392, -4437784.368265138, 4437784.824706843],
+        constrained: [-5.753814422582982e-06, -6507785.07996565, 6507785.536970372],
+        tolerance: 1e-14,
+    },
+];
+
+#[test]
+fn near_collinear_factors_return_the_least_squares_solution() {
+    use nalgebra::DMatrix;
+    // The intercept is in return units and may be near zero. It inherits one
+    // unit in the last place of each loading times that column's mean, here at
+    // most 1e-9 * 5e-4 for two columns, or 1e-12.
+    let close = |actual: &[f64], expected: &[f64], tolerance: f64| {
+        assert_eq!(actual.len(), expected.len());
+        assert!((actual[0] - expected[0]).abs() <= 1e-12, "{actual:?}");
+        for (a, e) in actual.iter().zip(expected).skip(1) {
+            assert!((a - e).abs() <= tolerance * e.abs(), "{a} vs {e}");
+        }
+    };
+    for case in NEAR_COLLINEAR {
+        let rows: Vec<f64> = case
+            .first
+            .iter()
+            .zip(&case.second)
+            .flat_map(|(&a, &b)| [1.0, a, b])
+            .collect();
+        let design = DMatrix::from_row_slice(12, 3, &rows);
+        let fit = super::normalized_svd_fit(design, &case.response).unwrap();
+        close(&fit.coefficients, &case.ols, case.tolerance);
+        let mut weights = [0.0; 12];
+        weights[..3].copy_from_slice(&[0.25, 0.5, 0.25]);
+        let fit = constrained_least_squares(&rows, 3, &case.response, &weights).unwrap();
+        close(&fit, &case.constrained, case.tolerance);
+    }
+}
+
+#[test]
+fn last_place_allowance_still_rejects_a_wrong_fit() {
+    use super::svd::{Acceptance, NormalizedSvd};
+    use finstack_quant_core::math::scaled::ScaledFloat;
+    use nalgebra::DMatrix;
+    for case in NEAR_COLLINEAR {
+        let design = DMatrix::from_fn(12, 3, |i, j| [1.0, case.first[i], case.second[i]][j]);
+        let model = NormalizedSvd::new(design).unwrap();
+        let target: Vec<_> = case.response.into_iter().map(ScaledFloat::new).collect();
+        let stationary = |coefficients: &[f64]| {
+            let fitted = model.fitted(coefficients).unwrap();
+            model
+                .stationarity(&target, coefficients, &fitted, None)
+                .unwrap()
+        };
+        // The exact solution, rounded, needs only the last-place allowance.
+        assert_eq!(stationary(&case.ols), Acceptance::RoundingOnly);
+        // The first factor alone, a dropped intercept and a relative error of
+        // 1e-9 in one of the offsetting loadings all miss the optimum.
+        let [alpha, first, second] = case.ols;
+        assert!(matches!(
+            stationary(&[alpha, first + second, 0.0]),
+            Acceptance::Failed(_)
+        ));
+        assert!(matches!(
+            stationary(&[0.0, first, second]),
+            Acceptance::Failed(_)
+        ));
+        assert!(matches!(
+            stationary(&[alpha, first * (1.0 + 1e-9), second]),
+            Acceptance::Failed(_)
+        ));
+    }
 }

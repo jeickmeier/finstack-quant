@@ -298,7 +298,7 @@ impl StochasticProcess for SchwartzSmithProcess {
         // For Schwartz-Smith: state is [X, Y] but spot = exp(X + Y)
         if x.len() >= 2 {
             let spot = (x[0] + x[1]).exp();
-            state.set_key(StateKey::Spot, spot);
+            state.set(StateKey::Spot, spot);
         }
     }
 }

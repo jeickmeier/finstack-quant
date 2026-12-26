@@ -1,8 +1,6 @@
 //! Scaled excess return, dispersion, and downside risk-ratio helpers.
 
-use super::moments::{
-    CenterScale, SliceScan, scale_by_neg_exp, scaled_slice_moments_from_scan, scan_slice,
-};
+use super::moments::{CenterScale, SliceScan, scale_by_neg_exp, scan_slice};
 use super::numerics::pow2_normal;
 use super::{frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
@@ -172,48 +170,6 @@ pub fn scaled_mean_excess(
                 .map(|v| Some(normalize_zero(v.copysign(mant))))
         }
     }
-}
-
-/// Compute scaled standard deviation `multiplier * std(xs)` without premature subnormal rounding or intermediate overflow.
-///
-/// # Arguments
-///
-/// * `xs` - Finite sample observations.
-/// * `sample` - Use `n - 1` when `true`, or `n` for population SD when `false`.
-/// * `multiplier` - Finite non-negative scalar (for example `periods_per_year.sqrt()`).
-///
-/// # Errors
-///
-/// * Returns [`crate::Error::Input`] when any entry in `xs` is non-finite.
-/// * Returns [`crate::Error::Validation`] if `multiplier` is negative/non-finite or `xs.len() > 2^53`.
-/// * Returns [`crate::Error::Internal`] if a non-constant sample's scaled SD overflows or underflows `f64`.
-pub fn scaled_std_dev(xs: &[f64], sample: bool, multiplier: f64) -> crate::Result<Option<f64>> {
-    if !multiplier.is_finite() || multiplier < 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "multiplier must be finite and non-negative (got {multiplier})"
-        )));
-    }
-    let scan = scan_slice(xs)?;
-    if xs.is_empty() || (sample && xs.len() < 2) {
-        return Ok(None);
-    }
-    let SliceScan::Varying {
-        first,
-        max_diff,
-        diff_overflow,
-        ..
-    } = scan
-    else {
-        return Ok(Some(0.0));
-    };
-    let m = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
-    let denom = if sample {
-        (xs.len() - 1) as f64
-    } else {
-        xs.len() as f64
-    };
-    let sd_z = (m.ss_z / denom).sqrt();
-    scaled_mul_to_f64(sd_z, m.exp, multiplier, "scaled standard deviation").map(Some)
 }
 
 /// Compute `((mean(xs) - reference) / std(xs)) * multiplier` directly in scaled coordinates.

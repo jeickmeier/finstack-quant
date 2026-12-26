@@ -11,6 +11,10 @@ Each registered market has a maintained definition recording its purpose, source
 
 The accepted purposes and the 28-definition selection appendix below preserve the November review. Their observed date ranges and examples describe that revision. [Historical selection appendix](calendar-selections.md)
 
+## Implementation update, 2026-12-23
+
+`weekday-me` joins `weekends_only` as a date convention that belongs to no market. It is open on every weekday except December 25 and January 1, and on the last calendar day of every month even when that is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday. It covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json) · [Engine rule](004-holiday-engine.md#implementation-update-2026-12-23)
+
 ## Accepted decision: jurisdiction calendar purposes and coverage
 
 Accepted on **2026-11-07** after whole-record review. This complete package adopts purpose, legal-rule

@@ -97,9 +97,10 @@ fn auto_abs(level_pay: bool) -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0).expect("valid model");
     deal
 }
 
@@ -115,10 +116,10 @@ fn simulate(deal: &StructuredCredit) -> FxHashMap<String, TrancheCashflows> {
 #[test]
 fn abs_speed_shortens_the_senior_wal_versus_a_constant_smm() {
     let mut abs = auto_abs(false);
-    abs.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
+    abs.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015).expect("valid model");
     let mut constant = auto_abs(false);
     constant.credit_model.prepayment_spec =
-        PrepaymentModelSpec::constant_cpr(0.165_868_031_659_123);
+        PrepaymentModelSpec::constant_cpr(0.165_868_031_659_123).expect("valid model");
 
     let abs_wal = calculate_tranche_wal(&simulate(&abs)["A"], close()).expect("wal");
     let constant_wal = calculate_tranche_wal(&simulate(&constant)["A"], close()).expect("wal");
@@ -199,7 +200,8 @@ fn cumulative_loss_curve_is_reproduced_on_a_level_pay_pool() {
     let mut deal = auto_abs(true);
     // 3% lifetime net loss ramping over 36 months at 50% severity (6% defaults).
     let curve = LOSS_CURVE_PCT.to_vec();
-    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(curve, 0.5).expect("valid model");
 
     assert_principal_and_loss(&simulate(&deal), 700_000.0, 300_000.0, 1.0);
 }
@@ -211,7 +213,7 @@ fn cumulative_loss_curve_is_reproduced_on_a_level_pay_pool() {
 fn timing_curve_defaults_sum_to_the_lifetime_rate_on_a_level_pay_pool() {
     let mut deal = auto_abs(true);
     deal.credit_model.default_spec =
-        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
+        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]).expect("valid model");
 
     assert_principal_and_loss(&simulate(&deal), 800_000.0, 200_000.0, 1.0);
 }
@@ -228,7 +230,8 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
         antithetic: false,
     };
     let mut lifetime = auto_abs(false);
-    lifetime.credit_model.default_spec = DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5);
+    lifetime.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(vec![1.0, 2.0], 0.5).expect("valid model");
     assert!(
         lifetime
             .price_stochastic_with_mode(&market(), close(), mode.clone(), None)
@@ -236,8 +239,10 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
     );
 
     let mut severity = auto_abs(false);
-    severity.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.5, 0).with_severity_vector(vec![0.6]);
+    severity.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0)
+        .expect("valid model")
+        .with_severity_vector(vec![0.6])
+        .expect("valid model");
     assert!(
         severity
             .price_stochastic_with_mode(&market(), close(), mode, None)
@@ -254,7 +259,8 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
 fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     let mut deal = auto_abs(true);
     let curve = LOSS_CURVE_PCT.to_vec();
-    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(curve, 0.5).expect("valid model");
     deal.credit_model.delinquency = Some(DelinquencyModel::new(
         vec![0.5, 0.5, 0.5],
         vec![0.5, 0.5, 0.5],
@@ -269,7 +275,7 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     // (which overstated lifetime losses by 27/8 · 1/8 = 2.37x).
     let mut staying = auto_abs(true);
     staying.credit_model.default_spec =
-        DefaultModelSpec::cumulative_loss(LOSS_CURVE_PCT.to_vec(), 0.5);
+        DefaultModelSpec::cumulative_loss(LOSS_CURVE_PCT.to_vec(), 0.5).expect("valid model");
     staying.credit_model.delinquency = Some(DelinquencyModel::new(
         vec![0.5, 0.5, 0.5],
         vec![0.25, 0.25, 0.25],
@@ -279,7 +285,7 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     // A bucket that never rolls cannot be inverted.
     let mut stuck = auto_abs(true);
     stuck.credit_model.default_spec =
-        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
+        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]).expect("valid model");
     stuck.credit_model.delinquency = Some(DelinquencyModel::new(vec![0.5, 0.0], vec![0.5, 0.5]));
     assert!(
         stuck
@@ -293,7 +299,7 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     // off either.
     let mut modified = auto_abs(true);
     modified.credit_model.default_spec =
-        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]);
+        DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]).expect("valid model");
     modified.credit_model.delinquency = Some(DelinquencyModel {
         modification: Some(
             finstack_quant_valuations_structured_credit::structured_credit::ModificationSpec {
@@ -364,10 +370,11 @@ fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(abs_speed);
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(abs_speed).expect("valid model");
     deal.credit_model.default_spec =
-        DefaultModelSpec::cumulative_loss((1..=48).map(|m| 0.1 * f64::from(m)).collect(), 0.55);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.45, 6);
+        DefaultModelSpec::cumulative_loss((1..=48).map(|m| 0.1 * f64::from(m)).collect(), 0.55)
+            .expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.45, 6).expect("valid model");
     deal
 }
 

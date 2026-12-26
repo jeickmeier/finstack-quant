@@ -85,8 +85,9 @@ fn production_structured_constructor_uses_closing_date() {
 fn production_structured_representative_line_matches_asset_cashflows() {
     let mut deal = StructuredCredit::example().expect("example");
     assert_eq!(deal.first_payment_date, date!(2024 - 04 - 01));
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     let as_of = deal.closing_date;
     let market = market(as_of);
     // USD 100m bullet with quarterly 6% ACT/360 coupons, discounted
@@ -161,9 +162,10 @@ fn production_structured_line_preserves_rates_recovery_and_seasoning() {
 fn production_structured_zero_vol_stochastic_matches_deterministic_with_constant_rates() {
     use finstack_quant_valuations_core::results::structured_credit::StructuredCreditPricingMode;
     let mut deal = StructuredCredit::example().expect("example");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.1);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.7, 9);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.1).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.7, 9).expect("valid model");
     let as_of = deal.closing_date;
     let market = market(as_of);
     let deterministic = deal.value(&market, as_of).expect("deterministic");
@@ -225,8 +227,9 @@ fn production_waterfall_credit_enhancement_uses_current_collateral_and_cash() {
 #[test]
 fn production_structured_credit_model_matches_dated_distributions() {
     let mut deal = StructuredCredit::example().expect("example");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.23);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
     deal.credit_model.recovery_spec.rate = 0.71;
     deal.credit_model.recovery_spec.recovery_lag = 9;
     assert!(deal.credit_model.stochastic_prepay_spec.is_none());

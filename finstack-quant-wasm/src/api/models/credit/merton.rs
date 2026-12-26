@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::api::core::market_hazard::JsHazardCurve;
 use crate::utils::input::{
     from_js_json, js_bool, js_f64, js_f64_seq, js_json_value, js_opt_f64, js_string, js_u64,
-    js_uint,
+    js_uint, present,
 };
 use crate::utils::wire::js_parse;
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
@@ -20,8 +20,7 @@ fn optional_wire<T: serde::de::DeserializeOwned>(
     value: Option<&JsValue>,
     label: &str,
 ) -> Result<Option<T>, JsValue> {
-    value
-        .filter(|value| !value.is_null() && !value.is_undefined())
+    present(value)
         .map(|value| serde_json::from_value(js_json_value(value, label)?).map_err(to_js_err))
         .transpose()
 }

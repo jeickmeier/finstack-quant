@@ -54,7 +54,7 @@ through `ScenarioEngine::apply`.
 + **Market data.** `MarketFxPct`, `EquityPricePct`, `CurveParallelBp`,
   `CurveNodeBp`, `VolIndexParallelPts`, `VolIndexNodePts`,
   `VolSurfaceParallelPct`, `VolSurfaceBucketPct`, `BaseCorrParallelPts`,
-  `BaseCorrBucketPts`, `AssetCorrelationPts`, `PrepayDefaultCorrelationPts`.
+  `BaseCorrBucketPts`, `AssetCorrelationPts`.
 + **Instruments.** `InstrumentPricePctByType` / `ByAttr` and
   `InstrumentSpreadBpByType` / `ByAttr`. The `ByAttr` variants match against the
   instrument's own metadata map (`Attributes::meta`; tag sets are ignored) with
@@ -103,11 +103,12 @@ operations performs up to N rebuilds, not one.
 operation's own invariants. Statement operations against a `None` model return a
 typed error rather than silently no-op'ing.
 
-**Application is not atomic.** Operations mutate `ctx.market` (and the model) in
-place; a later failure leaves earlier mutations applied with no rollback. Apply
-to a clone and swap on success if you need all-or-nothing semantics — which is
-exactly what the Python and WASM bindings do, since they operate on deserialized
-copies.
+**A failed application changes nothing.** Phases −1 to 1 run on private copies
+of the market, the date and, when an operation shocks instruments, the
+instrument inventory; `ctx` receives all three together once phase 1 succeeds.
+Phase 2 cannot fail the application: a statement operation without a model, or
+naming a missing node, is rejected before phase −1, and one whose calculation
+fails leaves its node unchanged and is reported as a warning.
 
 ## Composition
 

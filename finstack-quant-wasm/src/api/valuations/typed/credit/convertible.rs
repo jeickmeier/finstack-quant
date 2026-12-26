@@ -44,6 +44,9 @@ getters!(JsConvertibleBond, "ConvertibleBond", |i| {
         /// Scheduled redemption date on which principal is repaid.
         /// @returns Unadjusted calendar maturity; payment dates derived from it are rolled by the instrument's business-day convention.
         maturity as maturity: "string" => date(i.maturity),
+        /// Quote compounding of the OAS, stated independently of the coupon frequency.
+        /// @returns The `Compounding` wire value.
+        quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => json(i.quote_compounding),
         /// Discount curve identifier for the debt component.
         /// @returns The curve id.
         discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -114,7 +117,8 @@ to_builder_method!(
 #[wasm_bindgen(js_name = convertibleSpotLadder, unchecked_return_type = "generated.valuations.ConvertibleSpotLadder")]
 pub fn convertible_spot_ladder(
     bond: &JsConvertibleBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "readonly number[] | null")] spots: Option<
         JsValue,
@@ -143,7 +147,7 @@ pub fn convertible_spot_ladder(
 
 /// One row per share price of a convertible spot ladder (mirrors Rust `ConvertibleSpotLadder::to_table`).
 ///
-/// Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
+/// Python reaches the same table through `ConvertibleSpotLadder.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
 /// @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.
@@ -227,6 +231,11 @@ setters!(JsConvertibleBondBuilder, "ConvertibleBondBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         maturity as maturity: "string" => js_date,
+        /// Set the quote compounding of the OAS (required; never derived from the coupon frequency).
+        /// @param value - `Compounding` wire value: `"continuous"` or `{ periodic: n }`. US issues are usually `{ periodic: 2 }` and European ones `{ periodic: 1 }`.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => js_wire,
         /// Set the discount curve identifier for the debt component.
         /// @param value - Discount curve identifier (risk-free or funding).
         /// @returns The builder, for chaining.

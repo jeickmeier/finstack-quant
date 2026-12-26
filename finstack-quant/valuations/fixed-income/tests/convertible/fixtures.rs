@@ -36,10 +36,6 @@ pub mod dates {
         Date::from_calendar_date(2026, Month::January, 1).unwrap()
     }
 
-    pub fn maturity_5y() -> Date {
-        Date::from_calendar_date(2030, Month::January, 1).unwrap()
-    }
-
     pub fn base_date() -> Date {
         Date::from_calendar_date(2025, Month::January, 1).unwrap()
     }
@@ -182,7 +178,7 @@ pub fn create_standard_convertible() -> ConvertibleBond {
 /// Create convertible bond with specific conversion policy
 pub fn create_convertible_with_policy(policy: ConversionPolicy) -> ConvertibleBond {
     let issue = dates::issue();
-    let maturity = dates::maturity_5y();
+    let maturity = finstack_quant_valuations_test_support::date::date(2030, 1, 1);
 
     let conversion_spec = ConversionSpec {
         ratio: Some(bond_params::CONVERSION_RATIO),
@@ -221,6 +217,7 @@ pub fn create_convertible_with_policy(policy: ConversionPolicy) -> ConvertibleBo
         notional: Money::new(bond_params::NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,
@@ -245,7 +242,7 @@ pub fn create_convertible_with_policy(policy: ConversionPolicy) -> ConvertibleBo
 /// Create convertible bond with conversion price instead of ratio
 pub fn create_convertible_with_conversion_price() -> ConvertibleBond {
     let issue = dates::issue();
-    let maturity = dates::maturity_5y();
+    let maturity = finstack_quant_valuations_test_support::date::date(2030, 1, 1);
 
     let conversion_spec = ConversionSpec {
         ratio: None,
@@ -284,6 +281,7 @@ pub fn create_convertible_with_conversion_price() -> ConvertibleBond {
         notional: Money::new(bond_params::NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,
@@ -358,6 +356,7 @@ pub fn create_floating_convertible() -> ConvertibleBond {
         notional: Money::new(bond_params::NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,
@@ -441,7 +440,7 @@ pub fn create_callable_puttable_convertible(
 /// Create zero-coupon convertible bond
 pub fn create_zero_coupon_convertible() -> ConvertibleBond {
     let issue = dates::issue();
-    let maturity = dates::maturity_5y();
+    let maturity = finstack_quant_valuations_test_support::date::date(2030, 1, 1);
 
     let conversion_spec = ConversionSpec {
         ratio: Some(bond_params::CONVERSION_RATIO),
@@ -457,6 +456,7 @@ pub fn create_zero_coupon_convertible() -> ConvertibleBond {
         notional: Money::new(bond_params::NOTIONAL, Currency::USD).expect("valid money fixture"),
         issue_date: issue,
         maturity,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         settlement_days: None,

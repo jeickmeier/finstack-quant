@@ -341,7 +341,7 @@ class TermLoan(_FactoryOnly):
     @property
     def quote_compounding(self) -> Compounding:
         """
-        Quote compounding of the discount margin and z-spread.
+        Quote compounding of the discount margin, z-spread and OAS.
 
         Shared by pricing, quote inversion and CS01; stated independently of
         the payment frequency, never derived from it.
@@ -883,7 +883,7 @@ class TermLoanBuilder(_FactoryOnly):
         ...
     def quote_compounding(self, value: Compounding | str) -> TermLoanBuilder:
         """
-        Set the quote compounding of the discount margin and z-spread (required).
+        Set the quote compounding of the discount margin, z-spread and OAS (required).
 
         Parameters
         ----------

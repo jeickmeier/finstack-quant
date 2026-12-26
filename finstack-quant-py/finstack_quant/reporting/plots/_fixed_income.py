@@ -50,6 +50,8 @@ _YIELDS = {
 _SPREADS = {
     "z_spread": "Z-spread",
     "discount_margin": "Discount margin",
+    "dm3y": "Discount margin to year 3",
+    "dm4y": "Discount margin to year 4",
     "oas": "Option-adjusted spread",
     "i_spread": "I-spread",
     "g_spread": "G-spread",
@@ -203,7 +205,8 @@ def price_spread(
         (100 means par). BondQuoteSet carries no instrument or date.
     spread : str
         "z_spread" (default), "discount_margin" for floating debt, "oas",
-        "i_spread" or "asw_market". Valuations can also supply "g_spread".
+        "i_spread" or "asw_market". Valuations can also supply "g_spread",
+        and loan valuations "dm3y" or "dm4y".
         Only select measures available for the instrument.
     label : str or None
         Legend name. Defaults to the instrument ID for valuations and no

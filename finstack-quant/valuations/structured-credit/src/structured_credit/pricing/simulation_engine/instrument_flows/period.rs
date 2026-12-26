@@ -126,18 +126,6 @@ pub(in super::super) fn run_period(
         )));
     }
 
-    // The materialized rows carry closing-date balances; the schedules know
-    // the outstanding at the valuation date.
-    if k == 0 {
-        for (i, schedule) in schedules.iter().enumerate() {
-            if !state.pool_state.defaulted[i] {
-                state.pool_state.balances[i] = schedule.opening_balance;
-            }
-        }
-        state.pool_outstanding =
-            Money::from_model_value(state.pool_state.balances.iter().sum(), ccy)?;
-    }
-
     let empty = PeriodBucket::default();
     let shift = state.floating_rate_shift;
     let mut flows = PoolFlows::zero(ccy);
@@ -269,7 +257,10 @@ pub(in super::super) fn run_period(
             if discount_loss > 0.0 {
                 total_default += discount_loss;
                 let immediate_date =
-                    pay_date.add_months(-i32::try_from(state.recovery_lag_months).unwrap_or(0))?;
+                    pay_date.add_months(-super::super::period_helpers::months_i32(
+                        state.recovery_lag_months,
+                        "recovery lag months",
+                    )?)?;
                 flows.workout_claims.push((
                     immediate_date,
                     Money::from((0_i64, ccy)),

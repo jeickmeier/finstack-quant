@@ -1,7 +1,7 @@
 //! Copula models for portfolio default correlation.
 //!
-//! Provides a trait-based copula abstraction enabling pluggable correlation
-//! models with explicit family selection.
+//! [`Copula`](spec::Copula) evaluates the family and parameters chosen in a
+//! [`CopulaSpec`](spec::CopulaSpec).
 //!
 //! # Supported Models
 //!
@@ -9,6 +9,25 @@
 //! - **Student-t**: Fat-tailed copula capturing tail dependence
 //! - **Random Factor Loading (RFL)**: Stochastic correlation model
 //! - **Two-factor Gaussian**: Sector-based correlation structure
+//!
+//! # Gaussian Model
+//!
+//! Latent variable for entity i, with asset correlation ρ, common factor
+//! Z ~ N(0,1) and idiosyncratic factor εᵢ ~ N(0,1):
+//! ```text
+//! Aᵢ = √ρ · Z + √(1-ρ) · εᵢ
+//! ```
+//!
+//! Default occurs when Aᵢ ≤ Φ⁻¹(PD), so given the systematic factor:
+//! ```text
+//! P(default | Z) = Φ((Φ⁻¹(PD) - √ρ · Z) / √(1-ρ))
+//! ```
+//!
+//! Every valid correlation in `[0, 1]` is preserved exactly, including the
+//! independence and comonotonic limits. Tail dependence is zero below perfect
+//! correlation, and the correlation smile needs the base correlation framework.
+//! The two-factor form splits the common variance between a global and a
+//! sector shock.
 //!
 //! # References
 //!
@@ -19,19 +38,11 @@
 //! - Analytical CDO valuation context: `docs/REFERENCES.md#hull-white-2004-cdo`
 //!
 
-pub(crate) mod gaussian;
 pub(crate) mod random_factor_loading;
 pub(crate) mod spec;
 pub(crate) mod student_t;
 #[cfg(test)]
 mod tests;
-pub(crate) mod two_factor_gaussian;
 
-pub(crate) use gaussian::GaussianCopula;
-pub(crate) use random_factor_loading::RandomFactorLoadingCopula;
-pub(crate) use spec::Copula;
 #[cfg(test)]
-pub(super) use spec::CopulaSpec;
-use spec::validate_mixing_uniform;
-pub(crate) use student_t::StudentTCopula;
-pub(crate) use two_factor_gaussian::TwoFactorGaussianCopula;
+pub(super) use spec::{Copula, CopulaSpec};

@@ -34,7 +34,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsDelinquenc
 /// investor interest), the servicing fee and the annual charge-off rate.
 /// Requires `credit_model.card`; floating coupons resolve on the valuation
 /// date's market.
-pub struct AbsExcessSpreadCalculator;
+pub(crate) struct AbsExcessSpreadCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsExcessSpreadCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
@@ -87,7 +87,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsExcessSpre
 
 /// Monthly principal payment rate of a card master trust, in percent of the
 /// receivables balance per month. Requires `credit_model.card`.
-pub struct AbsPaymentRateCalculator;
+pub(crate) struct AbsPaymentRateCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsPaymentRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
@@ -103,7 +103,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsPaymentRat
 }
 
 /// ABS Charge-Off Rate calculator
-pub struct AbsChargeOffCalculator;
+pub(crate) struct AbsChargeOffCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsChargeOffCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
@@ -122,7 +122,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsChargeOffC
 /// Current senior credit enhancement as a percent of collateral value.
 /// Performing par, outstanding recovery claims and funded cash accounts support
 /// the current senior note balance; future excess-spread income is not capital.
-pub struct AbsCreditEnhancementCalculator;
+pub(crate) struct AbsCreditEnhancementCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsCreditEnhancementCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {

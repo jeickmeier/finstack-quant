@@ -181,18 +181,6 @@ impl HullWhite1FParams {
         self.model.state_variance_between(t, end)
     }
 
-    /// Theta schedule values.
-    #[must_use]
-    pub fn theta_values(&self) -> &[f64] {
-        &self.theta_curve
-    }
-
-    /// Theta schedule knot times.
-    #[must_use]
-    pub fn theta_times(&self) -> &[f64] {
-        &self.theta_times
-    }
-
     /// Get θ(t) at a given time.
     pub fn theta_at_time(&self, t: f64) -> f64 {
         let index = self.theta_times.partition_point(|knot| *knot <= t);
@@ -353,8 +341,8 @@ impl StochasticProcess for HullWhite1FProcess {
     #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
-            state.set_key(StateKey::ShortRate, x[0]);
-            state.set_key(StateKey::Spot, x[0]);
+            state.set(StateKey::ShortRate, x[0]);
+            state.set(StateKey::Spot, x[0]);
         }
     }
 }

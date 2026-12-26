@@ -224,7 +224,8 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
                 PricingError::from_core(
                     e,
                     PricingErrorContext::from_instrument(instrument)
-                        .model(ModelKey::MonteCarloHullWhite1F),
+                        .model(ModelKey::MonteCarloHullWhite1F)
+                        .curve_ids(note.error_curve_ids()),
                 )
             })
     }
@@ -243,6 +244,30 @@ pub(crate) fn period_boundaries(start_date: Date, payment_dates: &[Date]) -> Vec
     std::iter::once(start_date)
         .chain(payment_dates.iter().copied())
         .collect()
+}
+
+/// Zero period cash while no coupon is paid in `(start, end]`.
+///
+/// Such a note records no coupon fixings, so the amount of a coupon paid
+/// inside the window is unknown. Collecting it fails instead of reporting zero.
+pub(crate) fn no_coupon_cash(
+    id: &InstrumentId,
+    payment_dates: &[Date],
+    (start, end): (Date, Date),
+    base_currency: Currency,
+) -> Result<finstack_quant_valuations_core::metrics::PeriodCash> {
+    match payment_dates
+        .iter()
+        .find(|&&date| date > start && date <= end)
+    {
+        None => Ok(finstack_quant_valuations_core::metrics::PeriodCash::zero(
+            base_currency,
+        )),
+        Some(paid) => Err(finstack_quant_core::Error::Validation(format!(
+            "'{id}' pays a coupon on {paid}, inside the window {start} to {end}, but records no \
+             coupon fixings, so the amount paid is unknown"
+        ))),
+    }
 }
 
 /// Project the contractual `index_tenor` forward rate starting at `proj_start`.
@@ -317,7 +342,6 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
     let boundaries = period_boundaries(spec.start_date, spec.payment_dates);
     let mut events = Vec::new();
     let mut event_times = Vec::new();
-    let tenor_years = spec.index_tenor.to_years_approx();
 
     for period in boundaries.windows(2) {
         let start = period[0];
@@ -338,12 +362,14 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         let discount_factor = discount_curve.as_ref().df_between_dates(as_of, end)?;
 
         let proj_start = start.max(as_of);
-        let projected_index_rate = projected_index_forward(
-            forward_curve.as_ref(),
-            spec.day_count,
-            proj_start,
-            spec.index_tenor,
-        )?;
+        let index_end =
+            spec.index_tenor
+                .add_to_date(proj_start, None, BusinessDayConvention::Unadjusted)?;
+        let accrual_tau =
+            spec.day_count
+                .year_fraction(proj_start, index_end, DayCountContext::default())?;
+        let projected_index_rate =
+            forward_curve.rate_between_dates(proj_start, index_end, accrual_tau)?;
 
         if start > as_of {
             let fixing_time = model_time(as_of, start);
@@ -354,9 +380,11 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
                     spec.id.as_str()
                 )));
             }
+            let model_tau = model_time(as_of, index_end) - fixing_time;
             event_times.push(fixing_time);
-            let coeffs = term_forward.period_coeffs(fixing_time, tenor_years)?;
-            let discount_forward = term_forward.curve_forward(fixing_time, tenor_years)?;
+            let coeffs = term_forward.period_coeffs(fixing_time, model_tau, accrual_tau)?;
+            let discount_forward =
+                term_forward.curve_forward(fixing_time, model_tau, accrual_tau)?;
             let basis = projected_index_rate - discount_forward;
             events.push(CouponEvent {
                 payment_date: end,
@@ -599,7 +627,7 @@ impl PathwiseCouponLedger {
         mut settle: impl FnMut(&mut Self, CouponEvent, f64),
     ) {
         self.drain_seasoned(&mut settle);
-        let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
+        let bank = state.get(StateKey::BankAccount).unwrap_or(1.0);
         self.last_bank = bank;
         self.paid_event = self.next_event.checked_sub(1);
         self.paid = [self.pending_coupon.take(), self.pending_principal.take()];
@@ -613,7 +641,7 @@ impl PathwiseCouponLedger {
         if !self.redeemed
             && let Some(event) = self.next_event()
         {
-            let short_rate = state.get_key(StateKey::ShortRate).unwrap_or(0.0);
+            let short_rate = state.get(StateKey::ShortRate).unwrap_or(0.0);
             settle(self, event, short_rate);
         }
     }

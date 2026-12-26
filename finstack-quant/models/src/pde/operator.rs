@@ -137,10 +137,6 @@ pub(super) struct ThomasFactor {
 impl ThomasFactor {
     /// Factor `(I - alpha * op)` into reusable exact-division Thomas factors.
     pub(super) fn factor(op: &TridiagOperator, alpha: f64) -> Result<Self> {
-        debug_assert!(
-            op.lower_edge_upper2 == 0.0,
-            "ThomasFactor requires a strictly tridiagonal operator"
-        );
         let n = op.n;
         let mut w = vec![0.0; n];
         let mut d = vec![0.0; n];
@@ -262,10 +258,6 @@ pub struct TridiagOperator {
     bc_lower_rhs: f64,
     /// RHS correction from upper boundary at the last interior point.
     bc_upper_rhs: f64,
-    /// Coupling from row 0 to `x[2]`: the third weight of a one-sided
-    /// difference on a [`BoundaryCondition::Degenerate`] lower edge row. Zero
-    /// for every other operator, which is then strictly tridiagonal.
-    lower_edge_upper2: f64,
     /// Number of interior points.
     n: usize,
 }
@@ -283,7 +275,6 @@ impl TridiagOperator {
             bc_upper_scale: 0.0,
             bc_lower_rhs: 0.0,
             bc_upper_rhs: 0.0,
-            lower_edge_upper2: 0.0,
             n: 0,
         }
     }
@@ -321,54 +312,50 @@ impl TridiagOperator {
         self.upper.resize(n, 0.0);
         self.source.resize(n, 0.0);
         self.n = n;
-        self.lower_edge_upper2 = 0.0;
 
         let mut any_source = false;
-        for k in 0..n {
-            let i = k + 1; // grid index
-            let x = pts[i];
-            let h_m = pts[i] - pts[i - 1];
-            let h_p = pts[i + 1] - pts[i];
-            let a = problem.diffusion(x, t);
-            let b = problem.convection(x, t);
-            let c = problem.reaction(x, t);
-
-            let (lo, mi, up) = node_stencil(a, b, h_m, h_p);
-            self.lower[k] = lo;
-            self.main[k] = mi + c;
-            self.upper[k] = up;
-            let src = problem.source(x, t);
-            self.source[k] = src;
-            any_source |= src != 0.0;
+        let bands = self.lower.iter_mut().zip(&mut self.main);
+        let bands = bands.zip(self.upper.iter_mut().zip(&mut self.source));
+        for (nodes, ((lower, main), (upper, source))) in pts.windows(3).zip(bands) {
+            let x = nodes[1];
+            let (lo, mi, up) = node_stencil(
+                problem.diffusion(x, t),
+                problem.convection(x, t),
+                x - nodes[0],
+                nodes[2] - x,
+            );
+            *lower = lo;
+            *main = mi + problem.reaction(x, t);
+            *upper = up;
+            *source = problem.source(x, t);
+            any_source |= *source != 0.0;
         }
         self.has_source = any_source;
 
-        if n > 0 {
-            let (bc_lower_scale, bc_lower_rhs) = apply_lower_boundary(
-                problem.lower_boundary(t),
-                &mut self.lower,
-                &mut self.main,
-                &mut self.upper,
-                grid,
-            );
-            let (bc_upper_scale, bc_upper_rhs) = apply_upper_boundary(
-                problem.upper_boundary(t),
-                &mut self.lower,
-                &mut self.main,
-                &mut self.upper,
-                grid,
-                n,
-            );
-            self.bc_lower_scale = bc_lower_scale;
-            self.bc_lower_rhs = bc_lower_rhs;
-            self.bc_upper_scale = bc_upper_scale;
-            self.bc_upper_rhs = bc_upper_rhs;
-        } else {
-            self.bc_lower_scale = 0.0;
-            self.bc_lower_rhs = 0.0;
-            self.bc_upper_scale = 0.0;
-            self.bc_upper_rhs = 0.0;
-        }
+        self.eliminate_boundaries(grid, problem.lower_boundary(t), problem.upper_boundary(t));
+    }
+
+    /// Eliminate both edge nodes from the first and last rows.
+    fn eliminate_boundaries(
+        &mut self,
+        grid: &Grid1D,
+        bc_lower: BoundaryCondition,
+        bc_upper: BoundaryCondition,
+    ) {
+        let last = self.n - 1;
+        self.bc_lower_scale = grid.lower_edge().eliminate(
+            bc_lower,
+            &mut self.lower[0],
+            &mut self.main[0],
+            &mut self.upper[0],
+        );
+        self.bc_upper_scale = grid.upper_edge().eliminate(
+            bc_upper,
+            &mut self.upper[last],
+            &mut self.main[last],
+            &mut self.lower[last],
+        );
+        self.set_boundary_rhs(bc_lower, bc_upper);
     }
 
     /// Construct a tridiagonal operator from pre-computed diagonals and boundary conditions.
@@ -387,9 +374,9 @@ impl TridiagOperator {
     /// * `grid` - Spatial 1D grid supplying boundary cell widths.
     #[cfg(test)]
     pub fn from_parts(
-        mut lower: Vec<f64>,
-        mut main: Vec<f64>,
-        mut upper: Vec<f64>,
+        lower: Vec<f64>,
+        main: Vec<f64>,
+        upper: Vec<f64>,
         source: Vec<f64>,
         bc_lower: BoundaryCondition,
         bc_upper: BoundaryCondition,
@@ -401,46 +388,17 @@ impl TridiagOperator {
         debug_assert_eq!(source.len(), n);
 
         let has_source = source.iter().any(|&v| v != 0.0);
-        let (bc_lower_scale, bc_lower_rhs) =
-            apply_lower_boundary(bc_lower, &mut lower, &mut main, &mut upper, grid);
-        let (bc_upper_scale, bc_upper_rhs) =
-            apply_upper_boundary(bc_upper, &mut lower, &mut main, &mut upper, grid, n);
-
-        Self {
+        let mut op = Self {
             lower,
             main,
             upper,
             source,
             has_source,
-            bc_lower_scale,
-            bc_upper_scale,
-            bc_lower_rhs,
-            bc_upper_rhs,
-            lower_edge_upper2: 0.0,
             n,
-        }
-    }
-
-    /// Set the coupling from row 0 to `x[2]` of a lower edge row that holds a
-    /// one-sided three-point difference.
-    ///
-    /// The row stays outside the tridiagonal band; [`Self::solve_thomas_into`]
-    /// eliminates the entry against row 1 before the forward sweep.
-    #[cfg(test)]
-    pub(super) fn with_lower_edge_coupling(mut self, upper2: f64) -> Self {
-        debug_assert!(self.n >= 3, "a three-point edge row needs three unknowns");
-        self.lower_edge_upper2 = upper2;
-        self
-    }
-
-    /// `lower_edge_upper2 * x[2]`, or zero for a strictly tridiagonal operator.
-    #[inline]
-    fn lower_edge_term(&self, x: &[f64]) -> f64 {
-        if self.lower_edge_upper2 == 0.0 {
-            0.0
-        } else {
-            self.lower_edge_upper2 * x[2]
-        }
+            ..Self::empty()
+        };
+        op.eliminate_boundaries(grid, bc_lower, bc_upper);
+        op
     }
 
     /// Refresh the boundary RHS corrections for time-varying boundary values
@@ -450,64 +408,8 @@ impl TridiagOperator {
         bc_lower: BoundaryCondition,
         bc_upper: BoundaryCondition,
     ) {
-        self.bc_lower_rhs = self.bc_lower_scale * boundary_scalar(bc_lower);
-        self.bc_upper_rhs = self.bc_upper_scale * boundary_scalar(bc_upper);
-    }
-
-    /// Compute `y = A * x + source` for interior points, writing into `out`.
-    ///
-    /// Boundary contributions are added from the stored corrections.
-    ///
-    /// # Arguments
-    ///
-    /// * `x` - Interior solution values, length `n`.
-    /// * `out` - Pre-allocated output slice of length `n`, overwritten with
-    ///   `A * x + source` plus the boundary corrections.
-    #[cfg(test)]
-    pub fn apply(&self, x: &[f64], out: &mut [f64]) {
-        debug_assert_eq!(x.len(), self.n);
-        debug_assert_eq!(out.len(), self.n);
-
-        if self.n == 0 {
-            return;
-        }
-
-        out[0] = self.main[0] * x[0] + self.source[0] + self.bc_lower_rhs + self.lower_edge_term(x);
-        if self.n > 1 {
-            out[0] += self.upper[0] * x[1];
-        }
-
-        if self.n > 2 {
-            let last = self.n - 1;
-            let lo = &self.lower[1..last];
-            let mi = &self.main[1..last];
-            let up = &self.upper[1..last];
-            let xm = &x[0..last - 1];
-            let xc = &x[1..last];
-            let xp = &x[2..self.n];
-            let dst = &mut out[1..last];
-            if self.has_source {
-                let src = &self.source[1..last];
-                for i in 0..dst.len() {
-                    dst[i] = lo[i] * xm[i] + mi[i] * xc[i] + up[i] * xp[i] + src[i];
-                }
-            } else {
-                for i in 0..dst.len() {
-                    dst[i] = lo[i] * xm[i] + mi[i] * xc[i] + up[i] * xp[i];
-                }
-            }
-        }
-
-        if self.n > 1 {
-            let last = self.n - 1;
-            out[last] = self.lower[last] * x[last - 1]
-                + self.main[last] * x[last]
-                + self.source[last]
-                + self.bc_upper_rhs;
-        } else {
-            // n == 1: single interior point gets both boundary corrections
-            out[0] += self.bc_upper_rhs;
-        }
+        self.bc_lower_rhs = self.bc_lower_scale * bc_lower.scalar();
+        self.bc_upper_rhs = self.bc_upper_scale * bc_upper.scalar();
     }
 
     /// Solve `(I - alpha * A) * x_new = rhs` using the Thomas algorithm.
@@ -553,34 +455,50 @@ impl TridiagOperator {
         out: &mut [f64],
         scratch: &mut [f64],
     ) -> Result<()> {
-        self.solve_shifted_into(alpha, None, rhs, out, scratch)
-    }
+        debug_assert_eq!(rhs.len(), self.n);
+        debug_assert_eq!(out.len(), self.n);
+        debug_assert_eq!(scratch.len(), self.n);
 
-    /// Solve `(I - alpha * A + diag(shift)) * x_new = rhs` with the Thomas
-    /// algorithm, writing the result into `out`.
-    ///
-    /// The non-negative diagonal `shift` carries an early-exercise penalty:
-    /// adding it keeps `(I - alpha*A)` diagonally dominant. Returns
-    /// [`Error::Internal`] on a degenerate pivot.
-    ///
-    /// # Arguments
-    ///
-    /// * `alpha` — scalar multiplier (typically `theta * dt`)
-    /// * `shift` — non-negative addition to each main-diagonal entry (length `n`)
-    /// * `rhs` — right-hand side vector (length `n`)
-    /// * `out` — solution buffer (length `n`), overwritten
-    /// * `scratch` — work buffer (length `n`), overwritten
-    #[cfg(test)]
-    pub(crate) fn solve_thomas_shifted_into(
-        &self,
-        alpha: f64,
-        shift: &[f64],
-        rhs: &[f64],
-        out: &mut [f64],
-        scratch: &mut [f64],
-    ) -> Result<()> {
-        debug_assert_eq!(shift.len(), self.n);
-        self.solve_shifted_into(alpha, Some(shift), rhs, out, scratch)
+        if self.n == 0 {
+            return Ok(());
+        }
+
+        let n = self.n;
+        let d = &mut scratch[..n];
+        let lower = &self.lower[..n];
+        let main = &self.main[..n];
+        let upper = &self.upper[..n];
+        let rhs = &rhs[..n];
+        let out = &mut out[..n];
+
+        let mut d_prev = 1.0 - alpha * main[0];
+        check_pivot(d_prev, 1.0, alpha * main[0], 0, n)?;
+        let mut y_prev = rhs[0];
+        d[0] = d_prev;
+        out[0] = y_prev;
+
+        for i in 1..n {
+            let a_i = -alpha * lower[i];
+            let c_prev = -alpha * upper[i - 1];
+            let w = a_i / d_prev;
+            let diag = 1.0 - alpha * main[i];
+            let off = w * c_prev;
+            let d_i = diag - off;
+            check_pivot(d_i, diag, off, i, n)?;
+            d_prev = d_i;
+            y_prev = rhs[i] - w * y_prev;
+            d[i] = d_i;
+            out[i] = y_prev;
+        }
+
+        let mut x_next = y_prev / d_prev;
+        out[n - 1] = x_next;
+        for i in (0..n - 1).rev() {
+            let c_i = -alpha * upper[i];
+            x_next = (out[i] - c_i * x_next) / d[i];
+            out[i] = x_next;
+        }
+        Ok(())
     }
 
     /// Solve the penalized American system `(I - alpha * A + P) * out = rhs + P * payoff`
@@ -594,7 +512,6 @@ impl TridiagOperator {
         y_fwd: &mut [f64],
     ) -> Result<()> {
         let n = self.n;
-        debug_assert!(self.lower_edge_upper2 == 0.0);
         debug_assert_eq!(params.active.len(), n);
         debug_assert_eq!(params.payoff.len(), n);
         debug_assert_eq!(params.rhs.len(), n);
@@ -681,101 +598,6 @@ impl TridiagOperator {
         Ok(())
     }
 
-    fn solve_shifted_into(
-        &self,
-        alpha: f64,
-        shift: Option<&[f64]>,
-        rhs: &[f64],
-        out: &mut [f64],
-        scratch: &mut [f64],
-    ) -> Result<()> {
-        debug_assert_eq!(rhs.len(), self.n);
-        debug_assert_eq!(out.len(), self.n);
-        debug_assert_eq!(scratch.len(), self.n);
-
-        if self.n == 0 {
-            return Ok(());
-        }
-
-        let n = self.n;
-        let d = &mut scratch[..n];
-        let lower = &self.lower[..n];
-        let main = &self.main[..n];
-        let upper = &self.upper[..n];
-        let rhs = &rhs[..n];
-        let out = &mut out[..n];
-
-        if self.lower_edge_upper2 == 0.0 && shift.is_none() {
-            let mut d_prev = 1.0 - alpha * main[0];
-            check_pivot(d_prev, 1.0, alpha * main[0], 0, n)?;
-            let mut y_prev = rhs[0];
-            d[0] = d_prev;
-            out[0] = y_prev;
-
-            for i in 1..n {
-                let a_i = -alpha * lower[i];
-                let c_prev = -alpha * upper[i - 1];
-                let w = a_i / d_prev;
-                let diag = 1.0 - alpha * main[i];
-                let off = w * c_prev;
-                let d_i = diag - off;
-                check_pivot(d_i, diag, off, i, n)?;
-                d_prev = d_i;
-                y_prev = rhs[i] - w * y_prev;
-                d[i] = d_i;
-                out[i] = y_prev;
-            }
-
-            let mut x_next = y_prev / d_prev;
-            out[n - 1] = x_next;
-            for i in (0..n - 1).rev() {
-                let c_i = -alpha * upper[i];
-                x_next = (out[i] - c_i * x_next) / d[i];
-                out[i] = x_next;
-            }
-            return Ok(());
-        }
-
-        let shift_at = |i: usize| shift.map_or(0.0, |values| values[i]);
-
-        // Row 0 of `(I - alpha*A)`: diagonal, super-diagonal and right-hand side.
-        let mut upper0 = -alpha * upper.first().copied().unwrap_or(0.0);
-        d[0] = 1.0 - alpha * main[0] + shift_at(0);
-        out[0] = rhs[0];
-        if self.lower_edge_upper2 != 0.0 {
-            // A one-sided edge row also couples to x[2]. Subtract the multiple
-            // of row 1 that cancels that entry, leaving a tridiagonal system.
-            check_pivot(upper[1], self.lower_edge_upper2, 0.0, 1, n)?;
-            let factor = self.lower_edge_upper2 / upper[1];
-            d[0] += factor * alpha * lower[1];
-            upper0 -= factor * (1.0 - alpha * main[1] + shift_at(1));
-            out[0] -= factor * rhs[1];
-        }
-        check_pivot(d[0], 1.0, alpha * main[0], 0, n)?;
-
-        for i in 1..n {
-            let a_i = -alpha * lower[i];
-            let c_prev = if i == 1 {
-                upper0
-            } else {
-                -alpha * upper[i - 1]
-            };
-            let w = a_i / d[i - 1];
-            let diag = 1.0 - alpha * main[i] + shift_at(i);
-            let off = w * c_prev;
-            d[i] = diag - off;
-            check_pivot(d[i], diag, off, i, n)?;
-            out[i] = rhs[i] - w * out[i - 1];
-        }
-
-        out[n - 1] /= d[n - 1];
-        for i in (0..n - 1).rev() {
-            let c_i = if i == 0 { upper0 } else { -alpha * upper[i] };
-            out[i] = (out[i] - c_i * out[i + 1]) / d[i];
-        }
-        Ok(())
-    }
-
     /// Compute the explicit-side RHS for a theta step:
     /// `y = (I + beta * A) * x + beta * (source + bc_corrections)`
     ///
@@ -810,12 +632,7 @@ impl TridiagOperator {
             return;
         }
 
-        y[0] = x[0]
-            + beta
-                * (self.main[0] * x[0]
-                    + self.source[0]
-                    + self.bc_lower_rhs
-                    + self.lower_edge_term(x));
+        y[0] = x[0] + beta * (self.main[0] * x[0] + self.source[0] + self.bc_lower_rhs);
         if self.n > 1 {
             y[0] += beta * self.upper[0] * x[1];
         }
@@ -887,132 +704,6 @@ impl TridiagOperator {
     }
 }
 
-#[inline]
-pub(super) fn boundary_scalar(bc: BoundaryCondition) -> f64 {
-    match bc {
-        BoundaryCondition::Dirichlet(g) | BoundaryCondition::Neumann(g) => g,
-        BoundaryCondition::Linear
-        | BoundaryCondition::LinearInExp
-        | BoundaryCondition::Degenerate => 0.0,
-    }
-}
-
-/// Apply Dirichlet/Neumann/Linear boundary condition at row 0 of a line of length `n`.
-#[inline]
-pub(super) fn apply_lower_boundary_row(
-    bc: BoundaryCondition,
-    lower0: &mut f64,
-    main0: &mut f64,
-    upper0: &mut f64,
-    n: usize,
-    grid: &Grid1D,
-) -> (f64, f64) {
-    let scale = match bc {
-        BoundaryCondition::Dirichlet(_) => {
-            let scale = *lower0;
-            *lower0 = 0.0;
-            scale
-        }
-        BoundaryCondition::Neumann(_) => {
-            let h = grid.h_left(1);
-            let scale = -*lower0 * h;
-            *main0 += *lower0;
-            *lower0 = 0.0;
-            scale
-        }
-        BoundaryCondition::Linear | BoundaryCondition::LinearInExp => {
-            if n > 1 {
-                let ratio = bc.extrapolation_ratio(grid.h_left(1), grid.h_right(1), true);
-                *main0 += (1.0 + ratio) * *lower0;
-                *upper0 -= ratio * *lower0;
-            } else {
-                *main0 += *lower0;
-            }
-            *lower0 = 0.0;
-            0.0
-        }
-        BoundaryCondition::Degenerate => 0.0,
-    };
-    (scale, scale * boundary_scalar(bc))
-}
-
-/// Apply Dirichlet/Neumann/Linear boundary condition at the last row of a line of length `n`.
-#[inline]
-pub(super) fn apply_upper_boundary_row(
-    bc: BoundaryCondition,
-    lower_last: &mut f64,
-    main_last: &mut f64,
-    upper_last: &mut f64,
-    n: usize,
-    grid: &Grid1D,
-) -> (f64, f64) {
-    let scale = match bc {
-        BoundaryCondition::Dirichlet(_) => {
-            let scale = *upper_last;
-            *upper_last = 0.0;
-            scale
-        }
-        BoundaryCondition::Neumann(_) => {
-            let h = grid.h_right(grid.n() - 2);
-            let scale = *upper_last * h;
-            *main_last += *upper_last;
-            *upper_last = 0.0;
-            scale
-        }
-        BoundaryCondition::Linear | BoundaryCondition::LinearInExp => {
-            if n > 1 {
-                let interior = grid.n() - 2;
-                let ratio =
-                    bc.extrapolation_ratio(grid.h_right(interior), grid.h_left(interior), false);
-                *main_last += (1.0 + ratio) * *upper_last;
-                *lower_last -= ratio * *upper_last;
-            } else {
-                *main_last += *upper_last;
-            }
-            *upper_last = 0.0;
-            0.0
-        }
-        BoundaryCondition::Degenerate => 0.0,
-    };
-    (scale, scale * boundary_scalar(bc))
-}
-
-/// Apply Dirichlet/Neumann/Linear boundary condition at the lower edge.
-///
-/// Returns `(scale, rhs)` for the first interior point.
-fn apply_lower_boundary(
-    bc: BoundaryCondition,
-    lower: &mut [f64],
-    main: &mut [f64],
-    upper: &mut [f64],
-    grid: &Grid1D,
-) -> (f64, f64) {
-    let n = upper.len();
-    apply_lower_boundary_row(bc, &mut lower[0], &mut main[0], &mut upper[0], n, grid)
-}
-
-/// Apply Dirichlet/Neumann/Linear boundary condition at the upper edge.
-///
-/// Returns `(scale, rhs)` for the last interior point.
-fn apply_upper_boundary(
-    bc: BoundaryCondition,
-    lower: &mut [f64],
-    main: &mut [f64],
-    upper: &mut [f64],
-    grid: &Grid1D,
-    n: usize,
-) -> (f64, f64) {
-    let last = n - 1;
-    apply_upper_boundary_row(
-        bc,
-        &mut lower[last],
-        &mut main[last],
-        &mut upper[last],
-        n,
-        grid,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1038,45 +729,6 @@ mod tests {
         }
         fn upper_boundary(&self, _t: f64) -> BoundaryCondition {
             BoundaryCondition::Dirichlet(1.0)
-        }
-    }
-
-    /// A lower edge row with a third weight is solved by eliminating that
-    /// weight against row 1: `solve_thomas` must invert exactly what `apply`
-    /// applies.
-    #[test]
-    fn thomas_inverts_operator_with_lower_edge_coupling() {
-        let grid = Grid1D::from_points(vec![0.0, 0.1, 0.25, 0.45, 0.7, 1.0]).expect("grid");
-        let n = grid.n() - 1;
-        let lower = vec![0.0, 3.0, 2.5, 2.0, 1.5];
-        let main = vec![-4.0, -7.0, -6.0, -5.0, -4.0];
-        let upper = vec![5.0, 3.5, 3.0, 2.5, 2.0];
-        let op = TridiagOperator::from_parts(
-            lower,
-            main,
-            upper,
-            vec![0.0; n],
-            BoundaryCondition::Degenerate,
-            BoundaryCondition::Dirichlet(0.0),
-            &grid,
-        )
-        .with_lower_edge_coupling(-1.25);
-
-        let x = [1.0, -0.5, 2.0, 0.25, -1.5];
-        let mut applied = vec![0.0; n];
-        op.apply(&x, &mut applied);
-        // Row 0 carries the entry outside the band.
-        assert!((applied[0] - (-4.0 * 1.0 + 5.0 * -0.5 - 1.25 * 2.0)).abs() < 1e-14);
-
-        let alpha = 0.3;
-        let rhs: Vec<f64> = x
-            .iter()
-            .zip(&applied)
-            .map(|(x, ax)| x - alpha * ax)
-            .collect();
-        let solved = op.solve_thomas(alpha, &rhs).expect("edge-row solve");
-        for (solved, expected) in solved.iter().zip(&x) {
-            assert!((solved - expected).abs() < 1e-12, "{solved} != {expected}");
         }
     }
 

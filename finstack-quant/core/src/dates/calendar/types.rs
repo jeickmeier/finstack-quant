@@ -2,14 +2,13 @@
 //!
 //! The `Calendar` struct provides a clean, efficient implementation supporting:
 //! - Rule-based holiday definition (see [`super::rule::Rule`])
-//! - A cache year range (`BASE_YEAR..=END_YEAR`); queries outside it are
-//!   evaluated directly and fail when a required rule input (for example a
-//!   lunar or equinox table year) is unavailable
+//! - A per-year cache of the evaluated rules; a query fails when a required
+//!   rule input (for example a lunar or equinox table year) is unavailable
 
-use super::algo::{BASE_YEAR, END_YEAR};
 use super::business_days::{CalendarMetadata, CalendarPeriod, HolidayCalendar};
 use super::rule::Rule;
 use super::year_cache;
+use crate::dates::DateExt;
 use time::Date;
 
 /// A holiday calendar implementation that evaluates holiday rules at runtime.
@@ -32,6 +31,9 @@ pub struct Calendar {
 
     /// Sorted date overrides, with true for an opening and false for a closure.
     pub(super) exceptions: &'static [(Date, bool)],
+
+    /// Whether the last calendar day of a month stays open on a weekend.
+    pub(super) open_month_ends: bool,
 }
 
 impl Calendar {
@@ -51,7 +53,15 @@ impl Calendar {
             rules,
             supported_periods,
             exceptions,
+            open_month_ends: false,
         }
+    }
+
+    /// Open the last calendar day of every month even on a Saturday or Sunday.
+    /// A holiday rule or a dated closure on that day still closes it.
+    pub(crate) const fn with_open_month_ends(mut self) -> Self {
+        self.open_month_ends = true;
+        self
     }
 
     /// Check the entire closed interval, including holes between admitted periods.
@@ -86,28 +96,17 @@ impl Calendar {
             .map(|i| self.exceptions[i].1)
     }
 
-    /// The venue's normal weekend state before dated exceptions and holidays.
+    /// The calendar's normal weekend state before dated exceptions and holidays.
     #[inline]
     pub(super) fn is_closed_weekend(&self, date: Date) -> bool {
-        match date.weekday() {
+        let closed = match date.weekday() {
             time::Weekday::Sunday => true,
             time::Weekday::Saturday => {
                 !super::jurisdictions::tokyo_saturday_is_session(self.id, date)
             }
             _ => false,
-        }
-    }
-
-    /// Evaluates the raw holiday rules without the cache or weekend overrides.
-    ///
-    /// Every rule is evaluated, so a failure is never hidden by an earlier hit.
-    pub(super) fn holiday_from_rules(&self, date: Date) -> crate::Result<bool> {
-        let parts = super::rule::DateParts::from_date(date);
-        let mut holiday = false;
-        for rule in self.rules {
-            holiday |= rule.applies_parts(parts)?;
-        }
-        Ok(holiday)
+        };
+        closed && !(self.open_month_ends && date == date.end_of_month())
     }
 }
 
@@ -116,10 +115,7 @@ impl HolidayCalendar for Calendar {
         self.check_coverage(date, date)?;
         let holiday = match self.exception(date) {
             Some(open) => !open,
-            None if (BASE_YEAR..=END_YEAR).contains(&date.year()) => {
-                year_cache::is_holiday_cached(self, date)?
-            }
-            None => self.holiday_from_rules(date)?,
+            None => year_cache::is_holiday_cached(self, date)?,
         };
         Ok(holiday && !(self.ignore_weekends && self.is_closed_weekend(date)))
     }
@@ -132,11 +128,7 @@ impl HolidayCalendar for Calendar {
         if self.is_closed_weekend(date) {
             return Ok(false);
         }
-        if (BASE_YEAR..=END_YEAR).contains(&date.year()) {
-            Ok(!year_cache::is_holiday_cached(self, date)?)
-        } else {
-            Ok(!self.holiday_from_rules(date)?)
-        }
+        Ok(!year_cache::is_holiday_cached(self, date)?)
     }
 
     fn supported_periods(&self) -> &[CalendarPeriod] {
@@ -144,7 +136,7 @@ impl HolidayCalendar for Calendar {
     }
 
     fn count_business_days(&self, start: Date, end: Date) -> crate::Result<i32> {
-        year_cache::count_business_days_cached(self, start, end)
+        year_cache::count_business_days_cached(self, &[self], start, end)
     }
 
     fn metadata(&self) -> Option<CalendarMetadata> {
@@ -231,7 +223,7 @@ mod tests {
             ],
         );
         let ordinary = Calendar::new("sample", "Sample", false, &NEW_YEAR, &[(None, None)], &[]);
-        // Both years begin on a Monday. 1968 exercises uncached rule evaluation.
+        // Both years begin on a Monday. 1968 precedes the lunar and equinox tables.
         for year in [1968, 2024] {
             let jan = |day| Date::from_calendar_date(year, Month::January, day).unwrap();
             for (day, open) in [(1, true), (2, false), (5, true), (6, true)] {

@@ -64,6 +64,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     let mut required_fields: Vec<(syn::Ident, syn::Type)> = Vec::new();
     let mut optional_fields: Vec<(syn::Ident, syn::Type)> = Vec::new();
     let mut defaults: HashMap<syn::Ident, Expr> = HashMap::new();
+    let mut staged: HashMap<syn::Ident, syn::Type> = HashMap::new();
     let mut skipped_fields = Vec::new();
     let mut field_docs: HashMap<syn::Ident, String> = HashMap::new();
 
@@ -135,6 +136,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             field_docs.insert(ident.clone(), docs);
 
             let mut default_expr: Option<Expr> = None;
+            let mut staged_ty: Option<syn::Type> = None;
             let mut explicit_default = false;
             let mut skip = false;
             for attr in f.attrs {
@@ -152,11 +154,14 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                                     syn::parse_quote! { ::core::default::Default::default() };
                                 default_expr = Some(ty_default);
                             }
+                        } else if meta.path.is_ident("staged") {
+                            staged_ty = Some(meta.value()?.parse()?);
                         } else if meta.path.is_ident("skip") {
                             skip = true;
                         } else {
-                            return Err(meta
-                                .error("unsupported builder attribute; expected default or skip"));
+                            return Err(meta.error(
+                                "unsupported builder attribute; expected default, staged or skip",
+                            ));
                         }
                         Ok(())
                     })
@@ -174,6 +179,14 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                 .to_compile_error()
                 .into();
             }
+            if staged_ty.is_some() && (is_optional || skip || default_expr.is_some()) {
+                return syn::Error::new_spanned(
+                    &ident,
+                    "#[builder(staged = <type>)] applies only to required non-skipped fields without a default",
+                )
+                .to_compile_error()
+                .into();
+            }
 
             if skip {
                 let expr = default_expr.unwrap_or_else(|| {
@@ -184,6 +197,9 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             }
             if let Some(expr) = default_expr {
                 defaults.insert(ident.clone(), expr);
+            }
+            if let Some(ty_staged) = staged_ty {
+                staged.insert(ident.clone(), ty_staged);
             }
 
             // Optional if Option<T> or the field is `attributes`
@@ -202,9 +218,13 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     let builder_name = format_ident!("{}Builder", struct_name);
 
     // Builder struct fields are Option<...> for required, and same type for optional if already Option<T>, else Option<T>
-    let builder_req_fields = required_fields
-        .iter()
-        .map(|(id, ty)| quote! { #id: ::core::option::Option<#ty> });
+    let builder_req_fields = required_fields.iter().map(|(id, ty)| {
+        if let Some(staged_ty) = staged.get(id) {
+            quote! { #id: #staged_ty }
+        } else {
+            quote! { #id: ::core::option::Option<#ty> }
+        }
+    });
     let builder_opt_fields = optional_fields.iter().map(|(id, ty)| {
         if option_inner(ty).is_some() {
             // Keep Option<T> as is
@@ -221,6 +241,13 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             .cloned()
             .unwrap_or_else(|| format!("Replacement value for `{id}`."));
         let doc_text = format!("Sets the `{id}` field.\n\n# Arguments\n\n* `value` - {argument}");
+        if staged.contains_key(id) {
+            return quote! {
+                #[doc = #doc_text]
+                #[must_use]
+                pub fn #id(mut self, value: #ty) -> Self { self.#id = ::core::convert::From::from(value); self }
+            };
+        }
         let Some(inner) = option_inner(ty) else {
             return quote! {
                 #[doc = #doc_text]
@@ -253,7 +280,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     let checked_fields: Vec<&syn::Ident> = required_fields
         .iter()
         .map(|(id, _)| id)
-        .filter(|id| !defaults.contains_key(*id))
+        .filter(|id| !defaults.contains_key(*id) && !staged.contains_key(*id))
         .collect();
     let checked_names: Vec<String> = checked_fields.iter().map(|id| id.to_string()).collect();
     // Prefixed so a binding cannot shadow a name a default expression refers to.
@@ -264,23 +291,31 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
         quote! {}
     } else {
         quote! {
-            let __missing: ::std::vec::Vec<&'static str> =
-                [#((#checked_names, self.#checked_fields.is_none())),*]
-                    .into_iter()
-                    .filter(|(_, unset)| *unset)
-                    .map(|(name, _)| name)
-                    .collect();
+            let __unset = [#(self.#checked_fields.is_none()),*];
             let (#(::core::option::Option::Some(#checked_bindings),)*) = (#(self.#checked_fields,)*)
             else {
-                let mut __names = __missing.iter();
+                const __NAMES: &[&str] = &[#(#checked_names),*];
+                let mut __missing = __NAMES
+                    .iter()
+                    .copied()
+                    .zip(__unset)
+                    .filter_map(|(__name, __is_unset)| __is_unset.then_some(__name));
                 let mut __message = ::std::string::String::from(#missing_prefix);
-                if let ::core::option::Option::Some(__first) = __names.next() {
-                    __message.push_str(&::std::format!(" '{}'", __first));
+                if let ::core::option::Option::Some(__first) = __missing.next() {
+                    __message.push_str(" '");
+                    __message.push_str(__first);
+                    __message.push('\'');
                 }
-                let __others: ::std::vec::Vec<::std::string::String> =
-                    __names.map(|__name| ::std::format!("'{}'", __name)).collect();
-                if !__others.is_empty() {
-                    __message.push_str(&::std::format!(" (also missing: {})", __others.join(", ")));
+                if let ::core::option::Option::Some(__second) = __missing.next() {
+                    __message.push_str(" (also missing: '");
+                    __message.push_str(__second);
+                    __message.push('\'');
+                    for __name in __missing {
+                        __message.push_str(", '");
+                        __message.push_str(__name);
+                        __message.push('\'');
+                    }
+                    __message.push(')');
                 }
                 return ::core::result::Result::Err(finstack_quant_core::Error::Validation(__message));
             };
@@ -294,6 +329,8 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
         if let Some(expr) = defaults.get(id) {
             let expr_clone = expr.clone();
             quote! { #id: self.#id.unwrap_or_else(|| #expr_clone) }
+        } else if staged.contains_key(id) {
+            quote! { #id: self.#id.finish(#builder_name_str)? }
         } else {
             let binding = checked_binding(id);
             quote! { #id: #binding }
@@ -313,7 +350,11 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
         .map(|(id, expr)| quote! { #id: #expr });
 
     let to_builder_req = required_fields.iter().map(|(id, _)| {
-        quote! { #id: ::core::option::Option::Some(::core::clone::Clone::clone(&self.#id)) }
+        if staged.contains_key(id) {
+            quote! { #id: ::core::convert::From::from(::core::clone::Clone::clone(&self.#id)) }
+        } else {
+            quote! { #id: ::core::option::Option::Some(::core::clone::Clone::clone(&self.#id)) }
+        }
     });
     let to_builder_opt = optional_fields.iter().map(|(id, ty)| {
         if option_inner(ty).is_some() {
@@ -383,10 +424,20 @@ fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
     let syn::Type::Path(path) = ty else {
         return None;
     };
-    let segment = path.path.segments.last()?;
-    if segment.ident != "Option" {
+    let segments: Vec<_> = path.path.segments.iter().collect();
+    let is_std_option = match segments.as_slice() {
+        [only] => path.path.leading_colon.is_none() && only.ident == "Option",
+        [root, module, only] => {
+            (root.ident == "std" || root.ident == "core")
+                && module.ident == "option"
+                && only.ident == "Option"
+        }
+        _ => false,
+    };
+    if !is_std_option {
         return None;
     }
+    let segment = *segments.last()?;
     let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
         return None;
     };

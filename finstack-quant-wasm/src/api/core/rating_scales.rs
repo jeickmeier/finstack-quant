@@ -17,14 +17,6 @@ use wasm_bindgen::prelude::*;
 
 /// Construct a validated scorecard band on the 0–100 scale.
 ///
-/// # Arguments
-///
-/// * `name` - Band label (for example `"AAA"`); outer whitespace is trimmed and
-///   the label must be nonblank and not an unrated status (`NR`, `NOTRATED`,
-///   `NOT RATED`, `UNRATED`).
-/// * `score` - Finite representative score in `[0, 100]`, not below `min_score`.
-/// * `min_score` - Finite inclusive lower bound of the band in `[0, 100]`.
-///
 /// @returns A `RatingLevel` plain object with `name`, `score` and `min_score`.
 /// @throws `TypeError` (kind `invalid_type`) for a non-string name or non-number
 /// score; `FinstackError` (kind `validation`) for a blank or reserved name, an
@@ -56,15 +48,6 @@ pub fn rating_level_try_new(
 }
 
 /// Construct a validated best-to-worst scorecard scale covering `[0, 100]`.
-///
-/// # Arguments
-///
-/// * `scale_name` - Scale name, outer whitespace trimmed; must be nonblank.
-/// * `ratings` - Nonempty array (or its JSON text) of `RatingLevel` objects
-///   ordered best to worst: labels unique after trim and ASCII case folding,
-///   score and minimum strictly descending, the worst minimum `0`, and each
-///   representative score below the preceding band's minimum.
-/// * `description` - Optional description; pass `null` or `undefined` for none.
 ///
 /// @returns A `ScorecardScale` plain object preserving the supplied band order.
 /// @throws `TypeError` (kind `invalid_type`) for mistyped string arguments;
@@ -102,12 +85,6 @@ pub fn scorecard_scale_try_new(
 
 /// Classify a score into its band on a scorecard scale (Rust `ScorecardScale::classify`).
 ///
-/// # Arguments
-///
-/// * `scale` - `ScorecardScale` plain object (or JSON text); validated again.
-/// * `score` - Score on the inclusive 0–100 scale; each boundary belongs to
-///   the better band.
-///
 /// @returns The `RatingLevel` the score falls in.
 /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
 /// `FinstackError` (kind `validation`) for an invalid scale or a score that
@@ -139,11 +116,6 @@ pub fn scorecard_scale_classify(
 
 /// Best-to-worst position (`0` is best) of a band label (Rust `ScorecardScale::level_position`).
 ///
-/// # Arguments
-///
-/// * `scale` - `ScorecardScale` plain object (or JSON text); validated again.
-/// * `label` - Band label, matched after outer trim and ASCII case folding.
-///
 /// @returns The zero-based position of the band.
 /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
 /// `FinstackError` (kind `validation`) for an invalid scale or an unknown label.
@@ -160,13 +132,6 @@ pub fn scorecard_scale_level_position(
 }
 
 /// Construct a validated registry entry (Rust `RatingScaleEntry::new`).
-///
-/// # Arguments
-///
-/// * `id` - Scale id; normalized by outer trim and ASCII lowercasing, nonblank.
-/// * `source` - Provenance of the scale's numbers (policy, owner, vintage);
-///   trimmed and nonblank.
-/// * `scale` - `ScorecardScale` plain object (or JSON text).
 ///
 /// @returns A `{ id, source, scale }` plain object with the normalized id.
 /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
@@ -219,11 +184,6 @@ pub struct JsRatingScaleRegistry {
 impl JsRatingScaleRegistry {
     /// Build and validate a registry (Rust `RatingScaleRegistry::new`).
     ///
-    /// # Arguments
-    ///
-    /// * `rating_scales` - Nonempty array (or its JSON text) of
-    ///   `{ id, source, scale }` entries with unique ids, in registry order.
-    ///
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for an empty list, a repeated id or
     /// an invalid entry.
@@ -267,10 +227,6 @@ impl JsRatingScaleRegistry {
 
     /// Whether a scale id is registered after outer trim and ASCII lowercasing.
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Scale id to look up.
-    ///
     /// @returns `true` when the registry holds the id.
     /// @throws `TypeError` if `id` is not a string.
     /// @param id - Scale id to look up.
@@ -283,11 +239,6 @@ impl JsRatingScaleRegistry {
     }
 
     /// Resolve a registered entry by id (Rust `RatingScaleRegistry::entry`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Scale id; outer whitespace and ASCII case are ignored. No
-    ///   alias or fallback is applied.
     ///
     /// @returns The `{ id, source, scale }` entry.
     /// @throws `TypeError` if `id` is not a string; `FinstackError` (kind
@@ -306,11 +257,6 @@ impl JsRatingScaleRegistry {
     }
 
     /// Resolve a registered scale by id (Rust `RatingScaleRegistry::rating_scale`).
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - Scale id; outer whitespace and ASCII case are ignored. No
-    ///   alias or fallback is applied.
     ///
     /// @returns A plain `ScorecardScale` object: `scale_name`, optional
     /// `description` and `ratings` ordered best to worst, each with `name`,
@@ -334,11 +280,6 @@ impl JsRatingScaleRegistry {
 json_round_trip!(JsRatingScaleRegistry, RatingScaleRegistry);
 
 /// Rating-scale registry held in a configuration (Rust `registry_from_config`).
-///
-/// # Arguments
-///
-/// * `config` - Configuration whose extensions hold the
-///   `ratingScalesExtensionKey()` section; there is no embedded fallback.
 ///
 /// @returns The validated `RatingScaleRegistry`.
 /// @throws `FinstackError` (kind `validation`) if the extension section is

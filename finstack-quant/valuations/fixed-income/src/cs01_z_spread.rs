@@ -75,8 +75,8 @@ pub struct ZSpreadCs01Inputs {
     pub settlement: Date,
     /// Discount curve the spread is layered on top of.
     pub discount_curve_id: CurveId,
-    /// The instrument's quote compounding of the z-spread shift (record
-    /// CORE-CONVENTIONS-007 #9; never derived from the payment frequency).
+    /// The instrument's quote compounding of the z-spread shift (never derived
+    /// from the payment frequency).
     pub compounding: finstack_quant_core::math::Compounding,
     /// Holder-view cashflows `(date, amount)` the pricer discounts.
     pub flows: Vec<(Date, Money)>,

@@ -263,7 +263,12 @@ fn history_with_warmup(
         available_history.push(observation.clone());
         let market = observation.restore()?;
         let held_state_effective_date = state.state.effective_date;
-        let value = state.value(&market, observation.date)?;
+        let (value, exposures) = state.value_and_primitive_exposures(
+            &market,
+            observation.date,
+            metrics,
+            options.clone(),
+        )?;
         let cashflows = match previous_date {
             Some(start) => composite_cashflows_between(&state, &market, start, observation.date)?,
             None => 0.0,
@@ -282,8 +287,6 @@ fn history_with_warmup(
         if previous_value.is_some() {
             return_index *= 1.0 + period_return;
         }
-        let exposures =
-            state.primitive_exposures(&market, observation.date, metrics, options.clone())?;
 
         let mut rebalance_trades = Vec::new();
         let mut next_state_effective_date = None;
@@ -301,7 +304,9 @@ fn history_with_warmup(
             // Reset the next interval's opening value to the post-trade
             // portfolio at this same close. The difference from the
             // pre-trade value is external financing, not investment P&L.
-            financed_close_value = state.value(&market, observation.date)?.amount();
+            financed_close_value = state
+                .value_with_options(&market, observation.date, options.clone())?
+                .amount();
         }
 
         rows.push(CompositeHistoryRow {
@@ -479,6 +484,129 @@ mod tests {
         assert!((rows[1].rebalance_trades[0].quantity_delta + 0.5).abs() < 1.0e-12);
         assert_eq!(rows[2].held_state_effective_date, date!(2025 - 01 - 02));
         assert!(rows[2].pnl.amount().abs() < 1.0e-12);
+        Ok(())
+    }
+
+    #[test]
+    fn custom_pricer_registry_owns_observation_and_post_rebalance_marks() -> Result<()> {
+        use crate::pricer::{InstrumentType, ModelKey, Pricer, PricerKey, PricingError, STANDARD};
+        use crate::results::ValuationResult;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use std::sync::Arc;
+
+        struct ShiftedEquity;
+        impl Pricer for ShiftedEquity {
+            fn key(&self) -> PricerKey {
+                PricerKey::new(InstrumentType::Equity, ModelKey::Discounting)
+            }
+            fn price_dyn(
+                &self,
+                instrument: &dyn Instrument,
+                market: &MarketContext,
+                as_of: Date,
+            ) -> std::result::Result<ValuationResult, PricingError> {
+                let mut result = STANDARD
+                    .pricers()
+                    .get_pricer(self.key())
+                    .expect("registered equity pricer")
+                    .price_dyn(instrument, market, as_of)?;
+                result.value =
+                    Money::from_model_value(result.value.amount() + 5.0, result.value.currency())
+                        .map_err(|err| {
+                        PricingError::from_core(
+                            err,
+                            crate::pricer::PricingErrorContext::from_instrument(instrument)
+                                .model(ModelKey::Discounting),
+                        )
+                    })?;
+                Ok(result)
+            }
+        }
+
+        let mut registry = STANDARD.pricers().clone();
+        registry.replace(ShiftedEquity);
+        let options = PricingOptions::default().with_registry(Arc::new(registry));
+
+        let legs = vec![
+            CompositeLegSpec::new(
+                "A",
+                crate::instruments::json_loader::InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
+                        .with_spot_id("A"),
+                ),
+                1.0,
+            ),
+            CompositeLegSpec::new(
+                "B",
+                crate::instruments::json_loader::InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
+                        .with_spot_id("B"),
+                ),
+                -1.0,
+            ),
+        ];
+        let expressions = IndexMap::from([
+            (
+                "A".to_string(),
+                Expr::bin_op(
+                    BinOp::Div,
+                    Expr::literal(200.0),
+                    Expr::column("leg.A.value"),
+                ),
+            ),
+            (
+                "B".to_string(),
+                Expr::unary_op(
+                    UnaryOp::Neg,
+                    Expr::bin_op(BinOp::Div, Expr::literal(50.0), Expr::column("leg.B.value")),
+                ),
+            ),
+        ]);
+        let spec = CompositeSpec::new(
+            "HISTORY-CUSTOM-REGISTRY",
+            Currency::USD,
+            Money::from((100_i64, Currency::USD)),
+            legs,
+            WeightingMethod::UserDefined {
+                required_metrics: Vec::new(),
+                quantity_expressions: expressions,
+                annualization_factor: 252.0,
+            },
+            RebalanceRule::Dates {
+                dates: vec![date!(2025 - 01 - 02)],
+            },
+        );
+        // Shifted equity values are (100, 100) on Jan 1 and (200, 100) on Jan 2-3.
+        let observations = [
+            (date!(2025 - 01 - 01), 95.0, 95.0),
+            (date!(2025 - 01 - 02), 195.0, 95.0),
+            (date!(2025 - 01 - 03), 195.0, 95.0),
+        ]
+        .into_iter()
+        .map(|(date, a, b)| {
+            let market = MarketContext::new()
+                .insert_price("A", MarketScalar::unitless(a).expect("valid scalar"))
+                .insert_price("B", MarketScalar::unitless(b).expect("valid scalar"));
+            CompositeMarketObservation::new(date, &market)
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+        for menu in [&[][..], &[MetricId::Delta][..]] {
+            let rows = history_from_spec(&spec, &[], &observations, menu, options.clone())?;
+            assert_eq!(rows.len(), 3);
+            assert!((rows[0].value.amount() - 150.0).abs() < 1.0e-12);
+            assert!((rows[1].value.amount() - 350.0).abs() < 1.0e-12);
+            assert!((rows[1].pnl.amount() - 200.0).abs() < 1.0e-12);
+            assert_eq!(rows[1].rebalance_trades.len(), 1);
+            assert!((rows[1].rebalance_trades[0].quantity_delta + 1.0).abs() < 1.0e-12);
+            assert!((rows[2].value.amount() - 150.0).abs() < 1.0e-12);
+            assert!(
+                rows[2].pnl.amount().abs() < 1.0e-12,
+                "unchanged market after rebalance must have zero P&L, got {}",
+                rows[2].pnl.amount()
+            );
+            assert!(rows[2].period_return.abs() < 1.0e-12);
+        }
         Ok(())
     }
 }

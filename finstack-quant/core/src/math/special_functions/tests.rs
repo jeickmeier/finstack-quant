@@ -630,3 +630,41 @@ fn beta_quantile_handles_endpoints_validation_and_diverse_shapes() {
     let expected_hw = 0.0006197950852597629;
     assert!((half_width - expected_hw).abs() / expected_hw < 1e-6);
 }
+
+/// References are roots of the 50-digit finite binomial tail
+/// `P(Bin(a + b - 1, x) >= a) = I_x(a, b)` for integer shapes.
+#[test]
+fn log_beta_quantile_matches_high_precision_binomial_tails() {
+    for (log_p, a, b, expected) in [
+        (-std::f64::consts::LN_2, 1.0, 2.0, -1.227_947_177_299_515_7),
+        (-std::f64::consts::LN_2, 26.0, 25.0, -0.673_475_784_508_103),
+        (-3.0, 101.0, 102.0, -0.821_257_853_421_816_7),
+        (-0.7, 101.0, 100.0, -0.688_769_601_818_719),
+        (-40.0, 182.0, 183.0, -1.256_320_202_068_775_7),
+        (-900.0, 101.0, 102.0, -10.268_624_720_263_017),
+        (-1e6, 101.0, 102.0, -9_902.347_867_006_466),
+        (
+            -std::f64::consts::LN_2,
+            2235.0,
+            2236.0,
+            -0.693_370_902_547_030_7,
+        ),
+        (-20.0, 50_000.0, 50_001.0, -0.711_922_373_747_444_4),
+    ] {
+        let actual = log_beta_quantile(log_p, a, b).unwrap();
+        assert!(
+            (actual / expected - 1.0).abs() < 1e-13,
+            "log_p={log_p} a={a} b={b}: {actual} vs {expected}"
+        );
+    }
+    for (log_p, a, b) in [
+        (-0.5, 2.0, 2.0),
+        (f64::NAN, 2.0, 2.0),
+        (f64::NEG_INFINITY, 2.0, 2.0),
+        (-1.0, 0.0, 2.0),
+        (-1.0, 2.0, 0.5),
+        (-1.0, f64::INFINITY, 2.0),
+    ] {
+        assert!(log_beta_quantile(log_p, a, b).is_err());
+    }
+}

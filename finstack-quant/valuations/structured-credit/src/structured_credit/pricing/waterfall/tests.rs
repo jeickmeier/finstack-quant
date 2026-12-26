@@ -1,4 +1,4 @@
-use super::allocation::{to_currency_units, water_fill_allocation};
+use super::allocation::{to_currency_units, to_currency_units_floor, water_fill_allocation};
 use super::*;
 use crate::structured_credit::types::{CoverageTestAction, RecipientType, WaterfallDistribution};
 use finstack_quant_core::FxHashMap;
@@ -6,7 +6,19 @@ use finstack_quant_core::market_data::context::MarketContext;
 
 #[cfg(test)]
 mod to_currency_units_tests {
-    use super::to_currency_units;
+    use super::{to_currency_units, to_currency_units_floor};
+    use crate::structured_credit::pricing::waterfall::{WaterfallContext, execute_waterfall};
+    use crate::structured_credit::types::{
+        AllocationMode, AssetPool, DealType, PaymentType, Recipient, TrancheStructure, Waterfall,
+        WaterfallTier,
+    };
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::Money;
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
+    use time::Month;
 
     #[test]
     fn rejects_overflow_beyond_representable_units() {
@@ -17,6 +29,105 @@ mod to_currency_units_tests {
     fn rejects_invalid_scale() {
         assert!(to_currency_units(1.0, 0.0).is_err());
         assert!(to_currency_units(1.0, -1.0).is_err());
+    }
+
+    #[test]
+    fn floor_never_rounds_up_sub_cent_decimal_and_preserves_exact_cents() {
+        assert_eq!(
+            to_currency_units_floor(Decimal::from_str("100.005").expect("dec"), 2).expect("units"),
+            10_000
+        );
+        assert_eq!(
+            to_currency_units_floor(Decimal::from_str("100.0099").expect("dec"), 2).expect("units"),
+            10_000
+        );
+        // `1.13_f64 * 100.0` evaluates to `112.99999999999999` in binary float;
+        // exact Decimal scaling must keep 113 cents.
+        assert_eq!(
+            to_currency_units_floor(Decimal::from_str("1.13").expect("dec"), 2).expect("units"),
+            113
+        );
+    }
+
+    #[test]
+    fn pro_rata_tier_with_sub_cent_available_does_not_over_allocate() {
+        let date = Date::from_calendar_date(2025, Month::January, 15).expect("date");
+        let start = Date::from_calendar_date(2024, Month::December, 15).expect("date");
+        let wf = Waterfall::new(Currency::USD)
+            .add_tier(
+                WaterfallTier::new("fees", 1, PaymentType::Fee)
+                    .allocation_mode(AllocationMode::ProRata)
+                    .add_recipient(Recipient::fixed_fee(
+                        "f1",
+                        "fee_1",
+                        Money::from_decimal(
+                            Decimal::from_str("100.00").expect("dec"),
+                            Currency::USD,
+                        ),
+                    ))
+                    .add_recipient(Recipient::fixed_fee(
+                        "f2",
+                        "fee_2",
+                        Money::from_decimal(
+                            Decimal::from_str("100.00").expect("dec"),
+                            Currency::USD,
+                        ),
+                    )),
+            )
+            .validated()
+            .expect("valid waterfall");
+        let available =
+            Money::from_decimal(Decimal::from_str("100.005").expect("dec"), Currency::USD);
+        let pool = AssetPool::new("P", DealType::Abs, Currency::USD);
+        let tranche = crate::structured_credit::types::Tranche::new(
+            "A",
+            0.0,
+            100.0,
+            crate::structured_credit::types::TrancheSeniority::Senior,
+            Money::from((100_i64, Currency::USD)),
+            finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.0 },
+            date,
+        )
+        .expect("tranche");
+        let tranches = TrancheStructure::new(vec![tranche]).expect("tranches");
+        let market = MarketContext::new();
+        let res = execute_waterfall(
+            &wf,
+            &tranches,
+            &pool,
+            WaterfallContext {
+                available_cash: available,
+                interest_collections: available,
+                principal_collections: Money::zero(Currency::USD),
+                payment_date: date,
+                accrual_end: date,
+                period_start: start,
+                valuation_date: start,
+                pool_balance: Money::zero(Currency::USD),
+                market: &market,
+                tranche_balances: None,
+                asset_balances: None,
+                live_collateral: None,
+                special_serviced: None,
+                deferred_interest: None,
+                reserve_balance: Money::zero(Currency::USD),
+                restricted_cash: Money::zero(Currency::USD),
+                defaulted_collateral_value: Money::zero(Currency::USD),
+                recovery_proceeds: Money::zero(Currency::USD),
+                floating_rate_shift: 0.0,
+                equity_history: None,
+            },
+        )
+        .expect("execute waterfall");
+
+        assert_eq!(
+            res.tier_allocations[0].1.amount_decimal(),
+            Decimal::from_str("100.00").expect("dec")
+        );
+        assert_eq!(
+            res.remaining_interest.amount_decimal(),
+            Decimal::from_str("0.005").expect("dec")
+        );
     }
 }
 

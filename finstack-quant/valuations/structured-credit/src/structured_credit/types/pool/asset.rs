@@ -37,9 +37,11 @@ pub struct PoolAsset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_floor_bp: Option<f64>,
     /// Business days before each coupon period start on which the floating
-    /// index fixes (positive T-minus on a weekends-only calendar; `2` for
-    /// term-SOFR loans, `0` fixes on the period start). Required when
-    /// `forward_curve_id` is set; must be absent on fixed-rate rows.
+    /// index fixes (positive T-minus; `2` for term-SOFR loans, `0` fixes on
+    /// the period start). Days count on the index's publication calendar, or
+    /// on a weekends-only calendar for an index without published conventions.
+    /// Required when `forward_curve_id` is set; must be absent on fixed-rate
+    /// rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_lag_days: Option<i32>,
     /// Contractual maturity date of the asset.

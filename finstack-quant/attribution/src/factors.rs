@@ -59,7 +59,8 @@
 //! - **Inflation** (`INFLATION` flag): inflation curves and published CPI indices
 //!   restore together, regardless of their storage representation.
 //! - **Scalars** (`SCALARS` flag): prices other than declared scalar volatility,
-//!   non-fixing series, dividends and commodity price curves are replaced.
+//!   non-fixing series, dividends and commodity price curves are replaced. So is a
+//!   declared `FIXING:` series that records a price or an index level.
 //!   CPI indices, rate fixings and scalar volatility retain their own factor roles.
 //!
 //! # See Also
@@ -72,6 +73,7 @@ use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteModel, CurveStorage, MarketContext, RateFixingSnapshot, StudentTFit,
 };
 use finstack_quant_core::market_data::dividends::DividendSchedule;
+use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, fixing_series_id};
 use finstack_quant_core::market_data::scalars::InflationIndex;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
 use finstack_quant_core::market_data::surfaces::{FxDeltaVolSurface, VolCube, VolSurface};
@@ -88,6 +90,7 @@ use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{FxHashMap, FxHashSet};
 use finstack_quant_valuations::instruments::MarketDependencies;
+use finstack_quant_valuations::instruments::pricing::overnight_conventions::rate_index_conventions;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -135,7 +138,7 @@ impl MarketRestoreFlags {
     /// Restore discount sources and all of their derived overnight projections.
     pub const DISCOUNT: Self = Self(Self::DISCOUNT_BIT);
 
-    /// Restore independent forward curves and benchmark fixings.
+    /// Restore independent forward curves and benchmark rate fixings.
     ///
     /// Basis-spread and parametric (Nelson-Siegel) curves are rate
     /// projection term structures, so they restore with this family too.
@@ -179,6 +182,11 @@ impl MarketRestoreFlags {
     #[inline]
     pub const fn empty() -> Self {
         Self(0)
+    }
+
+    /// These flags without the families in `other`.
+    pub(crate) const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
     }
 
     /// Returns true if the specified flags are all set.
@@ -279,9 +287,12 @@ pub struct MarketSnapshot {
     pub volatility_scalars: FxHashMap<CurveId, MarketScalar>,
     /// Market scalar prices excluding declared volatility (populated with `SCALARS`).
     pub prices: FxHashMap<CurveId, MarketScalar>,
+    /// Declared `FIXING:` series that record a price or an index level instead
+    /// of a rate. They restore with `SCALARS`, as the quote they record does.
+    pub price_fixing_ids: Vec<CurveId>,
     /// Scalar time series excluding rate fixings (populated when the
     /// `SCALARS` flag is set). `FIXING:`-prefixed series belong to the rates
-    /// family — see [`Self::rate_fixings`].
+    /// family — see [`Self::rate_fixings`] — except [`Self::price_fixing_ids`].
     pub series: FxHashMap<CurveId, ScalarTimeSeries>,
     /// Exact benchmark observations and their dated publication cutoffs. Both
     /// restore with forward curves so a newly published reset contributes to rates.
@@ -352,6 +363,7 @@ impl MarketSnapshot {
             .collect();
         let mut snapshot = Self {
             volatility_scalar_ids,
+            price_fixing_ids: price_fixing_ids(dependencies),
             ..Self::default()
         };
 
@@ -486,8 +498,7 @@ impl MarketSnapshot {
             snapshot.series = market
                 .series_iter()
                 .filter(|(k, _)| {
-                    !k.as_str()
-                        .starts_with(finstack_quant_core::market_data::fixings::FIXING_PREFIX)
+                    !k.as_str().starts_with(FIXING_PREFIX) || snapshot.price_fixing_ids.contains(k)
                 })
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
@@ -770,8 +781,7 @@ impl MarketSnapshot {
         // Rate fixings are restored by FORWARD below, independently of SCALARS.
         if restore_scalars {
             new_market.retain_series_mut(|id, _| {
-                id.as_str()
-                    .starts_with(finstack_quant_core::market_data::fixings::FIXING_PREFIX)
+                id.as_str().starts_with(FIXING_PREFIX) && !snapshot.price_fixing_ids.contains(id)
             });
             for series in snapshot.series.values() {
                 new_market.insert_series_mut(series.clone());
@@ -792,10 +802,49 @@ impl MarketSnapshot {
         // floating-rate reset between T0 and T1 is attributed to rates, not
         // market scalars.
         if restore_flags.contains(MarketRestoreFlags::FORWARD) {
-            snapshot.rate_fixings.restore(&mut new_market);
+            restore_rate_fixings(
+                &mut new_market,
+                &snapshot.rate_fixings,
+                &snapshot.price_fixing_ids,
+            );
         }
 
         Ok(new_market)
+    }
+}
+
+/// Declared `FIXING:` series that record a price or an index level.
+///
+/// A spot's own series qualifies. So does a series declared next to market
+/// scalars whose index has no registered rate convention, such as the reset
+/// levels of a total return swap. Every other `FIXING:` series is a rate.
+pub(crate) fn price_fixing_ids(dependencies: &MarketDependencies) -> Vec<CurveId> {
+    let scalars = &dependencies.market_scalar_ids;
+    let spots = scalars.iter().map(|id| fixing_series_id(id));
+    let levels = dependencies.series_ids.iter().filter(|id| {
+        !scalars.is_empty()
+            && id
+                .strip_prefix(FIXING_PREFIX)
+                .is_some_and(|index| matches!(rate_index_conventions(index), Ok(None)))
+    });
+    spots.chain(levels.cloned()).map(CurveId::from).collect()
+}
+
+/// Replace the rate fixings and publication markers of `market` with `fixings`.
+/// The series in `price_fixing_ids` keep their state.
+pub(crate) fn restore_rate_fixings(
+    market: &mut MarketContext,
+    fixings: &RateFixingSnapshot,
+    price_fixing_ids: &[CurveId],
+) {
+    let kept: Vec<_> = price_fixing_ids
+        .iter()
+        .filter_map(|id| market.get_series(id.as_str()).ok().cloned())
+        .collect();
+    fixings.restore(market);
+    market.retain_series_mut(|id, _| !price_fixing_ids.contains(id));
+    for series in kept {
+        market.insert_series_mut(series);
     }
 }
 

@@ -58,9 +58,8 @@ use crate::instruments::Instrument;
 use crate::instruments::lifecycle::ValidatedPricingLifecycle;
 use crate::pricer::{ModelKey, PricerKey, PricerRegistry, PricingError};
 use crate::results::ValuationResult;
-use finstack_quant_cashflows::aggregation::{CalendarYearLadderRow, calendar_year_ladder};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 // Envelope schema
 
@@ -128,6 +127,22 @@ pub struct CreditAttribution {
     pub cash: Vec<(Option<Money>, f64)>,
     /// Native PV of recovery during each interval, dated at its endpoint.
     pub recovery: Vec<(Date, Money)>,
+}
+
+/// Calendar-year non-principal / principal / PV totals for one reporting year.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarYearLadderRow {
+    /// Calendar year of the grouped cashflows (Gregorian, as on `Date::year`).
+    pub year: i32,
+    /// Sum of amounts that are not [`CFKind::is_principal_like`] in that year,
+    /// in the flow's native units (interest, fees, recovery, and unknown-kind
+    /// flows are not mixed in: unknown labels are rejected).
+    pub non_principal: f64,
+    /// Sum of [`CFKind::is_principal_like`] amounts in that year.
+    pub principal: f64,
+    /// Sum of present values in that year, in the same units as `non_principal`.
+    pub pv: f64,
 }
 
 /// One row currency's calendar-year ladder from an [`InstrumentCashflowEnvelope`].
@@ -372,42 +387,49 @@ impl InstrumentCashflowEnvelope {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when an amount or native
-    /// PV is non-finite.
+    /// Returns an error when an amount or native PV is non-finite.
     pub fn calendar_year_ladder_by_currency(
         &self,
     ) -> finstack_quant_core::Result<Vec<CurrencyLadder>> {
-        let mut groups: indexmap::IndexMap<Currency, Vec<(Date, CFKind, f64, f64)>> =
-            indexmap::IndexMap::new();
+        // Non-principal, principal and native PV sums by currency and payment year.
+        type Years = BTreeMap<i32, [NeumaierAccumulator; 3]>;
+        let mut groups: indexmap::IndexMap<Currency, Years> = indexmap::IndexMap::new();
         for row in &self.flows {
-            groups.entry(row.currency).or_default().push((
-                row.date,
-                row.kind,
-                row.amount,
-                row.qualified_native_pv()?.map_or(0.0, |m| m.amount()),
-            ));
+            let years = groups.entry(row.currency).or_default();
+            if !row.kind.is_cash_settlement() {
+                continue;
+            }
+            let [non_principal, principal, pv] = years.entry(row.date.year()).or_default();
+            if row.kind.is_principal_like() {
+                principal.add(row.amount)?;
+            } else {
+                non_principal.add(row.amount)?;
+            }
+            if let Some(native_pv) = row.qualified_native_pv()? {
+                pv.add(native_pv.amount())?;
+            }
         }
         // A model recovery contributes PV to its default year and no cash to either column.
         for row in &self.recovery {
-            groups.entry(row.native_pv.currency()).or_default().push((
-                row.date,
-                CFKind::Recovery,
-                0.0,
-                row.native_pv.amount(),
-            ));
+            let years = groups.entry(row.native_pv.currency()).or_default();
+            let [_, _, pv] = years.entry(row.date.year()).or_default();
+            pv.add(row.native_pv.amount())?;
         }
         groups
             .into_iter()
-            .map(|(currency, rows)| {
-                let dates: Vec<_> = rows.iter().map(|r| r.0).collect();
-                let labels: Vec<_> = rows.iter().map(|r| r.1.to_string()).collect();
-                let kinds: Vec<_> = labels.iter().map(String::as_str).collect();
-                let amounts: Vec<_> = rows.iter().map(|r| r.2).collect();
-                let pvs: Vec<_> = rows.iter().map(|r| r.3).collect();
-                Ok(CurrencyLadder {
-                    currency,
-                    rows: calendar_year_ladder(&dates, &kinds, &amounts, &pvs)?,
-                })
+            .map(|(currency, years)| {
+                let rows = years
+                    .into_iter()
+                    .map(|(year, [non_principal, principal, pv])| {
+                        Ok(CalendarYearLadderRow {
+                            year,
+                            non_principal: non_principal.get_total()?,
+                            principal: principal.get_total()?,
+                            pv: pv.get_total()?,
+                        })
+                    })
+                    .collect::<finstack_quant_core::Result<_>>()?;
+                Ok(CurrencyLadder { currency, rows })
             })
             .collect()
     }
@@ -440,10 +462,12 @@ pub struct CashflowRow {
     /// Day-count convention that turns the accrual period into `accrual_factor`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accrual_day_count: Option<finstack_quant_core::dates::DayCount>,
-    /// Outstanding principal at `accrual_start`, in row currency: the balance
-    /// the coupon accrues on when it is constant over the period. Absent when
-    /// the flow has no accrual period or the schedule has no issue date to
-    /// replay balances from.
+    /// Outstanding principal at `accrual_start`, in row currency, after any
+    /// principal effective on that date. This is the opening balance, not an
+    /// average: a draw or repayment later in the period does not change it, and
+    /// the coupon then differs from `accrual_notional * rate * accrual_factor`.
+    /// Absent when the flow has no accrual period or the schedule has no issue
+    /// date to replay balances from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accrual_notional: Option<f64>,
     /// Index rate (annualized decimal) before spread, gearing, caps and
@@ -711,11 +735,6 @@ pub(crate) fn pricing_trace(
     trace
 }
 
-/// Decompose an already priced discounting / hazard-rate result into per-flow rows.
-///
-/// `canonical_result` must come from the registered `model_key` pricer for
-/// `instrument`; its `as_of` is the effective valuation date and its `value`
-/// is the reconciliation target.
 /// How the cashflow exporter decomposes one instrument into dated, discounted
 /// flows.
 ///
@@ -810,6 +829,11 @@ pub struct CashflowPoolState {
     pub ending_balance: f64,
 }
 
+/// Decompose an already priced discounting / hazard-rate result into per-flow rows.
+///
+/// `canonical_result` must come from the registered `model_key` pricer for
+/// `instrument`; its `as_of` is the effective valuation date and its `value`
+/// is the reconciliation target.
 fn envelope_for_priced(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -836,7 +860,7 @@ fn envelope_for_priced(
             .or_insert_with(|| curve_id.clone());
     }
     let credit = if model_key == ModelKey::HazardRate {
-        Some(instrument.credit_cashflow_attribution(market, as_of_date, &schedule)?)
+        instrument.credit_cashflow_attribution(market, as_of_date, &schedule)?
     } else {
         None
     };
@@ -1418,17 +1442,17 @@ mod tests {
             is_actual: false,
         };
         let totals = envelope
-            .native_pv_by_period(&[year])
+            .native_pv_by_period(std::slice::from_ref(&year))
             .expect("period report");
         assert_eq!(
-            totals.get_amount("2026", Currency::USD),
+            totals.get_amount(year.id, Currency::USD),
             Some(Money::from_decimal_str("0.01", Currency::USD).unwrap())
         );
         assert_eq!(
-            totals.get_amount("2026", Currency::EUR),
+            totals.get_amount(year.id, Currency::EUR),
             Some(Money::zero(Currency::EUR))
         );
-        assert_eq!(totals.get_amount("2026", Currency::GBP), None);
+        assert_eq!(totals.get_amount(year.id, Currency::GBP), None);
     }
 
     #[test]
@@ -1499,7 +1523,7 @@ mod tests {
                 amount: cash(1_000),
             });
         }
-        let terms = super::CashflowExportTerms::from_schedule(builder.build(None).unwrap())
+        let terms = super::CashflowExportTerms::from_schedule(builder.build(None, None).unwrap())
             .with_schedule_balances()
             .unwrap();
         let balances = terms.flow_balances.unwrap();

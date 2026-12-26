@@ -98,11 +98,10 @@ impl MetricCalculator for DiscountMarginCalculator {
         model_bond
             .instrument_pricing_overrides
             .market_quotes
-            .quoted_clean_price_pct = saved_clean_px.or_else(|| {
-            bond.has_exercise_rights().then(|| {
-                (target - quote_ctx.accrued_at_quote_date) / bond.notional.amount() * 100.0
-            })
-        });
+            .quoted_clean_price_pct = match saved_clean_px {
+            None if bond.has_exercise_rights() => Some(quote_ctx.clean_pct_from_dirty(target)?),
+            quoted => quoted,
+        };
         let kernel = BondZSpreadPricingKernel::new(&model_bond, &context.curves, context.as_of)?;
         solve_kernel_spread(
             bond,

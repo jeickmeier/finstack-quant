@@ -117,10 +117,11 @@ def _instruments(calls: _Calls) -> None:
             "servicing_fee_bp": 4.0,
         },
         "waterfall_rules": {},
+        "market_conditions": {"refi_rate": 0.04},
         "stochastic_prepay_spec": {"model": "deterministic", "cpr": 0.05, "curve": "constant"},
         "stochastic_default_spec": {"model": "deterministic", "cdr": 0.01, "curve": "constant"},
         "stochastic_recovery_spec": {"type": "constant", "rate": 0.4},
-        "correlation_structure": {"structure": "flat", "asset_correlation": 0.2, "prepay_default_correlation": 0.0},
+        "correlation_structure": {"structure": "flat", "asset_correlation": 0.2},
         "delinquency": {"roll_rates": [0.1] * 3, "cure_rates": [0.2] * 3},
         "card": {"charge_off_rate": 0.03, "monthly_payment_rate": 0.1, "portfolio_yield": 0.15},
         "tranche_readvance": {"tranche_id": "A", "commitment": usd},
@@ -322,10 +323,8 @@ def _cashflows(calls: _Calls) -> None:
     calls(cf.builder().payment_split_program, [(switch, b.CouponType.PIK)])
     calls(cf.builder().fixed_to_float, switch, cf.fixed(), cf.floating())
     calls(cf.builder().float_margin_steps, [(switch, "250")], cf.floating())
-    calls(cf.builder().fixed_cf(cf.fixed()).build_as_of, cf.market(), cf.ISSUE)
-    calls(schedule.with_representation, "projected")
-    calls(schedule.with_notional, schedule.get_notional())
-    calls(schedule.calendar_year_ladder, [1.0] * len(schedule.get_flows()))
+    calls(cf.builder().fixed_cf(cf.fixed()).build, cf.market(), cf.ISSUE)
+    calls(schedule.calendar_year_ladder)
     calls(b.DefaultModelSpec.sda(1.5).mdr, 6)
     calls(b.PrepaymentModelSpec.psa(1.5).smm, 6)
     for method in _TABLES:

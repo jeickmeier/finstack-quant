@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime
-from typing import Any, Literal, Sequence
+from typing import Any, Literal, Sequence, SupportsIndex
 from finstack_quant.core.dates import FiscalConfig
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 import numpy as np
@@ -282,13 +282,13 @@ class Performance:
         """
         ...
 
-    def get_active_dates_for_ticker(self, ticker_idx: int | str) -> list[datetime.date]:
+    def get_active_dates_for_ticker(self, ticker_idx: SupportsIndex | str) -> list[datetime.date]:
         """
         Return endpoints for one ticker within its active observed span.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
 
         Returns
@@ -305,13 +305,13 @@ class Performance:
         """
         ...
 
-    def get_paired_dates(self, ticker_idx: int | str) -> list[datetime.date]:
+    def get_paired_dates(self, ticker_idx: SupportsIndex | str) -> list[datetime.date]:
         """
         Return exact active endpoint dates shared by a ticker and its benchmark.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based original ticker index or exact loaded ticker label.
 
         Returns
@@ -1121,13 +1121,13 @@ class Performance:
         """
         ...
 
-    def get_returns_for_ticker(self, ticker_idx: int | str) -> list[float]:
+    def get_returns_for_ticker(self, ticker_idx: SupportsIndex | str) -> list[float]:
         """
         Return one compact active observed return history.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
 
         Returns
@@ -1163,6 +1163,10 @@ class Performance:
     def get_drawdown_series(self) -> list[list[float]]:
         """
         Return rebased compounded drawdowns for each active ticker.
+
+        A price panel measures each drawdown from its observed prices, so a price
+        back at its earlier peak gives exactly zero. A return panel compounds its
+        returns, which can leave a rounding-sized drawdown at such a recovery.
 
         Returns
         -------
@@ -1298,13 +1302,13 @@ class Performance:
         """
         ...
 
-    def rolling_greeks(self, ticker_idx: int | str, window: int, risk_free_rate: float) -> RollingGreeks:
+    def rolling_greeks(self, ticker_idx: SupportsIndex | str, window: int, risk_free_rate: float) -> RollingGreeks:
         """
         Fit paired Jensen alpha and OLS beta on complete right-labelled windows.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
@@ -1329,13 +1333,13 @@ class Performance:
         """
         ...
 
-    def rolling_volatility(self, ticker_idx: int | str, window: int) -> DatedSeries:
+    def rolling_volatility(self, ticker_idx: SupportsIndex | str, window: int) -> DatedSeries:
         """
         Calculate sample volatility on complete right-labelled observation windows.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
@@ -1358,13 +1362,13 @@ class Performance:
         """
         ...
 
-    def rolling_sortino(self, ticker_idx: int | str, window: int, mar: float) -> DatedSeries:
+    def rolling_sortino(self, ticker_idx: SupportsIndex | str, window: int, mar: float) -> DatedSeries:
         """
         Calculate Sortino on complete right-labelled windows with an explicit observation hurdle.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
@@ -1389,13 +1393,13 @@ class Performance:
         """
         ...
 
-    def rolling_sharpe(self, ticker_idx: int | str, window: int, risk_free_rate: float) -> DatedSeries:
+    def rolling_sharpe(self, ticker_idx: SupportsIndex | str, window: int, risk_free_rate: float) -> DatedSeries:
         """
         Calculate Sharpe on complete right-labelled windows using annual-effective cash.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
@@ -1420,13 +1424,13 @@ class Performance:
         """
         ...
 
-    def rolling_returns(self, ticker_idx: int | str, window: int) -> DatedSeries:
+    def rolling_returns(self, ticker_idx: SupportsIndex | str, window: int) -> DatedSeries:
         """
         Compound returns within complete right-labelled observation windows.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
@@ -1449,13 +1453,13 @@ class Performance:
         """
         ...
 
-    def drawdown_details(self, ticker_idx: int | str, n: int) -> list[DrawdownEpisode]:
+    def drawdown_details(self, ticker_idx: SupportsIndex | str, n: int) -> list[DrawdownEpisode]:
         """
         Select the deepest strictly recovered or open observed drawdown episodes.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         n : int
             Explicit nonnegative display count; zero returns [] after validating the ticker, and larger values return all available episodes.
@@ -1480,7 +1484,7 @@ class Performance:
 
     def multi_factor_greeks(
         self,
-        ticker_idx: int | str,
+        ticker_idx: SupportsIndex | str,
         factor_returns: Sequence[Sequence[float]] | pd.DataFrame | pl.DataFrame | ArrowTable | Any,
         risk_free_rate: float,
         date_col: str | None = None,
@@ -1490,7 +1494,7 @@ class Performance:
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         factor_returns : sequence of sequences of float, pandas.DataFrame, polars.DataFrame, or Arrow table
             Supply finite factor-major predictors aligned to this ticker's active interval sample.
@@ -1552,14 +1556,14 @@ class Performance:
         ...
 
     def period_stats(
-        self, ticker_idx: int | str, aggregation_frequency: str, fiscal_config: FiscalConfig | None = None
+        self, ticker_idx: SupportsIndex | str, aggregation_frequency: str, fiscal_config: FiscalConfig | None = None
     ) -> PeriodStats:
         """
         Group occupied calendar or explicit fiscal buckets and describe observed win/loss statistics.
 
         Parameters
         ----------
-        ticker_idx : int or str
+        ticker_idx : SupportsIndex or str
             Zero-based ticker column index or an exact, case-sensitive loaded ticker name.
         aggregation_frequency : str
             Explicit daily, weekly, monthly, quarterly, semi_annual or annual bucket frequency.
@@ -1679,7 +1683,7 @@ class Performance:
         Returns
         -------
         ArrowTable
-            Arrow table with one row per ticker and the 22 fixed metric columns; non-finite floats (``NaN`` / ``inf``) are preserved natively.
+            Arrow table with one row per ticker and the 23 fixed metric columns; non-finite floats (``NaN`` / ``inf``) are preserved natively.
 
         Raises
         ------
@@ -1754,7 +1758,7 @@ class Performance:
         Returns
         -------
         pl.DataFrame
-            Polars DataFrame with explicit ``ticker`` column and 22 summary metric columns.
+            Polars DataFrame with explicit ``ticker`` column and 23 summary metric columns.
 
         Raises
         ------
@@ -1830,13 +1834,15 @@ class Performance:
         -------
         Performance
             Engine with validated inputs and the same active date window;
-            drawdown caches are rebuilt from returns.
+            drawdown caches are rebuilt from the stored prices, or from the
+            returns of a return panel.
 
         Raises
         ------
         ValueError
             If ``json`` has unknown fields or invalid dates, returns, spans,
-            ticker identities, benchmark index, or active window.
+            ticker identities, benchmark index, or active window, or prices that
+            do not reproduce the returns.
 
         Examples
         --------

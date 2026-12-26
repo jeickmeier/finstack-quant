@@ -107,14 +107,8 @@ impl TradingLiquidity {
                     "observation_days",
                     TableColumnData::Int64(vec![i64::from(self.observation_days)]),
                 ),
-                TableColumn::new(
-                    "last_close",
-                    TableColumnData::Float64(vec![self.last_close]),
-                ),
-                TableColumn::new(
-                    "avg_daily_volume",
-                    TableColumnData::Float64(vec![self.avg_daily_volume]),
-                ),
+                TableColumn::float64("last_close", [self.last_close]),
+                TableColumn::float64("avg_daily_volume", [self.avg_daily_volume]),
                 nullable("roll_spread", self.roll_spread),
                 nullable("amihud", self.amihud),
                 nullable("kyle_proxy", self.kyle_proxy),

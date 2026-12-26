@@ -10,9 +10,9 @@ use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_dot, scaled_float_sum};
 use finstack_quant_core::math::stats::{
     CenterScale, OnlineStats, RealizedVarMethod, ScaledRatioOutcome, correlation, covariance,
-    empirical_tail_mean, excess_kurtosis, excess_risk_ratio, expected_shortfall, log_returns, mean,
-    mean_var, median, ols, quantile, quantile_sorted, realized_variance_ohlc, scaled_median_mad,
-    scaled_std_dev, skewness, variance,
+    excess_kurtosis, excess_risk_ratio, expected_shortfall, log_returns, mean, mean_var, median,
+    ols, quantile, quantile_sorted, realized_variance_ohlc, scaled_median_mad_in_place, skewness,
+    variance,
 };
 use finstack_quant_core::math::summation::{NeumaierAccumulator, kahan_sum, neumaier_sum};
 use std::hint::black_box;
@@ -432,20 +432,6 @@ fn bench_quantiles_and_tail(c: &mut Criterion) {
                 )
             });
         });
-
-        group.bench_with_input(BenchmarkId::new("empirical_tail_mean", n), &n, |b, &n| {
-            let mut sorted = normal_series(707, n as u64, n, 0.0003, 0.015);
-            sorted.sort_unstable_by(f64::total_cmp);
-            let tm = empirical_tail_mean(&sorted, 0.05).expect("empirical_tail_mean");
-            assert_close(tm, tail_mean, 1e-12, "empirical tail mean");
-            assert!(tm < quantile_sorted(&sorted, 0.05).expect("q").expect("some"));
-            b.iter(|| {
-                black_box(
-                    empirical_tail_mean(black_box(sorted.as_slice()), black_box(0.05))
-                        .expect("empirical_tail_mean"),
-                )
-            });
-        });
     }
 
     group.finish();
@@ -673,34 +659,6 @@ fn bench_remediation(c: &mut Criterion) {
     // deviations summing to 315. The subnormal pair has SD u/sqrt(2).
     let ordinary = [1.0, 2.0, 3.0, 4.0].repeat(63);
     let tiny = [0.0, f64::from_bits(1)];
-    for (label, rows, scale, expected) in [
-        (
-            "ordinary",
-            ordinary.as_slice(),
-            1.0,
-            1.120_258_934_211_762_8,
-        ),
-        (
-            "subnormal",
-            tiny.as_slice(),
-            15.874_507_866_387_544,
-            f64::from_bits(11),
-        ),
-    ] {
-        group.bench_function(BenchmarkId::new("sample_std", label), |b| {
-            let run = || {
-                scaled_std_dev(black_box(rows), true, black_box(scale))
-                    .expect("SD")
-                    .expect("defined")
-            };
-            if expected.is_subnormal() {
-                assert_eq!(run(), expected);
-            } else {
-                assert_close(run(), expected, 2e-15, label);
-            }
-            b.iter(run);
-        });
-    }
     // For (a,-a,b), the sample variance is a² + b²/3. The reference
     // uses 100 decimal digits on the exact binary inputs with sqrt(252).
     // The tiny annualized ratio is sqrt(126).
@@ -763,16 +721,15 @@ fn bench_remediation(c: &mut Criterion) {
         ),
     ] {
         group.bench_function(BenchmarkId::new("mad_score", label), |b| {
-            let run = || {
-                scaled_median_mad(black_box(rows))
+            let run = |values: &mut Vec<f64>| {
+                let fit = scaled_median_mad_in_place(black_box(values))
                     .expect("MAD")
-                    .expect("nonempty")
-                    .standardized_deviation(black_box(x), 0.674_489_750_196_081_7)
-                    .expect("score")
-                    .expect("defined")
+                    .expect("nonempty");
+                let score = fit.scorer(0.674_489_750_196_081_7).expect("multiplier");
+                score(black_box(x)).expect("score").expect("defined")
             };
-            assert_close(run(), expected, tolerance, label);
-            b.iter(run);
+            assert_close(run(&mut rows.to_vec()), expected, tolerance, label);
+            b.iter_batched_ref(|| rows.to_vec(), run, BatchSize::SmallInput);
         });
     }
     for (label, exponent) in [("ordinary", 1), ("cancelling", 2_001)] {

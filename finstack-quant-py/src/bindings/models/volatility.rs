@@ -23,7 +23,6 @@ use finstack_quant_models::volatility::sabr::{
 };
 use finstack_quant_models::volatility::svi::{SviParams, calibrate_svi as rust_calibrate_svi};
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 
 #[doc = pydoc!("finstack_quant.models.volatility", "SabrParameters")]
 #[pyclass(
@@ -749,17 +748,11 @@ serde_getters!(
         }
 );
 
-impl PyLocalVolSurface {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyLocalVolSurface,
     "LocalVolSurface",
-    module = "finstack_quant.models.volatility"
+    module = "finstack_quant.models.volatility",
+    table = to_table
 );
 wire_methods!(
     PyLocalVolSurface,
@@ -785,65 +778,60 @@ fn calibrate_svi(
 }
 
 /// Register the volatility submodule under `finstack_quant.models`.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "volatility")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "volatility",
         pydoc!("finstack_quant.models.volatility", "__module__"),
-    )?;
-    m.add_class::<PySabrParameters>()?;
-    m.add_class::<PySabrSmile>()?;
-    m.add_class::<PySabrCalibrator>()?;
-    m.add_class::<PySabrCalibrationOutcome>()?;
-    m.add_class::<PySviParams>()?;
-    m.add_class::<PyLocalVolSurface>()?;
-    m.add_function(wrap_pyfunction!(calibrate_svi, &m)?)?;
-    m.add_function(wrap_pyfunction!(convert_atm_volatility, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_surface_vol, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_surface_vol_clamped, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_cube_expiry_slice_vol, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_cube_expiry_slice_vol_clamped, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_cube_vol, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_cube_vol_clamped, &m)?)?;
-    m.add_function(wrap_pyfunction!(materialize_cube_tenor_slice, &m)?)?;
-    m.add_function(wrap_pyfunction!(materialize_cube_expiry_slice, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_fx_delta_pillar_vols, &m)?)?;
-    m.add_function(wrap_pyfunction!(get_fx_delta_vol, &m)?)?;
-    m.add_function(wrap_pyfunction!(materialize_fx_delta_surface, &m)?)?;
-    m.add_function(wrap_pyfunction!(delta_to_strike, &m)?)?;
-    m.add_function(wrap_pyfunction!(strike_to_delta, &m)?)?;
-    super::volatility_arbitrage::register(py, &m)?;
-    m.setattr(
-        "__all__",
-        PyList::new(
-            py,
-            [
-                "ArbitrageReport",
-                "LocalVolSurface",
-                "SabrCalibrationOutcome",
-                "SabrCalibrator",
-                "SabrParameters",
-                "SabrSmile",
-                "SviParams",
-                "calibrate_svi",
-                "check_surface",
-                "convert_atm_volatility",
-                "delta_to_strike",
-                "get_cube_expiry_slice_vol",
-                "get_cube_expiry_slice_vol_clamped",
-                "get_cube_vol",
-                "get_cube_vol_clamped",
-                "get_fx_delta_pillar_vols",
-                "get_fx_delta_vol",
-                "get_surface_vol",
-                "get_surface_vol_clamped",
-                "materialize_cube_expiry_slice",
-                "materialize_cube_tenor_slice",
-                "materialize_fx_delta_surface",
-                "strike_to_delta",
-            ],
-        )?,
-    )?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+        &[
+            "ArbitrageReport",
+            "LocalVolSurface",
+            "SabrCalibrationOutcome",
+            "SabrCalibrator",
+            "SabrParameters",
+            "SabrSmile",
+            "SviParams",
+            "calibrate_svi",
+            "check_surface",
+            "convert_atm_volatility",
+            "delta_to_strike",
+            "get_cube_expiry_slice_vol",
+            "get_cube_expiry_slice_vol_clamped",
+            "get_cube_vol",
+            "get_cube_vol_clamped",
+            "get_fx_delta_pillar_vols",
+            "get_fx_delta_vol",
+            "get_surface_vol",
+            "get_surface_vol_clamped",
+            "materialize_cube_expiry_slice",
+            "materialize_cube_tenor_slice",
+            "materialize_fx_delta_surface",
+            "strike_to_delta",
+        ],
+        |m| {
+            m.add_class::<PySabrParameters>()?;
+            m.add_class::<PySabrSmile>()?;
+            m.add_class::<PySabrCalibrator>()?;
+            m.add_class::<PySabrCalibrationOutcome>()?;
+            m.add_class::<PySviParams>()?;
+            m.add_class::<PyLocalVolSurface>()?;
+            m.add_function(wrap_pyfunction!(calibrate_svi, m)?)?;
+            m.add_function(wrap_pyfunction!(convert_atm_volatility, m)?)?;
+            m.add_function(wrap_pyfunction!(get_surface_vol, m)?)?;
+            m.add_function(wrap_pyfunction!(get_surface_vol_clamped, m)?)?;
+            m.add_function(wrap_pyfunction!(get_cube_expiry_slice_vol, m)?)?;
+            m.add_function(wrap_pyfunction!(get_cube_expiry_slice_vol_clamped, m)?)?;
+            m.add_function(wrap_pyfunction!(get_cube_vol, m)?)?;
+            m.add_function(wrap_pyfunction!(get_cube_vol_clamped, m)?)?;
+            m.add_function(wrap_pyfunction!(materialize_cube_tenor_slice, m)?)?;
+            m.add_function(wrap_pyfunction!(materialize_cube_expiry_slice, m)?)?;
+            m.add_function(wrap_pyfunction!(get_fx_delta_pillar_vols, m)?)?;
+            m.add_function(wrap_pyfunction!(get_fx_delta_vol, m)?)?;
+            m.add_function(wrap_pyfunction!(materialize_fx_delta_surface, m)?)?;
+            m.add_function(wrap_pyfunction!(delta_to_strike, m)?)?;
+            m.add_function(wrap_pyfunction!(strike_to_delta, m)?)?;
+            super::volatility_arbitrage::register(m)?;
+            Ok(())
+        },
+    )
 }

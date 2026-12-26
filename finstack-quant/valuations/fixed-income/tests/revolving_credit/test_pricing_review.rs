@@ -282,7 +282,7 @@ fn test_floating_rcf_dv01_bumps_forward_curve() {
     // ACT/360 coupons. Parallel zero shifts apply to both curves. The first
     // fixing stays at 4%. Allow a microdollar for differencing two USD 5m PVs.
     let dv01 = result.measures["dv01"];
-    assert!((dv01 - (-154.120_813_012_509_63)).abs() < 1e-6, "{dv01}");
+    assert!((dv01 - (-154.067_781_736_142_93)).abs() < 1e-6, "{dv01}");
 }
 
 #[test]

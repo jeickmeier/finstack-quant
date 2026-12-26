@@ -41,13 +41,10 @@ mod latent_factor;
 mod portfolio_loss;
 mod recovery;
 
-pub use copula::gaussian::GaussianCopula;
-pub use copula::random_factor_loading::RandomFactorLoadingCopula;
 pub use copula::spec::{
     ConditionalDefault, Copula, CopulaSpec, FactorPairIntegrand, PreparedCopula, PreparedMarginal,
 };
-pub use copula::student_t::StudentTCopula;
-pub use copula::two_factor_gaussian::TwoFactorGaussianCopula;
+pub use copula::student_t::student_t_mixing_quadrature;
 pub use error::{Error, Result};
 pub use latent_factor::{
     LatentFactorKind, LatentFactorSpec, LatentMultiFactor, LatentSingleFactor, LatentTwoFactor,
@@ -56,6 +53,5 @@ pub use portfolio_loss::{
     CreditExposure, MAX_PORTFOLIO_LOSS_PATHS, PortfolioLossConfig, PortfolioLossResult,
     TrancheLossStatistics, simulate_portfolio_loss,
 };
-pub use recovery::constant::ConstantRecovery;
 pub use recovery::correlated::CorrelatedRecovery;
 pub use recovery::spec::{RecoveryModel, RecoverySpec};

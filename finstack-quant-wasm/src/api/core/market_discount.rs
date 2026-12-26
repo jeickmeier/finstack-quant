@@ -5,7 +5,7 @@ use finstack_quant_core::market_data::traits::Discounting;
 use std::sync::Arc;
 
 use super::curve_args::js_compounding;
-use crate::utils::wire::js_date;
+use crate::utils::wire::{js_date, js_dated_values, js_parse};
 use crate::utils::{date_to_iso, parse_iso_date, to_js_err};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::DiscountCurve as RustDiscountCurve;
@@ -87,24 +87,42 @@ impl JsDiscountCurve {
     }
 }
 
+wasm_getters!(JsDiscountCurve, DiscountCurve |s| {
+    /// Curve identifier.
+    id -> String = s.inner.id().as_str().to_string();
+    /// Base date as ISO string.
+    base_date as baseDate -> String = date_to_iso(s.inner.base_date());
+    /// Pillar times in years from the base date, strictly increasing.
+    knots -> Box<[f64]> = s.inner.knots().into();
+    /// Discount factor at each pillar, aligned with `knots`.
+    dfs -> Box<[f64]> = s.inner.dfs().into();
+    /// Day count that converts dates to curve time, such as `"act_365f"`.
+    day_count as dayCount -> String = s.inner.day_count().to_string();
+    /// Registered holiday calendar of the curve's time axis (for example
+    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
+    calendar_id as calendarId -> Option<String> = s.inner.calendar_id().map(str::to_owned);
+    /// Interpolation style between pillars, such as `"monotone_convex"`.
+    interp_style as interpStyle -> String = s.inner.interp_style().to_string();
+    /// Extrapolation policy beyond the last pillar, such as `"extend"`.
+    extrapolation -> String = s.inner.extrapolation().to_string();
+    /// Calibration recipe stamped on this curve by the calibration engine.
+    ///
+    /// The same object found under `rate_calibration` in `toJson()`: currency,
+    /// method, curve day count, OIS compounding, curve role and the complete
+    /// typed quote set (rates and spreads as decimals, futures as prices).
+    ///
+    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
+    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
+    rate_calibration as rateCalibration returns "RateCalibrationRecipe | undefined"
+        -> Result<JsValue, JsValue> = match s.inner.rate_calibration() {
+        Some(recipe) => crate::utils::to_js_value(recipe),
+        None => Ok(JsValue::UNDEFINED),
+    };
+});
+
 #[wasm_bindgen(js_class = DiscountCurve)]
 impl JsDiscountCurve {
     /// Construct a discount curve from named options.
-    ///
-    /// # Arguments
-    ///
-    /// * `options` - DiscountCurveOptions object (or its JSON text) with:
-    ///   `id` (curve identifier, the `MarketContext` lookup key); `baseDate`
-    ///   (ISO-8601 `"YYYY-MM-DD"`; knot times are year fractions from it under
-    ///   `dayCount`); `knots` (flat `[t0, df0, t1, df1, …]` array or typed
-    ///   array, `t` in years, `df` strictly positive, even length); `interp`
-    ///   (`"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"`,
-    ///   `"piecewise_quadratic_forward"`); `extrapolation` (`"flat"`,
-    ///   `"extend"`, or `"error"`, which rejects queries outside the pillar
-    ///   range); `dayCount` (used to convert dates to curve time; not inferred
-    ///   from the ID); and optional `calendarId` (registered holiday calendar
-    ///   of the curve's time axis, e.g. `"brbd"`; required with `"bus_252"`).
-    ///   Unknown keys are rejected.
     ///
     /// @returns The constructed `DiscountCurve`.
     /// @throws `TypeError` (kind `invalid_type`) if `options` is not a JSON
@@ -144,9 +162,7 @@ impl JsDiscountCurve {
     ) -> Result<JsDiscountCurve, JsValue> {
         let continuous_rate = js_f64(&continuous_rate, "continuousRate")?;
         let id = js_string(&id, "id")?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
         RustDiscountCurve::flat(
             id,
             js_date(&base_date, "baseDate")?,
@@ -159,16 +175,11 @@ impl JsDiscountCurve {
 
     /// Discount factor at year fraction `t` or on an ISO-8601 date.
     ///
-    /// # Arguments
-    ///
-    /// * `t` - Time from the curve base date in years (`number`, must be non-negative)
-    ///   or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
-    ///
     /// @returns The discount factor from the base date to `t`.
     /// @throws `TypeError` if `t` is neither a number nor a string;
     /// `FinstackError` (kind `validation`) for a malformed date, negative time,
     /// out-of-range `"error"` tail query, or a year fraction that cannot be computed.
-    /// @param t - Time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// @param t - Non-negative time from the curve base date in years (`number`) or an ISO-8601 target date (`"YYYY-MM-DD"`, converted with the curve day count).
     pub fn df(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number | string")] t: JsValue,
@@ -202,19 +213,6 @@ impl JsDiscountCurve {
 
     /// Construct a curve from zero rates (Rust `DiscountCurve::from_zero_rates`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `points` - Flat `[t0, z0, t1, z1, …]` array: times in years and
-    ///   zero rates as decimals (`0.05` is 5%), with strictly increasing times.
-    /// * `compounding` - Compounding of the zero rates: `"continuous"`,
-    ///   `"simple"`, `"periodic(1)"`, `"semi_annual"`, `"quarterly"` or `"monthly"`.
-    /// * `day_count` - Day-count convention label (`"act_365f"`, `"act_360"`, etc.).
-    /// * `interp` - Interpolation style (`"linear"`, `"log_linear"`,
-    ///   `"monotone_convex"`, `"cubic_hermite"`, `"piecewise_quadratic_forward"`).
-    /// * `extrapolation` - Tail extrapolation policy (`"flat"`, `"extend"`, or `"error"`).
-    ///
     /// @returns Curve whose discount factors reproduce every zero rate.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for an empty or odd-length `points`, a malformed date, an
@@ -223,10 +221,10 @@ impl JsDiscountCurve {
     /// @param id - Curve identifier stored on the curve.
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Flat `[t0, z0, t1, z1, …]` array: times in years and zero rates as decimals (`0.05` is 5%), with strictly increasing times.
-    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
-    /// @param dayCount - Explicit curve day-count convention label.
-    /// @param interp - Explicit interpolation style label.
-    /// @param extrapolation - Explicit tail extrapolation policy label.
+    /// @param compounding - Zero-rate compounding: a value from `compoundingPeriodic`, or one of the labels `"continuous"`, `"simple"`, `"semi_annual"`, `"quarterly"`, `"monthly"` and `"periodic(n)"` with `n` periods per year.
+    /// @param dayCount - Explicit curve day-count convention label, such as `"act_365f"` or `"act_360"`.
+    /// @param interp - Explicit interpolation style: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
+    /// @param extrapolation - Explicit tail extrapolation policy: `"flat"`, `"extend"` or `"error"`, which rejects queries outside the pillar range.
     #[wasm_bindgen(js_name = fromZeroRates)]
     pub fn from_zero_rates(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -241,15 +239,9 @@ impl JsDiscountCurve {
         let base_date = js_date(&base_date, "baseDate")?;
         let points = flat_pairs(&js_f64_seq(&points, "points")?, "points")?;
         let compounding = js_compounding(&compounding)?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         RustDiscountCurve::from_zero_rates(
             id,
             base_date,
@@ -265,18 +257,6 @@ impl JsDiscountCurve {
 
     /// Construct a curve from dated discount factors (Rust `DiscountCurve::from_dates`).
     ///
-    /// # Arguments
-    ///
-    /// * `id` - Curve identifier stored on the curve.
-    /// * `base_date` - ISO-8601 valuation date anchoring `t = 0`.
-    /// * `points` - Array of `[isoDate, discountFactor]` pairs with strictly
-    ///   increasing dates on or after `baseDate` and strictly positive
-    ///   discount factors.
-    /// * `day_count` - Day count that converts each date to curve time.
-    /// * `interp` - Explicit interpolation style label.
-    /// * `extrapolation` - Explicit tail extrapolation policy label.
-    /// * `calendar_id` - Optional registered holiday calendar identifier required for calendar-dependent day counts (for example `bus_252`).
-    ///
     /// @returns Curve with one pillar per dated point.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for empty `points`, a malformed date, an unknown
@@ -285,9 +265,9 @@ impl JsDiscountCurve {
     /// @param baseDate - ISO-8601 valuation date anchoring `t = 0`.
     /// @param points - Array of `[isoDate, discountFactor]` pairs with strictly increasing dates on or after `baseDate` and strictly positive discount factors.
     /// @param dayCount - Explicit day count that converts each date to curve time.
-    /// @param interp - Explicit interpolation style label.
-    /// @param extrapolation - Explicit tail extrapolation policy label.
-    /// @param calendarId - Optional holiday calendar identifier, required for calendar-dependent day counts.
+    /// @param interp - Explicit interpolation style: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
+    /// @param extrapolation - Explicit tail extrapolation policy: `"flat"`, `"extend"` or `"error"`, which rejects queries outside the pillar range.
+    /// @param calendarId - Optional registered holiday calendar identifier, required for calendar-dependent day counts such as `"bus_252"`.
     #[wasm_bindgen(js_name = fromDates)]
     pub fn from_dates(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -302,19 +282,10 @@ impl JsDiscountCurve {
     ) -> Result<JsDiscountCurve, JsValue> {
         let id = js_string(&id, "id")?;
         let base_date = js_date(&base_date, "baseDate")?;
-        let points = from_js_json::<Vec<(String, f64)>>(&points, "points")?
-            .into_iter()
-            .map(|(date, df)| Ok((parse_iso_date(&date)?, df)))
-            .collect::<Result<Vec<_>, JsValue>>()?;
-        let day_count = js_string(&day_count, "dayCount")?
-            .parse::<DayCount>()
-            .map_err(to_js_err)?;
-        let interp = js_string(&interp, "interp")?
-            .parse::<InterpStyle>()
-            .map_err(to_js_err)?;
-        let extrapolation = js_string(&extrapolation, "extrapolation")?
-            .parse::<ExtrapolationPolicy>()
-            .map_err(to_js_err)?;
+        let points = js_dated_values(&points, "points")?;
+        let day_count = js_parse::<DayCount>(&day_count, "dayCount")?;
+        let interp = js_parse::<InterpStyle>(&interp, "interp")?;
+        let extrapolation = js_parse::<ExtrapolationPolicy>(&extrapolation, "extrapolation")?;
         let calendar_id = calendar_id
             .as_ref()
             .map(|cal| js_string(cal, "calendarId"))
@@ -335,21 +306,12 @@ impl JsDiscountCurve {
     /// Zero rate at year fraction `t` or on an ISO-8601 date under an explicit
     /// compounding convention (Rust `DiscountCurve::zero_rate` / `DiscountCurve::zero_rate_on_date`).
     ///
-    /// # Arguments
-    ///
-    /// * `t` - Strictly positive time from the curve base date in years (`number`)
-    ///   or an ISO-8601 target date strictly after `baseDate` (`"YYYY-MM-DD"`,
-    ///   measured as the difference between the target and base coordinates
-    ///   on the original source clock).
-    /// * `compounding` - `"continuous"`, `"simple"`, `"periodic(1)"`,
-    ///   `"semi_annual"`, `"quarterly"` or `"monthly"`.
-    ///
     /// @returns The zero rate as a decimal.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
     /// `validation`) for `t <= 0`, a date on or before `baseDate`, a malformed
     /// date, an unknown compounding, or a year fraction that cannot be computed.
     /// @param t - Strictly positive time from the curve base date in years (`number`) or an ISO-8601 target date strictly after `baseDate`. Dated horizons subtract the base coordinate from the target coordinate on the original source clock.
-    /// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+    /// @param compounding - Zero-rate compounding: a value from `compoundingPeriodic`, or one of the labels `"continuous"`, `"simple"`, `"semi_annual"`, `"quarterly"`, `"monthly"` and `"periodic(n)"` with `n` periods per year.
     #[wasm_bindgen(js_name = zeroRate)]
     pub fn zero_rate(
         &self,
@@ -410,11 +372,6 @@ impl JsDiscountCurve {
     /// Forward discount factor between two dates, `df(toDate) / df(fromDate)`
     /// (Rust `DiscountCurve::df_between_dates`).
     ///
-    /// # Arguments
-    ///
-    /// * `from_date` - ISO-8601 start date of the discounting interval.
-    /// * `to_date` - ISO-8601 end date of the discounting interval.
-    ///
     /// @returns The discount factor that brings a cashflow on `toDate` back to
     /// `fromDate`.
     /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
@@ -433,71 +390,6 @@ impl JsDiscountCurve {
         self.inner
             .df_between_dates(from_date, to_date)
             .map_err(to_js_err)
-    }
-
-    /// Curve identifier.
-    #[wasm_bindgen(getter, js_name = id)]
-    pub fn id(&self) -> String {
-        self.inner.id().as_str().to_string()
-    }
-
-    /// Base date as ISO string.
-    #[wasm_bindgen(getter, js_name = baseDate)]
-    pub fn base_date(&self) -> String {
-        date_to_iso(self.inner.base_date())
-    }
-
-    /// Pillar times in years from the base date, strictly increasing.
-    #[wasm_bindgen(getter, js_name = knots)]
-    pub fn knots(&self) -> Box<[f64]> {
-        self.inner.knots().into()
-    }
-
-    /// Discount factor at each pillar, aligned with `knots`.
-    #[wasm_bindgen(getter, js_name = dfs)]
-    pub fn dfs(&self) -> Box<[f64]> {
-        self.inner.dfs().into()
-    }
-
-    /// Day count that converts dates to curve time, such as `"act_365f"`.
-    #[wasm_bindgen(getter, js_name = dayCount)]
-    pub fn day_count(&self) -> String {
-        self.inner.day_count().to_string()
-    }
-
-    /// Registered holiday calendar of the curve's time axis (for example
-    /// `"brbd"` on a `"bus_252"` curve), or `undefined` when none is set.
-    #[wasm_bindgen(getter, js_name = calendarId)]
-    pub fn calendar_id(&self) -> Option<String> {
-        self.inner.calendar_id().map(str::to_owned)
-    }
-
-    /// Interpolation style between pillars, such as `"monotone_convex"`.
-    #[wasm_bindgen(getter, js_name = interpStyle)]
-    pub fn interp_style(&self) -> String {
-        self.inner.interp_style().to_string()
-    }
-
-    /// Extrapolation policy beyond the last pillar, such as `"extend"`.
-    #[wasm_bindgen(getter, js_name = extrapolation)]
-    pub fn extrapolation(&self) -> String {
-        self.inner.extrapolation().to_string()
-    }
-
-    /// Calibration recipe stamped on this curve by the calibration engine.
-    ///
-    /// The same object found under `rate_calibration` in `toJson()`: currency,
-    /// method, curve day count, OIS compounding, curve role and the complete
-    /// typed quote set (rates and spreads as decimals, futures as prices).
-    ///
-    /// @returns The `RateCalibrationRecipe` object, or `undefined` for a curve that was built directly rather than produced by a calibration step.
-    /// @throws FinstackError - If the recipe cannot be converted to a JavaScript object.
-    #[wasm_bindgen(getter, js_name = rateCalibration, unchecked_return_type = "RateCalibrationRecipe | undefined")]
-    pub fn rate_calibration(&self) -> Result<JsValue, JsValue> {
-        match self.inner.rate_calibration() {
-            Some(recipe) => crate::utils::to_js_value(recipe),
-            None => Ok(JsValue::UNDEFINED),
-        }
     }
 }
 

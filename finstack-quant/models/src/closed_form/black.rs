@@ -5,9 +5,9 @@
 //! annuity or unit discount factor; callers multiply by the relevant annuity,
 //! discount factor, notional, or PV01 outside this module.
 //!
-//! Zero volatility or expiry returns intrinsic value for Black-76 prices and
-//! zero or digital-limit values for Greeks. Invalid inputs return `NaN`; use
-//! the checked price/Greeks entrypoints for validation errors.
+//! Zero volatility or expiry returns intrinsic value for Black-76 prices.
+//! The checked price and Greeks entrypoints live beside these kernels in
+//! `forward`; they own validation errors and the absent Greek bundle.
 //!
 //! # Performance Notes
 //!
@@ -451,12 +451,6 @@ pub fn d1_d2_black76(forward: f64, strike: f64, sigma: f64, t: f64) -> (f64, f64
     (d1, d2)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct BlackState {
-    st: f64,
-    d1: f64,
-}
-
 #[inline]
 fn all_finite(values: &[f64]) -> bool {
     values.iter().all(|value| value.is_finite())
@@ -471,19 +465,19 @@ fn valid_black_inputs(forward: f64, strike: f64, sigma: f64, t: f64) -> bool {
         && t >= 0.0
 }
 
+/// Undiscounted Black-76 price on a unit annuity: `F N(d1) - K N(d2)` for a
+/// call and `K N(-d2) - F N(-d1)` for a put.
+///
+/// Zero expiry or volatility gives the intrinsic value. Inputs outside the
+/// lognormal domain give `NaN`; [`super::black76_price`] is the checked form.
 #[inline]
-fn black_state(forward: f64, strike: f64, sigma: f64, t: f64) -> Option<BlackState> {
-    if t <= 0.0 || sigma <= 0.0 || forward <= 0.0 || strike <= 0.0 {
-        return None;
-    }
-
-    let st = sigma * t.sqrt();
-    let (d1, _) = d1_d2_black76(forward, strike, sigma, t);
-    Some(BlackState { st, d1 })
-}
-
-#[inline]
-fn black_unit_price(forward: f64, strike: f64, sigma: f64, t: f64, side: OptionType) -> f64 {
+pub(crate) fn black_unit_price(
+    forward: f64,
+    strike: f64,
+    sigma: f64,
+    t: f64,
+    side: OptionType,
+) -> f64 {
     if !valid_black_inputs(forward, strike, sigma, t) {
         return f64::NAN;
     }
@@ -505,44 +499,6 @@ fn black_unit_price(forward: f64, strike: f64, sigma: f64, t: f64, side: OptionT
     side.intrinsic(forward, strike) + time_value(m, sd, forward.max(strike))
 }
 
-/// Black-76 lognormal call price with unit annuity.
-///
-/// # Arguments
-///
-/// - `forward`: Forward rate or forward price `F`; must be positive for the
-///   lognormal formula.
-/// - `strike`: Strike `K`; must be positive for the lognormal formula.
-/// - `sigma`: Lognormal volatility as an annual decimal, such as `0.20` for 20%.
-/// - `t`: Expiry in years.
-///
-/// # Returns
-///
-/// Returns `F N(d1) - K N(d2)` before multiplying by any annuity, notional, or
-/// discount factor. At zero expiry or volatility returns intrinsic value
-/// `(forward - strike).max(0.0)`. Invalid or non-finite inputs return `NaN`.
-pub(crate) fn black_call(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    black_unit_price(forward, strike, sigma, t, OptionType::Call)
-}
-
-/// Black-76 lognormal put price with unit annuity.
-///
-/// # Arguments
-///
-/// - `forward`: Forward rate or forward price `F`; must be positive for the
-///   lognormal formula.
-/// - `strike`: Strike `K`; must be positive for the lognormal formula.
-/// - `sigma`: Lognormal volatility as an annual decimal.
-/// - `t`: Expiry in years.
-///
-/// # Returns
-///
-/// Returns `K N(-d2) - F N(-d1)` before multiplying by any annuity, notional, or
-/// discount factor. At zero expiry or volatility returns intrinsic value
-/// `(strike - forward).max(0.0)`. Invalid or non-finite inputs return `NaN`.
-pub(crate) fn black_put(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    black_unit_price(forward, strike, sigma, t, OptionType::Put)
-}
-
 /// At extreme scales the forward times deviation or square root of expiry
 /// may overflow before the Gaussian density brings the Greek back in range.
 #[inline]
@@ -554,133 +510,43 @@ pub(super) fn scaled_gamma_vega(forward: f64, d1: f64, sd: f64, t: f64) -> (f64,
     (gamma, vega)
 }
 
-/// Black-76 vega with respect to lognormal volatility.
+/// Undiscounted Black-76 forward delta, gamma and vega on a unit annuity.
 ///
-/// # Arguments
-///
-/// - `forward`: Forward rate or forward price `F`.
-/// - `strike`: Exercise price `K`, expressed in the same rate or price units
-///   as `forward`.
-/// - `sigma`: Lognormal volatility as an annual decimal.
-/// - `t`: Expiry in years.
-///
-/// # Returns
-///
-/// Returns `d price / d sigma` on the same unit-annuity scale as
-/// [`black_call`]. At zero volatility, the ATM right derivative is positive for positive time. Off ATM it is zero.
-/// Returns zero at expiry and NaN for invalid inputs.
-pub(crate) fn black_vega(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    if !valid_black_inputs(forward, strike, sigma, t) {
-        return f64::NAN;
-    }
-    let d1 = match black_state(forward, strike, sigma, t) {
-        Some(state) => state.d1,
-        None if forward.to_bits() == strike.to_bits() && sigma == 0.0 => 0.0,
-        None => return 0.0,
+/// The caller has checked the inputs: finite, with positive levels, volatility
+/// and expiry.
+pub(crate) fn black_unit_greeks(
+    forward: f64,
+    strike: f64,
+    sigma: f64,
+    t: f64,
+    side: OptionType,
+) -> (f64, f64, f64) {
+    let (d1, _) = d1_d2_black76(forward, strike, sigma, t);
+    let sd = sigma * t.sqrt();
+    let delta = match side {
+        OptionType::Call => norm_cdf_or_nan(d1),
+        OptionType::Put => -norm_cdf_or_nan(-d1),
     };
-    let scale = forward * t.sqrt();
     let density = norm_pdf_or_nan(d1);
-    if scale.is_normal() && density.is_normal() {
-        scale * density
+    let (gamma_scale, vega_scale) = (forward * sd, forward * t.sqrt());
+    let gamma = if gamma_scale.is_normal() && density.is_normal() {
+        density / gamma_scale
     } else {
-        scaled_gamma_vega(forward, d1, sigma * t.sqrt(), t).1
-    }
-}
-
-/// Black-76 call delta with respect to the forward.
-///
-/// # Returns
-///
-/// Returns `N(d1)` in the valid lognormal domain. At zero expiry or volatility,
-/// returns the intrinsic digital limit: `1.0` when `forward >= strike`,
-/// otherwise `0.0`. Invalid or non-finite inputs return `NaN`.
-///
-/// # Arguments
-///
-/// * `forward` - Positive forward rate or forward price `F` on the unit-annuity
-///   pricing scale.
-/// * `strike` - Positive option strike `K` in the same units as `forward`.
-/// * `sigma` - Annualized lognormal volatility as a decimal, for example `0.20`.
-/// * `t` - Time to expiry in years.
-pub(crate) fn black_delta_call(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    if !valid_black_inputs(forward, strike, sigma, t) {
-        return f64::NAN;
-    }
-    match black_state(forward, strike, sigma, t) {
-        Some(state) => norm_cdf_or_nan(state.d1),
-        None => {
-            if forward >= strike {
-                1.0
-            } else {
-                0.0
-            }
-        }
-    }
-}
-
-/// Black-76 put delta with respect to the forward.
-///
-/// # Returns
-///
-/// Returns call delta minus one. This is the forward delta of the undiscounted
-/// unit-annuity Black-76 put.
-///
-/// # Arguments
-///
-/// * `forward` - Positive forward rate or forward price `F` on the unit-annuity
-///   pricing scale.
-/// * `strike` - Positive option strike `K` in the same units as `forward`.
-/// * `sigma` - Annualized lognormal volatility as a decimal, for example `0.20`.
-/// * `t` - Time to expiry in years.
-pub(crate) fn black_delta_put(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    if !valid_black_inputs(forward, strike, sigma, t) {
-        return f64::NAN;
-    }
-    match black_state(forward, strike, sigma, t) {
-        Some(state) => -norm_cdf_or_nan(-state.d1),
-        None => black_delta_call(forward, strike, sigma, t) - 1.0,
-    }
-}
-
-/// Black-76 gamma with respect to the forward.
-///
-/// # Returns
-///
-/// Returns `n(d1) / (F sigma sqrt(T))` in the valid lognormal domain and `0.0`
-/// at zero expiry or volatility. Invalid or non-finite inputs return `NaN`.
-///
-/// # Arguments
-///
-/// * `forward` - Positive forward rate or forward price `F` on the unit-annuity
-///   pricing scale.
-/// * `strike` - Positive option strike `K` in the same units as `forward`.
-/// * `sigma` - Annualized lognormal volatility as a decimal, for example `0.20`.
-/// * `t` - Time to expiry in years.
-pub(crate) fn black_gamma(forward: f64, strike: f64, sigma: f64, t: f64) -> f64 {
-    if !valid_black_inputs(forward, strike, sigma, t) {
-        return f64::NAN;
-    }
-    match black_state(forward, strike, sigma, t) {
-        Some(state) => {
-            let scale = forward * state.st;
-            let density = norm_pdf_or_nan(state.d1);
-            if scale.is_normal() && density.is_normal() {
-                density / scale
-            } else {
-                scaled_gamma_vega(forward, state.d1, state.st, t).0
-            }
-        }
-        None => 0.0,
-    }
+        scaled_gamma_vega(forward, d1, sd, t).0
+    };
+    let vega = if vega_scale.is_normal() && density.is_normal() {
+        vega_scale * density
+    } else {
+        scaled_gamma_vega(forward, d1, sd, t).1
+    };
+    (delta, gamma, vega)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::closed_form::{
-        bachelier_call, bachelier_delta_call, bachelier_delta_put, bachelier_gamma, bachelier_put,
-        bachelier_vega, black_shifted_price, bs_price,
-    };
+    use crate::closed_form::bachelier::bachelier_unit_price;
+    use crate::closed_form::{black_shifted_price, bs_price};
     use crate::types::OptionType;
 
     const EPSILON: f64 = 1e-10;
@@ -724,34 +590,21 @@ mod tests {
     }
 
     #[test]
-    fn raw_forward_formulas_do_not_mask_invalid_inputs_at_boundaries() {
-        type ForwardFormula = fn(f64, f64, f64, f64) -> f64;
-        let formulas: [ForwardFormula; 12] = [
-            black_call,
-            black_put,
-            black_delta_call,
-            black_delta_put,
-            black_gamma,
-            black_vega,
-            bachelier_call,
-            bachelier_put,
-            bachelier_delta_call,
-            bachelier_delta_put,
-            bachelier_gamma,
-            bachelier_vega,
-        ];
-        for formula in formulas {
+    fn unit_price_does_not_mask_invalid_inputs_at_boundaries() {
+        for side in [OptionType::Call, OptionType::Put] {
             for base in [[100.0, 100.0, 0.2, 0.0], [100.0, 100.0, 0.0, 1.0]] {
                 for index in 0..4 {
                     for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
                         let mut args = base;
                         args[index] = invalid;
-                        assert!(formula(args[0], args[1], args[2], args[3]).is_nan());
+                        assert!(
+                            black_unit_price(args[0], args[1], args[2], args[3], side).is_nan()
+                        );
                     }
                 }
             }
-            assert!(formula(100.0, 100.0, -0.2, 1.0).is_nan());
-            assert!(formula(100.0, 100.0, 0.2, -1.0).is_nan());
+            assert!(black_unit_price(100.0, 100.0, -0.2, 1.0, side).is_nan());
+            assert!(black_unit_price(100.0, 100.0, 0.2, -1.0, side).is_nan());
         }
     }
 
@@ -762,8 +615,8 @@ mod tests {
         let sigma = 0.20;
         let t = 1.5;
 
-        let call = black_call(forward, strike, sigma, t);
-        let put = black_put(forward, strike, sigma, t);
+        let call = black_unit_price(forward, strike, sigma, t, OptionType::Call);
+        let put = black_unit_price(forward, strike, sigma, t, OptionType::Put);
 
         // 100-digit Gaussian integration of each payoff with unit discount.
         assert!((call - 0.011_073_240_029_441_298).abs() < 1e-14);
@@ -778,8 +631,8 @@ mod tests {
         let sigma = 0.20;
         let t = 1.0;
 
-        let call = black_call(forward, strike, sigma, t);
-        let put = black_put(forward, strike, sigma, t);
+        let call = black_unit_price(forward, strike, sigma, t, OptionType::Call);
+        let put = black_unit_price(forward, strike, sigma, t, OptionType::Put);
 
         assert!((call - 0.003_982_783_727_702_899).abs() < 1e-14);
         assert!((put - 0.003_982_783_727_702_899).abs() < 1e-14);
@@ -798,7 +651,7 @@ mod tests {
         let sigma = 0.20;
         let t = 1.0;
 
-        let vega = black_vega(forward, strike, sigma, t);
+        let vega = black_unit_greeks(forward, strike, sigma, t, OptionType::Call).2;
         // Gaussian density from the same independent series, per unit volatility.
         assert!((vega - 0.016_389_546_714_475_917).abs() < 1e-14);
     }
@@ -809,9 +662,9 @@ mod tests {
         let sigma = 0.20;
         let t = 1.0;
 
-        let delta_itm = black_delta_call(forward, 0.02, sigma, t);
-        let delta_atm = black_delta_call(forward, forward, sigma, t);
-        let delta_otm = black_delta_call(forward, 0.08, sigma, t);
+        let delta_itm = black_unit_greeks(forward, 0.02, sigma, t, OptionType::Call).0;
+        let delta_atm = black_unit_greeks(forward, forward, sigma, t, OptionType::Call).0;
+        let delta_otm = black_unit_greeks(forward, 0.08, sigma, t, OptionType::Call).0;
 
         assert!((delta_itm - 0.999_998_575_761_037_2).abs() < 1e-14);
         assert!((delta_atm - 0.539_827_837_277_029).abs() < 1e-14);
@@ -840,7 +693,7 @@ mod tests {
         let sigma = 0.20;
         let t = 1.0;
 
-        let gamma = black_gamma(forward, strike, sigma, t);
+        let gamma = black_unit_greeks(forward, strike, sigma, t, OptionType::Call).1;
         assert!((gamma - 39.695_254_747_701_17).abs() < 1e-12);
     }
 
@@ -853,7 +706,7 @@ mod tests {
         let shift = 0.03;
 
         // Shifted Black with zero shift should equal regular Black
-        let regular = black_call(forward, strike, sigma, t);
+        let regular = black_unit_price(forward, strike, sigma, t, OptionType::Call);
         let shifted_zero =
             black_shifted_price(forward, strike, sigma, t, 0.0, OptionType::Call).unwrap();
         assert!((regular - 0.000_296_482_378_302_606_35).abs() < 1e-15);
@@ -868,11 +721,22 @@ mod tests {
         let shifted_price =
             black_shifted_price(negative_fwd, strike, sigma, t, shift, OptionType::Call).unwrap();
         assert!((shifted_price - 2.582_117_907_347_949_7e-10).abs() < 1e-20);
-        assert!((black_call(0.02, 0.055, sigma, t) - 2.582_117_907_347_949_7e-10).abs() < 1e-20);
+        assert!(
+            (black_unit_price(0.02, 0.055, sigma, t, OptionType::Call)
+                - 2.582_117_907_347_949_7e-10)
+                .abs()
+                < 1e-20
+        );
         // The shifted price is exactly the leaf price at shifted coordinates.
         assert_eq!(
             shifted_price,
-            black_call(negative_fwd + shift, strike + shift, sigma, t)
+            black_unit_price(
+                negative_fwd + shift,
+                strike + shift,
+                sigma,
+                t,
+                OptionType::Call
+            )
         );
     }
 
@@ -885,20 +749,29 @@ mod tests {
         let sigma = 0.20;
 
         assert_eq!(
-            bachelier_call(forward, strike_itm, sigma, 0.0),
+            bachelier_unit_price(forward, strike_itm, sigma, 0.0, OptionType::Call),
             0.020_000_000_000_000_004
         );
-        assert_eq!(bachelier_call(forward, strike_otm, sigma, 0.0), 0.0);
+        assert_eq!(
+            bachelier_unit_price(forward, strike_otm, sigma, 0.0, OptionType::Call),
+            0.0
+        );
 
         assert_eq!(
-            black_call(forward, strike_itm, sigma, 0.0),
+            black_unit_price(forward, strike_itm, sigma, 0.0, OptionType::Call),
             0.020_000_000_000_000_004
         );
-        assert_eq!(black_call(forward, strike_otm, sigma, 0.0), 0.0);
-
-        assert_eq!(bachelier_put(forward, strike_itm, sigma, 0.0), 0.0);
         assert_eq!(
-            bachelier_put(forward, strike_otm, sigma, 0.0),
+            black_unit_price(forward, strike_otm, sigma, 0.0, OptionType::Call),
+            0.0
+        );
+
+        assert_eq!(
+            bachelier_unit_price(forward, strike_itm, sigma, 0.0, OptionType::Put),
+            0.0
+        );
+        assert_eq!(
+            bachelier_unit_price(forward, strike_otm, sigma, 0.0, OptionType::Put),
             0.020_000_000_000_000_004
         );
     }
@@ -914,15 +787,21 @@ mod tests {
         assert_eq!(d1_d2_black76(forward, forward, 0.0, t), (0.0, 0.0));
 
         assert_eq!(
-            bachelier_call(forward, strike_itm, 0.0, t),
+            bachelier_unit_price(forward, strike_itm, 0.0, t, OptionType::Call),
             0.020_000_000_000_000_004
         );
-        assert_eq!(bachelier_call(forward, strike_otm, 0.0, t), 0.0);
+        assert_eq!(
+            bachelier_unit_price(forward, strike_otm, 0.0, t, OptionType::Call),
+            0.0
+        );
 
         assert_eq!(
-            black_call(forward, strike_itm, 0.0, t),
+            black_unit_price(forward, strike_itm, 0.0, t, OptionType::Call),
             0.020_000_000_000_000_004
         );
-        assert_eq!(black_call(forward, strike_otm, 0.0, t), 0.0);
+        assert_eq!(
+            black_unit_price(forward, strike_otm, 0.0, t, OptionType::Call),
+            0.0
+        );
     }
 }

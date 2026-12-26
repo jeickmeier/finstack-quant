@@ -61,6 +61,7 @@ fn create_test_convertible() -> ConvertibleBond {
         issue_date: issue,
         maturity,
         settlement_days: None,
+        quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         discount_curve_id: "USD-OIS".into(),
         credit_curve_id: None,
         recovery_rate: None,

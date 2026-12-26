@@ -17,6 +17,19 @@
 
 Exact examples verified that a two-node `(+2, −2)` vol-point twist produces first-order P&L of `+4` and curvature of `−8` even though its average move is zero. An independent cash example reconciled `+4` headline P&L to `+1` gross carry, `+2` market price effect and `+1` of changed cash.
 
+## Implementation update on 2026-12-22
+
+The volatility bump is in the surface's own quote unit. `vol_bump` is now
+optional: without it the bump is 0.01 for Black and shifted Black quotes and
+0.0001 for normal quotes, and never more than half the lowest quote. A stated
+bump must be positive and below the lowest quote, or the factor fails. The
+fixed range `[0.0001, 0.20]` is gone. A 100 bp bump had made the factor fail for
+normal quotes below 100 bp and understated vega by about a fifth above it.
+
+Ordinary surfaces still expand along one parallel direction. The node-by-node
+directions and the remaining-volatility partition of the accepted decision are
+open.
+
 ## Observed choice and algorithm
 
 The Taylor route is a hybrid: rates/credit/ordinary vol surfaces use sensitivity expansions at opening state; scalar volatility, FX, inflation, correlation, ordinary market scalars and model parameters use closing-state restore-and-reprice differences. Therefore it is not one uniform multivariate Taylor series.

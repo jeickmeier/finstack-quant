@@ -5,7 +5,7 @@ use crate::capture::DistributionSummary;
 use crate::monte_carlo::convenience::check_pricing_work;
 use crate::monte_carlo::discretization::exact::ExactGbm;
 use crate::monte_carlo::engine::{
-    DiscountedGroup, McEngine, PathInputs, PathScratch, parallel_path_chunks,
+    DiscountedGroup, McEngine, McPricingInputs, PathInputs, PathScratch, parallel_path_chunks,
 };
 use crate::monte_carlo::estimate::Estimate;
 use crate::monte_carlo::greeks::lrm::LrmGreeks;
@@ -16,6 +16,7 @@ use crate::monte_carlo::traits::{Payoff, RandomStream};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::parallel::try_map_ordered;
 use finstack_quant_core::{Error, Result};
 use std::ops::Range;
 
@@ -189,10 +190,16 @@ impl PathDependentPricer {
         let engine = McEngine::new(self.config.engine_config(time_grid));
         let initial_state = [initial_spot];
         let disc = ExactGbm::new();
-        engine.validate_runtime(process, &initial_state, discount_factor, None)?;
-        McEngine::validate_scheme_pairing(process, &disc)?;
-        engine.validate_payoff_schedule(payoff)?;
-        let (disc, correlation) = engine.prepare_run(process, &disc)?;
+        let rng = PhiloxRng::new(self.config.seed);
+        let (disc, correlation) = engine.prepare(&McPricingInputs {
+            rng: &rng,
+            process,
+            disc: &disc,
+            initial_state: &initial_state,
+            payoff,
+            currency,
+            discount_factor,
+        })?;
         let inputs = PathInputs {
             process,
             disc: &disc,
@@ -210,7 +217,6 @@ impl PathDependentPricer {
             .collect();
         let delta_scale = 1.0 / (initial_spot * vol * roots[0]);
         let inv_vol = 1.0 / vol;
-        let rng = PhiloxRng::new(self.config.seed);
 
         let run = |range: Range<usize>| -> Result<Chunk> {
             let mut scratch = PathScratch::new(inputs, payoff, paired);
@@ -240,20 +246,15 @@ impl PathDependentPricer {
             Ok(Chunk { stats, prices })
         };
         let chunks = parallel_path_chunks(count, self.config.chunk_size);
-        #[cfg(not(target_arch = "wasm32"))]
-        let results: Vec<_> = if self.config.use_parallel {
-            use rayon::prelude::*;
-            chunks.into_par_iter().map(run).collect()
+        let chunks = if self.config.use_parallel {
+            try_map_ordered(chunks, run)?
         } else {
-            chunks.into_iter().map(run).collect()
+            chunks.into_iter().map(run).collect::<Result<Vec<_>>>()?
         };
-        #[cfg(target_arch = "wasm32")]
-        let results: Vec<_> = chunks.into_iter().map(run).collect();
 
         let mut combined: [OnlineStats; 3] = std::array::from_fn(|_| OnlineStats::new());
         let mut prices = Vec::with_capacity(count);
-        for result in results {
-            let chunk = result?;
+        for chunk in chunks {
             for (stats, part) in combined.iter_mut().zip(&chunk.stats) {
                 stats.merge(part)?;
             }
@@ -266,7 +267,7 @@ impl PathDependentPricer {
         let price = MoneyEstimate::from_estimate(estimate(&price)?, currency)?;
         Ok(LrmGreeks {
             price,
-            price_distribution: DistributionSummary::from_buffer(
+            price_distribution: DistributionSummary::from_values(
                 &mut prices,
                 currency,
                 "estimator_groups",

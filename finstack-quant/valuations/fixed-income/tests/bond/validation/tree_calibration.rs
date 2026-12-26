@@ -9,6 +9,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
+use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fixed_income::bond::Bond;
 use finstack_quant_valuations_fixed_income::bond::pricing::tree::BondValuator;
@@ -83,11 +84,7 @@ fn test_tree_calibrates_to_curve() {
         .unwrap();
         let valuator = BondValuator::new(zero, &market, as_of, t, 100).unwrap();
         let tree_df = tree
-            .price(
-                0.0,
-                finstack_quant_core::math::Compounding::Continuous,
-                &valuator,
-            )
+            .price(LatticeSpread::continuous(0.0), &valuator)
             .unwrap();
 
         assert!(

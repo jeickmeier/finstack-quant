@@ -1,5 +1,12 @@
 """Runtime coverage for ``finstack_quant.models.credit.migration`` bindings."""
 
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import polars as pl
+import pyarrow as pa
 import pytest
 
 from finstack_quant.models.credit import migration
@@ -141,13 +148,75 @@ def test_labeled_transition_matrix_validates_label_order_in_rust() -> None:
         migration.TransitionMatrix.from_labeled(duplicate, duplicate, rows, 1.0)
 
 
+LABELS = ["BBB", "B", "D"]
+# Row- and column-ordered as LABELS. P(BBB defaults) = 0.0018, P(B defaults) = 0.04.
+TRANSITION = [[0.9482, 0.05, 0.0018], [0.06, 0.90, 0.04], [0.0, 0.0, 1.0]]
+GENERATOR = [[-0.06, 0.05, 0.01], [0.04, -0.10, 0.06], [0.0, 0.0, 0.0]]
+# Alphabetical order, the order ``DataFrame.pivot`` returns.
+ALPHABETICAL = ["B", "BBB", "D"]
+
+
+def _pandas(values: list[list[float]], order: list[str]) -> pd.DataFrame:
+    return pd.DataFrame(values, index=LABELS, columns=LABELS).loc[order, order]
+
+
+def _pandas_columns_only(values: list[list[float]], order: list[str]) -> pd.DataFrame:
+    return _pandas(values, order).reset_index(drop=True)
+
+
+def _pandas_rows_only(values: list[list[float]], order: list[str]) -> pd.DataFrame:
+    return _pandas(values, order).set_axis(range(len(order)), axis=1)
+
+
+def _polars(values: list[list[float]], order: list[str]) -> pl.DataFrame:
+    return pl.DataFrame(_pandas_columns_only(values, order).to_dict("list"))
+
+
+def _arrow(values: list[list[float]], order: list[str]) -> pa.Table:
+    return pa.table(_pandas_columns_only(values, order).to_dict("list"))
+
+
+@pytest.mark.parametrize("frame", [_pandas, _pandas_columns_only, _pandas_rows_only, _polars, _arrow])
+def test_matrix_constructors_check_the_labels_of_a_frame(frame: Callable[..., Any]) -> None:
+    scale = migration.RatingScale.custom(LABELS)
+    constructors = [
+        (TRANSITION, lambda data: migration.TransitionMatrix(scale, data, 1.0)),
+        (TRANSITION, lambda data: migration.TransitionMatrix.from_labeled(LABELS, LABELS, data, 1.0)),
+        (GENERATOR, lambda data: migration.GeneratorMatrix(scale, data)),
+    ]
+    for values, build in constructors:
+        assert build(frame(values, LABELS)).to_rows() == build(values).to_rows()
+        with pytest.raises(ValueError, match=r"data (rows|columns) are labelled .*B.*BBB.*D.* but"):
+            build(frame(values, ALPHABETICAL))
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        pd.DataFrame(TRANSITION),
+        pl.DataFrame(np.array(TRANSITION)),
+        pa.table(np.array(TRANSITION).T.tolist(), names=["0", "1", "2"]),
+    ],
+)
+def test_a_frame_without_labels_is_read_by_position(frame: object) -> None:
+    scale = migration.RatingScale.custom(LABELS)
+    assert migration.TransitionMatrix(scale, frame, 1.0).to_rows() == TRANSITION
+
+
+def test_default_positions_do_not_hide_a_reordered_numeric_scale() -> None:
+    scale = migration.RatingScale.custom(["1", "0"])
+    ordered = pd.DataFrame([[0.9, 0.1], [0.0, 1.0]], index=[1, 0], columns=[1, 0])
+    assert migration.TransitionMatrix(scale, ordered, 1.0).probability("1", "0") == 0.1
+    with pytest.raises(ValueError, match="data rows are labelled"):
+        migration.TransitionMatrix(scale, ordered.sort_index().sort_index(axis=1), 1.0)
+
+
 def test_dataframe_transition_matrix_cannot_relabel_an_explicit_scale() -> None:
-    import pandas
 
     labels = ["A", "B", "D"]
     permuted = ["B", "A", "D"]
     rows = [[0.90, 0.08, 0.02], [0.10, 0.80, 0.10], [0.0, 0.0, 1.0]]
-    frame = pandas.DataFrame(rows, index=permuted, columns=permuted)
+    frame = pd.DataFrame(rows, index=permuted, columns=permuted)
     scale = migration.RatingScale.custom(labels)
     with pytest.raises(ValueError, match="scale mismatch"):
         migration.TransitionMatrix.from_dataframe(frame, 1.0, scale)

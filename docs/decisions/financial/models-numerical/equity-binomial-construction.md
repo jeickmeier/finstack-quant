@@ -1,7 +1,16 @@
 # MODELS-NUMERICAL-001: CRR and strike-centered Leisen–Reimer construction
 
+> **Amended 2026-12-22 (owner approved even-step Leisen–Reimer).**
+> Leisen–Reimer now takes any positive step count. Odd counts keep
+> Peizer–Pratt method 2 unchanged. Even counts invert the binomial tail
+> exactly (clause 14). The equity and commodity pricers had switched to CRR
+> whenever a dividend or exercise date forced an even count. The method then
+> changed with the reduced day count, so one-day theta differenced two
+> methods, and CRR's strike sawtooth entered gamma. Clauses 4, 14, 15, 17
+> and 25 are amended.
+
 - Decision status: **Accepted — complete package, 2026-11-11**.
-- Implementation status: Observed in the owning paths identified below. 2026-12-10: the unused CRR tree type, `TreeType` selector and the `price_european` / `price_bermudan` wrappers were removed (dead-code audit); `BinomialTree` is Leisen–Reimer only and European/Bermudan pricing goes through `price_at_nodes`.
+- Implementation status: Observed in the owning paths identified below. `BinomialTree::new` builds Leisen–Reimer and is the only construction the instrument pricers select. `BinomialTree::crr` is a library choice, removed 2026-12-10 and restored 2026-12-19. European and Bermudan pricing goes through `price_at_nodes`.
 - Validation status: Source and caller paths inspected. Independent Decimal finite-lattice sums, backward recursions and limit checks were executed. Production pricing, risk and host qualification remain open.
 - Audit date: 2026-11-05. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; exact scope ledger in [coverage.json](coverage.json).
 
@@ -30,10 +39,9 @@
    payment or margin timing belong to the product.
 
 4. **Require a checked literal interval count.** A live
-   lattice configuration has positive N. Require
-   odd N for LR, including deterministic requests
-   using that configuration. Admit both parities for
-   CRR. Validate the selected method and count at
+   lattice configuration has positive N. Admit both
+   parities for LR and CRR, including deterministic
+   requests. Validate the selected method and count at
    construction and ingress. Remove LR's even-to-odd
    adjustment and unchecked mutable configuration.
 
@@ -121,8 +129,10 @@
     Preserve their separation and sign without
     an unnecessary spot ratio or squared volatility.
 
-14. **Select Peizer–Pratt method 2.** With the literal
-    odd count N, use
+14. **Invert the majority probability by parity.** P(z) is
+    the up weight for which a strict majority of the N
+    moves, `j=floor(N/2)+1`, is up with probability
+    `Phi(z)`. For odd N use Peizer–Pratt method 2 (PP2),
     `c=(N+1/6)/(N+1/3+0.1/(N+1))^2`.
     For ordinate z set `beta=c*z^2` and
     `R=sqrt(-expm1(-beta))`. The larger weight is
@@ -131,9 +141,16 @@
     the larger for z>0 and the smaller for z<0.
     At z=0 both are one half. Preserve the small
     ordinate scale when its square underflows.
+    PP2 approximates a tail that is symmetric at
+    one half, which holds for odd N only. For even N
+    solve `I_P(j,N-j+1)=Phi(z)` exactly, on log scale
+    for the smaller weight. The European premium then
+    equals Black–Scholes at every even N. Never
+    choose j from the inputs: a data-dependent cell
+    would put a jump into bumped and rolled reprices.
 
 15. **Use the paired LR weights for spot and stock
-    moments.** Write P(z) for the PP2 up weight
+    moments.** Write P(z) for the clause 14 up weight
     and Q(z) for its complement. Set
     `p=P(d2), q_down=Q(d2)` and
     `u=exp(b)*P(d1)/P(d2)`,
@@ -154,11 +171,15 @@
     Use the paired branch formulas directly for
     opposite signs. Resolve positive movement and
     rare branch scale before rounding a diagnostic.
+    For even N subtract the two solved log weights.
+    Beyond `|d|=1e4` that difference is lost to
+    rounding, so take the small ratio as `-m/s`,
+    with s the shape of its tail in clause 14.
 
 17. **Keep LR's strike-specific geometry explicit.**
-    For positive volatility and odd N the middle
-    terminal nodes of the modeled multiplicative
-    underlying bracket its reference strike K.
+    For positive volatility the terminal nodes with
+    `floor(N/2)` and `floor(N/2)+1` up moves of the modeled
+    multiplicative underlying bracket its reference strike K.
     The construction depends on the strike.
     Qualify cross-strike prices and finite-difference
     risks as repricings on their selected lattices.
@@ -240,8 +261,9 @@
     survivor drift, recovery and credit cash with
     the convertible owner. Update actual Python
     and WASM product pricing and risk, controls,
-    schema and parity. Odd counts apply only when
-    LR is selected. Lattice runtime state remains
+    schema and parity. Event dates fix the parity of
+    the count and never select the construction: one
+    law serves every valuation date. Lattice runtime state remains
     Rust-only.
 
 26. **Keep finite-grid accuracy with the chosen use.**

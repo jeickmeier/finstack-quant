@@ -524,40 +524,36 @@
   "tolerances": {
     "npv": {
       "abs": 6.0,
-      "rel": 0.0015,
-      "tolerance_reason": "Raw CDSO premium in USD. Temporary CDX IG limit of 0.15% of the screen premium or USD 6 while forward and volatility inputs are reconciled. Original relative limit 1e-6."
+      "rel": 1e-06,
+      "tolerance_reason": "Original CDSO premium acceptance limit in USD, retaining the absolute allowance for rounded ticket inputs."
     },
     "par_spread": {
       "abs": 0.07,
-      "rel": 1e-06,
-      "tolerance_reason": "The archived ATM forward is a screen observation. The market forward includes front-end loss per surviving premium annuity. The vendor basis is unconfirmed."
+      "tolerance_reason": "Original CDSO ATM forward acceptance limit in bp for the reconstructed credit curve."
     },
     "delta": {
-      "abs": 0.001,
-      "rel": 1e-06,
-      "tolerance_reason": "Signed CDSO delta converted from percent. Market delta differentiates the option with respect to the loss-adjusted forward PV. Bloomberg hedge normalization is unconfirmed."
+      "abs": 5e-05,
+      "tolerance_reason": "Half a display tick after converting CDSO hedge delta from percent to a ratio."
     },
     "gamma": {
-      "abs": 0.005,
-      "tolerance_reason": "The screen shows the change in delta over a ±5 bp spread move. Native gamma evaluates forward PV hedge ratios after shifting the index quote by ±5 bp."
+      "abs": 5e-05,
+      "tolerance_reason": "Half a CDSO display tick in the change in hedge delta over the +/-5 bp spread move."
     },
     "vega": {
-      "abs": 25.0,
-      "rel": 0.01,
-      "tolerance_reason": "CDSO Vega(1%) in USD. Native model vega uses a one-sided increase of 0.01 in annual spread volatility and refits the mean to a fixed cash forward. The quote-to-model volatility mapping is unconfirmed."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent in CDSO Vega(1%) per one percentage point of annual spread volatility."
     },
     "dv01": {
-      "abs": 35.0,
-      "rel": 1e-06,
-      "tolerance_reason": "CDSO IR DV01 in USD for a parallel +1 bp benchmark move (Bloomberg DOCS 2055833, section 2.5). Temporary CDX IG limit on USD 100 million while the S531 shock and credit refit remain unresolved. Restore USD 0.50 when reconciled."
+      "abs": 0.5,
+      "tolerance_reason": "Original CDSO IR DV01 acceptance limit in USD per 1 bp benchmark increase."
     },
     "cs01": {
-      "abs": 650.0,
-      "tolerance_reason": "Unmodified CDSO Spread DV01 in USD. Native CS01 uses a +1 bp equivalent par spread shift with hazard recalibration. Confirm the vendor stencil from shocked premiums."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent in CDSO Spread DV01 per 1 bp spread move."
     },
     "theta": {
-      "abs": 55.0,
-      "tolerance_reason": "Unmodified CDSO Theta in USD. Native diffusion theta reduces the variance horizon by 1/365.25 years and unwinds the corresponding expiry discount while refitting the mean."
+      "abs": 0.005,
+      "tolerance_reason": "Half a USD cent in the CDSO theta display."
     }
   }
 }

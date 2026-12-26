@@ -7,7 +7,8 @@ use super::{
     DirtyPriceCalculator, DiscountMarginCalculator, EmbeddedOptionValueCalculator,
     EmbeddedOptionVegaCalculator, GSpreadCalculator, ISpreadCalculator,
     JapaneseSimpleYieldCalculator, MacaulayDurationCalculator, ModifiedDurationCalculator,
-    OasCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator, ZSpreadCalculator,
+    OasCalculator, PricePctCalculator, YieldDv01Calculator, YtmCalculator, YtwCalculator,
+    ZSpreadCalculator,
 };
 use crate::bond::pricing::quote_conversions::{WorkoutPath, YieldCompounding, street_flow_times};
 use finstack_quant_core::dates::Date;
@@ -29,6 +30,14 @@ pub(crate) fn active_model(
 pub(crate) fn oas_pinned(mut bond: crate::bond::Bond, oas: f64) -> crate::bond::Bond {
     crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut bond);
     bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(oas);
+    bond
+}
+
+/// `bond` with its price-driving quotes replaced by a spread (decimal) on top of
+/// the default model.
+pub(crate) fn curve_fit_pinned(mut bond: crate::bond::Bond, spread: f64) -> crate::bond::Bond {
+    crate::bond::pricing::quote_conversions::clear_price_driving_overrides(&mut bond);
+    bond.curve_fit_spread = Some(spread);
     bond
 }
 
@@ -230,8 +239,8 @@ pub(crate) fn register_bond_metrics(
             (Accrued, AccruedInterestCalculator),
             (DirtyPrice, DirtyPriceCalculator),
             (CleanPrice, CleanPriceCalculator),
-            (CleanPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Clean),
-            (DirtyPricePct, finstack_quant_valuations_core::metrics::PricePctCalculator::Dirty),
+            (CleanPricePct, PricePctCalculator::Clean),
+            (DirtyPricePct, PricePctCalculator::Dirty),
             (Ytm, YtmCalculator::Bond(YieldCompounding::Street)),
             (OptionFreeYtm, YtmCalculator::OptionFree),
             (Ytw, YtwCalculator),

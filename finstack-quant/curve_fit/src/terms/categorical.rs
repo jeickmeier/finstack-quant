@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::solve::dot;
 use crate::spec::Unseen;
 
 /// A categorical term prepared on its training rows: one cohort's, or
@@ -119,10 +120,7 @@ impl CategoricalState {
         (0..self.levels.len())
             .map(|level| {
                 self.row(level, &mut row);
-                row.iter()
-                    .zip(free)
-                    .map(|(weight, value)| weight * value)
-                    .sum()
+                dot(&row, free)
             })
             .collect()
     }

@@ -597,7 +597,7 @@ class BetaResult(_FactoryOnly):
         Returns
         -------
         float
-            Decimal probability (``0.95`` for the 95% interval). The bounds
+            Always ``0.95``: the regression reports the 95% interval only. The bounds
             are ``beta ± t(n_obs - 2, (1 + confidence_level) / 2) * std_err``.
 
         Notes

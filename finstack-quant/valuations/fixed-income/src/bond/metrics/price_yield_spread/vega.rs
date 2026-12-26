@@ -1,6 +1,6 @@
 //! Signed holder cash sensitivity of embedded exercise rights per +0.01 model sigma.
 
-use super::embedded_option_value::{holder_option_value, resolve_oas_decimal};
+use super::embedded_option_value::{held_at_oas, holder_option_value};
 use crate::bond::Bond;
 use crate::bond::pricing::tree::{TreeModelChoice, bond_tree_config};
 use finstack_quant_core::Error;
@@ -64,7 +64,6 @@ fn holder_option_value_at_vol(
     context: &MetricContext,
     model: ModelKey,
     channel: ShortRateSigma,
-    oas_decimal: f64,
     volatility: f64,
 ) -> finstack_quant_core::Result<f64> {
     let mut bumped = bond.clone();
@@ -80,11 +79,7 @@ fn holder_option_value_at_vol(
     }
     // The straight leg keeps the bumped rate volatility and every credit-model
     // input, so it is valued under the same stochastic rates-credit process.
-    holder_option_value(
-        context,
-        crate::bond::metrics::oas_pinned(bumped, oas_decimal),
-        model,
-    )
+    holder_option_value(context, bumped, model)
 }
 
 /// A one-sided move is admissible only when the full lower side crosses zero.
@@ -135,10 +130,9 @@ impl MetricCalculator for EmbeddedOptionVegaCalculator {
                 "embedded_option_vega cannot change the rates-credit stochastic axes".into(),
             ));
         }
-        let oas_decimal = resolve_oas_decimal(bond, context)?;
-        let up = holder_option_value_at_vol(bond, context, model, channel, oas_decimal, up_vol)?;
-        let down =
-            holder_option_value_at_vol(bond, context, model, channel, oas_decimal, down_vol)?;
+        let held = held_at_oas(bond.clone(), context)?;
+        let up = holder_option_value_at_vol(&held, context, model, channel, up_vol)?;
+        let down = holder_option_value_at_vol(&held, context, model, channel, down_vol)?;
         // E is the matched holder difference in whole native currency on each
         // side. The reporting increment is independent of the calculation step.
         let cash_vega = (up - down) / (up_vol - down_vol) * 0.01;
@@ -236,16 +230,17 @@ mod tests {
             },
         ));
 
-        // Independent Gaussian quadrature on both factors, 2% hazard,
-        // 40% recovery and 0.5% hazard volatility. At 0.5% and 2.5% rate
-        // volatility the Jan 1 call costs USD 13.772 and 34.013. Allowing
-        // exercise on Jan 2 as well gives USD 13.774 and 34.026 for the
-        // floor. USD 1.10 rounds up five Monte Carlo standard errors at
-        // the default 20,000 independent estimators.
-        for (label, instrument, expected) in [
-            ("call", bond, -10.120),
-            ("return floor", floor_only, -10.126),
-        ] {
+        // An OAS of 0 discounts the promised cash at the risk-free rate, with
+        // a spread that moves by 60% of the 0.5% hazard volatility. Neither
+        // factor reverts, so their sum is one normal factor of volatility
+        // sqrt(rate^2 + 0.3%^2), integrated independently on a Gaussian grid.
+        // At 0.5% and 2.5% rate volatility the Jan 1 call costs USD 33.833
+        // and 49.889. Allowing exercise on Jan 2 as well gives USD 33.833 and
+        // 49.899 for the floor. USD 0.75 is five Monte Carlo standard errors
+        // at the default 20,000 independent estimators.
+        for (label, instrument, expected) in
+            [("call", bond, -8.028), ("return floor", floor_only, -8.033)]
+        {
             let result = instrument
                 .price_with_metrics(
                     &market,
@@ -255,7 +250,7 @@ mod tests {
                 )
                 .unwrap_or_else(|error| panic!("{label} vega failed: {error}"));
             let vega = result.measures[&MetricId::EmbeddedOptionVega];
-            assert!((vega - expected).abs() < 1.10, "{label} vega {vega}");
+            assert!((vega - expected).abs() < 0.75, "{label} vega {vega}");
         }
     }
 
@@ -378,9 +373,11 @@ mod tests {
             }],
             puts: vec![],
         });
-        let model = InstrumentPricingOverrides::default()
+        let mut model = InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
+        model.model_config.oas_quote_compounding =
+            Some(finstack_quant_core::math::Compounding::Continuous);
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")

@@ -256,12 +256,12 @@ public = [
     "build_cashflow_schedule",
     "sculpt_debt",
 ]
-note = "Typed submodules (builder/accrual/aggregation/fixings/schema; the CashFlow/CFKind/CashFlowAccrual row types live in finstack_quant.core.cashflow) plus build_cashflow_schedule. CashFlowSchedule::dated_flows is bound as a method on CashFlowSchedule in both hosts. Rust-only at the crate root (deliberately unbound): the JSON-bridge spec types CashflowScheduleBuildSpec / CouponLegSpec / PaymentProgramSpec / MarginStepSpec / PaymentStepSpec / DatedFlowJson (Python passes a dict to build_cashflow_schedule; WASM passes an object or JSON), the CashflowProvider / CashflowScheduleSource traits and their ScheduleBuildOpts / schedule_from_dated_flows / schedule_from_classified_flows adapters (hosts build schedules via CashFlowSchedule.builder(), CashFlowSchedule.from_flows(), or build_cashflow_schedule()), and the in-place CashFlowSchedule mutators update_flows / retain_flows / push_flow / into_flows (host wrappers are frozen; rebuild via from_flows instead)."
+note = "Typed submodules (builder/accrual/aggregation/fixings/schema; the CashFlow/CFKind/CashFlowAccrual row types live in finstack_quant.core.cashflow) plus build_cashflow_schedule. CashFlowSchedule::dated_flows is bound as a method on CashFlowSchedule in both hosts. Rust-only at the crate root (deliberately unbound): the JSON-bridge spec types CashflowScheduleBuildSpec / CouponLegSpec / PaymentProgramSpec / MarginStepSpec / PaymentStepSpec / DatedFlowJson (Python passes a dict to build_cashflow_schedule; WASM passes an object or JSON), the CashflowProvider / CashflowScheduleSource traits and their ScheduleBuildOpts / schedule_from_dated_flows / schedule_from_classified_flows adapters (hosts build schedules via CashFlowSchedule.builder(), CashFlowSchedule.from_flows(), or build_cashflow_schedule()), and CashFlowSchedule::into_flows / into_parts (hosts rebuild via from_flows)."
 
 [crates.cashflows.modules]
 fixings     = { python = "finstack_quant.cashflows.fixings",     status = "exists", note = "Typed raw rate/FX observations and atomic crossed-fixing materialization. Scenario rolls invoke the same Rust helper; WASM binds it as cashflows.materializeFixings over CashFlowSchedule handles or schedule JSON." }
 accrual     = { python = "finstack_quant.cashflows.accrual",     status = "exists", note = "Typed accrual engine" }
-aggregation = { python = "finstack_quant.cashflows.aggregation", status = "exists", note = "Typed period rollups and currency-checked totals. In Python, aggregation.calendar_year_ladder returns list[tuple[int, float, float, float]] over parallel arrays while CashFlowSchedule.calendar_year_ladder returns an ArrowTable view alongside to_arrow()/to_pandas()/to_polars(). Rust-only: repayment_life measures ACT/365F life on owner-qualified repayment weights." }
+aggregation = { python = "finstack_quant.cashflows.aggregation", status = "exists", note = "Typed period rollups, currency-checked totals and the payment-year cash ladder. Python returns the ladder as an ArrowTable built by the Rust-only calendar_year_ladder_table; WASM returns the CalendarYearCash rows. Rust-only: repayment_life measures ACT/365F life on owner-qualified repayment weights." }
 builder     = { python = "finstack_quant.cashflows.builder",     status = "exists", note = "Typed spec + builder + schedule surface; the program spec is built from a dict by finstack_quant.cashflows.build_cashflow_schedule" }
 schema      = { python = "finstack_quant.cashflows.schema",      status = "exists", note = "Registry-backed index/get/validate over published cashflow schemas" }
 sculpting   = { python = "finstack_quant.cashflows",             status = "flattened", note = "DSCR / target-coverage debt sculpting solver (sculpt_debt and SculptedDebtResult) flattened at finstack_quant.cashflows; WASM exposes cashflows.sculptDebt over SculptingRequest wire objects" }
@@ -274,7 +274,7 @@ sculpting   = { python = "finstack_quant.cashflows",             status = "flatt
 # FloatingRateObservation}, overnight {OvernightObservationSchedule,
 # OvernightObservationSlice, OvernightRateAccumulator, OvernightRateConstraints,
 # OvernightRateReplay, overnight_day_count_basis} and rate_helpers
-# {FloatingRateParams, project_floating_rate, project_index_rate,
+# {FloatingRateParams, project_index_rate,
 # project_overnight_rate, calculate_floating_rate, observed_index_fixing,
 # apply_bp_bounds} (pricer coupon-replay plumbing; raw observations are exposed
 # through fixings.ProjectedFixing); periods {SchedulePeriod, BuildPeriodsParams,
@@ -284,7 +284,7 @@ sculpting   = { python = "finstack_quant.cashflows",             status = "flatt
 # (spec internals reachable through the spec types); and the
 # credit-rate helpers psa_cpr /
 # PSA_RAMP_MONTHS / PSA_TERMINAL_CPR / SDA_PEAK_CDR.
-note = "Typed CashFlowBuilder includes build_as_of / buildAsOf for explicit fixing cutoffs and matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including signed settlement_cash, cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
+note = "Typed CashFlowBuilder matches the Rust coupon-program methods (including fixed_to_float and float_margin_steps). Rust-only: floating_step_cf and coupon_type_steps, which the term loan and revolver compilers use to change a spread or settlement type without moving a coupon date; hosts reach them through those instruments. Its add_principal_event / addPrincipalEvent takes one PrincipalEventSpec dict or object, the same shape as an item in principal_events, including signed settlement_cash, cap_to_outstanding and application_order. WASM binds CashFlowSchedule / CashFlowBuilder as classes, and the spec types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
 public = [
     "AmortizationSpec", "CashFlowBuilder", "CashFlowMeta", "CashFlowSchedule", "CouponType",
     "DefaultModelSpec", "FeeAccrualBasis", "FeeBase",
@@ -304,7 +304,7 @@ public = ["ProjectedFixing", "materialize_fixings"]
 public = ["AccrualConfig", "AccrualIndex", "ExCouponRule", "accrued_interest_amount"]
 
 [crates.cashflows.module_symbols.aggregation]
-public = ["PeriodAggregation", "aggregate_by_period", "aggregate_cashflows_checked", "calendar_year_ladder"]
+public = ["PeriodAggregation", "aggregate_by_period", "calendar_year_ladder", "cash_total"]
 
 [crates.cashflows.module_symbols.schema]
 public = ["get", "index", "validate"]
@@ -599,7 +599,6 @@ public = [
     "hw1f_caplet_forward_rate_normal_vol",
     "hw1f_convexity_adjustment",
     "hw1f_zcb_option_price",
-    "hw_bond_vol",
 ]
 
 [crates.models.module_symbols.volatility]
@@ -816,12 +815,10 @@ public = [
 # `ValueError`. `CopulaSpec.student_t(degrees_of_freedom)` mirrors the Rust
 # `StudentT { degrees_of_freedom }` field. Both hosts take marginal PD and
 # complete factor draws. Rust tranche integration reuses PreparedMarginal.
-# Rust-only: the concrete copula
-# structs (`GaussianCopula`, `StudentTCopula`, `RandomFactorLoadingCopula`,
-# `TwoFactorGaussianCopula`) and recovery structs (`ConstantRecovery`,
-# `CorrelatedRecovery`) are reached through `CopulaSpec.build()` /
-# `RecoverySpec.build()`; its removed location shortcut is replaced by the
-# built model mean; sample_recovery and has_idiosyncratic_dispersion map directly.
+# Rust-only: `student_t_mixing_quadrature` and the recovery struct
+# `CorrelatedRecovery`, reached through `RecoverySpec.build()`; its removed
+# location shortcut is replaced by the built model mean; sample_recovery and
+# has_idiosyncratic_dispersion map directly.
 # `NearestCorrelationOpts` is flattened into
 # `nearest_correlation(max_iter=, tol=)`. `PortfolioLossResult` deserializes
 # through `PortfolioLossResult::from_losses` in both hosts, sharing the exact
@@ -2799,7 +2796,6 @@ js = "models.rates.dtsm"
 types = { FactorTimeSeries = "FactorTimeSeries", YieldForecast = "YieldForecast", YieldPcaView = "YieldPcaView" }
 
 [parity.modules."finstack_quant.models.rates.hull_white"]
-# hw_bond_vol and the schedule method share the checked volatility calculation.
 # hw1f_zcb_option_price uses the checked Black-76 kernel in both hosts.
 # HullWhiteParams schedule reads use get_sigma/get_times/get_values in Rust and Python;
 # WASM exposes getSigma/getTimes/getValues methods. The volatility JSON shape is unchanged.
@@ -3133,7 +3129,7 @@ poolReportTable = "twin of Python PoolReport.to_arrow / to_pandas (WASM reports 
 excluded = { dates = "literal", row = "literal" }
 
 [parity.members."finstack_quant.valuations.composite.CompositeInstrument"]
-# attributes reads the required nested spec.attributes field on the wire value.
+# id and attributes read the required spec.id and spec.attributes fields on the wire value.
 excluded = { id = "literal", attributes = "literal", execution_trades_table = "arrow" }
 renames = { rebalance = { js = "valuations.composite.rebalance", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, primitive_exposures = { js = "valuations.composite.primitiveExposures", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, execution_trades = { js = "valuations.composite.executionTrades", reason = "WASM composite values are plain objects; the Rust method is the free function taking the object" }, market_dependencies = { js = "valuations.composite.marketDependencies", reason = "The WASM function merges dependencies across the resolved composite via the Rust Instrument trait" }, default_model = { js = "valuations.composite.defaultModel", reason = "The WASM function returns the canonical Rust Instrument default model for the resolved composite" } }
 
@@ -3193,8 +3189,8 @@ renames = { fixed_rate_bond = { js = "valuations.instruments.poolAssetFixedRateB
 renames = { total_size = { js = "valuations.instruments.trancheStructureTotalSize", reason = "The WASM free function evaluates the Rust operation on a TrancheStructure wire value" }, from_balances = { js = "valuations.instruments.trancheStructureFromBalances", reason = "WASM `TrancheStructure` values are plain objects; the Rust constructor or method is a free function" } }
 
 [parity.members."finstack_quant.valuations.instruments.AssetPool"]
-renames = { assets_by_industry = { js = "valuations.instruments.assetPoolAssetsByIndustry", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, assets_by_obligor = { js = "valuations.instruments.assetPoolAssetsByObligor", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, diversity_score = { js = "valuations.instruments.assetPoolDiversityScore", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, performing_balance = { js = "valuations.instruments.assetPoolPerformingBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, total_balance = { js = "valuations.instruments.assetPoolTotalBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, wac = { js = "valuations.instruments.assetPoolWac", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_maturity = { js = "valuations.instruments.assetPoolWeightedAvgMaturity", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_spread_bp = { js = "valuations.instruments.assetPoolWeightedAvgSpreadBp", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, with_reserve = { js = "valuations.instruments.assetPoolWithReserve", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" } }
-excluded = { with_rep_lines = "literal", with_assets = "literal", with_instruments = "literal", with_reinvestment_period = "literal", with_accounts = "literal" }
+renames = { assets_by_industry = { js = "valuations.instruments.assetPoolAssetsByIndustry", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, assets_by_obligor = { js = "valuations.instruments.assetPoolAssetsByObligor", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, diversity_score = { js = "valuations.instruments.assetPoolDiversityScore", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, performing_balance = { js = "valuations.instruments.assetPoolPerformingBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, total_balance = { js = "valuations.instruments.assetPoolTotalBalance", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, wac = { js = "valuations.instruments.assetPoolWac", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_maturity = { js = "valuations.instruments.assetPoolWeightedAvgMaturity", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, weighted_avg_spread_bp = { js = "valuations.instruments.assetPoolWeightedAvgSpreadBp", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" }, with_accounts = { js = "valuations.instruments.assetPoolWithAccounts", reason = "WASM `AssetPool` values are plain objects; the Rust partial-merge method is a free function" }, with_instruments = { js = "valuations.instruments.assetPoolWithInstruments", reason = "WASM `AssetPool` values are plain objects; the Rust constructor defaults exercise policies and parses shorthand labels" }, with_reserve = { js = "valuations.instruments.assetPoolWithReserve", reason = "WASM `AssetPool` values are plain objects; the Rust constructor or method is a free function" } }
+excluded = { with_rep_lines = "literal", with_assets = "literal", with_reinvestment_period = "literal" }
 
 [parity.members."finstack_quant.valuations.instruments.PikSchedule"]
 renames = { stepped = { js = "valuations.instruments.pikScheduleStepped", reason = "Checked constructor for a stepped schedule" }, mode_at = { js = "valuations.instruments.pikScheduleModeAt", reason = "WASM `PikSchedule` values are plain objects; the Rust constructor or method is a free function" } }
@@ -3205,11 +3201,12 @@ renames = { split = { js = "valuations.instruments.pikModeSplit", reason = "Chec
 excluded = { cash = "literal", pik = "literal" }
 
 [parity.members."finstack_quant.valuations.ValuationResult"]
+# metrics copies the wire measures field on ValuationResult.
 excluded = { currency = "literal", metrics = "literal", price = "literal", concat = "arrow", metric_series_table = "arrow", to_long_table = "arrow" }
 renames = { estimates = { js = "valuations.valuationResultEstimates", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_series = { js = "valuations.valuationResultMetricSeries", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, get_metric = { js = "valuations.valuationResultGetMetric", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_units = { js = "valuations.valuationResultMetricUnits", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" } }
 
 [parity.members."finstack_quant.valuations.instruments.AssetBackedFacility"]
-renames = { synthesized_deal = { js = "synthesizedDealJson", reason = "the Rust AssetBackedFacility::synthesized_deal result is returned as its canonical instrument envelope JSON; pass it to StructuredCredit.fromJson for the typed deal" } }
+wasm_only = { synthesizedDealJson = "canonical instrument envelope JSON twin of synthesizedDeal, accepted directly by priceInstrument" }
 
 [parity.js."statements_analytics".wasm_only]
 evaluateDcfWithSensitivity = "WASM batching entry point for the browser worker. Evaluates the statement and DCF baseline once and keeps shock errors beside the valuation. Python exposes evaluate_dcf and dcf_sensitivity_on_results as typed native calls."
@@ -3257,7 +3254,7 @@ wasm_only = { parse = "Rust Rate::from_str; twin of the Python Rate(text) constr
 renames = { ex_date = { js = "cashflows.exCouponRuleExDate", reason = "WASM ExCouponRule values are plain objects; the Rust ExCouponRule::ex_date function is a free function over the wire value" }, is_ex_coupon = { js = "cashflows.exCouponRuleIsExCoupon", reason = "WASM ExCouponRule values are plain objects; the Rust ExCouponRule::is_ex_coupon function is a free function over the wire value" } }
 
 [parity.members."finstack_quant.cashflows.aggregation.PeriodAggregation"]
-renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason = "WASM aggregation values are plain objects; Rust owns the period and currency lookup" }, get_period = { js = "cashflows.periodAggregationGetPeriod", reason = "WASM aggregation values are plain objects; Rust owns exact period-label lookup" } }
+renames = { get_amount = { js = "cashflows.periodAggregationGetAmount", reason = "WASM aggregation values are plain objects; Rust owns the period and currency lookup" }, get_period = { js = "cashflows.periodAggregationGetPeriod", reason = "WASM aggregation values are plain objects; Rust owns the period lookup" } }
 excluded = { periods = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.AmortizationSpec"]
@@ -3265,8 +3262,7 @@ excluded = { custom_principal = "literal", level_payment = "literal", linear_bet
 renames = { percent_of_original_per_period = { js = "cashflows.amortizationSpecPercentOfOriginalPerPeriod", reason = "Rust checks the exact per-boundary fraction of original principal" }, percent_of_remaining_per_period = { js = "cashflows.amortizationSpecPercentOfRemainingPerPeriod", reason = "Rust checks the exact per-boundary fraction of remaining principal" } }
 
 [parity.members."finstack_quant.cashflows.builder.CouponType"]
-excluded = { split = "literal" }
-renames = { cash_fraction = { js = "cashflows.couponTypeGetCashFraction", reason = "WASM receives a wire value; the Rust getter resolves the cash share for each settlement variant" }, pik_fraction = { js = "cashflows.couponTypeGetPikFraction", reason = "WASM receives a wire value; the Rust getter resolves the capitalized share for each settlement variant" } }
+renames = { split = { js = "cashflows.couponTypeSplit", reason = "Rust checks that the cash and PIK shares are fractions summing to one" }, cash_fraction = { js = "cashflows.couponTypeGetCashFraction", reason = "WASM receives a wire value; the Rust getter resolves the cash share for each settlement variant" }, pik_fraction = { js = "cashflows.couponTypeGetPikFraction", reason = "WASM receives a wire value; the Rust getter resolves the capitalized share for each settlement variant" } }
 
 [parity.members."finstack_quant.cashflows.builder.DefaultModelSpec".renames]
 constant_cdr = { js = "cashflows.defaultModelSpecConstantCdr", reason = "Validates the annual CDR in Rust" }
@@ -3293,11 +3289,11 @@ excluded = { schedule = "literal" }
 excluded = { schedule = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.FloatingLegCompounding"]
-renames = { is_overnight = { js = "cashflows.floatingLegCompoundingIsOvernight", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::is_overnight function is a free function returning or reading the wire value" }, sofr_observation_shift = { js = "cashflows.floatingLegCompoundingSofrObservationShift", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::sofr_observation_shift function is a free function returning or reading the wire value" }, sonia_observation_shift = { js = "cashflows.floatingLegCompoundingSoniaObservationShift", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::sonia_observation_shift function is a free function returning or reading the wire value" } }
+renames = { is_overnight = { js = "cashflows.floatingLegCompoundingIsOvernight", reason = "WASM FloatingLegCompounding values are plain objects; the Rust FloatingLegCompounding::is_overnight function is a free function returning or reading the wire value" } }
 excluded = { compounded_in_arrears = "literal", compounded_with_observation_shift = "literal", rate_cutoff = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.FloatingRateSpec"]
-renames = { overnight_fixings = { js = "cashflows.floatingRateSpecOvernightFixings", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::overnight_fixings function is a free function over the wire value" }, euribor_3m = { js = "cashflows.floatingRateSpecEuribor3m", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::euribor_3m function is a free function over the wire value" }, sofr = { js = "cashflows.floatingRateSpecSofr", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::sofr function is a free function over the wire value" }, sonia = { js = "cashflows.floatingRateSpecSonia", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::sonia function is a free function over the wire value" }, validate = { js = "cashflows.floatingRateSpecValidate", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::validate function is a free function over the wire value" } }
+renames = { overnight_fixings = { js = "cashflows.floatingRateSpecOvernightFixings", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::overnight_fixings function is a free function over the wire value" }, validate = { js = "cashflows.floatingRateSpecValidate", reason = "WASM FloatingRateSpec values are plain objects; the Rust FloatingRateSpec::validate function is a free function over the wire value" } }
 
 [parity.members."finstack_quant.cashflows.builder.Notional"]
 renames = { par = { js = "cashflows.notionalPar", reason = "WASM Notional values are plain objects; the Rust Notional::par function is a free function over the wire value" }, validate = { js = "cashflows.notionalValidate", reason = "WASM Notional values are plain objects; the Rust Notional::validate function is a free function over the wire value" } }
@@ -3321,7 +3317,7 @@ validate = { js = "cashflows.recoveryModelSpecValidate", reason = "WASM calls Re
 excluded = { schedule = "literal" }
 
 [parity.members."finstack_quant.cashflows.builder.ScheduleParams"]
-renames = { annual_actact = { js = "cashflows.scheduleParamsAnnualActact", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::annual_actact function is a free function over the wire value" }, eur_estr_swap = { js = "cashflows.scheduleParamsEurEstrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_estr_swap function is a free function over the wire value" }, eur_gov_bond = { js = "cashflows.scheduleParamsEurGovBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::eur_gov_bond function is a free function over the wire value" }, gbp_sonia_swap = { js = "cashflows.scheduleParamsGbpSoniaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::gbp_sonia_swap function is a free function over the wire value" }, jpy_tona_swap = { js = "cashflows.scheduleParamsJpyTonaSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::jpy_tona_swap function is a free function over the wire value" }, quarterly_act360 = { js = "cashflows.scheduleParamsQuarterlyAct360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::quarterly_act360 function is a free function over the wire value" }, semiannual_30360 = { js = "cashflows.scheduleParamsSemiannual30360", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::semiannual_30360 function is a free function over the wire value" }, usd_corporate_bond = { js = "cashflows.scheduleParamsUsdCorporateBond", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_corporate_bond function is a free function over the wire value" }, usd_sofr_swap = { js = "cashflows.scheduleParamsUsdSofrSwap", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::usd_sofr_swap function is a free function over the wire value" }, validate = { js = "cashflows.scheduleParamsValidate", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::validate function is a free function over the wire value" } }
+renames = { validate = { js = "cashflows.scheduleParamsValidate", reason = "WASM ScheduleParams values are plain objects; the Rust ScheduleParams::validate function is a free function over the wire value" } }
 
 [parity.members."finstack_quant.core.cashflow.CFKind"]
 renames = { is_cash_settlement = { js = "core.cfKindIsCashSettlement", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_cash_settlement function is a free function over the wire value" }, is_coupon = { js = "core.cfKindIsCoupon", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_coupon function is a free function over the wire value" }, is_principal_like = { js = "core.cfKindIsPrincipalLike", reason = "WASM CFKind values are plain objects; the Rust CFKind::is_principal_like function is a free function over the wire value" }, from_name = { js = "core.cfKindFromName", reason = "WASM CFKind values are plain objects; the Rust CFKind::from_name label parser is a free function returning the wire value" } }
@@ -3393,7 +3389,7 @@ excluded = { to_factor_table = "arrow", to_group_table = "arrow" }
 renames = { content_hash = { js = "calibration.calibrationEnvelopeContentHash", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::content_hash method is a free function taking the envelope" }, without_quote = { js = "calibration.calibrationEnvelopeWithoutQuote", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::without_quote method is a facade function" }, bump_quotes_bp = { js = "calibration.calibrationEnvelopeBumpQuotesBp", reason = "WASM envelopes are plain objects; the Rust CalibrationEnvelope::bump_quotes_bp method is a facade function" } }
 
 [parity.members."finstack_quant.calibration.CalibrationPlan"]
-renames = { step_ids = { js = "calibration.calibrationPlanStepIds", reason = "Returns ordered identifiers from the Rust calibration plan" } }
+excluded = { step_ids = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationReport"]
 renames = { solver_max_iterations = { js = "calibration.calibrationReportSolverMaxIterations", reason = "Reads the effective Rust solver iteration limit, including defaults for omitted report configuration" }, solver_tolerance = { js = "calibration.calibrationReportSolverTolerance", reason = "Reads the effective Rust solver tolerance, including defaults for omitted report configuration" } }
@@ -3406,8 +3402,7 @@ excluded = { iterations = "literal", report = "literal", success = "literal" }
 excluded = { params = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationValidationReport"]
-excluded = { to_dependency_table = "arrow" }
-renames = { is_valid = { js = "calibration.calibrationValidationReportIsValid", reason = "Checks whether the Rust structural validation report contains errors" } }
+excluded = { is_valid = "literal", to_dependency_table = "arrow" }
 
 [parity.members."finstack_quant.calibration.CdsQuote"]
 renames = { par_spread = { js = "calibration.cdsQuoteParSpread", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::par_spread)" }, upfront = { js = "calibration.cdsQuoteUpfront", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::upfront)" } }
@@ -3565,7 +3560,7 @@ excluded = { compare = "arrow", currency = "literal", warnings = "literal" }
 renames = { explain = { js = "scenarios.horizonResultExplainText", reason = "WASM horizon results are plain objects; Rust Display for HorizonResult is a free function taking the object" }, factor_contribution = { js = "scenarios.horizonResultFactorContribution", reason = "WASM horizon results are plain objects; Rust HorizonResult::factor_contribution is a free function taking the object" }, annualized_return = { js = "scenarios.horizonResultAnnualizedReturn", reason = "Rust HorizonResult::annualized_return computes the compounded return from the wire result" }, total_return = { js = "scenarios.horizonResultTotalReturn", reason = "Rust HorizonResult::total_return computes the decimal return from the wire result" } }
 
 [parity.members."finstack_quant.scenarios.OperationSpec"]
-excluded = { structured_credit_assumptions = "literal", asset_correlation_pts = "literal", base_corr_bucket_pts = "literal", base_corr_parallel_pts = "literal", commodity_curve_node_pct = "literal", commodity_curve_parallel_pct = "literal", curve_node_bp = "literal", curve_parallel_bp = "literal", equity_price_pct = "literal", hierarchy_base_corr_parallel_pts = "literal", hierarchy_commodity_curve_parallel_pct = "literal", hierarchy_curve_parallel_bp = "literal", hierarchy_equity_price_pct = "literal", hierarchy_vol_surface_parallel_pct = "literal", instrument_price_pct_by_attr = "literal", instrument_price_pct_by_type = "literal", instrument_spread_bp_by_attr = "literal", instrument_spread_bp_by_type = "literal", market_fx_pct = "literal", prepay_default_correlation_pts = "literal", rate_binding = "literal", stmt_forecast_assign = "literal", stmt_forecast_percent = "literal", vol_index_node_pts = "literal", vol_index_parallel_pts = "literal", vol_surface_bucket_pct = "literal", vol_surface_parallel_pct = "literal" }
+excluded = { structured_credit_assumptions = "literal", asset_correlation_pts = "literal", base_corr_bucket_pts = "literal", base_corr_parallel_pts = "literal", commodity_curve_node_pct = "literal", commodity_curve_parallel_pct = "literal", curve_node_bp = "literal", curve_parallel_bp = "literal", equity_price_pct = "literal", hierarchy_base_corr_parallel_pts = "literal", hierarchy_commodity_curve_parallel_pct = "literal", hierarchy_curve_parallel_bp = "literal", hierarchy_equity_price_pct = "literal", hierarchy_vol_surface_parallel_pct = "literal", instrument_price_pct_by_attr = "literal", instrument_price_pct_by_type = "literal", instrument_spread_bp_by_attr = "literal", instrument_spread_bp_by_type = "literal", market_fx_pct = "literal", rate_binding = "literal", stmt_forecast_assign = "literal", stmt_forecast_percent = "literal", vol_index_node_pts = "literal", vol_index_parallel_pts = "literal", vol_surface_bucket_pct = "literal", vol_surface_parallel_pct = "literal" }
 renames = { mutates_instruments = { js = "scenarios.operationSpecMutatesInstruments", reason = "WASM operations are plain objects; Rust OperationSpec::mutates_instruments is a free function taking the object" }, requires_instruments = { js = "scenarios.operationSpecRequiresInstruments", reason = "WASM operations are plain objects; Rust OperationSpec::requires_instruments is a free function taking the object" }, time_roll_forward = { js = "scenarios.operationSpecTimeRollForward", reason = "WASM operations are plain objects; Rust OperationSpec::time_roll_forward applies the omitted-field defaults" }, validate = { js = "scenarios.operationSpecValidate", reason = "WASM operations are plain objects; Rust OperationSpec::validate is a free function taking the object" } }
 
 [parity.members."finstack_quant.scenarios.RateBindingSpec"]

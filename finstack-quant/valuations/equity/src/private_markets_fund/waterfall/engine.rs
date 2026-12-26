@@ -107,6 +107,8 @@ impl<'a> EquityWaterfallEngine<'a> {
         // Aggregate all events at fund level
         let mut lp_unreturned = 0.0;
         let mut gp_carry_cum = 0.0;
+        let mut lp_distributed_acc =
+            finstack_quant_core::math::summation::NeumaierAccumulator::default();
         let currency = events
             .first()
             .ok_or(finstack_quant_core::InputError::TooFewPoints)?
@@ -115,7 +117,7 @@ impl<'a> EquityWaterfallEngine<'a> {
 
         for event in events {
             if event.kind == FundEventKind::Distribution || event.kind == FundEventKind::Proceeds {
-                let lp_distributed_so_far: f64 = ledger_rows.iter().map(|r| r.to_lp.amount()).sum();
+                let lp_distributed_so_far = lp_distributed_acc.get_total()?;
                 let allocations = self.allocate_distribution(AllocationParams {
                     total_amount: event.amount,
                     initial_lp_unreturned: lp_unreturned,
@@ -130,6 +132,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                 for alloc in allocations {
                     lp_unreturned = alloc.lp_unreturned.amount();
                     gp_carry_cum = alloc.gp_carry_cum.amount();
+                    lp_distributed_acc.add(alloc.to_lp.amount())?;
                     ledger_rows.push(alloc);
                 }
             } else if event.kind == FundEventKind::Contribution {
@@ -155,6 +158,7 @@ impl<'a> EquityWaterfallEngine<'a> {
         struct DealState {
             lp_unreturned: f64,
             gp_carry_cum: f64,
+            lp_distributed_acc: finstack_quant_core::math::summation::NeumaierAccumulator,
             rows: Vec<AllocationRow>,
         }
 
@@ -202,7 +206,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                 continue;
             }
 
-            let lp_distributed_so_far: f64 = state.rows.iter().map(|row| row.to_lp.amount()).sum();
+            let lp_distributed_so_far = state.lp_distributed_acc.get_total()?;
             let allocations = self.allocate_distribution(AllocationParams {
                 total_amount: event.amount,
                 initial_lp_unreturned: state.lp_unreturned,
@@ -218,6 +222,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                 allocation.deal_id = Some(Arc::from(deal_id));
                 state.lp_unreturned = allocation.lp_unreturned.amount();
                 state.gp_carry_cum = allocation.gp_carry_cum.amount();
+                state.lp_distributed_acc.add(allocation.to_lp.amount())?;
                 state.rows.push(allocation.clone());
                 ledger_rows.push(allocation);
             }
@@ -243,7 +248,7 @@ impl<'a> EquityWaterfallEngine<'a> {
         // every IRR-based solve in this call . Same-date
         // allocations from earlier tranches in this call are handled via
         // `lp_allocated_in_call_so_far`.
-        let lp_history =
+        let mut lp_history =
             self.lp_net_history(params.all_events, params.prior_rows, params.allocation_date)?;
 
         // Precompute holdback percent (0.0 if no clawback or no holdback)
@@ -433,16 +438,22 @@ impl<'a> EquityWaterfallEngine<'a> {
             };
 
             // Calculate current LP IRR from the LP-net ledger history plus
-            // what this call has allocated to the LP so far .
+            // what this call has allocated to the LP so far.
             let lp_irr_to_date = {
-                let mut flows = lp_history.clone();
-                if lp_allocated_in_call_so_far > 1e-9 {
-                    flows.push((
+                let pushed = if lp_allocated_in_call_so_far > 1e-9 {
+                    lp_history.push((
                         params.allocation_date,
                         Money::from_model_value(lp_allocated_in_call_so_far, params.currency)?,
                     ));
+                    true
+                } else {
+                    false
+                };
+                let irr = self.calculate_lp_irr_to_date(&lp_history);
+                if pushed {
+                    lp_history.pop();
                 }
-                self.calculate_lp_irr_to_date(&flows)?
+                irr?
             };
 
             allocations.push(AllocationRow {

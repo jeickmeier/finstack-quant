@@ -191,3 +191,80 @@ fn money_protocol_operations_preserve_currency_and_decimal_precision() {
             .is_err()
     );
 }
+
+fn money(text: &str, currency: Currency) -> Money {
+    Money::from_decimal_str(text, currency).expect("valid money")
+}
+
+#[test]
+fn checked_sum_is_exact_while_the_total_fits() {
+    let usd = |text| money(text, Currency::USD);
+    let total = usd("0.1")
+        .checked_sum([usd("0.2"), usd("-0.0000000000000000000000000003")])
+        .expect("representable total");
+    assert_eq!(total, usd("0.2999999999999999999999999997"));
+    assert_eq!(usd("7").checked_sum([]).expect("no movements"), usd("7"));
+}
+
+#[test]
+fn checked_sum_rounds_the_total_once_half_even() {
+    let usd = |text| money(text, Currency::USD);
+    // Exactly 12.0000000000000000000000000008: 30 digits. The greatest scale
+    // that holds 12 is 27 places, so it rounds up. Rounding after each addition
+    // would drop 4 twice and return 12.
+    let parts = [
+        usd("6.0000000000000000000000000002"),
+        usd("6.0000000000000000000000000002"),
+        usd("0.0000000000000000000000000004"),
+    ];
+    let expected = usd("12.000000000000000000000000001");
+    let zero = Money::zero(Currency::USD);
+    assert_eq!(zero.checked_sum(parts).expect("total"), expected);
+    assert_eq!(
+        zero.checked_sum(parts.into_iter().rev()).expect("total"),
+        expected
+    );
+    // The exact form still rejects the same total.
+    assert!(zero.checked_sum_exact(parts).is_err());
+
+    // A tie at 27 places goes to the even digit.
+    assert_eq!(
+        parts[0]
+            .checked_sum([usd("6.0000000000000000000000000003")])
+            .expect("total"),
+        usd("12")
+    );
+}
+
+#[test]
+fn checked_sum_never_drops_a_minor_unit() {
+    let big = "10000000000000000000000000000";
+    let usd = |text| money(text, Currency::USD);
+    // 29 integer digits leave no room for a cent, but yen have no minor unit.
+    assert!(usd(big).checked_sum([usd("0.01")]).is_err());
+    assert!(usd(big).checked_sum([usd("0.01"), usd("0.02")]).is_err());
+    assert_eq!(
+        money(big, Currency::JPY)
+            .checked_sum([money("0.4", Currency::JPY)])
+            .expect("whole yen total"),
+        money(big, Currency::JPY)
+    );
+    // The exact intermediate total may pass the range when the result returns.
+    assert_eq!(
+        usd(big)
+            .checked_sum([usd("0.01"), usd("-10000000000000000000000000000")])
+            .expect("offsetting amounts"),
+        usd("0.01")
+    );
+}
+
+#[test]
+fn checked_sum_rejects_another_currency() {
+    let error = money("1", Currency::USD)
+        .checked_sum([money("1", Currency::USD), money("1", Currency::EUR)])
+        .expect_err("currency mismatch");
+    assert!(matches!(
+        error,
+        finstack_quant_core::Error::CurrencyMismatch { .. }
+    ));
+}

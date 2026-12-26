@@ -2,7 +2,9 @@
 
 use crate::bond::Bond;
 use crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides;
-use crate::bond::pricing::settlement::{model_dirty_at_quote_date, settlement_date};
+use crate::bond::pricing::settlement::{
+    QuoteDateContext, model_dirty_at_quote_date, settlement_date,
+};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
 /// Full settlement dirty value in currency: the configured quote driver
@@ -56,5 +58,29 @@ impl MetricCalculator for CleanPriceCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let dirty = context.computed_metric(&MetricId::DirtyPrice)?;
         Ok(dirty - context.computed_metric(&MetricId::Accrued)?)
+    }
+}
+
+/// Settlement price per 100 of the principal outstanding at the quote date, the
+/// face a quoted clean price applies to.
+pub(crate) enum PricePctCalculator {
+    /// Clean cash per 100.
+    Clean,
+    /// Dirty cash per 100.
+    Dirty,
+}
+
+impl MetricCalculator for PricePctCalculator {
+    fn dependencies(&self) -> &[MetricId] {
+        match self {
+            Self::Clean => &[MetricId::CleanPrice],
+            Self::Dirty => &[MetricId::DirtyPrice],
+        }
+    }
+
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let amount = context.computed_metric(&self.dependencies()[0])?;
+        QuoteDateContext::new(context.instrument_as()?, &context.curves, context.as_of)?
+            .price_pct(amount)
     }
 }

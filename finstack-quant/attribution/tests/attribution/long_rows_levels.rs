@@ -103,8 +103,10 @@ fn carry_rows_have_independent_amounts_and_levels() {
         panic!("amount column must be nullable float");
     };
     // USD 250,000 semiannual coupons, US settlement calendar,
-    // ACT/365F at 4%, 30/360 flat T+1 Street yield 4.002014589%
-    // continuous. Require every row within a cent of the offline ledger.
+    // ACT/365F at 4%, 30/360 flat T+1 Street yield 4.0423233019% semiannual
+    // (4.002014589% continuous). Held for 30/360 days 3 Feb to 3 Mar it
+    // returns 35,465.42102117 on the 10,616,547.531772383 opening value.
+    // Require every row within a cent of the offline ledger.
     let kinds = text_column(&table, "kind");
     let rows = factors
         .iter()
@@ -115,8 +117,8 @@ fn carry_rows_have_independent_amounts_and_levels() {
     let expected = [
         ("carry.total", "leaf", 32_626.8353954),
         ("carry.coupon_income", "breakdown", 41_666.66666667),
-        ("carry.pull_to_par", "breakdown", -6_205.16960002),
-        ("carry.roll_down", "breakdown", -2_834.66167125),
+        ("carry.pull_to_par", "breakdown", -6_201.24564550),
+        ("carry.roll_down", "breakdown", -2_838.58562577),
     ];
     assert!(
         (pnl.carry.amount() - 32_626.8353954).abs() < 0.01,

@@ -35,36 +35,18 @@ impl CalibrationSchema {
     pub const CURRENT: Self = Self::Calibration;
 }
 
-pub(super) fn validate_schema_marker(
+/// Require the exact v1 marker. A marker of another JSON type is reported as
+/// malformed under its JSON text.
+fn validate_schema_marker(
     value: &serde_json::Value,
     limits: &LoadLimits,
 ) -> Result<(), ContractError> {
-    match value.get("schema") {
-        Some(serde_json::Value::String(schema)) => {
-            CALIBRATION_CONTRACT.parse_schema_strict(Some(schema), "/schema", limits)?;
-            Ok(())
-        }
-        Some(found) => {
-            let mut report = ContractValidationReport::default();
-            report.push_bounded(
-                limits,
-                Diagnostic::new(
-                    "contract/schema-malformed",
-                    LoadPhase::Version,
-                    Severity::Error,
-                    format!("malformed schema marker {found}; expected {CALIBRATION_SCHEMA:?}"),
-                )
-                .with_pointer("/schema")
-                .with_contract(CALIBRATION_CONTRACT.id)
-                .with_expected_version(ContractDescriptor::VERSION),
-            );
-            Err(ContractError::Report(Box::new(report)))
-        }
-        None => {
-            CALIBRATION_CONTRACT.parse_schema_strict(None, "/schema", limits)?;
-            Ok(())
-        }
-    }
+    let schema = value.get("schema").map(|marker| match marker {
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    });
+    CALIBRATION_CONTRACT.parse_schema_strict(schema.as_deref(), "/schema", limits)?;
+    Ok(())
 }
 
 pub(super) fn append_prefixed_report(
@@ -407,16 +389,6 @@ impl CalibrationEnvelope {
             market_data,
             prior_market,
         }
-    }
-
-    /// Serialize this request envelope as canonical pretty-printed JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`super::super::errors::EnvelopeError::JsonSerialize`] if
-    /// serialization fails.
-    pub fn to_json_pretty(&self) -> Result<String, super::super::errors::EnvelopeError> {
-        super::super::validate::serialize_pretty_json(self, "CalibrationEnvelope")
     }
 
     /// Compute the versioned SHA-256 hash of this request envelope's canonical JSON.

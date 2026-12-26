@@ -17,6 +17,7 @@ struct XccyConventionRecord {
     quote_index_id: String,
     settlement_days: u32,
     payment_frequency: String,
+    payment_lag_days: u32,
     day_count: DayCount,
     business_day_convention: BusinessDayConvention,
     base_calendar_id: String,
@@ -38,6 +39,13 @@ impl XccyConventionRecord {
             )));
         }
 
+        if self.payment_lag_days > 7 {
+            return Err(Error::Validation(format!(
+                "XCCY payment_lag_days exceeds reasonable bound: {}",
+                self.payment_lag_days
+            )));
+        }
+
         let payment_frequency =
             super::json::parse_tenor_field(&self.payment_frequency, "payment_frequency", "XCCY")?;
 
@@ -48,6 +56,7 @@ impl XccyConventionRecord {
             quote_index_id: IndexId::new(self.quote_index_id),
             settlement_days: self.settlement_days,
             payment_frequency,
+            payment_lag_days: self.payment_lag_days,
             day_count: self.day_count,
             business_day_convention: self.business_day_convention,
             base_calendar_id: self.base_calendar_id,
@@ -81,6 +90,7 @@ mod mtm_reset_loader_tests {
             "quote_index_id": "USD-SOFR-OIS",
             "settlement_days": 2,
             "payment_frequency": "3M",
+            "payment_lag_days": 2,
             "day_count": "act_360",
             "business_day_convention": "modified_following",
             "base_calendar_id": "target2",
@@ -109,6 +119,7 @@ mod tests {
         assert_eq!(conv.base_index_id, IndexId::new("EUR-ESTR-OIS"));
         assert_eq!(conv.quote_index_id, IndexId::new("USD-SOFR-OIS"));
         assert_eq!(conv.settlement_days, 2);
+        assert_eq!(conv.payment_lag_days, 2);
         assert_eq!(conv.base_calendar_id, "target2");
         assert_eq!(conv.quote_calendar_id, "usny");
         assert_eq!(

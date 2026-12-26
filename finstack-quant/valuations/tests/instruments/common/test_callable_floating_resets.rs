@@ -15,13 +15,14 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use super::callable_credit_support::{as_of, discount_curve, hazard_curve};
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::FloatingRateSpec;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{
@@ -35,23 +36,6 @@ use finstack_quant_valuations::results::ValuationDetails;
 use rust_decimal::Decimal;
 use time::macros::date;
 
-fn as_of() -> Date {
-    date!(2025 - 01 - 01)
-}
-
-fn discount_curve() -> DiscountCurve {
-    DiscountCurve::from_zero_rates(
-        "USD-OIS",
-        as_of(),
-        &[(1.0, 0.04), (5.0, 0.04), (10.0, 0.04)],
-        finstack_quant_core::math::Compounding::Continuous,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
-        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-    )
-    .unwrap()
-}
-
 fn index_curve() -> ForwardCurve {
     ForwardCurve::flat(
         "USD-SOFR-3M",
@@ -60,16 +44,6 @@ fn index_curve() -> ForwardCurve {
         finstack_quant_core::dates::DayCount::Act365F,
     )
     .unwrap()
-}
-
-fn hazard_curve() -> HazardCurve {
-    HazardCurve::builder("USD-HAZ")
-        .base_date(as_of())
-        .recovery_rate(0.4)
-        .knots([(5.0, 0.03), (10.0, 0.03)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
-        .unwrap()
 }
 
 fn market() -> MarketContext {
@@ -463,14 +437,18 @@ fn floating_pik_loan_rejected_only_under_stochastic_rates() {
     );
 }
 
-/// With flat 4% continuous financing and projection, 400 bp spread and
-/// 3% hazard, the quarterly survival-weighted coupons, principal and 40%
-/// recovery give an indicative clean quote of 109.3% of par. The original
-/// 50 bp budget allows for settlement, accrual and lattice effects.
+/// A loan paying 400 bp over an index projected and discounted at 4% continuous,
+/// quoted at 109.3, has a continuous whole spread of 186.870949 bp: the constant spread at
+/// which its projected coupons and par are worth the quote at settlement.
+/// Without a call neither rate volatility nor the 3% hazard curve changes it.
+/// The independent program starts each index period two SOFR business days after
+/// the reset date and rolls both ends over weekends, Good Friday and 4 July.
 #[test]
 fn floating_loan_oas_solves_under_stochastic_rates() {
     let mut loan = floating_credit_loan(CouponType::Cash);
-    loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.012);
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.012);
+    model.oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = market();
     let pricer = TermLoanTreePricer;
 
@@ -479,8 +457,8 @@ fn floating_loan_oas_solves_under_stochastic_rates() {
         .calculate_oas(&loan, &market, as_of(), clean_px)
         .unwrap();
     assert!(
-        oas_bp.is_finite() && oas_bp.abs() < 50.0,
-        "OAS at the independent quote must be near zero, got {oas_bp:.4} bp"
+        (oas_bp - 186.870_949_495).abs() < 1e-6,
+        "whole spread at the quote: {oas_bp} bp"
     );
 }
 

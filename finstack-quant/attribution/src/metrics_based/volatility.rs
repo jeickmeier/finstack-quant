@@ -68,10 +68,10 @@ pub(super) fn apply(
                     LARGE_VOL_MOVE_THRESHOLD_PCT
                 ));
             }
-        } else {
+        } else if inputs.market_deps.volatility_dependencies.is_empty() {
             note_warning(
                 attribution,
-                "Volatility attribution has Vega but no measurable volatility-surface shift; vol P&L set to zero",
+                "Volatility attribution has Vega but the instrument declares no volatility source; vol P&L set to zero",
                 inputs.instrument.id(),
                 "vol",
             );

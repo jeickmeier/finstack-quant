@@ -55,8 +55,8 @@ fn bumped_prepayment_specs(
             let speed_up = (speed + monthly_bump).min(1.0);
             let speed_down = (speed - monthly_bump).max(0.0);
             (
-                PrepaymentModelSpec::abs(speed_up),
-                PrepaymentModelSpec::abs(speed_down),
+                PrepaymentModelSpec::Abs { speed: speed_up },
+                PrepaymentModelSpec::Abs { speed: speed_down },
                 (speed_up - speed_down) * 12.0,
             )
         }
@@ -76,8 +76,12 @@ fn bumped_prepayment_specs(
                 .map(|(u, d)| u - d)
                 .fold(0.0_f64, f64::max);
             (
-                PrepaymentModelSpec::vector(up_vec),
-                PrepaymentModelSpec::vector(down_vec),
+                PrepaymentModelSpec::Vector {
+                    monthly_cpr: up_vec,
+                },
+                PrepaymentModelSpec::Vector {
+                    monthly_cpr: down_vec,
+                },
                 achieved,
             )
         }
@@ -85,8 +89,8 @@ fn bumped_prepayment_specs(
             let up = (cpr + PREPAYMENT_BUMP_CPR).max(0.0);
             let down = (cpr - PREPAYMENT_BUMP_CPR).max(0.0);
             (
-                PrepaymentModelSpec::constant_cpr(up),
-                PrepaymentModelSpec::constant_cpr(down),
+                PrepaymentModelSpec::Constant { cpr: up },
+                PrepaymentModelSpec::Constant { cpr: down },
                 up - down,
             )
         }
@@ -97,8 +101,14 @@ fn bumped_prepayment_specs(
             let up = (post_lockout_cpr + PREPAYMENT_BUMP_CPR).max(0.0);
             let down = (post_lockout_cpr - PREPAYMENT_BUMP_CPR).max(0.0);
             (
-                PrepaymentModelSpec::cmbs_with_lockout(*lockout_months, up),
-                PrepaymentModelSpec::cmbs_with_lockout(*lockout_months, down),
+                PrepaymentModelSpec::CmbsLockout {
+                    lockout_months: *lockout_months,
+                    post_lockout_cpr: up,
+                },
+                PrepaymentModelSpec::CmbsLockout {
+                    lockout_months: *lockout_months,
+                    post_lockout_cpr: down,
+                },
                 up - down,
             )
         }

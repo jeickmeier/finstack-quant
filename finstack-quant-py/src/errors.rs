@@ -87,7 +87,11 @@ pub(crate) fn calibration_execute_to_py(py: Python<'_>, err: ExecuteError) -> Py
     };
     let attrs: [(&str, PyResult<()>); 6] = [
         ("kind", value.setattr("kind", details.category)),
-        ("stage", value.setattr("stage", details.stage.as_str())),
+        (
+            "stage",
+            crate::bindings::extract::label(&details.stage)
+                .and_then(|stage| value.setattr("stage", stage)),
+        ),
         ("details", value.setattr("details", details_json)),
         ("step_id", value.setattr("step_id", details.step_id)),
         (

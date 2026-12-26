@@ -14,27 +14,14 @@ mod volatility_arbitrage;
 
 use crate::bindings::pydoc::pydoc;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 
 /// Register the `finstack_quant.models` domain.
 pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let module = crate::bindings::module_utils::new_submodule(parent, "models")?;
-    module.setattr("__doc__", pydoc!("finstack_quant.models", "__module__"))?;
-
-    capture::register(py, &module)?;
-    closed_form::register(py, &module)?;
-    fourier::register(py, &module)?;
-    volatility::register(py, &module)?;
-    monte_carlo::register(py, &module)?;
-    credit::register(py, &module)?;
-    factor::register(py, &module)?;
-    liquidity::register(py, &module)?;
-    correlation::register(py, &module)?;
-    rates::register(py, &module)?;
-
-    let all = PyList::new(
-        py,
-        [
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "models",
+        pydoc!("finstack_quant.models", "__module__"),
+        &[
             "BsGreeks",
             "DeltaHedgeLedger",
             "DeltaHedgeRow",
@@ -75,8 +62,18 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "vg_cos_price",
             "volatility",
         ],
-    )?;
-    module.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &module)?;
-    Ok(())
+        |m| {
+            capture::register(m)?;
+            closed_form::register(m)?;
+            fourier::register(m)?;
+            volatility::register(m)?;
+            monte_carlo::register(m)?;
+            credit::register(m)?;
+            factor::register(py, m)?;
+            liquidity::register(m)?;
+            correlation::register(m)?;
+            rates::register(m)?;
+            Ok(())
+        },
+    )
 }

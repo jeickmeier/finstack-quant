@@ -206,7 +206,23 @@ impl TrsScheduleSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_cashflows::builder::RollRule;
+    use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
     use time::macros::date;
+
+    fn quarterly_act360() -> ScheduleParams {
+        ScheduleParams {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+            roll_rule: RollRule::None,
+        }
+    }
 
     /// Saturday 2025-02-15 is followed by Presidents' Day, Monday the 17th,
     /// which New York and NYSE observe: the next trading day is Tuesday the
@@ -214,7 +230,7 @@ mod tests {
     /// next trading day is Monday the 17th.
     #[test]
     fn resets_move_to_the_next_trading_day_and_accruals_stay() {
-        let mut params = ScheduleParams::quarterly_act360();
+        let mut params = quarterly_act360();
         params.calendar_id = "nyse".into();
         params.adjust_accrual_dates = false;
         let spec =
@@ -252,7 +268,7 @@ mod tests {
             (true, 0, date!(2024 - 06 - 28), date!(2024 - 06 - 28)),
             (true, 2, date!(2024 - 06 - 28), date!(2024 - 07 - 02)),
         ] {
-            let mut params = ScheduleParams::quarterly_act360();
+            let mut params = quarterly_act360();
             params.calendar_id = "weekends_only".into();
             params.business_day_convention = BusinessDayConvention::ModifiedFollowing;
             params.adjust_accrual_dates = adjusted;

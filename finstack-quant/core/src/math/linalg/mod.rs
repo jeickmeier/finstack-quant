@@ -94,12 +94,11 @@ pub use factor::{
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use quad::{
     QUADRATIC_BYTES_PER_AXIS, SymmetricQuadraticForm, combine_risk_with_residual,
-    combine_scaled_variances, exact_risk_shares, implied_scaled_variance, symmetric_quadratic_form,
-    symmetric_quadratic_form_excluding,
+    exact_risk_shares, symmetric_quadratic_form, symmetric_quadratic_form_excluding,
 };
 pub use shrinkage::{
     LedoitWolfResult, ledoit_wolf_shrinkage, ledoit_wolf_shrinkage_with_multiplier,
-    sample_and_ledoit_wolf_covariance, sample_covariance_matrix,
+    sample_and_ledoit_wolf_covariance,
 };
 pub use svd::{
     BoundedSvd, ColumnScaledDesign, RankCutoff, SvdConditioning, SvdOptions, condition_svd,

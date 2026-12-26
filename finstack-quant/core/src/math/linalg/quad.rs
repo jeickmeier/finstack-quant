@@ -338,12 +338,6 @@ impl SymmetricQuadraticForm {
         self.variance.is_zero()
     }
 
-    /// Unmaterialized variance `v = wᵀ Σ w` in scaled floating-point representation.
-    #[must_use]
-    pub fn variance_scaled(&self) -> ScaledFloat {
-        self.variance
-    }
-
     /// Materialize total variance `v = wᵀ Σ w` as a finite binary64 value.
     ///
     /// # Errors
@@ -360,16 +354,6 @@ impl SymmetricQuadraticForm {
     /// Returns [`Error::Validation`] if the stored variance is negative.
     pub fn volatility_scaled(&self) -> Result<ScaledFloat> {
         self.variance.sqrt()
-    }
-
-    /// Materialize volatility `σ = sqrt(wᵀ Σ w)` directly without squaring overflow/underflow.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Internal`] if a positive volatility overflows or underflows `f64`.
-    pub fn volatility_f64(&self) -> Result<f64> {
-        let sigma = self.volatility_scaled()?;
-        scaled_to_f64_checked(sigma, "volatility")
     }
 
     /// Materialize a sigma-homogeneous total (`multiplier * σ`), returning `0.0` at zero risk.
@@ -585,39 +569,6 @@ impl SymmetricQuadraticForm {
             .mul_scaled(ScaledFloat::new(multiplier));
         scaled_to_f64_checked(val, "position scaled contribution")
     }
-
-    /// Materialize the linear product vector `q = Σ w` in binary64.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Internal`] if any nonzero `q[i]` overflows or underflows `f64`.
-    pub fn q_f64(&self) -> Result<Vec<f64>> {
-        self.q
-            .iter()
-            .map(|&qi| scaled_to_f64_checked(qi, "q = Sigma * w"))
-            .collect()
-    }
-}
-
-/// Evaluate the Euler sum of squares / residuals in cancellation-aware Neumaier order
-/// when materializing `σ` or `v` directly alongside `q`. Helper for combining two
-/// nonnegative scaled variances cleanly via `a + b`.
-///
-/// # Arguments
-///
-/// * `v1` - First nonnegative variance in scaled representation.
-/// * `v2` - Second nonnegative variance in scaled representation.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] if either input is negative or [`Error::Internal`] on overflow.
-pub fn combine_scaled_variances(v1: ScaledFloat, v2: ScaledFloat) -> Result<ScaledFloat> {
-    if v1.significand() < 0.0 || v2.significand() < 0.0 {
-        return Err(Error::Validation(
-            "variances to combine must be non-negative".into(),
-        ));
-    }
-    scaled_float_sum([v1, v2])
 }
 
 /// Convert a finite risk figure into its implied scaled variance without squaring overflow/underflow.
@@ -630,7 +581,7 @@ pub fn combine_scaled_variances(v1: ScaledFloat, v2: ScaledFloat) -> Result<Scal
 /// # Errors
 ///
 /// Returns [`Error::Input`] on non-finite inputs.
-pub fn implied_scaled_variance(total: f64, multiplier: Option<f64>) -> Result<ScaledFloat> {
+fn implied_scaled_variance(total: f64, multiplier: Option<f64>) -> Result<ScaledFloat> {
     validate_finite_value(total)?;
     if let Some(m) = multiplier {
         validate_finite_value(m)?;
@@ -676,7 +627,7 @@ pub fn combine_risk_with_residual(
     }
     let sys_var = implied_scaled_variance(systematic_total, multiplier)?;
     let res_var = ScaledFloat::new(residual_variance);
-    let combined_var = combine_scaled_variances(sys_var, res_var)?;
+    let combined_var = scaled_float_sum([sys_var, res_var])?;
     if let Some(m) = multiplier {
         validate_finite_value(m)?;
         let m_sf = ScaledFloat::new(m);

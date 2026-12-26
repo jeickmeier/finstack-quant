@@ -100,7 +100,7 @@
 - A two-interval CRR put with `S=100`, `K=105`, volatility `0.25`,
   discount rate `0.10`, yield `0.03` and time `1` is worth `8.43362846`
   per unit with European exercise and `10.06898167` with the exact midpoint
-  exercise right. An odd Leisen–Reimer grid cannot represent this midpoint.
+  exercise right. Only an even step count can represent this midpoint.
 - With `S0=88`, `X0=0.17`, mean reversion `0.6`, short risk shift `0.025`,
   short and long volatility `0.38` and `0.16`, correlation `−0.40`,
   `T=0.8`, forward `92`, strike `90`, payment factor `0.967` and position

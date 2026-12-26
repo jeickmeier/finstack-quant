@@ -11,21 +11,22 @@
 //! pairing consecutive:   [h(high, x_j+1) - h(low, x_j)] theta  >=  gap
 //! ```
 //!
-//! with a constant side moved to the right-hand side. A comparison that
-//! cannot be made gives no rows and is reported as skipped: its grid is
-//! empty, or it names a level that cannot be served for its cohort.
+//! with a constant side moved to the right-hand side. Two sides that are
+//! alike, such as an average and the mix it averages over, leave a row whose
+//! coefficients are rounding noise; it is given none, so its bound alone
+//! decides it. A comparison that cannot be made gives no rows and is
+//! reported as skipped: its grid is empty, or it names a level its cohort's
+//! training rows did not hold.
 
 use finstack_quant_core::{Error, Result};
 
-use super::spec::{
-    Comparison, GridPoints, GridSpan, Pairing, Relation, RowTemplate, Side, TemplateEffect,
-};
+use super::spec::{Comparison, GridPoints, GridSpan, Pairing, Relation, RowTemplate, Side};
 use crate::design::CohortDesign;
 use crate::diagnostics::{ConstraintOutcome, ConstraintRow, ConstraintSummary, SkipReason};
 use crate::index::CoefficientIndex;
 use crate::publish::NODE_MERGE;
-use crate::solve::{Refusal, Row};
-use crate::spec::{ModelSpec, Term};
+use crate::solve::{Refusal, Row, RowValues};
+use crate::spec::ModelSpec;
 
 /// Most points the stepped grid of one comparison may have.
 const GRID_LIMIT: u32 = 10_000;
@@ -33,6 +34,12 @@ const GRID_LIMIT: u32 = 10_000;
 /// Number of equal steps the finer grid cuts every interval of a
 /// comparison's own grid into.
 const FINE_STEPS: u32 = 8;
+
+/// The size of a row's largest coefficient, relative to the largest entry of
+/// the two sides it is the difference of, at or below which the row is what
+/// rounding left of sides that cancel. A side's entries are of order one and
+/// carry an error of a few parts in `1e16`.
+const CANCELLED: f64 = 1e-12;
 
 /// The cohorts solved together, as a comparison reads them.
 #[derive(Debug)]
@@ -119,10 +126,8 @@ impl Resolved {
 pub(crate) struct Fitted<'a> {
     /// The problem's fitted coefficients.
     pub(crate) coefficients: &'a [f64],
-    /// `coefficients' theta - bound` of each row of the plan.
-    pub(crate) slacks: &'a [f64],
-    /// The multiplier of each row of the plan.
-    pub(crate) multipliers: &'a [f64],
+    /// The plan's rows at those coefficients.
+    pub(crate) rows: &'a RowValues,
     /// The feasibility tolerance a row binds within.
     pub(crate) tolerance: f64,
 }
@@ -180,36 +185,22 @@ impl Problem<'_> {
         }
     }
 
-    /// One side ready to be read; `None` when it names a level that cannot
-    /// be served for its cohort.
+    /// One side ready to be read; `None` when it names a level its cohort's
+    /// training rows did not hold.
     fn resolve(&self, side: Placed<'_>) -> Option<Resolved> {
         let (cohort, template) = match side {
             Placed::Constant(value) => return Some(Resolved::Constant(value)),
             Placed::Row(cohort, template) => (cohort, template),
         };
-        // One entry per categorical term, in term order.
-        let effects: Vec<&TemplateEffect> = self
-            .spec
-            .terms
-            .iter()
-            .filter_map(|term| match term {
-                Term::Categorical { name, .. } => template
-                    .effects
-                    .iter()
-                    .find(|effect| effect.term() == name.as_str()),
-                Term::Spline { .. } => None,
-            })
-            .collect();
         self.designs[cohort]
-            .template(&effects)
-            .ok()
+            .template(self.spec, &template.effects)
             .map(|template| Resolved::Row { cohort, template })
     }
 
     /// The supported range of a side's cohort; `None` for a constant.
     fn range(&self, side: &Resolved) -> Option<(f64, f64)> {
         match side {
-            Resolved::Row { cohort, .. } => Some(self.designs[*cohort].range()),
+            Resolved::Row { cohort, .. } => Some(self.designs[*cohort].spline().range()),
             Resolved::Constant(_) => None,
         }
     }
@@ -217,7 +208,7 @@ impl Problem<'_> {
     /// The knots of a side's cohort; none for a constant.
     fn knots(&self, side: &Resolved) -> &[f64] {
         match side {
-            Resolved::Row { cohort, .. } => self.designs[*cohort].knots(),
+            Resolved::Row { cohort, .. } => self.designs[*cohort].spline().basis().knots(),
             Resolved::Constant(_) => &[],
         }
     }
@@ -259,8 +250,12 @@ impl Problem<'_> {
         let bound = comparison.gap + low.constant() - high.constant();
         for (high_x, low_x) in &points {
             let mut coefficients = vec![0.0; self.index.width()];
-            self.add(&high, *high_x, 1.0, &mut coefficients);
-            self.add(&low, *low_x, -1.0, &mut coefficients);
+            let size = self
+                .add(&high, *high_x, 1.0, &mut coefficients)
+                .max(self.add(&low, *low_x, -1.0, &mut coefficients));
+            if largest(&coefficients) <= CANCELLED * size {
+                coefficients.fill(0.0);
+            }
             rows.push(Row {
                 coefficients,
                 bound,
@@ -277,16 +272,18 @@ impl Problem<'_> {
     }
 
     /// Add `sign` times the design row of `side` at `x` to `coefficients`,
-    /// which runs over the problem's vector. A constant has no row.
-    fn add(&self, side: &Resolved, x: f64, sign: f64, coefficients: &mut [f64]) {
+    /// which runs over the problem's vector, and return the size of its
+    /// largest entry. A constant has no row, and a size of zero.
+    fn add(&self, side: &Resolved, x: f64, sign: f64, coefficients: &mut [f64]) -> f64 {
         let Resolved::Row { cohort, template } = side else {
-            return;
+            return 0.0;
         };
         let mut row = vec![0.0; template.len()];
         self.designs[*cohort].template_row(template, x, &mut row);
         for (entry, column) in row.iter().zip(self.index.columns(*cohort)) {
             coefficients[*column] += sign * entry;
         }
+        largest(&row)
     }
 
     /// The value of `side` at `x` under the problem's `coefficients`, on the
@@ -350,6 +347,13 @@ impl Problem<'_> {
                 .fold(0.0, f64::max),
         }
     }
+}
+
+/// The largest absolute value among `values`; zero when there are none.
+fn largest(values: &[f64]) -> f64 {
+    values
+        .iter()
+        .fold(0.0, |most: f64, value| most.max(value.abs()))
 }
 
 /// The points of a comparison's grid, ascending and distinct. `overlap` and
@@ -452,7 +456,7 @@ impl Plan {
             .enumerate()
             .map(|(offset, (high_x, low_x))| {
                 let row = held.first + offset;
-                let slack = fitted.slacks[row];
+                let slack = fitted.rows.slacks[row];
                 let binding = slack.abs() <= fitted.tolerance
                     && self.rows[row]
                         .coefficients
@@ -466,7 +470,7 @@ impl Plan {
                     // The solver leaves a residue on a row that does not
                     // bind.
                     multiplier: if binding {
-                        fitted.multipliers[row]
+                        fitted.rows.multipliers[row]
                     } else {
                         0.0
                     },

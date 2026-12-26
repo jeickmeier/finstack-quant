@@ -17,6 +17,846 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### P&L attribution counts every payment inside the window
+
+- **Option and cap settlements** were missing from total P&L in all four
+  methods. A USD 10m 3% cap that receives 25,000 on a caplet fixed at 4%
+  reported a total of -25,027.63 with markets unchanged. It is -27.63. A
+  thousand calls struck at 100 that expire at 115 and pay two days later
+  reported -10,010.96 over that window. They earn 4,989.04.
+- **Payments fixed by a price observed inside the window** were booked at the
+  opening projection. A commodity forward delivered at 80 against a contract
+  price of 65 reported 0.55 instead of 9,992.88. A USD 5m bond index total
+  return swap reported 47,505 instead of 144,411. The difference from the
+  projected amount is now booked to the factor that was observed, and a note
+  states both amounts.
+- **Missing records are errors.** An NDF past its fixing date without a
+  recorded fixing, or an option without its settlement record, no longer
+  returns a total without the payment.
+- **Products that fix on the closing date** no longer count the move twice. A
+  commodity forward maturing that day put 9,988 of spot P&L into rates as well,
+  offset in the residual.
+- **Fixings observed inside the window** are spot P&L, not carry. For an Asian
+  option whose spot moves from 100 to 110, carry was +717 and is -58.
+- **Pull to par** discounts the bond's flows at its own opening yield. A par
+  bond with a 200 bp credit spread reported +2,899 per USD 1m over 90 days. It
+  is -115. The rest moves to roll-down, and total carry does not change.
+- **FX touch, barrier and digital options, and variance swaps** can be
+  attributed. They failed when the surface carried an expiry clock, or when the
+  window contained an observation. A variance swap paid inside the window needs
+  its payment state recorded as `Discharged`.
+- **Metrics-based attribution (breaking)** flags a result invalid when a
+  declared market source moved and no metric measures it, for example a SABR
+  cube, an FX delta surface or a total return swap's index. With strict
+  validation, the default, that is an error. The move used to sit in the
+  residual of a valid result.
+- **Taylor attribution (breaking, Rust):** `TaylorAttributionConfig::vol_bump`
+  is an `Option` in the surface's own quote unit. By default it is 0.01 for
+  Black quotes and 0.0001 for normal quotes. The old default of 0.01 failed for
+  normal volatilities below 100 bp and left about a fifth of the volatility P&L
+  unexplained just above it.
+- **Autocallable theta** counts a redemption paid on the roll date. In the test
+  case with a 100,000 redemption and a 2,000 coupon, theta was -103,140 and is
+  -1,140.
+- **A scenario time roll** that includes a cap or floor records the fixings it
+  crosses at their opening projections, as it does for swaps. The rolled market
+  used to fail for a missing fixing.
+- **NDFs, commodity forwards and total return swaps** use a recorded fixing or
+  level only from its own date. An NDF with a later fixing recorded used to
+  show no FX risk before it.
+- **New in Rust:** `AttributionRequest` gains `simulated_closing`, for a
+  scenario horizon without recorded closes, and `prepared_measures`.
+  `Instrument::horizon_observed_state` takes a `HorizonHold`, and
+  `Instrument::with_bumped_fx_quote` takes the valuation date.
+
+### American and Bermudan option theta and gamma with dated events
+
+- **Equity and commodity options on the tree model** no longer change tree
+  method from one valuation date to the next when a cash dividend or an
+  exercise date must fall on a tree node.
+  The pricer used a Leisen-Reimer tree when the days to expiry (reduced by the
+  event dates) needed an odd step count and a Cox-Ross-Rubinstein tree when
+  they needed an even one, so one-day theta compared two methods. Against
+  QuantLib finite differences, for American options with four quarterly
+  dividends (120 cases), the worst theta error falls from 90% to 2%. With one
+  dividend halfway to expiry (36 cases), the worst gamma error falls from 29%
+  to 0.3%.
+- **What remains is grid error** at the default 201 steps. It shows where
+  theta is small: up to 25% (0.001 a share) with a dividend halfway to expiry,
+  and more in relative terms at 8% to 12% volatility, where this change has no
+  effect. `tree_steps=1001` cuts the halfway case to 2%.
+- **Prices move** on the dates that used Cox-Ross-Rubinstein, by up to about
+  0.02 on a 100 stock. Other dates, and American options without cash
+  dividends, do not change.
+- **`BinomialTree::new`** (Rust) takes even step counts and no longer rejects
+  them. Even counts invert the binomial distribution exactly, so a European
+  price equals Black-Scholes. `AlignedLattice` loses its `method` field.
+- **New in Rust:** `core::math::special_functions::log_beta_quantile` returns
+  the log of a Beta quantile for a log probability, including tails too small
+  for `beta_quantile`.
+
+### Performance analytics: drawdowns, period statistics and regressions
+
+- **Drawdowns of a price panel now end when the price is back at its peak.**
+  `Performance` compounded rounded returns, so a full recovery could stop about
+  1e-17 short and the drawdown stayed open. Prices of 100, 96, 100, 90, 100, 86,
+  100 and 105 were one seven-day drawdown; they are now three two-day ones.
+  Episode lists, longest duration, and the Burke and Sterling ratios change where
+  this happened. Drawdown depths move only by rounding.
+- **A return panel cannot see prices,** so it still compounds. Build the panel
+  from prices when you have them.
+- **`Performance` JSON** of a price panel has a new `prices` field, which must
+  reproduce `returns` exactly. JSON saved by an earlier version restores as a
+  return panel.
+- **`period_stats` no longer fails on equal returns.** Three or more periods
+  of, for example, 0.6% gave "extrema, mean or win rate are inconsistent",
+  because the rounded mean fell just outside the range of the returns. Such a
+  mean is now the nearest return it averages, so `avg_win`, `avg_loss` and the
+  payoff ratio can also move in the last digit.
+- **Regressions on nearly collinear factors return a result.**
+  `multi_factor_greeks` and `constrained_least_squares` rejected valid fits of
+  factors that differ by about one part in 100,000 or less. Those fits are now
+  refined in higher precision. Against exact solutions the loadings are right to
+  at least nine digits down to one part in ten billion, and to seven at one part
+  in a trillion. An error that remains gives the condition number of the factors.
+  Other regressions move only by rounding: at most 3e-16 in absolute terms in
+  2,460 values checked.
+- **Faster:** `skewness`, `kurtosis`, `parametric_var`, `cornish_fisher_var`,
+  `treynor` and `summary` run at least 100 times faster, and `beta` and `greeks`
+  at least 50 times. They do the same exact arithmetic on integers, so results
+  are unchanged to the last bit. A summary of four series with 2,500 returns
+  takes 4 ms instead of 450 ms.
+- **Restored results are checked.** `BetaResult`, `GreeksResult` and rolling
+  `DatedSeries` JSON with impossible values, such as a negative standard error,
+  an R-squared of 3 or a negative volatility, is rejected.
+- **Python:** `ticker_idx` accepts NumPy integers.
+- **WASM:** `analytics.validateSummary` throws a `TypeError` for an argument
+  that is neither a table object nor its JSON text. The message for a malformed
+  table object now starts with the argument's name, as it did for JSON text.
+
+### Performance analytics: one implementation per calculation
+
+- **A return panel's drawdowns compound returns in log wealth throughout.**
+  Before, most histories used a shorter product. In 6,000 generated
+  loss-then-recovery pairs, 10 episodes that used to close now stay open: exact
+  wealth is still a hair below its peak, and the more accurate path sees it.
+  Price panels are unaffected, because they compare observed levels.
+- **Last digits move** in `volatility`, `sharpe`, `period_stats` and
+  return-panel drawdowns, and in `summary` and the ratios built on them.
+  `volatility` now uses the moments, error check and exact fallback of a
+  `rolling_volatility` window. Against 70-digit references for 240 histories,
+  the worst drawdown error falls from 4e-15 to 2e-16 and the worst `volatility`
+  error from 3.3e-16 to 2.5e-16. The worst Sharpe error rises from 8e-15 to
+  1.2e-14, and its average falls by half.
+- **Factor regressions on extremely small returns** (below about 1e-292) no
+  longer reject a perfect fit. Of 600 generated perfect fits in units of about
+  1e-320, `multi_factor_greeks` used to reject 56. Ordinary returns give the same
+  results in the same time.
+- **Speed:** `excess_returns` converts each date's cash once instead of once per
+  ticker, so four tickers take about a quarter of the time. Some fast paths are
+  gone. For 2,520 returns `volatility` takes 20 µs (was 2), a Sharpe ratio with
+  cash 90 µs (was 71), `max_drawdown` 34 µs (was 10), monthly `period_stats`
+  45 µs (was 7), and building a four-ticker return panel 140 µs (was 25).
+  `reset_date_range` on that panel takes 91 µs (was 5). `summary` is unchanged.
+- **Restoring a `Performance`** reports a return below -1, or a total loss before
+  the last observation, in the same words as building one.
+- **Rust only:** the `analytics_extended` benchmark target is gone. Its checks
+  against fixed values now run in `analytics_coverage`.
+
+### Pricing models: one implementation per calculation
+
+- **Prices do not change.** Copulas, recovery, closed forms, SABR, the PDE
+  solver, the lattices and Monte Carlo each lose their duplicate versions of a
+  calculation, and every probed result matches the old one bit for bit. The one
+  exception needs direct Rust use: `simulate_fractional_batch_philox` with an odd
+  number of steps can differ in the last digit, on about one path in 10,000. The
+  rough-volatility option models always use 100 steps.
+- **`hw_bond_vol` is removed (breaking)** from Rust and Python, and `hwBondVol`
+  from WASM. Use `HullWhiteParams(kappa, sigma).bond_vol(t, expiry, maturity)`.
+- **Lattices are faster.** Pricing on a short-rate tree takes 0.6 to 0.8 of the
+  time it did, calibrating a Black-Derman-Toy tree about 0.65, and pricing a bond
+  on the rates-credit lattice 0.5 to 0.7.
+- **Some building blocks are slower:** a batch of rough-volatility paths by 6% to
+  11%, a single rough Bergomi, Cheyette or QE Heston step by about 5%, and a
+  single implicit time step of the PDE solver by about 16%. Whole PDE solves take
+  1.00 to 1.06 of the time they did.
+- **Trees (Rust, breaking):** `TreeValuator` has two required methods,
+  `claim_at_maturity` and `claim_at_node`. `ShortRateTree::price` takes a
+  `LatticeSpread` and a valuator.
+- **Monte Carlo (Rust, breaking):** `PathState` reads and writes by `StateKey`
+  through `get` and `set`; the text keys in `state_keys` are gone.
+  `finite_diff_from_inputs` with a `FiniteDiffUnit` replaces the separate delta
+  and gamma functions. `LmmParams::bond_ratio` is the one product of forward
+  factors between two tenors.
+- **Correlation (Rust, breaking):** `Copula` is one type built from a
+  `CopulaSpec`. The trait and its four implementations are gone.
+  `RecoveryModel::Constant` holds its rate directly, without
+  `ConstantRecovery`.
+- **Also removed (Rust),** with no production caller:
+  - Monte Carlo: `PhiloxRng::{first_std_normal, at_normal_offset}`,
+    `IndependentEstimatorAccumulator::{get_count, get_simulated_paths,
+    observe_group}`, `GOBET_MIRI_BETA`,
+    `HullWhite1FParams::{theta_times, theta_values}`,
+    `GbmWithDividends::dividends_in_interval` and
+    `CirPlusPlusProcess::with_constant_shift`.
+  - Lattices: `ShortRateTreeConfig::with_curve_fit_tolerance_bp`, and
+    `clamped_share`, `has_clamped_nodes` and `is_saturated` on the rates-credit
+    tree.
+  - Credit and rates: `StochasticPrepaySpec::regime_switching`,
+    `StochasticDefaultSpec::student_t_copula`, the prepayment models'
+    `factor_loading` and `YieldPanel::from_labeled_rows`.
+    `StudentTCopula::mixing_quadrature` is now the function
+    `student_t_mixing_quadrature`, and `DistributionSummary::from_values` is
+    private to the crate.
+- JSON shapes and the other Python and WASM names do not change.
+
+### Cashflows: one path for building, reading and rolling a schedule
+
+- **`build` takes the market and the valuation date (breaking).**
+  `CashFlowBuilder::build(market, as_of)` replaces `build`, `build_as_of` and
+  `build_with_cutoff` in Rust, Python and WASM. A floating coupon needs both. A
+  missing one is a validation error that names the index. The builder used to
+  take the forward curve's base date when no date was given, so a convertible's
+  floating coupons now read their fixings at the valuation date.
+- **Presets removed (breaking).** `ScheduleParams`, `FloatingRateSpec` and the
+  observation-shift presets are gone. State the fields.
+- **Schedules are immutable (breaking, Rust).** `update_flows`, `retain_flows`,
+  `push_flow`, `with_notional` and `with_representation` are removed. Take a
+  schedule apart with `into_parts` and rebuild it with `from_flows`. Python and
+  WASM lose `with_notional` and `with_representation`.
+- **`outstanding_on` is removed (breaking, Rust).** Read balances with
+  `CashFlowSchedule::outstanding_at_dates`.
+- **Credit model constructors validate (breaking, Rust).** Every constructor of
+  `PrepaymentModelSpec`, `DefaultModelSpec` and `RecoveryModelSpec` returns a
+  `Result`. Python and WASM already rejected the same inputs.
+- **Floating replay takes its daily bounds once (breaking, Rust).** They come
+  from `FloatingCouponEconomics::rate_params`.
+- **Period totals (breaking).** `cash_total` (WASM `cashTotal`) replaces
+  `aggregate_cashflows_checked`, and its Python argument is `currency`.
+  `PeriodAggregation::get_period` and `get_amount` take a `PeriodId` in Rust. In
+  Python and WASM a malformed label is a validation error instead of a miss.
+- **The calendar-year ladder counts cash (breaking).** It takes cash rows, not
+  parallel arrays with present values, and returns `principal_cash` and
+  `other_cash` for each payment year and currency. A schedule in several
+  currencies gives one row for each instead of an error. The ladder with present
+  values in the instrument cashflow export has not changed.
+- **Delayed-draw term loans on compounded overnight rates count earned interest
+  once.** A commitment fee made the schedule list each overnight coupon twice, so
+  the call price and accrued interest inside a coupon period were too high. USD
+  100m drawn at 2% SOFR earned 155,608.03 after 14 days. It earns 77,804.02.
+- **Term resets more frequent than payments** need no setup. The builder works
+  out the reset grid itself, so Python and WASM can build these coupons. They
+  failed before. `term_reset_starts` is no longer public.
+- **Two fixing functions instead of four (breaking, Rust).**
+  `materialize_fixings` and `project_fixings` take the projected fixings. A
+  schedule holds its own in `get_meta().projected_fixings`. Python and WASM have
+  not changed.
+- **`project_floating_rate` is removed (breaking, Rust).** Call
+  `project_index_rate`, then `calculate_floating_rate`.
+- **`CashFlowSchedule.from_flows` (Python)** takes `CashFlow` lists, data frames
+  and Arrow tables. Other objects with a `columns` attribute are a `TypeError`.
+- **`CompiledFloatingCoupon::compile`** is the new name of
+  `compile_with_nominal_dates` (breaking, Rust).
+- **`calendar_ids` is optional** in a stored schedule's metadata. Rust and WASM
+  used to reject a schedule without it, and Python filled it in.
+- **Error messages.** A negative PIK coupon has one message for fixed and
+  floating coupons and shows the whole coupon's amount. A Bus/252 coupon outside
+  its calendar shows the whole range asked for. When a schedule has two errors,
+  a missing fixing is now reported before a negative PIK coupon.
+
+### Unused core functions removed (Rust)
+
+- **Removed from `finstack_quant_core::math::stats`,** with no production
+  caller: `scaled_std_dev`, `empirical_tail_mean`, `scaled_median_mad`,
+  `ScaledMedianMad::standardized_deviation`, `CenterScale::inverse_sample`,
+  `EwmaMoments::is_mature` and `WeightedTotals::is_fitted`.
+- **Use instead:** `quantile_and_tail_mean_sorted` for a lower-tail mean, and
+  `scaled_median_mad_in_place` with `ScaledMedianMad::scorer` for a robust
+  score. `EwmaMoments::vol` is `None` until the state is mature.
+- **Removed from the rest of core,** also with no production caller:
+  - `math::special_functions`: `log_logistic`, `logistic_derivative` and
+    `student_t_unit_variance_log_pdf`.
+  - `math::linalg`: `combine_scaled_variances` and
+    `SymmetricQuadraticForm::{variance_scaled, volatility_f64, q_f64}`.
+    `scaled_total(1.0)` gives the volatility. `implied_scaled_variance` is now
+    private.
+  - `wire`: `serialize_open_unit_interval_f64` and
+    `deserialize_open_unit_interval_f64`. The type `OpenUnitIntervalF64Wire`
+    stays.
+  - `validation::validate_source_metadata`, `BrentSolver::get_tolerance` and
+    `MarketContext::iter_discount_curves`.
+  - `math::stats::PreparedDesign`: `n_obs`, `n_features`, `cutoff`,
+    `singular_values`, `leverage` and `coefficient_weight_column`; `n_terms` is
+    now private. `LeastSquares` keeps its own versions. `ProjectedResiduals`
+    loses `scaled_residuals` and `response_exponent`.
+  - `math::linalg::sample_covariance_matrix`. For the population covariance use
+    `sample_and_ledoit_wolf_covariance`.
+- Python and WASM never exposed these functions. No result or JSON shape
+  changes.
+
+### Enum labels follow format options; percent and basis-point rates parse more slowly
+
+- **Rust:** `Display` on 14 core enums, including `DayCount`,
+  `BusinessDayConvention`, `CFKind` and `StubKind`, now follows a format width,
+  alignment and precision. `format!("{:>6}", stub)` pads the label. These
+  options used to be ignored. The labels themselves do not change.
+- **Rust, Python and WASM:** creating a `Rate` from percent or basis-point text
+  gives the same value and takes about 44 ns in Rust, up from 20 ns.
+- Content hashes and volatility surface bumps give the same results. Their
+  separate fast paths are gone.
+
+### `WEEKDAY-ME` calendar
+
+- **Rust, Python and WASM:** the new built-in calendar `weekday-me` is open on
+  every weekday except December 25 and January 1, and on the last calendar day
+  of every month even when that is a Saturday or Sunday. A holiday that falls on
+  a weekend has no substitute day. Ids ignore case, so `WEEKDAY-ME` also works.
+
+### Joint calendar ids resolve more slowly
+
+- Resolving a joined calendar id such as `nyse+gblo` returns the same calendar
+  and takes about 90 to 125 ns, up from 30 to 40 ns. A second copy of the id
+  rules, kept only for speed, is gone.
+
+### One calendar year cache for every supported year
+
+- Holiday lookups and business-day counts give the same results. Dates before
+  1970 or after 2150 now use the same year cache as other dates: a year of
+  lookups in 2151 takes about 3 µs, down from 11 to 23 µs.
+- A single-calendar Bus/252 count takes about 16 ns for one year, up from 13,
+  and 109 ns for ten years, up from 78. A ten-year joint count takes about
+  170 ns, up from 140.
+- Counting an empty range on a joint calendar now checks only that each member
+  covers the date, as it already did for a single calendar.
+
+### One evaluation loop for scalar expressions (Rust)
+
+- `CompiledExpr` gives the same values and errors. It now computes one value
+  at a time instead of using separate column, literal and reused-buffer paths.
+- Compiling and evaluating one row, which is how a composite instrument sizes
+  each leg, takes about 475 ns, down from 573. Evaluating many rows is slower:
+  a 256-row arithmetic chain over 16 columns takes about 12 µs, up from 1.2.
+
+### Bumped curves keep their id (Rust)
+
+- `Bumpable::apply_bump` on a discount, forward, hazard or parametric curve now
+  returns a curve with the original id. It used to add a suffix such as
+  `USD-OIS_bump_10bp` or `CDX_spread_50bp`. The other curve types and volatility
+  surfaces already kept theirs.
+- Bumped values do not change. Bumps made through `MarketContext` always kept
+  the id, so Python and WASM results are the same.
+
+### One path for bumping and restoring a curve
+
+- `MarketContext::bump`, `apply_curve_bump_in_place` and `revert_scratch_bump`
+  give the same results through one shared bump and one shared restore. A curve
+  bump takes up to 17 ns longer, and a repeated bump to the same curve about
+  75 ns longer, because the curve is always copied before it is changed.
+- A bump aimed at the wrong kind of curve now names both kinds the same way:
+  "expected HazardCurve, found DiscountCurve", where it said "found Discount".
+- A volatility bucket bump with both an invalid percentage and an unsupported
+  surface now reports the percentage first.
+
+### `MarketBump` holds a target (Rust)
+
+- The twelve `MarketBump` variants that paired an id with a `BumpSpec` are now
+  one, `MarketBump::Target { target, spec }`. Write
+  `MarketDataTarget::DiscountCurve(id).into_bump(spec)` instead of
+  `MarketBump::DiscountCurve { id, spec }`. `FxPct`, `VolBucketPct` and
+  `BaseCorrBucketPts` do not change.
+- `target_and_spec` returns a borrowed target.
+- `MarketBump` no longer reads or writes JSON; only a test did. Scenario files
+  use `OperationSpec` and are the same.
+
+### Least-squares fits lost about half their digits on ordinary data
+
+- **Slopes, residuals and standard errors** from core's least-squares solver
+  could be wrong from the seventh digit on, without an error, when the
+  predictors were well conditioned. In 6,400 random fits with 2 to 8
+  predictors, 434 slope vectors missed the exact answer by more than 1e-13,
+  the worst by 2.1e-6. Now none does, and the worst is 4e-15. Standard errors
+  were off by up to 1.2e-5 of their value and now agree to 6e-15. Fits take the
+  same time.
+- **Cause:** nalgebra 0.35 rotates the last 2×2 block of its singular value
+  decomposition inaccurately. `BoundedSvd` now finishes the decomposition with
+  its own rotations. For rank-deficient matrices the old factors and singular
+  values were wrong by the size of the matrix.
+- **Who is affected:** the econ regressions, tests and forecasts that use this
+  solver, and the GMM, dynamic-panel, principal-component and yield-curve
+  models that use `BoundedSvd`. Leverage, projected residuals and the features
+  crate were already right. The econ reference tests hold unchanged. In the
+  schema examples, one event-study intercept is now exactly 0 instead of 4e-19,
+  and one error-correction residual differs in its twelfth digit.
+
+### Monte Carlo exercise regressions with dependent state variables
+
+- **Wrong continuation values:** the regression behind Bermudan swaptions and
+  bonds with stochastic rates and credit could return a wrong fit, with no
+  error, when some state variables were proportional or took only two values.
+  In 4,800 random designs of that kind, 32 fits were wrong, by up to 0.8% of
+  the response. A nine-row example missed its fitted values by 0.25 and is now
+  exact. No stored reference price changed.
+- **One solver:** these regressions, the standalone early-exercise and issuer
+  call regressions, `johansen`, the IVX test in `predictive` and the large
+  margin step in `logit` now use core's `BoundedSvd` instead of calling
+  nalgebra directly. For the last five the change is at rounding level.
+- **Iteration limit:** the shared regression stops with an error after 1,000
+  iterations. It had no limit before.
+
+### Coefficient weights with an explicit intercept column (Rust)
+
+- `coefficient_weights` on `PreparedDesign` and `LeastSquares` counted each
+  observation's share twice in the intercept weights under
+  `DesignRankPolicy::ExplicitInterceptMaxDim`. For x = (0, 1, 2) the first
+  weight was 7/6 and is now 5/6. Slope weights, fits, residuals and the default
+  `CoreOls` policy were correct, and no other crate asked for these weights.
+
+### Range accruals with bounds relative to the initial spot
+
+- **Breaking.** `bounds_type: "relative_to_initial_spot"` requires the new
+  `initial_level` field on `RangeAccrual` and on
+  `CallableRangeAccrual.range_accrual`: the underlying level fixed at inception.
+  Absolute bounds reject it. The band used to be rescaled to today's spot or
+  fixing on every valuation, so a note whose underlying had moved was priced on
+  the wrong band. With an inception level of 100, a 90% to 110% band, spot at 85
+  and one of two past fixings in range, USD 1m of an 8% note is worth 42,470. It
+  was valued at 55,249.
+- **Theta** tests a crossed observation against the booked band. It used to
+  test the held spot against a band scaled to that same spot, so a band around
+  100% counted every crossed observation as in range.
+- **Volatility dependencies** report the band in underlying levels, for example
+  95 and 105. They used to report the multiples 0.95 and 1.05, and metrics-based
+  attribution read the volatility move at those strikes.
+- **In Rust,** `RangeAccrualTerms::effective_bounds()` returns the resolved band
+  and replaces `effective_lower_bound(spot)` and `effective_upper_bound(spot)`.
+
+### Sampling error of Merton Monte Carlo bonds
+
+- **Prices change:** seeded Merton Monte Carlo bond prices and the measures
+  taken from them. Paths took neighbouring random streams, whose first draws
+  are correlated, so the reported standard error was too small for bonds close
+  to maturity. For a one-month bond near its barrier with 100,000 paths, 57 of
+  100 nominal 95% intervals missed the exact price; now 3 do. The one-year
+  bond measured was close to correct before.
+
+### Constrained curve fits: weight scale, response unit and levels not held
+
+- **`curve_fit.fit` under constraints** no longer depends on the scale of the
+  weights or the unit of the response. With `raw` weights near `1e8`, such as
+  amounts outstanding in USD, constraints a curve can meet were often refused
+  as constraints that "cannot all hold". Weights near `1e-6` lost the binding
+  flags and multipliers, and spreads stated as decimals often ended as
+  `solve_failed`. The rare `solve_failed` outcomes at ordinary weights are gone
+  from the samples tested as well, except for some fits with two pins very close
+  together.
+- **Changed rule:** a constraint or ladder step that names a level its cohort
+  holds no rows of is skipped with the reason `unseen_level` under
+  `unseen: "zero"` too. The level was compared at an effect of zero, so a
+  ladder over notches set every notch effect of a rating to zero when the
+  rating held no bond in the first or last notch, an error of 5 to 20 bp in the
+  cases measured. `unseen` still governs prediction and serving. A rating that
+  lacks an end notch is not ordered against its neighbor on that side; the
+  diagnostics list the skipped step.
+- **Two sides that are the same observation**, such as a cohort's average and
+  the mix of its own level shares, ask nothing at a gap of zero and are refused
+  by name at a positive gap.
+- **An answer the solver could not improve**, just short of its own target, is
+  accepted when every row holds within `feasibility_tolerance`. It was reported
+  as `solve_failed`.
+- When constraints cannot all hold, the error may name another of the rows that
+  conflict than before. Where rows depend on one another, as on a grid with more
+  points than the curve has coefficients, the multipliers may be another valid
+  set.
+- Constrained fits otherwise move in their last digits. Fits without
+  constraints, and fits whose constraints do not bind, are unchanged.
+
+### Exact node shocks apply a repeated pillar once
+
+- **Curve, commodity and volatility-index node shocks in `exact` mode** now
+  treat two tenors on one pillar, such as `12M` and `1Y`, the way
+  `interpolate` mode does and the field's documentation states. Equal sizes
+  are one shock. Before, they added up: +10 bp named twice moved the pillar
+  20 bp, and a commodity +10% named twice moved it 21%.
+- **Different sizes on one pillar are an error** (`ValueError` in Python) that
+  names both tenors. Before, they added up without a warning.
+- **Par-CDS shocks** accept a repeated tenor of equal size. Before, the
+  recalibration rejected it as a duplicate target.
+
+### Prepay-default correlation removed
+
+- **Breaking:** a structured-credit correlation structure holds asset
+  correlations only. `prepay_default_correlation` (flat) and `prepay_default`
+  (sectored) are gone, and a deal or note that still has either field is
+  rejected on load: delete the field. **No price changes**, because no pricer
+  read it. Prepayments and defaults move with one shared factor.
+- **Breaking:** the `prepay_default_correlation_pts` scenario operation is gone
+  from Rust, Python and WASM. It reported a shock as applied while every value
+  stayed the same.
+- **In Rust,** `CorrelationStructure::flat(asset_correlation)` and
+  `CorrelationStructure::sectored(intra_sector, inter_sector)` lose their last
+  argument, and `prepay_default_correlation()` and `bump_prepay_default()` are
+  removed.
+
+### Gamma and higher Greeks from the PDE option models
+
+- **Equity options priced with `pde_crank_nicolson_1d` or `pde_adi_2d`** now
+  read delta and gamma from the solved grid. They were differences of
+  reprices, and every reprice built a different grid. For a call struck at 100
+  with 20% volatility, the worst gamma error over spots from 90 to 110 falls
+  from 10% to 0.02% at one year and from 65% to 0.04% at five years. The Heston
+  model was up to 23% wrong for ten-year options with the spot at the strike;
+  it is now within 0.2% in the four cases measured.
+- **Speed, charm and color** use those deltas and gammas. On the
+  one-dimensional model, vanna, volga and the spot-volatility cross gamma keep
+  one grid for all three volatilities. At 20% and 40% volatility, volga was
+  off by 7% to 99% of its largest value and is now within 0.4%.
+- **Prices, vega, theta and rho do not change**, and no default model is
+  affected. The spot bump setting no longer changes delta or gamma of these two
+  models.
+- **`Grid1D::derivatives` and `PdeSolution::derivatives`** (Rust) return the
+  first two derivatives of a solution at any point of its domain.
+
+### Scenario checks and failures from the December 22 review
+
+- **An FX shock warns about every cross it leaves out of line with its pivot
+  legs.** Before, the check read only quotes set on the matrix. It missed
+  crosses quoted by the provider and pairs with no quote of their own, which a
+  shock fixes at the shocked level. It also no longer reports a cross the shock
+  cannot affect. An exposure simulation stops on any scenario warning. With a
+  pivot currency set, one that simulates an unquoted cross, or a leg of a cross
+  only the provider quotes, therefore now stops, as it already did when the
+  matrix quotes the cross.
+- **`horizon_breakeven` refuses two scenarios it cannot solve**: one that
+  already moves the same curve in parallel, directly or through the hierarchy
+  (it returned only the extra move), and
+  one whose roll has `apply_shocks=False` (it failed with a solver error).
+- **Validation rejects** node and volatility-bucket tenors that do not parse, an
+  empty `instrument_types` list, and an equity id listed twice. A repeated id
+  used to compound: -20% named twice gave -36%.
+- **An equity shock of exactly -100% can no longer overwrite a historical
+  fixing.** Smaller shocks were already refused.
+- **A composite leg that cannot be rebuilt fails the instrument shock** and is
+  named in the error. Before, it was skipped and the other legs were shocked.
+- **A failed scenario leaves the caller's instruments unchanged** (Rust; Python
+  and WASM work on copies). A forecast shock that fails in one period leaves the
+  whole node unchanged; before, the earlier periods kept their shocked values.
+
+### Labelled tables for transition, generator and covariance matrices
+
+- **New error:** `TransitionMatrix(...)`, `TransitionMatrix.from_labeled`,
+  `GeneratorMatrix(...)` and `FactorCovarianceMatrix(...)` in Python refuse a
+  DataFrame or Arrow table whose rows or columns are labelled in another order
+  than the rating scale or the factor identifiers. They used to read it by
+  position and ignore the labels. A pivoted table is alphabetical, so a B
+  rating could take the default probability of BBB (0.18% instead of 4%).
+  Reorder the table first, for example `frame.loc[labels, labels]`.
+- A table without labels, such as `pd.DataFrame(array)`, is still read by
+  position.
+
+### Variance swaps on a narrow range of strikes
+
+- **Equity and FX variance swaps no longer miss the options beyond three times
+  the outer quoted strikes.** The replication stopped at a third of the lowest
+  strike and three times the highest, so long-dated or high-volatility swaps
+  on a narrow grid were valued too low, with no error. For a flat 50%
+  volatility, five years and strikes from 80% to 120% of the spot, the fair
+  volatility was 47.2%. It is now 50.1%.
+- **The two wings are now complete.** Volatility is held flat at each outer
+  strike, as before, but down to a strike of zero and up to infinity. Values
+  also move slightly on coarse grids, because the old wing sum was itself
+  approximate: a one-year swap on five SPX strikes moves by about 0.00001 to
+  0.00004 in variance.
+- **In Rust,** `carr_madan_option_evaluations` returns `strike_count + 130`:
+  the wings price no options, so they no longer count towards the work limit.
+  The narrow-grid warning is gone.
+
+### Rough Heston Monte Carlo
+
+- **Prices were too high.** The simulation floored a Gaussian variance at zero,
+  which raises the average variance: 0.0453 after one year instead of 0.04 in
+  one test. The step now draws a non-negative variance with the right mean and
+  spread, after Gatheral's HQE scheme. For one-year at-the-money calls at the
+  default 100 steps, against prices from the characteristic function:
+
+  | Hurst | Vol of vol | Error before | Error now |
+  | --- | --- | --- | --- |
+  | 0.05 | 0.40 | +43% | -0.9% |
+  | 0.10 | 0.30 | +8.2% | -0.3% |
+  | 0.12 | 0.33 | +8.3% | -0.3% |
+  | 0.20 | 0.30 | +1.1% | -0.2% |
+
+- **Every rough Heston Monte Carlo price, Greek and simulated path changes**,
+  for the equity option model `monte_carlo_rough_heston` and for simulations
+  of the `rough_heston` process. The Fourier model does not change.
+- **The simulated forward is exact on every grid**, apart from sampling error.
+- **What remains is time-step error.** It is largest at small Hurst exponents
+  and for out-of-the-money calls. With a Hurst exponent of 0.05 and 100 steps,
+  a 110 call on a 100 stock is 1.9% too high (0.016) and a 120 call 8.6% too
+  high (0.019). Doubling the steps only cuts the 120 call to 5.5%. With a Hurst
+  exponent of 0.1 or 0.2, strikes from 80 to 120 are within 0.6%.
+- **New error:** with positive correlation, a grid too coarse for the spot to
+  have a finite mean is rejected and the message asks for more time steps.
+
+### Cashflow corrections from the December 21 quant review
+
+Values below are the pinned test values that moved, old to new. Each new value
+was derived outside the engine, unless it is marked as measured.
+
+**Overnight coupons**
+
+- **Breaking.** A registered overnight index (SOFR, €STR, SONIA and the rest)
+  with no compounding method is an error in the builder, `RateSpec` and term
+  loans. It used to pay the whole period on one fixing. `Bond.floating` takes
+  the method, day count and fixing calendar from the index registry.
+- **An index rate is quoted on the index's own day count.** A SOFR coupon on
+  ACT/365F used the coupon's day count for the fixings. An unregistered index
+  needs `overnight_basis`. A 1m quarter moves 10,807.99 to 10,658.65; two
+  revolver index rates move 0.0504542 to 0.0496271 and 0.0610898 to 0.0602523.
+- **A mid-period paydown keeps every day's interest.** On a 30/360 coupon, a $1
+  paydown on the 31st dropped a day on the full balance: 10,687.24 is now
+  10,806.68. A segment of zero day-count length keeps its index growth
+  (0 to 208.33 in one test).
+- **Observation shift follows the ISDA rules in every engine.** The window runs
+  from the shift before the start to the shift before the end, whole calendar
+  days weight it and its days annualize the rate. Swap, basis, cross-currency,
+  total return swap and cap coupons then pay that rate on their own period; they
+  used to pay the window's growth. On USD 10m, April 14 to 21, 2025 with a
+  two-day SOFR shift pays 7,584.99, was 6,501.42. On USD 100m, July 2 to 5, 2019
+  with a five-day shift pays 20,167.34, was 13,444.90. No registered index uses a
+  shift, so calibrated curves and convention-built swaps do not move.
+- A valuation or paydown before a shifted coupon's first observation counts
+  earns no index interest. It used to be an error. A complete coupon with no
+  observation window, such as Saturday to Monday, is still an error.
+- **Both legs of a swap accrue over the same days.** Overnight legs rolled their
+  accrual dates on the index's fixing calendar, so a SOFR leg ran up to three days
+  past the fixed leg whenever SOFR was closed and New York was open: every Good
+  Friday, and Fridays such as June 18, 2027. Swap, basis, cross-currency and cap
+  coupons now accrue between the leg's own coupon dates. A fixing that runs past a
+  coupon end counts only for the coupon's days. A USD 100m one-year SOFR swap
+  ending on Good Friday 2027, on a flat 4% curve, pays floating interest of
+  4,081,079.29 (was 4,115,301.48) and has a par rate of 4.0252% (was 4.0589%).
+  The curve bootstrapped from one such 4% quote moves its payment-date discount
+  factor 0.959771 to 0.959447. Only curves with a quoted swap that has a coupon
+  date on such a day move. The December 16, 2026 vendor curve is one: its 1Y into
+  5Y forward moves 4.4101234761% to 4.4101233959%.
+  A swap built with `adjust_fixed_accrual_dates` off still accrues its fixed leg
+  between unadjusted dates.
+- **An overnight swap leg that names no calendar rolls on weekends only**, as its
+  payments and the fixed leg already did. Its accrual used the fixing calendar, or
+  the currency's default. A leg that starts on New Year's Day now accrues from that
+  day, and needs the fixing before it if that fixing is already published. Name the
+  payment calendar (`usny` for USD) to roll to the next business day. The example
+  European swaption, which names none, moves 153,514.61 to 153,569.82 at 20%
+  volatility on a flat 3% curve.
+- **Revolvers earn the overnight index on every day of a balance.** A draw,
+  repayment or margin change on a day the index does not fix moved the averaging
+  window to the next fixing day. A balance held only over the closure earned the
+  margin and a zero index rate. USD 20m drawn on Good Friday 2027 and repaid on
+  Monday, on top of USD 10m at a flat 4%, moves the first-quarter coupon 95,754.82
+  to 105,605.25. The same draw over an ordinary weekend moves 96,680.46 to
+  103,248.99. A period boundary on such a day splits the fixing the same way, so
+  a coupon with no such draw can move a little: 107,788.10 to 107,787.86 when the
+  draw is on the Thursday and the period ends on a Sunday. A period or balance that
+  starts on such a day needs the fixing before it if that fixing is already
+  published. With an observation shift, a balance held only over the closure has no
+  fixing of its own and is now an error.
+- **A rate that names no fixing calendar uses its index's own**, in the schedule
+  builder and in `RateSpec`; an unregistered index uses weekdays. The builder
+  used the coupon's calendar and `RateSpec` used weekdays, so one rate could fix
+  on two days. A SOFR loan's first coupon on 10m moves 163,135.192236 to
+  163,135.271245, its discount margin at 98 0.032575551930 to 0.032575580100 and
+  a callable loan's 0.022891654149 to 0.022891681427. Swap legs still use their
+  coupon calendar.
+- **€STR swaps pay one business day after the period**, was two, in the index
+  registry and `ScheduleParams.eur_estr_swap`. The fixed leg of a five-year 5%
+  payer on 100m at a flat 3% is worth -23,192,306.89, was -23,189,592.38.
+  Measured on an example, a EUR curve from €STR swaps moves by less than 0.01bp.
+- **Breaking.** EUR/USD cross-currency swaps built from quotes pay interest on
+  both legs on one date, two business days after each period, counted on the joint TARGET
+  and New York calendar. Each leg used its own calendar, so a holiday in one
+  market split the dates. `XccyConventions` has a new required field,
+  `payment_lag_days` (Rust, Python, WASM), which replaces each index's lag. The
+  interim USD notional exchanges also move to joint business days. Measured on
+  an example, a EUR curve from basis quotes moves by 0.001 to 0.0025bp. Swaps
+  with hand-written legs keep the lag and calendar they state.
+- **Cross-currency swaps built from quotes keep regular coupons when the maturity
+  is a weekend or holiday.** The maturity was rolled to a business day before
+  the coupon periods were counted back from it, which added a first coupon of a
+  few days. Periods now count back from the nominal maturity; payments, the
+  final exchange and the calibration pillar date do not move. An explicit
+  `far_pillar` date is the nominal maturity. Measured on an example with
+  one-year and two-year maturities on a weekend, the EUR zero rates move by
+  0.063bp and 0.031bp. Maturities on business days do not move.
+- `OvernightObservationSlice` carries `accrual_start` and `accrual_end`;
+  `through(date)` gives the part earned by a date.
+- **SOFR swaps from `InterestRateSwap.from_conventions`** read fixings on the
+  index's fixing calendar, so a seasoned swap prices across April 3, 2026.
+- **Removed:** `ScheduleParams.usd_sofr_swap` (WASM
+  `scheduleParamsUsdSofrSwap`). It paid quarterly; SOFR swaps pay annually.
+- `USD-LIBOR-3M` fixes on the London calendar.
+
+**Amortization, draws and prepayments**
+
+- **Generated principal is rounded once to 12 decimal places**, half to even,
+  and the last payment absorbs the remainder. Totals are summed exactly and
+  rounded once. Ordinary loans no longer stop on exact-decimal overflow. The
+  same applies to PIK interest; a split coupon pays the exact remainder in
+  cash. A sculpted loan that defers its last coupons in full can miss its
+  balloon by about 3 parts in 10^13.
+- **A level payment does not depend on the last period's length.** The annuity
+  uses each period's own accrual fraction, and `amortization_periods` counts
+  real periods past maturity. 56,954.76 is now 56,914.72; a 20-quarter
+  annuity on 1m at 5% ACT/360 pays 44,414.72 of principal instead of 44,320.39.
+- **Prepayments and later draws.** A pro-rata prepayment scales only the
+  balance it repaid. `LinearBetween` no longer charges a used-up prepayment to
+  a later draw. Level payments re-solve from the live balance after a
+  prepayment or mid-period draw. One July principal moves 9,947.55 to 9,929.52
+  and 165 values move in 20 ledgers of the draw and prepayment stress test.
+- **`StepRemaining`** fixes balances, so no prepayment order changes it. A
+  target may now exceed the live balance by the principal already prepaid.
+- **`cap_to_outstanding`** keeps the cash of a repayment within the balance,
+  including a premium (20 to 30 in one test).
+- **Month-end loans.** Monthly resets under quarterly pay fall on month-end
+  dates, and a margin step or PIK switch no longer moves other coupons. Rust
+  adds `floating_step_cf` and `coupon_type_steps`.
+
+**Debt sculpting**
+
+- Balloon loans size when `max_debt` or `min_llcr` binds, and
+  `non_negative_principal = false` sizes every loan the stricter mode sizes.
+  Zero-rate loans size too: two cases that were errors give 153.846 and
+  219.780.
+- A loan that pays a fee and defers its last coupons in full is no longer
+  refused for missing its balloon by a rounding amount.
+- `dscr_uplift_factor` is the largest uplift every period can meet.
+  `min_dscr` is no longer 0 on a loan with no debt service.
+
+**Accrued interest and ICMA**
+
+- An ex-date on or before the coupon start detaches the whole coupon instead
+  of failing. The holder's accrued interest is then negative.
+- ICMA ACT/ACT accrual between coupons keeps the contract's roll day. A June
+  30 / December 30 bond no longer accrues as month-end (0.55% in that case).
+  Rust: `icma_grid_from_dates` returns an `IcmaGrid` and replaces
+  `icma_reference_period`. `CARRY` on a custom-cashflow ICMA bond is an error,
+  as its quoted yield already was.
+
+**Bonds, revolvers and agency MBS**
+
+- **Breaking. A price per 100 is per 100 of the principal owed on the quote
+  date**, not of original face. A bond with 760,000 outstanding quoted at 100
+  is worth 760,000 at a 3.998% yield (was 1,000,000 at -7.54%). At 98.25 in
+  mid-period its dirty value moves 988,006.67 to 830,806.67. An 8% PIK bond
+  at 100 is worth 1,124,864 (was 1,000,000). A custom schedule that tracks no
+  principal rejects a price per 100. Rust: `PricePctCalculator` is removed.
+  The example amortizing bond quoted at 97 moves its z-spread -603.03 to 126.77
+  bp, i-spread -607.45 to 123.77 bp, spread duration 2.4739 to 2.2741 and
+  modified duration 2.4697 to 2.2699.
+- **Revolvers project a term index over the index's own tenor.** With monthly
+  pay and quarterly reset all three coupons use one fixing. Moves are 0.0001%
+  to 0.002% on the shipped cases: 5,180,094.53 to 5,180,100.36; capped
+  Monte Carlo 5,300,943.78 to 5,300,954.95; utilization cases 3,196,302.03 to
+  3,196,309.46 and 3,141,392.12 to 3,141,399.54; loan facility 1,691,949.40 to
+  1,691,981.72, 1,605,032.07 to 1,605,064.39 and 1,787,465.09 to 1,787,499.97;
+  ACT/360 clock 1,712,958.39 to 1,712,991.61 and 1,626,041.06 to 1,626,074.29.
+  DV01 -154.121 to -154.068; z-spread CS01 -316.63099 to -316.63133; Hazard01
+  -186.71264 to -186.71297 and -872.16498 to -872.16531; central and forward
+  -888.98706 to -888.98739 and -915.75318 to -915.75352.
+- **Breaking. `AgencyMbsPassthrough.issue_loan_age_months` is required.** It
+  places a pool on the prepayment ramp by whole months; use 0 for loans that are
+  new at issue. SIFMA's GNMA example is month 17 and prepays 370,427. The Fannie
+  Mae and Freddie Mac same-month exception is not modelled.
+- **Breaking. `AgencyCmo.collateral_issue_loan_age_months`** is a new input,
+  required when the deal supplies no `collateral` pool. An example deal's front
+  tranche receives 316,649.77 of principal in its first month with loans 10
+  months old, and 148,345.31 with new loans.
+- **Breaking. Asset swap spreads are refused on amortizing and PIK bonds.**
+  `asw_par` and `asw_market` are an error, and empty in a full quote set. They
+  were computed against a bullet of the original face. A step-up bond's
+  `asw_market` to an early exit is also an error; it used a coupon of zero.
+- **`RateSpec` reads known fixings**, so P&L attribution sees a realized coupon.
+- A hazard-rate bond priced by LSMC under observation shift keeps enough
+  simulated rate history when training is split into blocks.
+
+**Structured credit**
+
+- **A loss-severity vector applies to instrument pools.** Recovery01 in one
+  test is 92,409.18, was 184,818.36.
+- **Lifetime default targets hold** for instrument pools that prepay and for
+  quarterly pools. A 100m pool defaults 10,000,000 of its 10% target, was
+  6,195,539.
+- **Floating collateral** uses the index's dates and day count: 0.0256374 to
+  0.0250792 and 0.0258459 to 0.0262835. Fifteen cash-sweep values move about
+  0.003% (345,706,189.02 to 345,716,424.72); an index-floor case moves
+  1,776,396.81 to 1,776,413.79; a term rate 0.0512356 to 0.0528556, its 3M and
+  6M rates 0.0328020 to 0.0331854 and 0.0743066 to 0.0751765, and a WAC
+  0.0535543 to 0.0541809. With no reset lag a term SOFR rate moves 0.0331854 to
+  0.0339552, and its WAC with a five-day lag 0.0329937 to 0.0333786.
+- The two pool regression goldens move with the loan's index dates: NPV
+  13,606,281.82 to 13,606,714.02, DV01 -257.197 to -257.150, CS01 -2,361.345 to
+  -2,361.288 (CLO) and -2,286.105 to -2,286.049 (ABS), and the CLO's expected
+  loss 37,115,333.83 to 37,114,835.63. Z-spreads move 0.0871237 to 0.0871397
+  (CLO) and 0.0978817 to 0.0978980 (ABS). Those spreads are continuous. With the
+  deal's `quote_compounding`, also new in this release, the pins are 0.0890187
+  quarterly and CS01 -2,286.470 (CLO), and 0.1024465 semiannual and CS01
+  -2,131.999 (ABS). The two halves of the DV01 bump move
+  -3,082.5409 to -3,082.6076 (discount) and 2,825.3443 to 2,825.4572 (forward).
+- **A level-pay pool makes every payment to maturity.** An auto pool with 48
+  months left ran off in 47, so its last month of losses was missed: class B
+  now absorbs 4,800,000, was 4,700,000.
+- **Curve months count from month-end closings**, including the shifting-interest
+  schedule. A level payment with a rolled first payment date pays 8,069,341.28
+  of first principal, was 8,828,841.81.
+
+**Example notebooks**
+
+- `revolvers`, `credit_extension`, `abs_and_rmbs` and
+  `clo_fees_and_reinvestment` quote the new values. The revolver is worth
+  4,484,921, was 4,484,987: its index period now ends on the business day after
+  a holiday weekend. CLO equity is worth 8,324,316, was 8,328,918: the loans'
+  index periods start with the coupon, not on the reset date.
+
+**Python and WASM**
+
+- **Breaking.** `Bps` inside a dict or JSON request raises `TypeError`. It was
+  read as a decimal rate, so `Bps(600)` meant 60,000%. Pass the decimal
+  rate: `Decimal("0.06")` or `"0.06"` in a schedule request, `0.06` or
+  `Rate(0.06)` in a sculpting request. Typed constructors still take `Bps`.
+- **Breaking.** Numeric arguments of the cashflow types reject `Money` and
+  booleans.
+- **Breaking.** `CouponType.split` rejects shares outside `[0, 1]` or that do
+  not sum to one. WASM adds `couponTypeSplit`.
+- Schedule tables carry a `settlement_source` column, and `from_flows` reads
+  it.
+- `accrual_notional` in a cashflow export is documented as the balance at the
+  start of the period, before any draw or repayment inside it. Values do not
+  move.
+- A schedule build rejects a negative undrawn-fee commitment. It used to give
+  zero fees, and the most negative value panicked.
+
+### Independent Monte Carlo streams and strict dates
+
+- **Covenant Monte Carlo** (`num_paths > 0`) now gives paths independent
+  random streams. Streams were numbered by path, which correlated neighbouring
+  paths, so results scattered more than `breach_probability_stderr` reported:
+  at 100,000 paths up to 26% of 95% intervals missed the analytic probability
+  on a four-quarter fixture, and half of them at the money. Seeded Monte Carlo
+  results change. The analytic mode (`num_paths = 0`) does not.
+- **`econ.bvar` and `econ.dcc`** had the same defect in their simulated
+  forecasts. At 100,000 to 200,000 paths, averages scattered 1.6 to 3.0 times
+  as much as independent paths would in the cases measured. Seeded `bvar` forecasts, quantiles, draws
+  and coverage change, as do `dcc` forecasts after the first period.
+  Coefficients, posterior covariances, evidence, log scores and holdout scores
+  do not.
+- **New in Rust:** `core::math::random::path_stream(path)` selects the stream
+  for one short path. `Pcg64Rng::new` is unchanged.
+- **Breaking.** `parse_iso_date` accepts `YYYY-MM-DD` only. WASM date
+  arguments therefore reject timestamps, which used to lose their time and
+  offset: `toISOString()` of local midnight in Tokyo was read as the day
+  before. Pass the calendar date itself. Python still takes datetime strings
+  and uses their wall-clock date, but no longer the basic (`20250331`), week
+  (`2025-W14-1`) or ordinal (`2025-090`) date forms.
+
 ### Owner decisions after the notebook review
 
 - **Total return swap resets** on a weekend or holiday move to the next
@@ -87,6 +927,85 @@
   over one month). An iterative breakeven now fails when the shift cannot move the price, such as a
   quoted futures price or an authored volatility.
 
+### Selectable call rule for term loans
+
+- **`model_config.call_rate`** prices a callable term loan with a yearly call rate instead of a
+  cutoff. The rate halves as the loan falls below its call price, rises with the square of the
+  premium above it and rises again in the last two years, so price moves smoothly and OAS has one
+  answer for each quote. It takes `base_rate`, `premium_scale_points`, `discount_halving_points`
+  and `maturity_refinanced_share`, all required, with no library default. `call_friction_cents`
+  still selects the price-friction rule and neither input still means an optimal call; those
+  prices do not move. Setting both is an error, and bonds reject `call_rate`.
+- **Pricing captures** gain `call_probability`, the chance of a call at each node under a call rate.
+- **Term loans check their model inputs earlier.** `TermLoan::validate` and direct
+  `TermLoanTreePricer` calls now reject out-of-range pricing overrides, as standard pricing calls
+  already did.
+- **Rust:** `CallCap::friction` is replaced by `CallCap::exercise`, a `CallExercise::Threshold` or
+  `CallExercise::Rate(CallRate)`.
+
+### Call metrics for term loans, and OAS when an option is live today
+
+- **OAS of a loan, bond or convertible with an option exercisable today was wrong when quoted at
+  the strike.** The price is flat there, so the solver could stop anywhere: a sample loan quoted at
+  100.00 returned -1000 bp, with an option value of -70.6 points and a DV01 of zero. The solve now
+  leaves out that day's right, and fails when the right would be exercised at once. `dv01`, `cs01`,
+  `embedded_option_value` and other metrics that hold the OAS change with it.
+- **OAS with `call_friction_cents`** is the largest one that reproduces the quote to 5 cents per
+  100. The price jumps where the borrower starts to call, and the previous search could return
+  different answers for neighbouring quotes or fail.
+- **New term-loan metrics:** `dm3y` and `dm4y`, the discount margin to a par repayment three or four
+  years after settlement; `call_probability`, `default_probability` and `maturity_probability`;
+  `expected_call_time` and `expected_life`. On a callable loan the last five fail unless
+  `hazard_sigma` or `hw1f_sigma` is set.
+- **Behaviour change:** `oas` and `quoted_oas` of a loan with a `credit_curve_id`, and of a bond on
+  `hazard_rate` or `rates_credit`, are now the whole spread over the risk-free curve after the
+  options, as the market quotes it. They were only the part of it that the hazard curve did not
+  explain, so a security in line with its curve showed an OAS near zero. On `rates_credit` the
+  spread moves with volatility `(1 - recovery) * hazard_sigma`. A `quoted_oas` saved under the old
+  meaning now gives a higher price. `embedded_option_value` holds the new OAS. `dv01`, `cs01`,
+  `recovery01`, carry and the probabilities still use the default model at the quoted price.
+  Securities priced without a credit curve do not change.
+- **Bonds quoted by OAS on a credit model** export their promised cashflows, without survival
+  probabilities or recovery amounts.
+- **Behaviour change:** an OAS now has the security's own `quote_compounding`, as its Z-spread does,
+  so it is semiannual on US bonds, annual on most European ones and usually quarterly on loans. It
+  was continuous unless `model_config.oas_quote_compounding` was set, and always continuous on
+  loans, convertibles and the `rates_credit` simulation. At a 4% rate a 200 bp continuous OAS now
+  reads 205 bp semiannual. A `quoted_oas` saved without a compounding setting gives a slightly
+  higher price. Set `oas_quote_compounding` to `"continuous"` for the old numbers; it is now
+  optional, and every model takes any periodic value. Bloomberg's OAS screen shows a semiannual
+  curve for a euro bond too, so set `{"periodic": 2}` to compare one with it.
+- **Behaviour change:** no quoted spread is continuous by default any more. The OAS of an agency MBS
+  and the Z-spread of an agency CMO are semiannual. A structured-credit note's `z_spread`, discount
+  margin, OAS, `cs01`, spread duration and spread convexity use the deal's `quote_compounding`. On a
+  flat 3% curve a 200 bp continuous note spread reads 204 bp semiannual and 202 bp quarterly. A
+  Merton simulation's `effective_spread_bp` uses the bond's `quote_compounding`.
+  `model_config.oas_quote_compounding`, which the MBS and the notes ignored, now changes their OAS
+  alone.
+- **`StructuredCredit` requires `quote_compounding`** (Rust, Python, WASM and JSON). `new_standard`
+  sets quarterly on a CLO and semiannual on the other types, for US securities. Set
+  `{"periodic": 1}` on a European deal, or `"continuous"` for the old numbers. Add the field to
+  stored deals.
+- **`ConvertibleBond` requires `quote_compounding`** (Rust, Python, WASM and JSON), which its `oas`
+  uses.
+- **Rust:** `RatesCreditTree::price_with_node_coupons` and `price_with_outcomes` take a
+  `LatticeSpread`, a spread with its compounding, instead of basis points.
+- **Behaviour change:** a convertible's `oas` is now one constant spread on its cash claims, with the
+  shares at the risk-free rate. It was a shift of the hazard curve with a `credit_curve_id` and of
+  the whole discount curve, shares included, without one. A quote now has the same OAS with or
+  without a credit curve and under `tree` and `tsiveriotis_fernandes`. A quote below the value of
+  the shares has none and is an error.
+- **Behaviour change:** `yt2y`, `yt3y` and `yt4y` count from settlement, not the valuation date, and
+  are unavailable when the repayment falls after maturity. They were capped at maturity before.
+  A repayment on a weekend now includes principal due but not yet paid.
+- **A call on a weekend let the borrower skip an instalment due that weekend.** When principal fell
+  due on a non-business day and was paid on the next one, a call in between paid neither the
+  instalment nor its par value. A callable amortizing loan was priced too low on the tree, by 0.2
+  points for one repaying 0.25% a quarter, and `ytc` and `ytw` could turn negative. The call now
+  pays the instalment at par.
+- **Rust:** `RatesCreditTree::price_with_outcomes` returns the price with `ClaimOutcomes`, how and
+  when the claim ends.
+
 ### Library fixes found by the notebook review
 
 - **Variance-swap replication** (equity and FX) splits the option strip at
@@ -100,8 +1019,7 @@
   short-expiry variance by multiples (a one-day 20% strip on seven strikes
   annualized to 0.088 instead of 0.028). Values on coarse grids move; on a
   0.25-spaced grid they moved by about 1e-7 in variance.
-  `carr_madan_option_evaluations` bounds the larger strip
-  (`strike_count + 258`).
+  `carr_madan_option_evaluations` bounds the larger strip.
 - **`Money.round(mode)`** rounds to the currency's minor units (two decimals
   for USD, none for JPY). Rounding to another scale is
   `round_to_scale(scale, mode)` (WASM `roundToScale`). Rust callers of
@@ -4026,3 +4944,48 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `+0.0`, not `-0.0`, when cash and refinancing exactly cover a period's payments.
 - **reporting (Python):** `plots.scenario_comparison` labels the rows of a `scenario_pnl` batch by
   each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.
+- **WASM docs:** the 161 `Currency` factories no longer show stray `r"` text at the start of
+  each line of their TypeScript documentation.
+- **WASM docs:** each argument of the `core` namespace is documented once, in its `@param` tag, which
+  now carries the fuller of the two former texts. The curve options types list every accepted label.
+- **core (breaking, Rust):** `math::solver_multi::finite_diff_column` differentiates a residual
+  vector in one coordinate and replaces the public `plan_finite_diff_stencil`,
+  `fornberg_three_point_derivative`, `one_sided_derivative` and `FiniteDiffStencil`.
+  `FiniteDiffError` gains `ProbeFailed`.
+- **calibration (breaking, Rust):** `CachedRecalibrationProvider` is the one route for a quote
+  shock. `recalibration::bump_hazard_spreads`, `bump_discount_rate_quote`,
+  `bump_forward_rate_quote` and `bump_linked_ois_rate_quote` are removed.
+  `DiscountCurveRecalibrationRequest` no longer carries `recipe`, which is read from the curve.
+- **calibration:** hazard recovery-rate and dependency-market replays are cached like spread
+  replays. A horizon replay with a deal quote override is rejected before any curve is solved.
+- **valuations rates (breaking):** `InterestRateSwap::from_conventions` (Python
+  `InterestRateSwap.from_conventions`, WASM `InterestRateSwap.fromConventions`) rolls both legs at
+  month end when the index convention sets `swap_end_of_month`, the start is the last business day
+  of its month and the maturity is a calendar month end. The 2028 coupon of a SOFR swap from
+  28 February 2025 to 28 February 2030 now ends on 29 February, not 28 February. Calibration swap
+  quotes with explicit dates follow the same rule.
+- **valuations rates (breaking, Rust):** `IrsLegConventions` is removed; read
+  `RateIndexConventions`, which gains `rolls_at_month_end`.
+- **calibration:** with `use_parallel`, a plan reports the earliest failing step. A later step's
+  hard error no longer hides an earlier step that missed its tolerance.
+- **calibration (breaking, Rust):** `SolverMethod`, `ResidualUnits`, `DiagnosticUnavailableReason`,
+  `FittedExpiryExtrapolation` and `ExecutionStage` lose `as_str`; use
+  `finstack_quant_core::wire::serde_label`. `EnvelopeError::to_json_pretty`,
+  `CalibrationValidationReport::to_json_pretty` and the unreachable `EnvelopeError::JsonSerialize`
+  (wire kind `json_serialize`) are removed.
+- **calibration (WASM):** `calibrationEnvelopeContentHash`, `calibrationEnvelopeWithoutQuote` and
+  `calibrationEnvelopeBumpQuotesBp` load the envelope as `calibrate` does and throw
+  `CalibrationEnvelopeError` for one that is malformed, oversized or carries a wrong schema marker.
+- **calibration:** explain traces drop two constant details: the `surface_built` entry of
+  volatility-surface steps and the `approximate` field of bootstrap knots, which was always `false`.
+- **calibration (breaking wire):** base-correlation steps drop `detachment_points`, `frequency`,
+  `day_count`, `business_day_convention` and `calendar_id`. The quotes set the fitted knots and the
+  CDS convention registry sets the schedule.
+- **calibration (breaking):** `MarketQuote` is a Rust container with no JSON form, and
+  `market_quote.schema.json` is removed. Quotes travel as `MarketDatum` entries or as their own
+  quote types.
+- **calibration (breaking, WASM):** `calibrationPlanStepIds` and
+  `calibrationValidationReportIsValid` are removed; read `plan.steps` and `report.errors`.
+- **calibration (Python stubs):** `ForwardCurveParams` no longer lists a `method` field Rust
+  rejects, `InflationCurveParams.calendar_id` is optional and `BaseCorrelationParams.date_regime`
+  is required.

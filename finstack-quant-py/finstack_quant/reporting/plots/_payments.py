@@ -403,7 +403,14 @@ def accrued_interest(
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.reporting import plots
-    >>> coupon = FixedCouponSpec(rate=Decimal("0.05"), schedule=ScheduleParams.semiannual_30360())
+    >>> from finstack_quant.core.dates import Tenor
+    >>> params = ScheduleParams(
+    ...     frequency=Tenor.parse("6M"),
+    ...     day_count="30_360",
+    ...     calendar_id="weekends_only",
+    ...     business_day_convention="modified_following",
+    ... )
+    >>> coupon = FixedCouponSpec(rate=Decimal("0.05"), schedule=params)
     >>> builder = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15")
     >>> index = AccrualIndex.build(builder.fixed_cf(coupon).build())
     >>> ax = plots.accrued_interest(index, [date(2025, 4, 15)], ax=Figure().subplots())

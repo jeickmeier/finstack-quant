@@ -118,17 +118,11 @@ impl PyCreditFactorModel {
     }
 }
 
-impl PyCreditFactorModel {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyCreditFactorModel,
     "CreditFactorModel",
-    module = "finstack_quant.models.factor.credit"
+    module = "finstack_quant.models.factor.credit",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditCalibrator")]
@@ -530,17 +524,11 @@ impl PyLevelsAtDate {
     }
 }
 
-impl PyLevelsAtDate {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyLevelsAtDate,
     "LevelsAtDate",
-    module = "finstack_quant.models.factor.credit"
+    module = "finstack_quant.models.factor.credit",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "PeriodDecomposition")]
@@ -761,7 +749,7 @@ impl PyFactorCovarianceForecast {
     }
 }
 
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCreditFactorModel>()?;
     m.add_class::<PyCreditCalibrator>()?;
     m.add_class::<PyLevelsAtDate>()?;

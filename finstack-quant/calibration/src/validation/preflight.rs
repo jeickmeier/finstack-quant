@@ -14,6 +14,9 @@ use crate::quotes::CdsTrancheQuote;
 use crate::quotes::{ExtractQuotes, MarketQuote};
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::validation::{
+    validate_f64_finite, validate_f64_non_negative, validate_f64_positive,
+};
 
 /// Perform "pre-flight" validation of a calibration step before execution.
 ///
@@ -83,11 +86,10 @@ fn validate_svi_surface_step(
     p: &crate::api::schema::SviSurfaceParams,
     context: &MarketContext,
 ) -> Result<()> {
-    if !p.slice_vol_tolerance.is_finite() || p.slice_vol_tolerance < 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "SVI slice_vol_tolerance must be finite and nonnegative in annual Black volatility units".into()
-        ));
-    }
+    validate_f64_non_negative(
+        p.slice_vol_tolerance,
+        "SVI surface step slice_vol_tolerance",
+    )?;
     if p.target_expiries.is_empty() {
         return Err(finstack_quant_core::Error::Validation(
             "SVI surface step requires non-empty target_expiries".to_string(),
@@ -98,26 +100,14 @@ fn validate_svi_surface_step(
             "SVI surface step requires at least five target_strikes".to_string(),
         ));
     }
-    for (idx, expiry) in p.target_expiries.iter().enumerate() {
-        if !expiry.is_finite() || *expiry <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI surface step target_expiries[{idx}] must be finite and positive; got {expiry}"
-            )));
-        }
+    for (idx, &expiry) in p.target_expiries.iter().enumerate() {
+        validate_f64_positive(expiry, &format!("SVI surface step target_expiries[{idx}]"))?;
     }
-    for (idx, strike) in p.target_strikes.iter().enumerate() {
-        if !strike.is_finite() || *strike <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SVI surface step target_strikes[{idx}] must be finite and positive; got {strike}"
-            )));
-        }
+    for (idx, &strike) in p.target_strikes.iter().enumerate() {
+        validate_f64_positive(strike, &format!("SVI surface step target_strikes[{idx}]"))?;
     }
-    if let Some(spot_override) = p.spot_override
-        && (!spot_override.is_finite() || spot_override <= 0.0)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "SVI surface step spot_override must be finite and positive; got {spot_override}"
-        )));
+    if let Some(spot_override) = p.spot_override {
+        validate_f64_positive(spot_override, "SVI surface step spot_override")?;
     }
     if let Some(discount_curve_id) = &p.discount_curve_id {
         let _ = context.get_discounting(discount_curve_id)?;
@@ -131,12 +121,7 @@ fn validate_xccy_basis_step(
     context: &MarketContext,
 ) -> Result<()> {
     let _ = context.get_discounting(&p.domestic_discount_id)?;
-    if !p.fx_spot.is_finite() || p.fx_spot <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "XCCY basis step fx_spot must be finite and positive; got {}",
-            p.fx_spot
-        )));
-    }
+    validate_f64_positive(p.fx_spot, "XCCY basis step fx_spot")?;
     Ok(())
 }
 
@@ -173,12 +158,7 @@ fn validate_hazard_step(
     // Ensure referenced discount curve exists.
     let _ = context.get_discounting(&p.discount_curve_id)?;
 
-    if !p.notional.is_finite() || p.notional <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Hazard calibration notional must be positive; got {}",
-            p.notional
-        )));
-    }
+    validate_f64_positive(p.notional, "hazard calibration notional")?;
 
     let cds_quotes: Vec<crate::quotes::CdsQuote> = quotes.extract_quotes();
     if cds_quotes.is_empty() {
@@ -222,25 +202,11 @@ fn validate_inflation_step(
     context: &MarketContext,
 ) -> Result<()> {
     let _ = context.get_discounting(&p.discount_curve_id)?;
-    if !p.notional.is_finite() || p.notional <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Inflation calibration notional must be positive; got {}",
-            p.notional
-        )));
-    }
-    if !p.base_cpi.is_finite() || p.base_cpi <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Inflation base_cpi must be positive; got {}",
-            p.base_cpi
-        )));
-    }
+    validate_f64_positive(p.notional, "inflation calibration notional")?;
+    validate_f64_positive(p.base_cpi, "inflation base_cpi")?;
+    validate_f64_positive(p.source_base_cpi, "inflation source_base_cpi")?;
 
     crate::targets::inflation::parse_observation_lag(&p.observation_lag)?;
-    if !p.source_base_cpi.is_finite() || p.source_base_cpi <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Inflation source_base_cpi must be finite and positive".into(),
-        ));
-    }
     {
         let index = context.get_inflation_index(p.curve_id.as_str())?;
         if index.currency() != p.currency {
@@ -275,12 +241,8 @@ fn validate_swaption_vol_step(
 ) -> Result<()> {
     let _ = context.get_discounting(&p.discount_curve_id)?;
     if let crate::api::schema::SwaptionVolConvention::ShiftedLognormal { shift } = p.vol_convention
-        && !shift.is_finite()
     {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Shifted lognormal convention requires a finite shift; got {}",
-            shift
-        )));
+        validate_f64_finite(shift, "Shifted lognormal shift")?;
     }
     Ok(())
 }
@@ -291,12 +253,7 @@ fn validate_base_correlation_step(
     quotes: &[MarketQuote],
     context: &MarketContext,
 ) -> Result<()> {
-    if !p.notional.is_finite() || p.notional <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "BaseCorrelation calibration notional must be positive; got {}",
-            p.notional
-        )));
-    }
+    validate_f64_positive(p.notional, "base correlation calibration notional")?;
 
     context.get_credit_index(&p.index_id)?;
 

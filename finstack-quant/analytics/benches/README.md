@@ -2,10 +2,11 @@
 
 Criterion benchmarks for the `finstack-quant-analytics` hot paths. The crate sets
 `autobenches = false` in [`../Cargo.toml`](../Cargo.toml), so a new file here is inert
-until it is added as a `[[bench]]` target. Two targets are registered
+until it is added as a `[[bench]]` target. Three targets are registered
 (`harness = false`, Criterion owns `main`): `analytics_hot_paths` (absolute
-cost at one size) and `analytics_scaling` (how cost grows with series length
-or matrix dimension).
+cost at one size), `analytics_scaling` (how cost grows with series length
+or matrix dimension) and `analytics_coverage` (the remaining `Performance`
+metrics, at one size and across sizes).
 
 Most cases are driven through [`Performance`](../src/performance/mod.rs), the crate's
 canonical public entry point. The scaling target also directly benchmarks
@@ -30,12 +31,16 @@ canonical public entry point. The scaling target also directly benchmarks
 | `bench_correlation_matrix` | `Performance::correlation_matrix 1k x 50` |
 | `bench_period_stats` | `Performance::period_stats 2.5k monthly` |
 
-The 2.5k / 100k pair in `bench_tail_risk` is the only size sweep; it exists because the
-tail metrics sort, so per-observation cost is expected to grow with `n log n`.
+The 2.5k / 100k pair in `bench_tail_risk` is this target's only size sweep; it exists because
+the tail metrics sort, so per-observation cost is expected to grow with `n log n`.
+
+`analytics_coverage.rs` times the other metrics under `Performance::*` ids and
+sweeps ten of them under `scaling_*` groups. Before any timing it compares
+seeded results with fixed values calculated separately in NumPy.
 
 ## Fixtures
 
-Both benchmark targets share deterministic inputs from
+The benchmark targets share deterministic inputs from
 [`support/fixtures.rs`](support/fixtures.rs) — no RNG crate, no clock:
 
 - `synthetic_returns(n, seed)` — a splitmix64-style iteration mapped into
@@ -133,6 +138,7 @@ mise run rust-bench-crate -- finstack-quant-analytics analytics_scaling --filter
 ```bash
 cargo bench -p finstack-quant-analytics --bench analytics_hot_paths
 cargo bench -p finstack-quant-analytics --bench analytics_scaling
+cargo bench -p finstack-quant-analytics --bench analytics_coverage
 cargo bench -p finstack-quant-analytics --bench analytics_hot_paths -- --quick
 cargo bench -p finstack-quant-analytics -- value_at_risk        # filter by id substring
 cargo bench -p finstack-quant-analytics -- --save-baseline before

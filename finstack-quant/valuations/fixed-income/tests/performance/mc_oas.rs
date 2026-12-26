@@ -30,6 +30,19 @@ use time::macros::date;
 const SPREADS: [f64; 8] = [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20];
 const QUOTE_PCT: f64 = 95.0;
 
+/// Production value at a continuous spread, which does not depend on zero rates.
+fn continuous_spread_value(coefficients: &[f64], times: &[f64], spread: f64) -> f64 {
+    let zero_rates = vec![0.0; times.len()];
+    spread_value(
+        coefficients,
+        times,
+        &zero_rates,
+        Compounding::Continuous,
+        spread,
+    )
+    .expect("continuous spread value")
+}
+
 struct Fixture {
     case: &'static str,
     pool: AgencyMbsPassthrough,
@@ -49,7 +62,10 @@ fn fixture(index: usize) -> Fixture {
             pool,
             market: MarketContext::new()
                 .insert(discount_forward_curves::flat_discount(
-                    "USD-OIS", as_of, 0.05,
+                    "USD-OIS",
+                    as_of,
+                    0.05,
+                    finstack_quant_core::dates::DayCount::Act365F,
                 ))
                 .expect("insert market curve"),
             as_of,
@@ -165,6 +181,7 @@ fn fixture(index: usize) -> Fixture {
         .guarantee_fee_bp(25.0)
         .wam_months(months)
         .issue_date(issue)
+        .issue_loan_age_months(0)
         .maturity(
             accrual_start
                 .add_months(i32::try_from(months).expect("bounded WAM"))
@@ -172,7 +189,7 @@ fn fixture(index: usize) -> Fixture {
         )
         .stated_delay_days_opt(delay)
         .last_paid_accrual_end_opt(None)
-        .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+        .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(if act360 {
             DayCount::Act360
@@ -226,6 +243,12 @@ fn assert_pv(actual: f64, expected: f64, spread: f64) {
 
 fn run_case(index: usize, scenario: &str) {
     let mut fixture = fixture(index);
+    // The stored spreads are continuous.
+    fixture
+        .pool
+        .instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(Compounding::Continuous);
     let cases: BTreeMap<String, BTreeMap<String, Reference>> =
         serde_json::from_str(include_str!("mc_oas_references.json")).expect("MBS OAS references");
     let reference = &cases[fixture.case][scenario];
@@ -303,7 +326,7 @@ fn run_case(index: usize, scenario: &str) {
         .chain(reference.root_spreads.into_iter().zip(reference.root_pvs))
     {
         assert_pv(
-            spread_value(&coefficients, &steps.spread_times, spread),
+            continuous_spread_value(&coefficients, &steps.spread_times, spread),
             expected,
             spread,
         );
@@ -357,7 +380,7 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
     let base_rate = 0.05;
     let mut early_pool = pool.clone();
     early_pool.current_face = Money::from((100_i64, Currency::USD));
-    early_pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0);
+    early_pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("valid model");
     let early_steps = mc_step_schedule(
         &early_pool,
         fixture.as_of,
@@ -431,7 +454,7 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         assert!(coefficients[active_months..].iter().all(|cf| *cf == 0.0));
         for (spread, pv) in SPREADS.into_iter().zip(expected) {
             assert_pv(
-                spread_value(&coefficients, &candidate_steps.spread_times, spread),
+                continuous_spread_value(&coefficients, &candidate_steps.spread_times, spread),
                 pv,
                 spread,
             );
@@ -440,7 +463,9 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
 }
 
 /// Independent zero-volatility (`hw1f_sigma = 0.0`) analytical MBS OAS check
-/// (no RNG dependence), computed offline in `fi_fixtures_reference.py`.
+/// (no RNG dependence). `fi_fixtures_reference.py` gives -0.0035643923204365276
+/// continuous. On the flat 5% curve of this case that is
+/// `2 (e^((0.05 - 0.00356439232)/2) - e^(0.05/2))` semiannual, the default.
 #[test]
 fn deterministic_zero_vol_mbs_oas_matches_analytical_annuity() {
     let mut fx = fixture(0);
@@ -451,7 +476,7 @@ fn deterministic_zero_vol_mbs_oas_matches_analytical_annuity() {
     let config = McOasConfig::resolve(&fx.pool).expect("deterministic MC-OAS config");
     let oas = calculate_mc_oas(&fx.pool, QUOTE_PCT, &fx.market, fx.as_of, &config)
         .expect("zero-vol MBS OAS");
-    let expected = -0.003_564_392_320_436_527_6;
+    let expected = -0.003_651_370_645_788_798;
     assert!(
         (oas - expected).abs() <= 1e-6,
         "zero-vol OAS={oas}, analytical={expected}"

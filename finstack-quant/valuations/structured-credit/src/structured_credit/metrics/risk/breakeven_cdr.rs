@@ -84,7 +84,7 @@ pub fn tranche_breakeven_cdr(
 
     let writedown = |cdr: f64| -> Result<f64> {
         let mut bumped = deal.clone();
-        bumped.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
+        bumped.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr)?;
         Ok((bumped)
             .tranche_cashflows(tranche_id, market, as_of)?
             .total_writedown

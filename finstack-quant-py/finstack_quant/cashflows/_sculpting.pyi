@@ -164,7 +164,11 @@ class SculptedDebtResult(_FactoryOnly):
     @property
     def dscr_uplift_factor(self) -> float:
         """
-        Uniform DSCR multiplier applied when ``max_debt`` or ``min_llcr`` bound (``1.0`` when DSCR binds).
+        Uniform DSCR multiplier applied when ``max_debt`` or ``min_llcr`` bound.
+
+        It is the largest one that every period can meet, so interest on a
+        balloon can keep it low. ``1.0`` when DSCR binds or no debt service
+        falls due.
 
         Returns
         -------
@@ -380,11 +384,14 @@ def sculpt_debt(
         ``currency``, ``cfads``, ``target_dscr`` (``{"type": "constant", "dscr": ...}``
         or ``{"type": "stepped", "schedule": [...]}``), ``rate``, ``schedule``,
         and optional ``cfads_alignment``, ``periodic_fee_bp``, ``constraints``,
-        and ``as_of``. Enter annual rates as decimals and fees in annual basis
+        and ``as_of``, which a floating ``rate`` requires. Enter annual rates as decimals and fees in annual basis
         points. Fees settle on their contractual dates and count toward coverage
         in the periods that earn them. Set ``constraints.non_negative_principal``
         to ``False`` to allow unpaid coupon interest to increase principal as
-        payment in kind (PIK). The default is ``True``.
+        payment in kind (PIK). The default is ``True``. Fees, and interest in
+        the grace period, stay payable in cash and limit the debt size. PIK
+        keeps 12 decimal places, so when the last periods pay no cash the closing balance can
+        miss ``constraints.target_balloon`` in the last places.
     market : MarketContext | None, default None
         Optional market context supplying forward curves, historical fixings,
         and any optional ``llcr_discount_curve_id`` discount curve.
@@ -398,8 +405,8 @@ def sculpt_debt(
     Raises
     ------
     ValueError
-        If the terms are invalid, CFADS dates fail to align, the balloon
-        exceeds capacity or a shortfall exceeds eligible coupon interest.
+        If the terms are invalid, CFADS dates fail to align, or CFADS at the
+        target coverage cannot carry the balloon to maturity.
     KeyError
         If a requested curve is absent from the supplied market.
     RuntimeError

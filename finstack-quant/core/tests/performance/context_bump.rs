@@ -14,7 +14,7 @@ use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_core::market_data::scalars::{
@@ -179,52 +179,31 @@ fn additive(value: f64) -> BumpSpec {
 }
 
 fn discount_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::DiscountCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::DiscountCurve(CurveId::new(id)).into_bump(spec)
 }
 
 fn hazard_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::HazardCurve {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::HazardCurve(CurveId::new(id)).into_bump(spec)
 }
 
 fn base_corr_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::BaseCorrelation {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::BaseCorrelation(CurveId::new(id)).into_bump(spec)
 }
 
 fn surface_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::VolSurface {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::VolSurface(CurveId::new(id)).into_bump(spec)
 }
 
 fn price_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::PriceScalar {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::PriceScalar(CurveId::new(id)).into_bump(spec)
 }
 
 fn unitless_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::UnitlessScalar {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::UnitlessScalar(CurveId::new(id)).into_bump(spec)
 }
 
 fn series_bump(id: &str, spec: BumpSpec) -> MarketBump {
-    MarketBump::Series {
-        id: CurveId::new(id),
-        spec,
-    }
+    MarketDataTarget::Series(CurveId::new(id)).into_bump(spec)
 }
 
 fn bump_records(bumps: &[MarketBump]) -> Vec<Value> {
@@ -261,7 +240,7 @@ fn bump_records(bumps: &[MarketBump]) -> Vec<Value> {
                         "points_bits": bits(*points),
                     }),
                     MarketBump::FxPct { .. } => panic!("unexpected panel FX bump"),
-                    _ => panic!("unexpected typed target bump"),
+                    MarketBump::Target { .. } => panic!("unexpected typed target bump"),
                 }
             }
         })

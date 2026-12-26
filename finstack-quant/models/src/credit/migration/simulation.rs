@@ -376,7 +376,7 @@ impl RatingPaths {
         TableEnvelope::new(
             vec![
                 TableColumn::new("path", TableColumnData::Int64(path_col)),
-                TableColumn::new("time", TableColumnData::Float64(time_col)),
+                TableColumn::float64("time", time_col),
                 TableColumn::new("state", TableColumnData::Int64(state_col)),
                 TableColumn::new("label", TableColumnData::String(label_col)),
             ],

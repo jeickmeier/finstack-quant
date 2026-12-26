@@ -12,6 +12,7 @@ pub(super) struct BasketMarkShockCalculator;
 impl MetricCalculator for BasketMarkShockCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let basket = context.instrument_as::<Basket>()?;
+        basket.validate()?;
         let zero = Money::from((0_i64, basket.reporting_currency));
         let mut groups = BTreeMap::new();
         let mut total = zero;
@@ -45,5 +46,49 @@ impl MetricCalculator for BasketMarkShockCalculator {
             );
         }
         Ok(total.amount())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use std::sync::Arc;
+
+    #[test]
+    fn basket_mark_shock_rejects_invalid_basket_with_duplicate_constituent_ids() {
+        let mut basket = Basket::example().expect("valid example basket");
+        basket.constituents[1].id = basket.constituents[0].id.clone();
+
+        let market = Arc::new(
+            MarketContext::new()
+                .insert_price(
+                    "AAPL-SPOT",
+                    MarketScalar::unitless(185.0).expect("valid scalar"),
+                )
+                .insert_price(
+                    "UST10Y-PRICE",
+                    MarketScalar::unitless(98.5).expect("valid scalar"),
+                ),
+        );
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let base_pv = Money::from((0_i64, Currency::USD));
+        let mut context = MetricContext::new(
+            Arc::new(basket),
+            market,
+            as_of,
+            base_pv,
+            MetricContext::default_config(),
+        );
+
+        let err = BasketMarkShockCalculator
+            .calculate(&mut context)
+            .expect_err("duplicate constituent IDs must fail validation");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("duplicate basket constituent id")),
+            "unexpected error: {err:?}"
+        );
     }
 }

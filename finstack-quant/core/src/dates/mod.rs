@@ -44,13 +44,13 @@
 //!
 //! ## Features
 //!
-//! - **Built-in calendars** include 25 named market calendars and a weekends-only
-//!   convention, generated at build time from `data/calendars/*.json`
-//!   (see [`available_calendars`] for the exact identifier list)
+//! - **Built-in calendars** include 26 named market calendars and the date
+//!   conventions `weekends_only` and `weekday-me`, generated at build time from
+//!   `data/calendars/*.json` (see [`available_calendars`] for the exact
+//!   identifier list)
 //! - **Rule-based definitions**: JSON-defined rules for transparency and auditability
-//! - **Cached rule evaluation**: cached years are materialized lazily into a
-//!   process-wide holiday bitset and business-day prefix sums; out-of-range
-//!   dates continue to scan the calendar's `&'static` rules directly
+//! - **Cached rule evaluation**: each calendar year is evaluated on first use
+//!   and kept as process-wide holiday and business-day bitsets
 //! - **Composite calendars**: `+`-joined ids (for example `"nyse+gblo"`) resolve
 //!   to a union calendar for multi-currency schedules
 //! - **Business day adjustments**: Following, Modified Following, Preceding,
@@ -58,14 +58,13 @@
 //!
 //! ## Lookup Cost
 //!
-//! The first lookup for a calendar year inside the cache range materializes
-//! a 366-bit raw rule-holiday mask and business-day prefix sums. Subsequent
-//! point queries check the admitted periods and look up dated exceptions using
-//! binary search. Ordinary holidays use the year bitset, and business-day
-//! counts use its prefix sums. Covered years outside the cache use rule scanning.
+//! The first lookup for a calendar year evaluates its rules into 366-bit
+//! holiday and business-day masks. Later point queries check the admitted
+//! periods, look up dated exceptions with a binary search and read the holiday
+//! mask. Business-day counts use the business-day masks.
 //!
 //! Dated openings and closures take precedence over ordinary holidays and
-//! venue weekend rules in both evaluation paths. Holiday labels also honor
+//! venue weekend rules. Holiday labels also honor
 //! each calendar's `ignore_weekends` setting.
 //!
 //! ## Supported Dates
@@ -75,7 +74,8 @@
 //! A point query, roll or business-day count returns a validation error when
 //! it needs an uncovered date. Joint calendar coverage is the intersection of
 //! all member intervals. Market purpose, sources and exceptions are maintained
-//! in `data/calendars/*.json`. The `weekends_only` calendar is unrestricted.
+//! in `data/calendars/*.json`. The `weekends_only` and `weekday-me` calendars are
+//! unrestricted.
 //!
 //! ## Holidays and Business Days
 //!
@@ -94,6 +94,9 @@
 //!   recommendations (`sifma`) and SOFR repo value dates (`sofr`).
 //! - **Country calendars**: banking holidays such as `gblo` (London), `jpto`
 //!   (Tokyo) and `defr` (Frankfurt); see [`available_calendars`] for the full list
+//! - **Date conventions** belong to no market: `weekends_only` has no holidays,
+//!   and `weekday-me` opens every weekday except December 25 and January 1, plus
+//!   the last calendar day of every month even on a weekend
 
 pub use time::Date;
 

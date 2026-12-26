@@ -195,41 +195,20 @@ pub(crate) fn compute_metrics_dyn(
     metrics: &[crate::metrics::MetricId],
     options: MetricBuildOptions,
 ) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
-    compute_metrics_dyn_with_pricer(
-        instrument, curves, as_of, base_value, metrics, options, None,
-    )
-}
-
-pub(crate) fn compute_metrics_dyn_with_pricer(
-    instrument: Arc<dyn crate::instruments::Instrument>,
-    curves: Arc<MarketContext>,
-    as_of: Date,
-    base_value: Money,
-    metrics: &[crate::metrics::MetricId],
-    options: MetricBuildOptions,
-    pre_resolved_pricer: Option<&dyn crate::pricer::Pricer>,
-) -> finstack_quant_core::Result<IndexMap<crate::metrics::MetricId, f64>> {
     let MetricBuildOptions {
         pricing,
         pricing_dispatch,
         pricer_measures,
         pricer_seed,
     } = options;
-    let finstack_config = pricing.config.unwrap_or_else(MetricContext::default_config);
-    let mut context = MetricContext::new(
+    let mut context = new_metric_context(
         Arc::clone(&instrument),
         curves,
         as_of,
         base_value,
-        finstack_config,
+        &pricing,
+        pricing_dispatch,
     );
-
-    if let Some(history) = pricing.market_history {
-        context = context.with_market_history(history);
-    }
-    context.set_recalibration_provider(pricing.recalibration_provider);
-    context.set_pricer_dispatch(pricing_dispatch);
-    context.set_metric_pricing_overrides(instrument.get_metric_pricing_overrides().cloned());
 
     compute_metrics_in_context(
         &mut context,
@@ -238,8 +217,31 @@ pub(crate) fn compute_metrics_dyn_with_pricer(
         metrics,
         pricer_measures,
         pricer_seed,
-        pre_resolved_pricer,
+        None,
     )
+}
+
+pub(crate) fn new_metric_context(
+    instrument: Arc<dyn crate::instruments::Instrument>,
+    curves: Arc<MarketContext>,
+    as_of: Date,
+    base_value: Money,
+    pricing: &PricingOptions,
+    pricing_dispatch: PricingDispatch,
+) -> MetricContext {
+    let finstack_config = pricing
+        .config
+        .clone()
+        .unwrap_or_else(MetricContext::default_config);
+    let overrides = instrument.get_metric_pricing_overrides().cloned();
+    let mut context = MetricContext::new(instrument, curves, as_of, base_value, finstack_config);
+    if let Some(history) = pricing.market_history.clone() {
+        context = context.with_market_history(history);
+    }
+    context.set_recalibration_provider(pricing.recalibration_provider.clone());
+    context.set_pricer_dispatch(pricing_dispatch);
+    context.set_metric_pricing_overrides(overrides);
+    context
 }
 
 pub(crate) fn compute_metrics_in_context(

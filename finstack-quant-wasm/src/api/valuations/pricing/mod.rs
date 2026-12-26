@@ -25,12 +25,16 @@
 //! that label inside the instrument JSON. This contract is verified by
 //! `tests::price_instrument_mc_is_deterministic_without_explicit_seed`.
 
+mod cashflows;
 mod engine;
+mod metadata;
 mod prepared;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use engine::PriceRequest;
 
+pub use cashflows::*;
 pub use engine::*;
+pub use metadata::*;
 pub use prepared::JsParsedInstrument;

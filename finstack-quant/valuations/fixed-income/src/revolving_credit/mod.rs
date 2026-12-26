@@ -48,7 +48,8 @@
 //!
 //! `RateSpec::Fixed` uses the contractual rate. Floating facilities choose
 //! term vs overnight from the index and `FloatingRateSpec`:
-//! - term indices such as `USD-SOFR-3M` project a single forward
+//! - term indices such as `USD-SOFR-3M` project one forward per reset, over the
+//!   index's own tenor
 //! - registered overnight RFR indices such as `USD-SOFR-OIS`, or an explicit
 //!   `compounding` method, compound daily fixings in arrears
 //! - reset lag is applied when building the reset grid

@@ -1,6 +1,6 @@
 # CASHFLOWS-004 — Scheduled principal amortization
 
-- Decision status: **Accepted — complete scheduled-amortization package, 2026-11-08**.
+- Decision status: **Accepted — complete scheduled-amortization package, 2026-11-08; clause 14's unbounded precision for generated installments superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-bounded-installment-scale))**.
 - Implementation status: **Observed; reconciliation pending**, scoped below.
 - Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact-arithmetic/date-policy examples and read-only formula/host/consumer reviews are reported below; they do not qualify production execution or contractual amortization schedules.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
@@ -8,6 +8,47 @@
 ## Choice and input domain
 
 The observed builder prepares one amortization rule from all fixed and floating economic accrual boundaries, including coupon windows and rate groups. It distinguishes contractual amortization from final redemption. Opening and target notionals are same-currency nonnegative amounts; percentage inputs are finite f64 fractions in `[0,1]`. The observed default is no scheduled amortization. No level-payment annuity solver is present in this slice. The accepted rules below replace the specified defaults, fields and formulas; observed behavior is retained separately.
+
+## Amendment 2026-12-21: bounded installment scale
+
+Owner decision, 2026-12-21: ordinary loans must not fail because a recurring
+installment fills all 28-29 Decimal digits. With `10,000,000 / 12` stored at
+full precision, a second draw of 422,817 made the balance need more digits than
+Decimal holds, and the schedule errored. This supersedes clause 14's "retain
+sub-minor-unit precision" and its ban on leaving an underflowed installment to
+the final payment, for generated installments only; every other clause stands.
+
+1. **What is rounded.** A generated installment is a repayment this operator
+   computes by multiplying or dividing: LinearTo, WeightedSchedule, both
+   percentage rules, LinearBetween, LevelPayment, and the repayments that DSCR
+   sculpting sizes. A supplied amount or target scaled by a pro-rata prepayment
+   is generated too.
+2. **Scale and mode.** Round it once, half-even, to 12 decimal places of the
+   major currency unit, before any prepayment credit. Twelve places is below the
+   minor unit of every ISO 4217 currency (at most four), so this is a storage
+   bound, not contractual payment rounding. Clause 14's ban on implicit cents,
+   penny allocation and tolerances still holds.
+3. **What stays exact.** Opening principal, supplied targets, supplied dated
+   amounts, principal events and the final payment. The final payment is the
+   exact remaining balance less the target, so it absorbs the remainder and the
+   repayments sum exactly to the principal amortized.
+4. **Below the scale.** An installment that rounds to zero posts no row and stays
+   in the balance for the final payment. A nonzero product below Decimal's own
+   range (under `0.5e-28`) still errors, as core012 requires.
+5. **Replay stays exact.** Balances still add exactly or error. When every
+   supplied amount has at most 12 decimal places, all balances up to
+   `(2^96 - 1) * 10^-12`, about 7.9e16 currency units, are exact. More supplied
+   decimals, or a larger balance, can still be unrepresentable and error.
+6. **Capitalized interest follows the same scale.** Its rule belongs to
+   [005's 2026-12-22 amendment](05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest),
+   which also covers the interest a fixed level payment or a sculpted schedule
+   defers.
+
+| Input | Amended outcome |
+| --- | --- |
+| 10,000,000 to 0 in 12 equal installments | Eleven of 833,333.333333333333, then 833,333.333333333337. |
+| 1,000,000 to 0 in 3 equal installments | 333,333.333333333333 twice, then 333,333.333333333334. |
+| 10,000,000 after three of 12 installments, then a 422,817 draw | 7,922,817.000000000001, exact. |
 
 ## Accepted decision: explicit amortization laws, live-balance installments and monetary boundaries
 
@@ -176,7 +217,8 @@ This review changes no runtime or generated artifact.
     operator;003 retains independently priced cash events. Inherit003 atomic
     phase publication, nonnegative stock and faithful closing history/replay.
 
-14. **Select no financial payment rounding in this generic operator.** Retain
+14. **Select no financial payment rounding in this generic operator** (precision of
+    generated installments superseded by the [2026-12-21 amendment](#amendment-2026-12-21-bounded-installment-scale)). Retain
     sub-minor-unit precision and inherit core012's exact add/subtract/sums and
     once-rounded nearest-even bounded scalar multiply/divide. A required exact
     difference/sum that is unrepresentable errors; bounded transform overflow,

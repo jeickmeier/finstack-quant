@@ -305,6 +305,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
         Some(self.terms.settlement_date)
     }
 
+    fn has_settlement_record(&self) -> bool {
+        self.terms.settlement_price.is_some()
+    }
+
     fn theta_observed_state(
         &self,
         market: &MarketContext,
@@ -314,7 +318,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if self.terms.settlement_price.is_some()
+        // A price recorded after trading ends is known from then on.
+        let recorded = self.terms.settlement_price.is_some()
+            && (as_of > self.terms.last_trading_date
+                || rolled_date <= self.terms.last_trading_date);
+        if recorded
             || as_of >= self.terms.settlement_date
             || rolled_date < self.terms.settlement_date
         {

@@ -7,7 +7,6 @@
 //! - Downturn LGD adjustments (stressed approximation, regulatory floor).
 //! - Exposure-at-default for term loans and revolvers.
 
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{self, label, parse_label};
 use crate::bindings::macros::{
     py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
@@ -19,7 +18,7 @@ use finstack_quant_models::credit::lgd::{
     WorkoutCollateralType, WorkoutCosts, WorkoutLgd, WorkoutLgdBuilder, WorkoutLgdResult,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 use crate::errors::{core_to_py, value_error};
 
@@ -61,16 +60,11 @@ impl PyBetaRecovery {
 
 serde_repr!(PyBetaRecovery, "BetaRecovery");
 
-impl PyBetaRecovery {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyBetaRecovery,
     "BetaRecovery",
-    module = "finstack_quant.models.credit.lgd"
+    module = "finstack_quant.models.credit.lgd",
+    table = to_table
 );
 wire_methods!(
     PyBetaRecovery,
@@ -225,16 +219,11 @@ py_getters!(PyWorkoutLgdResult("WorkoutLgdResult", module = "finstack_quant.mode
     recovery_rate -> f64 = s.inner.recovery_rate;
 });
 
-impl PyWorkoutLgdResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyWorkoutLgdResult,
     "WorkoutLgdResult",
-    module = "finstack_quant.models.credit.lgd"
+    module = "finstack_quant.models.credit.lgd",
+    table = to_table
 );
 wire_methods!(
     PyWorkoutLgdResult,
@@ -291,16 +280,11 @@ py_getters!(PyWorkoutLgd("WorkoutLgd", module = "finstack_quant.models.credit.lg
     };
 });
 
-impl PyWorkoutLgd {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyWorkoutLgd,
     "WorkoutLgd",
-    module = "finstack_quant.models.credit.lgd"
+    module = "finstack_quant.models.credit.lgd",
+    table = to_table
 );
 wire_methods!(
     PyWorkoutLgd,
@@ -537,27 +521,12 @@ wire_methods!(
 );
 
 /// Build the `finstack_quant.models.credit.lgd` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "lgd")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "lgd",
         pydoc!("finstack_quant.models.credit.lgd", "__module__"),
-    )?;
-
-    m.add_class::<PyBetaRecovery>()?;
-    m.add_class::<PyCollateralPiece>()?;
-    m.add_class::<PyDownturnLgd>()?;
-    m.add_class::<PyEadCalculator>()?;
-    m.add_class::<PyWorkoutCosts>()?;
-    m.add_class::<PyWorkoutLgd>()?;
-    m.add_class::<PyWorkoutLgdBuilder>()?;
-    m.add_class::<PyWorkoutLgdResult>()?;
-    m.add_function(wrap_pyfunction!(seniority_calibration_ids, &m)?)?;
-    m.add_function(wrap_pyfunction!(seniority_recovery_stats, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "BetaRecovery",
             "CollateralPiece",
             "DownturnLgd",
@@ -569,9 +538,18 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "seniority_calibration_ids",
             "seniority_recovery_stats",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            m.add_class::<PyBetaRecovery>()?;
+            m.add_class::<PyCollateralPiece>()?;
+            m.add_class::<PyDownturnLgd>()?;
+            m.add_class::<PyEadCalculator>()?;
+            m.add_class::<PyWorkoutCosts>()?;
+            m.add_class::<PyWorkoutLgd>()?;
+            m.add_class::<PyWorkoutLgdBuilder>()?;
+            m.add_class::<PyWorkoutLgdResult>()?;
+            m.add_function(wrap_pyfunction!(seniority_calibration_ids, m)?)?;
+            m.add_function(wrap_pyfunction!(seniority_recovery_stats, m)?)?;
+            Ok(())
+        },
+    )
 }

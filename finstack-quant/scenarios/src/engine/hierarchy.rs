@@ -16,8 +16,8 @@ struct HierarchyExpansion {
 }
 
 /// Expanded operations after resolving hierarchy targets against the opening snapshot.
-pub(super) struct ExpansionOutcome<'a> {
-    pub(super) operations: std::borrow::Cow<'a, [OperationSpec]>,
+pub(crate) struct ExpansionOutcome<'a> {
+    pub(crate) operations: std::borrow::Cow<'a, [OperationSpec]>,
     pub(super) required_targets: Vec<Option<MarketDataTarget>>,
 }
 
@@ -115,7 +115,7 @@ pub(super) fn verify_active_target(
 /// Errors if the spec contains hierarchy operations without an attached hierarchy,
 /// if any selector fails resolution or matches zero candidates of its declared family,
 /// without inspecting or falling back across live market storage during expansion.
-pub(super) fn expand_hierarchy_operations<'a>(
+pub(crate) fn expand_hierarchy_operations<'a>(
     operations: &'a [OperationSpec],
     market: &MarketContext,
     mode: ResolutionMode,

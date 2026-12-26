@@ -470,27 +470,19 @@ mod tests {
         )
         .expect("reused prefix penalized solve");
 
-        let shift: Vec<f64> = active2
-            .iter()
-            .map(|&a| if a { penalty } else { 0.0 })
-            .collect();
-        let pen_rhs: Vec<f64> = rhs
-            .iter()
-            .zip(&shift)
-            .zip(&payoff)
-            .map(|((&r, &s), &p)| r + s * p)
-            .collect();
-        let mut out_direct = vec![0.0; n];
-        let mut scratch = vec![0.0; n];
-        op.solve_thomas_shifted_into(alpha, &shift, &pen_rhs, &mut out_direct, &mut scratch)
-            .expect("direct shifted solve");
-
-        for (i, (&got, &expected)) in out_reused.iter().zip(&out_direct).enumerate() {
-            let tol = 1e-12 * expected.abs().max(1.0);
-            assert!(
-                (got - expected).abs() <= tol,
-                "row {i}: reused={got} vs direct={expected}"
-            );
+        // Both sides of `(I - alpha*A + P) u = rhs + P * payoff` come from the
+        // production operator: `apply_explicit(-alpha, u)` is `(I - alpha*A) u`
+        // less the source and boundary terms already added to `rhs`.
+        let applied = op.apply_explicit(-alpha, &out_reused);
+        for i in 0..n {
+            let (got, solved) = if active2[i] {
+                let push = (payoff[i] - applied[i]) / penalty;
+                (out_reused[i] - payoff[i], push)
+            } else {
+                (applied[i], payoff[i])
+            };
+            let tol = 1e-12 * payoff[i].abs().max(1.0);
+            assert!((got - solved).abs() <= tol, "row {i}: {got} vs {solved}");
         }
     }
 }

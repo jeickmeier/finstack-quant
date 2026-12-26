@@ -93,9 +93,10 @@ fn abs(
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal.waterfall_rules = Some(WaterfallRules {
         reserve: Some(spec),
         ..Default::default()

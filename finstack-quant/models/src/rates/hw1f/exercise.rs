@@ -1,6 +1,5 @@
 //! Exercise boundary protocol for LSMC-priced callable rate exotics.
 
-use crate::monte_carlo::pricer::basis::BasisFunctions;
 use crate::monte_carlo::traits::Payoff;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -140,23 +139,14 @@ impl ShortRateBasis {
     ///
     /// * `state` - Product-specified short-rate coordinate in annual decimal rate units.
     pub fn row(&self, state: f64) -> Vec<f64> {
-        let mut out = vec![0.0; self.num_basis()];
-        self.evaluate(state, &mut out);
-        out
-    }
-}
-
-impl BasisFunctions for ShortRateBasis {
-    fn num_basis(&self) -> usize {
-        self.degree + 1
-    }
-
-    fn evaluate(&self, state: f64, out: &mut [f64]) {
         let mut power = 1.0;
-        for column in &mut out[..self.num_basis()] {
-            *column = power;
-            power *= state;
-        }
+        (0..=self.degree)
+            .map(|_| {
+                let column = power;
+                power *= state;
+                column
+            })
+            .collect()
     }
 }
 

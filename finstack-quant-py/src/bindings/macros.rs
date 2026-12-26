@@ -525,12 +525,29 @@ pub(crate) use serde_getters;
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain", unnamed_index = "col");`
 /// - `tabular_methods!(PyType, "Name", module = "finstack_quant.domain", custom_pandas);`
 ///
+/// `table = method` right after the module, before any of those options, also
+/// writes `to_arrow_table` from the Rust type's own fallible
+/// `inner.method() -> Result<TableEnvelope>`.
+///
 /// Parameterized forms:
 /// - Optional argument with default (also emits `__arrow_c_stream__`, `__arrow_c_schema__`, `_repr_html_`):
 ///   `tabular_methods!(PyType, "Name", module = "...", builder = method, arg = (param: Ty = default) [, html_arg = expr] [, custom_pandas]);`
 /// - Required argument (omits zero-arg C-stream / HTML protocol methods):
 ///   `tabular_methods!(PyType, "Name", module = "...", builder = method, required_arg = (param: Ty) [, index = "col"]);`
 macro_rules! tabular_methods {
+    ($py_type:ident, $name:literal, module = $module:literal, table = $table:ident $(, $($options:tt)+)?) => {
+        impl $py_type {
+            fn to_arrow_table(&self) -> ::pyo3::PyResult<$crate::bindings::core::table::PyArrowTable> {
+                $crate::bindings::core::table::PyArrowTable::from_envelope(
+                    &self.inner.$table().map_err($crate::errors::core_to_py)?,
+                )
+            }
+        }
+        $crate::bindings::macros::tabular_methods!(
+            $py_type, $name, module = $module $(, $($options)+)?
+        );
+    };
+
     ($py_type:ident, $name:literal, module = $module:literal) => {
         $crate::bindings::macros::tabular_methods!(
             @arrow_core $py_type,

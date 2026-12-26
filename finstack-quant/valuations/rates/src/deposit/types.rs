@@ -153,7 +153,13 @@ impl Deposit {
     ) -> finstack_quant_core::Result<f64> {
         // The T+0 inception exchange on `as_of` is part of the trade NPV
         // that a quoted deposit rate zeroes.
-        crate::schedule_pv_raw(self, market, as_of, &self.discount_curve_id, true)
+        finstack_quant_valuations_core::instruments::pricing::discounting::schedule_pv_raw(
+            self,
+            market,
+            as_of,
+            &self.discount_curve_id,
+            true,
+        )
     }
 }
 
@@ -195,7 +201,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<f64> {
-        crate::schedule_pv_raw(self, curves, as_of, &self.discount_curve_id, false)
+        finstack_quant_valuations_core::instruments::pricing::discounting::schedule_pv_raw(
+            self,
+            curves,
+            as_of,
+            &self.discount_curve_id,
+            false,
+        )
     }
 
     fn base_value_raw_with_currency(
@@ -204,7 +216,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         Ok((
-            crate::schedule_pv_raw(self, curves, as_of, &self.discount_curve_id, false)?,
+            finstack_quant_valuations_core::instruments::pricing::discounting::schedule_pv_raw(
+                self,
+                curves,
+                as_of,
+                &self.discount_curve_id,
+                false,
+            )?,
             self.notional.currency(),
         ))
     }
@@ -411,17 +429,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
             .build()?,
         ];
 
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
                 notional_hint: self.notional()?,
                 ..Default::default()
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-        ))
+        )
     }
 }
 

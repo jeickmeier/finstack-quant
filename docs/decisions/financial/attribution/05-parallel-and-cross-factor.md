@@ -17,6 +17,18 @@
 
 Independent examples verified cash single effects of `+1` and `+1` with a pair correction of `−1`, closing to a cash difference of `+1`. Another example closed to P&L of `45` with combined Rates and Credit. Splitting discount and projection left `13` of third-order residual after every pair.
 
+## Implementation update on 2026-12-22
+
+A level observed inside the window is restored together with the market family
+it was read from. While that family is at the opening, the instrument carries
+the opening level, and once the family has moved it carries the recorded level.
+Before this change every restoration used one of the two, so a delivery or an
+averaging date inside the window put spot P&L into rates or carry. A volatility
+restoration also keeps the opening surface on its own quote clock.
+
+The realized cash difference of [record 003](03-total-return-carry.md#implementation-update-on-2026-12-22)
+is added once, to the single of the observed family. Pairs do not carry it.
+
 ## Observed choice and algorithm
 
 Parallel attribution separates economic methodology from scheduling. At closing date/state, restore one factor to opening state and define its contribution as `V1 - V(restore A)`. Carry separately reprices opening parameters and frozen opening market at closing date, then applies period cash. The method name does not force parallel execution: Serial is the default policy and parallel maps preserve factor reduction order.

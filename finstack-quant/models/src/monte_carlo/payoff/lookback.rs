@@ -272,19 +272,7 @@ impl Lookback {
 }
 
 impl Payoff for Lookback {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "lookback")
-    }
+    observation_methods!("lookback");
 
     fn capture(
         &self,
@@ -509,19 +497,7 @@ impl FloatingStrikeLookback {
 }
 
 impl Payoff for FloatingStrikeLookback {
-    fn observation_dates(&self) -> &[Option<time::Date>] {
-        self.calendar.as_deref().unwrap_or_default()
-    }
-
-    fn capture_settlement(
-        &self,
-        step: usize,
-        time: f64,
-        amount: Money,
-        path: &mut crate::monte_carlo::traits::PayoffCapture<'_>,
-    ) -> finstack_quant_core::Result<()> {
-        super::record_settlement(path, step, time, None, amount, "lookback")
-    }
+    observation_methods!("lookback");
 
     fn capture(
         &self,

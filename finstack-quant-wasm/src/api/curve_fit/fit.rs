@@ -2,32 +2,11 @@
 
 use super::publish::JsPublishedCurve;
 use super::spec::load_model_spec;
-use crate::utils::input::{from_js_json, invalid_type};
+use crate::utils::input::{from_js_json, js_table};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_core::Error;
-use finstack_quant_core::table::TableEnvelope;
-use finstack_quant_curve_fit::FittedModel;
+use finstack_quant_curve_fit::{Diagnostics, FittedModel};
 use wasm_bindgen::prelude::*;
-
-/// A table from a native `TableEnvelope` object or from its JSON text.
-///
-/// A native object is read directly, so a non-finite number reaches the Rust
-/// check that names its column and row; the JSON walker would refuse it
-/// first.
-fn load_table(value: JsValue, label: &str) -> Result<TableEnvelope, JsValue> {
-    if value.is_string() {
-        return from_js_json(&value, label);
-    }
-    if !value.is_object() {
-        return Err(invalid_type(
-            label,
-            "expected a TableEnvelope object or its JSON text",
-        ));
-    }
-    serde_wasm_bindgen::from_value(value)
-        .map_err(|error| to_js_err(Error::Validation(format!("{label}: {error}"))))
-}
 
 /// A model spec fitted to a table.
 ///
@@ -111,7 +90,7 @@ impl JsFittedModel {
         &self,
         #[wasm_bindgen(unchecked_param_type = "TableEnvelope | string")] data: JsValue,
     ) -> Result<Vec<f64>, JsValue> {
-        let table = load_table(data, "data")?;
+        let table = js_table(data, "data")?;
         self.inner.predict(&table).map_err(to_js_err)
     }
 
@@ -156,7 +135,7 @@ impl JsFittedModel {
     }
 }
 
-/// Fit a model spec to a table, one cohort at a time.
+/// Fit a model spec to a table.
 ///
 /// The spec and the whole table are checked before any cohort is fitted.
 /// Under the `"independent"` and `"pooled"` cohort modes the cohorts are then
@@ -201,15 +180,10 @@ pub fn fit(
     #[wasm_bindgen(unchecked_param_type = "TableEnvelope | string")] data: JsValue,
 ) -> Result<JsFittedModel, JsValue> {
     let spec = load_model_spec(&spec, "spec")?;
-    let table = load_table(data, "data")?;
+    let table = js_table(data, "data")?;
     finstack_quant_curve_fit::fit(&spec, &table)
         .map(|inner| JsFittedModel { inner })
         .map_err(to_js_err)
-}
-
-/// Load fit diagnostics from a native object or its JSON text.
-fn load_diagnostics(value: &JsValue) -> Result<finstack_quant_curve_fit::Diagnostics, JsValue> {
-    from_js_json(value, "diagnostics")
 }
 
 /// One row per declared cohort of a fit's diagnostics, in declared order.
@@ -229,7 +203,7 @@ pub fn diagnostics_cohort_rows(
     #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
     diagnostics: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let diagnostics = load_diagnostics(&diagnostics)?;
+    let diagnostics: Diagnostics = from_js_json(&diagnostics, "diagnostics")?;
     to_js_value(&diagnostics.get_cohort_rows().map_err(to_js_err)?)
 }
 
@@ -250,7 +224,7 @@ pub fn diagnostics_constraint_rows(
     #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
     diagnostics: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let diagnostics = load_diagnostics(&diagnostics)?;
+    let diagnostics: Diagnostics = from_js_json(&diagnostics, "diagnostics")?;
     to_js_value(&diagnostics.get_constraint_rows().map_err(to_js_err)?)
 }
 
@@ -271,6 +245,6 @@ pub fn diagnostics_constraint_grid_rows(
     #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
     diagnostics: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let diagnostics = load_diagnostics(&diagnostics)?;
+    let diagnostics: Diagnostics = from_js_json(&diagnostics, "diagnostics")?;
     to_js_value(&diagnostics.get_constraint_grid_rows().map_err(to_js_err)?)
 }

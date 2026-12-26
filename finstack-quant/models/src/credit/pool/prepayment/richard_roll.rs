@@ -142,10 +142,6 @@ impl StochasticPrepayment for RichardRollPrepay {
         expected_shocked_smm(base_cpr, self.factor_loading * self.cpr_volatility)
     }
 
-    fn factor_loading(&self) -> f64 {
-        self.factor_loading
-    }
-
     fn has_burnout(&self) -> bool {
         self.burnout_rate > 0.0
     }

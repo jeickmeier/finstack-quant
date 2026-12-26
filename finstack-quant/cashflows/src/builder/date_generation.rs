@@ -10,12 +10,10 @@
 //! - Apply business day adjustments using calendars
 
 use super::periods::{BuildPeriodsParams, SchedulePeriod};
-use super::specs::RollRule;
-#[cfg(test)]
-use finstack_quant_core::dates::calendar_by_id_strict;
+use super::specs::{RollRule, ScheduleParams};
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, GridMode, HolidayCalendar, Schedule, StubKind,
-    Tenor, TenorUnit, adjust, is_imm_date,
+    Tenor, TenorUnit, adjust, calendar_by_id_strict, is_imm_date, third_wednesday,
 };
 
 /// Reject convention combinations that cannot supply an unambiguous ICMA grid.
@@ -146,81 +144,98 @@ fn step_nominal_grid(
     })
 }
 
-/// Infer an ACT/ACT (ICMA) reference coupon period from the cashflow schedule.
+/// Nominal ACT/ACT (ICMA) coupon grid, extended both ways from one coupon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IcmaGrid {
+    /// Nominal `(start, end)` of one regular coupon on the grid.
+    pub coupon_period: (Date, Date),
+    /// Grid date carrying the roll day. Every other grid date is a whole number
+    /// of coupons from it, clamped to the length of its own month.
+    pub anchor: Date,
+}
+
+/// Recover the nominal ACT/ACT (ICMA) coupon grid from unadjusted coupon dates.
 ///
-/// Returns the EOM-preserving quasi-coupon period `(first_flow − frequency, first_flow)`
-/// surrounding `as_of`, where `first_flow` is the first cashflow date strictly
-/// after `as_of`. Callers evaluate multi-period spans on this quasi-coupon grid
-/// through [`icma_year_fraction`].
+/// The grid runs through the first date after `as_of`. That date may be a
+/// clamped roll: June 30 belongs to both a December 30 and a December 31
+/// schedule. The roll day is therefore the latest day of the month among the
+/// coupon dates that step back onto the first one. A single remaining date rolls
+/// on its own day. Use the contractual schedule instead when it is available.
 ///
 /// # Arguments
 ///
 /// * `day_count` - Bond coupon day-count convention; only
-///   [`DayCount::ActActIsma`] yields a period.
+///   [`DayCount::ActActIsma`] yields a grid.
 /// * `frequency` - Contractual coupon frequency defining the quasi-coupon grid;
 ///   week/day frequencies are unsupported by ICMA and yield `None`.
-/// * `payment_dates` - Coupon payment dates in ascending order; the first date
-///   strictly after `as_of` anchors the grid.
-/// * `as_of` - Settlement/valuation date the reference period must surround.
+/// * `coupon_dates` - Unadjusted coupon dates in ascending order.
+/// * `as_of` - Settlement/valuation date the first coupon must surround.
 ///
 /// # Returns
 ///
-/// `None` for non-ICMA day counts, week/day frequencies, or when no flow falls
+/// `None` for non-ICMA day counts, week/day frequencies, or when no date falls
 /// strictly after `as_of`.
-pub fn icma_reference_period(
+pub fn icma_grid_from_dates(
     day_count: DayCount,
     frequency: Tenor,
-    payment_dates: impl IntoIterator<Item = Date>,
+    coupon_dates: impl IntoIterator<Item = Date>,
     as_of: Date,
-) -> Option<(Date, Date)> {
+) -> Option<IcmaGrid> {
     if day_count != DayCount::ActActIsma {
         return None;
     }
-    let months = match frequency.unit() {
-        TenorUnit::Months => i32::try_from(frequency.count()).ok()?,
-        TenorUnit::Years => i32::try_from(frequency.count()).ok()?.checked_mul(12)?,
-        TenorUnit::Weeks | TenorUnit::Days => return None,
-    };
-    if months <= 0 {
-        return None;
-    }
-    let next = payment_dates.into_iter().find(|d| *d > as_of)?;
-    let mut prev = next.add_months(-months).ok()?;
-    // Preserve the end-of-month roll so the quasi-coupon grid matches an EOM schedule.
-    if next == next.end_of_month() {
-        prev = prev.end_of_month();
-    }
-    (prev < next).then_some((prev, next))
+    let months = i32::try_from(frequency.months()?)
+        .ok()
+        .filter(|&months| months > 0)?;
+    let mut dates = coupon_dates.into_iter().filter(|date| *date > as_of);
+    let next = dates.next()?;
+    let anchor = dates.fold(next, |anchor, date| {
+        let steps = month_index(date) - month_index(next);
+        let on_grid = steps % i64::from(months) == 0
+            && i32::try_from(-steps).is_ok_and(|back| date.add_months(back) == Ok(next));
+        if on_grid && date.day() > anchor.day() {
+            date
+        } else {
+            anchor
+        }
+    });
+    let back = i32::try_from(month_index(next) - month_index(anchor)).ok()? - months;
+    let previous = anchor.add_months(back).ok()?;
+    Some(IcmaGrid {
+        coupon_period: (previous, next),
+        anchor,
+    })
 }
 
 /// Compute a year fraction over `[start, end)`, slicing ACT/ACT (ICMA) across
 /// multi-period intervals along the quasi-coupon grid.
 ///
 /// For non-ICMA day counts, delegates directly to [`DayCount::year_fraction`].
-/// For [`DayCount::ActActIsma`], decomposes `[start, end)` across consecutive
-/// quasi-coupon periods derived from `coupon_period` and `frequency`.
+/// For [`DayCount::ActActIsma`], decomposes `[start, end)` across the
+/// consecutive coupons of `grid`.
 ///
 /// # Arguments
 ///
 /// * `day_count` - Day-count convention applied to `[start, end)`.
 /// * `frequency` - Optional contractual coupon frequency (required for ACT/ACT ICMA).
-/// * `coupon_period` - Optional `(ref_start, ref_end)` enclosing quasi-coupon bounds for ICMA.
+/// * `grid` - Nominal coupon grid, required for ACT/ACT ICMA and ignored otherwise.
 /// * `start` - Start date (inclusive) of the accrual or discounting interval.
 /// * `end` - End date (exclusive) of the accrual or discounting interval (`end >= start`).
 pub fn icma_year_fraction(
     day_count: DayCount,
     frequency: Option<Tenor>,
-    coupon_period: Option<(Date, Date)>,
+    grid: Option<IcmaGrid>,
     start: Date,
     end: Date,
 ) -> finstack_quant_core::Result<f64> {
     let context = finstack_quant_core::dates::DayCountContext {
         frequency,
-        coupon_period,
+        coupon_period: grid.map(|grid| grid.coupon_period),
         ..finstack_quant_core::dates::DayCountContext::default()
     };
     if day_count == DayCount::ActActIsma {
-        icma_sliced_year_fraction(start, end, context, None, None)
+        let anchor = grid.map(|grid| grid.anchor);
+        icma_sliced_year_fraction(start, end, context, Some(false), anchor)
     } else {
         day_count.year_fraction(start, end, context)
     }
@@ -253,62 +268,27 @@ pub fn icma_coupon_period(
         && let Ok(period_months) = i32::try_from(months_u32)
         && period_months > 0
     {
-        let anchor_month = month_index(anchor);
-        let pm = i64::from(period_months);
-        let max_steps = i64::from(MAX_ICMA_GRID_STEPS);
-        match stub {
-            StubKind::ShortFront | StubKind::LongFront => {
-                // Solve `g(k + 1) == accrual_end` for `k in -MAX_ICMA_GRID_STEPS..=-1`
-                // (i.e. `j = k + 1` in `-(MAX_ICMA_GRID_STEPS - 1)..=0`) in O(1).
-                let delta = month_index(accrual_end) - anchor_month;
-                if delta <= 0 {
-                    let neg_delta = -delta;
-                    let q = neg_delta / pm;
-                    let rem = neg_delta % pm;
-                    if rem == 0 && q < max_steps {
-                        let j = -(q as i32);
-                        let g_end = step_nominal_grid(anchor, period_months, j, end_of_month)?;
-                        if g_end == accrual_end {
-                            let g_start =
-                                step_nominal_grid(anchor, period_months, j - 1, end_of_month)?;
-                            return Ok((g_start, g_end));
-                        }
-                        if g_end > accrual_end && q + 1 < max_steps {
-                            let _ = step_nominal_grid(anchor, period_months, j - 1, end_of_month)?;
-                        }
-                    } else if rem != 0 && q + 1 < max_steps {
-                        let _ = step_nominal_grid(
-                            anchor,
-                            period_months,
-                            -((q + 1) as i32),
-                            end_of_month,
-                        )?;
-                    }
-                }
-            }
-            _ => {
-                // Solve `g(k) == accrual_start` for `k in 0..=MAX_ICMA_GRID_STEPS` in O(1).
-                let delta = month_index(accrual_start) - anchor_month;
-                if delta >= 0 {
-                    let q = delta / pm;
-                    let rem = delta % pm;
-                    if rem == 0 && q <= max_steps {
-                        let k = q as i32;
-                        let g_start = step_nominal_grid(anchor, period_months, k, end_of_month)?;
-                        if g_start == accrual_start {
-                            let g_end =
-                                step_nominal_grid(anchor, period_months, k + 1, end_of_month)?;
-                            return Ok((g_start, g_end));
-                        }
-                        if g_start < accrual_start && q < max_steps {
-                            let _ = step_nominal_grid(anchor, period_months, k + 1, end_of_month)?;
-                        }
-                    } else if rem != 0 && q < max_steps {
-                        let _ =
-                            step_nominal_grid(anchor, period_months, (q + 1) as i32, end_of_month)?;
-                    }
-                }
-            }
+        // The grid date this period shares with its stub side is a whole number of
+        // coupons from the anchor.
+        let front = matches!(stub, StubKind::ShortFront | StubKind::LongFront);
+        let (direction, shared, steps) = if front {
+            (-1, accrual_end, MAX_ICMA_GRID_STEPS)
+        } else {
+            (1, accrual_start, MAX_ICMA_GRID_STEPS + 1)
+        };
+        let months = (shared.year() - anchor.year()) * 12 + i32::from(u8::from(shared.month()))
+            - i32::from(u8::from(anchor.month()));
+        let k = months / period_months;
+        if months % period_months == 0
+            && (0..steps).contains(&(k * direction))
+            && step_nominal_grid(anchor, period_months, k, end_of_month)? == shared
+        {
+            let other = step_nominal_grid(anchor, period_months, k + direction, end_of_month)?;
+            return Ok(if front {
+                (other, shared)
+            } else {
+                (shared, other)
+            });
         }
     }
 
@@ -530,6 +510,79 @@ pub(crate) struct CompiledPeriod {
     pub(crate) is_stub: bool,
 }
 
+impl CompiledPeriod {
+    /// Grid date from which full periods continue once this, the last period of
+    /// its leg, has ended, and whether the period was cut short of a full one.
+    pub(crate) fn grid_resume(&self, schedule: &ScheduleParams) -> (Date, bool) {
+        let (start, end) = (self.period.unadjusted_start, self.period.unadjusted_end);
+        // A front stub ends on the grid. Every other stub starts on it.
+        let ends_on_grid = !self.is_stub
+            || match schedule.roll_rule {
+                RollRule::Imm => is_imm_date(end),
+                RollRule::None => {
+                    matches!(schedule.stub, StubKind::ShortFront | StubKind::LongFront)
+                }
+            };
+        if ends_on_grid {
+            (end, false)
+        } else {
+            (start, true)
+        }
+    }
+}
+
+/// Continue a regular coupon grid, returning `start` and `count` later dates.
+///
+/// Dates are unadjusted: these periods only size a payment and are never paid.
+///
+/// # Arguments
+///
+/// * `anchor` - Contractual grid anchor, which keeps the roll day through short months.
+/// * `start` - Grid date to continue from.
+/// * `schedule` - Frequency, month-end rule and roll rule of the coupon leg.
+/// * `count` - Number of periods to generate.
+///
+/// # Errors
+///
+/// Returns a validation error when the grid leaves the supported date range.
+pub(crate) fn continue_grid(
+    anchor: Date,
+    start: Date,
+    schedule: &ScheduleParams,
+    count: usize,
+) -> finstack_quant_core::Result<Vec<Date>> {
+    let frequency = schedule.frequency;
+    let step = |k: usize| -> finstack_quant_core::Result<Date> {
+        let out_of_range = || {
+            finstack_quant_core::Error::Validation(format!(
+                "{count} periods of {frequency} after {start} leave the supported date range"
+            ))
+        };
+        let k = i64::try_from(k).map_err(|_| out_of_range())?;
+        let Some(months) = frequency.months() else {
+            let days = frequency.days().ok_or_else(out_of_range)?;
+            return start.add_days(i64::from(days).checked_mul(k).ok_or_else(out_of_range)?);
+        };
+        let elapsed = month_index(start) - month_index(anchor);
+        let shift = i64::from(months)
+            .checked_mul(k)
+            .and_then(|offset| offset.checked_add(elapsed))
+            .and_then(|total| i32::try_from(total).ok())
+            .ok_or_else(out_of_range)?;
+        let rolled = anchor.add_months(shift)?;
+        match schedule.roll_rule {
+            RollRule::Imm => third_wednesday(rolled.month(), rolled.year()),
+            RollRule::None if schedule.end_of_month => Ok(rolled.end_of_month()),
+            RollRule::None => Ok(rolled),
+        }
+    };
+    let mut dates = vec![start];
+    for k in 1..=count {
+        dates.push(step(k)?);
+    }
+    Ok(dates)
+}
+
 /// Classify one skeletal period by its unadjusted regularity (ISDA 2006 §4.16(c)).
 #[inline]
 fn classify_compiled_period(
@@ -556,13 +609,13 @@ fn is_regular_imm_period(start: Date, end: Date, frequency: Tenor) -> bool {
             .is_some_and(|months| month_index(end) - month_index(start) == i64::from(months))
 }
 
-/// Generate skeletal periods using a pre-resolved holiday calendar and map each
-/// period in a single pass without an intermediate adjusted-dates buffer.
-pub(crate) fn generate_periods_mapped_with_cal<T>(
+/// Validate `params`, then generate its skeletal periods and map each one.
+pub(crate) fn generate_periods<T>(
     params: &BuildPeriodsParams<'_>,
-    cal: &dyn HolidayCalendar,
-    mut map: impl FnMut(SchedulePeriod) -> finstack_quant_core::Result<T>,
+    mut map: impl FnMut(SchedulePeriod, &'static dyn HolidayCalendar) -> finstack_quant_core::Result<T>,
 ) -> finstack_quant_core::Result<Vec<T>> {
+    params.validate()?;
+    let cal = calendar_by_id_strict(params.calendar_id)?;
     let &BuildPeriodsParams {
         start,
         end,
@@ -575,20 +628,10 @@ pub(crate) fn generate_periods_mapped_with_cal<T>(
         roll_rule,
         ..
     } = params;
-    if payment_lag_days < 0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "payment_lag_days must be non-negative; got {payment_lag_days}"
-        )));
-    }
-    let grid = match (roll_rule, end_of_month) {
-        (RollRule::Imm, true) => {
-            return Err(finstack_quant_core::Error::Validation(
-                "an IMM roll rule cannot also use the end-of-month grid".to_string(),
-            ));
-        }
-        (RollRule::Imm, false) => GridMode::QuarterlyImm,
-        (_, true) => GridMode::EndOfMonth,
-        (_, false) => GridMode::Natural,
+    let grid = match roll_rule {
+        RollRule::Imm => GridMode::QuarterlyImm,
+        RollRule::None if end_of_month => GridMode::EndOfMonth,
+        RollRule::None => GridMode::Natural,
     };
     // Only the raw grid is taken from the core schedule; payment adjustment
     // and lags are applied below with this leg's own calendar, so the core
@@ -619,22 +662,23 @@ pub(crate) fn generate_periods_mapped_with_cal<T>(
             adjust_accrual_dates,
             cal,
         )?;
-        out.push(map(period)?);
+        out.push(map(period, cal)?);
         prev_adj = next_adj;
     }
 
     Ok(out)
 }
 
-/// Generate and stub-classify compiled periods in a single pass with a pre-resolved calendar.
-pub(crate) fn generate_compiled_periods_with_cal(
+/// Generate periods marked as regular or stub.
+pub(crate) fn generate_compiled_periods(
     params: &BuildPeriodsParams<'_>,
-    cal: &dyn HolidayCalendar,
 ) -> finstack_quant_core::Result<Vec<CompiledPeriod>> {
-    let frequency = params.frequency;
-    let roll_rule = params.roll_rule;
-    generate_periods_mapped_with_cal(params, cal, |period| {
-        Ok(classify_compiled_period(period, frequency, roll_rule))
+    generate_periods(params, |period, _| {
+        Ok(classify_compiled_period(
+            period,
+            params.frequency,
+            params.roll_rule,
+        ))
     })
 }
 
@@ -754,7 +798,6 @@ mod tests {
 
     #[test]
     fn compiler_classifies_scheduled_dates_before_business_day_adjustment() {
-        let calendar = calendar_by_id_strict("weekends_only").expect("calendar");
         // ISDA 2006 §4.16(c). Both regular grids span two half-years.
         // The short front adds a five-day initial coupon.
         let regular = BuildPeriodsParams {
@@ -792,8 +835,7 @@ mod tests {
                 ][..],
             ),
         ] {
-            let compiled =
-                generate_compiled_periods_with_cal(&params, calendar).expect("compiled periods");
+            let compiled = generate_compiled_periods(&params).expect("compiled periods");
             assert_eq!(compiled.len(), expected.len());
             for (entry, &(payment, stub)) in compiled.iter().zip(expected) {
                 assert_eq!((entry.period.payment_date, entry.is_stub), (payment, stub));
@@ -887,8 +929,7 @@ mod tests {
             err.to_string()
                 .contains("payment_lag_days must be non-negative")
         );
-        let calendar = calendar_by_id_strict(params.calendar_id).expect("calendar");
-        let err = generate_compiled_periods_with_cal(&params, calendar).expect_err("invalid lag");
+        let err = generate_compiled_periods(&params).expect_err("invalid lag");
         assert!(
             err.to_string()
                 .contains("payment_lag_days must be non-negative")
@@ -915,9 +956,7 @@ mod tests {
             adjust_accrual_dates: false,
             ..window(d(2025, 1, 3), d(2025, 1, 6))
         };
-        let calendar = calendar_by_id_strict(params.calendar_id).expect("calendar");
-        let compiled =
-            generate_compiled_periods_with_cal(&params, calendar).expect("compiled daily periods");
+        let compiled = generate_compiled_periods(&params).expect("compiled daily periods");
         assert_eq!(compiled.len(), 3);
         assert!(
             compiled
@@ -939,37 +978,44 @@ mod tests {
     }
 
     #[test]
-    fn icma_reference_period_and_sliced_year_fraction() {
+    fn icma_grid_and_sliced_year_fraction() {
         let as_of = d(2025, 3, 1);
         let maturity = d(2027, 1, 15);
         assert!(
-            icma_reference_period(DayCount::Act365F, Tenor::semi_annual(), [maturity], as_of)
+            icma_grid_from_dates(DayCount::Act365F, Tenor::semi_annual(), [maturity], as_of)
                 .is_none()
         );
         assert!(
-            icma_reference_period(DayCount::ActActIsma, Tenor::weekly(), [maturity], as_of)
+            icma_grid_from_dates(DayCount::ActActIsma, Tenor::weekly(), [maturity], as_of)
                 .is_none()
         );
-        let ref_period = icma_reference_period(
+        let grid = icma_grid_from_dates(
             DayCount::ActActIsma,
             Tenor::semi_annual(),
             [maturity],
             as_of,
         );
-        assert_eq!(ref_period, Some((d(2026, 7, 15), d(2027, 1, 15))));
+        assert_eq!(
+            grid.map(|grid| grid.coupon_period),
+            Some((d(2026, 7, 15), d(2027, 1, 15)))
+        );
 
-        let eom_ref = icma_reference_period(
+        // August 31 identifies the roll day February 28 clamps.
+        let clamped = icma_grid_from_dates(
             DayCount::ActActIsma,
             Tenor::semi_annual(),
-            [d(2027, 2, 28)],
+            [d(2027, 2, 28), d(2027, 8, 31)],
             as_of,
         );
-        assert_eq!(eom_ref, Some((d(2026, 8, 31), d(2027, 2, 28))));
+        assert_eq!(
+            clamped.map(|grid| grid.coupon_period),
+            Some((d(2026, 8, 31), d(2027, 2, 28)))
+        );
 
         let yf = icma_year_fraction(
             DayCount::ActActIsma,
             Some(Tenor::semi_annual()),
-            ref_period,
+            grid,
             as_of,
             maturity,
         )
@@ -981,7 +1027,7 @@ mod tests {
             icma_year_fraction(
                 DayCount::ActActIsma,
                 Some(Tenor::semi_annual()),
-                ref_period,
+                grid,
                 as_of,
                 as_of,
             )

@@ -15,7 +15,7 @@ use crate::api::errors::{EnvelopeError, StrictLoadDiagnostic};
 use crate::api::market_datum::MarketDatum;
 use crate::api::schema::CalibrationStep;
 use crate::api::schema::{CalibrationResult, CalibrationResultEnvelope};
-use crate::api::validate::DependencyNode;
+use crate::api::validate::{DependencyNode, quotes_by_id};
 use crate::config::CalibrationConfig;
 use crate::quotes::MarketQuote;
 use crate::step_runtime;
@@ -41,21 +41,6 @@ pub enum ExecutionStage {
     Target,
     /// Final fit acceptance after solver termination.
     Solver,
-}
-
-impl ExecutionStage {
-    /// Stable snake-case stage identifier used by host-language bindings.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ingestion => "ingestion",
-            Self::Configuration => "configuration",
-            Self::Context => "context",
-            Self::Preflight => "preflight",
-            Self::Target => "target",
-            Self::Solver => "solver",
-        }
-    }
 }
 
 /// Solver diagnostics attached to a structured execution failure.
@@ -101,7 +86,7 @@ impl ExecutionErrorDetails {
         serde_json::to_string(self).unwrap_or_else(|error| {
             serde_json::json!({
                 "stage": "target",
-                "category": "json_serialize",
+                "category": "serialization",
                 "cause": error.to_string(),
             })
             .to_string()
@@ -236,189 +221,117 @@ impl From<ExecuteError> for finstack_quant_core::Error {
     }
 }
 
-/// Quote lookup table built once per plan execution.
-struct QuoteIndex<'a> {
-    by_id: HashMap<&'a str, MarketQuote>,
-}
-
-impl<'a> QuoteIndex<'a> {
-    fn new(market_data: &'a [MarketDatum]) -> Self {
-        Self {
-            by_id: market_data
-                .iter()
-                .filter_map(|d| d.as_quote().map(|q| (d.id(), q)))
-                .collect(),
-        }
-    }
-}
-
-/// Resolve the [`MarketQuote`] list for a step by looking up its `quote_set`
-/// and then materializing each quote from the execution-scoped quote index.
-fn resolve_step_quotes(
-    plan: &CalibrationPlan,
-    quote_index: &QuoteIndex<'_>,
+/// Materialize the quotes a step consumes and check that it can run on `context`.
+fn prepare_step(
     step: &CalibrationStep,
+    plan: &CalibrationPlan,
+    quotes_by_id: &HashMap<&str, &MarketDatum>,
+    context: &MarketContext,
 ) -> std::result::Result<Vec<MarketQuote>, ExecuteError> {
-    let ids = plan.quote_sets.get(&step.quote_set).ok_or_else(|| {
-        ExecuteError::other(
-            ExecutionStage::Preflight,
-            Some(step.id.clone()),
-            finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                id: format!("Quote set '{}' not found", step.quote_set),
-            }),
-        )
-    })?;
-    ids.iter()
-        .map(|qid| {
-            quote_index.by_id.get(qid.as_str()).cloned().ok_or_else(|| {
-                ExecuteError::other(
-                    ExecutionStage::Preflight,
-                    Some(step.id.clone()),
-                    finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                        id: format!(
-                            "Quote ID '{}' (referenced by quote_set '{}') not in market_data",
-                            qid, step.quote_set
-                        ),
-                    }),
-                )
-            })
+    let fail = |error| ExecuteError::other(ExecutionStage::Preflight, Some(step.id.clone()), error);
+    let missing = |id| fail(finstack_quant_core::InputError::NotFound { id }.into());
+    let quotes = plan
+        .quote_sets
+        .get(&step.quote_set)
+        .ok_or_else(|| missing(format!("Quote set '{}' not found", step.quote_set)))?
+        .iter()
+        .map(|id| {
+            quotes_by_id
+                .get(id.as_str())
+                .and_then(|datum| datum.as_quote())
+                .ok_or_else(|| {
+                    missing(format!(
+                        "Quote ID '{id}' (referenced by quote_set '{}') not in market_data",
+                        step.quote_set
+                    ))
+                })
         })
-        .collect()
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    preflight_step(step, &quotes, context, &plan.settings).map_err(fail)?;
+    Ok(quotes)
 }
 
-/// A step with its associated quotes, ready for batch execution.
+/// Whether a step reads or writes a market object that the batch writes.
+fn depends_on_batch(node: &DependencyNode, writes: &HashSet<&str>) -> bool {
+    node.reads
+        .iter()
+        .chain(&node.writes)
+        .any(|id| writes.contains(id.as_str()))
+}
+
+/// Execute the plan's steps in declared order and install their outputs in `context`.
 ///
-/// Holds an owned `Vec<MarketQuote>` because quotes are resolved on demand
-/// from the envelope's flat `market_data` list per step (rather than being
-/// pre-materialized on the plan as in canonical).
-struct StepBatchItem<'a> {
-    step: &'a CalibrationStep,
-    quotes: Vec<MarketQuote>,
-}
-
-/// Result of trying to add a step to a parallel batch.
-enum BatchAddResult {
-    /// Step was added to the batch.
-    Added,
-    /// Step cannot be added (output conflict or preflight failed with non-empty batch).
-    Stop,
-    /// Preflight failed and batch is empty - propagate the error.
-    Error(ExecuteError),
-}
-
-/// Builder for accumulating steps that can execute in parallel.
-struct ParallelBatchBuilder<'a> {
-    plan: &'a CalibrationPlan,
-    quote_index: &'a QuoteIndex<'a>,
-    writes: HashSet<String>,
-    batch: Vec<StepBatchItem<'a>>,
-}
-
-impl<'a> ParallelBatchBuilder<'a> {
-    fn new(plan: &'a CalibrationPlan, quote_index: &'a QuoteIndex<'a>) -> Self {
-        Self {
-            plan,
-            quote_index,
-            writes: HashSet::default(),
-            batch: Vec::new(),
+/// With `use_parallel`, adjacent steps that share no input or output run together.
+/// Their outcomes are still judged and installed in declared order, so both modes
+/// return the same results and the same first error.
+fn execute_steps(
+    plan: &CalibrationPlan,
+    nodes: &[DependencyNode],
+    market_data: &[MarketDatum],
+    context: &mut MarketContext,
+) -> std::result::Result<BTreeMap<String, CalibrationReport>, ExecuteError> {
+    let quotes_by_id = quotes_by_id(market_data);
+    let limit = if plan.settings.use_parallel {
+        plan.steps.len()
+    } else {
+        1
+    };
+    let mut step_reports = BTreeMap::new();
+    let mut next = 0;
+    while next < plan.steps.len() {
+        let mut writes = HashSet::new();
+        let mut batch = Vec::new();
+        for (step, node) in plan.steps.iter().zip(nodes).skip(next).take(limit) {
+            if depends_on_batch(node, &writes) {
+                break;
+            }
+            match prepare_step(step, plan, &quotes_by_id, context) {
+                Ok(quotes) => batch.push((step, quotes)),
+                Err(error) if batch.is_empty() => return Err(error),
+                // Tried again, and reported, once the earlier steps have been judged.
+                Err(_) => break,
+            }
+            writes.extend(node.writes.iter().map(String::as_str));
         }
-    }
+        next += batch.len();
+        tracing::debug!(
+            step_ids = ?batch.iter().map(|(step, _)| step.id.as_str()).collect::<Vec<_>>(),
+            "executing calibration batch"
+        );
 
-    /// Try to add a step to the batch.
-    fn try_add(
-        &mut self,
-        step: &'a CalibrationStep,
-        node: &DependencyNode,
-        context: &MarketContext,
-    ) -> BatchAddResult {
-        if !self.batch.is_empty() && self.depends_on_batch_outputs(node) {
-            return BatchAddResult::Stop;
-        }
-
-        if self.would_conflict(node) {
-            return BatchAddResult::Stop;
-        }
-
-        let quotes = match resolve_step_quotes(self.plan, self.quote_index, step) {
-            Ok(quotes) => quotes,
-            Err(error) => return BatchAddResult::Error(error),
+        let run = |(step, quotes): &(&CalibrationStep, Vec<MarketQuote>)| {
+            step_runtime::execute(step, quotes, context, &plan.settings).map_err(|error| {
+                ExecuteError::other(ExecutionStage::Target, Some(step.id.clone()), error)
+            })
+        };
+        let outcomes = if let [item] = batch.as_slice() {
+            vec![run(item)]
+        } else {
+            let Ok(outcomes) = finstack_quant_core::parallel::try_map_ordered(&batch, |item| {
+                Ok::<_, std::convert::Infallible>(run(item))
+            });
+            outcomes
         };
 
-        if let Err(error) = preflight_step(step, &quotes, context, &self.plan.settings) {
-            return if self.batch.is_empty() {
-                BatchAddResult::Error(ExecuteError::other(
-                    ExecutionStage::Preflight,
-                    Some(step.id.clone()),
-                    error,
-                ))
-            } else {
-                BatchAddResult::Stop
-            };
-        }
-
-        self.record_output(node);
-        self.batch.push(StepBatchItem { step, quotes });
-        BatchAddResult::Added
-    }
-
-    /// Check if adding this step would create an output conflict.
-    fn would_conflict(&self, node: &DependencyNode) -> bool {
-        node.writes.iter().any(|write| self.writes.contains(write))
-    }
-
-    fn record_output(&mut self, node: &DependencyNode) {
-        self.writes.extend(node.writes.iter().cloned());
-    }
-
-    fn depends_on_batch_outputs(&self, node: &DependencyNode) -> bool {
-        node.reads.iter().any(|read| self.writes.contains(read))
-    }
-
-    /// Take the accumulated batch, resetting internal state for next batch.
-    fn take_batch(&mut self) -> Vec<StepBatchItem<'a>> {
-        self.writes.clear();
-        std::mem::take(&mut self.batch)
-    }
-
-    /// Check if batch is empty.
-    fn is_empty(&self) -> bool {
-        self.batch.is_empty()
-    }
-}
-
-/// Aggregated execution state for collecting results.
-struct ExecutionState {
-    aggregated_residuals: BTreeMap<String, f64>,
-    total_iterations: usize,
-    step_reports: BTreeMap<String, CalibrationReport>,
-}
-
-impl ExecutionState {
-    fn new() -> Self {
-        Self {
-            aggregated_residuals: BTreeMap::new(),
-            total_iterations: 0,
-            step_reports: BTreeMap::new(),
+        for ((step, _), outcome) in batch.iter().zip(outcomes) {
+            let StepOutcome {
+                output,
+                report,
+                credit_index_update,
+            } = outcome?;
+            if plan.settings.fail_on_bad_fit && !report.success {
+                return Err(ExecuteError::envelope(
+                    ExecutionStage::Solver,
+                    bad_fit_envelope_error(&step.id, &report)?,
+                ));
+            }
+            step_runtime::apply_output(context, output, credit_index_update).map_err(|error| {
+                ExecuteError::other(ExecutionStage::Context, Some(step.id.clone()), error)
+            })?;
+            step_reports.insert(step.id.clone(), report);
         }
     }
-
-    /// Record a step's execution result.
-    fn record_result(
-        &mut self,
-        step_id: &str,
-        report: CalibrationReport,
-    ) -> std::result::Result<(), ExecuteError> {
-        let tolerance = step_success_tolerance(step_id, &report)?;
-        for (key, residual) in &report.residuals {
-            self.aggregated_residuals.insert(
-                format!("{step_id}:{key}:tolerance_ratio"),
-                residual.abs() / tolerance,
-            );
-        }
-        self.total_iterations += report.iterations;
-        self.step_reports.insert(step_id.to_string(), report);
-        Ok(())
-    }
+    Ok(step_reports)
 }
 
 /// Merges explanation traces from individual calibration steps into a plan-level trace.
@@ -454,17 +367,29 @@ fn merge_step_traces(
 }
 
 /// Aggregates per-step reports into a single plan execution report.
+///
+/// Step residuals have different units, so each is divided by its step's own
+/// acceptance tolerance. A step report without one is an error.
 fn aggregate_plan_report(
-    aggregated_residuals: BTreeMap<String, f64>,
-    total_iterations: usize,
     step_reports: &BTreeMap<String, CalibrationReport>,
     config: &CalibrationConfig,
-) -> CalibrationReport {
+) -> std::result::Result<CalibrationReport, ExecuteError> {
+    let mut tolerance_ratios = BTreeMap::new();
+    for (step_id, report) in step_reports {
+        let tolerance = step_success_tolerance(step_id, report)?;
+        tolerance_ratios.extend(report.residuals.iter().map(|(key, residual)| {
+            (
+                format!("{step_id}:{key}:tolerance_ratio"),
+                residual.abs() / tolerance,
+            )
+        }));
+    }
+    let total_iterations = step_reports.values().map(|report| report.iterations).sum();
     let all_steps_success = step_reports.values().all(|report| report.success);
     let all_steps_validation_passed = step_reports.values().all(|report| report.validation_passed);
 
     let mut report = CalibrationReport::new(
-        aggregated_residuals,
+        tolerance_ratios,
         total_iterations,
         all_steps_success && all_steps_validation_passed,
         if all_steps_success && all_steps_validation_passed {
@@ -507,7 +432,7 @@ fn aggregate_plan_report(
         report = report.with_explanation(trace);
     }
 
-    report
+    Ok(report)
 }
 
 /// Collect validation failure messages from step reports.
@@ -522,159 +447,6 @@ fn collect_validation_failures(step_reports: &BTreeMap<String, CalibrationReport
             )
         })
         .collect()
-}
-
-/// Execute a batch of steps in parallel.
-fn execute_batch(
-    batch: &[StepBatchItem],
-    context: &MarketContext,
-    settings: &CalibrationConfig,
-) -> std::result::Result<Vec<StepOutcome>, ExecuteError> {
-    if batch.len() == 1 {
-        let item = &batch[0];
-        let outcome =
-            step_runtime::execute(item.step, &item.quotes, context, settings).map_err(|error| {
-                ExecuteError::other(ExecutionStage::Target, Some(item.step.id.clone()), error)
-            })?;
-        return Ok(vec![outcome]);
-    }
-
-    let run_item = |item: &StepBatchItem| {
-        step_runtime::execute(item.step, &item.quotes, context, settings).map_err(|error| {
-            ExecuteError::other(ExecutionStage::Target, Some(item.step.id.clone()), error)
-        })
-    };
-
-    // Parallel on native, serial on wasm32; either way a batch with several
-    // failing steps reports the first failing step in batch order.
-    finstack_quant_core::parallel::try_map_ordered(batch, run_item)
-}
-
-/// Apply batch results to context and state.
-///
-/// When `fail_on_bad_fit` is set and any step in the batch did not converge,
-/// the batch is treated atomically: **no** step's output is installed and a
-/// `Calibration` error is propagated for the first failing step. This
-/// preserves the parallel path's equivalence to the sequential path for
-/// convergence gating.
-fn apply_batch_results(
-    batch: Vec<StepBatchItem>,
-    results: Vec<StepOutcome>,
-    context: &mut MarketContext,
-    state: &mut ExecutionState,
-    fail_on_bad_fit: bool,
-) -> std::result::Result<(), ExecuteError> {
-    if fail_on_bad_fit
-        && let Some((item, failing)) = batch
-            .iter()
-            .zip(results.iter())
-            .find(|(_, r)| !r.report.success)
-    {
-        return Err(ExecuteError::envelope(
-            ExecutionStage::Solver,
-            bad_fit_envelope_error(&item.step.id, &failing.report)?,
-        ));
-    }
-    for (item, result) in batch.into_iter().zip(results) {
-        let StepOutcome {
-            output,
-            report,
-            credit_index_update,
-        } = result;
-        step_runtime::apply_output(context, output, credit_index_update).map_err(|error| {
-            ExecuteError::other(ExecutionStage::Context, Some(item.step.id.clone()), error)
-        })?;
-        state.record_result(&item.step.id, report)?;
-    }
-    Ok(())
-}
-
-/// Execute steps in parallel mode.
-fn execute_parallel(
-    plan: &CalibrationPlan,
-    nodes: &[DependencyNode],
-    quote_index: &QuoteIndex<'_>,
-    context: &mut MarketContext,
-    state: &mut ExecutionState,
-) -> std::result::Result<(), ExecuteError> {
-    let mut index = 0;
-    while index < plan.steps.len() {
-        let mut builder = ParallelBatchBuilder::new(plan, quote_index);
-
-        // Build batch of independent steps
-        while index < plan.steps.len() {
-            match builder.try_add(&plan.steps[index], &nodes[index], context) {
-                BatchAddResult::Added => index += 1,
-                BatchAddResult::Stop => break,
-                BatchAddResult::Error(error) => return Err(error),
-            }
-        }
-
-        if builder.is_empty() {
-            continue;
-        }
-
-        let batch = builder.take_batch();
-        tracing::debug!(
-            batch_size = batch.len(),
-            step_ids = ?batch.iter().map(|b| b.step.id.as_str()).collect::<Vec<_>>(),
-            "executing parallel calibration batch"
-        );
-        let results = execute_batch(&batch, context, &plan.settings)?;
-        apply_batch_results(
-            batch,
-            results,
-            context,
-            state,
-            plan.settings.fail_on_bad_fit,
-        )?;
-    }
-    Ok(())
-}
-
-/// Execute steps in sequential mode.
-fn execute_sequential(
-    plan: &CalibrationPlan,
-    quote_index: &QuoteIndex<'_>,
-    context: &mut MarketContext,
-    state: &mut ExecutionState,
-) -> std::result::Result<(), ExecuteError> {
-    for step in &plan.steps {
-        let quotes = resolve_step_quotes(plan, quote_index, step)?;
-
-        preflight_step(step, &quotes, context, &plan.settings).map_err(|error| {
-            ExecuteError::other(ExecutionStage::Preflight, Some(step.id.clone()), error)
-        })?;
-
-        tracing::debug!(step_id = %step.id, quotes = quotes.len(), "executing calibration step");
-        let outcome =
-            step_runtime::execute(step, &quotes, context, &plan.settings).map_err(|error| {
-                ExecuteError::other(ExecutionStage::Target, Some(step.id.clone()), error)
-            })?;
-        let StepOutcome {
-            output,
-            report,
-            credit_index_update,
-        } = outcome;
-        tracing::debug!(
-            step_id = %step.id,
-            success = %report.success,
-            iterations = %report.iterations,
-            max_residual = %report.max_residual,
-            "calibration step complete"
-        );
-        if plan.settings.fail_on_bad_fit && !report.success {
-            return Err(ExecuteError::envelope(
-                ExecutionStage::Solver,
-                bad_fit_envelope_error(&step.id, &report)?,
-            ));
-        }
-        step_runtime::apply_output(context, output, credit_index_update).map_err(|error| {
-            ExecuteError::other(ExecutionStage::Context, Some(step.id.clone()), error)
-        })?;
-        state.record_result(&step.id, report)?;
-    }
-    Ok(())
 }
 
 /// Require the exact acceptance gate used to judge this step's residuals.
@@ -750,32 +522,13 @@ pub fn calibrate(
         &plan.settings,
     )
     .map_err(|error| ExecuteError::other(ExecutionStage::Context, None, error))?;
-    let quote_index = QuoteIndex::new(&envelope.market_data);
-    let mut state = ExecutionState::new();
-
-    if plan.settings.use_parallel {
-        execute_parallel(
-            plan,
-            &validation.dependency_graph.nodes,
-            &quote_index,
-            &mut context,
-            &mut state,
-        )?;
-    } else {
-        execute_sequential(plan, &quote_index, &mut context, &mut state)?;
-    }
-
-    let ExecutionState {
-        aggregated_residuals,
-        total_iterations,
-        step_reports,
-    } = state;
-    let aggregated_report = aggregate_plan_report(
-        aggregated_residuals,
-        total_iterations,
-        &step_reports,
-        &plan.settings,
-    );
+    let step_reports = execute_steps(
+        plan,
+        &validation.dependency_graph.nodes,
+        &envelope.market_data,
+        &mut context,
+    )?;
+    let aggregated_report = aggregate_plan_report(&step_reports, &plan.settings)?;
     tracing::info!(
         success = %aggregated_report.success,
         max_residual = %aggregated_report.max_residual,
@@ -806,19 +559,6 @@ mod tests {
     use super::*;
     use finstack_quant_core::explain::ExplanationTrace;
 
-    /// Helper to create an ExecutionState for testing.
-    fn make_test_state(
-        residuals: BTreeMap<String, f64>,
-        iterations: usize,
-        step_reports: BTreeMap<String, CalibrationReport>,
-    ) -> ExecutionState {
-        ExecutionState {
-            aggregated_residuals: residuals,
-            total_iterations: iterations,
-            step_reports,
-        }
-    }
-
     #[test]
     fn aggregation_uses_exact_typed_fit_tolerance_and_requires_a_gate() {
         for (tolerance, residual, expected) in
@@ -831,13 +571,12 @@ mod tests {
                 "fit",
             )
             .with_success_tolerance(tolerance);
-            let mut state = ExecutionState::new();
-            state
-                .record_result("step", report.clone())
-                .expect("typed tolerance");
-            assert!(
-                (state.aggregated_residuals["step:quote:tolerance_ratio"] - expected).abs() < 1e-12
-            );
+            let aggregated = aggregate_plan_report(
+                &BTreeMap::from([("step".to_string(), report.clone())]),
+                &CalibrationConfig::default(),
+            )
+            .expect("typed tolerance");
+            assert!((aggregated.residuals["step:quote:tolerance_ratio"] - expected).abs() < 1e-12);
             let EnvelopeError::SolverNotConverged {
                 tolerance: actual, ..
             } = bad_fit_envelope_error("step", &report).expect("fit error")
@@ -846,14 +585,13 @@ mod tests {
             };
             assert_eq!(actual, tolerance);
         }
-        let mut state = ExecutionState::new();
+        let ungated = CalibrationReport::new(BTreeMap::new(), 0, true, "no gate");
         assert!(
-            state
-                .record_result(
-                    "step",
-                    CalibrationReport::new(BTreeMap::new(), 0, true, "no gate")
-                )
-                .is_err()
+            aggregate_plan_report(
+                &BTreeMap::from([("step".to_string(), ungated)]),
+                &CalibrationConfig::default(),
+            )
+            .is_err()
         );
     }
 
@@ -863,35 +601,28 @@ mod tests {
             solver: crate::solver::SolverConfig::default().with_tolerance(1e-12),
             ..Default::default()
         };
-        let mut state = ExecutionState::new();
-        state
-            .record_result(
-                "s1",
+        let step_reports = BTreeMap::from([
+            (
+                "s1".to_string(),
                 CalibrationReport::for_type_with_tolerance(
                     "pv",
                     BTreeMap::from([("a".to_string(), 3.0)]),
                     2,
                     3.0,
                 ),
-            )
-            .expect("record step");
-        state
-            .record_result(
-                "s2",
+            ),
+            (
+                "s2".to_string(),
                 CalibrationReport::for_type_with_tolerance(
                     "vol",
                     BTreeMap::from([("b".to_string(), 4.0)]),
                     3,
                     2.0,
                 ),
-            )
-            .expect("record step");
-        let report = aggregate_plan_report(
-            state.aggregated_residuals,
-            state.total_iterations,
-            &state.step_reports,
-            &cfg,
-        );
+            ),
+        ]);
+        let report = aggregate_plan_report(&step_reports, &cfg).expect("typed tolerances");
+        assert_eq!(report.iterations, 5);
 
         // Plan aggregation keeps the raw residual aggregates on `rmse` /
         // `max_residual` and exposes the tolerance-normalized values on the
@@ -921,7 +652,8 @@ mod tests {
     #[test]
     fn aggregated_report_merges_step_traces_when_enabled() {
         let mut step_reports = BTreeMap::new();
-        let mut r1 = CalibrationReport::new(BTreeMap::new(), 0, true, "ok");
+        let mut r1 =
+            CalibrationReport::new(BTreeMap::new(), 0, true, "ok").with_success_tolerance(1e-8);
         r1.explanation = Some(ExplanationTrace {
             trace_type: "calibration".to_string(),
             entries: vec![TraceEntry::ComputationStep {
@@ -937,13 +669,7 @@ mod tests {
             explain: finstack_quant_core::explain::ExplainOpts::enabled(),
             ..Default::default()
         };
-        let state = make_test_state(BTreeMap::new(), 0, step_reports);
-        let report = aggregate_plan_report(
-            state.aggregated_residuals,
-            state.total_iterations,
-            &state.step_reports,
-            &cfg,
-        );
+        let report = aggregate_plan_report(&step_reports, &cfg).expect("typed tolerance");
         let trace = report.explanation.expect("merged explanation");
         assert!(
             trace
@@ -958,17 +684,12 @@ mod tests {
     fn aggregated_report_surfaces_validation_failures() {
         let mut step_reports = BTreeMap::new();
         let failed = CalibrationReport::new(BTreeMap::new(), 1, true, "converged")
+            .with_success_tolerance(1e-8)
             .with_validation_result(false, Some("invalid curve shape".to_string()));
         step_reports.insert("curve_step".to_string(), failed);
 
         let cfg = crate::config::CalibrationConfig::default();
-        let state = make_test_state(BTreeMap::new(), 1, step_reports);
-        let report = aggregate_plan_report(
-            state.aggregated_residuals,
-            state.total_iterations,
-            &state.step_reports,
-            &cfg,
-        );
+        let report = aggregate_plan_report(&step_reports, &cfg).expect("typed tolerance");
 
         assert!(!report.validation_passed);
         assert!(!report.success);
@@ -1022,7 +743,7 @@ mod tests {
         );
     }
     #[test]
-    fn parallel_batch_conflicts_use_all_step_io_writes() {
+    fn batch_conflicts_use_all_step_io_writes() {
         let base_corr_a: CalibrationStep = serde_json::from_value(serde_json::json!({
             "id": "bc-a",
             "quote_set": "quotes",
@@ -1070,18 +791,7 @@ mod tests {
             "discount_curve_id": "USD-OIS", "correlation": 0.3
         }))
         .expect("second student step");
-        let plan = CalibrationPlan {
-            id: "io-conflicts".to_string(),
-            description: None,
-            quote_sets: Default::default(),
-            steps: vec![base_corr_a, conflicting, student_a, student_b],
-            settings: Default::default(),
-        };
-        let market_data = Vec::new();
-        let quote_index = QuoteIndex::new(&market_data);
-        let mut builder = ParallelBatchBuilder::new(&plan, &quote_index);
-        let nodes: Vec<_> = plan
-            .steps
+        let nodes: Vec<_> = [base_corr_a, conflicting, student_a, student_b]
             .iter()
             .enumerate()
             .map(|(step_index, step)| {
@@ -1096,15 +806,15 @@ mod tests {
             })
             .collect();
 
-        builder.record_output(&nodes[0]);
+        fn written_by(node: &DependencyNode) -> HashSet<&str> {
+            node.writes.iter().map(String::as_str).collect()
+        }
         assert!(
-            builder.would_conflict(&nodes[1]),
+            depends_on_batch(&nodes[1], &written_by(&nodes[0])),
             "secondary XCCY basis-curve write must conflict"
         );
-        builder.take_batch();
-        builder.record_output(&nodes[2]);
         assert!(
-            builder.would_conflict(&nodes[3]),
+            depends_on_batch(&nodes[3], &written_by(&nodes[2])),
             "duplicate Student-t scalar write must conflict"
         );
     }

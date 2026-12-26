@@ -186,9 +186,9 @@ class Diagnostics(_FactoryOnly):
             of the fit, or ``{"status": "skipped", "reason":
             "cohort_not_fitted" | "unseen_level" | "empty_grid"}``: a cohort
             it names has no converged fit; it names a level a term did not
-            see for that cohort and the term's ``unseen`` policy is
-            ``"error"``; or its stepped grid has no point because the two
-            ranges do not overlap); ``rows`` (one entry per grid row, empty
+            see for that cohort, whatever the term's ``unseen`` policy; or
+            its stepped grid has no point because the two ranges do not
+            overlap); ``rows`` (one entry per grid row, empty
             when skipped, each with ``high_x`` and ``low_x``, where the two
             sides are read, in the units of the spline's ``x`` column;
             ``slack``, which is ``high - low - gap`` on the fitting scale;
@@ -687,12 +687,11 @@ class FittedModel(_FactoryOnly):
 
 def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel:
     """
-    Fit a model spec to a table, one cohort at a time.
+    Fit a model spec to a table.
 
-    The whole table is checked before any cohort is fitted. Cohorts are then
-    fitted in the order the spec declares them. The fit is a deterministic
-    function of the rows as given, row order included. Nothing is dropped:
-    clean the data before fitting.
+    The whole table is checked before any cohort is fitted. The fit is a
+    deterministic function of the rows as given, row order included. Nothing
+    is dropped: clean the data before fitting.
 
     What the data of one cohort cannot support is not an exception. A cohort
     with no rows, a cohort the data cannot identify and a cohort that runs
@@ -701,13 +700,14 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     usual.
 
     Under the ``"independent"`` and ``"pooled"`` cohort modes each cohort is
-    fitted on its own. Under ``"joint"`` every cohort with at least two
-    distinct ``x`` and, under ``support`` knots, at least three kept knots
-    is fitted in one problem: a ``"per_cohort"`` term has one
-    set of coefficients per cohort and a ``"shared"`` term one set for all,
-    estimated from the rows of every fitted cohort. The Huber scale and
-    threshold stay one per cohort. Those cohorts share one solve, so a
-    rejected pivot or an exhausted iteration budget is the outcome of all of
+    fitted on its own, in the order the spec declares them. Under
+    ``"joint"`` every cohort with at least two distinct ``x`` and, under
+    ``support`` knots, at least three kept knots is fitted in one problem: a
+    ``"per_cohort"`` term has one set of coefficients per cohort and a
+    ``"shared"`` term one set for all, estimated from the rows of every
+    fitted cohort. The Huber scale and threshold stay one per cohort. Those
+    cohorts share one solve, so a rejected pivot, an exhausted iteration
+    budget or a failed solve under the constraints is the outcome of all of
     them.
 
     The spec's constraints are held at their grid points. A problem is first

@@ -3,6 +3,7 @@
 import csv
 from datetime import date
 import json
+import math
 import os
 from pathlib import Path
 
@@ -244,7 +245,7 @@ def test_swpm_cap_cashflow_reconciliation() -> None:
     assert native_total == pytest.approx(cap.price, abs=1e-6, rel=0)
     if residuals:
         print("SWPM caplet PV differences (USD)", residuals)
-    # Until Bloomberg supplies the calibration, known_non_executable.json bounds
+    # Until Bloomberg supplies the calibration, known_benchmark_discrepancies.json bounds
     # the aggregate discrepancy in the golden runners. A matching total must
     # never mask compensating cashflow errors. Strict mode checks every caplet.
     strict = os.getenv("GOLDEN_IGNORE_NON_EXECUTABLE", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -267,10 +268,27 @@ def test_bhccn_callable_bond_uses_archived_quotes() -> None:
     assert spec["instrument_pricing_overrides"]["market_quotes"]["quoted_clean_price_pct"] == 103.3975
     expected = fixture["expected"]
     assert expected["ytm"] == 0.09242
+    assert expected["oas"] == 0.04771
     assert expected["option_free_ytm"] == 0.08815
     assert expected["embedded_option_value"] == -19_800.0
 
     market = calibrate(fixture["market"]["envelope"]).market
     result = price_instrument(instrument, market, as_of, model=fixture["model"], metrics=["ytm", "oas"])
-    for key in ("ytm", "oas"):
-        assert result.metrics[key] == pytest.approx(expected[key], abs=fixture["tolerances"][key]["abs"], rel=0)
+    assert result.metrics["ytm"] == pytest.approx(expected["ytm"], abs=fixture["tolerances"]["ytm"]["abs"], rel=0)
+    oas = result.metrics["oas"]
+    assert math.isfinite(oas), f"non-finite BHCCN OAS: {oas!r}"
+    oas_tol = fixture["tolerances"]["oas"]["abs"]
+    oas_diff = abs(oas - expected["oas"])
+    strict = os.getenv("GOLDEN_IGNORE_NON_EXECUTABLE", "").strip().lower() in {"1", "true", "yes", "on"}
+    if strict:
+        assert oas == pytest.approx(expected["oas"], abs=oas_tol, rel=0)
+    else:
+        ledger_path = BLOOMBERG.parents[2] / "known_benchmark_discrepancies.json"
+        ledger = json.loads(ledger_path.read_text())
+        fixture_rel = "pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json"
+        entry = next(item for item in ledger["fixtures"] if item["path"] == fixture_rel)
+        oas_ceiling = next(m["max_abs_diff"] for m in entry["metrics"] if m["metric"] == "oas")
+        assert oas_diff <= oas_ceiling, f"BHCCN OAS diff {oas_diff} exceeds ledger ceiling {oas_ceiling}"
+        assert oas_diff > oas_tol, (
+            f"BHCCN OAS now passes tolerance ({oas_diff} <= {oas_tol}); remove stale ledger entry"
+        )

@@ -1,6 +1,6 @@
 //! Financial instruments for pricing, risk, and cashflow analysis.
 //!
-//! This module provides 50+ instrument types across fixed income, rates, credit,
+//! This module provides 79 registered instrument types across fixed income, rates, credit,
 //! equity, FX, commodities, and exotic options. All instruments implement the
 //! `Instrument` trait for unified pricing and risk metric computation.
 //!

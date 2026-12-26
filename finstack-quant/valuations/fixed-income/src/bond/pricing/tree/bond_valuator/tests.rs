@@ -9,7 +9,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::trees::tree_framework::{NodeState, TreeValuator};
+use finstack_quant_models::trees::tree_framework::{LatticeSpread, NodeState, TreeValuator};
 use finstack_quant_models::trees::two_factor_rates_credit::{
     RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditTree,
 };
@@ -49,6 +49,7 @@ fn node_test_valuator(
         step_discount_factors: vec![1.0, 1.0],
         recovery_rate,
         call_friction_cents,
+        exercise_today: true,
     }
 }
 
@@ -77,8 +78,9 @@ fn risky_hold_is_survival_weighted_before_exercise_and_current_payment_is_not() 
     let discounted_continuation = 97.04455335485082;
 
     let actual = valuator
-        .value_at_node(&state, discounted_continuation, dt)
-        .expect("node value");
+        .claim_at_node(&state, discounted_continuation, dt)
+        .expect("node value")
+        .value();
     // One-year continuous fractional recovery of par, including USD 5 paid today.
     let expected = 96.56045290988502;
     assert!(
@@ -107,8 +109,9 @@ fn immediate_put_is_not_survival_discounted_and_ends_recovery_exposure() {
     };
 
     let actual = valuator
-        .value_at_node(&state, 0.0, 1.0)
-        .expect("node value");
+        .claim_at_node(&state, 0.0, 1.0)
+        .expect("node value")
+        .value();
     assert_eq!(actual, 105.0);
 }
 
@@ -164,7 +167,7 @@ fn deterministic_rates_credit_scalar_pass_matches_one_step_frp() {
             if deterministic {
                 valuator.price_deterministic_rates_credit(&tree, 0.0, Compounding::Continuous)
             } else {
-                tree.price_with_node_coupons(0.0, &valuator, &[])
+                tree.price_with_node_coupons(LatticeSpread::continuous(0.0), &valuator, &[])
             }
         })
         .unwrap();
@@ -193,7 +196,10 @@ fn terminal_put_replaces_redemption_and_preserves_coupon() {
         ..NodeState::default()
     };
 
-    let actual = valuator.value_at_maturity(&state).expect("terminal value");
+    let actual = valuator
+        .claim_at_maturity(&state)
+        .expect("terminal value")
+        .value();
     assert_eq!(actual, 1_150.0);
 }
 
@@ -277,7 +283,7 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
             }
             Ok(())
         };
-        check(&|| joint.price_with_node_coupons(20.0, &bond, &[]))?;
+        check(&|| joint.price_with_node_coupons(LatticeSpread::continuous(20.0), &bond, &[]))?;
         for basis in [Compounding::Continuous, Compounding::SEMI_ANNUAL] {
             check(&|| bond.price_with_hw_tree(&hw, 20.0, basis))?;
             check(&|| bond.price_deterministic_discount_curve(20.0, basis))?;
@@ -289,7 +295,15 @@ fn capture_terminal_bond_rights_preserves_redemption_and_coupon() -> finstack_qu
             ] {
                 let mut tree = ShortRateTree::new(config);
                 tree.calibrate(&curve, 1.0)?;
-                check(&|| tree.price(20.0, basis, &bond))?;
+                check(&|| {
+                    tree.price(
+                        LatticeSpread {
+                            compounding: basis,
+                            ..LatticeSpread::continuous(20.0)
+                        },
+                        &bond,
+                    )
+                })?;
             }
         }
     }

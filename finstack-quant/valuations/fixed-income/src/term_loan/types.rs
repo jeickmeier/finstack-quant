@@ -139,9 +139,9 @@ pub struct TermLoan {
     /// frequent, with their interest settling together on the payment date.
     pub frequency: Tenor,
 
-    /// Quote compounding of the discount margin and z-spread (pricing,
-    /// quote inversion and CS01), stated independently of `frequency`
-    /// (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
+    /// Quote compounding of the discount margin, z-spread and OAS (pricing,
+    /// quote inversion and CS01), stated independently of `frequency`.
+    /// Required: there is no default.
     pub quote_compounding: finstack_quant_core::math::Compounding,
 
     /// Day count convention
@@ -149,8 +149,7 @@ pub struct TermLoan {
 
     /// Annual basis of this loan's yield quotes (yield to maturity, call and
     /// worst) and of its effective-interest-rate accretion, separate from the
-    /// coupon accrual `day_count` (resolution O11, record
-    /// CORE-CONVENTIONS-017 #12). Required: there is no default basis.
+    /// coupon accrual `day_count`. Required: there is no default basis.
     pub yield_basis: finstack_quant_valuations_core::metrics::returns::YieldBasis,
 
     /// Business day convention
@@ -169,7 +168,7 @@ pub struct TermLoan {
     /// Discount curve identifier
     pub discount_curve_id: CurveId,
 
-    /// Optional credit curve identifier (defaults to discount_curve_id if None)
+    /// Optional credit curve identifier (explicit opt-in only; no fallback to `discount_curve_id`)
     pub credit_curve_id: Option<CurveId>,
 
     /// Scheduled principal amortization (the shared cashflows
@@ -249,6 +248,15 @@ pub struct TermLoan {
 
     /// Attributes for tagging and scenarios
     pub attributes: Attributes,
+
+    /// Spread, as a decimal, at which the tree's default model reproduces the
+    /// loan's quote. Risk calculations set it on their own copy of the loan, in
+    /// place of the quote, and hold it while curves move. It is not a term of
+    /// the loan and never appears in its JSON.
+    #[builder(skip)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) curve_fit_spread: Option<f64>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(TermLoan);
@@ -257,6 +265,7 @@ impl TermLoan {
     /// Validate the complete loan contract, including DDTL and event schedules.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let context = format!("Term loan '{}'", self.id.as_str());
+        self.instrument_pricing_overrides.validate()?;
         if self.issue_date >= self.maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} issue_date must precede maturity"
@@ -318,34 +327,14 @@ impl TermLoan {
             self.validate_covenants(covenants, &context)?;
         }
         if let Some(schedule) = &self.call_schedule {
-            for call in &schedule.calls {
-                if call.date < self.issue_date || call.date >= self.maturity {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call dates must lie in [issue, maturity)"
-                    )));
-                }
-                if !call.price_pct_of_par.is_finite() || call.price_pct_of_par <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call prices must be positive and finite"
-                    )));
-                }
-                if let super::spec::LoanCallType::MakeWhole(spec) = &call.call_type
-                    && (!(spec.spread_bp.is_finite() && spec.spread_bp >= 0.0)
-                        || spec.reference_curve_id.as_str().trim().is_empty())
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "{context} call_schedule make_whole spread_bp must be finite and \
-                             non-negative with a non-empty reference_curve_id"
-                    )));
-                }
-            }
+            schedule.validate()?;
             if schedule
                 .calls
-                .windows(2)
-                .any(|calls| calls[0].date >= calls[1].date)
+                .iter()
+                .any(|call| call.date < self.issue_date || call.date >= self.maturity)
             {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} call dates must be strictly increasing"
+                    "{context} call dates must lie in [issue, maturity)"
                 )));
             }
         }
@@ -569,19 +558,15 @@ impl TermLoan {
 
     fn validate_ddtl(&self, ddtl: &DdtlSpec, context: &str) -> finstack_quant_core::Result<()> {
         self.validate_money(ddtl.commitment, "ddtl.commitment", true)?;
+        ddtl.validate()?;
         if self.notional_limit.amount_decimal() > ddtl.commitment.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} notional_limit cannot exceed ddtl.commitment"
             )));
         }
-        if ddtl.availability_start < self.issue_date
-            || ddtl.availability_start > ddtl.availability_end
-            || ddtl.availability_end > self.maturity
-            || ddtl.usage_fee_bp < Decimal::ZERO
-            || ddtl.commitment_fee_bp < Decimal::ZERO
-        {
+        if ddtl.availability_start < self.issue_date || ddtl.availability_end > self.maturity {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} DDTL availability must lie inside the loan life and fees cannot be negative"
+                "{context} DDTL availability must lie inside the loan life"
             )));
         }
         let mut cumulative_draws = Money::zero(self.currency);
@@ -651,7 +636,12 @@ impl TermLoan {
                 | super::spec::OidPolicy::SeparateAmount(amount),
             ) => {
                 self.validate_money(*amount, "DDTL OID amount", false)?;
-                if amount.amount() > ddtl.commitment.amount() {
+                finstack_quant_core::validation::validate_money_currency(
+                    *amount,
+                    ddtl.commitment.currency(),
+                    "DDTL OID amount currency must match ddtl.commitment",
+                )?;
+                if amount.amount_decimal() > ddtl.commitment.amount_decimal() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "{context} DDTL OID amount cannot exceed ddtl.commitment"
                     )));
@@ -990,21 +980,54 @@ impl TermLoan {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
+    fn metric_basis(
+        &self,
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+        id: &finstack_quant_valuations_core::metrics::MetricId,
+    ) -> Option<finstack_quant_valuations_core::metrics::MetricBasis> {
+        use finstack_quant_valuations_core::metrics::{MetricId, ShockBasis};
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        let mut basis = registry.declared_basis(id, self.key())?;
+        if basis.shock == ShockBasis::ParSpread {
+            if self.default_model() == ModelKey::Tree
+                && self.credit_curve_id.is_none()
+                && (id.base_str() == MetricId::Cs01.as_str()
+                    || id.base_str() == MetricId::BucketedCs01.as_str())
+            {
+                return None;
+            }
+            basis.shock = self.credit_spread_basis(id);
+        }
+        Some(basis)
+    }
+
     fn credit_spread_basis(
         &self,
-        id: &finstack_quant_valuations_core::metrics::MetricId,
+        _id: &finstack_quant_valuations_core::metrics::MetricId,
     ) -> finstack_quant_valuations_core::metrics::ShockBasis {
         use finstack_quant_valuations_core::metrics::ShockBasis;
         let tree = self.default_model() == finstack_quant_valuations_core::pricer::ModelKey::Tree;
         if tree && self.credit_curve_id.is_some() {
             ShockBasis::ParSpread
-        } else if tree
-            && id.base_str() == finstack_quant_valuations_core::metrics::MetricId::Cs01.as_str()
-        {
-            ShockBasis::OptionAdjustedSpread
         } else {
             ShockBasis::ZSpread
         }
+    }
+
+    fn applicable_metrics(
+        &self,
+        menu: &[finstack_quant_valuations_core::metrics::MetricId],
+        registry: &finstack_quant_valuations_core::metrics::MetricRegistry,
+    ) -> Vec<finstack_quant_valuations_core::metrics::MetricId> {
+        use finstack_quant_valuations_core::metrics::MetricId;
+        use finstack_quant_valuations_core::pricer::ModelKey;
+
+        let mut metrics = registry.applicable_subset(menu, self.key());
+        if self.default_model() == ModelKey::Tree && self.credit_curve_id.is_none() {
+            metrics.retain(|metric| *metric != MetricId::Cs01 && *metric != MetricId::BucketedCs01);
+        }
+        metrics
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
@@ -1115,15 +1138,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for TermLoan {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows(self, curves, as_of)?;
-
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        crate::term_loan::cashflows::generate_cashflows(self, curves, as_of)
     }
 }
 
 impl TermLoan {
+    /// Compounding of the loan's OAS: `oas_quote_compounding` when set, else the
+    /// loan's own `quote_compounding`.
+    pub(crate) fn oas_compounding(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::math::Compounding> {
+        self.instrument_pricing_overrides
+            .model_config
+            .oas_compounding(self.quote_compounding)
+    }
+
     /// Unadjusted start date of each coupon period, in order.
     ///
     /// A [`CouponElection`](crate::loan_terms::CouponElection) takes effect on
@@ -1170,15 +1199,12 @@ impl TermLoan {
         as_of: Date,
         adjustments: &crate::loan_terms::LoanScheduleAdjustments<'_>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = crate::term_loan::cashflows::generate_cashflows_with_adjustments(
+        crate::term_loan::cashflows::generate_cashflows_with_adjustments(
             self,
             market,
             as_of,
             adjustments,
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        )
     }
 }
 

@@ -4,7 +4,7 @@ use super::caplet::CapletInputs;
 use crate::cap_floor::CapFloor;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpSpec;
-use finstack_quant_core::market_data::bumps::MarketBump;
+use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricRegistry, sensitivity_central_diff,
@@ -77,10 +77,10 @@ impl MetricCalculator for ForwardPv01Calculator {
 
         let bump_bp = bump_config::resolve(context)?.rate_bump_bp;
         let reprice = |bp: f64| -> Result<f64> {
-            let bumped = context.curves.bump([MarketBump::ForwardCurve {
-                id: option.forward_curve_id.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])?;
+            let bumped = context.curves.bump([MarketDataTarget::ForwardCurve(
+                option.forward_curve_id.clone(),
+            )
+            .into_bump(BumpSpec::parallel_bp(bp))])?;
             context.reprice_raw(&bumped, context.as_of)
         };
         sensitivity_central_diff(reprice(bump_bp)?, reprice(-bump_bp)?, bump_bp)

@@ -211,7 +211,7 @@ mod tests {
         let maturity = date!(2026 - 01 - 15);
         let schedule = CashFlowSchedule::builder()
             .principal(Money::from((100_i64, Currency::USD)), origin, maturity)
-            .build(None)
+            .build(None, None)
             .expect("schedule");
         let discount =
             DiscountCurve::flat("USD-OIS", origin, 0.04, DayCount::Act365F).expect("flat discount");

@@ -19,6 +19,10 @@ pub struct XccyQuote {
     /// XCCY pair convention identifier (e.g., `EUR/USD-XCCY`).
     pub convention: XccyConventionId,
     /// Far-leg maturity pillar; near leg is the convention spot date.
+    ///
+    /// An explicit date is the nominal maturity, before any business-day roll:
+    /// coupon periods count back from it, and payments and the final exchange
+    /// roll to joint business days.
     pub far_pillar: Pillar,
     /// Basis spread in basis points on the base-currency leg.
     pub basis_spread_bp: f64,

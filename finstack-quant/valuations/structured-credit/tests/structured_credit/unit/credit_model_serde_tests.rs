@@ -5,8 +5,8 @@
 //! `flatten`, on the outer struct and on the flattened field alike. Both
 //! instruments that carry the model use exactly that combination, so these
 //! tests are the evidence that it behaves: every credit key reaches the model,
-//! the keys may all be absent, and a misspelt key is refused by the instrument
-//! and by the model alike.
+//! omitting the required deterministic keys is refused, and a misspelt key is
+//! refused by the instrument and by the model alike.
 
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_models::correlation::RecoverySpec;
@@ -37,8 +37,8 @@ const CREDIT_KEYS: [&str; 9] = [
 
 /// A model with all nine keys present and none of them at its default.
 fn full_credit_model() -> CreditModelConfig {
-    let prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12);
-    let default_spec = DefaultModelSpec::constant_cdr(0.03);
+    let prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12).expect("valid model");
+    let default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
     CreditModelConfig {
         stochastic_prepay_spec: Some(StochasticPrepaySpec::Deterministic(prepayment_spec.clone())),
         stochastic_default_spec: Some(StochasticDefaultSpec::factor_correlated(
@@ -49,7 +49,7 @@ fn full_credit_model() -> CreditModelConfig {
         stochastic_recovery_spec: Some(
             RecoverySpec::market_correlated(0.4, 0.25, 0.4).expect("correlated recovery"),
         ),
-        correlation_structure: Some(CorrelationStructure::flat(0.3, 0.0).expect("correlation")),
+        correlation_structure: Some(CorrelationStructure::flat(0.3).expect("correlation")),
         delinquency: Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.2, 0.2, 0.2],
@@ -57,7 +57,7 @@ fn full_credit_model() -> CreditModelConfig {
         card: Some(CardPortfolioSpec::new(0.15, 0.18, 0.05)),
         prepayment_spec,
         default_spec,
-        recovery_spec: RecoveryModelSpec::with_lag(0.7, 3),
+        recovery_spec: RecoveryModelSpec::with_lag(0.7, 3).expect("valid model"),
     }
 }
 
@@ -112,18 +112,22 @@ fn assert_every_credit_key_is_read<T: Serialize + DeserializeOwned>(instrument: 
     assert_eq!(credit_keys_of(&loaded), to_object(&model));
 }
 
-/// With no credit key at all the instrument loads and holds the default model.
-fn assert_loads_without_credit_keys<T: Serialize + DeserializeOwned>(instrument: &T) {
+/// With no credit key at all the instrument fails deserialization.
+fn assert_refuses_missing_credit_keys<T: Serialize + DeserializeOwned>(instrument: &T) {
     let mut document = to_object(instrument);
     for key in CREDIT_KEYS {
         document.remove(key);
     }
 
-    let loaded: T = read(document).expect("loads without credit keys");
-
-    assert_eq!(
-        credit_keys_of(&loaded),
-        to_object(&CreditModelConfig::default())
+    let error = read::<T>(document)
+        .err()
+        .unwrap_or_else(|| panic!("missing required credit keys must be refused"));
+    let message = error.to_string();
+    assert!(
+        message.contains("missing field `prepayment_spec`")
+            || message.contains("missing field `default_spec`")
+            || message.contains("missing field `recovery_spec`"),
+        "expected missing required credit-model field error, got: {message}"
     );
 }
 
@@ -156,10 +160,14 @@ fn credit_model_alone_refuses_an_unknown_key() {
 }
 
 #[test]
-fn credit_model_alone_reads_an_empty_object_as_the_default() {
-    let model: CreditModelConfig = read(Map::new()).expect("an empty object is the default model");
-
-    assert_eq!(to_object(&model), to_object(&CreditModelConfig::default()));
+fn credit_model_alone_refuses_an_empty_object() {
+    let error = read::<CreditModelConfig>(Map::new()).expect_err("an empty object must be refused");
+    assert!(
+        error
+            .to_string()
+            .contains("missing field `prepayment_spec`"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]
@@ -182,8 +190,8 @@ fn structured_credit_reads_every_flattened_credit_key() {
 }
 
 #[test]
-fn structured_credit_loads_without_credit_keys() {
-    assert_loads_without_credit_keys(&StructuredCredit::example().expect("example deal"));
+fn structured_credit_refuses_missing_credit_keys() {
+    assert_refuses_missing_credit_keys(&StructuredCredit::example().expect("example deal"));
 }
 
 #[test]
@@ -197,8 +205,8 @@ fn asset_backed_facility_reads_every_flattened_credit_key() {
 }
 
 #[test]
-fn asset_backed_facility_loads_without_credit_keys() {
-    assert_loads_without_credit_keys(&AssetBackedFacility::example().expect("example facility"));
+fn asset_backed_facility_refuses_missing_credit_keys() {
+    assert_refuses_missing_credit_keys(&AssetBackedFacility::example().expect("example facility"));
 }
 
 #[test]

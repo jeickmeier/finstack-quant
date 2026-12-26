@@ -368,6 +368,25 @@ mod tests {
         assert!(merton_grid(1.0, 2, [adjacent, 0.5].into_iter()).is_err());
     }
 
+    fn with_edited_rows(
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        edit: impl Fn(&mut finstack_quant_core::cashflow::CashFlowParams),
+    ) -> finstack_quant_cashflows::builder::CashFlowSchedule {
+        let (flows, notional, day_count, meta) = schedule.clone().into_parts();
+        let flows = flows
+            .iter()
+            .map(|flow| {
+                let mut row = finstack_quant_core::cashflow::CashFlowParams::from(flow);
+                edit(&mut row);
+                row.build().expect("valid row")
+            })
+            .collect();
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            flows, notional, day_count, meta,
+        )
+        .expect("valid schedule")
+    }
+
     #[test]
     fn act365l_bond_model_and_coupon_clocks_keep_independent_bases() {
         let mut spec = crate::bond::CashflowSpec::fixed(
@@ -409,17 +428,14 @@ mod tests {
         );
         // Deferring coupons to one payment date retains distinct contractual
         // periods: the last uses 365, while the earlier ones use 366.
-        let mut custom = bond
+        let source = bond
             .full_cashflow_schedule(&MarketContext::new(), as_of)
             .expect("custom source");
-        custom
-            .update_flows(|flow| {
-                if flow.kind.is_coupon() {
-                    flow.date = bond.maturity;
-                }
-                Ok(())
-            })
-            .expect("valid rows");
+        let custom = with_edited_rows(&source, |flow| {
+            if flow.kind.is_coupon() {
+                flow.date = bond.maturity;
+            }
+        });
         let custom_bond = bond.clone().with_custom_cashflows(custom.clone());
         let custom_periods = bond_coupon_periods(&custom_bond).expect("explicit coupon periods");
         assert_eq!(custom_periods, periods);
@@ -490,26 +506,20 @@ mod tests {
                 .expect("coupon accrual");
             assert!(with_coupon_period(flow_accrual, None).is_err());
         }
-        custom
-            .update_flows(|flow| {
-                if flow.kind.is_coupon() {
-                    flow.accrual = None;
-                }
-                Ok(())
-            })
-            .expect("valid rows");
-        assert!(bond_coupon_periods(&bond.clone().with_custom_cashflows(custom)).is_err());
-        let mut overlap = custom_bond.custom_cashflows.expect("custom schedule");
-        overlap
-            .update_flows(|flow| {
-                if let Some(accrual) = &mut flow.accrual
-                    && accrual.get_start() == bond.issue_date
-                {
-                    *accrual = with_coupon_period(accrual, Some((bond.issue_date, bond.maturity)))?;
-                }
-                Ok(())
-            })
-            .expect("valid rows");
+        let bare = with_edited_rows(&custom, |flow| {
+            if flow.kind.is_coupon() {
+                flow.accrual = None;
+            }
+        });
+        assert!(bond_coupon_periods(&bond.clone().with_custom_cashflows(bare)).is_err());
+        let overlap = with_edited_rows(&custom, |flow| {
+            if let Some(accrual) = &mut flow.accrual
+                && accrual.get_start() == bond.issue_date
+            {
+                *accrual = with_coupon_period(accrual, Some((bond.issue_date, bond.maturity)))
+                    .expect("coupon period");
+            }
+        });
         assert!(bond_coupon_periods(&bond.with_custom_cashflows(overlap)).is_err());
     }
 

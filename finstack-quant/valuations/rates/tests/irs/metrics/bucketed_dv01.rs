@@ -96,6 +96,9 @@ fn test_bucketed_vs_parallel_dv01_sanity() {
     // Use lookback=0 to avoid requiring historical fixings at as_of for the first coupon.
     swap.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     swap.float_leg.forward_curve_id = "USD_OIS".into();
+    // New Year's Day start: roll both legs to the first US business day.
+    swap.fixed_leg.calendar_id = Some("usny".into());
+    swap.float_leg.calendar_id = Some("usny".into());
 
     let disc_curve = build_flat_discount_curve(0.05, as_of);
     let market = MarketContext::new()
@@ -202,7 +205,7 @@ fn test_bucketed_dv01_per_curve() {
 fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
     use finstack_quant_cashflows::CashflowProvider;
     use finstack_quant_core::cashflow::CFKind;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_valuations_core::instruments::PricingOptions;
 
@@ -296,14 +299,8 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
     // Independently exercise Core's continuous bump operations through
     // the ordinary floating-leg price. The analytic DV01 is checked above.
     let base = market_for(&markets["base"]);
-    let disc = |spec| MarketBump::DiscountCurve {
-        id: "USD-DISC".into(),
-        spec,
-    };
-    let fwd = |spec| MarketBump::ForwardCurve {
-        id: "USD-TERM".into(),
-        spec,
-    };
+    let disc = |spec| MarketDataTarget::DiscountCurve("USD-DISC".into()).into_bump(spec);
+    let fwd = |spec| MarketDataTarget::ForwardCurve("USD-TERM".into()).into_bump(spec);
     for (direction, bp) in [("up", 1.0), ("down", -1.0)] {
         let parallel = BumpSpec::parallel_bp(bp);
         let three = BumpSpec::triangular_key_rate_bucket_bp(None, 0.25, Some(0.5), bp);

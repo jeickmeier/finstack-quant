@@ -3,7 +3,7 @@
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -220,10 +220,8 @@ fn direct_curve_risk_combines_a_deposit_and_fixed_bullet() {
     }
     let shifted = |bp| {
         let shocked = market
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
+            .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
+                .into_bump(BumpSpec::parallel_bp(bp))])
             .expect("discount shift");
         mixed.value(&shocked, AS_OF).expect("full PV").amount()
     };

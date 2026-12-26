@@ -6,6 +6,13 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: "semi-annual for US securities").** The static
+> Z-spread of item 7 compounds semiannually, as the agency MBS OAS does
+> ([record 14](../valuations-other-fixed-income/14-mbs-risk-oas.md)). Agency CMOs are
+> always US securities, so there is no field for it. It adds to the zero rate of
+> each payment over the 30/360 spread time that the implementation uses. No vendor
+> screen for a CMO spread was available to confirm the basis.
+
 ## Accepted decision for agency CMO waterfalls and dated PAC contracts
 
 1. **Require authoritative collateral and opening state.** Use one
@@ -119,13 +126,13 @@ CMOs project a single agency-MBS collateral pool, distribute it through one comm
 
 ## Algorithm and controls
 
-Explicit collateral is preferred by dispatch. If absent, the engine constructs a generic pool from aggregate principal-bearing current/original face, optional WAC/WAM overrides and embedded defaults: WAC 4.5%, WAM 360 months, servicing/guarantee fees 25 bp each and PSA 100%. Its maturity is valuation date plus assumed WAM. This is an observed material-data fallback, not permission to value an unknown pool as if those inputs were measured.
+Explicit collateral is preferred by dispatch. If absent, the engine constructs a generic pool from aggregate principal-bearing current/original face, optional WAC/WAM overrides and embedded defaults: WAC 4.5%, WAM 360 months, servicing/guarantee fees 25 bp each and PSA 100%. Its maturity is valuation date plus assumed WAM. Its loan age at issue has no default: `collateral_issue_loan_age_months` is required when `collateral` is omitted (owner decision 2026-12-22), because the age moves the prepayment ramp. The other defaults are an observed material-data fallback, not permission to value an unknown pool as if those inputs were measured.
 
 For each collateral period, current-pay interest is allocated by priority on beginning note balance, including IOs. When any nonaccrual principal-bearing class remains, funded accrual-class interest capitalizes into its balance and is redirected to principal for earlier notes. Accrual-class principal is initially locked out. Principal groups follow priority; PAC dated targets are paid first, proportionally if cash is insufficient, then other classes receive sequential or current-balance pro-rata principal. Remaining principal sweeps available balances, with accrual classes last, so broken/exhausted PAC support can result in payments beyond target. IO notionals amortize only after current-period interest by collateral ending/beginning balance, clamped [0,1]. Interest shortfalls are recorded, not silently capitalized for ordinary current-pay notes.
 
 PAC construction projects the collateral principal stream at lower and upper PSA speeds, using actual age and the shared level-pay pool step. It takes the periodwise minimum of the two streams and caps cumulative targets at PAC face. Targets retain actual delayed/adjusted payment dates; date misses return zero. The algorithm is an endpoint-collar construction, not a proof that all intermediate/path-varying speeds are protected.
 
-Reference cashflow tags retain scheduled/prepayment breakdown; funded accretion becomes scheduled principal attribution. Ordinary PV uses relative discount factors. CMO z-spread uses settlement-month quote-basis collateral, accrued on current face from month start/issue date, continuous spread with 30/360 time, Brent tolerance 1e-8, 100 iterations and bounds [-10%,20%].
+Reference cashflow tags retain scheduled/prepayment breakdown; funded accretion becomes scheduled principal attribution. Ordinary PV uses relative discount factors. CMO z-spread uses settlement-month quote-basis collateral, accrued on current face from month start/issue date, a semiannual spread with 30/360 time, Brent tolerance 1e-8, 100 iterations and bounds [-10%,20%].
 
 ## Domain, failures and alternatives
 

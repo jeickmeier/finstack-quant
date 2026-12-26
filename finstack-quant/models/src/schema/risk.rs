@@ -57,7 +57,7 @@ pub(super) fn tranche_loss_statistics() -> Result<Vec<Value>> {
 }
 
 pub(super) fn correlation_structure() -> Result<Vec<Value>> {
-    example(&CorrelationStructure::flat(0.16, -0.20)?)
+    example(&CorrelationStructure::flat(0.16)?)
 }
 
 pub(super) fn pool_granularity() -> Result<Vec<Value>> {

@@ -23,26 +23,6 @@
 //! This follows institutional market practice where PIK increases debt balance
 //! rather than generating cash flows.
 //!
-//! # Examples
-//!
-//! ```text
-//! use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
-//! use finstack_quant_valuations_fixed_income::term_loan::pricing::TermLoanDiscountingPricer;
-//! use finstack_quant_core::market_data::context::MarketContext;
-//! use finstack_quant_core::dates::Date;
-//! use time::Month;
-//!
-//! # fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! let loan = TermLoan::example().expect("TermLoan example is valid");
-//! let market = MarketContext::new();
-//! let as_of = Date::from_calendar_date(2025, Month::January, 15)?;
-//!
-//! // Price using deterministic discounting
-//! // let pv = TermLoanDiscountingPricer::price(&loan, &market, as_of)?;
-//! # Ok(())
-//! # }
-//! ```
-//!
 //! # See Also
 //!
 //! - [`generate_cashflows`] for cashflow generation details
@@ -82,27 +62,7 @@ use crate::term_loan::cashflows::generate_cashflows;
 ///
 /// This pricer is stateless and thread-safe (`Send + Sync`).
 ///
-/// # Examples
-///
-/// ```text
-/// use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
-/// use finstack_quant_valuations_fixed_income::term_loan::pricing::TermLoanDiscountingPricer;
-/// use finstack_quant_valuations_core::pricer::Pricer;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_core::dates::Date;
-/// use time::Month;
-///
-/// # fn example() -> Result<(), Box<dyn std::error::Error>> {
-/// let pricer = TermLoanDiscountingPricer;
-/// let loan = TermLoan::example().expect("TermLoan example is valid");
-/// let market = MarketContext::new();
-/// let as_of = Date::from_calendar_date(2025, Month::January, 15)?;
-///
-/// // Price using the Pricer trait
-/// // let result = pricer.price_dyn(&loan, &market, as_of)?;
-/// # Ok(())
-/// # }
-/// ```
+/// Invoke through [`Pricer::price_dyn`] / `PricerRegistry` or [`TermLoan::value`].
 #[derive(Default)]
 pub struct TermLoanDiscountingPricer;
 

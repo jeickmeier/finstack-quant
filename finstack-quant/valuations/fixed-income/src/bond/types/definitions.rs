@@ -68,8 +68,8 @@ pub struct Bond {
     pub maturity: Date,
     /// Cashflow specification (fixed, floating, or amortizing).
     pub cashflow_spec: CashflowSpec,
-    /// Quote compounding of the z-spread (spread pricing, quote inversion
-    /// and CS01), stated independently of the coupon frequency (record
+    /// Quote compounding of the z-spread and OAS (spread pricing, quote
+    /// inversion and CS01), stated independently of the coupon frequency (record
     /// CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
     pub quote_compounding: finstack_quant_core::math::Compounding,
     /// Discount curve identifier for pricing.
@@ -132,6 +132,15 @@ pub struct Bond {
     /// Settlement and ex-coupon conventions.
     #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
     pub settlement_convention: Option<BondSettlementConvention>,
+    /// Continuously compounded spread, as a decimal, at which the default model
+    /// (`hazard_rate` or `rates_credit`) reproduces the bond's quote. Risk
+    /// calculations set it on their own copy of the bond, in place of the quote,
+    /// and hold it while curves move. It is not a term of the bond and never
+    /// appears in its JSON.
+    #[builder(skip)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) curve_fit_spread: Option<f64>,
 }
 
 impl<'de> serde::Deserialize<'de> for Bond {
@@ -230,6 +239,7 @@ impl<'de> serde::Deserialize<'de> for Bond {
             custom_cashflows: helper.custom_cashflows,
             attributes: helper.attributes,
             settlement_convention,
+            curve_fit_spread: None,
         };
         bond.validate().map_err(serde::de::Error::custom)?;
         Ok(bond)

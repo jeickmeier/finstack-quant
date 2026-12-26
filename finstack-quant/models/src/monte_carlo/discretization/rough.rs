@@ -1,4 +1,10 @@
-//! Shared rough-volatility level scaling helper.
+//! Shared rough-volatility helpers.
+
+/// Loading `√(1 − ρ²)` of the spot or rate shock on its independent normal.
+#[inline]
+pub(super) fn independent_weight(rho: f64) -> f64 {
+    (1.0 - rho * rho).max(0.0).sqrt()
+}
 
 /// Scale a deterministic variance (power 1) or amplitude (power 1/2) by
 /// the normalized lognormal Volterra driver at the left endpoint using a

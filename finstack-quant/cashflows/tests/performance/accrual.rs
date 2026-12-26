@@ -607,12 +607,15 @@ fn phase_order_records() -> Vec<Value> {
         }),
     };
     vec![
-        error_record(
-            "active_invalid_ex_date",
+        // Ex-date June 24. The negative 181-day coupon rebates 2/181 and the
+        // coupon starting June 28 forfeits 2/3 of its 25,000.
+        success_record(
+            "ex_date_before_coupon_start",
             &schedule,
             &config,
-            date("2025-06-29"),
-            "coupon start 2025-06-28",
+            &[(date("2025-06-29"), 5_432.780847145488)],
+            5_432.780847145488,
+            1e-8,
         ),
         success_record(
             "negative_cash_coupon",

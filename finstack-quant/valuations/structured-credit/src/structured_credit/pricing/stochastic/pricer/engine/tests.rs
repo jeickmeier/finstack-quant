@@ -244,8 +244,10 @@ mod core_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        instrument.credit_model.default_spec =
+            DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        instrument.credit_model.recovery_spec =
+            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -533,12 +535,12 @@ mod core_tests {
     #[test]
     fn mc_engine_defaults_and_recoveries_co_move_negatively() {
         let mut rmbs = ScenarioTreeConfig::new(24);
-        rmbs.default_spec = rmbs_default_spec();
+        rmbs.default_spec = rmbs_default_spec().expect("rmbs default spec");
         rmbs.recovery_spec =
             RecoverySpec::market_standard_stochastic().expect("valid model inputs");
 
         let mut clo = ScenarioTreeConfig::new(24);
-        clo.default_spec = clo_default_spec();
+        clo.default_spec = clo_default_spec().expect("clo default spec");
         clo.recovery_spec = RecoverySpec::MarketCorrelated {
             mean_recovery: 0.40,
             recovery_volatility: 0.30,
@@ -746,8 +748,8 @@ mod per_name_copula_tests {
         )
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+        sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
         sc
     }
 
@@ -799,7 +801,13 @@ mod per_name_copula_tests {
         num_paths: usize,
     ) -> StochasticPricerConfig {
         copula_config_with_spec(
-            StochasticDefaultSpec::student_t_copula(base_cdr, correlation, degrees_of_freedom),
+            StochasticDefaultSpec::Copula {
+                base_cdr,
+                copula_spec: finstack_quant_models::correlation::CopulaSpec::StudentT {
+                    degrees_of_freedom,
+                },
+                correlation,
+            },
             num_periods,
             granularity,
             num_paths,
@@ -1250,7 +1258,7 @@ mod per_name_copula_tests {
         };
         let baseline = run(None);
         let high = run(Some(
-            CorrelationStructure::flat(0.45, 0.0).expect("flat correlation"),
+            CorrelationStructure::flat(0.45).expect("flat correlation"),
         ));
         assert!(
             high > baseline * 1.10,
@@ -1303,7 +1311,8 @@ mod per_name_copula_tests {
         let deal = clo_deal(60, 1_666_666.666_666_666_7);
         let mut cfg = copula_config(0.06, 0.20, 36, PoolGranularity::PerName, 16);
         // Richard-Roll with a live burnout rate.
-        cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06);
+        cfg.tree_config.prepay_spec = rmbs_prepay_spec(0.06).expect("rmbs prepay spec");
+        cfg.tree_config.market_refi_rate = Some(0.045);
         let pricer = StochasticPricer::new(cfg);
 
         // Drive a strongly-prepaying path so realized runs above expected.
@@ -1602,17 +1611,23 @@ mod per_name_copula_tests {
             let mut config =
                 copula_config_with_spec(spec, 12, PoolGranularity::ConditionalFraction, 4);
             config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
-                PrepaymentModelSpec::constant_cpr(cpr),
+                PrepaymentModelSpec::Constant { cpr },
                 0.4,
                 0.2,
             );
             StochasticPricer::new(config)
         };
-        let invalid_cdr = scenario(DefaultModelSpec::constant_cdr(-0.1), 0.0);
+        let invalid_cdr = scenario(DefaultModelSpec::Constant { cdr: -0.1 }, 0.0);
         assert!(invalid_cdr.prepare_run(&deal, &market).is_err());
-        let invalid_cpr = scenario(DefaultModelSpec::constant_cdr(0.0), 1.1);
+        let invalid_cpr = scenario(
+            DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
+            1.1,
+        );
         assert!(invalid_cpr.prepare_run(&deal, &market).is_err());
-        let pricer = scenario(DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5), 0.0);
+        let pricer = scenario(
+            DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5).expect("valid model"),
+            0.0,
+        );
         let prepared = pricer.prepare_run(&deal, &market).unwrap();
         let mut prepayment = pricer.prepayment_path(&prepared, (0, false));
         assert!(
@@ -1638,12 +1653,12 @@ mod per_name_copula_tests {
         let mut config = copula_config(0.05, 0.3, 12, PoolGranularity::ConditionalFraction, 4);
         let annual = 4.8e-16;
         config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
-            PrepaymentModelSpec::constant_cpr(annual),
+            PrepaymentModelSpec::constant_cpr(annual).expect("valid model"),
             0.0,
             0.2,
         );
         config.tree_config.default_spec = StochasticDefaultSpec::factor_correlated(
-            DefaultModelSpec::constant_cdr(annual),
+            DefaultModelSpec::constant_cdr(annual).expect("valid model"),
             0.0,
             0.2,
         );

@@ -100,14 +100,14 @@ impl TryFrom<PanelWire> for PerformancePanel {
             benchmark_ticker: wire.benchmark_ticker,
             frequency: wire.frequency,
         };
-        super::Performance::new(&panel)?;
+        super::engine::validate_panel(&panel)?;
         Ok(panel)
     }
 }
 
 impl Serialize for PerformancePanel {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        super::Performance::new(self).map_err(serde::ser::Error::custom)?;
+        super::engine::validate_panel(self).map_err(serde::ser::Error::custom)?;
         PanelWire {
             dates: self.dates.clone(),
             series: self.series.clone(),

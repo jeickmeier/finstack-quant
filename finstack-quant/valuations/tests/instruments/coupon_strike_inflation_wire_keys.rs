@@ -82,14 +82,18 @@ const PINNED_PV: &[(&str, PvReference)] = &[
         "quanto_option",
         PvReference::WireAndUsd("257243.97126877715", 257_243.971_268_777_15),
     ),
-    // Offline Hull–White integration on the contractual dates. The same
-    // 32 Philox antithetic pairs feed an independent NumPy Cholesky of the
-    // full joint OU rate/integral covariance (32-point Gauss–Legendre).
-    // Rechecked at 16 nodes. The reference re-derives the model on the
-    // pricer's own seeded draws, so these USD pins check the path arithmetic
-    // at the declared seed and say nothing about sampling accuracy.
-    ("snowball", PvReference::Usd(1_007_316.101_310_712)),
-    ("tarn", PvReference::Usd(886_894.811_790_615_6)),
+    // Offline Hull–White integration on the contractual dates, separating the
+    // ACT/365F bond-maturity clock (as_of -> index_end minus as_of -> start)
+    // from the ACT/360 simple-forward accrual denominator (index_end - start).
+    // The same 32 Philox antithetic pairs feed an independent 512-panel
+    // Simpson integration of the joint OU rate/integral covariance and
+    // Cholesky step. Updated from the pre-M5-F18 (0.5, 0.5) approximation pins
+    // (1_007_316.101_310_712 and 886_894.811_790_615_6). The reference
+    // re-derives the model on the pricer's own seeded draws, so these USD pins
+    // check the path arithmetic at the declared seed and say nothing about
+    // sampling accuracy.
+    ("snowball", PvReference::Usd(1_006_976.485_460_157_2)),
+    ("tarn", PvReference::Usd(886_842.096_526_202_9)),
     ("structured_credit", SENIOR_NOTE),
     (
         "yoy_inflation_swap",

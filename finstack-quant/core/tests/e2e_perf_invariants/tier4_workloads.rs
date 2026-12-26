@@ -44,7 +44,8 @@ use finstack_quant_core::math::linalg::{
 use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTerminationReason};
 use finstack_quant_core::math::stats::{
-    OnlineStats, correlation, empirical_tail_mean, expected_shortfall, mean, quantile, variance,
+    OnlineStats, correlation, expected_shortfall, mean, quantile, quantile_and_tail_mean_sorted,
+    variance,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::math::time_grid::TimeGrid;
@@ -140,10 +141,8 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
     assert_close(y, 0.049836459834409444, 1e-11, "annual yield");
 
     let par_ctx = base_ctx
-        .bump([MarketBump::DiscountCurve {
-            id: CurveId::new("USD-OIS"),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
+        .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+            .into_bump(BumpSpec::parallel_bp(1.0))])
         .expect("par");
     let pv_par = npv(
         par_ctx.get_discount("USD-OIS").expect("d").as_ref(),
@@ -174,10 +173,7 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
             1.0,
         );
         let imm_ctx = base_ctx
-            .bump([MarketBump::DiscountCurve {
-                id: CurveId::new("USD-OIS"),
-                spec,
-            }])
+            .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS")).into_bump(spec)])
             .expect("imm");
         let pv_imm = npv(
             imm_ctx.get_discount("USD-OIS").expect("d").as_ref(),
@@ -589,10 +585,10 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
         detachments: Some(vec![7.0]),
         points: 0.01,
     });
-    bumps.push(MarketBump::InflationCurve {
-        id: CurveId::new("US-CPI"),
-        spec: BumpSpec::parallel_bp(25.0),
-    });
+    bumps.push(
+        MarketDataTarget::InflationCurve(CurveId::new("US-CPI"))
+            .into_bump(BumpSpec::parallel_bp(25.0)),
+    );
 
     let stressed = cond.bump(bumps).expect("stress");
     let digest = content_hash(&stressed).expect("digest");
@@ -730,7 +726,9 @@ fn t4_qmc_32d_correlation_and_scenario_statistics() {
     let mut sorted = pnls;
     sorted.sort_by(f64::total_cmp);
     assert_close(
-        empirical_tail_mean(&sorted, 0.05).expect("tail"),
+        quantile_and_tail_mean_sorted(&sorted, 0.05)
+            .expect("tail")
+            .1,
         -23.649579018040953,
         1e-11,
         "sorted lower tail",

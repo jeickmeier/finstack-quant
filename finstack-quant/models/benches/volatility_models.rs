@@ -844,11 +844,11 @@ fn bench_variance_replication(c: &mut Criterion) {
                 .expect("SVI Carr-Madan variance");
             let var2 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
                 .expect("SVI Carr-Madan repeat");
-            // QuantLib Black OTM premiums, NumPy trapezoid with
-            // 64-panel flat-vol wings and exact log-contract anchor.
+            // Offline erfc Black premiums, trapezoids on the forward-split
+            // refined mesh and flat wings from truncated lognormal moments.
             let target = match n {
-                64 => 0.082_707_506_245_224_27,
-                256 => 0.082_592_850_177_498_26,
+                64 => 0.082_656_597_595_934_84,
+                256 => 0.082_590_588_421_362_8,
                 _ => unreachable!("variance grid"),
             };
             assert!((var1 - target).abs() < 1e-10);

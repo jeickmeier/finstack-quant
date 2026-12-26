@@ -127,6 +127,11 @@ pub struct ConvertibleBond {
     /// Maturity date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
+    /// Quote compounding of the OAS, stated independently of the coupon
+    /// frequency. Required: there is no default. US issues are usually
+    /// semiannual (`{"periodic": 2}`) and European ones annual
+    /// (`{"periodic": 1}`).
+    pub quote_compounding: finstack_quant_core::math::Compounding,
     /// Discount curve identifier for the debt component (risk-free or funding).
     pub discount_curve_id: CurveId,
     /// Issuer hazard curve identifier. Absence specifies no default risk.
@@ -234,6 +239,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(ConvertibleBond);
 ///   drift sensitivity while the implied credit spread narrows by the bump;
 ///   the DV01 metric (parallel, all curves) is the full parallel-rate number.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConvertibleGreeks {
     /// Instrument price
     pub price: f64,
@@ -250,6 +256,16 @@ pub struct ConvertibleGreeks {
 }
 
 impl ConvertibleBond {
+    /// Compounding of the convertible's OAS: `oas_quote_compounding` when set, else the
+    /// convertible's own `quote_compounding`.
+    pub(crate) fn oas_compounding(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::math::Compounding> {
+        self.instrument_pricing_overrides
+            .model_config
+            .oas_compounding(self.quote_compounding)
+    }
+
     fn validate(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::validation;
 
@@ -547,6 +563,7 @@ impl ConvertibleBond {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(date!(2024 - 01 - 15))
             .maturity(date!(2029 - 01 - 15))
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-IG"))
             .credit_curve_id_opt(Some(CurveId::new("USD-CREDIT-BBB")))
             .recovery_rate_opt(Some(0.0))
@@ -615,6 +632,7 @@ impl ConvertibleBond {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .issue_date(issue)
             .maturity(maturity)
+            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id(CurveId::new("USD-IG"))
             .credit_curve_id_opt(Some(CurveId::new("USD-CREDIT-BBB")))
             .recovery_rate_opt(Some(0.0))
@@ -961,7 +979,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
                 },
             );
         }
-        let mut schedule = pricing::build_convertible_schedule(self, curves)?;
+        let schedule = pricing::build_convertible_schedule(self, curves, as_of)?;
         let mandatory = match self.conversion.policy {
             ConversionPolicy::MandatoryOn(date) => Some(date),
             ConversionPolicy::MandatoryVariable {
@@ -970,18 +988,18 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
             _ => None,
         };
         if let Some(date) = mandatory.filter(|date| *date < as_of) {
-            schedule.retain_flows(|flow| {
+            let (mut flows, notional, day_count, meta) = schedule.into_parts();
+            flows.retain(|flow| {
                 flow.get_date() > as_of
                     && !flow.get_kind().is_principal_like()
                     && flow
                         .get_accrual()
                         .as_ref()
                         .is_some_and(|period| period.get_end() <= date)
-            })?;
+            });
+            return CashFlowSchedule::from_flows(flows, notional, day_count, meta);
         }
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-        ))
+        Ok(schedule)
     }
 }
 
@@ -1062,7 +1080,7 @@ mod tests {
     fn test_cashflow_provider_matches_convertible_schedule_builder() {
         let bond = ConvertibleBond::example().expect("example should build");
         let market = finstack_quant_core::market_data::context::MarketContext::new();
-        let expected = super::pricing::build_convertible_schedule(&bond, &market)
+        let expected = super::pricing::build_convertible_schedule(&bond, &market, bond.issue_date)
             .expect("schedule should build");
         let actual = bond
             .cashflow_schedule(&market, bond.issue_date)
@@ -1207,5 +1225,30 @@ mod tests {
                 .to_string()
                 .contains("inconsistent")
         );
+    }
+
+    #[test]
+    fn convertible_greeks_round_trips_and_refuses_unknown_fields() {
+        let greeks = ConvertibleGreeks {
+            price: 105.25,
+            delta: 0.62,
+            gamma: 0.015,
+            vega: 0.42,
+            theta: -0.03,
+            rho: -0.18,
+        };
+        let json = serde_json::to_string(&greeks).expect("serialize");
+        let parsed: ConvertibleGreeks = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed.price, greeks.price);
+        assert_eq!(parsed.delta, greeks.delta);
+        assert_eq!(parsed.gamma, greeks.gamma);
+        assert_eq!(parsed.vega, greeks.vega);
+        assert_eq!(parsed.theta, greeks.theta);
+        assert_eq!(parsed.rho, greeks.rho);
+
+        let extra = json.replacen('{', "{\"extra\":1,", 1);
+        let err = serde_json::from_str::<ConvertibleGreeks>(&extra)
+            .expect_err("unknown field must be rejected");
+        assert!(err.to_string().contains("unknown field"), "{err}");
     }
 }

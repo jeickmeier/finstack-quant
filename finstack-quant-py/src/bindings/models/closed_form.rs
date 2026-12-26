@@ -19,7 +19,7 @@
 //!   Asian pricing takes one `AsianPriceParams` dictionary of prepared fixings and
 //!   payment terms. Heston pricing takes the option contract and variance dynamics separately.
 
-use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
+use crate::bindings::core::table::PyLabeledSeries;
 use crate::bindings::dataframe_utils::{
     extract_f64_vec, extract_real_f64, is_pandas_series, is_polars_series,
 };
@@ -246,7 +246,8 @@ py_getters!(PyBsGreeks("BsGreeks", module = "finstack_quant.models._closed_form"
 tabular_methods!(
     PyBsGreeks,
     "BsGreeks",
-    module = "finstack_quant.models._closed_form"
+    module = "finstack_quant.models._closed_form",
+    table = to_table
 );
 wire_methods!(
     PyBsGreeks,
@@ -256,10 +257,6 @@ wire_methods!(
 );
 
 impl PyBsGreeks {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-
     fn values(&self) -> Vec<f64> {
         vec![
             self.inner.get_delta(),
@@ -341,12 +338,6 @@ impl PyDeltaHedgeLedger {
     }
 }
 
-impl PyDeltaHedgeLedger {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 wire_methods!(
     PyDeltaHedgeLedger,
     DeltaHedgeLedger,
@@ -356,7 +347,8 @@ wire_methods!(
 tabular_methods!(
     PyDeltaHedgeLedger,
     "DeltaHedgeLedger",
-    module = "finstack_quant.models._closed_form"
+    module = "finstack_quant.models._closed_form",
+    table = to_table
 );
 
 py_getters!(PyDeltaHedgeLedger("DeltaHedgeLedger", module = "finstack_quant.models._closed_form") |s| {
@@ -436,16 +428,13 @@ impl PyForwardGreeks {
     fn from_inner(inner: ForwardGreeks) -> Self {
         Self { inner }
     }
-
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
 }
 
 tabular_methods!(
     PyForwardGreeks,
     "ForwardGreeks",
-    module = "finstack_quant.models._closed_form"
+    module = "finstack_quant.models._closed_form",
+    table = to_table
 );
 wire_methods!(
     PyForwardGreeks,
@@ -874,7 +863,7 @@ fn heston_price_wrapper(
 }
 
 /// Register the analytic option primitives on the models submodule.
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBsGreeks>()?;
     m.add_class::<PyOptionMarketParams>()?;
     m.add_class::<PyOptionContractParams>()?;

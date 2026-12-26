@@ -384,8 +384,8 @@ impl Hw1fPaths<'_> {
 
                     while self.event_step_indices.get(next_event) == Some(&node) {
                         state.set_step_time(node, self.grid.time(node));
-                        state.set_key(StateKey::ShortRate, r);
-                        state.set_key(StateKey::BankAccount, bank);
+                        state.set(StateKey::ShortRate, r);
+                        state.set(StateKey::BankAccount, bank);
                         payoff.on_event(&mut state)?;
                         if !terminated
                             && let Some(leg) = &mut trace
@@ -498,10 +498,8 @@ pub fn money_estimate_from_pairs(
         if !split.is_price(pair_idx * multiplicity) {
             continue;
         }
-        if multiplicity == 2 {
-            acc.observe_group(chunk[0] * scale, Some(chunk[1] * scale))?;
-        } else {
-            acc.observe_group(chunk[0] * scale, None)?;
+        for value in chunk {
+            acc.observe(value * scale)?;
         }
     }
     MoneyEstimate::from_estimate(acc.finish_estimate()?, currency)
@@ -703,8 +701,8 @@ mod tests {
                                         case.paths[references[path]][step - 1];
                                     assert_eq!(state.step, step);
                                     assert_eq!(state.time, case.grid[step]);
-                                    assert_eq!(state.get_key(StateKey::ShortRate), Some(rate));
-                                    assert_eq!(state.get_key(StateKey::BankAccount), Some(bank));
+                                    assert_eq!(state.get(StateKey::ShortRate), Some(rate));
+                                    assert_eq!(state.get(StateKey::BankAccount), Some(bank));
                                     assert!(
                                         (rate - expected_rate).abs() < 2e-12,
                                         "path={path} step={step} rate={rate}"
@@ -913,14 +911,12 @@ mod tests {
                         [0.0324830942902951, 1.0333346002654613],
                     ][path];
                     for event in &seen[..2] {
-                        assert_eq!(event.get_key(StateKey::BankAccount), Some(1.0));
-                        assert!((event.get_key(StateKey::ShortRate).unwrap() - 0.03).abs() < 2e-12);
+                        assert_eq!(event.get(StateKey::BankAccount), Some(1.0));
+                        assert!((event.get(StateKey::ShortRate).unwrap() - 0.03).abs() < 2e-12);
                     }
                     for event in &seen[2..] {
-                        assert!(
-                            (event.get_key(StateKey::BankAccount).unwrap() - bank).abs() < 2e-12
-                        );
-                        assert!((event.get_key(StateKey::ShortRate).unwrap() - rate).abs() < 2e-12);
+                        assert!((event.get(StateKey::BankAccount).unwrap() - bank).abs() < 2e-12);
+                        assert!((event.get(StateKey::ShortRate).unwrap() - rate).abs() < 2e-12);
                     }
                     Ok(0.0)
                 },

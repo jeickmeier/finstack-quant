@@ -122,6 +122,8 @@ pub(super) struct SimulationState<'a> {
     /// start partway up the ramp. Assets without an `acquisition_date`
     /// contribute zero age (collateral assumed new at closing).
     pub(super) closing_seasoning_months: u32,
+    /// Pool age in whole model months at the end of the last simulated period.
+    pub(super) seasoning_months: u32,
     /// Current reserve account balance.
     pub(super) reserve_balance: Money,
     /// Current excess-spread (spread-account) balance. Carries period to period:
@@ -137,6 +139,8 @@ pub(super) struct SimulationState<'a> {
     pub(super) undistributed_interest: Money,
     /// Principal retained by the waterfall, available for later capital payments.
     pub(super) undistributed_principal: Money,
+    /// Valuation date separating published index fixings from projected ones.
+    pub(super) valuation_date: Date,
     /// Additive shift applied to FLOATING rate projections this period,
     /// so OAS-simulated coupons follow the same rate path as the discounting.
     /// Zero for every non-OAS run, making this exact identity there.
@@ -427,11 +431,13 @@ impl<'a> SimulationState<'a> {
             performing_pool_balance: template.performing_pool_balance,
             loss_alloc_order: template.loss_alloc_order.clone(),
             closing_seasoning_months: template.closing_seasoning_months,
+            seasoning_months: template.closing_seasoning_months,
             reserve_balance: pool.reserve_account,
             spread_account: pool.excess_spread_account,
             principal_funding_account: Money::from((0_i64, template.currency)),
             undistributed_interest: Money::from((0_i64, template.currency)),
             undistributed_principal: pool.collection_account,
+            valuation_date: state_date,
             floating_rate_shift: 0.0,
             draws_from_reserve: Money::from((0_i64, template.currency)),
             draws_from_principal: Money::from((0_i64, template.currency)),

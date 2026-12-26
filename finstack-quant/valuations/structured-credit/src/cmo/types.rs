@@ -80,7 +80,8 @@ impl PacCollar {
     /// * `lower_speed_multiplier` - Lower collar speed as a multiple of the
     ///   standard PSA curve (`1.0` = 100% PSA).
     /// * `upper_speed_multiplier` - Upper collar speed as a multiple of the
-    ///   standard PSA curve; at least `lower_speed_multiplier`.
+    ///   standard PSA curve; must be at least `lower_speed_multiplier` (enforced
+    ///   by [`PacSchedule::validate`], not this constructor).
     pub fn new(lower_speed_multiplier: f64, upper_speed_multiplier: f64) -> Self {
         Self {
             lower_speed_multiplier,
@@ -347,6 +348,13 @@ pub struct AgencyCmo {
     /// Remaining collateral WAM in months (if no explicit collateral).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collateral_wam_months: Option<u32>,
+    /// Weighted average age of the collateral loans, in whole months, at the
+    /// start of the deal's issue month. It places the generated pool on the
+    /// PSA ramp. Use `0` for loans that begin amortizing in the issue month.
+    /// Required when `collateral` is omitted, because a seasoned pool would
+    /// otherwise price as new. Ignored when `collateral` is supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collateral_issue_loan_age_months: Option<u32>,
     /// Discount curve identifier.
     pub discount_curve_id: CurveId,
     /// Instrument-owned pricing inputs.
@@ -494,6 +502,9 @@ impl AgencyCmo {
                 "{context} collateral_wam_months must be positive"
             )));
         }
+        if self.collateral.is_none() {
+            self.generated_collateral_age()?;
+        }
         if let Some(pool) = &self.collateral {
             finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(
                 pool.as_ref(),
@@ -515,6 +526,17 @@ impl AgencyCmo {
             }
         }
         Self::validate_interest_coverage(self)
+    }
+
+    /// Loan age at issue of a pool generated from the deal terms.
+    pub(crate) fn generated_collateral_age(&self) -> finstack_quant_core::Result<u32> {
+        self.collateral_issue_loan_age_months.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Agency CMO '{}' needs collateral_issue_loan_age_months when it supplies no \
+                 collateral pool; use 0 for loans that are new at issue",
+                self.id.as_str()
+            ))
+        })
     }
 
     /// Create a canonical example CMO for testing.
@@ -539,6 +561,7 @@ impl AgencyCmo {
             .reference_tranche_id("A".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(
                 Attributes::new()
@@ -572,6 +595,7 @@ impl AgencyCmo {
             .reference_tranche_id("Z".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
     }
@@ -635,6 +659,7 @@ impl AgencyCmo {
             .reference_tranche_id("IO".to_string())
             .collateral_wac(0.04)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
     }
@@ -690,11 +715,14 @@ impl AgencyCmo {
             Some(pool) => (pool.coupon, pool.current_face.amount()),
             None => {
                 // Mirror the assumed-collateral construction in the pricer.
-                let defaults = crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
+                let defaults = crate::structured_credit::assumptions::embedded_registry()?
+                    .cmo_collateral_defaults();
                 let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
-                let pass_through = wac
-                    - defaults.servicing_fee_bp / BASIS_POINTS_PER_UNIT
-                    - defaults.guarantee_fee_bp / BASIS_POINTS_PER_UNIT;
+                let pass_through = assumed_pass_through_coupon(
+                    wac,
+                    defaults.servicing_fee_bp,
+                    defaults.guarantee_fee_bp,
+                );
                 (pass_through, cmo.waterfall.total_current_face()?.amount())
             }
         };
@@ -745,6 +773,14 @@ impl AgencyCmo {
     }
 }
 
+pub(crate) fn assumed_pass_through_coupon(
+    wac: f64,
+    servicing_fee_bp: f64,
+    guarantee_fee_bp: f64,
+) -> f64 {
+    wac - servicing_fee_bp / BASIS_POINTS_PER_UNIT - guarantee_fee_bp / BASIS_POINTS_PER_UNIT
+}
+
 impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {
     fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
         Ok(Some(self.reference_tranche()?.current_face))
@@ -756,10 +792,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let _ = curves;
-        let schedule = crate::cmo::pricer::build_reference_tranche_schedule(self, as_of, None)?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        crate::cmo::pricer::build_reference_tranche_schedule(self, as_of, None)
     }
 }
 
@@ -945,6 +978,7 @@ mod tests {
             .reference_tranche_id("A".to_string())
             .collateral_wac(0.045) // pass-through 4.0% < 4.45% demand
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -981,6 +1015,7 @@ mod tests {
             .reference_tranche_id("A".to_string())
             .collateral_wac(0.045) // net pass-through 4.0% < Z's 4.5% coupon
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1043,6 +1078,7 @@ mod tests {
             .reference_tranche_id("Z".to_string())
             .collateral_wac(0.045) // net pass-through 4.0% < Z's 4.5% coupon
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1073,6 +1109,7 @@ mod tests {
             .reference_tranche_id("Z".to_string())
             .collateral_wac(0.045)
             .collateral_wam_months(360)
+            .collateral_issue_loan_age_months(0)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 

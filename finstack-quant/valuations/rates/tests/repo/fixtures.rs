@@ -117,17 +117,4 @@ pub fn insufficient_collateral() -> CollateralSpec {
     CollateralSpec::new("HIGH_YIELD", 1_000_000.0, "HIGH_YIELD_PRICE")
 }
 
-/// Verify that two Money values are approximately equal.
-pub fn assert_money_approx_eq(actual: Money, expected: Money, epsilon: f64) {
-    assert_eq!(actual.currency(), expected.currency(), "Currency mismatch");
-    let diff = (actual.amount() - expected.amount()).abs();
-    assert!(
-        diff < epsilon,
-        "Expected ~{} {}, got {} {} (diff: {})",
-        expected.amount(),
-        expected.currency(),
-        actual.amount(),
-        actual.currency(),
-        diff
-    );
-}
+pub use finstack_quant_valuations_test_support::assertions::assert_money_approx_eq;

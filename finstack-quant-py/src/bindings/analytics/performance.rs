@@ -6,8 +6,9 @@ use crate::bindings::core::dates::daycount::{PyDayCount, PyDayCountContext};
 use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
-    DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_selected_dated_panel,
-    integer, is_bool_scalar, is_dataframe_like, optional_real, real,
+    DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_numeric_rows,
+    extract_selected_dated_panel, index_integer, integer, is_bool_scalar, is_dataframe_like,
+    optional_real, real,
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -21,7 +22,6 @@ use finstack_quant_core::Error;
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
 use finstack_quant_core::table::TableEnvelope;
 use pyo3::prelude::*;
-use pyo3::types::PyInt;
 
 type PyPeriodicReturnPanel<'py> = Vec<Vec<(Bound<'py, PyAny>, f64)>>;
 
@@ -41,10 +41,6 @@ fn parse_cagr_day_count(day_count: Option<&Bound<'_, PyAny>>) -> PyResult<CagrDa
     Err(type_error(
         "day_count must be None, 'act365_25', a DayCount name such as 'act_365f', or a DayCount",
     ))
-}
-
-fn extract_factor_sequences(factor_returns: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<f64>>> {
-    crate::bindings::dataframe_utils::extract_numeric_rows(factor_returns, "factor_returns")
 }
 
 fn extract_active_factor_panel(
@@ -115,8 +111,9 @@ impl PyPerformance {
                 "ticker_idx must be an int column index or a str ticker name",
             ));
         }
-        if ticker.is_instance_of::<PyInt>() {
-            return ticker.extract::<usize>().map_err(|_| {
+        // NumPy integers, such as an `argmax` result, are indices too.
+        if let Some(index) = index_integer(ticker)? {
+            return index.extract::<usize>().map_err(|_| {
                 analytics_to_py(Error::Validation(format!(
                     "ticker_idx {ticker} is out of range; loaded {} ticker(s)",
                     self.inner.get_ticker_names().len()
@@ -138,7 +135,7 @@ impl PyPerformance {
     ) -> PyResult<TableEnvelope> {
         // The 23-metric table is assembled in Rust (`Performance::summary`),
         // so summary(), to_pandas(), to_polars(), to_arrow(), and WASM read the same
-        // rows; release the GIL for the O(22 * n * m) walk.
+        // rows; release the GIL for the O(23 * n * m) walk.
         py.detach(|| {
             self.inner
                 .summary(risk_free_rate, mar, omega_threshold, confidence)
@@ -462,7 +459,7 @@ impl PyPerformance {
         let factor_returns = if is_dataframe_like(factor_returns)? {
             extract_active_factor_panel(factor_returns, &self.inner, ticker_idx, date_col)?
         } else {
-            let factors = extract_factor_sequences(factor_returns)?;
+            let factors = extract_numeric_rows(factor_returns, "factor_returns")?;
             if date_col.is_some() {
                 return Err(crate::errors::value_error(
                     "date_col can only be used when factor_returns is a DataFrame",
@@ -836,7 +833,7 @@ fn multi_factor_greeks(
     #[pyo3(from_py_with = optional_real)] risk_free_rate: Option<f64>,
 ) -> PyResult<PyMultiFactorResult> {
     let returns = extract_f64_vec(returns, "returns")?;
-    let factor_returns = extract_factor_sequences(factor_returns)?;
+    let factor_returns = extract_numeric_rows(factor_returns, "factor_returns")?;
     let refs: Vec<&[f64]> = factor_returns.iter().map(Vec::as_slice).collect();
     let kind = ReturnKind::from_label(return_kind, risk_free_rate).map_err(analytics_to_py)?;
     let inner = py

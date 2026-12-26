@@ -1,5 +1,24 @@
 # VALUATIONS-OTHER-FIXED-INCOME-03: Convertible inverse quotes, sensitivities and spot regimes
 
+> **Amended 2026-12-22 (owner: OAS is the whole spread).** `oas` is the bond's
+> whole spread over the risk-free curve after its conversion, call and put
+> rights. It already pays for default risk, so it reads no hazard curve and no
+> recovery, and a quote has the same OAS under `tree` and
+> `tsiveriotis_fernandes`. This replaces the first part of item 5, which added a
+> spread on top of survival and recovery.
+>
+> Where the spread applies is an implementation choice the owner has not
+> reviewed. One constant ACT/365F spread, counted from settlement, discounts the
+> bond's cash claims. It has the bond's `quote_compounding`, a required field added
+> with this change, and adds to the forward rate between each pair of tree dates
+> ([bond record 12](../valuations-bonds/12-spread-quotes.md)). The share part is discounted at the risk-free
+> rate and the stock drifts at the risk-free rate less dividends, because shares
+> carry no issuer credit risk. This is the split of
+> [record 17](17-convertible-tsiveriotis-fernandes.md), so the OAS of a
+> `tsiveriotis_fernandes` price under a flat hazard is `hazard × (1 − recovery)`.
+> A quote at or below the value of the shares has no OAS and is an error. Item
+> 5's `implied_hazard_spread` is not implemented.
+>
 > **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
 > `jump_to_default` is registered for `ConvertibleBond`, in currency, for the
 > whole notional, from the holder's side: `R × N_rec − PV`. `R` is the
@@ -13,6 +32,12 @@
 > error under `tsiveriotis_fernandes` (no default event: recovery is inside a
 > blended spread) and without a `credit_curve_id`, never a zero. Code:
 > `finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs`.
+>
+> **Amended 2026-12-21 (owner).** An issuer call, holder put or conversion
+> available at settlement makes the price equal its exercise value over a range of
+> spreads, so a quote there has no single `oas`. Item 5 withholds only that day's
+> rights while solving, then restores them and reprices. If one would be
+> exercised at once, the metric is an error.
 
 - **Decision status:** Accepted 2026-11-14 — full checked convertible quotes and risk package, including separate OAS and implied hazard-spread fits.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
@@ -280,12 +305,12 @@
 - Dividend01 uses ±1 bp dividend yield with a zero floor on the down shock and rescales by actual width; no dividend identifier returns zero. Conversion01 bumps explicit ratio ±1%, or price ∓1% when only price exists, returning half the PV difference. If both ratio and price are populated, it changes ratio alone and can violate the validated ratio/price consistency contract.
 - With a credit curve, CS01 delegates to shared hazard repricing. Without one, [CS01](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/cs01.rs) creates a synthetic zero-hazard, zero-recovery curve and takes a one-sided +1 bp hazard change, parallel or triangular key-rate buckets. This changes conditional equity drift and survival on the whole defaultable-equity value, not only a separately discounted cash component, despite the fallback log description.
 - [Implied volatility](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs) searches the lattice-admissible lower bound starting at `1e-8`, doubling then bisecting validity for 32 iterations, with upper vol `3.0`. Brent uses `1e-12`, 100 iterations; repricing residual per notional must be ≤`1e-10`. Same-sign endpoint residuals error.
-- [OAS](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/oas.rs) solves a parallel **hazard-rate** shift when credit is present, otherwise a discount-curve shift. It reprices settlement dirty value on every trial. Lower bounds respect nonnegative hazard/forward-curve floors, upper bound `.50`, tolerance `1e-8`, 100 iterations. This output has different economic meanings in the two branches; it is not a cash-component z-spread.
+- [OAS](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/oas.rs) solves for one constant spread on the cash part of the claim, with the share part at the risk-free rate (amended 2026-12-22). It reads no hazard curve and does not depend on the selected model. It reprices settlement dirty value on every trial with the shared OAS solver.
 - For a live convertible, the floor removes conversion/call/put exercise and rolls contractual payments with survival and recovery. Live preparation also resolves equity inputs. The resolved-settlement branch can return the pending cash/share PV as the floor, and the maturity branch discounts remaining cash without the live recovery treatment. Conversion value is instantaneous payoff; parity divides by face; premium compares price to conversion value. [Spot ladder](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/spot_ladder.rs) defaults to spot multiples `.25,.5,.75,1,1.25,1.5,2,3`; sorts/deduplicates positive supplied spots; computes delta/effective-ratio hedge ratio; labels below `.40` Busted, above `.80` EquitySensitive, otherwise Balanced. Mandatory-variable ratio regimes are absent rather than fabricated.
 
 ### Scope, limitations and alternatives
 
-All monetary risks inherit lattice discontinuities and chosen bumps. Greek calculations use the native engine, while inverse-vol metric reprices through the metric context; arbitrary model overrides are not a separate accepted calibration contract. OAS/hazard and synthetic-CS01 terminology differs from the actual whole-value credit behavior described above. The one-sided Vega fallback catches validation more broadly than solely an invalid CRR probability. Spot-regime thresholds are presentation heuristics, not ratings or investment advice.
+All monetary risks inherit lattice discontinuities and chosen bumps. Greek calculations use the native engine, while inverse-vol metric reprices through the metric context; arbitrary model overrides are not a separate accepted calibration contract. Synthetic-CS01 terminology differs from the actual whole-value credit behavior described above. The one-sided Vega fallback catches validation more broadly than solely an invalid CRR probability. Spot-regime thresholds are presentation heuristics, not ratings or investment advice.
 
 Analytic derivatives, smoothed Greeks, a finer adaptive lattice, or explicitly named hazard/discount spread metrics are alternatives needing separate approval. A generic cross-factor metric is also registered for spot-vol, spot-credit, rates-credit and credit-vol; the shared metric kernel controls mixed-bump arithmetic.
 
@@ -306,7 +331,8 @@ Analytic derivatives, smoothed Greeks, a finer adaptive lattice, or explicitly n
   of `95` can cap a par-`100` live claim below its stripped
   bond comparison of `100`.
 - In the record 02 one-step example with `σ=.20`, the base PV is
-  `106.70612169373337`. An OAS overlay of `.02` gives
+  `106.70612169373337`. A spread of `.02` on the whole claim, on top of
+  survival (not the `oas` metric since 2026-12-22), gives
   `104.60862573893942` with unchanged up probability
   `.5774931963561241`. An active issuer intensity move changes
   that transition and can produce positive signed holder risk.

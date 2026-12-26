@@ -15,19 +15,21 @@ on the straight bond's settlement price at the same fitted OAS.
 
 | Measure | Finstack | Bloomberg |
 | --- | ---: | ---: |
-| OAS | 476.9576 bp | 477.1 bp |
+| OAS | 476.8273 bp | 477.1 bp |
 | Holder option value in USD | −19,533.71 as of May 1 | −19,800 at May 5 settlement |
 | Option-free yield | 8.82160% | 8.815% |
 
 The table rounds for readability. The comparisons use the native results
 at full precision. The holder value and option-free yield remain outside
 the original USD 10 and 0.000005 decimal yield tolerances respectively.
-The [discrepancy ledger](../../../../known_non_executable.json) bounds both
-gaps at the values measured on the unadjusted schedule (USD 266.3 and
-0.00006599); a larger gap fails, and so does either metric once it passes.
+The [discrepancy ledger](../../../../known_benchmark_discrepancies.json) bounds both
+gaps and the OAS difference. OAS is compared at half the 0.1 bp display
+increment; the wider warning bound is not a passing tolerance. A larger
+gap fails, and so does any ledger entry whose comparison now passes.
 The holder value compares different dates, so the residual includes the
 effect of settlement. The [fixture check](../../../../../../../../scripts/tests/test_bloomberg_rates_fixtures.py)
-pins the screen references and checks the callable YTM and OAS directly.
+pins the screen references and checks the callable YTM directly. The shared
+golden harness compares OAS and reports the bounded discrepancy.
 
 ## Payment dates and display precision
 
@@ -59,8 +61,7 @@ The [call terms](screenshots/bhccn_10_2032_callable__call_schedule.png)
 allow partial calls and require at least ten days' notice. The current
 tree contract models the exercise windows and strikes. Confirm the OAS1
 notice, partial exercise and lattice settings before attributing the
-remaining difference to exercise modeling. Both screen comparisons remain
-unresolved.
+remaining differences to exercise modeling.
 
 ## Independent follow-up
 

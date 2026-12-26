@@ -6,6 +6,13 @@
 - **Audit date:** 2026-11-05.
 - **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; runtime source unchanged by this audit.
 
+> **Amended 2026-12-22 (owner: remove the prepay-default correlation).** In item 3
+> the second driver `E` and its coefficient `r` are withdrawn. Credit and
+> prepayment share one factor, `Z_p = Z_c`, and each keeps its own loading. The
+> presets no longer carry a prepay-default correlation, which the pricer never
+> read. The matching passage of the observed section below describes the audit
+> revision.
+
 ## Accepted decision for stochastic waterfall pricing and estimation
 
 1. **Run the contractual waterfall on every trajectory.** Select stochastic

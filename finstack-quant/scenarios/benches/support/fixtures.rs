@@ -470,7 +470,7 @@ pub fn boxed_bonds(bonds: &[Bond]) -> Vec<Box<dyn Instrument>> {
 pub fn structured_credit_with_corr() -> StructuredCredit {
     let mut deal = StructuredCredit::example().expect("example");
     deal.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.20, -0.15).expect("valid correlation"));
+        Some(CorrelationStructure::flat(0.20).expect("valid correlation"));
     deal
 }
 

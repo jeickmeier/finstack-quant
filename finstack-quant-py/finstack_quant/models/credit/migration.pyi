@@ -407,18 +407,21 @@ class TransitionMatrix:
         ----------
         scale : RatingScale
             Rating scale defining row/column order.
-        data : list[float] | list[list[float]] | numpy.ndarray
+        data : list[float] | list[list[float]] | numpy.ndarray | DataFrame
             Probabilities, row-major flat (``n * n`` values), nested rows,
-            or a 2-D array.
+            a 2-D array, or a pandas, Polars or Arrow table. A table that
+            names its rows or columns must name them in ``scale`` order;
+            default positions (0, 1, ...) count as unnamed.
         horizon : float
             Horizon the probabilities cover, in years (> 0).
 
         Raises
         ------
         ValueError
-            If the dimension does not match the scale, a row does not sum
-            to one, an entry is outside ``[0, 1]``, the default state is
-            not absorbing, or the horizon is invalid.
+            If the dimension does not match the scale, a table is labelled in
+            another order than the scale, a row does not sum to one, an entry
+            is outside ``[0, 1]``, the default state is not absorbing, or the
+            horizon is invalid.
         """
         ...
 
@@ -439,8 +442,10 @@ class TransitionMatrix:
             Ordered origin labels, one per row.
         column_labels : list[str]
             Ordered destination labels; must equal ``row_labels`` exactly.
-        data : list[float] | list[list[float]] | numpy.ndarray
+        data : list[float] | list[list[float]] | numpy.ndarray | DataFrame
             Flat row-major decimal probabilities or square rows; each row sums to one.
+            A table that names its rows or columns must name them in the order of
+            ``row_labels`` and ``column_labels``.
         horizon : float
             Positive finite time horizon in years covered by the probabilities.
         scale : RatingScale | None
@@ -456,9 +461,10 @@ class TransitionMatrix:
         Raises
         ------
         ValueError
-            If label orders differ, inferred labels are invalid, matrix dimensions
-            or probabilities are invalid, the last inferred state is not absorbing,
-            or the horizon is non-positive or non-finite.
+            If label orders differ, including those of a labelled table, inferred
+            labels are invalid, matrix dimensions or probabilities are invalid,
+            the last inferred state is not absorbing, or the horizon is
+            non-positive or non-finite.
         TypeError
             If labels or probability data cannot be converted to the required types.
 
@@ -846,16 +852,18 @@ class GeneratorMatrix:
         ----------
         scale : RatingScale
             Rating scale defining row/column order.
-        data : list[float] | list[list[float]] | numpy.ndarray
-            Intensities per year, row-major flat, nested rows, or a 2-D
-            array.
+        data : list[float] | list[list[float]] | numpy.ndarray | DataFrame
+            Intensities per year, row-major flat, nested rows, a 2-D array,
+            or a pandas, Polars or Arrow table. A table that names its rows
+            or columns must name them in ``scale`` order; default positions
+            (0, 1, ...) count as unnamed.
 
         Raises
         ------
         ValueError
-            If the dimension does not match the scale, a row does not sum
-            to zero, an off-diagonal is negative, or the default state is
-            not absorbing.
+            If the dimension does not match the scale, a table is labelled in
+            another order than the scale, a row does not sum to zero, an
+            off-diagonal is negative, or the default state is not absorbing.
         """
         ...
 

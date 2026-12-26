@@ -108,7 +108,7 @@ impl RevolvingCreditPricer {
             let t = hazard.day_count().year_fraction(
                 hazard.base_date(),
                 as_of,
-                finstack_quant_core::dates::DayCountContext::default(),
+                hazard.day_count_context(),
             )?;
             hazard.sp(t)?
         } else {
@@ -152,7 +152,7 @@ impl RevolvingCreditPricer {
             )));
         }
 
-        let mut total_pv = 0.0;
+        let mut total_pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
         for (cf, survival_uncond) in path_schedule
             .schedule
             .get_flows()
@@ -164,7 +164,7 @@ impl RevolvingCreditPricer {
             }
             let df = df_asof_to(cf.get_date())?;
             let survival = *survival_uncond / sp_as_of;
-            total_pv += cf.get_amount().amount() * df * survival;
+            total_pv.add(cf.get_amount().amount() * df * survival)?;
         }
 
         // Default leg PV — trapezoidal integration on a monthly-or-finer grid.
@@ -212,7 +212,7 @@ impl RevolvingCreditPricer {
                             let t = hazard.day_count().year_fraction(
                                 hazard.base_date(),
                                 integration_start,
-                                finstack_quant_core::dates::DayCountContext::default(),
+                                hazard.day_count_context(),
                             )?;
                             hazard.sp(t)?
                         };
@@ -256,11 +256,13 @@ impl RevolvingCreditPricer {
                     // Letters of credit drawn at default: funded at par,
                     // recovered at R, like the loan-equivalent draw.
                     let lc_draw = facility.lc_exposure_at_default(before_event_date);
-                    total_pv += df_avg
-                        * prob_default
-                        * (exposure_avg * facility.recovery_rate
-                            + (facility.leq * undrawn_avg + lc_draw)
-                                * (facility.recovery_rate - 1.0));
+                    total_pv.add(
+                        df_avg
+                            * prob_default
+                            * (exposure_avg * facility.recovery_rate
+                                + (facility.leq * undrawn_avg + lc_draw)
+                                    * (facility.recovery_rate - 1.0)),
+                    )?;
 
                     prev_sp = curr_sp;
                     prev_exposure = curr_exposure;
@@ -269,25 +271,31 @@ impl RevolvingCreditPricer {
             }
         }
 
-        // Add upfront fee if applicable, weighted by conditional survival to issue_date.
+        // Add upfront fee if applicable.
+        //
+        // Pathwise stochastic runs simulate from `simulation_anchor = as_of.max(issue_date)`
+        // and anchor `compute_dynamic_survival_at_dates` at `issue_date` (`sp_as_of == 1.0`),
+        // so all legs (cashflows, default/recovery, draw option cost, and upfront fee) are
+        // conditioned on survival to `issue_date` with pre-issue survival `1.0`.
+        // Deterministic runs discount from `as_of` using the static hazard curve across all legs.
         let upfront_fee = facility.upfront_fee_amount()?;
         if upfront_fee.amount() != 0.0 && facility.issue_date > as_of {
-            let issue_sp = if path_schedule.path_data.is_some() {
-                // Pathwise simulation starts at issue_date so S(issue_date) == 1.0 == sp_as_of.
-                sp_as_of
+            let pre_issue_survival = if path_schedule.path_data.is_some() {
+                1.0
             } else if let Some(ref hazard_id) = facility.credit_curve_id {
                 let hazard = market.get_hazard(hazard_id.as_str())?;
-                let t = hazard.day_count().year_fraction(
+                let t_issue = hazard.day_count().year_fraction(
                     hazard.base_date(),
                     facility.issue_date,
-                    finstack_quant_core::dates::DayCountContext::default(),
+                    hazard.day_count_context(),
                 )?;
-                hazard.sp(t)?
+                hazard.sp(t_issue)? / sp_as_of
             } else {
-                sp_as_of
+                1.0
             };
-            total_pv +=
-                upfront_fee.amount() * df_asof_to(facility.issue_date)? * (issue_sp / sp_as_of);
+            total_pv.add(
+                upfront_fee.amount() * df_asof_to(facility.issue_date)? * pre_issue_survival,
+            )?;
         }
 
         let draw_option_cost = match path_schedule.path_data.as_ref() {
@@ -299,7 +307,7 @@ impl RevolvingCreditPricer {
 
         let currency = facility.commitment.currency();
         Ok((
-            Money::from_model_value(total_pv, currency)?,
+            Money::from_model_value(total_pv.get_total()?, currency)?,
             Money::from_model_value(draw_option_cost, currency)?,
         ))
     }

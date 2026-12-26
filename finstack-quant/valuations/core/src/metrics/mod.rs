@@ -80,7 +80,7 @@ pub use ids::suggest::closest_metric_names;
 pub use ids::unit::{MetricConvention, MetricDenominator, MetricNormalization, MetricUnit};
 pub use period_cash::{PeriodCash, collect_period_cash};
 #[doc(hidden)]
-pub use price_pct::{PricePctCalculator, price_per_100};
+pub use price_pct::price_per_100;
 pub use registry::engine::{
     DuplicateMetricRegistration, MetricAggregation, MetricBasis, MetricRegistry, ShockBasis,
 };

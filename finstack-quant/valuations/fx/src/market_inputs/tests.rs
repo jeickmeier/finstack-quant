@@ -140,3 +140,48 @@ fn forward_carry_preserves_common_discount_shifts() {
         assert_eq!(rate, 1.11044655319494);
     }
 }
+
+#[test]
+fn resolve_fx_spot_rejects_wrong_currency_price_scalar() {
+    let as_of = date!(2026 - 01 - 01);
+    let wrong_currency = market(as_of).insert_price(
+        "EURUSD-SPOT",
+        MarketScalar::price(Money::new(1.1, Currency::EUR).expect("valid money fixture")),
+    );
+    let spot_id = finstack_quant_core::types::PriceId::new("EURUSD-SPOT");
+
+    let err = resolve_fx_spot(
+        &wrong_currency,
+        as_of,
+        Currency::EUR,
+        Currency::USD,
+        Some(&spot_id),
+        "test",
+    )
+    .expect_err("EUR price scalar must be rejected for EUR/USD quote currency");
+    assert!(
+        matches!(
+            err,
+            finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::USD,
+                actual: Currency::EUR,
+            }
+        ),
+        "unexpected error: {err:?}"
+    );
+
+    let unitless = market(as_of).insert_price(
+        "EURUSD-SPOT",
+        MarketScalar::unitless(1.12).expect("valid scalar"),
+    );
+    let spot = resolve_fx_spot(
+        &unitless,
+        as_of,
+        Currency::EUR,
+        Currency::USD,
+        Some(&spot_id),
+        "test",
+    )
+    .expect("unitless scalar must remain accepted");
+    assert_eq!(spot, 1.12);
+}

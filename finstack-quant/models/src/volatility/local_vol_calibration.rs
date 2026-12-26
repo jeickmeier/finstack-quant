@@ -1,7 +1,8 @@
 //! Tenor-by-tenor fit of normalized calls to the original Black premiums.
 
-use crate::closed_form::black_call;
+use crate::closed_form::black_unit_price;
 use crate::pde::{BoundaryCondition, Grid1D, PdeProblem1D, Solver1D};
+use crate::types::OptionType;
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result};
@@ -257,7 +258,7 @@ fn fit_skew(
         let targets = strikes
             .iter()
             .zip(quoted)
-            .map(|(&k, &v)| black_call(forward, k, v, expiry) / forward)
+            .map(|(&k, &v)| black_unit_price(forward, k, v, expiry, OptionType::Call) / forward)
             .collect();
         let dt = expiry - previous_t;
         let log_start_forward = previous_forward.ln();
@@ -362,8 +363,8 @@ pub(super) fn calibrate_vols(
             accumulated_variance += (sigma * (t - previous_expiry).sqrt()).powi(2);
             let implied = accumulated_variance.sqrt() / t.sqrt();
             for &strike in strikes {
-                let target = black_call(forwards[i], strike, row[0], t);
-                let model = black_call(forwards[i], strike, implied, t);
+                let target = black_unit_price(forwards[i], strike, row[0], t, OptionType::Call);
+                let model = black_unit_price(forwards[i], strike, implied, t, OptionType::Call);
                 let error = discount_factors[i] * (model - target);
                 if !error.is_finite() || error.abs() > premium_tolerance {
                     return Err(Error::Validation(format!(

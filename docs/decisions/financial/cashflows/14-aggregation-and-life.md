@@ -1,6 +1,6 @@
 # CASHFLOWS-014 — Currency-preserving reporting, calendar ladders and weighted life
 
-- Decision status: **Accepted — complete nominal reporting and repayment-life package, 2026-11-09**.
+- Decision status: **Accepted — complete nominal reporting and repayment-life package, 2026-11-09; clause 1's exact-or-error final sum superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-totals-rounded-once))**.
 - Implementation status: **Observed; reconciliation pending**, scoped to `aggregation.rs`, schedule wrappers and actual reporting/product/host consumers.
 - Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/date examples and read-only source/primary/consumer reviews are reported below; they do not qualify complete product WAL or valuation methods.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
@@ -8,6 +8,32 @@
 ## Choice and scope
 
 The observed implementation preserves native currencies in period reports but converts Money to binary64 before summation. It accepts context-free period slices, exposes a currency-free cash/PV ladder and offers an ACT/365F life helper plus an economic-date schedule wrapper. The accepted replacement below separates exact nominal reporting from qualified valuation outputs and owner-selected product life conventions. No runtime changes are authorized here.
+
+## Amendment 2026-12-21: totals rounded once
+
+Owner decision, 2026-12-21: a report of full-precision coupons must not fail
+because the total needs more digits than Decimal holds. This supersedes clause
+1's requirement that the final sum be exactly representable; every other clause
+stands.
+
+1. **Sum wide.** Add all admitted amounts exactly, with no rounding between
+   terms. Intermediates may exceed Money's range. The result does not depend on
+   the order of the terms.
+2. **Restore once.** Return the exact total when it is representable. Otherwise
+   round it once, half-even, at the greatest scale that fits.
+3. **Never lose a minor unit.** Error if a nonzero digit at or above the
+   currency's minor unit would be dropped, or if the total exceeds Money's range.
+
+This is the rule [core012](../core-conventions/012-money-decimal-precision.md)
+already applies to a two-term sum (owner decision D7, 2026-11-09), extended to
+many terms. It is not ISO currency rounding: digits below the minor unit are
+kept whenever they fit.
+
+| USD terms | Amended outcome |
+| --- | --- |
+| `5000000.0000000000000000000001 + 5000000.0000000000000000000002` | 10,000,000. The exact total needs 30 digits. |
+| `1e28 + 0.01` | Error: the cent would be lost. |
+| `M + M - M`, with `M = 2^96 - 1` | `M`, exact. |
 
 ## Accepted decision: exact nominal reporting and explicit repayment life
 
@@ -20,7 +46,8 @@ and [012's complete validated source schedules](12-schedule-lifecycle.md#accepte
 Nominal addition, principal cash, principal stock movement and product WAL remain
 distinct quantities.
 
-1. **Use exact Money for every nominal total.** Sum admitted Decimal amounts
+1. **Use exact Money for every nominal total** (final-sum representability superseded
+   by the [2026-12-21 amendment](#amendment-2026-12-21-totals-rounded-once)). Sum admitted Decimal amounts
    under core012's accepted complete exact-sum contract. Allow wide cancelling
    intermediates; require the final sum to be exactly representable as Money or
    error. Pure addition does not use transform rounding Q, binary64/Neumaier

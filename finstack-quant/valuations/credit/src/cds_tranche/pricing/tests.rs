@@ -4,9 +4,10 @@ use super::pricer::{DiscountAt, PoolExposure};
 use super::*;
 use crate::cds_tranche::CdsTranche;
 use crate::cds_tranche::parameters::CdsTrancheParams;
+use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -16,6 +17,20 @@ use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use std::sync::Arc;
 use time::Month;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 fn sample_market_context() -> MarketContext {
     recovery_market_context(0.40, BASE_HAZARDS)
@@ -41,7 +56,7 @@ fn sample_tranche() -> CdsTranche {
         500.0,                                        // coupon_bp (5%)
     )
     .expect("valid tranche parameters");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
     CdsTranche::new(
         "CDX_IG42_3_7_5Y",
         &tranche_params,
@@ -600,7 +615,7 @@ fn test_equity_helper_matches_explicit_params_pv() {
     let market_ctx = sample_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
 
     let helper_params = CdsTrancheParams::gaussian_equity_tranche(
         "CDX.NA.IG.42",
@@ -901,7 +916,7 @@ fn homogeneity_detection_uses_consistent_tolerance() {
         0.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
     let mut tranche = CdsTranche::new(
         "CDX_IG42_0_3_5Y",
         &params,
@@ -1051,7 +1066,7 @@ fn new_honors_monthly_schedule_params() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let mut schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let mut schedule_params = quarterly_act360();
     schedule_params.frequency = finstack_quant_core::dates::Tenor::monthly();
     let mut tranche = CdsTranche::new(
         "CDX_MONTHLY",
@@ -1740,7 +1755,7 @@ fn test_thin_tranche_stability() {
         500.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
     let mut tranche = CdsTranche::new(
         "THIN_TRANCHE",
         &tranche_params,
@@ -1780,7 +1795,7 @@ fn test_super_senior_tranche() {
         25.0, // Very low spread for super senior
     )
     .expect("valid tranche parameters");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
     let mut tranche = CdsTranche::new(
         "SUPER_SENIOR",
         &tranche_params,
@@ -1982,8 +1997,7 @@ fn par_spread_reprices_both_sides_to_zero() {
                 500.0,
             )
             .expect("valid tranche parameters");
-            let schedule_params =
-                finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+            let schedule_params = quarterly_act360();
             let mut tranche = CdsTranche::new(
                 "PAR_SPREAD_TEST",
                 &params,
@@ -2175,7 +2189,7 @@ fn well_formed_base_correlation_prices_without_arbitrage_error() {
             coupon,
         )
         .expect("valid tranche parameters");
-        let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+        let schedule_params = quarterly_act360();
         let mut tranche = CdsTranche::new(
             "ARB_FREE_TEST",
             &params,
@@ -2276,7 +2290,7 @@ fn realistic_base_correlation_skew_prices_every_tranche() {
         let mut tranche = CdsTranche::new(
             "SKEW_TEST",
             &params,
-            &finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360(),
+            &quarterly_act360(),
             crate::CdsDateRegime::Bespoke,
             finstack_quant_core::types::CurveId::from("USD-OIS"),
             finstack_quant_core::types::CurveId::from("CDX.NA.IG.42"),
@@ -2579,7 +2593,7 @@ fn super_senior_tranche(attach: f64, detach: f64) -> CdsTranche {
         25.0,
     )
     .expect("valid tranche parameters");
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::quarterly_act360();
+    let schedule_params = quarterly_act360();
     CdsTranche::new(
         "SS_TEST",
         &params,

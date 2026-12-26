@@ -48,7 +48,10 @@ pub struct MarketQuoteOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quoted_z_spread: Option<f64>,
 
-    /// Quoted OAS (option-adjusted spread) in decimal.
+    /// Quoted OAS (option-adjusted spread) in decimal: the whole spread over the
+    /// risk-free curve after the instrument's options. A credit curve adds nothing
+    /// to it. It has the instrument's `quote_compounding`, unless
+    /// `model_config.oas_quote_compounding` is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quoted_oas: Option<f64>,
 

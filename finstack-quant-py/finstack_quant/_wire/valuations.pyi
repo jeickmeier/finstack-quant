@@ -105,6 +105,7 @@ from finstack_quant._wire._common import (
     CallExercisePolicy as CallExercisePolicy,
     CallPut as CallPut,
     CallPutSchedule as CallPutSchedule,
+    CallRateModel as CallRateModel,
     CallScope as CallScope,
     CallableRangeAccrual as CallableRangeAccrual,
     CapFloor as CapFloor,
@@ -682,20 +683,23 @@ class BondQuoteSetDict(TypedDict):
     Asset swap spread at a price of par (decimal): the coupon less the par
     swap rate, independent of the quote. `None` unless the bond has a fixed
     coupon and no custom cashflows, or custom cashflows with a floating
-    specification.
+    specification. Also `None` on an amortizing or PIK bond, which a swap
+    with a constant notional does not hedge.
     """
     clean_price_currency: float
     """
-    Clean price in the bond's currency, for its whole notional.
+    Clean price in the bond's currency, for the whole position.
     """
     clean_price_pct: float
     """
-    Clean price as percentage of par (`99.5` = 99.5%, the quote convention).
+    Clean price as percentage of the principal outstanding at the quote date
+    (`99.5` = 99.5%): the unpaid balance of an amortizing bond, the accreted
+    balance of a PIK bond.
     """
     dirty_price_currency: float
     """
-    Dirty price at the quote date in the bond's currency, for its whole
-    notional: clean price plus accrued interest to the quote date.
+    Dirty price at the quote date in the bond's currency, for the whole
+    position: clean price plus accrued interest to the quote date.
     """
     discount_margin: NotRequired[float | None]
     """
@@ -880,10 +884,12 @@ class CashflowRow(TypedDict):
     """
     accrual_notional: NotRequired[float | None]
     """
-    Outstanding principal at `accrual_start`, in row currency: the balance
-    the coupon accrues on when it is constant over the period. Absent when
-    the flow has no accrual period or the schedule has no issue date to
-    replay balances from.
+    Outstanding principal at `accrual_start`, in row currency, after any
+    principal effective on that date. This is the opening balance, not an
+    average: a draw or repayment later in the period does not change it, and
+    the coupon then differs from `accrual_notional * rate * accrual_factor`.
+    Absent when the flow has no accrual period or the schedule has no issue
+    date to replay balances from.
     """
     accrual_start: NotRequired[DateWire | None]
     """
@@ -1409,9 +1415,9 @@ class CreditModelConfig(TypedDict):
     """
     Optional correlation structure for stochastic modeling.
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -1420,13 +1426,13 @@ class CreditModelConfig(TypedDict):
     feeds the first delinquency bucket and only the roll out of the last
     bucket charges off. See [`DelinquencyModel`].
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     stochastic_default_spec: NotRequired[StochasticDefaultSpec | None]
     """
@@ -1578,7 +1584,10 @@ class FloatingBondParams(TypedDict):
     """
     forward_curve_id: Id
     """
-    Forward (projection) curve of the coupon index, e.g. `USD-SOFR-3M`.
+    Forward (projection) curve and rate index of the coupon: a term index
+    such as `USD-SOFR-3M`, or an overnight index such as `USD-SOFR`. A
+    registered overnight index accrues daily with the registry's method, day
+    count and fixing calendar (compounded in arrears, no lookback).
     """
     frequency: Tenor
     """
@@ -2196,8 +2205,8 @@ class NdfTradeDateParams(TypedDict):
     """
     fixing_offset_days: int
     """
-    Joint business days from fixing to maturity (typically 2); a negative
-    value places the fixing after maturity's unadjusted date.
+    Joint business days from fixing to maturity (typically 2); must be
+    non-negative (negative values are rejected by validation).
     """
     id: Id
     """
@@ -2312,7 +2321,8 @@ class OasResultDict(TypedDict):
     """
     oas: float
     """
-    Option-adjusted spread (decimal; `0.01` = 100 bp).
+    Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
+    `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
     """
     price_std_error: float
     """
@@ -3558,6 +3568,13 @@ class XccyConventionsDict(TypedDict):
     """
     Coupon payment frequency for both legs.
     """
+    payment_lag_days: int
+    """
+    Business days from each period end to the interest payment, for both
+    legs. Counted on the joint calendar of `base_calendar_id` and
+    `quote_calendar_id`, so both currencies pay interest on one date. It
+    replaces the payment lag of each leg's own index.
+    """
     quote_calendar_id: str
     """
     Quote-currency calendar identifier for business day adjustments.
@@ -4081,7 +4098,8 @@ class MertonMcResultDict(TypedDict):
     """
     effective_spread_bp: NotRequired[float | None]
     """
-    Effective spread in basis points against the same no-default payments.
+    Effective spread in basis points against the same no-default payments,
+    in the bond's `quote_compounding`.
     Null when the benchmark is unavailable.
     """
     expected_loss: NotRequired[float | None]
@@ -4308,7 +4326,7 @@ class PoolReportDict(TypedDict):
     """
     warf: NotRequired[float | None]
     """
-    Moody's weighted-average rating factor, the number `CloWarfCalculator`
+    Moody's weighted-average rating factor, the number the `clo_warf` metric
     and `PeriodDiagnostics::warf` report: weighted by balance over the
     performing rows only (defaulted and non-positive-balance rows are out of
     both numerator and denominator). An unrated asset takes the Moody's table
@@ -4633,9 +4651,9 @@ class BondWorkoutLadderDict(TypedDict):
     """
     clean_price_pct: float
     """
-    Clean price every row is solved at, as percent of the original notional:
-    the quoted clean price, or for a bond with no exercise rights and no quote
-    the model price at the quote date.
+    Clean price every row is solved at, as percent of the principal
+    outstanding at the quote date: the quoted clean price, or for a bond with no
+    exercise rights and no quote the model price at the quote date.
     """
     dirty_price: Money
     """
@@ -5095,6 +5113,7 @@ __all__ = [
     "CallExercisePolicy",
     "CallPut",
     "CallPutSchedule",
+    "CallRateModel",
     "CallScope",
     "CallableRangeAccrual",
     "CapFloor",

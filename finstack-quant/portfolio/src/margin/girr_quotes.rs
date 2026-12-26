@@ -2,24 +2,28 @@ use super::regulatory_quotes::{RegulatoryQuoteReprice, reprice_rows};
 use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio_at};
 use crate::{Error, Portfolio, Result};
 use finstack_quant_calibration::recalibration::{
-    CalibrationQuoteCoordinate, bump_discount_rate_quote, bump_forward_rate_quote,
-    bump_linked_ois_rate_quote,
+    CachedRecalibrationProvider, CalibrationQuoteCoordinate,
 };
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
-    RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe,
+    RateCalibrationCurveRole, RateCalibrationPillar, RateCalibrationQuote, RateCalibrationRecipe,
 };
 use finstack_quant_core::types::CurveId;
 use finstack_quant_margin::regulatory::frtb::{
     FrtbSensitivities, params::girr::GIRR_DELTA_RISK_WEIGHTS,
 };
 use finstack_quant_valuations::instruments::MarketDependencies;
+use finstack_quant_valuations::recalibration::{
+    DiscountCurveRecalibrationRequest, QuoteBump, RateMarketRecalibrationRequest,
+    RecalibrationProvider,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// The held and rebuilt views of an ordinary GIRR yield curve.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -61,35 +65,67 @@ pub struct GirrQuoteTarget {
 }
 
 impl GirrQuoteSource {
+    /// Refit this curve with one recorded quote one basis point higher.
     fn shock(
         &self,
-        market: &MarketContext,
+        provider: &CachedRecalibrationProvider,
+        market: &Arc<MarketContext>,
         quote: &CalibrationQuoteCoordinate,
-    ) -> Result<MarketContext> {
+    ) -> Result<Arc<MarketContext>> {
+        let bump = QuoteBump::RateQuoteBp {
+            curve_id: self.primary_curve().clone(),
+            quote_id: quote.quote_id.clone(),
+            pillar_date: quote.pillar_date,
+            bp: 1.0,
+        };
         Ok(match self {
             Self::Discount { curve_id } => {
-                let curve = market.get_discount(curve_id.as_str())?;
-                market
-                    .clone()
-                    .insert(bump_discount_rate_quote(&curve, market, quote, 1.0)?)?
+                let bumped =
+                    provider.rebuild_discount_curve(&DiscountCurveRecalibrationRequest {
+                        curve: market.get_discount(curve_id.as_str())?,
+                        market: Arc::clone(market),
+                        bump,
+                    })?;
+                Arc::new(market.as_ref().clone().insert(bumped)?)
             }
             Self::Projection { curve_id } => {
-                let curve = market.get_forward(curve_id.as_str())?;
-                market
-                    .clone()
-                    .insert(bump_forward_rate_quote(&curve, market, quote, 1.0)?)?
+                let RateCalibrationCurveRole::Projection { discount_curve_id } =
+                    self.recipe(market)?.role
+                else {
+                    return Err(Error::invalid_input(format!(
+                        "GIRR source '{curve_id}' is not an independent projection curve"
+                    )));
+                };
+                provider.rebuild_rate_market(
+                    &RateMarketRecalibrationRequest::LinkedDiscountForward {
+                        market: Arc::clone(market),
+                        discount_curve_id,
+                        forward_curve_id: curve_id.clone(),
+                        bump,
+                    },
+                )?
             }
             Self::LinkedOis {
                 discount_curve_id,
                 forward_curve_id,
             } => {
-                bump_linked_ois_rate_quote(market, discount_curve_id, forward_curve_id, quote, 1.0)?
+                if market.get_overnight_projection_source(forward_curve_id)
+                    != Some(discount_curve_id)
+                {
+                    return Err(Error::invalid_input(format!(
+                        "GIRR source '{forward_curve_id}' is not a projection of OIS curve \
+                         '{discount_curve_id}'"
+                    )));
+                }
+                provider.rebuild_rate_market(&RateMarketRecalibrationRequest::SingleOis {
+                    market: Arc::clone(market),
+                    curve_id: discount_curve_id.clone(),
+                    bump,
+                })?
             }
         })
     }
-}
 
-impl GirrQuoteSource {
     fn recipe(&self, market: &MarketContext) -> Result<RateCalibrationRecipe> {
         let recipe = match self {
             Self::Discount { curve_id }
@@ -252,6 +288,8 @@ pub fn girr_quote_delta(
         metrics: RequestedMetrics::Only(Vec::new()),
     };
     let center = value_portfolio_at(portfolio, market, pricing, &options, date)?;
+    let provider = CachedRecalibrationProvider::default();
+    let shared_market = Arc::new(market.clone());
     let quote_risk = targets
         .iter()
         .map(|target| {
@@ -268,7 +306,9 @@ pub fn girr_quote_delta(
                     target.risk_curve_id
                 )));
             }
-            let shocked_market = target.source.shock(market, &target.quote)?;
+            let shocked_market = target
+                .source
+                .shock(&provider, &shared_market, &target.quote)?;
             Ok(GirrQuoteRisk {
                 target: target.clone(),
                 positions: reprice_rows(portfolio, &shocked_market, pricing, &center, &affected)?,
@@ -463,7 +503,6 @@ mod tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
     use serde_json::json;
-    use std::sync::Arc;
     use time::macros::date;
 
     /// GBP-SONIA discount curve bootstrapped from 5.7% deposits at `pillars`.
@@ -792,6 +831,25 @@ mod tests {
         assert_eq!(
             finstack_quant_core::canonical::content_hash(&market).expect("unchanged hash"),
             before
+        );
+
+        // This curve has no overnight projection view to move with it.
+        let linked: Vec<_> = targets
+            .iter()
+            .cloned()
+            .map(|target| GirrQuoteTarget {
+                source: GirrQuoteSource::LinkedOis {
+                    discount_curve_id: "GBP-SONIA".into(),
+                    forward_curve_id: "GBP-SONIA-VIEW".into(),
+                },
+                ..target
+            })
+            .collect();
+        assert!(
+            girr_quote_delta(&portfolio, &market, &pricing, &linked)
+                .expect_err("unlinked projection")
+                .to_string()
+                .contains("GBP-SONIA-VIEW")
         );
 
         let original_quote = targets[0].quote.clone();

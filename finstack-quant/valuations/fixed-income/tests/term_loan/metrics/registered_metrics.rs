@@ -19,7 +19,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 /// Build a 5Y bullet 6% fixed-rate loan, optionally with an upfront fee and/or
@@ -67,7 +67,7 @@ fn term_loan(upfront_fee: Option<Money>, callable: bool) -> TermLoan {
 fn market() -> MarketContext {
     let as_of = date!(2025 - 01 - 01);
     MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
 }
 
@@ -255,6 +255,9 @@ fn oas_and_eov_match_independent_callable_loan_values() {
 
     let as_of = date!(2025 - 01 - 01);
     let mut loan = term_loan(None, true);
+    loan.instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = market();
     let pricer = TermLoanTreePricer;
     let oas_bp = pricer
@@ -285,6 +288,8 @@ fn oas_and_eov_match_independent_callable_loan_values() {
         .expect("callable at quoted OAS")
         .amount();
     let mut straight = term_loan(None, false);
+    straight.instrument_pricing_overrides.model_config =
+        loan.instrument_pricing_overrides.model_config;
     straight
         .instrument_pricing_overrides
         .market_quotes

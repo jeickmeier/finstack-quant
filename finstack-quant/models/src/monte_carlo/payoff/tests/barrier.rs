@@ -1,10 +1,10 @@
 use super::*;
-use crate::monte_carlo::traits::state_keys;
+use crate::monte_carlo::traits::StateKey;
 use finstack_quant_core::math::time_grid::TimeGrid;
 
 fn create_path_state(step: usize, time: f64, spot: f64, uniform_random: f64) -> PathState {
     let mut state = PathState::new(step, time);
-    state.set(state_keys::SPOT, spot);
+    state.set(StateKey::Spot, spot);
     state.set_uniform_random(uniform_random);
     state
 }
@@ -146,7 +146,7 @@ fn bridge_checks_start_and_every_cell_even_after_a_hit() -> Result<()> {
     p.on_event(&mut create_path_state(0, 0.0, 100.0, 0.0))?;
     let mut end = create_path_state(1, 1.0, 105.0, 0.5);
     assert!(p.on_event(&mut end).is_err());
-    end.set_key(StateKey::HestonIntegratedVariance, 0.0);
+    end.set(StateKey::HestonIntegratedVariance, 0.0);
     end.set_uniform_random(0.0);
     assert!(p.on_event(&mut end).is_err());
     end.set_uniform_random(0.5);
@@ -450,9 +450,9 @@ fn heston_crossing_uses_only_qe_integrated_variance() {
         });
         payoff.on_event(&mut create_path_state(0, 0.0, 110.0, 0.0))?;
         let mut end = create_path_state(1, 1.0, 115.0, 0.5);
-        end.set_key(StateKey::Variance, 2.0);
+        end.set(StateKey::Variance, 2.0);
         if let Some(v) = variance {
-            end.set_key(StateKey::HestonIntegratedVariance, v);
+            end.set(StateKey::HestonIntegratedVariance, v);
         }
         payoff.on_event(&mut end)?;
         payoff.value_amount(Currency::USD)
@@ -495,7 +495,7 @@ fn gbm_crossing_uses_the_declared_volatility() {
             (4, 118.0),
         ] {
             let mut state = PathState::new(step, [0., 0.25, 0.5, 0.75, 1.][step]);
-            state.set(state_keys::SPOT, spot);
+            state.set(StateKey::Spot, spot);
             if step > 0 {
                 state.set_uniform_random(0.5);
             }
@@ -543,7 +543,7 @@ fn test_bridge_uses_unshifted_barrier_no_double_correction() {
 
     // step 0: spot 105, above barrier (no initial breach).
     let mut s0 = PathState::new(0, 0.0);
-    s0.set(state_keys::SPOT, 105.0);
+    s0.set(StateKey::Spot, 105.0);
     payoff.on_event(&mut s0).expect("valid payoff event");
 
     // step 1: spot 95 — strictly below the true barrier of 100, so the
@@ -551,14 +551,14 @@ fn test_bridge_uses_unshifted_barrier_no_double_correction() {
     // 0.999 ensures the bridge probability path cannot register the hit
     // if the (wrongly) shifted barrier were used.
     let mut s1 = PathState::new(1, 0.25);
-    s1.set(state_keys::SPOT, 95.0);
+    s1.set(StateKey::Spot, 95.0);
     s1.set_uniform_random(0.999);
     payoff.on_event(&mut s1).expect("valid payoff event");
 
     // Remaining steps stay below barrier; terminal spot 95.
     for (step, spot) in [(2usize, 96.0), (3, 97.0), (4, 95.0)] {
         let mut s = PathState::new(step, [0., 0.25, 0.5, 0.75, 1.][step]);
-        s.set(state_keys::SPOT, spot);
+        s.set(StateKey::Spot, spot);
         s.set_uniform_random(0.999);
         payoff.on_event(&mut s).expect("valid payoff event");
     }

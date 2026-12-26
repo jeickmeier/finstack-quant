@@ -12,7 +12,7 @@ use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, OvernightProjection};
 use finstack_quant_core::types::IndexId;
 use time::Month;
 
@@ -100,8 +100,21 @@ fn create_test_discount_curve(base_date: Date) -> DiscountCurve {
         .expect("discount curve")
 }
 
-fn run_discount_plan(base_date: Date, quotes: Vec<MarketQuote>) -> DiscountCurve {
-    let currency = Currency::USD;
+fn discount_params(base_date: Date) -> DiscountCurveParams {
+    DiscountCurveParams {
+        curve_id: "USD-OIS".into(),
+        currency: Currency::USD,
+        base_date,
+        method: CalibrationMethod::Bootstrap,
+        interpolation: Default::default(),
+        extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        overnight_projection: None,
+        pricing_forward_id: None,
+        conventions: Default::default(),
+    }
+}
+
+fn run_discount_plan(params: DiscountCurveParams, quotes: Vec<MarketQuote>) -> DiscountCurve {
     let mut market_data = Vec::new();
     cal_utils::extend_market_data(&mut market_data, &quotes);
     let mut quote_sets: finstack_quant_core::FxHashMap<String, Vec<QuoteId>> =
@@ -116,17 +129,7 @@ fn run_discount_plan(base_date: Date, quotes: Vec<MarketQuote>) -> DiscountCurve
         steps: vec![CalibrationStep {
             id: "disc".to_string(),
             quote_set: "disc".to_string(),
-            params: StepParams::Discount(DiscountCurveParams {
-                curve_id: "USD-OIS".into(),
-                currency,
-                base_date,
-                method: CalibrationMethod::Bootstrap,
-                interpolation: Default::default(),
-                extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                overnight_projection: None,
-                pricing_forward_id: None,
-                conventions: Default::default(),
-            }),
+            params: StepParams::Discount(params),
         }],
     };
 
@@ -246,8 +249,8 @@ fn discount_curve_bootstrap_is_order_independent() {
     let mut quotes_shuffled = quotes_sorted.clone();
     quotes_shuffled.reverse();
 
-    let curve_sorted = run_discount_plan(base_date, quotes_sorted);
-    let curve_shuffled = run_discount_plan(base_date, quotes_shuffled);
+    let curve_sorted = run_discount_plan(discount_params(base_date), quotes_sorted);
+    let curve_shuffled = run_discount_plan(discount_params(base_date), quotes_shuffled);
 
     // Jan 17 spot, 32, 181 and 368-day simple USD deposits on ACT/360.
     // The independent factors use the 1e-8 par residual budget.
@@ -446,5 +449,36 @@ fn global_solve_residuals_are_keyed_by_quote_id() {
     assert_eq!(
         report.residuals.keys().cloned().collect::<BTreeSet<_>>(),
         ids(&credit_quotes)
+    );
+}
+
+/// One 4.10% one-year SOFR quote whose swap ends on Good Friday 2027, a New York
+/// business day without a SOFR fixing. The curve has one knot, on the payment date,
+/// and a flat forward to it. Its discount factor was solved outside the engine in
+/// exact decimals with both legs accruing over the same 365 days.
+#[test]
+fn sofr_swap_ending_on_good_friday_bootstraps_its_own_quote() {
+    let base_date = Date::from_calendar_date(2026, Month::March, 24).unwrap();
+    let quotes = vec![MarketQuote::Rates(RateQuote::Swap {
+        id: QuoteId::new("SOFR-1Y"),
+        index: IndexId::new("USD-SOFR-OIS"),
+        pillar: Pillar::Tenor(Tenor::parse("1Y").unwrap()),
+        rate: 0.0410,
+        spread_decimal: None,
+    })];
+    let params = DiscountCurveParams {
+        interpolation: finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        overnight_projection: Some(OvernightProjection {
+            index_id: IndexId::new("USD-SOFR-OIS"),
+            projection_curve_id: "USD-SOFR-OIS".into(),
+        }),
+        ..discount_params(base_date)
+    };
+    let curve = run_discount_plan(params, quotes);
+    let payment_date = Date::from_calendar_date(2027, Month::March, 30).unwrap();
+    let discount = curve.df_on_date(payment_date).expect("discount factor");
+    assert!(
+        (discount - 0.959_447_050_035_004_5).abs() < 1e-11,
+        "{discount}"
     );
 }

@@ -58,7 +58,7 @@ fn merton_jump_cos_price(
 }
 
 /// Register Fourier pricing functions on the models submodule.
-pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(bs_cos_price, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(vg_cos_price, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(merton_jump_cos_price, m)?)?;

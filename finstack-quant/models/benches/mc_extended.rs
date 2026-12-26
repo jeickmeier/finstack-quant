@@ -22,8 +22,7 @@ use finstack_quant_models::monte_carlo::engine::{
     FractionalPath, McEngine, McEngineConfig, McPricingInputs, simulate_path_fractional,
 };
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
-    FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
-    finite_diff_gamma_from_inputs,
+    FiniteDiffEstimate, FiniteDiffInputs, FiniteDiffUnit, finite_diff_from_inputs,
 };
 use finstack_quant_models::monte_carlo::payoff::autocallable::{
     AutocallableParams, AutocallablePayoff, FinalPayoffType,
@@ -176,7 +175,7 @@ impl Payoff for ShortRateCallPayoff {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
             let rate = state
-                .get_key(StateKey::ShortRate)
+                .get(StateKey::ShortRate)
                 .filter(|v| v.is_finite())
                 .ok_or_else(|| {
                     finstack_quant_core::Error::Validation("short-rate observation required".into())
@@ -1261,12 +1260,14 @@ fn bench_mc_greeks(c: &mut Criterion) {
             mean: d1,
             stderr: se1,
             ..
-        } = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta");
+        } = finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot)
+            .expect("CRN delta");
         let FiniteDiffEstimate {
             mean: d2,
             stderr: se2,
             ..
-        } = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta repeat");
+        } = finite_diff_from_inputs(&inputs, SPOT, 0.01, FiniteDiffUnit::CurrencyPerSpot)
+            .expect("CRN delta repeat");
         assert!(d1.is_finite() && se1.is_finite() && se1 > 0.0);
         assert!((d1 - DELTA).abs() <= 0.0422);
         assert!(se1 <= 0.010_05);
@@ -1275,8 +1276,13 @@ fn bench_mc_greeks(c: &mut Criterion) {
 
         b.iter(|| {
             black_box(
-                finite_diff_delta_from_inputs(&inputs, black_box(SPOT), black_box(0.01))
-                    .expect("bench: CRN delta"),
+                finite_diff_from_inputs(
+                    &inputs,
+                    black_box(SPOT),
+                    black_box(0.01),
+                    FiniteDiffUnit::CurrencyPerSpot,
+                )
+                .expect("bench: CRN delta"),
             )
         });
     });
@@ -1300,12 +1306,14 @@ fn bench_mc_greeks(c: &mut Criterion) {
             mean: g1,
             stderr: se1,
             ..
-        } = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma");
+        } = finite_diff_from_inputs(&inputs, SPOT, 0.02, FiniteDiffUnit::CurrencyPerSpotSquared)
+            .expect("CRN gamma");
         let FiniteDiffEstimate {
             mean: g2,
             stderr: se2,
             ..
-        } = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma repeat");
+        } = finite_diff_from_inputs(&inputs, SPOT, 0.02, FiniteDiffUnit::CurrencyPerSpotSquared)
+            .expect("CRN gamma repeat");
         assert!(g1.is_finite() && se1.is_finite() && se1 > 0.0);
         assert!((g1 - GAMMA).abs() <= 0.0103);
         assert!(se1 <= 0.001_325);
@@ -1314,8 +1322,13 @@ fn bench_mc_greeks(c: &mut Criterion) {
 
         b.iter(|| {
             black_box(
-                finite_diff_gamma_from_inputs(&inputs, black_box(SPOT), black_box(0.02))
-                    .expect("bench: CRN gamma"),
+                finite_diff_from_inputs(
+                    &inputs,
+                    black_box(SPOT),
+                    black_box(0.02),
+                    FiniteDiffUnit::CurrencyPerSpotSquared,
+                )
+                .expect("bench: CRN gamma"),
             )
         });
     });

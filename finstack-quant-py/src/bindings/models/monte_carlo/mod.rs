@@ -19,24 +19,14 @@ pub(crate) mod results;
 
 use crate::bindings::pydoc::pydoc;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
 
 /// Register the `finstack_quant.models.monte_carlo` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "monte_carlo")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "monte_carlo",
         pydoc!("finstack_quant.models.monte_carlo", "__module__"),
-    )?;
-
-    results::register(py, &m)?;
-    engine::register(py, &m)?;
-    pricers::register(py, &m)?;
-    greeks::register(py, &m)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "Estimate",
             "EuropeanPricer",
             "ExerciseBoundaryPoint",
@@ -55,9 +45,12 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "simulate_paths",
             "strong_error_table",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            results::register(m)?;
+            engine::register(m)?;
+            pricers::register(m)?;
+            greeks::register(m)?;
+            Ok(())
+        },
+    )
 }

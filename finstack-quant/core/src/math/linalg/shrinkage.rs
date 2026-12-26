@@ -133,54 +133,50 @@ struct CenteredGram {
     b: ScaledSquares,
 }
 
-fn validate_panel(observations: &[f64], t: usize, n: usize, label: &str) -> Result<()> {
+fn validate_panel(observations: &[f64], t: usize, n: usize) -> Result<()> {
     if n == 0 {
-        return Err(Error::Validation(format!("{label}: n must be >= 1")));
+        return Err(Error::Validation(
+            "ledoit_wolf_shrinkage: n must be >= 1".into(),
+        ));
     }
     if t < 2 {
         return Err(Error::Validation(format!(
-            "{label}: need at least 2 observations, got {t}"
+            "ledoit_wolf_shrinkage: need at least 2 observations, got {t}"
         )));
     }
     if t.checked_mul(n) != Some(observations.len()) {
         return Err(Error::Validation(format!(
-            "{label}: {} observations do not form a {t}x{n} panel",
+            "ledoit_wolf_shrinkage: {} observations do not form a {t}x{n} panel",
             observations.len()
         )));
     }
     if square_len(n).is_none() {
         return Err(Error::Validation(format!(
-            "{label}: a {n}x{n} covariance matrix does not fit in memory"
+            "ledoit_wolf_shrinkage: a {n}x{n} covariance matrix does not fit in memory"
         )));
     }
     if let Some(bad) = observations.iter().find(|v| !v.is_finite()) {
         return Err(Error::Validation(format!(
-            "{label}: non-finite observation {bad}"
+            "ledoit_wolf_shrinkage: non-finite observation {bad}"
         )));
     }
     if t > MAX_EXACT_COUNT || n > MAX_EXACT_COUNT {
-        return Err(Error::Validation(format!(
-            "{label}: panel dimension exceeds exact count limit"
-        )));
+        return Err(Error::Validation(
+            "ledoit_wolf_shrinkage: panel dimension exceeds exact count limit".into(),
+        ));
     }
     Ok(())
 }
 
-fn centered_gram(
-    observations: &[f64],
-    t: usize,
-    n: usize,
-    compute_shrinkage_b: bool,
-    label: &str,
-) -> Result<CenteredGram> {
-    validate_panel(observations, t, n, label)?;
+fn centered_gram(observations: &[f64], t: usize, n: usize) -> Result<CenteredGram> {
+    validate_panel(observations, t, n)?;
     let tf = t as f64;
     let mut col_lo = vec![f64::INFINITY; n];
     let mut col_hi = vec![f64::NEG_INFINITY; n];
     let mut x_cols = Vec::new();
-    x_cols
-        .try_reserve_exact(observations.len())
-        .map_err(|_| Error::Validation(format!("{label}: panel exceeds available storage")))?;
+    x_cols.try_reserve_exact(observations.len()).map_err(|_| {
+        Error::Validation("ledoit_wolf_shrinkage: panel exceeds available storage".into())
+    })?;
     x_cols.resize(observations.len(), 0.0);
     for (row_idx, row) in observations.chunks_exact(n).enumerate() {
         for (col, &v) in row.iter().enumerate() {
@@ -228,16 +224,15 @@ fn centered_gram(
     }
 
     let mut sums = Vec::new();
-    sums.try_reserve_exact(n * n)
-        .map_err(|_| Error::Validation(format!("{label}: covariance exceeds available storage")))?;
+    sums.try_reserve_exact(n * n).map_err(|_| {
+        Error::Validation("ledoit_wolf_shrinkage: covariance exceeds available storage".into())
+    })?;
     sums.resize(n * n, Pair::default());
     let mut prod_buf = Vec::new();
-    if compute_shrinkage_b {
-        prod_buf.try_reserve_exact(t).map_err(|_| {
-            Error::Validation(format!("{label}: scratch exceeds available storage"))
-        })?;
-        prod_buf.resize(t, Pair::default());
-    }
+    prod_buf.try_reserve_exact(t).map_err(|_| {
+        Error::Validation("ledoit_wolf_shrinkage: scratch exceeds available storage".into())
+    })?;
+    prod_buf.resize(t, Pair::default());
 
     let mut b = ScaledSquares::default();
     for i in 0..n {
@@ -245,31 +240,21 @@ fn centered_gram(
         for j in i..n {
             let col_j = &x_cols[j * t..(j + 1) * t];
             let mut sum = NeumaierAccumulator::new();
-            if compute_shrinkage_b {
-                for ((slot, &xi), &xj) in prod_buf.iter_mut().zip(col_i).zip(col_j) {
-                    let product = Pair::product(xi, xj);
-                    *slot = product;
-                    sum.add(product.hi)?;
-                    sum.add(product.lo)?;
-                }
-            } else {
-                for (&xi, &xj) in col_i.iter().zip(col_j) {
-                    let product = Pair::product(xi, xj);
-                    sum.add(product.hi)?;
-                    sum.add(product.lo)?;
-                }
+            for ((slot, &xi), &xj) in prod_buf.iter_mut().zip(col_i).zip(col_j) {
+                let product = Pair::product(xi, xj);
+                *slot = product;
+                sum.add(product.hi)?;
+                sum.add(product.lo)?;
             }
             let total = Pair::from_acc(sum);
             sums[i * n + j] = total;
             sums[j * n + i] = total;
-            if compute_shrinkage_b {
-                let mean = total.divided_by(tf);
-                let multiplicity = if i == j { 1.0 } else { 2.0 };
-                let pair_exp = exponents[i] + exponents[j];
-                for &prod in &prod_buf {
-                    let deviation = prod.sub(mean);
-                    b.add(deviation, pair_exp, multiplicity)?;
-                }
+            let mean = total.divided_by(tf);
+            let multiplicity = if i == j { 1.0 } else { 2.0 };
+            let pair_exp = exponents[i] + exponents[j];
+            for &prod in &prod_buf {
+                let deviation = prod.sub(mean);
+                b.add(deviation, pair_exp, multiplicity)?;
             }
         }
     }
@@ -283,12 +268,16 @@ fn centered_gram(
     })
 }
 
-fn materialize_covariance(gram: &CenteredGram, denom: f64, label: &str) -> Result<Vec<f64>> {
+/// Population sample covariance (`1 / t`) in input units.
+fn materialize_covariance(gram: &CenteredGram) -> Result<Vec<f64>> {
     let n = gram.n;
+    let tf = gram.t as f64;
     let mut covariance = Vec::new();
-    covariance
-        .try_reserve_exact(n * n)
-        .map_err(|_| Error::Validation(format!("{label}: covariance exceeds available storage")))?;
+    covariance.try_reserve_exact(n * n).map_err(|_| {
+        Error::Validation(
+            "sample_and_ledoit_wolf_covariance: covariance exceeds available storage".into(),
+        )
+    })?;
     covariance.resize(n * n, 0.0);
 
     for i in 0..n {
@@ -298,12 +287,12 @@ fn materialize_covariance(gram: &CenteredGram, denom: f64, label: &str) -> Resul
                 continue;
             }
             let pair_exp = gram.exponents[i] + gram.exponents[j];
-            let mean = sum.divided_by(denom);
+            let mean = sum.divided_by(tf);
             let value = ldexp(mean.hi, pair_exp);
             if !value.is_finite() || (value == 0.0 && mean.hi != 0.0) {
-                return Err(Error::Internal(format!(
-                    "{label}: covariance entry outside representable binary64 range"
-                )));
+                return Err(Error::Internal(
+                    "sample_and_ledoit_wolf_covariance: covariance entry outside representable binary64 range".into(),
+                ));
             }
             covariance[i * n + j] = value;
             covariance[j * n + i] = value;
@@ -372,37 +361,6 @@ fn finish_ledoit_wolf(gram: CenteredGram, multiplier: f64) -> Result<LedoitWolfR
     })
 }
 
-/// Sample covariance matrix `XᵀX / (t - ddof)` using shifted power-of-two scaling
-/// and compensated product summation.
-///
-/// # Arguments
-///
-/// * `observations` - Row-major `t × n` panel of finite observations.
-/// * `t` - Observation count (`t >= 2`).
-/// * `n` - Variable count (`n >= 1`).
-/// * `ddof` - Delta degrees of freedom (`0` for MLE/population `1/t`, `1` for unbiased `1/(t - 1)`), must satisfy `ddof < t`.
-///
-/// # Errors
-///
-/// Returns [`Error::Validation`] if dimensions are invalid, `ddof >= t`, any observation is
-/// non-finite, or buffer allocation exceeds storage limits; returns [`Error::Internal`] if a
-/// nonzero covariance entry overflows or underflows binary64.
-pub fn sample_covariance_matrix(
-    observations: &[f64],
-    t: usize,
-    n: usize,
-    ddof: usize,
-) -> Result<Vec<f64>> {
-    if ddof >= t {
-        return Err(Error::Validation(format!(
-            "sample_covariance_matrix: ddof ({ddof}) must be strictly less than observation count ({t})"
-        )));
-    }
-    let gram = centered_gram(observations, t, n, false, "sample_covariance_matrix")?;
-    let denom = (t - ddof) as f64;
-    materialize_covariance(&gram, denom, "sample_covariance_matrix")
-}
-
 /// Compute both the population sample covariance (`1 / t`) and the Ledoit–Wolf (2004)
 /// identity-target shrunk covariance in a single centered Gram pass.
 ///
@@ -417,15 +375,15 @@ pub fn sample_covariance_matrix(
 ///
 /// # Errors
 ///
-/// Returns the same validation and numerical range errors as [`ledoit_wolf_shrinkage`] and
-/// [`sample_covariance_matrix`].
+/// Returns the same validation and numerical range errors as [`ledoit_wolf_shrinkage`], and
+/// [`Error::Internal`] if a nonzero sample covariance entry overflows or underflows binary64.
 pub fn sample_and_ledoit_wolf_covariance(
     observations: &[f64],
     t: usize,
     n: usize,
 ) -> Result<(Vec<f64>, LedoitWolfResult)> {
-    let gram = centered_gram(observations, t, n, true, "ledoit_wolf_shrinkage")?;
-    let sample = materialize_covariance(&gram, t as f64, "sample_covariance_matrix")?;
+    let gram = centered_gram(observations, t, n)?;
+    let sample = materialize_covariance(&gram)?;
     let lw = finish_ledoit_wolf(gram, 1.0)?;
     Ok((sample, lw))
 }
@@ -517,6 +475,6 @@ pub fn ledoit_wolf_shrinkage_with_multiplier(
             "Ledoit-Wolf covariance multiplier must be positive and finite".into(),
         ));
     }
-    let gram = centered_gram(observations, t, n, true, "ledoit_wolf_shrinkage")?;
+    let gram = centered_gram(observations, t, n)?;
     finish_ledoit_wolf(gram, multiplier)
 }

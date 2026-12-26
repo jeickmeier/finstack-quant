@@ -30,9 +30,9 @@ use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 /// * `frequency` - Optional coupon frequency required by conventions such as
 ///   ACT/ACT (ICMA) and ACT/365L; `None` is valid for conventions without it.
 /// * `schedule` - Ordered coupon boundary/payment dates; adjacent pairs form
-///   accrual periods and the first date anchors the leg. For ICMA, the first
-///   coupon anchors one quasi-coupon grid for the entire leg, preserving EOM
-///   rolls and both front and back stubs.
+///   accrual periods and the first date anchors the leg. For ICMA, one
+///   quasi-coupon grid runs through the first coupon for the entire leg, with
+///   the roll day of the later coupons and both front and back stubs.
 ///   For ACT/365L, every adjacent pair must be a full contractual coupon;
 ///   rate or balance subintervals cannot replace its original boundaries.
 ///
@@ -53,8 +53,8 @@ pub fn fixed_leg_annuity(
         return Ok(0.0);
     }
 
-    let ref_period = frequency.and_then(|frequency| {
-        finstack_quant_cashflows::builder::icma_reference_period(
+    let grid = frequency.and_then(|frequency| {
+        finstack_quant_cashflows::builder::icma_grid_from_dates(
             day_count,
             frequency,
             schedule.iter().copied(),
@@ -76,7 +76,7 @@ pub fn fixed_leg_annuity(
             )?
         } else {
             finstack_quant_cashflows::builder::icma_year_fraction(
-                day_count, frequency, ref_period, prev, d,
+                day_count, frequency, grid, prev, d,
             )?
         };
         let p = disc.df_on_date(d)?;
@@ -425,6 +425,73 @@ fn interpolated_swap_quote_rate(
     Ok(swap_quotes.last().map(|(_, rate)| *rate))
 }
 
+/// Whether the bond repays exactly its face amount on one date.
+///
+/// Asset swap spreads are quoted on a swap with a constant notional, so they
+/// exist only for this principal profile. An amortizing, sinking or PIK bond
+/// would need an amortizing or accreting swap, which is not modelled.
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose complete contractual schedule is inspected.
+/// * `market` - Market snapshot used to project any floating coupons.
+/// * `as_of` - Publication cutoff for observed fixings.
+pub(crate) fn has_bullet_principal(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<bool> {
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    let mut redemption_date = None;
+    let mut redeemed = finstack_quant_core::money::Money::zero(bond.notional.currency());
+    for flow in schedule.get_flows() {
+        let amount = flow.get_amount();
+        if !flow.get_kind().is_principal_like() || amount.amount() == 0.0 {
+            continue;
+        }
+        if flow.get_kind() != CFKind::Notional {
+            return Ok(false);
+        }
+        // Issue funding is negative from the holder's side.
+        if amount.amount() < 0.0 {
+            continue;
+        }
+        if redemption_date.is_some_and(|date| date != flow.get_date()) {
+            return Ok(false);
+        }
+        redemption_date = Some(flow.get_date());
+        redeemed = redeemed.checked_add(amount)?;
+    }
+    Ok(redeemed == bond.notional)
+}
+
+/// Refuse an asset swap spread on a bond without [`has_bullet_principal`].
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose complete contractual schedule is inspected.
+/// * `market` - Market snapshot used to project any floating coupons.
+/// * `as_of` - Publication cutoff for observed fixings.
+///
+/// # Errors
+///
+/// Returns a validation error naming the bond when its principal amortizes,
+/// capitalizes interest or is not repaid at face on one date.
+pub(crate) fn require_bullet_principal(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<()> {
+    if has_bullet_principal(bond, market, as_of)? {
+        return Ok(());
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "asset swap spreads need a bond that repays its face amount on one date; bond '{}' \
+         amortizes, pays in kind or redeems a different amount",
+        bond.id.as_str()
+    )))
+}
+
 /// Coupon PV and independent floating-leg PV/annuity, all per original face
 /// and discounted to the settlement date. Coupon entitlement retains the
 /// original bond accrual periods, including interest earned before settlement.
@@ -441,6 +508,7 @@ pub(crate) fn settlement_asw_components(
             "ASW requires positive face and remaining payments after settlement".into(),
         ));
     }
+    require_bullet_principal(bond, market, as_of)?;
     let df_settlement = disc.df_on_date(settlement)?;
     let schedule = bond.full_cashflow_schedule(market, as_of)?;
     let ex_coupon = bond.accrual_config().ex_coupon;
@@ -450,7 +518,7 @@ pub(crate) fn settlement_asw_components(
     for flow in schedule
         .get_flows()
         .iter()
-        .filter(|flow| flow.get_date() > settlement && flow.get_kind() != CFKind::Pik)
+        .filter(|flow| flow.get_date() > settlement)
     {
         if flow.get_kind().is_coupon() {
             if let Some(rule) = &ex_coupon
@@ -461,9 +529,7 @@ pub(crate) fn settlement_asw_components(
             coupon_pv += flow.get_amount().amount() * disc.df_on_date(flow.get_date())?
                 / df_settlement
                 / bond.notional.amount();
-        } else if matches!(flow.get_kind(), CFKind::Amortization | CFKind::Notional)
-            && flow.get_amount().amount() > 0.0
-        {
+        } else if flow.get_kind() == CFKind::Notional && flow.get_amount().amount() > 0.0 {
             has_principal_flows = true;
             principal_pv += flow.get_amount().amount() * disc.df_on_date(flow.get_date())?
                 / df_settlement

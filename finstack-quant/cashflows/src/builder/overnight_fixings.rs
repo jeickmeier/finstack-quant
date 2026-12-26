@@ -6,21 +6,20 @@ use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 
-use super::index_conventions::RatePublication;
-use super::overnight::OvernightObservationSchedule;
-use super::rate_helpers::{observed_published_fixing, project_overnight_rate};
-use super::{
-    FloatingRateParams, FloatingRateSpec, OvernightRateConstraints, overnight_day_count_basis,
-};
+use super::index_conventions::{RatePublication, overnight_index_basis};
+use super::overnight::{OvernightIndexRates, OvernightObservationSchedule};
+use super::rate_helpers::project_overnight_rate;
+use super::{FloatingRateParams, FloatingRateSpec, OvernightRateConstraints};
 
 /// One overnight fixing and what it adds to a coupon.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct OvernightFixing {
     /// Business date whose benchmark rate is used.
     pub observation_date: Date,
-    /// Inclusive start of the days this fixing accrues over.
+    /// Inclusive start of the days that supply this fixing's weight. Under
+    /// observation shift these are the shifted days, not the coupon days.
     pub weight_start: Date,
-    /// Exclusive end of the days this fixing accrues over.
+    /// Exclusive end of the days that supply this fixing's weight.
     pub weight_end: Date,
     /// Calendar days in `weight_start..weight_end`; three for a normal Friday.
     pub weight_days: u32,
@@ -101,7 +100,8 @@ impl FloatingRateSpec {
     /// # Errors
     ///
     /// Returns an error if the spec is invalid or does not compound an overnight
-    /// rate, `overnight_basis` or `fixing_calendar_id` is missing or unsupported,
+    /// rate, `fixing_calendar_id` is unknown, `overnight_basis` is unsupported,
+    /// contradicts a registered index or is missing for an unregistered one,
     /// the dates are reversed, a published fixing is missing, or a later fixing
     /// needs a forward curve the market does not hold.
     pub fn overnight_fixings(
@@ -111,7 +111,7 @@ impl FloatingRateSpec {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<OvernightFixings> {
-        self.validate()?;
+        let params = FloatingRateParams::try_from(self)?;
         let method = self
             .compounding
             .filter(|method| method.is_overnight())
@@ -121,14 +121,8 @@ impl FloatingRateSpec {
                     self.index_id
                 ))
             })?;
-        let basis = overnight_day_count_basis(self.overnight_basis.ok_or_else(|| {
-            Error::Validation("overnight_fixings requires overnight_basis".into())
-        })?)?;
-        let calendar =
-            calendar_by_id_strict(self.fixing_calendar_id.as_deref().ok_or_else(|| {
-                Error::Validation("overnight_fixings requires fixing_calendar_id".into())
-            })?)?;
-        let params = FloatingRateParams::try_from(self)?;
+        let basis = overnight_index_basis(self.index_id.as_str(), self.overnight_basis)?;
+        let calendar = calendar_by_id_strict(self.get_fixing_calendar_id()?)?;
         let daily = self.applies_daily_index_bounds();
         let constraints = OvernightRateConstraints {
             application: self.overnight_index_constraints,
@@ -137,22 +131,20 @@ impl FloatingRateSpec {
         };
 
         let index_id = self.index_id.as_str();
-        let publication = RatePublication::resolve(index_id)?;
-        let published_today = market.get_fixing_published(index_id, as_of);
-        let fixings = market.get_series(fixing_series_id(index_id)).ok();
+        let as_of = market.get_information_date(as_of);
+        let index_rates = OvernightIndexRates {
+            index_id,
+            publication: RatePublication::resolve(index_id)?,
+            fixings: market.get_series(fixing_series_id(index_id)).ok(),
+            curve: None,
+            as_of,
+            published_today: market.get_fixing_published(index_id, as_of),
+        };
 
         let schedule =
             OvernightObservationSchedule::compile(accrual_start, accrual_end, method, calendar)?;
         let rows = schedule.accrue_each(basis, constraints, |slice| {
-            let observed = observed_published_fixing(
-                slice.observation_date,
-                publication.date(slice.observation_date)?,
-                fixings,
-                index_id,
-                as_of,
-                published_today,
-            )?;
-            if let Some(rate) = observed {
+            if let Some(rate) = index_rates.observed(slice.observation_date)? {
                 return Ok((rate, true));
             }
             let curve = market.get_forward(self.forward_curve_id.as_str())?;

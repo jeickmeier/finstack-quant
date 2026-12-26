@@ -24,9 +24,6 @@
       },
       "hedge_swaps": [],
       "id": "CLO-EXAMPLE",
-      "market_conditions": {
-        "refi_rate": 0.04
-      },
       "maturity": "2034-01-01",
       "pool": {
         "assets": [
@@ -96,6 +93,9 @@
       "prepayment_spec": {
         "cpr": 0.2,
         "curve": "constant"
+      },
+      "quote_compounding": {
+        "periodic": 4
       },
       "recovery_spec": {
         "rate": 0.6,

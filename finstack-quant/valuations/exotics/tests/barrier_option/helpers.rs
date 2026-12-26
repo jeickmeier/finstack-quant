@@ -4,9 +4,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::surfaces::{
-    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
-};
+use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
@@ -29,27 +27,23 @@ pub fn build_discount_curve_with_day_count(
     curve_id: &str,
     day_count: DayCount,
 ) -> DiscountCurve {
-    DiscountCurve::flat(curve_id, base_date, rate, day_count).expect("flat continuous curve")
+    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        curve_id, base_date, rate, day_count,
+    )
 }
 
-/// Build a flat vol surface.
+/// Build a flat undated vol surface.
 ///
 /// The vol surface expiries are year fractions computed assuming the standard
 /// vol surface convention (typically ACT/365F for equity options).
 pub fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
-    VolSurface::builder(vol_surface_id)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0, 5.0])
-        .secondary_values(&[50.0, 80.0, 100.0, 120.0, 150.0, 200.0])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .row(&[vol, vol, vol, vol, vol, vol])
-        .build()
-        .unwrap()
+    finstack_quant_valuations_test_support::volatility::flat_vol_surface(
+        vol_surface_id,
+        &[0.25, 0.5, 1.0, 2.0, 5.0],
+        &[50.0, 80.0, 100.0, 120.0, 150.0, 200.0],
+        vol,
+        None,
+    )
 }
 
 /// Create a down-and-out call barrier option.

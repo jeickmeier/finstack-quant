@@ -18,38 +18,18 @@ pub(crate) use merton::PyMertonModel;
 use merton::{PyAssetDynamics, PyBarrierType, PyMertonReport, merton_report};
 use paths::PySimulatedPaths;
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 use rating::PyRatingFactorTable;
 pub(crate) use recovery_hazard::{PyDynamicRecoverySpec, PyEndogenousHazardSpec};
 use toggle::PyCreditState;
 pub(crate) use toggle::PyToggleExerciseModel;
 
-pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let module = crate::bindings::module_utils::new_submodule(parent, "credit")?;
-    module.setattr(
-        "__doc__",
+pub(crate) fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "credit",
         pydoc!("finstack_quant.models.credit", "__module__"),
-    )?;
-    module.add_class::<PyAssetDynamics>()?;
-    module.add_class::<PyBarrierType>()?;
-    module.add_class::<PyMertonModel>()?;
-    module.add_class::<PyMertonReport>()?;
-    module.add_class::<PySimulatedPaths>()?;
-    module.add_class::<PyDynamicRecoverySpec>()?;
-    module.add_class::<PyEndogenousHazardSpec>()?;
-    module.add_class::<PyCreditState>()?;
-    module.add_class::<PyToggleExerciseModel>()?;
-    module.add_class::<PyRatingFactorTable>()?;
-    module.add_function(wrap_pyfunction!(merton_report, &module)?)?;
-    scoring::register(py, &module)?;
-    pd::register(py, &module)?;
-    lgd::register(py, &module)?;
-    migration::register(py, &module)?;
-    recovery_waterfall::register(py, &module)?;
-    liability_management::register(py, &module)?;
-    let all = PyList::new(
-        py,
-        [
+        &[
             "AssetDynamics",
             "CreditState",
             "DynamicRecoverySpec",
@@ -68,8 +48,25 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
             "recovery_waterfall",
             "scoring",
         ],
-    )?;
-    module.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &module)?;
-    Ok(())
+        |m| {
+            m.add_class::<PyAssetDynamics>()?;
+            m.add_class::<PyBarrierType>()?;
+            m.add_class::<PyMertonModel>()?;
+            m.add_class::<PyMertonReport>()?;
+            m.add_class::<PySimulatedPaths>()?;
+            m.add_class::<PyDynamicRecoverySpec>()?;
+            m.add_class::<PyEndogenousHazardSpec>()?;
+            m.add_class::<PyCreditState>()?;
+            m.add_class::<PyToggleExerciseModel>()?;
+            m.add_class::<PyRatingFactorTable>()?;
+            m.add_function(wrap_pyfunction!(merton_report, m)?)?;
+            scoring::register(m)?;
+            pd::register(m)?;
+            lgd::register(m)?;
+            migration::register(m)?;
+            recovery_waterfall::register(m)?;
+            liability_management::register(m)?;
+            Ok(())
+        },
+    )
 }

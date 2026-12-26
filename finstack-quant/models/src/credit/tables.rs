@@ -12,13 +12,6 @@ use finstack_quant_core::wire::serde_label;
 use finstack_quant_core::{Error, Result};
 use nalgebra::DMatrix;
 
-fn strings(name: &str, values: impl IntoIterator<Item = String>) -> TableColumn {
-    TableColumn::new(
-        name,
-        TableColumnData::NullableString(values.into_iter().map(Some).collect()),
-    )
-}
-
 // These UTF-8 columns carry variant labels or, for parameterized variants,
 // the full compact JSON specification as a single cell value.
 fn specification_cell(value: &impl serde::Serialize) -> Result<String> {
@@ -51,7 +44,10 @@ impl MasterScaleResult {
     pub fn table_from_rows(rows: &[Self]) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                strings("grade", rows.iter().map(|row| row.grade.clone())),
+                TableColumn::nullable_string_values(
+                    "grade",
+                    rows.iter().map(|row| row.grade.clone()),
+                ),
                 TableColumn::try_nullable_i64(
                     "grade_index",
                     rows.iter().map(|row| row.grade_index),
@@ -73,7 +69,10 @@ impl MasterScale {
         let rows = self.grades();
         TableEnvelope::new(
             vec![
-                strings("label", rows.iter().map(|row| row.label.clone())),
+                TableColumn::nullable_string_values(
+                    "label",
+                    rows.iter().map(|row| row.label.clone()),
+                ),
                 TableColumn::nullable_finite_f64("upper_pd", rows.iter().map(|row| row.upper_pd)),
                 TableColumn::nullable_finite_f64(
                     "central_pd",
@@ -95,7 +94,7 @@ impl WorkoutLgd {
             .collect::<Result<Vec<_>>>()?;
         TableEnvelope::new(
             vec![
-                strings("collateral_type", labels),
+                TableColumn::nullable_string_values("collateral_type", labels),
                 TableColumn::nullable_finite_f64(
                     "book_value",
                     rows.iter().map(|row| row.book_value),
@@ -114,7 +113,7 @@ impl DynamicRecoverySpec {
             vec![
                 TableColumn::nullable_finite_f64("base_recovery", [self.base_recovery()]),
                 TableColumn::nullable_finite_f64("base_notional", [self.base_notional()]),
-                strings("model", [specification_cell(self.model())?]),
+                TableColumn::nullable_string_values("model", [specification_cell(self.model())?]),
             ],
             Default::default(),
         )
@@ -128,7 +127,7 @@ impl EndogenousHazardSpec {
             vec![
                 TableColumn::nullable_finite_f64("base_hazard_rate", [self.base_hazard_rate()]),
                 TableColumn::nullable_finite_f64("base_leverage", [self.base_leverage()]),
-                strings(
+                TableColumn::nullable_string_values(
                     "leverage_hazard_map",
                     [specification_cell(self.leverage_hazard_map())?],
                 ),
@@ -155,8 +154,11 @@ impl RecoveryWaterfallResult {
 fn allocation_table(rows: &[RecoveryAllocation]) -> Result<TableEnvelope> {
     TableEnvelope::new(
         vec![
-            strings("id", rows.iter().map(|row| row.id.clone())),
-            strings("seniority", rows.iter().map(|row| row.seniority.clone())),
+            TableColumn::nullable_string_values("id", rows.iter().map(|row| row.id.clone())),
+            TableColumn::nullable_string_values(
+                "seniority",
+                rows.iter().map(|row| row.seniority.clone()),
+            ),
             TableColumn::new(
                 "priority",
                 TableColumnData::NullableInt64(
@@ -198,8 +200,14 @@ impl MertonModel {
                 TableColumn::nullable_finite_f64("debt_barrier", [self.debt_barrier()]),
                 TableColumn::nullable_finite_f64("risk_free_rate", [self.risk_free_rate()]),
                 TableColumn::nullable_finite_f64("payout_rate", [self.payout_rate()]),
-                strings("barrier_type", [specification_cell(self.barrier_type())?]),
-                strings("dynamics", [specification_cell(self.dynamics())?]),
+                TableColumn::nullable_string_values(
+                    "barrier_type",
+                    [specification_cell(self.barrier_type())?],
+                ),
+                TableColumn::nullable_string_values(
+                    "dynamics",
+                    [specification_cell(self.dynamics())?],
+                ),
             ],
             Default::default(),
         )
@@ -266,26 +274,11 @@ impl LeverageImpact {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "pre_total_debt",
-                    TableColumnData::Float64(vec![self.pre_total_debt]),
-                ),
-                TableColumn::new(
-                    "post_total_debt",
-                    TableColumnData::Float64(vec![self.post_total_debt]),
-                ),
-                TableColumn::new(
-                    "pre_leverage",
-                    TableColumnData::Float64(vec![self.pre_leverage]),
-                ),
-                TableColumn::new(
-                    "post_leverage",
-                    TableColumnData::Float64(vec![self.post_leverage]),
-                ),
-                TableColumn::new(
-                    "leverage_reduction",
-                    TableColumnData::Float64(vec![self.leverage_reduction]),
-                ),
+                TableColumn::float64("pre_total_debt", [self.pre_total_debt]),
+                TableColumn::float64("post_total_debt", [self.post_total_debt]),
+                TableColumn::float64("pre_leverage", [self.pre_leverage]),
+                TableColumn::float64("post_leverage", [self.post_leverage]),
+                TableColumn::float64("leverage_reduction", [self.leverage_reduction]),
             ],
             Default::default(),
         )
@@ -304,22 +297,16 @@ impl LmeAnalysis {
         TableEnvelope::new(
             vec![
                 TableColumn::new("lme_type", TableColumnData::String(vec![lme_type])),
-                TableColumn::new("cost", TableColumnData::Float64(vec![self.cost])),
-                TableColumn::new(
-                    "notional_reduction",
-                    TableColumnData::Float64(vec![self.notional_reduction]),
-                ),
-                TableColumn::new(
-                    "discount_capture",
-                    TableColumnData::Float64(vec![self.discount_capture]),
-                ),
+                TableColumn::float64("cost", [self.cost]),
+                TableColumn::float64("notional_reduction", [self.notional_reduction]),
+                TableColumn::float64("discount_capture", [self.discount_capture]),
                 TableColumn::new(
                     "discount_capture_fraction",
                     TableColumnData::NullableFloat64(vec![self.discount_capture_fraction]),
                 ),
-                TableColumn::new(
+                TableColumn::float64(
                     "remaining_holder_impact_fraction",
-                    TableColumnData::Float64(vec![self.remaining_holder_impact_fraction]),
+                    [self.remaining_holder_impact_fraction],
                 ),
                 TableColumn::new(
                     "pre_total_debt",
@@ -358,7 +345,7 @@ impl ScoringResult {
         TableEnvelope::new(
             vec![
                 TableColumn::new("model", TableColumnData::String(vec![self.model.clone()])),
-                TableColumn::new("score", TableColumnData::Float64(vec![self.score])),
+                TableColumn::float64("score", [self.score]),
                 TableColumn::new("zone", TableColumnData::String(vec![zone])),
                 TableColumn::new(
                     "implied_pd",
@@ -392,11 +379,8 @@ impl SimulatedPaths {
         TableEnvelope::new(
             vec![
                 TableColumn::new("path", TableColumnData::Int64(path_col)),
-                TableColumn::new("time", TableColumnData::Float64(time_col)),
-                TableColumn::new(
-                    "asset_value",
-                    TableColumnData::Float64(self.asset_values.clone()),
-                ),
+                TableColumn::float64("time", time_col),
+                TableColumn::float64("asset_value", self.asset_values.clone()),
             ],
             Default::default(),
         )
@@ -412,13 +396,10 @@ impl BetaRecovery {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                TableColumn::new("mean", TableColumnData::Float64(vec![self.mean()])),
-                TableColumn::new("std_dev", TableColumnData::Float64(vec![self.std_dev()])),
-                TableColumn::new("alpha", TableColumnData::Float64(vec![self.alpha()])),
-                TableColumn::new(
-                    "beta_param",
-                    TableColumnData::Float64(vec![self.beta_param()]),
-                ),
+                TableColumn::float64("mean", [self.mean()]),
+                TableColumn::float64("std_dev", [self.std_dev()]),
+                TableColumn::float64("alpha", [self.alpha()]),
+                TableColumn::float64("beta_param", [self.beta_param()]),
             ],
             Default::default(),
         )
@@ -434,15 +415,9 @@ impl WorkoutLgdResult {
     pub fn to_table(&self) -> Result<TableEnvelope> {
         TableEnvelope::new(
             vec![
-                TableColumn::new(
-                    "net_recovery",
-                    TableColumnData::Float64(vec![self.net_recovery]),
-                ),
-                TableColumn::new("lgd", TableColumnData::Float64(vec![self.lgd])),
-                TableColumn::new(
-                    "recovery_rate",
-                    TableColumnData::Float64(vec![self.recovery_rate]),
-                ),
+                TableColumn::float64("net_recovery", [self.net_recovery]),
+                TableColumn::float64("lgd", [self.lgd]),
+                TableColumn::float64("recovery_rate", [self.recovery_rate]),
             ],
             Default::default(),
         )
@@ -458,7 +433,7 @@ fn labelled_square_table(scale: &RatingScale, data: &DMatrix<f64>) -> Result<Tab
     ));
     for (col, label) in labels.into_iter().enumerate() {
         let values: Vec<f64> = (0..data.nrows()).map(|row| data[(row, col)]).collect();
-        columns.push(TableColumn::new(label, TableColumnData::Float64(values)));
+        columns.push(TableColumn::float64(label, values));
     }
     TableEnvelope::new(columns, Default::default())
 }

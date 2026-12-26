@@ -120,6 +120,22 @@ impl ScaledFloat {
         )
     }
 
+    /// Multiply two scaled values without losing the rounding error.
+    ///
+    /// Returns the rounded product and its exact error, which sum to the
+    /// product. Both belong in one compensated sum when products cancel.
+    ///
+    /// # Arguments
+    ///
+    /// * `rhs` - Right-hand factor.
+    #[must_use]
+    pub fn mul_exact(self, rhs: Self) -> [Self; 2] {
+        let product = self.significand * rhs.significand;
+        let error = self.significand.mul_add(rhs.significand, -product);
+        let exponent = self.exponent.saturating_add(rhs.exponent);
+        [product, error].map(|part| Self::normalize(part, exponent))
+    }
+
     /// Divide `self` by `rhs` in exponent-separated form.
     ///
     /// # Arguments
@@ -325,6 +341,9 @@ impl ScaledSum {
 
 /// Compensated dot product between a binary64 slice and a [`ScaledFloat`] slice.
 ///
+/// The rounding error of every product enters the sum, so the result is as
+/// accurate as one computed in twice the working precision and then rounded.
+///
 /// # Arguments
 ///
 /// * `lhs` - Left slice in binary64 units (must match `rhs` length).
@@ -349,7 +368,7 @@ pub fn scaled_float_dot(lhs: &[f64], rhs: &[ScaledFloat]) -> Result<ScaledFloat>
     scaled_float_sum(
         lhs.iter()
             .zip(rhs)
-            .map(|(&a, &b)| ScaledFloat::new(a).mul_scaled(b)),
+            .flat_map(|(&a, &b)| ScaledFloat::new(a).mul_exact(b)),
     )
 }
 
@@ -428,6 +447,21 @@ pub fn huber_weight(residual: f64, threshold: ScaledFloat) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_products_survive_cancellation_in_a_dot_product() {
+        // (1 + 2^-30)^2 = 1 + 2^-29 + 2^-60; the last term does not fit.
+        let x = 1.0 + 2f64.powi(-30);
+        let [product, error] = ScaledFloat::new(x).mul_exact(ScaledFloat::new(x));
+        assert_eq!(product.to_f64().unwrap(), 1.0 + 2f64.powi(-29));
+        assert_eq!(error.to_f64().unwrap(), 2f64.powi(-60));
+        let [_, none] = ScaledFloat::new(3.0).mul_exact(ScaledFloat::new(-0.5));
+        assert!(none.is_zero());
+
+        let rhs = [x, 1.0, 2f64.powi(-29)].map(ScaledFloat::new);
+        let dot = scaled_float_dot(&[x, -1.0, -1.0], &rhs).unwrap();
+        assert_eq!(dot.to_f64().unwrap(), 2f64.powi(-60));
+    }
 
     #[test]
     fn invalid_scaled_values_never_become_zero() {

@@ -22,41 +22,16 @@ use matrix::{
     simulate_portfolio_loss, validate_correlation_matrix,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 use recovery::{PyRecoveryModel, PyRecoverySpec};
 
 /// Register the `correlation` submodule on the parent module.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "correlation")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "correlation",
         pydoc!("finstack_quant.models.correlation", "__module__"),
-    )?;
-
-    m.add_class::<PyCopulaSpec>()?;
-    m.add_class::<PyCopula>()?;
-    m.add_class::<PyRecoverySpec>()?;
-    m.add_class::<PyRecoveryModel>()?;
-    m.add_class::<PyLatentFactorSpec>()?;
-    m.add_class::<PyLatentFactorKind>()?;
-    m.add_class::<PyLatentSingleFactor>()?;
-    m.add_class::<PyLatentTwoFactor>()?;
-    m.add_class::<PyLatentMultiFactor>()?;
-    m.add_class::<PyCorrelatedBernoulli>()?;
-    m.add_class::<PyCreditExposure>()?;
-    m.add_class::<PyPortfolioLossConfig>()?;
-    m.add_class::<PyPortfolioLossResult>()?;
-    m.add_class::<PyTrancheLossStatistics>()?;
-    m.add("MAX_PORTFOLIO_LOSS_PATHS", corr::MAX_PORTFOLIO_LOSS_PATHS)?;
-    m.add_function(wrap_pyfunction!(correlation_bounds, &m)?)?;
-    m.add_function(wrap_pyfunction!(validate_correlation_matrix, &m)?)?;
-    m.add_function(wrap_pyfunction!(nearest_correlation, &m)?)?;
-    m.add_function(wrap_pyfunction!(cholesky_correlation, &m)?)?;
-    m.add_function(wrap_pyfunction!(simulate_portfolio_loss, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "MAX_PORTFOLIO_LOSS_PATHS",
             "Copula",
             "CopulaSpec",
@@ -78,10 +53,28 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "simulate_portfolio_loss",
             "validate_correlation_matrix",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            m.add_class::<PyCopulaSpec>()?;
+            m.add_class::<PyCopula>()?;
+            m.add_class::<PyRecoverySpec>()?;
+            m.add_class::<PyRecoveryModel>()?;
+            m.add_class::<PyLatentFactorSpec>()?;
+            m.add_class::<PyLatentFactorKind>()?;
+            m.add_class::<PyLatentSingleFactor>()?;
+            m.add_class::<PyLatentTwoFactor>()?;
+            m.add_class::<PyLatentMultiFactor>()?;
+            m.add_class::<PyCorrelatedBernoulli>()?;
+            m.add_class::<PyCreditExposure>()?;
+            m.add_class::<PyPortfolioLossConfig>()?;
+            m.add_class::<PyPortfolioLossResult>()?;
+            m.add_class::<PyTrancheLossStatistics>()?;
+            m.add("MAX_PORTFOLIO_LOSS_PATHS", corr::MAX_PORTFOLIO_LOSS_PATHS)?;
+            m.add_function(wrap_pyfunction!(correlation_bounds, m)?)?;
+            m.add_function(wrap_pyfunction!(validate_correlation_matrix, m)?)?;
+            m.add_function(wrap_pyfunction!(nearest_correlation, m)?)?;
+            m.add_function(wrap_pyfunction!(cholesky_correlation, m)?)?;
+            m.add_function(wrap_pyfunction!(simulate_portfolio_loss, m)?)?;
+            Ok(())
+        },
+    )
 }

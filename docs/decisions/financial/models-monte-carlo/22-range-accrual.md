@@ -202,8 +202,8 @@ It already preserves distinct dated forwards when model times tie.
 Its static and MC branches classify live dates differently when
 the model clock collapses. The [shared terms](../../../../finstack-quant/valuations/exotics/src/exotics/range_accrual/types.rs)
 require distinct ordered contractual dates but skip historical-count
-coverage validation for a fresh prefix. The asset bands labelled
-relative to initial spot currently use valuation spot. Both asset
+coverage validation for a fresh prefix. Relative asset bands use
+the booked inception level (2026-12-22). Both asset
 routes can return zero on or after payment before checking the full
 request. The [callable rate payoff](../../../../finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/pricer.rs)
 is a separate production implementation.

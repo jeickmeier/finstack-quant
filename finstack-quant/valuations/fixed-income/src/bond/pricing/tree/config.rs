@@ -252,8 +252,6 @@ pub(crate) struct TreePricerConfig {
 
     /// Optional discount curve used only for tree/OAS calibration.
     pub tree_discount_curve_id: Option<CurveId>,
-    /// Quote convention used for OAS inputs and outputs.
-    pub oas_quote_compounding: Compounding,
     /// Per-node compounding convention for the short-rate tree.
     pub tree_compounding: Compounding,
 }
@@ -471,7 +469,6 @@ fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePrice
         tree_steps: model.tree_steps.unwrap_or(100),
         tree_model,
         tree_discount_curve_id: model.tree_discount_curve_id.clone(),
-        oas_quote_compounding: model.oas_quote_compounding,
         tree_compounding,
     }
 }

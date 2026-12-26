@@ -1,6 +1,6 @@
 //! Recovery model enum, specification enum, and input validation.
 
-use super::{ConstantRecovery, CorrelatedRecovery};
+use super::CorrelatedRecovery;
 use crate::correlation::{Error, Result};
 
 /// Concrete recovery rate model for credit portfolio pricing.
@@ -10,7 +10,10 @@ use crate::correlation::{Error, Result};
 #[derive(Debug, Clone, Copy)]
 pub enum RecoveryModel {
     /// Fixed recovery rate invariant to market state.
-    Constant(ConstantRecovery),
+    Constant {
+        /// Recovery rate in [0, 1].
+        rate: f64,
+    },
     /// Logistic-normal recovery correlated with the systematic factor.
     Correlated(CorrelatedRecovery),
 }
@@ -26,7 +29,7 @@ impl RecoveryModel {
     /// The unconditional recovery rate in decimal form.
     pub fn expected_recovery(&self) -> f64 {
         match self {
-            Self::Constant(model) => model.expected_recovery(),
+            Self::Constant { rate } => *rate,
             Self::Correlated(model) => model.expected_recovery(),
         }
     }
@@ -50,7 +53,10 @@ impl RecoveryModel {
     /// error if conditional integration fails.
     pub fn conditional_recovery(&self, market_factor: f64) -> Result<f64> {
         match self {
-            Self::Constant(model) => model.conditional_recovery(market_factor),
+            Self::Constant { rate } => {
+                validate_finite_recovery_input("market_factor", market_factor)?;
+                Ok(*rate)
+            }
             Self::Correlated(model) => model.conditional_recovery(market_factor),
         }
     }
@@ -87,7 +93,11 @@ impl RecoveryModel {
     /// Returns a validation error if either factor is non-finite.
     pub fn sample_recovery(&self, market_factor: f64, idiosyncratic_normal: f64) -> Result<f64> {
         match self {
-            Self::Constant(model) => model.sample_recovery(market_factor, idiosyncratic_normal),
+            Self::Constant { rate } => {
+                validate_finite_recovery_input("market_factor", market_factor)?;
+                validate_finite_recovery_input("idiosyncratic_normal", idiosyncratic_normal)?;
+                Ok(*rate)
+            }
             Self::Correlated(model) => model.sample_recovery(market_factor, idiosyncratic_normal),
         }
     }
@@ -97,7 +107,7 @@ impl RecoveryModel {
     /// False for constant distributions and perfect systematic correlation.
     pub fn has_idiosyncratic_dispersion(&self) -> bool {
         match self {
-            Self::Constant(model) => model.has_idiosyncratic_dispersion(),
+            Self::Constant { .. } => false,
             Self::Correlated(model) => model.has_idiosyncratic_dispersion(),
         }
     }
@@ -109,7 +119,7 @@ impl RecoveryModel {
     /// The unconditional LGD in decimal form.
     pub fn lgd(&self) -> f64 {
         match self {
-            Self::Constant(model) => model.lgd(),
+            Self::Constant { rate } => 1.0 - rate,
             Self::Correlated(model) => model.lgd(),
         }
     }
@@ -129,7 +139,7 @@ impl RecoveryModel {
     /// Propagates validation and computation errors from conditional recovery.
     pub fn conditional_lgd(&self, market_factor: f64) -> Result<f64> {
         match self {
-            Self::Constant(model) => model.conditional_lgd(market_factor),
+            Self::Constant { .. } => Ok(1.0 - self.conditional_recovery(market_factor)?),
             Self::Correlated(model) => model.conditional_lgd(market_factor),
         }
     }
@@ -143,7 +153,7 @@ impl RecoveryModel {
     /// The recovery-volatility scale in decimal form.
     pub fn recovery_volatility(&self) -> f64 {
         match self {
-            Self::Constant(model) => model.recovery_volatility(),
+            Self::Constant { .. } => 0.0,
             Self::Correlated(model) => model.recovery_volatility(),
         }
     }
@@ -155,7 +165,7 @@ impl RecoveryModel {
     /// A static human-readable model name.
     pub fn model_name(&self) -> &'static str {
         match self {
-            Self::Constant(model) => model.model_name(),
+            Self::Constant { .. } => "Constant Recovery",
             Self::Correlated(model) => model.model_name(),
         }
     }
@@ -168,7 +178,7 @@ impl RecoveryModel {
     /// scales are constant even if configured with a non-zero local scale.
     pub fn is_stochastic(&self) -> bool {
         match self {
-            Self::Constant(model) => model.is_stochastic(),
+            Self::Constant { .. } => false,
             Self::Correlated(model) => model.is_stochastic(),
         }
     }
@@ -354,7 +364,8 @@ impl RecoverySpec {
     pub fn build(&self) -> Result<RecoveryModel> {
         Ok(match self {
             RecoverySpec::Constant { rate } => {
-                RecoveryModel::Constant(ConstantRecovery::new(*rate)?)
+                self.validate()?;
+                RecoveryModel::Constant { rate: *rate }
             }
             RecoverySpec::MarketCorrelated {
                 mean_recovery,
@@ -398,4 +409,18 @@ pub(super) fn validate_recovery_input(field: &str, value: f64, min: f64, max: f6
             requirement: format!("must be in [{min}, {max}]"),
         })
     }
+}
+
+/// Scale an exact zero or a representable LGD without losing a positive payment.
+pub(in crate::correlation) fn fixed_loss_amount(
+    notional: f64,
+    lgd: f64,
+) -> finstack_quant_core::Result<f64> {
+    let amount = notional * lgd;
+    if amount == 0.0 && notional > 0.0 && lgd > 0.0 {
+        return Err(crate::invalid_input(
+            "positive fixed loss cannot be represented",
+        ));
+    }
+    Ok(amount)
 }

@@ -563,30 +563,32 @@ fn rejects_non_increasing_times() {
 }
 
 #[test]
-fn rejects_non_finite_inputs() {
-    let target = TestTarget::new(vec![f64::NAN], vec![f64::INFINITY], vec![0.0]);
+fn rejects_non_finite_or_zero_time_inputs() {
     let quotes = vec![0usize];
     let config = CalibrationConfig {
         solver: crate::SolverConfig::default().with_tolerance(1.0),
         ..Default::default()
     };
 
-    let err = optimize(
-        &target,
-        &quotes,
-        &config,
-        config.discount_curve.validation_tolerance,
-        true,
-    )
-    .expect_err("should fail");
-    let Error::Calibration { message, .. } = err else {
-        unreachable!("non-finite inputs should return a Calibration error");
-    };
-    assert!(
-        message.contains("non-negative finite times") || message.contains("finite initial guesses"),
-        "unexpected message: {}",
-        message
-    );
+    for (time, guess, expected) in [
+        (f64::NAN, f64::INFINITY, "positive finite times"),
+        (0.0, 0.0, "positive finite times"),
+        (1.0, f64::INFINITY, "finite initial guesses"),
+    ] {
+        let target = TestTarget::new(vec![time], vec![guess], vec![0.0]);
+        let err = optimize(
+            &target,
+            &quotes,
+            &config,
+            config.discount_curve.validation_tolerance,
+            true,
+        )
+        .expect_err("should fail");
+        let Error::Calibration { message, .. } = err else {
+            unreachable!("invalid inputs should return a Calibration error");
+        };
+        assert!(message.contains(expected), "unexpected message: {message}");
+    }
 }
 
 #[test]

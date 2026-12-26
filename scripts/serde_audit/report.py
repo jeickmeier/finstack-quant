@@ -3,7 +3,7 @@
 The scanner is a conservative, module-aware Rust lexer rather than a full
 compiler frontend. It follows file and inline module visibility, public
 re-exports, public type aliases, qualified/imported crate-wide manual impls,
-ordinary derives, and ``cfg_attr(..., derive(...))``.
+core's ``checked_wire!``, ordinary derives, and ``cfg_attr(..., derive(...))``.
 
 Limitations are deliberate and fail-closed for the maintained contract set:
 macro-generated declarations are not expanded, ambiguous unqualified impl

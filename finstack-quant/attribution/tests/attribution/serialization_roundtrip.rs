@@ -445,9 +445,9 @@ fn test_attribution_factor_roundtrip() {
 #[test]
 fn test_model_params_snapshot_structured_credit_roundtrip() {
     let snapshot = ModelParamsSnapshot::StructuredCredit {
-        prepayment_spec: PrepaymentModelSpec::psa(1.5),
-        default_spec: DefaultModelSpec::constant_cdr(0.02),
-        recovery_spec: RecoveryModelSpec::with_lag(0.60, 12),
+        prepayment_spec: PrepaymentModelSpec::psa(1.5).expect("valid model"),
+        default_spec: DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
+        recovery_spec: RecoveryModelSpec::with_lag(0.60, 12).expect("valid model"),
     };
 
     let json = serde_json::to_string(&snapshot).unwrap();
@@ -460,10 +460,16 @@ fn test_model_params_snapshot_structured_credit_roundtrip() {
     } = deserialized
     {
         // Verify prepayment
-        assert_eq!(prepayment_spec, PrepaymentModelSpec::psa(1.5));
+        assert_eq!(
+            prepayment_spec,
+            PrepaymentModelSpec::psa(1.5).expect("valid model")
+        );
 
         // Verify default
-        assert_eq!(default_spec, DefaultModelSpec::constant_cdr(0.02));
+        assert_eq!(
+            default_spec,
+            DefaultModelSpec::constant_cdr(0.02).expect("valid model")
+        );
 
         // Verify recovery
         assert_eq!(recovery_spec.rate, 0.60);
@@ -535,9 +541,9 @@ fn test_attribution_method_json_structure() {
 #[test]
 fn test_model_params_snapshot_json_structure() {
     let snapshot = ModelParamsSnapshot::StructuredCredit {
-        prepayment_spec: PrepaymentModelSpec::psa(1.0),
-        default_spec: DefaultModelSpec::constant_cdr(0.02),
-        recovery_spec: RecoveryModelSpec::with_lag(0.60, 12),
+        prepayment_spec: PrepaymentModelSpec::psa(1.0).expect("valid model"),
+        default_spec: DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
+        recovery_spec: RecoveryModelSpec::with_lag(0.60, 12).expect("valid model"),
     };
 
     let json = serde_json::to_value(&snapshot).unwrap();

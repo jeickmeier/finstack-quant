@@ -97,11 +97,10 @@ use finstack_quant_core::{Error, Result};
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn simulate_paths(spec: &PathSimulationSpec) -> Result<PathSummary> {
-    let parallel = crate::monte_carlo::registry::embedded_defaults()?
-        .rust
-        .engine
-        .use_parallel;
-    dispatch(spec, parallel)
+    dispatch(
+        spec,
+        crate::monte_carlo::generated_defaults::ENGINE_DEFAULTS.use_parallel,
+    )
 }
 
 /// Strong error of several schemes at several step counts against the exact step.
@@ -197,40 +196,27 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             spec.process.tag()
         )));
     }
+    // Run `$process` with the scheme type listed for the requested `SchemeSpec`.
+    macro_rules! run {
+        ($process:expr, $x0:expr, $noise:expr, [$($scheme:ident => $disc:expr),+]) => {
+            $(if spec.scheme == SchemeSpec::$scheme {
+                simulate_with_noise(&$process, &$disc, spec, $x0, parallel, $noise)
+            } else)+ {
+                unsupported()
+            }
+        };
+    }
     match &spec.process {
         ProcessSpec::Gbm(p) => {
             let process = GbmProcess::new(GbmParams::new(p.r, p.q, p.sigma)?);
-            match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &ExactGbm::new(), spec, x0, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                SchemeSpec::LogEuler => {
-                    simulate_with_noise(&process, &LogEuler, spec, x0, parallel, None)
-                }
-                SchemeSpec::Milstein => {
-                    simulate_with_noise(&process, &Milstein, spec, x0, parallel, None)
-                }
-            }
+            run!(process, x0, None, [Default => ExactGbm::new(), Euler => EulerMaruyama, LogEuler => LogEuler, Milstein => Milstein])
         }
         ProcessSpec::GbmWithDividends { params, dividends } => {
             let process = GbmWithDividends::new(
                 GbmParams::new(params.r, params.q, params.sigma)?,
                 dividends.clone(),
             )?;
-            match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &ExactGbmWithDividends::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    None,
-                ),
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => ExactGbmWithDividends::new()])
         }
         ProcessSpec::MultiGbm {
             assets,
@@ -241,29 +227,11 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                 .map(|p| GbmParams::new(p.r, p.q, p.sigma))
                 .collect::<Result<Vec<_>>>()?;
             let process = MultiGbmProcess::new(assets, correlation.clone())?;
-            match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &ExactMultiGbm::new(), spec, x0, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                SchemeSpec::LogEuler => {
-                    simulate_with_noise(&process, &LogEuler, spec, x0, parallel, None)
-                }
-                SchemeSpec::Milstein => {
-                    simulate_with_noise(&process, &Milstein, spec, x0, parallel, None)
-                }
-            }
+            run!(process, x0, None, [Default => ExactMultiGbm::new(), Euler => EulerMaruyama, LogEuler => LogEuler, Milstein => Milstein])
         }
         ProcessSpec::Brownian(p) => {
             let process = BrownianProcess::new(BrownianParams::new(p.mu, p.sigma)?);
-            match spec.scheme {
-                SchemeSpec::Default | SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
         }
         ProcessSpec::MultiBrownian {
             mus,
@@ -272,53 +240,22 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
         } => {
             let process =
                 MultiBrownianProcess::new(mus.clone(), sigmas.clone(), correlation.clone())?;
-            match spec.scheme {
-                SchemeSpec::Default | SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
         }
         ProcessSpec::MultiOu(p) => {
             p.validate()?;
             let process = MultiOuProcess::new(p.clone());
-            match spec.scheme {
-                SchemeSpec::Default | SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => EulerMaruyama, Euler => EulerMaruyama])
         }
         ProcessSpec::HullWhite1F(p) => {
             let process = HullWhite1FProcess::new(p.clone());
-            match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &ExactHullWhite1F::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    None,
-                ),
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => ExactHullWhite1F::new(), Euler => EulerMaruyama])
         }
         ProcessSpec::Cir(p) => {
             let process =
                 crate::monte_carlo::process::cir::CirParams::new(p.kappa, p.theta, p.sigma)
                     .map(CirProcess::new)?;
-            match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &QeCir::new(), spec, x0, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => QeCir::new(), Euler => EulerMaruyama])
         }
         ProcessSpec::CirPlusPlus {
             params,
@@ -345,15 +282,8 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                     process.shift_at_time(0.0)
                 )));
             }
-            let mut summary = match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &QeCir::new(), spec, &factor0, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, &factor0, parallel, None)
-                }
-                _ => unsupported(),
-            }?;
+            let mut summary =
+                run!(process, &factor0, None, [Default => QeCir::new(), Euler => EulerMaruyama])?;
             let stride = summary.times.len();
             for path in summary.values.chunks_mut(stride) {
                 // Time zero is the caller's short rate exactly, not a
@@ -381,15 +311,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
             )
             .map(HestonProcess::new)?;
             let initial = heston_initial_state(spec, p.model.v0)?;
-            match spec.scheme {
-                SchemeSpec::Default => {
-                    simulate_with_noise(&process, &QeHeston::new(), spec, &initial, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, &initial, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, &initial, None, [Default => QeHeston::new(), Euler => EulerMaruyama])
         }
         ProcessSpec::SchwartzSmith(p) => {
             let params = SchwartzSmithParams::new(p.kappa, p.sigma_x, p.mu_y, p.sigma_y, p.rho_xy)?
@@ -401,62 +323,21 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
                 x0.first().copied().unwrap_or(f64::NAN),
                 x0.get(1).copied().unwrap_or(f64::NAN),
             );
-            match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &ExactSchwartzSmith::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    None,
-                ),
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => ExactSchwartzSmith::new(), Euler => EulerMaruyama])
         }
         ProcessSpec::LocalVol(p) => {
             let process = LocalVolProcess::new(p.clone())?;
-            match spec.scheme {
-                SchemeSpec::Default | SchemeSpec::LogEuler => {
-                    simulate_with_noise(&process, &LogEuler, spec, x0, parallel, None)
-                }
-                SchemeSpec::Euler => {
-                    simulate_with_noise(&process, &EulerMaruyama, spec, x0, parallel, None)
-                }
-                SchemeSpec::Milstein => unsupported(),
-            }
+            run!(process, x0, None, [Default => LogEuler, LogEuler => LogEuler, Euler => EulerMaruyama])
         }
         ProcessSpec::Lmm(p) => {
             p.validate()?;
             let process = LmmProcess::new(p.clone());
-            match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &LmmPredictorCorrector::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    None,
-                ),
-                _ => unsupported(),
-            }
+            run!(process, x0, None, [Default => LmmPredictorCorrector::new()])
         }
         ProcessSpec::RoughBergomi(p) => {
             let params = RoughBergomiParams::new(p.r, p.q, p.hurst, p.eta, p.rho, p.xi.clone())?;
             let process = RoughBergomiProcess::new(params);
-            match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &RoughBergomiEuler::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())),
-                ),
-                _ => unsupported(),
-            }
+            run!(process, x0, Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())), [Default => RoughBergomiEuler::new()])
         }
         ProcessSpec::RoughHeston(p) => {
             p.validate()?;
@@ -482,17 +363,7 @@ pub(super) fn dispatch(spec: &PathSimulationSpec, parallel: bool) -> Result<Path
         ProcessSpec::CheyetteRough(p) => {
             p.validate()?;
             let process = CheyetteRoughVolProcess::new(p.clone());
-            let mut summary = match spec.scheme {
-                SchemeSpec::Default => simulate_with_noise(
-                    &process,
-                    &CheyetteRoughEuler::new(),
-                    spec,
-                    x0,
-                    parallel,
-                    Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())),
-                ),
-                _ => unsupported(),
-            }?;
+            let mut summary = run!(process, x0, Some((spec.fbm.unwrap_or_default(), p.hurst.get_value())), [Default => CheyetteRoughEuler::new()])?;
             // The raw state, not the short rate `x + φ(t)` the process
             // metadata describes.
             summary.factor_names = vec!["x".to_string(), "y".to_string()];

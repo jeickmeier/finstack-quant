@@ -217,6 +217,19 @@
     [Metric basis and aggregation](metric-orchestration.md#accepted-decision-for-checked-metric-orchestration-and-reporting),
     [attribution carry ownership](../attribution/03-total-return-carry.md).
 
+## Implementation update on 2026-12-22
+
+`Instrument::horizon_observed_state` separates the two things a horizon can hold:
+the levels observed on the way and the volatility quote clock. Theta holds both.
+P&L attribution holds only what belongs to the families it keeps at the opening.
+`MarketContext::get_fixings_known_through` tells a cashflow builder whether the
+market records what happened up to a date. A payment due by then uses the recorded
+level and fails without it, and a later one is projected.
+
+An NDF, a commodity forward and a total return swap use a recorded level only from
+its own date. A recorded fixing no longer replaces the forward, or removes the FX01,
+before the fixing date.
+
 ## Amendment 2026-12-21: quoted prices in carry and breakeven
 
 Implements the shared holder experiment of items 2 and 9 for quoted

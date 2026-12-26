@@ -32,6 +32,9 @@
           "ratio": 10000.0
         },
         "credit_curve_id": "ACME-HAZARD",
+        "quote_compounding": {
+          "periodic": 2
+        },
         "discount_curve_id": "USD-OIS",
         "div_yield_id": "ACME-DIVYIELD",
         "id": "USD-CONVERTIBLE-TF-ITM-3Y",

@@ -513,7 +513,7 @@ fn ois_control_explicit_forward_sources_match_dated_references() {
         emit(
             &format!("ois_p3/{label}"),
             json!({
-                "fixture": {"instrument": swap, "market": market, "as_of": as_of.to_string(), "source": "forward", "forward_id": "USD-SOFR-OIS", "fixing_calendar": "usny", "payment_calendar": "weekends_only"},
+                "fixture": {"instrument": swap, "market": market, "as_of": as_of.to_string(), "source": "forward", "forward_id": "USD-SOFR-OIS", "fixing_calendar": "usny", "payment_calendar": "usny"},
                 "result": record, "risk": risk,
             "forward_only_bump":{"width_bp":1.0,"result":source_record},
             }),
@@ -533,7 +533,7 @@ fn ois_control_seasoned_and_arithmetic_spread_match_references() {
     emit(
         "ois_p3/seasoned_5Y",
         json!({
-            "fixture": {"instrument": swap, "market": seasoned, "as_of": seasoned_as_of.to_string(), "source": "discount", "fixing_calendar": "usny", "payment_calendar": "weekends_only"},
+            "fixture": {"instrument": swap, "market": seasoned, "as_of": seasoned_as_of.to_string(), "source": "discount", "fixing_calendar": "usny", "payment_calendar": "usny"},
             "result": record, "risk": risk,
         }),
     );
@@ -562,7 +562,7 @@ fn ois_control_seasoned_and_arithmetic_spread_match_references() {
     emit(
         "ois_p3/arithmetic_spread_10bp",
         json!({
-            "fixture": {"instrument": spread_swap, "market": base, "as_of": as_of.to_string(), "source": "discount", "fixing_calendar": "usny", "payment_calendar": "weekends_only"},
+            "fixture": {"instrument": spread_swap, "market": base, "as_of": as_of.to_string(), "source": "discount", "fixing_calendar": "usny", "payment_calendar": "usny"},
         "zero_spread":zero_record,"spread":spread_record,
         }),
     );

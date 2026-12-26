@@ -7,6 +7,7 @@
 use crate::utils::input::{
     from_js_json, js_currency, js_json_value, js_opt_f64, js_opt_string, js_string, js_uint,
 };
+use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::config::{FinstackConfig, RoundingMode, ToleranceConfig};
 use finstack_quant_core::currency::Currency;
@@ -14,11 +15,6 @@ use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
 /// Construct validated absolute comparison tolerances using Rust defaults.
-///
-/// # Arguments
-///
-/// * `generic_epsilon` - Optional finite, strictly positive absolute tolerance;
-///   `null` or omission uses `ToleranceConfig::default()` (currently `1e-10`).
 ///
 /// @returns A `ToleranceConfig` plain object with `generic_epsilon`.
 /// @throws `TypeError` (kind `invalid_type`) for a supplied non-number;
@@ -65,54 +61,32 @@ impl JsRoundingMode {
     }
 }
 
-#[wasm_bindgen(js_class = RoundingMode)]
-impl JsRoundingMode {
+enum_factories!(JsRoundingMode, RoundingMode, RoundingMode {
     /// Round half to even (banker's rounding).
     ///
     /// @returns The `bankers` mode (exact midpoint to even).
-    #[wasm_bindgen(js_name = bankers)]
-    pub fn bankers() -> Self {
-        Self::from_inner(RoundingMode::Bankers)
-    }
-
+    bankers => Bankers,
     /// Round an exact midpoint away from zero; other fractions to nearest.
     ///
     /// @returns The `midpoint_away_from_zero` mode.
-    #[wasm_bindgen(js_name = midpointAwayFromZero)]
-    pub fn midpoint_away_from_zero() -> Self {
-        Self::from_inner(RoundingMode::MidpointAwayFromZero)
-    }
-
+    midpoint_away_from_zero as midpointAwayFromZero => MidpointAwayFromZero,
     /// Truncate toward zero.
     ///
     /// @returns The `toward_zero` mode.
-    #[wasm_bindgen(js_name = towardZero)]
-    pub fn toward_zero() -> Self {
-        Self::from_inner(RoundingMode::TowardZero)
-    }
-
+    toward_zero as towardZero => TowardZero,
     /// Round toward negative infinity.
     ///
     /// @returns The `floor` mode.
-    #[wasm_bindgen(js_name = floor)]
-    pub fn floor() -> Self {
-        Self::from_inner(RoundingMode::Floor)
-    }
-
+    floor => Floor,
     /// Round toward positive infinity.
     ///
     /// @returns The `ceil` mode.
-    #[wasm_bindgen(js_name = ceil)]
-    pub fn ceil() -> Self {
-        Self::from_inner(RoundingMode::Ceil)
-    }
+    ceil => Ceil,
+});
 
+#[wasm_bindgen(js_class = RoundingMode)]
+impl JsRoundingMode {
     /// Parse a rounding-mode name (Rust `RoundingMode::from_str`).
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Lowercase mode name: `"bankers"`, `"midpoint_away_from_zero"`,
-    ///   `"toward_zero"`, `"floor"` or `"ceil"`.
     ///
     /// @returns The matching `RoundingMode`.
     /// @throws `TypeError` (kind `invalid_type`) if `name` is not a string;
@@ -122,10 +96,7 @@ impl JsRoundingMode {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsRoundingMode, JsValue> {
-        js_string(&name, "name")?
-            .parse::<RoundingMode>()
-            .map(Self::from_inner)
-            .map_err(to_js_err)
+        js_parse(&name, "name").map(Self::from_inner)
     }
 
     /// Lowercase name of the mode, such as `"bankers"`.
@@ -166,19 +137,19 @@ pub struct JsFinstackConfig {
     pub(crate) inner: FinstackConfig,
 }
 
+wasm_getters!(JsFinstackConfig, FinstackConfig |s| {
+    /// Explicitly selected rounding mode as a `RoundingMode`, or `undefined`
+    /// when none was selected.
+    rounding_mode as roundingMode -> Option<JsRoundingMode> =
+        s.inner.rounding_mode().map(JsRoundingMode::from_inner);
+    /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
+    tolerances returns "ToleranceConfig" -> Result<JsValue, JsValue> =
+        to_js_value(&s.inner.tolerances);
+});
+
 #[wasm_bindgen(js_class = FinstackConfig)]
 impl JsFinstackConfig {
     /// Create a configuration from the Rust defaults.
-    ///
-    /// # Arguments
-    ///
-    /// * `rounding_mode` - Lowercase rounding-mode name (for example
-    ///   `"bankers"`, or `mode.toString()` of a `RoundingMode`); omitted selects
-    ///   no mode (there is no default financial mode, so an ingest scale
-    ///   override then cannot be applied).
-    /// * `tolerances` - `ToleranceConfig` object or JSON text with the
-    ///   optional absolute tolerance `generic_epsilon` (default `1e-10`),
-    ///   finite and positive; omitted uses the default.
     ///
     /// @returns A new `FinstackConfig`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
@@ -206,25 +177,8 @@ impl JsFinstackConfig {
         Ok(Self { inner })
     }
 
-    /// Explicitly selected rounding mode as a `RoundingMode`, or `undefined`
-    /// when none was selected.
-    #[wasm_bindgen(getter, js_name = roundingMode)]
-    pub fn rounding_mode(&self) -> Option<JsRoundingMode> {
-        self.inner.rounding_mode().map(JsRoundingMode::from_inner)
-    }
-
-    /// Numeric tolerances as a plain `ToleranceConfig` object (`generic_epsilon`).
-    #[wasm_bindgen(getter, js_name = tolerances, unchecked_return_type = "ToleranceConfig")]
-    pub fn tolerances(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.tolerances)
-    }
-
     /// Decimal places used when formatting amounts in a currency (Rust
     /// `FinstackConfig::output_scale`).
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"USD"`.
     ///
     /// @returns The override for that currency, or its ISO-4217 minor units.
     /// @throws `TypeError` if `currency` is not a string; `FinstackError`
@@ -240,10 +194,6 @@ impl JsFinstackConfig {
 
     /// Configured ingest decimal places for a currency (Rust
     /// `FinstackConfig::ingest_scale`).
-    ///
-    /// # Arguments
-    ///
-    /// * `currency` - ISO-4217 alphabetic code, such as `"USD"`.
     ///
     /// @returns The override for that currency, or `undefined` when none is
     /// set, which means no ingest rounding.
@@ -354,14 +304,6 @@ impl JsFinstackConfig {
 
     /// Store a versioned extension section (Rust `ConfigExtensions::insert`).
     ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key of the form `{crate}.{domain}.v{N}`, such as
-    ///   `"core.rating_scales.v1"`: lowercase identifiers and a version suffix.
-    /// * `value` - The section itself: any JSON-representable value (plain
-    ///   object, array, string, finite number, boolean or `null`). A string is
-    ///   stored as a string, not parsed as JSON text.
-    ///
     /// @throws `TypeError` (kind `invalid_type`) if `key` is not a string or
     /// `value` is not JSON-representable; `FinstackError` (kind `validation`)
     /// if `key` does not match the required pattern.
@@ -379,10 +321,6 @@ impl JsFinstackConfig {
     }
 
     /// Remove an extension section.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key to remove.
     ///
     /// @returns `true` if a section was stored under `key`.
     /// @throws `TypeError` if `key` is not a string.
@@ -404,10 +342,6 @@ impl JsFinstackConfig {
     }
 
     /// One extension section as a plain value.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - Extension key to read.
     ///
     /// @returns The stored section (plain object, array or primitive), or
     /// `undefined` if none is stored under `key`.

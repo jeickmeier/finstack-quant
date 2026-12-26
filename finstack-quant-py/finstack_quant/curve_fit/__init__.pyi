@@ -13,18 +13,23 @@ The toolkit never converts units: the response's ``unit`` label is carried to
 the outputs unchanged. A penalty weight is not scale-free; it depends on the
 weight scheme and on the units of the spline's ``x`` column.
 
-:func:`fit` fits a spec to a data frame, one cohort at a time, and returns a
-:class:`FittedModel`, which predicts and reports a :class:`Diagnostics` entry
-for every declared cohort. What the data of one cohort cannot support is an
-outcome in those diagnostics, not an exception.
+:func:`fit` fits a spec to a data frame and returns a :class:`FittedModel`,
+which predicts and reports a :class:`Diagnostics` entry for every declared
+cohort. Cohorts are fitted one at a time, or together under the ``"joint"``
+cohort mode, where a term of scope ``"shared"`` has one set of coefficients
+for all of them. What the data of one cohort cannot support is an outcome in
+those diagnostics, not an exception.
 
 A spec may hold the fitted curves to orders, bounds and pins: one cohort's
 curve at or above another's, a curve that does not fall, a curve at or above
 zero, a curve through a known value. Each constraint compares two hypothetical
 observations over a grid of the spline's ``x`` and is held at the grid points.
 The diagnostics report, for every comparison, each grid row's slack and
-whether it binds, and the largest violation on a finer grid. Constraints no
-fit satisfies are a ``ValueError`` naming the constraint and the grid point.
+whether it binds, and the largest violation: on a finer grid for an order, at
+its own points for an equality. Constraints no fit satisfies are a
+``ValueError`` naming the constraint and the grid point. A solve under the
+constraints that does not finish, or that leaves a row outside the tolerance,
+is the outcome ``"solve_failed"`` of its cohorts.
 
 :meth:`FittedModel.publish` gives a :class:`PublishedCurve`: every cohort's
 curve tabulated at nodes, with the spec that produced it. It is the form that

@@ -26,9 +26,7 @@ use finstack_quant_core::{
     Result, dates::Date, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
 
-use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, Notional, PrincipalExchange, merge_cashflow_schedules,
-};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, PrincipalExchange};
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
 use rust_decimal::Decimal;
@@ -490,8 +488,10 @@ impl BasisSwap {
 
         let disc = market.get_discount(&leg.discount_curve_id)?;
 
+        let calendar_id = self.resolve_leg_calendar("cashflow", leg)?;
+        let accrual_calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
         let periods = finstack_quant_cashflows::builder::build_periods(leg.schedule_params(
-            self.resolve_leg_calendar("cashflow", leg)?,
+            calendar_id,
             Some(leg.reset_lag_days),
             false,
         ))?;
@@ -507,7 +507,7 @@ impl BasisSwap {
         let overnight_calendar = if overnight {
             Some(
                 finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-                    Some(leg.fixing_calendar_id.as_deref().unwrap_or(self.resolve_leg_calendar("cashflow", leg)?)),
+                    Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
                     self.notional.currency(),
                     "BasisSwap",
                 )?,
@@ -548,6 +548,7 @@ impl BasisSwap {
                     as_of,
                     crate::swap_legs::OvernightPeriodParams {
                         published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
+                        accrual_calendar,
                         fixing_calendar: calendar,
                         end_is_termination_date: Some(period.accrual_end) == final_period_end,
                         need_observation_exposures: false,
@@ -589,7 +590,7 @@ impl BasisSwap {
             .principal(self.notional, leg.start, leg.end)
             .principal_exchange(PrincipalExchange::None)
             .floating_cf(float_leg_coupon_spec(leg, calendar_id, false));
-        builder.build_as_of(market, as_of)
+        builder.build(Some(market), Some(as_of))
     }
 
     fn overnight_leg_schedule(
@@ -601,6 +602,7 @@ impl BasisSwap {
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
         let calendar_id = self.resolve_leg_calendar("cashflow", leg)?;
+        let accrual_calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
         let calendar =
             finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
                 Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
@@ -634,6 +636,7 @@ impl BasisSwap {
                 as_of,
                 crate::swap_legs::OvernightPeriodParams {
                     published_today: market.get_fixing_published(leg.index_id.as_str(), as_of),
+                    accrual_calendar,
                     fixing_calendar: calendar,
                     end_is_termination_date: Some(period.accrual_end) == final_period_end,
                     need_observation_exposures: true,
@@ -816,11 +819,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BasisSwap {
             market,
             _as_of,
         )?)?;
-        Ok(merge_cashflow_schedules(
+        crate::swap_legs::projected_swap_schedule(
             [primary, reference],
             Notional::par(self.notional.amount(), self.notional.currency())?,
             self.primary_leg.day_count,
-        )?
-        .with_representation(finstack_quant_cashflows::builder::CashflowRepresentation::Projected))
+        )
     }
 }

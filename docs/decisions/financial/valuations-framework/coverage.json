@@ -102,6 +102,11 @@
       "id": "VALUATIONS-FRAMEWORK-20",
       "title": "Generated builder defaults and validation boundaries",
       "path": "builder-validation.md"
+    },
+    {
+      "id": "VALUATIONS-FRAMEWORK-21",
+      "title": "Call, default and maturity chances, expected call time and life",
+      "path": "outcome-statistics.md"
     }
   ],
   "files": [

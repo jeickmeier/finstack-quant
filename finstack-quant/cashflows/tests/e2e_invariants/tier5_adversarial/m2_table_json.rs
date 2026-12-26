@@ -403,7 +403,7 @@ fn tier5_gap11_json_build_spec_program_step_boundaries_0_16_17() {
             let _ = direct_builder.payment_split_program(&p_pairs);
         }
         let direct = direct_builder
-            .build_as_of(&market, as_of)
+            .build(Some(&market), Some(as_of))
             .expect("direct build");
 
         assert_eq!(

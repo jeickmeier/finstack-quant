@@ -11,6 +11,7 @@
           "cmo"
         ]
       },
+      "collateral_issue_loan_age_months": 0,
       "collateral_wac": 0.045,
       "collateral_wam_months": 360,
       "deal_name": "FNR 2024-1",

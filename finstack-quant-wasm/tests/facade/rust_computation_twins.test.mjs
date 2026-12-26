@@ -177,17 +177,12 @@ test('cashflows schedule analytics match the typed Python CashFlowSchedule metho
       ['2025-08-31', 0],
     ]
   );
-  const flows = JSON.parse(schedule.toJson()).flows;
-  const pvs = flows.map((flow) => Number(flow.amount.amount));
-  const ladder = schedule.calendarYearLadder(pvs);
   assert.deepEqual(
-    ladder.map((row) => row.year),
-    [2024, 2025]
-  );
-  assert.ok(ladder.every((row) => Number.isFinite(row.pv)));
-  assert.throws(
-    () => schedule.calendarYearLadder(pvs.slice(1)),
-    (e) => e.kind === 'validation'
+    schedule.calendarYearLadder().map((row) => [row.year, Number(row.principal_cash.amount)]),
+    [
+      [2024, -1000000],
+      [2025, 1000000],
+    ]
   );
 });
 
@@ -309,10 +304,19 @@ test('AssetBackedFacility exposes undrawn, revolving end, projection and IRR', (
   const projection = facility.project(FLAT_USD_MARKET, '2024-01-15');
   assert.equal(projection.commitment_fees.length, 8);
   close(facility.facilityIrr(FLAT_USD_MARKET, '2024-01-15'), 0.06261943398520163, 1e-12, 'IRR');
-  const deal = JSON.parse(facility.synthesizedDealJson());
+  const dealJson = facility.synthesizedDealJson();
+  const deal = JSON.parse(dealJson);
   assert.equal(deal.schema, 'finstack_quant.instrument/1');
   assert.equal(deal.instrument.type, 'structured_credit');
   assert.equal(deal.instrument.spec.tranches.tranches.length, 2);
+  const typedDeal = facility.synthesizedDeal();
+  try {
+    assert.equal(typedDeal.toJson(), dealJson);
+    assert.equal(typedDeal.id, deal.instrument.spec.id);
+    assert.equal(typedDeal.tranches.tranches.length, 2);
+  } finally {
+    typedDeal.free();
+  }
 });
 
 test('RevolvingCredit exposes isStochastic and the expected cashflow schedule', () => {

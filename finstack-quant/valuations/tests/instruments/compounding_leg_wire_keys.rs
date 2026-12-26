@@ -5,7 +5,10 @@
 //! under `leg`, and quote bases use core `Compounding`. Each retired spelling
 //! is rejected by `deny_unknown_fields` or by the closed enum.
 
-use finstack_quant_cashflows::builder::FloatingRateSpec;
+use finstack_quant_cashflows::builder::{
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
 use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap;
@@ -14,6 +17,7 @@ use finstack_quant_valuations::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_valuations::instruments::rates::ir_future::InterestRateFuture;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::instruments::rates::xccy_swap::XccySwap;
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -109,7 +113,25 @@ fn trs_bare_financing_key_and_retired_compounding_are_rejected() {
 
 #[test]
 fn floating_rate_spec_overnight_compounding_is_rejected() {
-    let spec = FloatingRateSpec::sofr(rust_decimal::Decimal::ZERO);
+    let spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     let mut json = serde_json::to_value(&spec).expect("serialize");
     let moved = json
         .as_object_mut()
@@ -156,22 +178,22 @@ fn xccy_flat_leg_keys_are_rejected() {
 }
 
 #[test]
-fn oas_quote_compounding_rejects_labels_and_unsupported_periodicity() {
+fn oas_quote_compounding_takes_core_periodic_values_and_rejects_simple() {
     let json = serde_json::json!({ "oas_quote_compounding": "semi_annual" });
     // schema-rejection-test: OasQuoteCompounding's `semi_annual` is core `{"periodic": 2}`.
     assert!(serde_json::from_value::<ModelConfig>(json).is_err());
-    let canonical = serde_json::json!({ "oas_quote_compounding": { "periodic": 2 } });
-    let config: ModelConfig = serde_json::from_value(canonical).expect("core periodic basis");
-    config
-        .validate()
-        .expect("semiannual OAS basis is supported");
+    for payments in [1, 2, 4, 12] {
+        let periodic = serde_json::json!({ "oas_quote_compounding": { "periodic": payments } });
+        let config: ModelConfig = serde_json::from_value(periodic).expect("core periodic basis");
+        config.validate().expect("any periodic OAS basis");
+    }
     let retired = serde_json::json!({ "oas_quote_compounding": "annual" });
     assert!(serde_json::from_value::<ModelConfig>(retired).is_err());
-    let annual = serde_json::json!({ "oas_quote_compounding": { "periodic": 1 } });
-    let config: ModelConfig = serde_json::from_value(annual).expect("core annual periodic basis");
+    let simple = serde_json::json!({ "oas_quote_compounding": "simple" });
+    let config: ModelConfig = serde_json::from_value(simple).expect("core simple basis");
     let err = config
         .validate()
-        .expect_err("annual OAS basis is not supported");
+        .expect_err("a spread cannot be quoted on a simple basis");
     assert!(
         err.to_string()
             .contains("instrument_pricing_overrides.model_config.oas_quote_compounding"),

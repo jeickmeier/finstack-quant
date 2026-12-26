@@ -49,10 +49,10 @@ impl MetricCalculator for GenericFx01Calculator {
         if let (Some(up), Some(down)) = (
             context
                 .instrument
-                .with_bumped_fx_quote(Self::BUMP_PCT / 100.0),
+                .with_bumped_fx_quote(Self::BUMP_PCT / 100.0, as_of),
             context
                 .instrument
-                .with_bumped_fx_quote(-Self::BUMP_PCT / 100.0),
+                .with_bumped_fx_quote(-Self::BUMP_PCT / 100.0, as_of),
         ) {
             let pv_up = context.reprice_instrument_raw(up.as_ref(), &market, as_of)?;
             let pv_down = context.reprice_instrument_raw(down.as_ref(), &market, as_of)?;

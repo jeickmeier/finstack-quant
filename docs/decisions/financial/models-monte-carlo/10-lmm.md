@@ -182,8 +182,8 @@ and assigns zero corrected drift to a nonpositive predictor. The
 initial checks alone allow displacements whose support crosses an
 accrual denominator pole.
 
-The process publishes a relative bond product as `lmm_numeraire`
-and reports the first included period as `lmm_first_alive`, which
+`LmmParams::bond_ratio` returns the relative bond product between two
+tenor indices without the checks of clause 9. The first included period
 differs from the evolution index at fixing equality. The Bermudan
 caller snaps exercise times, uses a separate period tolerance and
 maps failed annuity or numeraire calculations to zero. The generic

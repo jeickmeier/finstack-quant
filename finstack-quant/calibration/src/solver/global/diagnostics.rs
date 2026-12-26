@@ -5,10 +5,7 @@ use crate::CalibrationConfig;
 use crate::report::{CalibrationDiagnostics, DiagnosticUnavailableReason, QuoteQuality};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::linalg::{SvdConditioning, condition_weighted_matrix};
-use finstack_quant_core::math::solver_multi::{
-    FiniteDiffError, FiniteDiffStencil, fornberg_three_point_derivative, one_sided_derivative,
-    plan_finite_diff_stencil,
-};
+use finstack_quant_core::math::solver_multi::finite_diff_column;
 use std::cell::RefCell;
 
 pub(super) fn validate_global_inputs(
@@ -49,10 +46,10 @@ pub(super) fn validate_global_inputs(
     }
 
     for (idx, &t) in times.iter().enumerate() {
-        if !t.is_finite() || t < 0.0 {
+        if !t.is_finite() || t <= 0.0 {
             return Err(finstack_quant_core::Error::Calibration {
                 message: format!(
-                    "Global solve requires non-negative finite times; got {} at index {}.",
+                    "Global solve requires positive finite times; got {} at index {}.",
                     t, idx
                 ),
                 category: "global_solve".to_string(),
@@ -338,116 +335,31 @@ where
     let mut col_reasons: Vec<Option<DiagnosticUnavailableReason>> = vec![None; n_params];
 
     let mut bumped = solved_params.to_vec();
-    let mut resid_up = vec![0.0; n_residuals];
-    let mut resid_dn = vec![0.0; n_residuals];
 
     for j in 0..n_params {
         let lb = lower_bounds.and_then(|b| b.get(j).copied());
         let ub = upper_bounds.and_then(|b| b.get(j).copied());
 
-        match plan_finite_diff_stencil(solved_params[j], bump_h, lb, ub) {
-            Ok(FiniteDiffStencil::Central {
-                x_minus,
-                x_plus,
-                span_minus,
-                span_plus,
-            }) => {
-                bumped[j] = x_plus;
-                let ok_up = target
-                    .build_curve_final_from_params(times, &bumped)
-                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_up))
-                    .is_ok();
+        let column =
+            finite_diff_column(solved_params[j], bump_h, lb, ub, resid_values, |x, out| {
+                bumped[j] = x;
+                let curve = target.build_curve_final_from_params(times, &bumped)?;
+                target.calculate_residuals(&curve, active_quotes, out)
+            });
+        bumped[j] = solved_params[j];
 
-                bumped[j] = x_minus;
-                let ok_dn = target
-                    .build_curve_final_from_params(times, &bumped)
-                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_dn))
-                    .is_ok();
-
-                bumped[j] = solved_params[j];
-
-                if ok_up && ok_dn {
-                    for i in 0..n_residuals {
-                        match fornberg_three_point_derivative(
-                            resid_dn[i],
-                            resid_values[i],
-                            resid_up[i],
-                            span_minus,
-                            span_plus,
-                        ) {
-                            Ok(deriv) => jacobian[i][j] = Some(deriv),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
-                            }
-                            Err(_) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
-                            }
+        match column {
+            Ok(column) => {
+                for (row, entry) in jacobian.iter_mut().zip(column) {
+                    match entry {
+                        Ok(derivative) => row[j] = Some(derivative),
+                        Err(error) => {
+                            col_reasons[j].get_or_insert(error.into());
                         }
                     }
-                } else {
-                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
                 }
             }
-            Ok(FiniteDiffStencil::Forward { x_plus, span }) => {
-                bumped[j] = x_plus;
-                let ok_up = target
-                    .build_curve_final_from_params(times, &bumped)
-                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_up))
-                    .is_ok();
-                bumped[j] = solved_params[j];
-
-                if ok_up {
-                    for i in 0..n_residuals {
-                        match one_sided_derivative(resid_values[i], resid_up[i], span) {
-                            Ok(deriv) => jacobian[i][j] = Some(deriv),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
-                            }
-                            Err(_) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
-                            }
-                        }
-                    }
-                } else {
-                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
-                }
-            }
-            Ok(FiniteDiffStencil::Backward { x_minus, span }) => {
-                bumped[j] = x_minus;
-                let ok_dn = target
-                    .build_curve_final_from_params(times, &bumped)
-                    .and_then(|c| target.calculate_residuals(&c, active_quotes, &mut resid_dn))
-                    .is_ok();
-                bumped[j] = solved_params[j];
-
-                if ok_dn {
-                    for i in 0..n_residuals {
-                        match one_sided_derivative(resid_values[i], resid_dn[i], -span) {
-                            Ok(deriv) => jacobian[i][j] = Some(deriv),
-                            Err(FiniteDiffError::CollapsedStep) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::CollapsedStep);
-                            }
-                            Err(_) => {
-                                col_reasons[j]
-                                    .get_or_insert(DiagnosticUnavailableReason::NumericalFailure);
-                            }
-                        }
-                    }
-                } else {
-                    col_reasons[j] = Some(DiagnosticUnavailableReason::ProbeFailed);
-                }
-            }
-            Err(FiniteDiffError::CollapsedStep) => {
-                col_reasons[j] = Some(DiagnosticUnavailableReason::CollapsedStep);
-            }
-            Err(_) => {
-                col_reasons[j] = Some(DiagnosticUnavailableReason::NumericalFailure);
-            }
+            Err(error) => col_reasons[j] = Some(error.into()),
         }
     }
 

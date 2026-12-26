@@ -2,7 +2,7 @@
 
 use crate::cashflow_accrual_support as support;
 
-use super::{PreparedTree, TermLoanTreePricer, dates_on_time_grid};
+use super::{CreditFactor, PreparedTree, TermLoanTreePricer, dates_on_time_grid};
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_core::dates::DayCountContext;
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ fn actual_callable_loan_record() -> Value {
     let market = support::loan_market(as_of);
     let pricer = TermLoanTreePricer;
     let prepared = pricer
-        .prepare(&loan, &market, as_of)
+        .prepare(&loan, &market, as_of, CreditFactor::Default)
         .expect("actual loan preparation")
         .expect("live loan");
     let PreparedTree::ShortRate { valuator, .. } = &prepared else {

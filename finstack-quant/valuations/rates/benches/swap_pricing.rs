@@ -144,7 +144,7 @@ fn create_ois_swap(tenor_years: i32) -> InterestRateSwap {
             day_count: finstack_quant_core::dates::DayCount::Act360,
             business_day_convention:
                 finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             stub: finstack_quant_core::dates::StubKind::None,
             start,
             end,
@@ -161,7 +161,7 @@ fn create_ois_swap(tenor_years: i32) -> InterestRateSwap {
             day_count: finstack_quant_core::dates::DayCount::Act360,
             business_day_convention:
                 finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             stub: finstack_quant_core::dates::StubKind::None,
             reset_lag_days: 0,
             start,

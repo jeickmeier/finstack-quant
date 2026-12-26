@@ -178,6 +178,7 @@ mod tests {
             notional: Money::new(notional_usd, Currency::USD).expect("valid money fixture"),
             issue_date: issue,
             maturity,
+            quote_compounding: finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             discount_curve_id: "USD-OIS".into(),
             credit_curve_id: None,
             settlement_days: None,

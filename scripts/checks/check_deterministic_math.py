@@ -99,7 +99,7 @@ HOSTS = (
     "finstack-quant-wasm/exports/analytics",
 )
 
-# Exact scaling in Econ and existing special functions have distinct contracts.
+# Exact power-of-two scaling and existing special functions have distinct contracts.
 BACKEND = {
     "finstack-quant/core/src/math/elementary.rs": {
         "log1p",
@@ -114,6 +114,7 @@ BACKEND = {
         "tanh",
     },
     "finstack-quant/core/src/math/special_functions/normal.rs": {"erf", "erfc", "lgamma"},
+    "finstack-quant/core/src/math/stats/numerics.rs": {"scalbn"},
     "finstack-quant/econ/src/cointegration.rs": {"frexp", "scalbn"},
 }
 

@@ -170,15 +170,15 @@ impl BsGreeks {
     ///
     /// Returns a validation error if table construction fails.
     pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use finstack_quant_core::table::{TableColumn, TableEnvelope};
         TableEnvelope::new(
             vec![
-                TableColumn::new("delta", TableColumnData::Float64(vec![self.delta])),
-                TableColumn::new("gamma", TableColumnData::Float64(vec![self.gamma])),
-                TableColumn::new("vega", TableColumnData::Float64(vec![self.vega])),
-                TableColumn::new("theta", TableColumnData::Float64(vec![self.theta])),
-                TableColumn::new("rho_r", TableColumnData::Float64(vec![self.rho_r])),
-                TableColumn::new("rho_q", TableColumnData::Float64(vec![self.rho_q])),
+                TableColumn::float64("delta", [self.delta]),
+                TableColumn::float64("gamma", [self.gamma]),
+                TableColumn::float64("vega", [self.vega]),
+                TableColumn::float64("theta", [self.theta]),
+                TableColumn::float64("rho_r", [self.rho_r]),
+                TableColumn::float64("rho_q", [self.rho_q]),
             ],
             Default::default(),
         )

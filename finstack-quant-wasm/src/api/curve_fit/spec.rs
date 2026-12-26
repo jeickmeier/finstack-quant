@@ -31,9 +31,11 @@ pub(crate) fn load_model_spec(value: &JsValue, label: &str) -> Result<ModelSpec,
 /// or term names; no spline term or more than one; fixed or candidate knots
 /// that are not strictly increasing or fewer than three; a `min_count` of
 /// zero; support knots on a `"shared"` spline; a penalty kind its term does
-/// not take; a hyperparameter that is negative, named but not supplied, or
-/// supplied but not named; per-cohort values whose keys are not exactly the
-/// declared cohorts; a Huber `multiple` or `floor` that is not positive;
+/// not take; a `"shared"` term under a cohort mode other than `"joint"`; a
+/// hyperparameter that is negative, named but not supplied, or supplied but
+/// not named; per-cohort values whose keys are not exactly the declared
+/// cohorts, or that weight a penalty of a `"shared"` term; a Huber
+/// `multiple` or `floor` that is not positive;
 /// `burn_in` not below `max_iterations`; `max_iterations` of zero; a
 /// `tolerance` or `min_pivot` outside `(0, 1)`; a `feasibility_tolerance`
 /// that is not positive; or a constraint with an empty or repeated name, two

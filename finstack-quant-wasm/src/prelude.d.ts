@@ -994,25 +994,21 @@ export interface DatedFlowJson {
 }
 
 /**
- * Calendar-year cashflow totals (Rust `CalendarYearLadderRow`).
+ * One payment year's cash in one currency (Rust `CalendarYearCash`).
  */
-export interface CalendarYearLadderRow {
+export interface CalendarYearCash {
   /**
-   * Calendar year of the grouped flows.
+   * Gregorian year of the payment dates.
    */
   year: number;
   /**
-   * Sum of non-principal amounts (interest, fees, recovery, ...) in that year.
+   * Draws, repayments and exchanges paid in that year.
    */
-  non_principal: number;
+  principal_cash: MoneyValue;
   /**
-   * Sum of principal-like amounts in that year.
+   * Coupons, fees, recoveries and settlements paid in that year.
    */
-  principal: number;
-  /**
-   * Sum of present values in that year.
-   */
-  pv: number;
+  other_cash: MoneyValue;
 }
 
 /**
@@ -1121,15 +1117,15 @@ export interface DiscountCurveOptions {
    */
   knots: NumericArray;
   /**
-   * Interpolation style between curve knots, such as `"monotone_convex"`.
+   * Interpolation style between curve knots: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
    */
   interp: string;
   /**
-   * Extrapolation policy outside the knot range, one of `"flat"`, `"extend"` or `"error"`.
+   * Extrapolation policy outside the knot range: `"flat"`, `"extend"`, or `"error"`, which rejects such queries.
    */
   extrapolation: string;
   /**
-   * Day-count convention used to convert dates to curve times, such as `"act_365f"`.
+   * Day-count convention used to convert dates to curve times, such as `"act_365f"`; never inferred from the id.
    */
   dayCount: string;
   /**
@@ -1151,7 +1147,7 @@ export interface HazardCurveOptions {
    */
   baseDate: string;
   /**
-   * Flat `[t0, lambda0, t1, lambda1, …]` pairs: `t` in years, `lambda` a non-negative decimal intensity.
+   * Flat `[t0, lambda0, t1, lambda1, …]` pairs: strictly positive, strictly increasing ending times in years, and finite non-negative annual default intensities as decimals.
    */
   knots: NumericArray;
   /**
@@ -1193,15 +1189,15 @@ export interface ForwardCurveOptions {
    */
   baseDate: string;
   /**
-   * Flat `[time, factor]` pairs: strictly ascending year fractions and strictly positive projection factors; `(0, 1)` is prepended when absent.
+   * Flat `[time, factor]` pairs: strictly ascending year fractions and strictly positive projection factors; `(0, 1)` is prepended when absent, and a supplied `t = 0` factor must be `1`.
    */
   knots: NumericArray;
   /**
-   * Interpolation style between knots, such as `"log_linear"` or `"monotone_convex"`.
+   * Interpolation style between knots: `"linear"`, `"log_linear"`, `"monotone_convex"`, `"cubic_hermite"` or `"piecewise_quadratic_forward"`.
    */
   interp: string;
   /**
-   * Extrapolation policy outside the knots: `"extend"`, `"flat"`, or `"error"`.
+   * Extrapolation policy outside the knots: `"extend"`, `"flat"`, or `"error"`, which rejects such queries.
    */
   extrapolation: string;
   /**

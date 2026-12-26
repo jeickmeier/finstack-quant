@@ -113,14 +113,15 @@ const EXPORTED_KEYS = [
   'absToSmm',
   'accruedInterestAmount',
   'aggregateByPeriod',
-  'aggregateCashflowsChecked',
   'amortizationSpecPercentOfOriginalPerPeriod',
   'amortizationSpecPercentOfRemainingPerPeriod',
   'annualToMonthly',
   'buildCashflowSchedule',
   'calendarYearLadder',
+  'cashTotal',
   'couponTypeGetCashFraction',
   'couponTypeGetPikFraction',
+  'couponTypeSplit',
   'defaultModelSpecConstantCdr',
   'defaultModelSpecCumulativeDefaultFraction',
   'defaultModelSpecCumulativeLoss',
@@ -135,12 +136,7 @@ const EXPORTED_KEYS = [
   'feeSpecGetAccrualBasis',
   'feeSpecGetStub',
   'floatingLegCompoundingIsOvernight',
-  'floatingLegCompoundingSofrObservationShift',
-  'floatingLegCompoundingSoniaObservationShift',
-  'floatingRateSpecEuribor3m',
   'floatingRateSpecOvernightFixings',
-  'floatingRateSpecSofr',
-  'floatingRateSpecSonia',
   'floatingRateSpecValidate',
   'materializeFixings',
   'mergeCashflowSchedules',
@@ -161,15 +157,6 @@ const EXPORTED_KEYS = [
   'recoveryModelSpecValidate',
   'recoveryModelSpecWithLag',
   'recoveryModelSpecWithSeverityVector',
-  'scheduleParamsAnnualActact',
-  'scheduleParamsEurEstrSwap',
-  'scheduleParamsEurGovBond',
-  'scheduleParamsGbpSoniaSwap',
-  'scheduleParamsJpyTonaSwap',
-  'scheduleParamsQuarterlyAct360',
-  'scheduleParamsSemiannual30360',
-  'scheduleParamsUsdCorporateBond',
-  'scheduleParamsUsdSofrSwap',
   'scheduleParamsValidate',
   'schema',
   'sculptDebt',
@@ -188,6 +175,17 @@ test('coupon settlement getters expose exact quoted shares', () => {
   };
   assert.equal(cashflows.couponTypeGetCashFraction(exact), exact.split.cash_fraction);
   assert.equal(cashflows.couponTypeGetPikFraction(JSON.stringify(exact)), exact.split.pik_fraction);
+
+  assert.deepEqual(cashflows.couponTypeSplit('0.60', '0.4'), {
+    split: { cash_fraction: '0.6', pik_fraction: '0.4' },
+  });
+  for (const [cash, pik] of [
+    ['50', '50'],
+    ['0.5', '0.6'],
+    ['-0.5', '1.5'],
+  ]) {
+    assert.throws(() => cashflows.couponTypeSplit(cash, pik), { kind: 'validation' });
+  }
 
   const quoted = { split: { cash_fraction: '1.2500', pik_fraction: '-0.25' } };
   assert.equal(cashflows.couponTypeGetCashFraction(quoted), '1.25');
@@ -374,7 +372,7 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
     ],
   });
   const market = readFileSync(join(__dirname, 'golden', 'parity_market.json'), 'utf8');
-  const built = JSON.parse(buildScheduleJson(fixedToFloat, market));
+  const built = JSON.parse(buildScheduleJson(fixedToFloat, market, '2025-01-01'));
   const kinds = new Set(built.flows.map((flow) => flow.kind));
   assert.ok(kinds.has('fixed'));
   assert.ok(kinds.has('floating'));
@@ -484,6 +482,7 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
       reset_lag_days: 0,
       compounding: { compounded_in_arrears: { lookback_days: 0 } },
       overnight_index_constraints: 'period',
+      overnight_basis: 'act_360',
     },
   });
   spec.principal_events = [
@@ -525,9 +524,11 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
     vol_cubes: [],
     hierarchy: null,
   });
-  const unbounded = JSON.parse(buildScheduleJson(JSON.stringify(spec), market));
+  const unbounded = JSON.parse(buildScheduleJson(JSON.stringify(spec), market, '2025-01-06'));
   coupon.rate_spec.index_cap_bp = '600';
-  const capped = JSON.parse(validateScheduleJson(buildScheduleJson(JSON.stringify(spec), market)));
+  const capped = JSON.parse(
+    validateScheduleJson(buildScheduleJson(JSON.stringify(spec), market, '2025-01-06'))
+  );
   // Independent ACT/360 first-day amount. The second-day fixing is zero.
   for (const schedule of [unbounded, capped]) {
     const flows = schedule.flows.filter((flow) => flow.kind === 'floating');
@@ -722,8 +723,10 @@ test('period lookups preserve exact labels, empty buckets, and currency validati
   assert.deepEqual(cashflows.periodAggregationGetPeriod(totals, '2025Q2'), {});
   assert.equal(cashflows.periodAggregationGetAmount(totals, '2025Q2', 'USD'), null);
   assert.equal(cashflows.periodAggregationGetAmount(totals, '2025Q1', 'EUR'), null);
-  for (const missing of ['2025Q3', '2025q1', ' 2025Q1', 'nope', '']) {
-    assert.equal(cashflows.periodAggregationGetPeriod(totals, missing), null);
+  assert.equal(cashflows.periodAggregationGetPeriod(totals, '2025Q3'), null);
+  for (const malformed of ['nope', '']) {
+    assert.throws(() => cashflows.periodAggregationGetPeriod(totals, malformed));
+    assert.throws(() => cashflows.periodAggregationGetAmount(totals, malformed, 'USD'));
   }
   const bad = { '2025Q1': { USD: { amount: '1', currency: 'EUR' } } };
   assert.throws(() => cashflows.periodAggregationGetPeriod(bad, '2025Q1'));
@@ -755,7 +758,10 @@ test('AccrualIndex excludes PIK and recoveryRate rejects zero seasoning', () => 
         spec: {
           coupon_type: 'pik',
           rate: '0.05',
-          ...cashflows.scheduleParamsSemiannual30360(),
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'modified_following',
+          calendar_id: 'weekends_only',
         },
       },
     ],

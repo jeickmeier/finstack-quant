@@ -8,23 +8,19 @@ use finstack_quant_models::credit::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Validate one observed credit feature or two eligible coupon actions.
-/// @param params - A tagged feature with its nonempty basis and observed value, or positive assets and debt with separate nonnegative cash and PIK amounts in one currency.
-/// @returns The validated credit state in canonical wire form.
-/// @throws Error - Throws with kind `validation` for missing, unexpected or invalid inputs, and `TypeError` for malformed host data.
-/// @example
-/// ```typescript
-/// import init, { models } from "finstack-quant-wasm";
-/// await init();
-/// const state = models.credit.creditState({ type: "feature", variable: "leverage", value: 0.8, basis: "debt / assets" });
-/// console.log(state.type);
-/// ```
-#[wasm_bindgen(js_name = creditState,unchecked_return_type = "generated.models.CreditState")]
-pub fn credit_state(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.CreditState | string")] params: JsValue,
-) -> Result<JsValue, JsValue> {
-    let state: CreditState = from_js_json(&params, "params")?;
-    to_js_value(&state)
+checked_inputs! {
+    /// Validate one observed credit feature or two eligible coupon actions.
+    /// @param params - A tagged feature with its nonempty basis and observed value, or positive assets and debt with separate nonnegative cash and PIK amounts in one currency.
+    /// @returns The validated credit state in canonical wire form.
+    /// @throws Error - Throws with kind `validation` for missing, unexpected or invalid inputs, and `TypeError` for malformed host data.
+    /// @example
+    /// ```typescript
+    /// import init, { models } from "finstack-quant-wasm";
+    /// await init();
+    /// const state = models.credit.creditState({ type: "feature", variable: "leverage", value: 0.8, basis: "debt / assets" });
+    /// console.log(state.type);
+    /// ```
+    fn credit_state(params: CreditState => "generated.models.CreditState | string") -> "generated.models.CreditState" as creditState;
 }
 
 /// PIK election using a strict threshold, logistic draw or paired equity comparison.

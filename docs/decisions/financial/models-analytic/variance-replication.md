@@ -8,6 +8,16 @@
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
+> **Amended 2026-12-22 (owner: option tails below the error budget count as
+> zero).** In item 18 a wing that computes to zero with a positive edge volatility
+> is not an error when it is below its numerical budget. When the probability in
+> the integrand never exceeds `1e-11`, the whole wing is at most `1e-11·σ_edge²`
+> of annual variance, the tolerance that item 17 gives it, and it counts as zero.
+> A single sample too small for a normal floating-point number counts as zero
+> too. The error would have rejected the daily expiries of every variance swap,
+> whose outer strikes lie tens of standard deviations away. A failed or nonfinite
+> sample is still an error.
+
 ## Accepted decision for checked variance replication and explicit Black wings
 
 All 26 decisions were accepted on **2026-11-10**. Implementation reconciliation
@@ -232,9 +242,9 @@ replaced:
 - **Refine around the forward in total-standard-deviation units.** Add the
   nodes `F·exp(j·s/8)` for `1 ≤ |j| ≤ 64`, where `s = σ_F·√T` and
   `σ_F` is the volatility sampled at F. (Stepping from the largest quoted
-  volatility instead lets a steep wing quote coarsen the ATM resolution.) Nodes inside the quoted range sample the volatility source; nodes in
-  the synthetic wings take the edge volatility. Trapezoids run over the
-  sorted union with the quoted strikes, F and the wing nodes.
+  volatility instead lets a steep wing quote coarsen the ATM resolution.) Nodes inside the quoted range sample the volatility source and nodes
+  outside it are dropped. Trapezoids run over the sorted union with the
+  quoted strikes and F.
 - **Why.** One midpoint cannot resolve a short expiry on a coarse grid. A
   five-strike SPX grid has 400-point panels while a one-day option is about
   50 points wide, so any quadrature tied to the quoted panels carries an
@@ -250,20 +260,41 @@ replaced:
 - **Accuracy.** Trapezoids at an eighth of a standard deviation with a kink
   at F carry a scale-invariant upward bias of about `(1/8)²/6 ≈ 0.26%` of the ATM
   variance. Past ±8 standard deviations an OTM premium is below
-  `φ(8) ≈ 5e-15` of `F·s`, and the quoted and wing nodes cover the rest.
-- **Work.** At most `n + 2 + 2·64 + 2·64` option evaluations per expiry for
-  `n` quoted strikes (`carr_madan_option_evaluations`).
+  `φ(8) ≈ 5e-15` of `F·s`.
+- **Work.** At most `n + 2 + 2·64` option evaluations per expiry for `n`
+  quoted strikes (`carr_madan_option_evaluations`). The wings price no
+  options.
 
-Decisions 13 and 14 (explicit wing policy, analytic Black wings) remain
-open: the synthetic flat-volatility wings to `k_min/3` and `3·k_max` keep 64
-uniform panels each.
+## Implementation update 2026-12-22: full flat-Black wings
+
+Decisions 14 to 17 are implemented. Each outer strike now carries the full
+flat-volatility wing, to zero and to infinity, in place of synthetic strikes
+that stopped at `k_min/3` and `3·k_max`. The narrow-grid warning is gone, as
+decision 13 asks.
+
+- **Why.** The cutoff left variance out without an error. With a flat 50%
+  volatility, five years and strikes from 80% to 120% of the spot, the
+  replicated volatility was 47.2% (rate 3%). From 50% to 150% it was 48.8%.
+- **Variable.** The integral of decision 14 runs over `u = √r`, so its
+  integrand is `2u·Φ(η(ℓ/(v·u) + v·u/2))`. It is the same integral without the
+  square-root behaviour at `r = 0`, and needs far fewer samples. The upper
+  wing splits at `u = √(2ℓ)/v`, the peak of decision 16.
+- **Budget.** Each wing has its own absolute tolerance of `1e-11·σ_edge²` in
+  annual variance. It is a constant of the model, not a caller input.
+- **Far edges return zero.** When the probability in the integrand never
+  exceeds `1e-11`, the wing is below its budget and returns zero, as decision 18
+  allows since its amendment of the same day.
+
+The finite-strip mode of decision 13, its explicit selection by the caller
+and the amounts reported under decision 20 are not implemented. Both product
+callers use the full wings. The strip and wing amounts go to a debug log.
 
 ## Independent arithmetic checks
 
 | Fixture | Result |
 |---|---|
 | F=T=1, edge strikes 0.8 and 1.2, both edge sigmas 0.25 | Normalized unannualized lower and upper wing integrals are about 0.003487728615 and 0.003600596963. The positive wing transform agrees with independent truncated-lognormal moments. |
-| F=T=1, flat sigma 1, original strike range [0.9,1.1] | The current synthetic endpoints are 0.3 and 3.3. The Black annual variance outside them is about 0.11740842, independently of finite-strip quadrature bias. |
+| F=T=1, flat sigma 1, original strike range [0.9,1.1] | Synthetic endpoints at 0.3 and 3.3, used until 2026-12-22, left out about 0.11740842 of Black annual variance, independently of finite-strip quadrature bias. |
 | F=T=1, flat sigma 0.25, original strikes (0.7,0.9,1.2,1.5) | Inserting F then bisecting each panel gives a coarse core estimate of 0.06606708 and a refined estimate of 0.06121262. Their annual-variance difference of 0.00485446 breaches a mesh tolerance of 0.002. |
 
 The checks concern scalar formulas and numerical examples. Production
@@ -278,15 +309,15 @@ Annualized forward variance from≥3 strictly increasing positive strikes stradd
 
 ### Choice and rationale
 
-Carr–Madan/Demeterfi-labelled OTM replication split at the forward uses trapezoids on a forward-centred refinement of the quoted grid and finite flat-vol wing extension. No automatic switch to ATM variance occurs on failure.
+Carr–Madan/Demeterfi-labelled OTM replication split at the forward uses trapezoids on a forward-centred refinement of the quoted grid and full flat-vol wings outside it. No automatic switch to ATM variance occurs on failure.
 
 ### Algorithm
 
-Build the node set: quoted strikes and F (vols queried, each >1e−6), 64 uniform panels on each flat-vol wing from Kmin/3 and up to 3Kmax (edge vols), and F·exp(±j·σ_F√T/8) for j=1..64 inside the wings (vols queried inside the quoted range, edge vols outside). Use puts below F, calls above and mean(put, call) at F. Sum the cash-strike trapezoids (b−a)/2·(Q(a)/a²+Q(b)/b²) over the sorted union with Neumaier accumulation. Return (2 exp(rT)/T)·integral if finite positive. Warn if either wing log-moneyness<.35.
+Build the node set: quoted strikes and F (vols queried, each >1e−6), and F·exp(±j·σ_F√T/8) for j=1..64 inside the quoted range. Use puts below F, calls above and mean(put, call) at F. Sum the cash-strike trapezoids (b−a)/2·(Q(a)/a²+Q(b)/b²) over the sorted union with Neumaier accumulation. Return (2 exp(rT)/T)·integral plus both wings if finite positive. Each wing is the adaptive Simpson integral of decision 14 at the edge vol.
 
 ### Selection and controls
 
-Fixed wing factor 3, 64 wing subdivisions and the refinement (8 nodes per total standard deviation, 64 per side); user controls input grid and callbacks but not those constants. Invalid grid/vol, nonpositive/invalid variance yields None. Forward must exceed 1e−9. A failed wing or refinement premium propagates as an error.
+Fixed wing tolerance 1e−11·σ_edge² and refinement (8 nodes per total standard deviation, 64 per side); user controls input grid and callbacks but not those constants. Invalid grid/vol, nonpositive/invalid variance yields None. Forward must exceed 1e−9. A failed premium or wing integral propagates as an error.
 
 ### Conventions
 
@@ -294,15 +325,15 @@ Callbacks must use compatible forward, discount, option type and annual volatili
 
 ### Limitations, failure and fallback
 
-Finite flat-vol wings omit farther tails and assume no wing slope; narrow-grid warning does not reject. Callback option prices are not individually checked for sign/upper bounds; only final aggregate is tested. The refined trapezoid is the continuum integral over the interpolated smile up to a bias of about 0.26% of variance; it does not add information the quoted strikes lack.
+The flat-vol wings assume no slope beyond the quotes, and a narrow grid takes most of a long-dated variance from them. The wings use the forward and expiry directly, so a callback on another forward or law would be inconsistent with them. Callback option prices are not individually checked for sign/upper bounds; only final aggregate is tested. The refined trapezoid is the continuum integral over the interpolated smile up to a bias of about 0.26% of variance; it does not add information the quoted strikes lack.
 
 ### Alternatives and tradeoffs
 
-ATM σ², adaptive continuum integration or extrapolated smile tails are alternative methods, not fallbacks here. Fixed tail extension buys limited truncation correction at bounded cost.
+ATM σ², adaptive continuum integration or extrapolated smile tails are alternative methods, not fallbacks here. Synthetic strikes to a fixed multiple of the edges, used until 2026-12-22, left out the tail beyond them.
 
 ### Implementation and validation evidence
 
-[variance_replication.rs](../../../../finstack-quant/models/src/volatility/variance_replication.rs). Coarse five-strike tests check flat-vol accuracy, continuity across a quoted strike and positive increasing short-expiry variance; dense-grid flat-vol and wing-bias tests reuse production BS prices and test numerical integration consistency, not real-market replication. Reference: [Demeterfi](../../../REFERENCES.md#demeterfi-1999-volatility-swaps).
+[variance_replication.rs](../../../../finstack-quant/models/src/volatility/variance_replication.rs). Coarse five-strike tests check flat-vol accuracy, continuity across a quoted strike and positive increasing short-expiry variance; dense-grid flat-vol and wing-bias tests reuse production BS prices and test numerical integration consistency, not real-market replication. The wing integral is compared with truncated lognormal moments, and a flat surface gives σ² for every quoted range. Reference: [Demeterfi](../../../REFERENCES.md#demeterfi-1999-volatility-swaps).
 
 The equity and FX pricers are the two production callers. Both currently
 sample clamped implied sigma and price discounted spot options in callbacks.

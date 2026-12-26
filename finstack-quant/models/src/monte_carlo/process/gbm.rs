@@ -500,7 +500,7 @@ impl StochasticProcess for MultiGbmProcess {
     #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if let Some(&spot) = x.first() {
-            state.set_key(StateKey::Spot, spot);
+            state.set(StateKey::Spot, spot);
         }
         state.set_indexed_spots(x);
     }
@@ -618,9 +618,9 @@ mod tests {
 
         process.populate_path_state(&[100.0, 120.0], &mut state);
 
-        assert_eq!(state.get("spot"), Some(100.0));
-        assert_eq!(state.get("spot_0"), Some(100.0));
-        assert_eq!(state.get("spot_1"), Some(120.0));
+        assert_eq!(state.get(StateKey::Spot), Some(100.0));
+        assert_eq!(state.indexed_spot(0), Some(100.0));
+        assert_eq!(state.indexed_spot(1), Some(120.0));
     }
 
     #[test]

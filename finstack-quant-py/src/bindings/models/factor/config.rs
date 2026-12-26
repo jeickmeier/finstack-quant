@@ -38,9 +38,12 @@ impl PyFactorCovarianceMatrix {
     #[new]
     #[pyo3(signature = (factor_ids, data))]
     fn new(factor_ids: Vec<String>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let n = factor_ids.len();
-        let flat =
-            crate::bindings::matrix_input::extract_square_matrix(data.py(), data, n, "data")?;
+        let flat = crate::bindings::matrix_input::extract_labeled_square_matrix(
+            data,
+            &factor_ids,
+            &factor_ids,
+            "data",
+        )?;
         let ids: Vec<FactorId> = factor_ids.into_iter().map(FactorId::new).collect();
         let inner = FactorCovarianceMatrix::new(ids, flat).map_err(core_to_py)?;
         Ok(Self { inner })
@@ -117,16 +120,11 @@ py_getters!(PyFactorCovarianceMatrix("FactorCovarianceMatrix", module = "finstac
     data -> Vec<f64> = s.inner.as_slice().to_vec();
 });
 
-impl PyFactorCovarianceMatrix {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyFactorCovarianceMatrix,
     "FactorCovarianceMatrix",
     module = "finstack_quant.models.factor._config",
+    table = to_table,
     unnamed_index = "factor_id"
 );
 

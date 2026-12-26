@@ -78,17 +78,12 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
             option_type: equity_option.option_type,
         };
         let price = heston_price(&contract, &params).map_err(|error| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(error, err_ctx)
+            finstack_quant_valuations_core::pricer::PricingError::from_core(error, err_ctx.clone())
         })?;
 
         let pv = Money::from_model_value(price * equity_option.quantity, equity_option.currency)
             .map_err(|error| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(
-                    error,
-                    finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
-                        equity_option,
-                    ),
-                )
+                finstack_quant_valuations_core::pricer::PricingError::from_core(error, err_ctx)
             })?;
         Ok(
             finstack_quant_valuations_core::results::ValuationResult::stamped(

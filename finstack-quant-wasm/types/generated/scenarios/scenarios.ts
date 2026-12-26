@@ -63,6 +63,7 @@ export type {
   CallExercisePolicy,
   CallPut,
   CallPutSchedule,
+  CallRateModel,
   CallScope,
   CallableRangeAccrual,
   CapFloor,
@@ -562,7 +563,8 @@ export type OperationSpec =
     }
   | {
       /**
-       * Equity identifiers to shock.
+       * Equity identifiers to shock, each listed once. Historical fixings
+       * (`FIXING:` identifiers) cannot be shocked.
        */
       ids: string[];
       kind: "equity_price_pct";
@@ -737,7 +739,8 @@ export type OperationSpec =
        */
       strikes?: number[] | null;
       /**
-       * Optional tenor strings (e.g., "1M", "3M").
+       * Optional tenor strings (e.g., "1M", "3M"). Each must fall exactly on
+       * a stored expiry on the surface's clock; there is no snapping.
        */
       tenors?: string[] | null;
       /**
@@ -791,7 +794,7 @@ export type OperationSpec =
     }
   | {
       /**
-       * Instrument types to shock.
+       * Instrument types to shock; at least one.
        */
       instrument_types: _common.InstrumentType[];
       kind: "instrument_price_pct_by_type";
@@ -806,7 +809,7 @@ export type OperationSpec =
        */
       bp: number;
       /**
-       * Instrument types to shock.
+       * Instrument types to shock; at least one.
        */
       instrument_types: _common.InstrumentType[];
       kind: "instrument_spread_bp_by_type";
@@ -817,13 +820,6 @@ export type OperationSpec =
        */
       delta_pts: number;
       kind: "asset_correlation_pts";
-    }
-  | {
-      /**
-       * Additive shock in decimal correlation (`0.02` = +0.02).
-       */
-      delta_pts: number;
-      kind: "prepay_default_correlation_pts";
     }
   | {
       /**

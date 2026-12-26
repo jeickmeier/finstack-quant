@@ -12,8 +12,8 @@ short-rate volatility in absolute rate units per square-root year (``0.01`` =
 
 Examples
 --------
->>> from finstack_quant.models.rates.hull_white import hw_bond_vol
->>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-12
+>>> from finstack_quant.models.rates.hull_white import HullWhiteParams
+>>> assert abs(HullWhiteParams(0.05, 0.01).bond_vol(0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-12
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ __all__ = [
     "hw1f_caplet_forward_rate_normal_vol",
     "hw1f_convexity_adjustment",
     "hw1f_zcb_option_price",
-    "hw_bond_vol",
 ]
 
 class HullWhiteParams:
@@ -253,9 +252,8 @@ class HullWhiteParams:
 
         Examples
         --------
-        >>> from finstack_quant.models.rates.hull_white import HullWhiteParams, hw_bond_vol
+        >>> from finstack_quant.models.rates.hull_white import HullWhiteParams
         >>> assert abs(HullWhiteParams(0.05, 0.01).bond_vol(0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-14
-        >>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-14
         """
         ...
 
@@ -365,42 +363,6 @@ def hw1f_convexity_adjustment(kappa: float, sigma: float, t_settle: float, t_end
     """
     ...
 
-def hw_bond_vol(kappa: float, sigma: float, t: float, expiry: float, maturity: float) -> float:
-    """Return the zero-coupon bond price volatility for constant Hull-White parameters.
-
-    Parameters
-    ----------
-    kappa : float
-        Mean-reversion speed in inverse years.
-    sigma : float
-        Short-rate volatility in absolute rate units per square-root year.
-    t : float
-        Valuation time in years.
-    expiry : float
-        Option expiry in years (``>= t``).
-    maturity : float
-        Bond maturity in years (``>= expiry``).
-
-    Returns
-    -------
-    float
-        Total (not annualized) lognormal bond-price volatility
-        ``B(expiry, maturity) * sigma * sqrt(var)``.
-
-    Raises
-    ------
-    ValueError
-        If inputs are negative or nonfinite, or valuation, expiry and maturity are out of order.
-    RuntimeError
-        If the requested bond volatility is outside the representable range.
-
-    Examples
-    --------
-    >>> from finstack_quant.models.rates.hull_white import hw_bond_vol
-    >>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-12
-    """
-    ...
-
 def hw1f_zcb_option_price(
     p0_expiry: float,
     p0_maturity: float,
@@ -419,7 +381,7 @@ def hw1f_zcb_option_price(
     strike : float
         Positive finite strike bond price per unit face.
     bond_vol : float
-        Finite nonnegative total bond-price volatility from :func:`hw_bond_vol` or
+        Finite nonnegative total bond-price volatility from
         :meth:`HullWhiteParams.bond_vol`.
     is_call : bool
         ``True`` for a call on the bond, ``False`` for a put.

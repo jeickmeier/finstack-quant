@@ -69,6 +69,7 @@ fn test_collateral_market_value_calculation() {
         market_value,
         Money::new(1_020_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "treasury collateral market value",
     );
 }
 
@@ -83,6 +84,7 @@ fn test_collateral_value_different_prices() {
         corp_value,
         Money::new(980_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "corporate collateral market value",
     );
 
     // Special bond at 105%
@@ -92,6 +94,7 @@ fn test_collateral_value_different_prices() {
         special_value,
         Money::new(525_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "special collateral market value",
     );
 }
 
@@ -142,6 +145,7 @@ fn test_required_collateral_with_haircut() {
         required.unwrap(),
         Money::new(1_020_408.16, Currency::USD).expect("valid money fixture"),
         1.0,
+        "required collateral with 2% haircut",
     );
 }
 
@@ -172,6 +176,7 @@ fn test_required_collateral_high_haircut() {
         required.unwrap(),
         Money::new(1_250_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "required collateral with 20% haircut",
     );
 }
 
@@ -201,6 +206,7 @@ fn test_required_collateral_zero_haircut() {
         required.unwrap(),
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "required collateral with zero haircut",
     );
 }
 

@@ -10,6 +10,9 @@
 //! - `tsiveriotis_fernandes`: no default event; the cash-only part
 //!   of the bond is discounted at the risk-free rate plus the credit spread.
 //!
+//! The OAS metric prices on the second lattice with one constant spread in place
+//! of the hazard curve.
+//!
 //! Public API:
 //! - `price_convertible_bond`: Present value using selected tree type
 //! - `calculate_convertible_greeks`: Tree-based Greeks and price (central differences)
@@ -25,14 +28,15 @@ pub(crate) mod spot_ladder;
 mod tree_pricer;
 mod valuator;
 
+#[cfg(test)]
+pub(crate) use engine::DEFAULT_CONVERTIBLE_TREE_STEPS;
 pub(crate) use engine::{
     ConvertibleModel, build_convertible_schedule, calculate_accrued_interest,
     calculate_convertible_greeks, calculate_convertible_greeks_with_model, calculate_parity,
     compute_conversion_value, price_bond_floor, price_convertible_bond,
-    price_convertible_bond_with_model, recoverable_principal, settlement_dirty_price,
+    price_convertible_bond_held, price_convertible_bond_with_model, recoverable_principal,
+    settlement_date, settlement_dirty_price,
 };
-#[cfg(test)]
-pub(crate) use engine::{DEFAULT_CONVERTIBLE_TREE_STEPS, settlement_date};
 pub(crate) use tree_pricer::{ConvertibleTreePricer, ConvertibleTsiveriotisFernandesPricer};
 
 #[cfg(test)]

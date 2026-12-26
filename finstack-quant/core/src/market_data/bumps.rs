@@ -416,31 +416,6 @@ impl BumpSpec {
         }
         Ok(value)
     }
-
-    pub(crate) fn standard_bump_id(&self, id: &CurveId) -> CurveId {
-        match self.units {
-            BumpUnits::RateBp => id_bump_bp(id.as_str(), self.value),
-            BumpUnits::Percent => id_bump_pct(id.as_str(), self.value),
-            _ => CurveId::new(format!("{}_bump_{}", id, format_bump_magnitude(self.value))),
-        }
-    }
-
-    pub(crate) fn hazard_shift_id(&self, id: &CurveId) -> CurveId {
-        match self.units {
-            BumpUnits::RateBp => id_spread_bp(id.as_str(), self.value),
-            BumpUnits::Percent => id_bump_pct(id.as_str(), self.value),
-            BumpUnits::Fraction => CurveId::new(format!(
-                "{}_shift_{}",
-                id,
-                format_bump_magnitude(self.value)
-            )),
-            BumpUnits::Factor => CurveId::new(format!(
-                "{}_shift_factor_{}",
-                id,
-                format_bump_magnitude(self.value)
-            )),
-        }
-    }
 }
 
 /// Canonical family-typed identifier for an addressable entry in
@@ -547,20 +522,7 @@ impl MarketDataTarget {
     /// * `spec` - Bump mode, units, magnitude, and shape to apply to `self`.
     #[must_use]
     pub fn into_bump(self, spec: BumpSpec) -> MarketBump {
-        match self {
-            Self::DiscountCurve(id) => MarketBump::DiscountCurve { id, spec },
-            Self::ForwardCurve(id) => MarketBump::ForwardCurve { id, spec },
-            Self::ParametricCurve(id) => MarketBump::ParametricCurve { id, spec },
-            Self::HazardCurve(id) => MarketBump::HazardCurve { id, spec },
-            Self::InflationCurve(id) => MarketBump::InflationCurve { id, spec },
-            Self::PriceCurve(id) => MarketBump::PriceCurve { id, spec },
-            Self::VolIndexCurve(id) => MarketBump::VolIndexCurve { id, spec },
-            Self::BaseCorrelation(id) => MarketBump::BaseCorrelation { id, spec },
-            Self::VolSurface(id) => MarketBump::VolSurface { id, spec },
-            Self::PriceScalar(id) => MarketBump::PriceScalar { id, spec },
-            Self::UnitlessScalar(id) => MarketBump::UnitlessScalar { id, spec },
-            Self::Series(id) => MarketBump::Series { id, spec },
-        }
+        MarketBump::Target { target: self, spec }
     }
 }
 
@@ -568,93 +530,16 @@ impl MarketDataTarget {
 ///
 /// This enum is the heterogeneous input consumed by
 /// [`MarketContext::bump`](crate::market_data::context::MarketContext::bump).
-/// Every variant specifies the exact target family and subkind rather than
-/// probing multiple collections by bare identifier.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+/// Every variant names the exact kind of market data it bumps. Build a
+/// [`Self::Target`] bump with [`MarketDataTarget::into_bump`].
+#[derive(Debug, Clone)]
 pub enum MarketBump {
-    /// Discount curve bump.
-    DiscountCurve {
-        /// Identifier of the discount curve.
-        id: CurveId,
-        /// How to bump the discount curve.
-        spec: BumpSpec,
-    },
-    /// Forward curve bump.
-    ForwardCurve {
-        /// Identifier of the forward curve.
-        id: CurveId,
-        /// How to bump the forward curve.
-        spec: BumpSpec,
-    },
-    /// Parametric yield curve bump.
-    ParametricCurve {
-        /// Identifier of the parametric curve.
-        id: CurveId,
-        /// How to bump the parametric curve.
-        spec: BumpSpec,
-    },
-    /// Hazard curve bump.
-    HazardCurve {
-        /// Identifier of the hazard curve.
-        id: CurveId,
-        /// How to bump the hazard curve.
-        spec: BumpSpec,
-    },
-    /// Inflation curve bump.
-    InflationCurve {
-        /// Identifier of the inflation curve.
-        id: CurveId,
-        /// How to bump the inflation curve.
-        spec: BumpSpec,
-    },
-    /// Forward price curve bump (`PriceCurveKind::Price`).
-    PriceCurve {
-        /// Identifier of the price curve.
-        id: CurveId,
-        /// How to bump the price curve.
-        spec: BumpSpec,
-    },
-    /// Volatility index curve bump (`PriceCurveKind::VolIndex`).
-    VolIndexCurve {
-        /// Identifier of the volatility index curve.
-        id: CurveId,
-        /// How to bump the volatility index curve.
-        spec: BumpSpec,
-    },
-    /// Base correlation curve bump.
-    BaseCorrelation {
-        /// Identifier of the base correlation curve.
-        id: CurveId,
-        /// How to bump the base correlation curve.
-        spec: BumpSpec,
-    },
-    /// Implied volatility surface bump (`surfaces` namespace).
-    VolSurface {
-        /// Identifier of the volatility surface.
-        id: CurveId,
-        /// How to bump the volatility surface.
-        spec: BumpSpec,
-    },
-    /// Monetary scalar price bump (`MarketScalar::Price`).
-    PriceScalar {
-        /// Identifier of the monetary price scalar.
-        id: CurveId,
-        /// How to bump the price scalar.
-        spec: BumpSpec,
-    },
-    /// Unitless scalar quote bump (`MarketScalar::Unitless`).
-    UnitlessScalar {
-        /// Identifier of the unitless scalar.
-        id: CurveId,
-        /// How to bump the unitless scalar.
-        spec: BumpSpec,
-    },
-    /// Time series bump (`series` namespace; historical `FIXING:*` series reject all bumps).
-    Series {
-        /// Identifier of the time series.
-        id: CurveId,
-        /// How to bump the time series.
+    /// Bump of one curve, surface, scalar or series.
+    Target {
+        /// Kind and identifier of the entry to bump. Historical `FIXING:*`
+        /// scalars and series reject all bumps.
+        target: MarketDataTarget,
+        /// How to bump the entry.
         spec: BumpSpec,
     },
     /// FX rate percentage shock (positive strengthens the base currency).
@@ -694,40 +579,11 @@ pub enum MarketBump {
 }
 
 impl MarketBump {
-    /// Extract the target descriptor and bump spec when this is a target-spec bump.
+    /// Borrow the target and spec of a [`Self::Target`] bump.
     #[must_use]
-    pub fn target_and_spec(&self) -> Option<(MarketDataTarget, &BumpSpec)> {
+    pub fn target_and_spec(&self) -> Option<(&MarketDataTarget, &BumpSpec)> {
         match self {
-            Self::DiscountCurve { id, spec } => {
-                Some((MarketDataTarget::DiscountCurve(id.clone()), spec))
-            }
-            Self::ForwardCurve { id, spec } => {
-                Some((MarketDataTarget::ForwardCurve(id.clone()), spec))
-            }
-            Self::ParametricCurve { id, spec } => {
-                Some((MarketDataTarget::ParametricCurve(id.clone()), spec))
-            }
-            Self::HazardCurve { id, spec } => {
-                Some((MarketDataTarget::HazardCurve(id.clone()), spec))
-            }
-            Self::InflationCurve { id, spec } => {
-                Some((MarketDataTarget::InflationCurve(id.clone()), spec))
-            }
-            Self::PriceCurve { id, spec } => Some((MarketDataTarget::PriceCurve(id.clone()), spec)),
-            Self::VolIndexCurve { id, spec } => {
-                Some((MarketDataTarget::VolIndexCurve(id.clone()), spec))
-            }
-            Self::BaseCorrelation { id, spec } => {
-                Some((MarketDataTarget::BaseCorrelation(id.clone()), spec))
-            }
-            Self::VolSurface { id, spec } => Some((MarketDataTarget::VolSurface(id.clone()), spec)),
-            Self::PriceScalar { id, spec } => {
-                Some((MarketDataTarget::PriceScalar(id.clone()), spec))
-            }
-            Self::UnitlessScalar { id, spec } => {
-                Some((MarketDataTarget::UnitlessScalar(id.clone()), spec))
-            }
-            Self::Series { id, spec } => Some((MarketDataTarget::Series(id.clone()), spec)),
+            Self::Target { target, spec } => Some((target, spec)),
             Self::FxPct { .. } | Self::VolBucketPct { .. } | Self::BaseCorrBucketPts { .. } => None,
         }
     }
@@ -736,48 +592,12 @@ impl MarketBump {
     #[must_use]
     pub fn curve_id(&self) -> Option<&CurveId> {
         match self {
-            Self::DiscountCurve { id, .. }
-            | Self::ForwardCurve { id, .. }
-            | Self::ParametricCurve { id, .. }
-            | Self::HazardCurve { id, .. }
-            | Self::InflationCurve { id, .. }
-            | Self::PriceCurve { id, .. }
-            | Self::VolIndexCurve { id, .. }
-            | Self::BaseCorrelation { id, .. }
-            | Self::VolSurface { id, .. }
-            | Self::PriceScalar { id, .. }
-            | Self::UnitlessScalar { id, .. }
-            | Self::Series { id, .. } => Some(id),
+            Self::Target { target, .. } => Some(target.id()),
             Self::VolBucketPct { vol_surface_id, .. } => Some(vol_surface_id),
             Self::BaseCorrBucketPts { surface_id, .. } => Some(surface_id),
             Self::FxPct { .. } => None,
         }
     }
-}
-
-/// Format a bump magnitude for embedding in a derived curve ID.
-///
-/// Normalizes `-0.0` to `0.0` and uses Rust's shortest lossless round-trip
-/// decimal representation so distinct bump sizes remain distinguishable.
-#[inline]
-fn format_bump_magnitude(value: f64) -> String {
-    let normalized = if value == 0.0 { 0.0 } else { value };
-    format!("{normalized}")
-}
-
-#[inline]
-pub(crate) fn id_bump_bp(id: &str, bp: f64) -> CurveId {
-    CurveId::new(format!("{}_bump_{}bp", id, format_bump_magnitude(bp)))
-}
-
-#[inline]
-pub(crate) fn id_spread_bp(id: &str, bp: f64) -> CurveId {
-    CurveId::new(format!("{}_spread_{}bp", id, format_bump_magnitude(bp)))
-}
-
-#[inline]
-pub(crate) fn id_bump_pct(id: &str, pct: f64) -> CurveId {
-    CurveId::new(format!("{}_bump_{}pct", id, format_bump_magnitude(pct)))
 }
 
 /// Trait for types that can be bumped with a BumpSpec.
@@ -794,6 +614,8 @@ pub(crate) fn id_bump_pct(id: &str, pct: f64) -> CurveId {
 /// - Input validation fails (e.g., invalid recovery rate for hazard curves)
 pub trait Bumpable: Sized + Send + Sync {
     /// Apply a bump specification to create a new bumped instance.
+    ///
+    /// A curve or surface keeps its identifier.
     ///
     /// # Arguments
     ///

@@ -13,7 +13,6 @@
 //! | `CURVE_PRICING` | 5e-3 (0.5%) | Curve-based valuations with convention differences |
 //! | `RELATIVE` | 1e-2 (1%) | Proportional comparisons, textbook benchmarks |
 //! | `BUMP_VS_ANALYTICAL` | 1.5e-2 (1.5%) | Bump-and-reprice vs analytical approximations |
-//! | `STATISTICAL` | 2e-2 (2%) | Monte Carlo, statistical tests and FD greeks |
 //!
 //! # Example
 //!
@@ -58,10 +57,6 @@ pub const RELATIVE: f64 = 1e-2; // 1%
 /// For par bonds on flat curves, actual differences are typically 0.5-1.5%.
 pub const BUMP_VS_ANALYTICAL: f64 = 1.5e-2; // 1.5%
 
-/// Statistical/Monte Carlo methods and finite-difference greeks.
-/// These have inherent sampling or discretisation error.
-pub const STATISTICAL: f64 = 2e-2; // 2%
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,7 +69,6 @@ mod tests {
             assert!(NUMERICAL < CURVE_PRICING);
             assert!(CURVE_PRICING < RELATIVE);
             assert!(RELATIVE < BUMP_VS_ANALYTICAL);
-            assert!(BUMP_VS_ANALYTICAL < STATISTICAL);
         };
     }
 }

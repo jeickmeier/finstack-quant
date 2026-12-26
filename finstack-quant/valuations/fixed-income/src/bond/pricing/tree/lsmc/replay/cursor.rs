@@ -1,6 +1,5 @@
 //! Live path cursor stepping and checkpointing for bond hazard LSMC.
 
-use super::super::engine::*;
 use super::super::state::*;
 use crate::bond::Bond;
 use finstack_quant_cashflows::builder::FloatingCouponReplayState;
@@ -155,10 +154,8 @@ impl ReplayCursor {
         template: &ReplayTemplate,
         bond: &Bond,
         path: &[RatesCreditPathState],
-        config: &BondLsmcConfig,
         step: usize,
     ) -> Result<StepReplay> {
-        let oas = config.oas_bp / 10_000.0;
         if let Some(date) = template.step_dates.get(step).copied().flatten() {
             for coupon_id in 0..template.floating.len() {
                 let coupon = &template.floating[coupon_id];
@@ -178,7 +175,7 @@ impl ReplayCursor {
         let mut current_cash = 0.0;
         let mut reference_cash = 0.0;
         for event in &template.static_cash[step] {
-            current_cash += event.amount_at_step * (-oas * event.event_minus_step).exp();
+            current_cash += event.amount_at_step;
             reference_cash += event.amount_at_step;
         }
         for distribution in &template.static_distributions[step] {

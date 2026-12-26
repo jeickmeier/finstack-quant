@@ -28,6 +28,7 @@ export type {
   CalibrationParameter,
   CallPut,
   CallPutSchedule,
+  CallRateModel,
   CapFloor,
   CapFloorVolType,
   CashFlow,

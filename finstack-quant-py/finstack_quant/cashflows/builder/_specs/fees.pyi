@@ -65,6 +65,7 @@ class FeeBase(_FactoryOnly):
         ----------
         commitment : Money
             Total facility commitment used to compute the undrawn amount.
+            A schedule build rejects a negative commitment.
 
         Returns
         -------
@@ -268,8 +269,8 @@ class FeeSpec(_FactoryOnly):
         calendar_id : str
             Holiday calendar id used with *business_day_convention*.
         business_day_convention : BusinessDayConvention | str
-            Business-day convention applied to generated fee dates (default
-            ``"modified_following"``).
+            Business-day convention applied to generated fee dates. Required:
+            there is no default.
         stub : StubKind | str
             Stub-handling rule for irregular periods (default ``"short_front"``).
         accrual_basis : FeeAccrualBasis | str

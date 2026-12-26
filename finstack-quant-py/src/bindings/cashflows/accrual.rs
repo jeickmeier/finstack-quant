@@ -10,6 +10,7 @@ use pyo3::types::{PyList, PyModule, PyType};
 
 use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::money::PyMoney;
+use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::core_to_py;
@@ -34,7 +35,10 @@ impl PyExCouponRule {
         signature = (days_before_coupon, calendar_id=None),
         text_signature = "(days_before_coupon, calendar_id=None)"
     )]
-    fn new(days_before_coupon: u32, calendar_id: Option<String>) -> Self {
+    fn new(
+        #[pyo3(from_py_with = integer)] days_before_coupon: u32,
+        calendar_id: Option<String>,
+    ) -> Self {
         Self {
             inner: ExCouponRule {
                 days_before_coupon,

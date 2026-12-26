@@ -536,7 +536,6 @@ _BOUNDED_ADAPTER_PAIRS = {
     "deserialize_positive_f64": "serialize_positive_f64",
     "deserialize_non_negative_f64": "serialize_non_negative_f64",
     "deserialize_closed_unit_interval_f64": "serialize_closed_unit_interval_f64",
-    "deserialize_open_unit_interval_f64": "serialize_open_unit_interval_f64",
     "deserialize_correlation": "serialize_correlation",
     "deserialize_optional_positive_f64": "serialize_optional_positive_f64",
 }

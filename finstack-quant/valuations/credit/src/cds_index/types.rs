@@ -505,10 +505,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CdsIndex {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = self.build_projected_schedule(curves, as_of)?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-        ))
+        self.build_projected_schedule(curves, as_of)
     }
 }
 

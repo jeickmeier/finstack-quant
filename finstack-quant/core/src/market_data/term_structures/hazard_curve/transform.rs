@@ -62,14 +62,6 @@ impl HazardCurve {
             .fx_policy_opt(self.fx_policy.clone())
     }
 
-    /// Clone under `id` and apply direct intensity parameter shock `spec`.
-    pub(crate) fn bumped_with_id(&self, id: CurveId, spec: &BumpSpec) -> crate::Result<Self> {
-        let mut bumped = self.clone();
-        bumped.id = id;
-        bumped.bump_in_place(spec)?;
-        Ok(bumped)
-    }
-
     /// Apply a direct intensity shock in place.
     ///
     /// Supports additive `RateBp`, `Percent`, and `Fraction` shocks in annual
@@ -164,7 +156,7 @@ impl HazardCurve {
     /// `bump_bp * 1e-4` to zero, or any resulting intensity becomes negative or
     /// non-finite.
     pub fn with_parallel_hazard_rate_bump_bp(&self, bump_bp: f64) -> crate::Result<Self> {
-        self.bumped_with_id(self.id.clone(), &BumpSpec::parallel_bp(bump_bp))
+        self.apply_bump(BumpSpec::parallel_bp(bump_bp))
     }
 
     /// Create a curve with direct additive hazard-rate shocks at exact knot tenors.
@@ -341,6 +333,8 @@ impl HazardCurve {
 
 impl Bumpable for HazardCurve {
     fn apply_bump(&self, spec: BumpSpec) -> crate::Result<Self> {
-        self.bumped_with_id(spec.hazard_shift_id(self.id()), &spec)
+        let mut bumped = self.clone();
+        bumped.bump_in_place(&spec)?;
+        Ok(bumped)
     }
 }

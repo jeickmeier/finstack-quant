@@ -11,7 +11,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_very_short_commitment_period() {
@@ -35,7 +35,7 @@ fn test_very_short_commitment_period() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.04, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -69,7 +69,7 @@ fn test_very_long_commitment_period() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.04, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.04, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");

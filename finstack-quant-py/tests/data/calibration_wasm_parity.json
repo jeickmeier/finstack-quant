@@ -708,11 +708,6 @@
       "discount_curve_id": "USD-OIS",
       "currency": "USD",
       "notional": 1.0,
-      "frequency": null,
-      "day_count": null,
-      "business_day_convention": null,
-      "calendar_id": null,
-      "detachment_points": [],
       "date_regime": "bespoke"
     },
     "student_t": {

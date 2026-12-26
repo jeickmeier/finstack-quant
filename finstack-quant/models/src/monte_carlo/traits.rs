@@ -17,7 +17,7 @@
 //! # Example
 //!
 //! The example below shows the most important interaction in this module:
-//! a process maps raw state-vector entries into named [`state_keys`] so a payoff
+//! a process maps raw state-vector entries into named [`StateKey`] so a payoff
 //! can read them through [`PathState`] during `on_event`.
 //!
 //! ```rust
@@ -42,10 +42,8 @@
 
 use super::paths::ProcessParams;
 pub use super::payoff::observations::PayoffCapture;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
-use smallvec::SmallVec;
 
 /// Random stream trait for generating random numbers.
 ///
@@ -115,17 +113,7 @@ pub trait RandomStream: Clone + Send + Sync {
     }
 }
 
-/// Standard named keys for values stored in [`PathState`].
-pub mod state_keys {
-    /// Spot price (equity/FX)
-    pub const SPOT: &str = "spot";
-    /// Stochastic volatility (Heston, etc.)
-    pub const VARIANCE: &str = "variance";
-    /// Short rate (Hull-White, etc.)
-    pub const SHORT_RATE: &str = "short_rate";
-}
-
-/// Indexed state variable key for O(1) array access in the MC inner loop.
+/// Name of a value stored in [`PathState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum StateKey {
@@ -146,33 +134,9 @@ pub enum StateKey {
 
 const STATE_ARRAY_LEN: usize = StateKey::HestonIntegratedVariance as usize + 1;
 
-/// Resolve a string key to its fixed-slot `StateKey`, if it matches a known key.
-fn resolve_key(key: &str) -> Option<StateKey> {
-    match key {
-        "spot" => Some(StateKey::Spot),
-        "variance" => Some(StateKey::Variance),
-        "short_rate" => Some(StateKey::ShortRate),
-        "credit_spread" => Some(StateKey::CreditSpread),
-        "bank_account" => Some(StateKey::BankAccount),
-        "heston_integrated_variance" => Some(StateKey::HestonIntegratedVariance),
-        _ => None,
-    }
-}
-
-fn parse_indexed_spot_key(key: &str) -> Option<usize> {
-    key.strip_prefix("spot_")?.parse::<usize>().ok()
-}
-
-#[derive(Debug, Clone, Default)]
-struct PathStateExtras {
-    indexed_spots: SmallVec<[Option<f64>; 4]>,
-    dynamic: FxHashMap<&'static str, f64>,
-}
-
 /// State information for a point along a Monte Carlo path.
 ///
-/// Uses a fixed-size array for known state keys (O(1) access) and stores rarer
-/// dynamic/indexed state in an optional sidecar allocation.
+/// Named values sit in a fixed-size array; multi-asset values in a list.
 #[derive(Debug, Clone)]
 pub struct PathState {
     /// Time step index (0 = initial, N = final)
@@ -183,21 +147,12 @@ pub struct PathState {
     fixed: [f64; STATE_ARRAY_LEN],
     /// Bitmask tracking which fixed slots contain valid values
     fixed_set: u16,
-    extras: Option<Box<PathStateExtras>>,
+    /// Per-asset spots or per-tenor forward rates
+    indexed_spots: Vec<f64>,
     uniform_random: f64,
 }
 
 impl PathState {
-    fn extras(&self) -> Option<&PathStateExtras> {
-        self.extras.as_deref()
-    }
-
-    fn extras_mut(&mut self) -> &mut PathStateExtras {
-        self.extras
-            .get_or_insert_with(|| Box::new(PathStateExtras::default()))
-            .as_mut()
-    }
-
     /// Create a new path state.
     #[inline]
     pub fn new(step: usize, time: f64) -> Self {
@@ -206,36 +161,32 @@ impl PathState {
             time,
             fixed: [0.0; STATE_ARRAY_LEN],
             fixed_set: 0,
-            extras: None,
+            indexed_spots: Vec::new(),
             uniform_random: 0.0,
         }
     }
 
-    /// Reset this path state for reuse on a new path while retaining any
-    /// allocated sidecar capacity (`indexed_spots`, `dynamic`).
+    /// Reset this path state for reuse, keeping the capacity of the indexed spots.
     #[inline]
     pub(crate) fn reset(&mut self, step: usize, time: f64) {
         self.step = step;
         self.time = time;
         self.fixed_set = 0;
         self.uniform_random = 0.0;
-        if let Some(extras) = self.extras.as_deref_mut() {
-            extras.indexed_spots.clear();
-            extras.dynamic.clear();
-        }
+        self.indexed_spots.clear();
     }
 
-    /// Set a state variable by indexed key (fast path, no hashing).
+    /// Set a state variable.
     #[inline]
-    pub fn set_key(&mut self, key: StateKey, value: f64) {
+    pub fn set(&mut self, key: StateKey, value: f64) {
         let idx = key as usize;
         self.fixed[idx] = value;
         self.fixed_set |= 1 << idx;
     }
 
-    /// Get a state variable by indexed key (fast path, no hashing).
+    /// Get a state variable, if this node has it.
     #[inline]
-    pub fn get_key(&self, key: StateKey) -> Option<f64> {
+    pub fn get(&self, key: StateKey) -> Option<f64> {
         let idx = key as usize;
         if self.fixed_set & (1 << idx) != 0 {
             Some(self.fixed[idx])
@@ -256,64 +207,26 @@ impl PathState {
         self.uniform_random
     }
 
-    /// Get a state variable by string key.
-    /// Routes known keys to the fixed array; unknown keys to the dynamic FxHashMap.
-    pub fn get(&self, key: &str) -> Option<f64> {
-        if let Some(sk) = resolve_key(key) {
-            self.get_key(sk)
-        } else if let Some(index) = parse_indexed_spot_key(key) {
-            self.extras()
-                .and_then(|extras| extras.indexed_spots.get(index))
-                .copied()
-                .flatten()
-        } else {
-            self.extras()
-                .and_then(|extras| extras.dynamic.get(key))
-                .copied()
-        }
-    }
-
-    /// Get a state variable with a default value.
-    pub fn get_or(&self, key: &str, default: f64) -> f64 {
-        self.get(key).unwrap_or(default)
-    }
-
-    /// Set a state variable by string key.
-    /// Routes known keys to the fixed array; unknown keys to the dynamic FxHashMap.
-    pub fn set(&mut self, key: &'static str, value: f64) {
-        if let Some(sk) = resolve_key(key) {
-            self.set_key(sk, value);
-        } else if let Some(index) = parse_indexed_spot_key(key) {
-            self.set_indexed_spot(index, value);
-        } else {
-            self.extras_mut().dynamic.insert(key, value);
-        }
-    }
-
-    /// Set a multi-asset indexed spot without hashing a string key.
+    /// Get the value of asset or tenor `index`, if this node has it.
+    ///
+    /// # Arguments
+    ///
+    /// * `index` - Zero-based position in the slice given to
+    ///   [`Self::set_indexed_spots`].
     #[inline]
-    pub fn set_indexed_spot(&mut self, index: usize, value: f64) {
-        let indexed_spots = &mut self.extras_mut().indexed_spots;
-        if indexed_spots.len() <= index {
-            indexed_spots.resize_with(index + 1, || None);
-        }
-        indexed_spots[index] = Some(value);
+    pub fn indexed_spot(&self, index: usize) -> Option<f64> {
+        self.indexed_spots.get(index).copied()
     }
 
-    /// Overwrite contiguous indexed spots `0..values.len()` in one pass,
-    /// avoiding repeated length checks and sidecar borrows.
+    /// Replace the per-asset or per-tenor values.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - Spots or forward rates in the process's own order.
     #[inline]
-    pub(crate) fn set_indexed_spots(&mut self, values: &[f64]) {
-        if values.is_empty() {
-            return;
-        }
-        let indexed_spots = &mut self.extras_mut().indexed_spots;
-        if indexed_spots.len() < values.len() {
-            indexed_spots.resize_with(values.len(), || None);
-        }
-        for (slot, &v) in indexed_spots.iter_mut().zip(values.iter()) {
-            *slot = Some(v);
-        }
+    pub fn set_indexed_spots(&mut self, values: &[f64]) {
+        self.indexed_spots.clear();
+        self.indexed_spots.extend_from_slice(values);
     }
 
     /// Update the path step index and elapsed model time together.
@@ -331,13 +244,13 @@ impl PathState {
     /// Get spot price (convenience method).
     #[inline]
     pub fn spot(&self) -> Option<f64> {
-        self.get_key(StateKey::Spot)
+        self.get(StateKey::Spot)
     }
 
     /// Get variance (convenience method).
     #[inline]
     pub fn variance(&self) -> Option<f64> {
-        self.get_key(StateKey::Variance)
+        self.get(StateKey::Variance)
     }
 }
 
@@ -504,7 +417,7 @@ pub trait StochasticProcess: Send + Sync {
     ///
     /// This is the bridge between process-specific storage and payoff logic.
     /// Implementations should map raw state-vector indices to stable semantic
-    /// keys such as [`state_keys::SPOT`] or [`state_keys::SHORT_RATE`] so payoffs
+    /// keys such as [`StateKey::Spot`] or [`StateKey::ShortRate`] so payoffs
     /// can read the values without knowing the process's raw layout. Override
     /// this method whenever the default equity-style mapping is not sufficient.
     ///
@@ -513,14 +426,11 @@ pub trait StochasticProcess: Send + Sync {
     /// - `x[1]` => `VARIANCE` (if dim >= 2)
     #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-        // Use the indexed `set_key` fast path (array write + bitmask) rather than
-        // the string-keyed `set`, which resolves the key through a per-call
-        // `&str` match. This method runs once per step per path.
         if !x.is_empty() {
-            state.set_key(StateKey::Spot, x[0]);
+            state.set(StateKey::Spot, x[0]);
         }
         if x.len() >= 2 {
-            state.set_key(StateKey::Variance, x[1]);
+            state.set(StateKey::Variance, x[1]);
         }
     }
 }
@@ -795,12 +705,12 @@ pub trait Discretization<P: StochasticProcess + ?Sized>: Send + Sync {
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_models::monte_carlo::payoff::vanilla::European;
-/// use finstack_quant_models::monte_carlo::traits::{state_keys, PathState, Payoff};
+/// use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 /// use finstack_quant_models::types::OptionType;
 ///
 /// let mut payoff = European::new(OptionType::Call, 100.0, 1.0, 1);
 /// let mut state = PathState::new(1, 1.0);
-/// state.set(state_keys::SPOT, 112.0);
+/// state.set(StateKey::Spot, 112.0);
 /// payoff.on_event(&mut state).expect("valid payoff state");
 /// assert_eq!(payoff.value(Currency::USD).expect("valid payoff").amount(), 12.0);
 ///
@@ -1027,30 +937,28 @@ mod tests {
         let state = PathState::new(5, 0.5);
         assert_eq!(state.step, 5);
         assert_eq!(state.time, 0.5);
-        assert_eq!(state.get("step"), None);
-        assert_eq!(state.get("time"), None);
     }
 
     #[test]
     fn test_path_state_lookup() {
         let mut state = PathState::new(0, 0.0);
-        state.set(state_keys::SPOT, 100.0);
-        state.set(state_keys::VARIANCE, 0.04);
-        state.set_indexed_spot(1, 120.0);
+        state.set(StateKey::Spot, 100.0);
+        state.set(StateKey::Variance, 0.04);
+        state.set_indexed_spots(&[100.0, 120.0]);
 
         assert_eq!(state.spot(), Some(100.0));
         assert_eq!(state.variance(), Some(0.04));
-        assert_eq!(state.get("spot_1"), Some(120.0));
-        assert_eq!(state.get("nonexistent"), None);
-        assert_eq!(state.get_or("nonexistent", 42.0), 42.0);
+        assert_eq!(state.indexed_spot(1), Some(120.0));
+        assert_eq!(state.indexed_spot(2), None);
+        assert_eq!(state.get(StateKey::ShortRate), None);
     }
 
     #[test]
     fn indexed_spots_have_no_inline_limit() {
         let mut state = PathState::new(0, 0.0);
+        state.set_indexed_spots(&(0..=2048).map(f64::from).collect::<Vec<_>>());
         for index in [0, 127, 128, 2048] {
-            state.set_indexed_spot(index, index as f64);
-            assert_eq!(state.get(&format!("spot_{index}")), Some(index as f64));
+            assert_eq!(state.indexed_spot(index), Some(index as f64));
         }
         state.set_step_time(7, 0.75);
         assert_eq!(state.step, 7);
@@ -1058,26 +966,15 @@ mod tests {
     }
 
     #[test]
-    fn path_state_reset_clears_fixed_indexed_and_dynamic_while_retaining_capacity() {
+    fn path_state_reset_clears_every_value_while_retaining_capacity() {
         let mut state = PathState::new(5, 0.5);
-        state.set_key(StateKey::Spot, 105.0);
-        state.set_key(StateKey::Variance, 0.04);
+        state.set(StateKey::Spot, 105.0);
+        state.set(StateKey::Variance, 0.04);
         state.set_uniform_random(0.73);
         state.set_indexed_spots(&[10.0, 20.0, 30.0, 40.0, 50.0]);
-        state.set("custom_key", 99.0);
 
-        let extras_ptr_before = state
-            .extras
-            .as_deref()
-            .expect("extras allocated")
-            .indexed_spots
-            .as_ptr();
-        let indexed_cap_before = state
-            .extras
-            .as_deref()
-            .expect("extras allocated")
-            .indexed_spots
-            .capacity();
+        let ptr_before = state.indexed_spots.as_ptr();
+        let capacity_before = state.indexed_spots.capacity();
 
         state.reset(0, 0.0);
         assert_eq!(state.step, 0);
@@ -1085,26 +982,17 @@ mod tests {
         assert_eq!(state.spot(), None);
         assert_eq!(state.variance(), None);
         assert_eq!(state.uniform_random(), 0.0);
-        assert_eq!(state.get("spot_0"), None);
-        assert_eq!(state.get("spot_4"), None);
-        assert_eq!(state.get("custom_key"), None);
+        assert_eq!(state.indexed_spot(0), None);
+        assert_eq!(state.indexed_spot(4), None);
 
-        // Sidecar Box and heap buffer capacity are retained for zero-alloc reuse.
-        let extras = state.extras.as_deref().expect("extras retained");
-        assert_eq!(extras.indexed_spots.as_ptr(), extras_ptr_before);
-        assert_eq!(extras.indexed_spots.capacity(), indexed_cap_before);
+        // The heap buffer is retained for reuse without allocation.
+        assert_eq!(state.indexed_spots.as_ptr(), ptr_before);
+        assert_eq!(state.indexed_spots.capacity(), capacity_before);
 
         // Overwrite with fewer spots after reset: higher slots must remain None.
         state.set_indexed_spots(&[1.0, 2.0]);
-        assert_eq!(state.get("spot_0"), Some(1.0));
-        assert_eq!(state.get("spot_1"), Some(2.0));
-        assert_eq!(state.get("spot_2"), None);
-    }
-
-    #[test]
-    fn path_state_set_indexed_spots_empty_slice_does_not_allocate_extras() {
-        let mut fresh = PathState::new(0, 0.0);
-        fresh.set_indexed_spots(&[]);
-        assert!(fresh.extras.is_none());
+        assert_eq!(state.indexed_spot(0), Some(1.0));
+        assert_eq!(state.indexed_spot(1), Some(2.0));
+        assert_eq!(state.indexed_spot(2), None);
     }
 }

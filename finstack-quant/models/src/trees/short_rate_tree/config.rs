@@ -1,4 +1,3 @@
-use finstack_quant_core::Result;
 use finstack_quant_core::math::Compounding;
 
 /// Default normal (absolute) volatility for Ho-Lee model.
@@ -300,20 +299,5 @@ impl ShortRateTreeConfig {
     pub fn with_compounding(mut self, compounding: Compounding) -> Self {
         self.compounding = compounding;
         self
-    }
-
-    /// Set the maximum permitted initial-curve repricing error.
-    ///
-    /// # Arguments
-    ///
-    /// * `tolerance_bp` - Positive finite error tolerance in basis points.
-    pub fn with_curve_fit_tolerance_bp(mut self, tolerance_bp: f64) -> Result<Self> {
-        if !tolerance_bp.is_finite() || tolerance_bp <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "short-rate tree curve-fit tolerance must be finite and positive, got {tolerance_bp}"
-            )));
-        }
-        self.curve_fit_tolerance_bp = tolerance_bp;
-        Ok(self)
     }
 }

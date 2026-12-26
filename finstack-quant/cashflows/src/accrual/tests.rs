@@ -7,7 +7,7 @@ use crate::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::cashflow::{CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, Tenor};
 use finstack_quant_core::money::Money;
 use time::Month;
 
@@ -259,7 +259,7 @@ fn accrual_window_bounds_preserve_full_scan_order_and_values() {
             index
                 .period_inputs
                 .windows(2)
-                .any(|pair| pair[0].start > pair[1].start)
+                .any(|pair| pair[0].accrual.get_start() > pair[1].accrual.get_start())
         );
         assert!(
             index
@@ -268,14 +268,24 @@ fn accrual_window_bounds_preserve_full_scan_order_and_values() {
                 .all(|pair| pair[0] <= pair[1])
         );
         assert_eq!(index.suffix_min_coupon_start, [jan1, jan1, jan1, oct1]);
-        assert_eq!(index.period_inputs[2].start, jan1);
+        assert_eq!(index.period_inputs[2].accrual.get_start(), jan1);
         for (as_of, expected, range) in &quotes {
             let actual = index.candidate_range(*as_of, *as_of);
             assert_eq!(&actual, range);
-            let full = find_active_periods_and_elapsed(&index.period_inputs, *as_of, &cfg).unwrap();
-            let bounded =
-                find_active_periods_and_elapsed(&index.period_inputs[actual], *as_of, &cfg)
-                    .unwrap();
+            let full = active_periods(
+                &index.period_inputs,
+                index.period_inputs.len(),
+                *as_of,
+                &cfg,
+            )
+            .unwrap();
+            let bounded = active_periods(
+                &index.period_inputs[actual.clone()],
+                actual.len(),
+                *as_of,
+                &cfg,
+            )
+            .unwrap();
             assert_eq!(full.len(), bounded.len());
             for ((left, left_elapsed), (right, right_elapsed)) in full.iter().zip(&bounded) {
                 assert!(std::ptr::eq(*left, *right));
@@ -521,7 +531,7 @@ fn bare_coupon_after_a_known_period_requires_its_own_clock() {
 }
 
 #[test]
-fn coincident_payments_keep_distinct_coupon_record_window_validation() {
+fn an_ex_date_before_the_coupon_start_detaches_the_whole_coupon() {
     let issue = make_date(2025, 1, 1);
     let payment = make_date(2025, 7, 1);
     let later_start = make_date(2025, 6, 28);
@@ -535,9 +545,24 @@ fn coincident_payments_keep_distinct_coupon_record_window_validation() {
         day_count,
         Some(issue),
     );
-    let error = accrued_interest_amount(&schedule, make_date(2025, 6, 29), &ex_coupon_cfg(7))
-        .expect_err("the later coupon's record date precedes its own accrual start");
-    assert!(error.to_string().contains("coupon start 2025-06-28"));
+    let index = AccrualIndex::build(&schedule, &ex_coupon_cfg(7)).expect("index");
+    // The ex-date is June 24. Of the 181-day coupon 7, 5 and 2 days remain, and
+    // of the 3-day coupon starting June 28 all, all and 2 remain. Before the
+    // ex-date the first coupon has 173 days earned and the second none.
+    for (day, expected) in [
+        (23, 23_895.02762430939),
+        (24, -25_966.85082872928),
+        (26, -25_690.60773480663),
+        (29, -16_942.90976058932),
+    ] {
+        let as_of = make_date(2025, 6, day);
+        let direct = accrued_interest_amount(&schedule, as_of, &ex_coupon_cfg(7)).expect("direct");
+        assert!(
+            (direct.amount() - expected).abs() < 1e-9,
+            "June {day}: {direct}"
+        );
+        assert_eq!(index.accrued_at(as_of).expect("indexed"), direct);
+    }
 }
 
 #[test]
@@ -721,23 +746,23 @@ fn ex_coupon_boundary_day_before_period_end() {
 
 // Year-fraction basis consistency (payment lag / BDC-shifted period ends)
 
+/// Accrual clock whose end is not the instrument's termination date.
+fn accrual(start: Date, end: Date, day_count: DayCount) -> CashFlowAccrual {
+    let context = DayCountContextState::new(None, None, None, None, Some(false)).expect("context");
+    CashFlowAccrual::new(start, end, day_count, None, context).expect("valid accrual period")
+}
+
 /// Period reconstructed from payment dates (end = 2025-07-05, e.g. a
 /// payment lag) while the builder accrual factor 0.5 covers the true
 /// accrual period [2025-01-01, 2025-07-01).
 fn lagged_period_inputs() -> PeriodInputs {
     PeriodInputs {
-        multi_period: None,
-        frequency: None,
-        bus_basis: None,
-        calendar_id: None,
-        coupon_period: None,
-        end_is_termination_date: Some(false),
+        accrual: accrual(
+            make_date(2025, 1, 1),
+            make_date(2025, 7, 5),
+            DayCount::Thirty360,
+        ),
         payment_date: make_date(2025, 7, 5),
-
-        start: make_date(2025, 1, 1),
-        end: make_date(2025, 7, 5),
-        day_count: DayCount::Thirty360,
-
         coupon_total: 25_000.0,
         total_yf: 0.5,
     }
@@ -751,7 +776,7 @@ fn elapsed_rescaled_and_clamped_when_exceeding_builder_accrual_factor() {
 
     // 2025-07-03: 30/360 elapsed = 182/360 > total_yf = 0.5.
     // dc_total = 184/360, so elapsed is rescaled to 0.5 × 182/184.
-    let (active, elapsed) = find_active_periods_and_elapsed(&periods, make_date(2025, 7, 3), &cfg)
+    let (active, elapsed) = active_periods(&periods, periods.len(), make_date(2025, 7, 3), &cfg)
         .expect("ok")
         .into_iter()
         .next()
@@ -767,7 +792,7 @@ fn elapsed_rescaled_and_clamped_when_exceeding_builder_accrual_factor() {
         "elapsed must not exceed total_yf"
     );
 
-    let accrued = accrue_in_period(active, elapsed).expect("accrued");
+    let accrued = active.accrue(elapsed).expect("accrued");
     assert!((accrued - 24728.260869565216).abs() < 1e-9);
     assert!(
         accrued <= inputs.coupon_total,
@@ -779,25 +804,19 @@ fn elapsed_rescaled_and_clamped_when_exceeding_builder_accrual_factor() {
 #[test]
 fn elapsed_rescaled_even_when_raw_day_count_is_below_builder_accrual_factor() {
     let inputs = PeriodInputs {
-        multi_period: None,
-        frequency: None,
-        bus_basis: None,
-        calendar_id: None,
-        coupon_period: None,
-        end_is_termination_date: Some(false),
+        accrual: accrual(
+            make_date(2025, 1, 1),
+            make_date(2025, 7, 1),
+            DayCount::Act365F,
+        ),
         payment_date: make_date(2025, 7, 1),
-        start: make_date(2025, 1, 1),
-
-        end: make_date(2025, 7, 1),
-        day_count: DayCount::Act365F,
-
         coupon_total: 37_500.0,
         total_yf: 0.75,
     };
     let periods = [inputs];
     let cfg = AccrualConfig::default();
 
-    let (_active, elapsed) = find_active_periods_and_elapsed(&periods, make_date(2025, 4, 1), &cfg)
+    let (_active, elapsed) = active_periods(&periods, periods.len(), make_date(2025, 4, 1), &cfg)
         .expect("ok")
         .into_iter()
         .next()
@@ -816,18 +835,17 @@ fn ex_window_stub_never_positive_under_payment_lag() {
     let periods = [inputs];
     let cfg = ex_coupon_cfg(7); // ex-date 2025-06-28
 
-    let (active, elapsed_yf) =
-        find_active_periods_and_elapsed(&periods, make_date(2025, 7, 3), &cfg)
-            .expect("ok")
-            .into_iter()
-            .next()
-            .expect("active period");
+    let (active, elapsed_yf) = active_periods(&periods, periods.len(), make_date(2025, 7, 3), &cfg)
+        .expect("ok")
+        .into_iter()
+        .next()
+        .expect("active period");
 
     assert!(
         elapsed_yf <= 0.0,
         "ex-window elapsed_yf must be ≤ 0, got {elapsed_yf}"
     );
-    let accrued = accrue_in_period(active, elapsed_yf).expect("accrued");
+    let accrued = active.accrue(elapsed_yf).expect("accrued");
     assert!((elapsed_yf - (-0.005434782608695652)).abs() < 1e-12);
     assert!((accrued - (-271.7391304347826)).abs() < 1e-9);
     assert!(accrued <= 0.0, "ex-window AI must be ≤ 0, got {accrued}");
@@ -837,18 +855,12 @@ fn ex_window_stub_never_positive_under_payment_lag() {
 
 fn coupon_inputs() -> PeriodInputs {
     PeriodInputs {
-        multi_period: None,
-        frequency: None,
-        bus_basis: None,
-        calendar_id: None,
-        coupon_period: None,
-        end_is_termination_date: Some(false),
+        accrual: accrual(
+            make_date(2025, 1, 1),
+            make_date(2025, 7, 1),
+            DayCount::Thirty360,
+        ),
         payment_date: make_date(2025, 7, 1),
-        start: make_date(2025, 1, 1),
-
-        end: make_date(2025, 7, 1),
-        day_count: DayCount::Thirty360,
-
         coupon_total: 25_000.0,
         total_yf: 0.5,
     }
@@ -860,7 +872,7 @@ fn accrual_rejects_non_finite_formula_results() {
         coupon_total: f64::MAX,
         ..coupon_inputs()
     };
-    assert!(accrue_in_period(&inputs, 1.0).is_err());
+    assert!(inputs.accrue(1.0).is_err());
 }
 
 #[test]
@@ -869,7 +881,7 @@ fn accrual_index_rejects_non_finite_aggregate() {
         coupon_total: f64::MAX,
         ..coupon_inputs()
     };
-    let coupon_start = inputs.start;
+    let coupon_start = inputs.accrual.get_start();
     let index = AccrualIndex {
         period_inputs: vec![inputs; 3],
         suffix_min_coupon_start: vec![coupon_start; 3],
@@ -943,29 +955,32 @@ fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
 }
 
 #[test]
-fn ex_coupon_window_spanning_full_period_is_rejected() {
+fn ex_window_longer_than_the_coupon_detaches_it_before_it_starts() {
     let inputs = PeriodInputs {
-        multi_period: None,
-        frequency: None,
-        bus_basis: None,
-        calendar_id: None,
-        coupon_period: None,
-        end_is_termination_date: Some(false),
+        accrual: accrual(
+            make_date(2025, 1, 1),
+            make_date(2025, 2, 1),
+            DayCount::Act365F,
+        ),
         payment_date: make_date(2025, 2, 1),
-
-        start: make_date(2025, 1, 1),
-        end: make_date(2025, 2, 1),
-        day_count: DayCount::Act365F,
-
         coupon_total: 4_166.67,
         total_yf: 0.08333333333333333,
     };
     let periods = [inputs];
     let cfg = ex_coupon_cfg(45);
 
-    let err = find_active_periods_and_elapsed(&periods, make_date(2025, 1, 1), &cfg)
-        .expect_err("ex-coupon window before period start must be rejected");
-    assert!(err.to_string().contains("ex-coupon"));
+    // Forty-five days before February 1 is December 18.
+    let elapsed = |as_of| {
+        active_periods(&periods, periods.len(), as_of, &cfg)
+            .expect("elapsed")
+            .into_iter()
+            .map(|(_, elapsed)| elapsed)
+            .collect::<Vec<_>>()
+    };
+    assert!(elapsed(make_date(2024, 12, 17)).is_empty());
+    for as_of in [make_date(2024, 12, 18), make_date(2025, 1, 1)] {
+        assert_eq!(elapsed(as_of), [-0.08333333333333333]);
+    }
 }
 
 #[test]

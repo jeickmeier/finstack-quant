@@ -931,10 +931,10 @@ class MertonMcResult(_FactoryOnly):
         Returns
         -------
         float or None
-            Constant continuous spread ``s`` solving ``risk_free_pv`` with each
-            discount factor scaled by ``exp(-s * t)`` equal to the mean
-            simulated PV. Solved on whichever discount basis priced the bond,
-            so curve shape stays out of the spread. Returns ``None`` when
+            Constant spread ``s``, on the bond's ``quote_compounding``, that
+            makes ``risk_free_pv`` equal the mean simulated PV when it is added
+            to each payment's zero rate. Solved on whichever discount basis
+            priced the bond, so curve shape stays out of the spread. Returns ``None`` when
             the no-default benchmark is unavailable.
 
         Notes

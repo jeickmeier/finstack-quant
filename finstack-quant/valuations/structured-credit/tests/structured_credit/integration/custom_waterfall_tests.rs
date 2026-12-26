@@ -547,7 +547,9 @@ fn custom_waterfall_rejects_equity_tranche_paid_by_id() {
 
 #[test]
 fn custom_waterfall_conflicts_with_deal_level_fees() {
-    let deal = create_test_deal().with_standard_fees();
+    let deal = create_test_deal()
+        .with_standard_fees()
+        .expect("starter fees");
     let deal = StructuredCredit {
         waterfall: Some(by_class_waterfall()),
         ..deal
@@ -569,7 +571,8 @@ fn fees_attached_after_custom_waterfall_fail_at_pricing_time() {
         waterfall: Some(by_class_waterfall()),
         ..create_test_deal()
     }
-    .with_standard_fees();
+    .with_standard_fees()
+    .expect("starter fees");
     let market = create_test_market();
 
     let err = (deal)

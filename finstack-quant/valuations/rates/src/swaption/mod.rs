@@ -90,7 +90,7 @@
 //! # Implementation Notes
 //!
 //! - European swaptions use Black (1976) or Bachelier (Normal)
-//! - Bermudan swaptions require tree-based or LSM pricing (stubbed)
+//! - Bermudan swaptions use Hull-White tree, LSMC, or LMM pricing
 //! - Volatility interpolation via SABR model when enabled
 //! - Settlement conventions affect discount factor adjustments (Physical vs Cash Annuity)
 //!

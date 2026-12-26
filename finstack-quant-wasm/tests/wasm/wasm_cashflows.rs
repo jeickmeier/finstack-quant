@@ -312,9 +312,12 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_builds_floating_schedule_with_market_json() {
     let market_json = floating_market_context_json();
-    let schedule_json =
-        build_schedule_json(&floating_cashflow_spec_json(), Some(&market_json), None)
-            .expect("floating schedule should build with market");
+    let schedule_json = build_schedule_json(
+        &floating_cashflow_spec_json(),
+        Some(&market_json),
+        Some("2025-01-15"),
+    )
+    .expect("floating schedule should build with market");
     let schedule: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
     let float_flows: Vec<_> = schedule["flows"]
         .as_array()
@@ -397,7 +400,7 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         serde_json::json!([]),
     );
     let market = floating_market_context_json();
-    let schedule = build_schedule_json(&fixed_to_float, Some(&market), None)
+    let schedule = build_schedule_json(&fixed_to_float, Some(&market), Some("2025-01-15"))
         .expect("fixed-to-float schedule builds");
     let schedule: serde_json::Value = serde_json::from_str(&schedule).expect("schedule parses");
     let kinds: std::collections::HashSet<_> = schedule["flows"]
@@ -434,7 +437,7 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
         ]),
         serde_json::json!([]),
     );
-    build_schedule_json(&explicit_windows, Some(&market), None)
+    build_schedule_json(&explicit_windows, Some(&market), Some("2025-01-15"))
         .expect("explicit fixed/floating windows build");
 }
 

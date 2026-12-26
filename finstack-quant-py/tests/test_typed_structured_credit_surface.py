@@ -21,6 +21,7 @@ from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSp
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     AssetPool,
@@ -154,6 +155,7 @@ def _clo() -> StructuredCredit:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
@@ -167,6 +169,28 @@ def _clo() -> StructuredCredit:
         .loss_allocation("par_preserving")
         .principal_covers_senior_interest(True)
         .attributes({"meta": {"desk": "abs"}})
+        .build()
+    )
+
+
+def _with_clo_stochastic(deal: StructuredCredit) -> StructuredCredit:
+    return (
+        deal
+        .to_builder()
+        .instrument_pricing_overrides({"model_config": {"structured_credit_pool_granularity": "per_name"}})
+        .stochastic_prepay_spec({
+            "model": "factor_correlated",
+            "base_spec": {"curve": "constant", "cpr": 0.2},
+            "factor_loading": 0.25,
+            "cpr_volatility": 0.15,
+        })
+        .stochastic_default_spec({
+            "model": "copula",
+            "copula_spec": {"type": "gaussian"},
+            "base_cdr": 0.02,
+            "correlation": 0.2,
+        })
+        .correlation_structure({"structure": "sectored", "intra_sector": 0.3, "inter_sector": 0.1})
         .build()
     )
 
@@ -191,7 +215,9 @@ def test_pool_assets_and_hedge_swaps_take_rows_not_a_json_array_string() -> None
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .discount_curve_id("USD-OIS")
+        .credit_model(StructuredCredit.example().credit_model)
         .hedge_swaps([json.loads(hedge.to_json())])
         .build()
     )
@@ -388,7 +414,7 @@ def test_deal_builder_setters_land_in_the_wire_form_and_getters() -> None:
     assert deal.waterfall is None
     assert deal.hedge_swaps == []
     assert deal.with_standard_fees().fees["special_servicer_fee_bp"] is None
-    assert deal.enable_stochastic("per_name").stochastic_prepay_spec is not None
+    assert _with_clo_stochastic(deal).stochastic_prepay_spec is not None
     assert StructuredCredit.from_json(deal.to_json()).to_dict() == deal.to_dict()
 
 
@@ -410,6 +436,7 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
         .first_payment_date(datetime.date(2024, 2, 1))
         .maturity(MATURITY)
         .frequency(Tenor.monthly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .credit_model(whole)
@@ -424,13 +451,22 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
 
 
 def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key() -> None:
-    stochastic = StructuredCredit.example().enable_stochastic("per_name").credit_model
+    stochastic = _with_clo_stochastic(StructuredCredit.example()).credit_model
     assert {"prepayment_spec", "stochastic_prepay_spec", "correlation_structure"} <= stochastic.keys()
     builder = StructuredCredit.builder()
     assert builder.credit_model(stochastic) is builder
-    assert builder.credit_model({}) is builder
+    with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
+        builder.credit_model({})
+    with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
+        builder.credit_model({"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12), "card": None})
     assert (
-        builder.credit_model({"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12), "card": None}) is builder
+        builder.credit_model({
+            "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.10),
+            "default_spec": DefaultModelSpec.constant_cdr(0.02),
+            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
+            "card": None,
+        })
+        is builder
     )
     with pytest.raises(ValueError, match="unknown field `prepayment_spce`"):
         builder.credit_model({"prepayment_spce": {"cpr": 0.05, "curve": "constant"}})
@@ -440,12 +476,15 @@ def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key()
 def test_credit_model_rejects_invalid_copula_inputs(base_cdr: float, correlation: float) -> None:
     with pytest.raises(ValueError, match=r"finite number in \[0, 1\]"):
         StructuredCredit.builder().credit_model({
+            "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.10),
+            "default_spec": DefaultModelSpec.constant_cdr(0.02),
+            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
             "stochastic_default_spec": {
                 "model": "copula",
                 "copula_spec": {"type": "gaussian"},
                 "base_cdr": base_cdr,
                 "correlation": correlation,
-            }
+            },
         })
 
 
@@ -528,8 +567,10 @@ def test_waterfall_introspection_and_custom_waterfall_round_trip() -> None:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
+        .credit_model(custom.credit_model)
         .waterfall(waterfall)
         .build()
     )
@@ -674,6 +715,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
         .frequency(Tenor.quarterly())
+        .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
@@ -819,6 +861,7 @@ def _typed_deal_from_golden(spec: dict) -> StructuredCredit:
         .first_payment_date(_date(spec["first_payment_date"]))
         .maturity(_date(spec["maturity"]))
         .frequency(_tenor(spec["frequency"]))
+        .quote_compounding(Compounding.periodic(spec["quote_compounding"]["periodic"]))
         .discount_curve_id(spec["discount_curve_id"])
         .calendar_id(spec["calendar_id"])
         .business_day_convention(spec["business_day_convention"])
@@ -995,7 +1038,7 @@ def test_structured_credit_has_the_typed_instrument_surface() -> None:
 
 
 def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> None:
-    deal = _clo().enable_stochastic("per_name")
+    deal = _with_clo_stochastic(_clo())
     result = deal.price_stochastic(
         _market(),
         CLOSE,
@@ -1032,7 +1075,7 @@ def test_structured_credit_reports_the_effective_policies() -> None:
     assert _clo().effective_loss_allocation == "par_preserving"
 
     assert not clo.is_stochastic
-    stochastic = clo.enable_stochastic("per_name")
+    stochastic = _with_clo_stochastic(clo)
     assert stochastic.is_stochastic
     assert not stochastic.disable_stochastic().is_stochastic
 

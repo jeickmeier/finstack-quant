@@ -13,12 +13,13 @@ pub(crate) use forward::{
     roll_fx_spot_and_maturity, spot_date_from_lag,
 };
 pub(crate) use greeks::{
-    FxSpotGreekSpec, FxVolGreekSpec, discount_rho_greek, fx_matrix_bumped_market,
-    fx_valuation_details, greeks_expired, option_spot_delta, option_spot_gamma, option_vanna,
-    option_vega, option_volga, settled_schedule, spot_delta, theta_not_an_option_greek,
+    FxSpotGreekSpec, FxVolGreekSpec, VolScenarios, active_vol_scenarios, discount_rho_greek,
+    fx_matrix_bumped_market, fx_valuation_details, greeks_expired, option_spot_delta,
+    option_spot_gamma, option_vanna, option_vega, option_volga, settled_schedule, spot_delta,
+    theta_not_an_option_greek,
 };
 pub(crate) use option::{
     FxOptionInputRequest, FxOptionInputs, FxOptionInputsNoVol, collect_fx_option_inputs,
     collect_fx_option_inputs_at_spot, collect_fx_option_inputs_no_vol, discount_rates_for_curves,
-    discount_rates_to, resolve_fx_spot,
+    discount_rates_to, held_volatility, resolve_fx_spot,
 };

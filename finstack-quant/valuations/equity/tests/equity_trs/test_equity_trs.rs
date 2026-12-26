@@ -5,9 +5,10 @@
 
 use crate::support::trs::*;
 use crate::support::trs_market::*;
+use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::{CashflowProvider, builder::ScheduleParams};
 use finstack_quant_core::currency::Currency::*;
-use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -18,6 +19,20 @@ use finstack_quant_valuations_core::instruments::{
 };
 use finstack_quant_valuations_equity::EquityUnderlyingParams;
 use rust_decimal::Decimal;
+
+fn quarterly_act360() -> ScheduleParams {
+    ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    }
+}
 
 // Construction and Validation Tests
 
@@ -106,7 +121,7 @@ fn completed_period_remains_valued_until_lagged_payment_date() {
     let as_of = as_of_date();
     let start = as_of - time::Duration::days(1);
     let end = as_of;
-    let mut schedule_params = ScheduleParams::quarterly_act360();
+    let mut schedule_params = quarterly_act360();
     schedule_params.payment_lag_days = 2;
     let schedule = TrsScheduleSpec::from_params(start, end, schedule_params);
     let trs = finstack_quant_valuations_equity::equity_trs::EquityTotalReturnSwap::builder()
@@ -740,8 +755,7 @@ fn delta_matches_pv_when_starting_today_without_an_initial_level() {
     let market = create_market_context();
     let as_of = as_of_date();
     let mut trs = TestEquityTrsBuilder::new().build();
-    trs.schedule =
-        TrsScheduleSpec::from_params(as_of, trs.schedule.end, ScheduleParams::quarterly_act360());
+    trs.schedule = TrsScheduleSpec::from_params(as_of, trs.schedule.end, quarterly_act360());
     assert_eq!(trs.initial_level, None);
 
     let pv_at = |level: f64| {
@@ -789,7 +803,7 @@ fn weekend_reset_trs() -> finstack_quant_valuations_equity::equity_trs::EquityTo
         .div_yield_id(None)
         .initial_level(90.0)
         .build();
-    let mut params = ScheduleParams::quarterly_act360();
+    let mut params = quarterly_act360();
     params.calendar_id = "nyse".into();
     trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 11, 15), params);
     trs

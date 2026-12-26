@@ -68,7 +68,7 @@ getters!(JsTermLoan, "TermLoan", |i| {
         /// Coupon and fee payment frequency. Multiple simple term resets may settle on one payment date.
         /// @returns The payment tenor.
         frequency as frequency: "Tenor" => tenor(i.frequency),
-        /// Quote compounding of the discount margin and z-spread (pricing, quote inversion and CS01), stated independently of the payment frequency.
+        /// Quote compounding of the discount margin, z-spread and OAS (pricing, quote inversion and CS01), stated independently of the payment frequency.
         /// @returns The `Compounding` wire value.
         quote_compounding as quoteCompounding: "generated.valuations.TermLoan['quote_compounding']" => json(i.quote_compounding),
         /// Accrual day-count convention.
@@ -159,7 +159,7 @@ builder_class!(
 );
 
 setters!(JsTermLoanBuilder, "TermLoanBuilder", {
-        /// Set the quote compounding of the discount margin and z-spread (required; never derived from the payment frequency).
+        /// Set the quote compounding of the discount margin, z-spread and OAS (required; never derived from the payment frequency).
         /// @param value - `Compounding` wire value: `"continuous"`, `"simple"` or `{ periodic: n }`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.

@@ -501,7 +501,7 @@ files = [
     "finstack-quant/valuations/tests/data/canonical/calibration.json",
     "finstack-quant/valuations/tests/data/canonical/instrument.json",
     "finstack-quant/valuations/tests/fixtures/revolver_act360.json",
-    "finstack-quant/valuations/tests/golden/known_non_executable.json",
+    "finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json",
     "finstack-quant/valuations/tests/instruments/json_examples/agency_cmo.json",
     "finstack-quant/valuations/tests/instruments/json_examples/agency_mbs_passthrough.json",
     "finstack-quant/valuations/tests/instruments/json_examples/agency_tba.json",
@@ -584,6 +584,7 @@ files = [
     "finstack-quant/valuations/tests/instruments/pricing-cases.json",
     "finstack-quant/valuations/tests/instruments/pricing-market.json",
     "scripts/tests/fixtures/residue_prefilter_positives.json",
+    "finstack-quant/valuations/tests/fixtures/production_term_loan.json",
 ]
 
 [regression_pin]
@@ -603,6 +604,7 @@ files = [
     "finstack-quant-py/tests/data/core_independent.json",
     "finstack-quant-py/tests/data/credit_factor_references.json",
     "finstack-quant-py/tests/data/curve_fit_controls.json",
+    "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
     "finstack-quant-py/tests/data/models_credit_independent.json",
     "finstack-quant-py/tests/data/models_independent.json",
     "finstack-quant-py/tests/data/monte_carlo_references.json",
@@ -929,7 +931,6 @@ files = [
     "finstack-quant-py/tests/data/attribution_wasm_parity.json",
     "finstack-quant-py/tests/data/calibration_wasm_parity.json",
     "finstack-quant-py/tests/data/core_wasm_parity.json",
-    "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
     "finstack-quant-py/tests/data/features_wasm_parity.json",
     "finstack-quant-py/tests/data/instrument_bond_result.json",
     "finstack-quant-py/tests/data/keyword_dataclass_golden.json",

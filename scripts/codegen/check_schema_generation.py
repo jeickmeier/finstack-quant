@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import difflib
 import hashlib
 import json
 import os
@@ -344,6 +345,17 @@ def check(bin_dir: Path) -> int:
         workspace = {path: (ROOT / path).read_bytes() for path in listed}
         if first != workspace:
             changed = sorted(path for path in listed if first.get(path) != workspace.get(path))
+            for path in changed:
+                print(
+                    *difflib.unified_diff(
+                        workspace[path].decode().splitlines(),
+                        first[path].decode().splitlines(),
+                        f"checked-in/{path}",
+                        f"generated/{path}",
+                        lineterm="",
+                    ),
+                    sep="\n",
+                )
             raise ValueError(f"checked-in generated artifacts differ: {changed}")
 
     print(f"Schema registries are complete and byte-reproducible: {len(schemas)} schemas, sha256:{digest(first)}")

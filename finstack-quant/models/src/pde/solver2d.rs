@@ -4,12 +4,10 @@
 //! PDE from terminal condition to `t = 0`.
 //! Returns a [`PdeSolution2D`] with bilinear interpolation.
 
-use super::adi::{
-    AdiWorkBuffers, McsStepper, StepCache2D, StepContext2D, fill_boundaries_with_ratios,
-};
+use super::adi::{AdiWorkBuffers, McsStepper, StepCache2D, StepContext2D, with_boundaries};
 use super::boundary::BoundaryCondition;
 use super::grid2d::Grid2D;
-use super::operator2d::{GridRatios2D, SolvedRows};
+use super::operator2d::SolvedRows;
 use super::problem2d::PdeProblem2D;
 use finstack_quant_core::{Error, Result};
 
@@ -77,48 +75,21 @@ fn validate_degenerate_edges<P: PdeProblem2D + ?Sized>(
     Ok(())
 }
 
-/// Terminal state on `grid`: the full solution and its solved part.
-///
-/// Interior x-nodes start from the cell average of the terminal condition
-/// (see [`PdeProblem2D::terminal_cell_average`]); the x-edges are sampled and
-/// then overwritten by the boundary conditions.
-fn terminal_state_with_ratios<P: PdeProblem2D + ?Sized>(
-    problem: &P,
-    grid: &Grid2D,
-    ratios: &GridRatios2D,
-    maturity: f64,
-) -> (Vec<f64>, Vec<f64>) {
-    let nx = grid.nx();
-    let ny = grid.ny();
-    let x_pts = grid.x().points();
-    let y_pts = grid.y().points();
-
-    let mut u_full = vec![0.0; nx * ny];
-    for i in 0..nx {
-        for j in 0..ny {
-            u_full[i * ny + j] = if i == 0 || i == nx - 1 {
-                problem.terminal_condition(x_pts[i], y_pts[j])
-            } else {
-                problem.terminal_cell_average(
-                    x_pts[i],
-                    y_pts[j],
-                    0.5 * (x_pts[i - 1] + x_pts[i]),
-                    0.5 * (x_pts[i] + x_pts[i + 1]),
-                )
-            };
-        }
-    }
-
+/// Terminal values at the solved nodes: cell averages of the terminal
+/// condition (see [`PdeProblem2D::terminal_cell_average`]).
+fn terminal_state<P: PdeProblem2D + ?Sized>(problem: &P, grid: &Grid2D) -> Vec<f64> {
     let rows = SolvedRows::of(problem, grid);
-    let nx_int = grid.nx_interior();
-    let mut u_int = vec![0.0; nx_int * rows.count];
-    for ii in 0..nx_int {
-        let src_start = (ii + 1) * ny + rows.first;
-        u_int[ii * rows.count..(ii + 1) * rows.count]
-            .copy_from_slice(&u_full[src_start..src_start + rows.count]);
+    let y_solved = &grid.y().points()[rows.first..rows.first + rows.count];
+    let mut u = Vec::with_capacity(grid.nx_interior() * rows.count);
+    for x in grid.x().points().windows(3) {
+        let (lower, upper) = (0.5 * (x[0] + x[1]), 0.5 * (x[1] + x[2]));
+        u.extend(
+            y_solved
+                .iter()
+                .map(|&y| problem.terminal_cell_average(x[1], y, lower, upper)),
+        );
     }
-    fill_boundaries_with_ratios(problem, grid, ratios, &mut u_full, &u_int, maturity);
-    (u_full, u_int)
+    u
 }
 
 /// Two-dimensional PDE solver using Modified Craig-Sneyd (MCS) ADI splitting.
@@ -166,15 +137,11 @@ impl Solver2D {
         let levels = self.stepper.time_levels(maturity)?;
         validate_degenerate_edges(problem, &self.grid, maturity)?;
 
-        let ratios = GridRatios2D::new(&self.grid);
-        let (mut u_full, mut u_int) =
-            terminal_state_with_ratios(problem, &self.grid, &ratios, maturity);
-
+        let mut u_int = terminal_state(problem, &self.grid);
         let mut buffers = AdiWorkBuffers::for_problem(problem, &self.grid);
-        let mut cache = StepCache2D::for_solve(problem, &self.grid, &ratios, levels[0]);
+        let mut cache = StepCache2D::for_solve(problem, &self.grid, levels[0]);
         let mut ctx = StepContext2D {
             buffers: &mut buffers,
-            ratios: &ratios,
             cache: &mut cache,
         };
 
@@ -182,24 +149,15 @@ impl Solver2D {
             self.stepper.step_with_context(
                 problem,
                 &self.grid,
-                (&mut u_full, &mut u_int),
+                &mut u_int,
                 (times[0], times[1]),
                 step,
                 &mut ctx,
             )?;
         }
-        fill_boundaries_with_ratios(
-            problem,
-            &self.grid,
-            &ratios,
-            &mut u_full,
-            &u_int,
-            *levels.last().unwrap_or(&0.0),
-        );
-
         Ok(PdeSolution2D {
             grid: self.grid.clone(),
-            values: u_full,
+            values: with_boundaries(problem, &self.grid, &u_int, 0.0),
         })
     }
 }

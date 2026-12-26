@@ -61,8 +61,11 @@ pub(super) fn gmm_spec() -> GmmSpec {
 }
 
 pub(super) fn gmm_fit() -> Result<GmmFit> {
+    // `example` publishes twelve significant digits. These distances keep every
+    // published value clear of a rounding midpoint there, where last-place
+    // differences between targets would change the checked-in digits.
     let z = [
-        1., 4., 1., 0., 3., -2., 5., 3., -3., 2., 0., 1., 4., 3., 2., 2.,
+        1., 4., 1., 0., 3., -2., 5., 3., -3., 2., 0., 2., 4., 3., 2., 2.,
     ];
     gmm(&DOSE, &OUTCOME, &z, &gmm_spec())
 }

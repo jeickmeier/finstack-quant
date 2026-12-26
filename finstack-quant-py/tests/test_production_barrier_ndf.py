@@ -37,7 +37,10 @@ def test_ndf_quote_orientation_preserves_long_base_payoff(reciprocal: bool) -> N
     spec["contract_rate"] = 0.14285714285714285 if reciprocal else 7.0
     spec["observed_fixing"] = 0.125 if reciprocal else 8.0
     spec["quote_convention"] = "settlement_per_base" if reciprocal else "base_per_settlement"
-    result = price_instrument(instrument, MarketContext.from_json(json.dumps(market)), "2024-01-02", "discounting", [])
+    # The recorded fixing is known from its own date.
+    result = price_instrument(
+        instrument, MarketContext.from_json(json.dumps(market)), spec["fixing_date"], "discounting", []
+    )
     assert result.value.amount == pytest.approx(-125_000.0, abs=1e-8)
 
 

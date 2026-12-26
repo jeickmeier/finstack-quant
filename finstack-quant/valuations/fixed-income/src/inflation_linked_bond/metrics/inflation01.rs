@@ -28,7 +28,7 @@
 
 use crate::inflation_linked_bond::InflationLinkedBond;
 use finstack_quant_core::Result;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -47,10 +47,9 @@ pub(super) fn bumped_inflation_market(
         .get_inflation_curve(bond.inflation_index_id.as_str())
         .is_ok()
     {
-        return market.bump([MarketBump::InflationCurve {
-            id: bond.inflation_index_id.clone(),
-            spec,
-        }]);
+        return market.bump([
+            MarketDataTarget::InflationCurve(bond.inflation_index_id.clone()).into_bump(spec),
+        ]);
     }
 
     // Validate that every remaining claim can be resolved without a projection.

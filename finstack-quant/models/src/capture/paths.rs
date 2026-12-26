@@ -353,24 +353,7 @@ finstack_quant_core::wire_fields! {
     #[serde(remote = "PathDataset", deny_unknown_fields)]
     struct PathDatasetWire;
 }
-impl Serialize for PathDataset {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        PathDatasetWire::serialize(self, serializer)
-    }
-}
-impl<'de> Deserialize<'de> for PathDataset {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let data = PathDatasetWire::deserialize(deserializer)?;
-        data.validate().map_err(serde::de::Error::custom)?;
-        Ok(data)
-    }
-}
+finstack_quant_core::checked_wire!(PathDataset, PathDatasetWire, PathDataset::validate);
 
 impl PathDataset {
     /// Find a retained trajectory by its physical ID.
@@ -459,7 +442,7 @@ impl PathDataset {
             .try_reserve_exact(self.paths.len())
             .map_err(|_| over_budget())?;
         observations.extend(self.paths.iter().map(|p| p.pv));
-        DistributionSummary::from_buffer(
+        DistributionSummary::from_values(
             &mut observations,
             self.currency,
             if self.chunk_start.is_some() {
@@ -804,7 +787,7 @@ impl PathRecorder {
             PathSelection::Ranked(keys) => {
                 keys.capacity().saturating_mul(size_of::<(u64, usize)>())
             }
-            _ => 0,
+            PathSelection::All => 0,
         };
         CaptureBudget::MAX_BYTES
             .saturating_sub(self.budget.used)

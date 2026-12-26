@@ -159,8 +159,5 @@ fn bond_reports_the_selected_scalar_and_bucket_shocks() {
         .metric_pricing_overrides
         .with_bond_risk_basis(BondRiskBasis::CallableOas);
     assert_eq!(shock(&callable, &MetricId::Dv01), ShockBasis::CallableOas);
-    assert_eq!(
-        shock(&callable, &MetricId::Cs01),
-        ShockBasis::OptionAdjustedSpread
-    );
+    assert_eq!(registry.metric_basis(&MetricId::Cs01, &callable), None);
 }

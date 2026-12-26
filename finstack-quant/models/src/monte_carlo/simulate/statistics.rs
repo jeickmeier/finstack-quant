@@ -141,7 +141,7 @@ pub fn path_statistics(grid: &PathGrid<'_>, quantiles: &[f64]) -> Result<TableEn
     }
     let mut columns = vec![
         TableColumn::new("factor", TableColumnData::String(factor)),
-        TableColumn::new("time", TableColumnData::Float64(time)),
+        TableColumn::float64("time", time),
         TableColumn::new("count", TableColumnData::UInt32(count)),
         TableColumn::new("mean", TableColumnData::NullableFloat64(mean)),
         TableColumn::new("std_dev", TableColumnData::NullableFloat64(std_dev)),

@@ -1,8 +1,9 @@
 //! Smoke test: the shared builders compose into a priceable market context.
 
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_test_support::builders::TestMarketBuilder;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use finstack_quant_valuations_test_support::fixtures::{base_date, usd_discount_curve};
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
 
 #[test]
 fn builders_and_fixtures_agree_on_the_discount_factor() {
@@ -13,7 +14,7 @@ fn builders_and_fixtures_agree_on_the_discount_factor() {
         .expect("builder writes USD-OIS")
         .df(1.0)
         .expect("builder DF");
-    let from_helper = flat_discount_curve(0.05, as_of, "USD-OIS")
+    let from_helper = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360)
         .df(1.0)
         .expect("helper DF");
     // One-year unit payment at 5% continuous interest. Both inputs

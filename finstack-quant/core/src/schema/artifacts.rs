@@ -26,7 +26,8 @@ use serde_json::Value;
 ///   [`SerdeSchema`](crate::schema::SerdeSchema) for inputs and components.
 ///   Output documents require `Serialize` and `JsonSchema`.
 /// * `$family` - Schema family directory (for example `"analytics"`).
-/// * `$file` - Snake-case file stem inside the family's `1/` directory.
+/// * `$file` - Snake-case file stem inside the family's `1/` directory: a string
+///   literal, or `stringify!` of a name.
 /// * `$kind` - [`SchemaKind`](crate::schema::SchemaKind) variant name: `Input`, `Output` or `Component`.
 /// * `$summary` - One sentence describing the contract.
 /// * `title = $title` - Optional schema title when it differs from the type name.
@@ -48,7 +49,7 @@ use serde_json::Value;
 /// ```
 #[macro_export]
 macro_rules! schema_artifact {
-    ($ty:ident, $family:literal, $file:literal, $kind:ident, $summary:literal) => {
+    ($ty:ident, $family:literal, $file:expr_2021, $kind:ident, $summary:literal) => {
         $crate::schema_artifact!(
             $ty,
             $family,
@@ -58,7 +59,7 @@ macro_rules! schema_artifact {
             title = stringify!($ty)
         )
     };
-    ($ty:ident, $family:literal, $file:literal, $kind:ident, $summary:literal, title = $title:expr_2021) => {
+    ($ty:ident, $family:literal, $file:expr_2021, $kind:ident, $summary:literal, title = $title:expr_2021) => {
         $crate::schema_artifact!(@register $kind, $ty,
             concat!("schemas/", $family, "/1/", $file, ".schema.json"),
             concat!(

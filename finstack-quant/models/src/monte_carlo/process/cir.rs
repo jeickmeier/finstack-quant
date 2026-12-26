@@ -23,8 +23,6 @@
 //! If violated, zero is attainable (but QE handles gracefully).
 
 use super::super::paths::ProcessParams;
-#[cfg(test)]
-use super::super::traits::state_keys;
 use super::super::traits::{PathState, StateKey, StochasticProcess};
 use crate::monte_carlo::traits::ProcessMetadata;
 
@@ -176,8 +174,8 @@ impl StochasticProcess for CirProcess {
     #[inline]
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
-            state.set_key(StateKey::ShortRate, x[0]);
-            state.set_key(StateKey::Spot, x[0]);
+            state.set(StateKey::ShortRate, x[0]);
+            state.set(StateKey::Spot, x[0]);
         }
     }
 }
@@ -243,20 +241,6 @@ impl CirPlusPlusProcess {
         })
     }
 
-    /// Create with constant shift.
-    ///
-    /// # Arguments
-    ///
-    /// * `cir` - Base CIR process
-    /// * `shift` - Finite constant shift φ as a decimal rate
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error when `shift` is non-finite.
-    pub fn with_constant_shift(cir: CirProcess, shift: f64) -> finstack_quant_core::Result<Self> {
-        Self::new(cir, vec![shift], vec![0.0])
-    }
-
     /// Get φ(t) at a given time.
     pub fn shift_at_time(&self, t: f64) -> f64 {
         super::piecewise_constant_at(&self.shift_times, &self.shift_curve, t)
@@ -305,8 +289,8 @@ impl StochasticProcess for CirPlusPlusProcess {
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         if !x.is_empty() {
             let rate = self.actual_rate(x[0], state.time);
-            state.set_key(StateKey::ShortRate, rate);
-            state.set_key(StateKey::Spot, rate);
+            state.set(StateKey::ShortRate, rate);
+            state.set(StateKey::Spot, rate);
         }
     }
 }
@@ -406,7 +390,7 @@ mod tests {
 
         cir_pp.populate_path_state(&[0.03], &mut state);
 
-        assert_eq!(state.get(state_keys::SHORT_RATE), Some(0.05));
+        assert_eq!(state.get(StateKey::ShortRate), Some(0.05));
         assert_eq!(state.spot(), Some(0.05));
     }
 
@@ -415,7 +399,7 @@ mod tests {
         let cir = crate::monte_carlo::process::cir::CirParams::new(0.1, 0.03, 0.05)
             .map(CirProcess::new)
             .unwrap();
-        let cir_pp = CirPlusPlusProcess::with_constant_shift(cir, 0.02).unwrap();
+        let cir_pp = CirPlusPlusProcess::new(cir, vec![0.02], vec![0.0]).unwrap();
 
         // The state x follows base CIR dynamics
         let x = vec![0.04];
@@ -437,6 +421,6 @@ mod tests {
         assert!(CirPlusPlusProcess::new(cir(), vec![], vec![]).is_err());
         assert!(CirPlusPlusProcess::new(cir(), vec![0.01], vec![0.0, 1.0]).is_err());
         assert!(CirPlusPlusProcess::new(cir(), vec![0.01, 0.02], vec![1.0, 1.0]).is_err());
-        assert!(CirPlusPlusProcess::with_constant_shift(cir(), f64::NAN).is_err());
+        assert!(CirPlusPlusProcess::new(cir(), vec![f64::NAN], vec![0.0]).is_err());
     }
 }

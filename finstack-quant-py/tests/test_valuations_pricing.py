@@ -108,6 +108,7 @@ def _structured_credit_json() -> dict:
             ],
         },
         "closing_date": "2024-01-01",
+        "quote_compounding": {"periodic": 2},
         "first_payment_date": "2025-02-01",
         "maturity": "2026-01-01",
         "frequency": {"count": 1, "unit": "months"},

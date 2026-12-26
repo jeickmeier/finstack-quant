@@ -39,10 +39,6 @@ name = "analytics_scaling"
 harness = false
 
 [[bench]]
-name = "analytics_extended"
-harness = false
-
-[[bench]]
 name = "analytics_coverage"
 harness = false
 

@@ -12,7 +12,7 @@ use finstack_quant_cashflows::builder::{
     FloatingCouponSpec, FloatingRateSpec, Notional, PrepaymentModelSpec, RecoveryModelSpec,
     ScheduleParams, StepUpCouponSpec,
 };
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -492,7 +492,13 @@ fn test_step_up_coupon_preserves_adjusted_accruals() {
         schedule: ScheduleParams {
             adjust_accrual_dates: true,
             roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            ..ScheduleParams::semiannual_30360()
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: "weekends_only".into(),
+            stub: StubKind::ShortFront,
+            end_of_month: false,
+            payment_lag_days: 0,
         },
     };
 
@@ -677,7 +683,7 @@ fn test_json_bridge_seasoned_floating_schedule_with_fixing_series() {
     let market: finstack_quant_core::market_data::context::MarketContext =
         serde_json::from_str(&market_json).expect("market deserializes");
     let schedule = build_spec
-        .build(Some(&market), None)
+        .build(Some(&market), Some(date!(2025 - 06 - 15)))
         .expect("seasoned floating schedule builds from JSON with fixing series");
 
     let first_coupon = schedule
@@ -965,7 +971,7 @@ fn every_canonical_coupon_variant_dispatches_to_the_builder() {
         let build_spec: finstack_quant_cashflows::CashflowScheduleBuildSpec =
             serde_json::from_value(spec).unwrap_or_else(|err| panic!("parse spec {name}: {err}"));
         let schedule = build_spec
-            .build(Some(&market), None)
+            .build(Some(&market), Some(time::macros::date!(2025 - 01 - 01)))
             .unwrap_or_else(|err| panic!("build {name}: {err}"));
         assert!(schedule.get_flows().len() > 2, "{name} emitted no coupons");
     }

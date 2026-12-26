@@ -41,7 +41,7 @@ An unweighted constraint, `sum_l alpha_l = 0`, would make the base curve the unw
 
 - The shares are those of the training rows. A cohort whose mix changes has a base curve with a different meaning after each fit; comparing base curves across cohorts compares curves at different mixes.
 - With no ridge, two categorical terms whose levels are nested or confounded leave the effects unidentified. That is detected by the solve ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)), which reports the cohort; nothing is repaired.
-- Under `unseen: "zero"` a level missing from one cohort silently predicts that cohort's average. The policy is per term, not per level.
+- Under `unseen: "zero"` a level missing from one cohort silently predicts that cohort's average. The policy is per term, not per level. It does not reach a constraint: one that names a level the cohort did not hold is skipped under either policy ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)).
 
 ## Evidence
 

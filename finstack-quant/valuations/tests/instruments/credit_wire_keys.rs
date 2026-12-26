@@ -9,7 +9,7 @@
 use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::StubKind;
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
@@ -128,7 +128,17 @@ fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
         100.0,
     )
     .expect("valid tranche parameters");
-    let mut schedule = ScheduleParams::quarterly_act360();
+    let mut schedule = ScheduleParams {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: "weekends_only".into(),
+        stub: StubKind::ShortFront,
+        end_of_month: false,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+        roll_rule: RollRule::None,
+    };
     schedule.stub = StubKind::LongFront;
     let tranche = CdsTranche::new(
         "TR-STUB",

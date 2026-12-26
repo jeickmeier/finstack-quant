@@ -28,12 +28,10 @@
 //! # }
 //! ```
 
-use super::algo::{BASE_YEAR, END_YEAR};
-use super::business_days::count_business_days_by_scan;
 use super::types::Calendar;
 use super::year_cache;
 use crate::dates::{CalendarPeriod, HolidayCalendar};
-use time::{Date, Duration};
+use time::Date;
 
 /// A lightweight view combining several holiday calendars (union semantics).
 #[derive(Clone)]
@@ -123,25 +121,7 @@ impl HolidayCalendar for CompositeCalendar<'_> {
     }
 
     fn count_business_days(&self, start: Date, end: Date) -> crate::Result<i32> {
-        year_cache::reject_reversed(start, end)?;
-        if start == end {
-            self.is_business_day(start)?;
-            return Ok(0);
-        }
-        let members = &self.calendars;
-        let last = end - Duration::days(1);
-        for member in members {
-            member.check_coverage(start, last)?;
-        }
-        let start_year = start.year();
-        let last_year = last.year();
-        if start_year < BASE_YEAR || last_year > END_YEAR {
-            return count_business_days_by_scan(self, start, end);
-        }
-        match year_cache::count_joint_business_days_cached(members, start, end)? {
-            Some(total) => Ok(total),
-            None => count_business_days_by_scan(self, start, end),
-        }
+        year_cache::count_business_days_cached(self, &self.calendars, start, end)
     }
 
     fn supported_periods(&self) -> &[CalendarPeriod] {
@@ -162,6 +142,7 @@ impl HolidayCalendar for CompositeCalendar<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dates::calendar::business_days::count_business_days_by_scan;
     use crate::dates::calendar::{GBLO, NYSE, TARGET2, USNY};
     use time::{Date, Month};
 

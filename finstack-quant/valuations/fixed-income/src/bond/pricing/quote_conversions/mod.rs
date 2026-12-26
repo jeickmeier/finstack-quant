@@ -30,7 +30,7 @@ pub use yield_price::workout::price_from_ytw;
 
 pub(crate) use annuity::{
     asw_index_conventions, asw_leg_schedule, curve_par_rate, floating_leg_pv_and_annuity,
-    i_spread_horizon, settlement_asw_components,
+    i_spread_horizon, require_bullet_principal, settlement_asw_components,
 };
 pub(crate) use compute::{clear_price_driving_overrides, settlement_dirty_from_quote_overrides};
 pub(crate) use spread_price::{
@@ -38,9 +38,10 @@ pub(crate) use spread_price::{
 };
 pub(crate) use workout_ladder::workout_dirty_target;
 pub(crate) use yield_price::{
-    RedemptionBasis, act365l_flow_times, bond_flow_times, clean_price_from_japanese_simple_yield,
-    enumerate_exit_paths, exercise_redemption_amount, flow_times, japanese_simple_yield,
-    price_from_ytm_timed, solve_ytw_from_flows, workout_cashflow_paths,
+    IcmaClock, RedemptionBasis, act365l_flow_times, bond_flow_times,
+    clean_price_from_japanese_simple_yield, enumerate_exit_paths, exercise_redemption_amount,
+    flow_times, japanese_simple_yield, price_from_ytm_timed, solve_ytw_from_flows,
+    workout_cashflow_paths,
 };
 
 #[cfg(test)]

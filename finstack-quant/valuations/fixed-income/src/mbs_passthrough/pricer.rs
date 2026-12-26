@@ -72,8 +72,6 @@ pub fn generate_cashflows(
     as_of: Date,
     max_periods: Option<u32>,
 ) -> Result<Vec<MbsCashflow>> {
-    use time::Duration;
-
     if mbs.wam_months == 0 {
         return Err(finstack_quant_core::Error::Validation(
             "WAM must be positive".to_string(),
@@ -88,10 +86,7 @@ pub fn generate_cashflows(
     // delay, so the active receivable may belong to the prior calendar month.
     let mut period_start = first_unpaid_accrual_start(mbs, as_of)?;
     if mbs.issue_date > period_start && as_of < mbs.issue_date {
-        period_start = period_start
-            .checked_add(Duration::days(32))
-            .and_then(|d| d.replace_day(1).ok())
-            .unwrap_or(period_start);
+        period_start = next_month_start(period_start);
     }
 
     let max_periods = max_periods.unwrap_or(mbs.wam_months);
@@ -113,8 +108,8 @@ pub fn generate_cashflows(
 
         projected_count += 1;
 
-        // PSA/CDR seasoning ramps key off pool age (WALA) at the end of the
-        // accrual month: the month starting on the issue date is month 1.
+        // PSA/CDR seasoning ramps key off loan age (WALA) at the end of the
+        // accrual month: new loans read month 1 in the issue month.
         let accrual_period_end = next_month_start(period_start);
         let smm = mbs.smm(accrual_period_end)?;
 
@@ -439,30 +434,20 @@ pub(crate) fn first_unpaid_accrual_start(mbs: &AgencyMbsPassthrough, as_of: Date
 
 /// Discount a set of MBS cashflows to present value.
 ///
-/// Uses the curve's own day count for time calculation, applying an optional
-/// spread adjustment: `DF_spread = DF_base × exp(-spread × t)`.
+/// Flows on or before `as_of` are excluded.
 fn discount_schedule(
     schedule: &CashFlowSchedule,
     curve: &DiscountCurve,
     as_of: Date,
-    spread: f64,
 ) -> Result<f64> {
-    let day_count = curve.day_count();
-    let mut pv = 0.0;
+    let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of {
             continue;
         }
-        let years = day_count.year_fraction(as_of, cf.get_date(), DayCountContext::default())?;
-        let base_df = curve.df_between_dates(as_of, cf.get_date())?;
-        let df = if spread.abs() > f64::EPSILON {
-            base_df * elementary::exp(-spread * years)
-        } else {
-            base_df
-        };
-        pv += cf.get_amount().amount() * df;
+        pv.add(cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?)?;
     }
-    Ok(pv)
+    pv.get_total()
 }
 
 /// Price an agency MBS using discounting.
@@ -474,14 +459,20 @@ pub(crate) fn price_mbs(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    let schedule = build_projected_schedule(mbs, as_of, Some(mbs.wam_months + 12))?;
+    let max_periods = mbs.wam_months.checked_add(12).ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "MBS '{}' wam_months ({}) overflows projection horizon",
+            mbs.id, mbs.wam_months
+        ))
+    })?;
+    let schedule = build_projected_schedule(mbs, as_of, Some(max_periods))?;
 
     if schedule.get_flows().is_empty() {
         return Ok(Money::from((0_i64, mbs.current_face.currency())));
     }
 
     let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    let pv = discount_schedule(&schedule, &discount_curve, as_of, 0.0)?;
+    let pv = discount_schedule(&schedule, &discount_curve, as_of)?;
 
     Money::from_model_value(pv, mbs.current_face.currency())
 }
@@ -512,8 +503,9 @@ mod tests {
             .guarantee_fee_bp(25.0)
             .wam_months(360)
             .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -668,10 +660,11 @@ mod tests {
             .wam_months(wam)
             // Issued 5 years (60 months) before the valuation date.
             .issue_date(Date::from_calendar_date(2019, Month::January, 1).expect("valid"))
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2044, Month::January, 1).expect("valid"))
             // Zero prepayment so the payoff horizon is purely scheduled
             // level-pay amortization.
-            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0))
+            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -705,7 +698,7 @@ mod tests {
             Money::from_decimal_str("999999.99999999991111", Currency::USD).unwrap();
         let as_of = time::macros::date!(2024 - 01 - 15);
         for speed in [0.0, 1.0, 5.0] {
-            pool.prepayment_spec = PrepaymentModelSpec::psa(speed);
+            pool.prepayment_spec = PrepaymentModelSpec::psa(speed).expect("valid model");
             let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
             assert_eq!(schedule.get_notional().initial, pool.current_face);
             let balances = schedule.outstanding_by_date().expect("principal ledger");
@@ -765,8 +758,9 @@ mod tests {
             .guarantee_fee_bp(25.0)
             .wam_months(360)
             .issue_date(future_issue)
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::March, 20).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -820,28 +814,15 @@ mod tests {
     }
 
     #[test]
-    fn test_price_with_spread() {
-        let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
-
-        let curve = market.get_discount("USD-OIS").expect("discount curve");
-        let schedule = build_projected_schedule(&mbs, as_of, None).expect("schedule");
-        let pv_base = discount_schedule(&schedule, &curve, as_of, 0.0).expect("base");
-        let pv_spread = discount_schedule(&schedule, &curve, as_of, 0.01).expect("spread");
-        assert!(pv_spread < pv_base);
-    }
-
-    #[test]
     fn test_prepayment_impact() {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let market = create_test_market(as_of);
 
         let mut mbs_slow = create_test_mbs();
-        mbs_slow.prepayment_spec = PrepaymentModelSpec::psa(0.5);
+        mbs_slow.prepayment_spec = PrepaymentModelSpec::psa(0.5).expect("valid model");
 
         let mut mbs_fast = create_test_mbs();
-        mbs_fast.prepayment_spec = PrepaymentModelSpec::psa(2.0);
+        mbs_fast.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
 
         let pv_slow = price_mbs(&mbs_slow, &market, as_of).expect("should price");
         let pv_fast = price_mbs(&mbs_fast, &market, as_of).expect("should price");
@@ -859,7 +840,7 @@ mod tests {
     fn smm_at_max_cpr_passes_through_pricer_unchanged() {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let mut mbs = create_test_mbs();
-        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0);
+        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("valid model");
 
         let expected_smm = 1.0;
         let cashflows = generate_cashflows(&mbs, as_of, Some(1)).expect("should generate");
@@ -897,8 +878,9 @@ mod tests {
             .guarantee_fee_bp(50.0)
             .wam_months(357)
             .issue_date(Date::from_calendar_date(2024, Month::October, 1).expect("valid"))
+            .issue_loan_age_months(0)
             .maturity(Date::from_calendar_date(2054, Month::October, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
@@ -937,5 +919,82 @@ mod tests {
                 flow.smm
             );
         }
+    }
+
+    /// SIFMA Standard Formulas, SF-7/8: Ginnie Mae I 9.0% pool issued March
+    /// 1988 with loans one month old. June 1989 is month 17 on the PSA ramp.
+    ///
+    /// Published for a factor of .85150625, gross WAC 9.5%, WAM 344 and 150
+    /// PSA: SMM 0.435270%, scheduled principal .00047916, prepayment
+    /// .00370427 and closing factor .84732282 of original face. The later SMMs
+    /// are 150 PSA at months 18, 19, 29 and 30, computed outside the test.
+    #[test]
+    fn sifma_seasoned_pool_reads_its_loan_age_at_issue() {
+        let mbs = AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new("GN-SIFMA-9.0"))
+            .pool_id("SIFMA-SF7".into())
+            .agency(super::super::AgencyProgram::GnmaI)
+            .original_face(Money::from((100_000_000_i64, Currency::USD)))
+            .current_face(Money::from((85_150_625_i64, Currency::USD)))
+            .wac(0.095)
+            .coupon(0.09)
+            .servicing_fee_bp(44.0)
+            .guarantee_fee_bp(6.0)
+            .wam_months(344)
+            .issue_date(Date::from_calendar_date(1988, Month::March, 1).expect("valid"))
+            .issue_loan_age_months(1)
+            .last_paid_accrual_end(Date::from_calendar_date(1989, Month::May, 31).expect("valid"))
+            .maturity(Date::from_calendar_date(2018, Month::February, 1).expect("valid"))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.5).expect("valid model"))
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .day_count(DayCount::Thirty360)
+            .build()
+            .expect("valid mbs");
+        let as_of = Date::from_calendar_date(1989, Month::June, 1).expect("valid");
+        assert_eq!(mbs.seasoning_months(as_of), 16);
+
+        let flows = generate_cashflows(&mbs, as_of, Some(24)).expect("cashflows");
+        let june = &flows[0];
+        assert_eq!(june.period_start, as_of);
+        // Tolerances are half a unit in the last published digit, plus the
+        // half unit of the factor and SMM the prepayment is computed from.
+        assert!((june.smm - 0.004_352_70).abs() < 1e-8, "{}", june.smm);
+        assert!((june.scheduled_principal - 47_916.0).abs() < 1.0);
+        assert!(
+            (june.prepayment - 370_427.0).abs() < 1.0,
+            "{}",
+            june.prepayment
+        );
+        assert!((june.ending_balance - 84_732_282.0).abs() < 1.0);
+
+        for (month, smm) in [
+            (1, 0.004_615_375_430_047_641),
+            (2, 0.004_878_809_452_940_613),
+            (12, 0.007_556_256_724_542_187),
+            (13, 0.007_828_420_342_483_211),
+            (14, 0.007_828_420_342_483_211),
+        ] {
+            assert!(
+                (flows[month].smm - smm).abs() < 1e-15,
+                "{}: {} vs {smm}",
+                flows[month].period_start,
+                flows[month].smm
+            );
+        }
+    }
+    /// A pool without its loan age would price as new, so neither the builder
+    /// nor JSON supplies one.
+    #[test]
+    fn loan_age_at_issue_has_no_default() {
+        let pool = AgencyMbsPassthrough::example().expect("example");
+        let mut json = serde_json::to_value(&pool).expect("json");
+        json.as_object_mut()
+            .expect("object")
+            .remove("issue_loan_age_months");
+        let error = serde_json::from_value::<AgencyMbsPassthrough>(json).expect_err("required");
+        assert!(
+            error.to_string().contains("issue_loan_age_months"),
+            "{error}"
+        );
     }
 }

@@ -5,7 +5,7 @@ use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// CLO WARF calculator - Moody's methodology
-pub struct CloWarfCalculator;
+pub(crate) struct CloWarfCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for CloWarfCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
@@ -94,7 +94,7 @@ impl MetricCalculator for WamCalculator {
 /// - **CMBS**: From open period CPR
 /// - **CLO**: Default prepayment assumption
 ///
-pub struct CprCalculator;
+pub(crate) struct CprCalculator;
 
 impl MetricCalculator for CprCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
@@ -126,7 +126,7 @@ impl MetricCalculator for CprCalculator {
 /// - **RMBS**: 0.5-1% base case (agency)
 /// - **CMBS**: 0.5-1% base case
 ///
-pub struct CdrCalculator;
+pub(crate) struct CdrCalculator;
 
 impl MetricCalculator for CdrCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {

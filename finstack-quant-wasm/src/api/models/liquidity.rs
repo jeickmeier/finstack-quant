@@ -191,27 +191,18 @@ pub fn kyle_volume_proxy(
     .map_err(to_js_err)
 }
 
-/// Validate the quote and historical statistics with Rust.
-/// @param profile - Object or JSON with trimmed ID, positive bid and ask, nonnegative ADV, positive observation days and full-spread SD as null or {kind, value}.
-/// @returns The validated source fields, excluding computed mid and spreads.
-/// @throws For invalid quotes, historical statistics, labels or extra fields.
-#[wasm_bindgen(js_name=liquidityProfile,unchecked_return_type="generated.models.LiquidityProfile")]
-pub fn liquidity_profile(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.LiquidityProfile | string")]
-    profile: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<LiquidityProfile>(&profile, "profile")?)
-}
+checked_inputs! {
+    /// Validate the quote and historical statistics with Rust.
+    /// @param profile - Object or JSON with trimmed ID, positive bid and ask, nonnegative ADV, positive observation days and full-spread SD as null or {kind, value}.
+    /// @returns The validated source fields, excluding computed mid and spreads.
+    /// @throws For invalid quotes, historical statistics, labels or extra fields.
+    fn liquidity_profile(profile: LiquidityProfile => "generated.models.LiquidityProfile | string") -> "generated.models.LiquidityProfile" as liquidityProfile;
 
-/// Validate signed trade size, trading clock and arrival price.
-/// @param params - Trade object or JSON with finite quantity, positive horizon in trading days, nonnegative daily decimal volatility and positive price per unit.
-/// @returns The validated trade source fields.
-/// @throws If the input is malformed, invalid or includes a retired profile.
-#[wasm_bindgen(js_name=tradeParams,unchecked_return_type="generated.models.TradeParams")]
-pub fn trade_params(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.TradeParams | string")] params: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&from_js_json::<TradeParams>(&params, "params")?)
+    /// Validate signed trade size, trading clock and arrival price.
+    /// @param params - Trade object or JSON with finite quantity, positive horizon in trading days, nonnegative daily decimal volatility and positive price per unit.
+    /// @returns The validated trade source fields.
+    /// @throws If the input is malformed, invalid or includes a retired profile.
+    fn trade_params(params: TradeParams => "generated.models.TradeParams | string") -> "generated.models.TradeParams" as tradeParams;
 }
 
 /// Derive the arithmetic quote midpoint.

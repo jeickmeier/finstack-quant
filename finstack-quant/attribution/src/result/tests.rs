@@ -381,7 +381,7 @@ fn test_mark_to_market_pnl_captured_at_construction_and_preserved() {
         cash_paid: coupon,
         income_cash_paid: coupon,
         delta_accrued: None,
-        flat_window_diff: None,
+        constant_yield_return: None,
         funding_cost: None,
         num_repricings: 0,
         warnings: Vec::new(),

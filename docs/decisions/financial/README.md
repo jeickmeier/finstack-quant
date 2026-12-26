@@ -1116,8 +1116,8 @@ rough Bergomi paths, sampled-variance normalization and bounded
 European call estimation.
 [Monte Carlo record 14](models-monte-carlo/14-rough-bergomi.md#accepted-decision-for-checked-rough-bergomi-spot-and-pricing).
 The fifteenth package was accepted on 2026-11-11 for checked rough Heston
-hybrid paths with full Volterra history, explicit variance projection
-and fixed-grid European estimation.
+hybrid paths with full Volterra history and fixed-grid European
+estimation. Amended 2026-12-22: a moment-matched variance step replaces variance projection.
 [Monte Carlo record 15](models-monte-carlo/15-rough-heston.md#accepted-decision-for-checked-rough-heston-paths-and-pricing).
 The sixteenth package was accepted on 2026-11-11 for checked rough
 Cheyette raw paths with model-owned amplitude, a signed shift, exact

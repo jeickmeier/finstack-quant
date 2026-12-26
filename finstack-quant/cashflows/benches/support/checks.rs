@@ -34,7 +34,7 @@ pub(super) fn rows(schedule: &CashFlowSchedule, expected_rows: usize) {
 
 // Dated references use QuantLib Federal Reserve and SOFR calendars and independent
 // Decimal coupon schedules. See data/README.md for conventions and error budgets.
-use finstack_quant_cashflows::aggregation::CalendarYearLadderRow;
+use finstack_quant_cashflows::aggregation::CalendarYearCash;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -187,26 +187,15 @@ pub(super) fn amortization_path(schedule: &CashFlowSchedule, n: usize) {
     }
 }
 
-#[derive(Deserialize)]
-pub(super) struct Ladder {
-    pub(super) pvs: Vec<f64>,
-    rows: Vec<(i32, f64, f64, f64)>,
-}
-impl Ladder {
-    pub(super) fn load(n: usize) -> Self {
-        let mut data: BTreeMap<usize, Self> =
-            serde_json::from_str(include_str!("../data/ladders.json")).unwrap();
-        let ladder = data.remove(&n).expect("ladder case");
-        assert_eq!(ladder.pvs.len(), n);
-        ladder
-    }
-    pub(super) fn check(&self, actual: &[CalendarYearLadderRow]) {
-        assert_eq!(actual.len(), self.rows.len());
-        for (row, &(year, principal, coupon, pv)) in actual.iter().zip(&self.rows) {
-            assert_eq!(row.year, year);
-            close(row.principal, principal, 1e-7);
-            close(row.non_principal, coupon, 1e-7);
-            close(row.pv, pv, 1e-7);
-        }
+/// Check a ladder against the stored `(year, principal, other)` cash of an `n`-row schedule.
+pub(super) fn ladder(n: usize, actual: &[CalendarYearCash]) {
+    let mut data: BTreeMap<usize, Vec<(i32, f64, f64)>> =
+        serde_json::from_str(include_str!("../data/ladders.json")).unwrap();
+    let expected = data.remove(&n).expect("ladder case");
+    assert_eq!(actual.len(), expected.len());
+    for (row, (year, principal, other)) in actual.iter().zip(expected) {
+        assert_eq!(row.year, year);
+        close(row.principal_cash.amount(), principal, 1e-7);
+        close(row.other_cash.amount(), other, 1e-7);
     }
 }

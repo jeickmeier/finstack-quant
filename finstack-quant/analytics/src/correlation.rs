@@ -4,7 +4,8 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::linalg::{pearson_correlation_matrix, validate_correlation_matrix};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize, Serializer};
-use std::collections::HashSet;
+
+use crate::performance::engine::find_invalid_ticker;
 
 /// A finite common-sample Pearson matrix with its observation provenance.
 #[derive(Debug, Clone, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -140,31 +141,10 @@ impl Serialize for CorrelationResult {
 }
 
 fn validate_tickers(tickers: &[String]) -> Result<()> {
-    let n = tickers.len();
-    if n == 0 {
+    if tickers.is_empty() || find_invalid_ticker(tickers).is_some() {
         return Err(Error::Validation(
             "correlation tickers must be nonempty and unique".into(),
         ));
-    }
-    if n <= 16 {
-        if tickers
-            .iter()
-            .enumerate()
-            .any(|(i, label)| label.trim().is_empty() || tickers[..i].contains(label))
-        {
-            return Err(Error::Validation(
-                "correlation tickers must be nonempty and unique".into(),
-            ));
-        }
-    } else {
-        let mut seen = HashSet::with_capacity(n);
-        for label in tickers {
-            if label.trim().is_empty() || !seen.insert(label.as_str()) {
-                return Err(Error::Validation(
-                    "correlation tickers must be nonempty and unique".into(),
-                ));
-            }
-        }
     }
     Ok(())
 }

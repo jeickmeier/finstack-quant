@@ -1,6 +1,7 @@
 {
   "$id": "https://finstack_quant.dev/schemas/results/1/convertible_greeks.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Tree price and Greeks of a convertible bond.",
   "examples": [
     {

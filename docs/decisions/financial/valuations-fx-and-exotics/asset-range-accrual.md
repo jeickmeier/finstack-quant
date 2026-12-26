@@ -130,13 +130,13 @@ GBM samples one volatility at payment horizon/current spot, creates drift nodes 
 
 ### Selection and controls
 
-Default `StaticReplication` uses dated smile call spreads; `MonteCarloGBM` uses a constant volatility plus datewise carry schedule. Complete rate-index fields may be representable in shared terms, but require the separate callable rate-linked instrument/model. Bounds are absolute or multiplied by the spot passed at valuation.
+Default `StaticReplication` uses dated smile call spreads; `MonteCarloGBM` uses a constant volatility plus datewise carry schedule. Complete rate-index fields may be representable in shared terms, but require the separate callable rate-linked instrument/model. Bounds are absolute or multiples of the booked `initial_level`.
 
-Shared GBM path defaults and instrument overrides apply. Static digital-spread width and strike floor are internal constants without a market-unit scaling control. `RelativeToInitialSpot` computes barriers from the current supplied valuation spot; there is no separately stored inception reference spot in these terms.
+Shared GBM path defaults and instrument overrides apply. Static digital-spread width and strike floor are internal constants without a market-unit scaling control. `RelativeToInitialSpot` requires a finite positive `initial_level`, the underlying level at inception, and `Absolute` rejects one (2026-12-22). Prices, Greeks, theta fixings and volatility dependencies all read the band from `RangeAccrualTerms::effective_bounds`, so current spot does not move it.
 
 ### Limitations, failure and fallback
 
-The fixed 0.0025 spread is absolute price units despite its code comment saying 25bp. Probability clamping can conceal smile arbitrage. Relative bounds rebase with current spot and spot risk, rather than a locked inception reference. MC constant volatility and static smile replication are different distributions, especially across maturities/quanto terms.
+The fixed 0.0025 spread is absolute price units despite its code comment saying 25bp. Probability clamping can conceal smile arbitrage. MC constant volatility and static smile replication are different distributions, especially across maturities/quanto terms.
 
 ### Alternatives and tradeoffs
 

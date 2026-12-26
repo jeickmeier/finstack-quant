@@ -17,7 +17,7 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 /// Monte Carlo pricer for the rough Heston model.
 ///
 /// Simulates spot and variance jointly under the rough Heston dynamics using the
-/// hybrid Euler-Maruyama scheme with Volterra integral evaluation at every step.
+/// hybrid quadratic-exponential scheme with Volterra integral evaluation at every step.
 /// The discretization is O(n^2) per path due to the non-Markovian variance kernel.
 ///
 /// Rough Heston parameters are read from market scalars with the `ROUGH_HESTON_*`

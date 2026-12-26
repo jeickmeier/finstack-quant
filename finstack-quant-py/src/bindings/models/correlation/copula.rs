@@ -92,8 +92,8 @@ wire_methods!(
 #[doc = pydoc!("finstack_quant.models.correlation._copula", "Copula")]
 #[pyclass(name = "Copula", module = "finstack_quant.models.correlation", frozen)]
 pub struct PyCopula {
-    /// Boxed trait object.
-    pub(crate) inner: Box<dyn Copula + Send + Sync>,
+    /// Validated copula.
+    pub(crate) inner: Copula,
 }
 
 #[pymethods]

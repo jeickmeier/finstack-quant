@@ -121,6 +121,10 @@ fn callable_loan_record() -> Value {
     );
     let mut pinned = loan.clone();
     pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0075);
+    pinned
+        .instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let pinned_value = pricer
         .price_callable(&pinned, &market, as_of)
         .expect("existing OAS price pin");

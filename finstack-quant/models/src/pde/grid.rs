@@ -4,6 +4,7 @@
 //! Grid concentration near strikes/barriers dramatically improves FD accuracy
 //! without increasing the total number of nodes.
 
+use super::boundary::GridEdge;
 use finstack_quant_core::{Error, Result};
 
 /// A sorted one-dimensional grid of spatial points.
@@ -15,9 +16,40 @@ use finstack_quant_core::{Error, Result};
 pub struct Grid1D {
     /// Sorted grid points (monotonically increasing).
     points: Vec<f64>,
+    /// Boundary geometry at `points[0]`.
+    lower_edge: GridEdge,
+    /// Boundary geometry at the last point.
+    upper_edge: GridEdge,
 }
 
 impl Grid1D {
+    /// Wrap points already checked to be at least three and strictly increasing.
+    fn from_checked(points: Vec<f64>) -> Self {
+        let last = points.len() - 1;
+        let two_interior = points.len() > 3;
+        Self {
+            lower_edge: GridEdge::new(points[0], points[1], two_interior.then(|| points[2])),
+            upper_edge: GridEdge::new(
+                points[last],
+                points[last - 1],
+                two_interior.then(|| points[last - 2]),
+            ),
+            points,
+        }
+    }
+
+    /// Boundary geometry at the lower end.
+    #[inline]
+    pub(super) fn lower_edge(&self) -> &GridEdge {
+        &self.lower_edge
+    }
+
+    /// Boundary geometry at the upper end.
+    #[inline]
+    pub(super) fn upper_edge(&self) -> &GridEdge {
+        &self.upper_edge
+    }
+
     /// Create a uniform grid with `n` points from `x_min` to `x_max` (inclusive).
     ///
     /// # Errors
@@ -53,7 +85,7 @@ impl Grid1D {
                 "Grid points must be strictly increasing".into(),
             ));
         }
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Create a non-uniform grid concentrated near `center` using a sinh transformation.
@@ -149,7 +181,7 @@ impl Grid1D {
             return Err(degenerate_err());
         }
 
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Create a grid from user-supplied points.
@@ -174,7 +206,7 @@ impl Grid1D {
                 ));
             }
         }
-        Ok(Self { points })
+        Ok(Self::from_checked(points))
     }
 
     /// Total number of grid points (including boundaries).
@@ -227,6 +259,12 @@ impl Grid1D {
     ///
     /// `values` must have the same length as the grid. Returns the boundary
     /// value for points outside the grid domain.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - Solution values at each grid point, in grid order.
+    /// * `x` - Coordinate at which to interpolate; values outside the grid
+    ///   domain are clamped to the nearest boundary value.
     pub fn interpolate(&self, values: &[f64], x: f64) -> f64 {
         debug_assert_eq!(values.len(), self.points.len());
 
@@ -246,6 +284,63 @@ impl Grid1D {
         let x1 = self.points[idx + 1];
         let t = (x - x0) / (x1 - x0);
         values[idx] * (1.0 - t) + values[idx + 1] * t
+    }
+
+    /// First and second derivative of a solution vector at `x`, in the grid's
+    /// own coordinate.
+    ///
+    /// Each node takes the derivatives of the parabola through itself and its
+    /// two neighbours; an end node uses the parabola of the node beside it.
+    /// Between nodes the two estimates are blended linearly, so both
+    /// derivatives are continuous in `x`. They are not the derivatives of
+    /// [`Grid1D::interpolate`], whose second derivative is zero between nodes.
+    ///
+    /// # Arguments
+    ///
+    /// * `values` - Solution at every grid node, boundaries included.
+    /// * `x` - Query coordinate inside the closed grid domain, for example
+    ///   log-spot. For spot Greeks at `x = ln S` use `delta = u_x / S` and
+    ///   `gamma = (u_xx - u_x) / S²`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `values` does not have one entry per
+    /// node, `x` is outside the domain or not finite, or a derivative is not
+    /// finite.
+    pub fn derivatives(&self, values: &[f64], x: f64) -> Result<(f64, f64)> {
+        if values.len() != self.n() || !(self.x_min()..=self.x_max()).contains(&x) {
+            return Err(Error::Validation(format!(
+                "PDE derivatives need {} values and a query in [{}, {}]; got {} values at {x}",
+                self.n(),
+                self.x_min(),
+                self.x_max(),
+                values.len()
+            )));
+        }
+        let left = find_interval(&self.points, x);
+        let weight = (x - self.points[left]) / self.h_right(left);
+        let (first_left, second_left) = self.nodal_derivatives(values, left);
+        let (first_right, second_right) = self.nodal_derivatives(values, left + 1);
+        let first = first_left * (1.0 - weight) + first_right * weight;
+        let second = second_left * (1.0 - weight) + second_right * weight;
+        if !first.is_finite() || !second.is_finite() {
+            return Err(Error::Validation(format!(
+                "PDE derivatives at {x} are not finite"
+            )));
+        }
+        Ok((first, second))
+    }
+
+    /// Derivatives at `node` of the parabola through its nearest three nodes.
+    fn nodal_derivatives(&self, values: &[f64], node: usize) -> (f64, f64) {
+        let mid = node.clamp(1, self.n() - 2);
+        let (below, above) = (self.h_left(mid), self.h_right(mid));
+        let slope_below = (values[mid] - values[mid - 1]) / below;
+        let slope_above = (values[mid + 1] - values[mid]) / above;
+        let curvature = (slope_above - slope_below) / (below + above);
+        let z = self.points[node];
+        let offset = (z - self.points[mid - 1]) + (z - self.points[mid]);
+        (slope_below + curvature * offset, 2.0 * curvature)
     }
 }
 
@@ -321,6 +416,37 @@ mod tests {
             }
             other => panic!("expected validation error, got {other:?}"),
         }
+    }
+
+    /// `u = 3x² − 2x + 1` is its own parabola on every triple, so both
+    /// derivatives are exact at the nodes, between them and at both ends.
+    #[test]
+    fn derivatives_are_exact_for_a_parabola_on_an_uneven_grid() {
+        let g = Grid1D::from_points(vec![0.0, 0.5, 2.0, 3.0]).expect("valid grid");
+        let values = [1.0, 0.75, 9.0, 22.0];
+        for (x, first) in [
+            (0.0, -2.0),
+            (0.25, -0.5),
+            (0.5, 1.0),
+            (1.5, 7.0),
+            (2.0, 10.0),
+            (3.0, 16.0),
+        ] {
+            let (u_x, u_xx) = g.derivatives(&values, x).expect("query in the domain");
+            assert!((u_x - first).abs() < 1e-13, "u_x({x}) = {u_x}");
+            assert!((u_xx - 6.0).abs() < 1e-13, "u_xx({x}) = {u_xx}");
+        }
+    }
+
+    #[test]
+    fn derivatives_reject_queries_they_cannot_answer() {
+        let g = Grid1D::from_points(vec![0.0, 0.5, 2.0]).expect("valid grid");
+        let values = [1.0, 0.75, 9.0];
+        for x in [-1e-9, 2.0 + 1e-9, f64::NAN, f64::INFINITY] {
+            assert!(g.derivatives(&values, x).is_err(), "query {x}");
+        }
+        assert!(g.derivatives(&values[..2], 0.5).is_err());
+        assert!(g.derivatives(&[1.0, f64::NAN, 9.0], 0.5).is_err());
     }
 
     #[test]

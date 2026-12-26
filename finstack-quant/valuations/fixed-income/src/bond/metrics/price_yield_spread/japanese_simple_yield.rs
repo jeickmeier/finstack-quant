@@ -7,17 +7,18 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Dirty target value in currency at the quote/settlement date.
 ///
-/// Uses the quoted clean price (percent of par) plus accrued at the quote
-/// date; without a quote, forward-values the model PV at `as_of` to the quote
-/// date, because the yield and spread kernels discount from the quote date and
-/// an un-carried PV target would bias the solved yield or spread by the
-/// settlement-period carry.
+/// Uses the quoted clean price (percent of the principal outstanding there)
+/// plus accrued at the quote date; without a quote, forward-values the model PV
+/// at `as_of` to the quote date, because the yield and spread kernels discount
+/// from the quote date and an un-carried PV target would bias the solved yield
+/// or spread by the settlement-period carry.
 ///
 /// # Arguments
 ///
-/// * `bond` - Bond whose quoted clean price and notional set the target.
+/// * `bond` - Bond whose quoted clean price sets the target.
 /// * `context` - Metric context supplying curves, `as_of` and the base model PV.
-/// * `quote_ctx` - Quote-date context (settlement date and accrued there).
+/// * `quote_ctx` - Quote-date context (settlement date, outstanding principal
+///   and accrued there).
 pub(crate) fn quote_date_dirty_target(
     bond: &Bond,
     context: &MetricContext,
@@ -28,7 +29,7 @@ pub(crate) fn quote_date_dirty_target(
         .market_quotes
         .quoted_clean_price_pct
     {
-        Some(clean_px) => Ok(quote_ctx.dirty_from_clean_pct(clean_px, bond.notional.amount())),
+        Some(clean_px) => quote_ctx.dirty_from_clean_pct(clean_px),
         None => crate::bond::pricing::settlement::model_dirty_at_quote_date(
             bond,
             &context.curves,
@@ -60,7 +61,6 @@ pub(crate) struct JapaneseSimpleYieldCalculator;
 impl MetricCalculator for JapaneseSimpleYieldCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
-        let notional = bond.notional.amount();
         let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
 
         let clean_pct = if let Some(clean_px) = bond
@@ -77,7 +77,7 @@ impl MetricCalculator for JapaneseSimpleYieldCalculator {
                 quote_ctx.quote_date,
                 context.base_value.amount(),
             )?;
-            (dirty_at_quote - quote_ctx.accrued_at_quote_date) / notional * 100.0
+            quote_ctx.clean_pct_from_dirty(dirty_at_quote)?
         };
         japanese_simple_yield(bond, quote_ctx.quote_date, clean_pct)
     }

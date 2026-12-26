@@ -28,7 +28,6 @@ use crate::api::errors::EnvelopeError;
 use crate::api::market_datum::MarketDatum;
 use crate::api::prior_market::PriorMarketObject;
 use crate::api::schema::{CALIBRATION_CONTRACT, CalibrationEnvelope, StepParams};
-use crate::quotes::MarketQuote;
 use finstack_quant_core::contract::{
     Diagnostic, LoadLimits, LoadPhase, Severity, ValidationReport as ContractValidationReport,
     check_json_value_limits,
@@ -164,13 +163,14 @@ pub struct DependencyNode {
 pub fn validate(envelope: &CalibrationEnvelope) -> CalibrationValidationReport {
     let mut errors = Vec::new();
     let initial_ids = collect_initial_ids(envelope);
-    let nodes = build_nodes(envelope, &mut errors);
+    let quotes_by_id = quotes_by_id(&envelope.market_data);
+    let nodes = build_nodes(envelope, &quotes_by_id, &mut errors);
 
     check_step_id_uniqueness(envelope, &mut errors);
     check_quote_sets(envelope, &mut errors);
     check_market_data_uniqueness(envelope, &mut errors);
-    check_quote_sets_resolve(envelope, &mut errors);
-    check_quote_data(envelope, &mut errors);
+    check_quote_sets_resolve(envelope, &quotes_by_id, &mut errors);
+    check_quote_data(envelope, &quotes_by_id, &mut errors);
     check_fx_spot_data(envelope, &mut errors);
     check_dependencies(&initial_ids, &nodes, &mut errors);
 
@@ -216,9 +216,9 @@ fn contract_diagnostic(error: &EnvelopeError) -> Diagnostic {
         EnvelopeError::QuoteIdNotInMarketData { quote_set, .. } => {
             format!("/plan/quote_sets/{}", escape_json_pointer(quote_set))
         }
-        EnvelopeError::JsonSerialize { .. }
-        | EnvelopeError::StrictLoad { .. }
-        | EnvelopeError::SolverNotConverged { .. } => "/".to_string(),
+        EnvelopeError::StrictLoad { .. } | EnvelopeError::SolverNotConverged { .. } => {
+            "/".to_string()
+        }
     };
     Diagnostic::new(
         format!("calibration/{}", error.kind_str().replace('_', "-")),
@@ -273,27 +273,6 @@ pub fn validate_calibration(envelope: &CalibrationEnvelope) -> Result<(), Envelo
 /// as an error.
 pub fn dry_run(envelope_json: &str) -> Result<CalibrationValidationReport, EnvelopeError> {
     Ok(validate(&parse_envelope(envelope_json)?))
-}
-
-impl CalibrationValidationReport {
-    /// Serialize this report as pretty-printed JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`EnvelopeError::JsonSerialize`] if serialization fails.
-    pub fn to_json_pretty(&self) -> Result<String, EnvelopeError> {
-        serialize_pretty_json(self, "CalibrationValidationReport")
-    }
-}
-
-pub(crate) fn serialize_pretty_json<T: Serialize>(
-    value: &T,
-    target: &str,
-) -> Result<String, EnvelopeError> {
-    serde_json::to_string_pretty(value).map_err(|err| EnvelopeError::JsonSerialize {
-        target: target.to_string(),
-        message: err.to_string(),
-    })
 }
 
 /// Strictly parse a JSON envelope, enforcing its calibration schema marker.
@@ -356,16 +335,20 @@ fn collect_initial_ids(envelope: &CalibrationEnvelope) -> HashSet<String> {
     ids
 }
 
-fn build_nodes(
-    envelope: &CalibrationEnvelope,
-    errors: &mut Vec<EnvelopeError>,
-) -> Vec<DependencyNode> {
-    let quote_by_id: HashMap<&str, &MarketDatum> = envelope
-        .market_data
+/// Index the quote entries of `market_data` by their identifiers.
+pub(super) fn quotes_by_id(market_data: &[MarketDatum]) -> HashMap<&str, &MarketDatum> {
+    market_data
         .iter()
         .filter(|datum| datum.is_quote())
         .map(|datum| (datum.id(), datum))
-        .collect();
+        .collect()
+}
+
+fn build_nodes(
+    envelope: &CalibrationEnvelope,
+    quotes_by_id: &HashMap<&str, &MarketDatum>,
+    errors: &mut Vec<EnvelopeError>,
+) -> Vec<DependencyNode> {
     let credit_indices: HashMap<_, _> = envelope
         .market_data
         .iter()
@@ -398,7 +381,7 @@ fn build_nodes(
         }
         if let Some(quote_ids) = envelope.plan.quote_sets.get(&step.quote_set) {
             for quote_id in quote_ids {
-                match (&step.params, quote_by_id.get(quote_id.as_str()).copied()) {
+                match (&step.params, quotes_by_id.get(quote_id.as_str()).copied()) {
                     (
                         StepParams::XccyBasis(_),
                         Some(MarketDatum::RateQuote(crate::quotes::RateQuote::Swap {
@@ -535,16 +518,14 @@ fn check_market_data_uniqueness(envelope: &CalibrationEnvelope, errors: &mut Vec
     }
 }
 
-fn check_quote_sets_resolve(envelope: &CalibrationEnvelope, errors: &mut Vec<EnvelopeError>) {
-    let quote_ids: HashSet<&str> = envelope
-        .market_data
-        .iter()
-        .filter(|d| d.is_quote())
-        .map(|d| d.id())
-        .collect();
+fn check_quote_sets_resolve(
+    envelope: &CalibrationEnvelope,
+    quotes_by_id: &HashMap<&str, &MarketDatum>,
+    errors: &mut Vec<EnvelopeError>,
+) {
     for (set_name, ids) in &envelope.plan.quote_sets {
         for qid in ids {
-            if !quote_ids.contains(qid.as_str()) {
+            if !quotes_by_id.contains_key(qid.as_str()) {
                 errors.push(EnvelopeError::QuoteIdNotInMarketData {
                     quote_set: set_name.clone(),
                     id: qid.to_string(),
@@ -554,32 +535,27 @@ fn check_quote_sets_resolve(envelope: &CalibrationEnvelope, errors: &mut Vec<Env
     }
 }
 
-fn check_quote_data(envelope: &CalibrationEnvelope, errors: &mut Vec<EnvelopeError>) {
-    let quote_by_id: std::collections::HashMap<&str, MarketQuote> = envelope
-        .market_data
-        .iter()
-        .filter_map(|datum| datum.as_quote().map(|quote| (datum.id(), quote)))
-        .collect();
-
+fn check_quote_data(
+    envelope: &CalibrationEnvelope,
+    quotes_by_id: &HashMap<&str, &MarketDatum>,
+    errors: &mut Vec<EnvelopeError>,
+) {
     for step in &envelope.plan.steps {
         let Some(quote_ids) = envelope.plan.quote_sets.get(&step.quote_set) else {
             continue;
         };
         for quote_id in quote_ids {
-            if let Some(quote) = quote_by_id.get(quote_id.as_str()) {
-                validate_quote_payload(&step.id, quote, errors);
+            let quote = quotes_by_id.get(quote_id.as_str());
+            if let Some(quote) = quote.and_then(|datum| datum.as_quote())
+                && let Err(error) = quote.validate()
+            {
+                errors.push(EnvelopeError::QuoteDataInvalid {
+                    step_id: step.id.clone(),
+                    quote_id: quote.id().to_string(),
+                    reason: error.to_string(),
+                });
             }
         }
-    }
-}
-
-fn validate_quote_payload(step_id: &str, quote: &MarketQuote, errors: &mut Vec<EnvelopeError>) {
-    if let Err(error) = quote.validate() {
-        errors.push(EnvelopeError::QuoteDataInvalid {
-            step_id: step_id.to_string(),
-            quote_id: quote.id().to_string(),
-            reason: error.to_string(),
-        });
     }
 }
 

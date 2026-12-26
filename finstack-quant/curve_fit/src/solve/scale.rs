@@ -142,21 +142,8 @@ pub(crate) fn residual_scale(residuals: &mut [f64], weights: &[f64]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::fixtures::Sequence;
     use super::*;
-
-    /// Numbers in `[0, 1)` from a fixed sequence: additions and products of
-    /// integers alone, so the rows are the same on every platform.
-    struct Sequence(u64);
-
-    impl Sequence {
-        fn next(&mut self) -> f64 {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (self.0 >> 11) as f64 / (1_u64 << 53) as f64
-        }
-    }
 
     /// `count` rows: values spread over a range or rounded so that many
     /// tie, with weights of the given kind.
@@ -168,7 +155,7 @@ mod tests {
     ) -> (Vec<f64>, Vec<f64>) {
         let values = (0..count)
             .map(|_| {
-                let value = 20.0 * sequence.next() - 10.0;
+                let value = 20.0 * sequence.unit() - 10.0;
                 if tied {
                     (4.0 * value).round() / 4.0
                 } else {
@@ -181,8 +168,8 @@ mod tests {
                 0 => 1.0,
                 1 => 0.3,
                 2 => [0.5, 1.0, 2.0, 4.0][row % 4],
-                3 => 0.1 + 2.9 * sequence.next(),
-                _ => [0.1, 0.2, 0.3, 0.7][(8.0 * sequence.next()) as usize % 4],
+                3 => 0.1 + 2.9 * sequence.unit(),
+                _ => [0.1, 0.2, 0.3, 0.7][(8.0 * sequence.unit()) as usize % 4],
             })
             .collect();
         (values, weights)

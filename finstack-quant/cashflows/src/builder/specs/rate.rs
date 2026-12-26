@@ -2,6 +2,7 @@
 
 use super::coupon::FloatingRateSpec;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::types::Rate;
 
 /// Contractual coupon of a loan facility or note: a fixed all-in rate or a
@@ -60,13 +61,16 @@ impl RateSpec {
     /// * `accrual_end` - Exclusive end of the full contractual coupon period.
     /// * `accrual_year_fraction` - Positive finite contractual coupon accrual,
     ///   used by an explicitly variable-term custom index.
-    /// * `as_of` - Valuation date separating observed fixings from projections.
+    /// * `as_of` - Valuation date separating observed fixings from projections. A
+    ///   market whose fixings are declared complete through a later date
+    ///   (`MarketContext::with_fixings_known_through`) moves that cutoff there.
     /// * `market` - Market holding the forward curve and fixings.
     ///
     /// # Errors
     ///
     /// Returns an error if a fixed rate is not finite, `reset_lag_days` is
-    /// negative, an overnight `compounding` method is set, `index_tenor`
+    /// negative, an overnight `compounding` method is set, `index_id` is a
+    /// registered overnight index, `index_tenor`
     /// disagrees with the benchmark or projection curve tenor, the
     /// fixing calendar is unknown, a required observation in a supplied fixing
     /// series is missing, or curve projection fails.
@@ -88,67 +92,10 @@ impl RateSpec {
                 Ok(*rate)
             }
             Self::Floating(spec) => {
-                if spec.reset_lag_days < 0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "reset_lag_days must be non-negative; got {}",
-                        spec.reset_lag_days
-                    )));
-                }
-                if let Some(compounding) = spec.compounding.filter(|c| c.is_overnight()) {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "RateSpec::rate_for_period supports only term-rate coupons \
-                         (`compounding` unset or `Simple`); got {compounding:?}"
-                    )));
-                }
+                require_term_coupon(spec, "rate_for_period")?;
                 let params = crate::builder::FloatingRateParams::try_from(spec)?;
-                let calendar_id = spec
-                    .fixing_calendar_id
-                    .as_deref()
-                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
-                let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-                let reset_date = crate::builder::term_reset_date(
-                    spec.index_id.as_str(),
-                    accrual_start,
-                    spec.reset_lag_days,
-                    None,
-                    spec.fixing_calendar_id.as_deref(),
-                )?;
-                let index_id = spec.index_id.as_str();
-                let fixings = market
-                    .get_series(finstack_quant_core::market_data::fixings::fixing_series_id(
-                        index_id,
-                    ))
-                    .ok();
-                let publication = crate::builder::rate_publication_date(index_id, reset_date)?;
-                let observed = crate::builder::observed_published_fixing(
-                    reset_date,
-                    publication,
-                    fixings,
-                    index_id,
-                    as_of,
-                    market.get_fixing_published(index_id, as_of),
-                )?;
-                let raw = match observed {
-                    Some(rate) => rate,
-                    None => {
-                        let curve = market.get_forward(spec.forward_curve_id.as_str())?;
-                        crate::builder::index_conventions::validate_projection_tenor(
-                            spec.index_id.as_str(),
-                            spec.index_tenor,
-                            curve.as_ref(),
-                        )?;
-                        let (start, end, alpha) =
-                            crate::builder::index_conventions::term_index_interval(
-                                spec.index_id.as_str(),
-                                spec.index_tenor,
-                                spec.index_day_count,
-                                reset_date,
-                                (accrual_start, accrual_end, accrual_year_fraction),
-                                calendar,
-                            )?;
-                        crate::builder::project_index_rate(curve.as_ref(), start, end, alpha)?
-                    }
-                };
+                let period = (accrual_start, accrual_end, accrual_year_fraction);
+                let (_, raw, _) = term_fixing(spec, period, as_of, market)?;
                 Ok(crate::builder::calculate_floating_rate(raw, &params))
             }
         }
@@ -162,7 +109,9 @@ impl RateSpec {
     /// * `accrual_start` - Accrual period start date determining the fixing date.
     /// * `accrual_end` - Accrual period end date used when the index interval falls back to the period.
     /// * `accrual_year_fraction` - Year fraction of the accrual period.
-    /// * `as_of` - Opening valuation date defining the fixing publication cutoff.
+    /// * `as_of` - Opening valuation date defining the fixing publication cutoff. A
+    ///   market whose fixings are declared complete through a later date
+    ///   (`MarketContext::with_fixings_known_through`) moves that cutoff there.
     /// * `market` - Market context supplying historical fixing series and the forward curve.
     ///
     /// # Returns
@@ -172,8 +121,9 @@ impl RateSpec {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if reset lag, compounding, index metadata, or
-    /// curve lookup fails.
+    /// Returns a validation error if the reset lag is negative, the coupon is
+    /// overnight (by `compounding` method or registered index), or index
+    /// metadata or curve lookup fails.
     pub fn projected_fixing_for_period(
         &self,
         accrual_start: Date,
@@ -185,66 +135,79 @@ impl RateSpec {
         let Self::Floating(spec) = self else {
             return Ok(None);
         };
-        if spec.reset_lag_days < 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "reset_lag_days must be non-negative; got {}",
-                spec.reset_lag_days
-            )));
-        }
-        if let Some(compounding) = spec.compounding.filter(|c| c.is_overnight()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "RateSpec::projected_fixing_for_period supports only term-rate coupons \
-                 (`compounding` unset or `Simple`); got {compounding:?}"
-            )));
-        }
-        let calendar_id = spec
-            .fixing_calendar_id
-            .as_deref()
-            .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
-        let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-        let reset_date = crate::builder::term_reset_date(
-            spec.index_id.as_str(),
-            accrual_start,
-            spec.reset_lag_days,
-            None,
-            spec.fixing_calendar_id.as_deref(),
-        )?;
-        let index_id = spec.index_id.as_str();
-        let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(index_id);
-        let fixings = market.get_series(&series_id).ok();
-        let publication = crate::builder::rate_publication_date(index_id, reset_date)?;
-        let observed = crate::builder::observed_published_fixing(
-            reset_date,
-            publication,
-            fixings,
-            index_id,
-            as_of,
-            market.get_fixing_published(index_id, as_of),
-        )?;
-        if observed.is_some() {
-            return Ok(None);
-        }
-        let curve = market.get_forward(spec.forward_curve_id.as_str())?;
-        crate::builder::index_conventions::validate_projection_tenor(
-            index_id,
-            spec.index_tenor,
-            curve.as_ref(),
-        )?;
-        let (start, end, alpha) = crate::builder::index_conventions::term_index_interval(
-            index_id,
-            spec.index_tenor,
-            spec.index_day_count,
-            reset_date,
-            (accrual_start, accrual_end, accrual_year_fraction),
-            calendar,
-        )?;
-        let raw = crate::builder::project_index_rate(curve.as_ref(), start, end, alpha)?;
-        Ok(Some(crate::fixings::ProjectedFixing {
-            series_id,
-            date: reset_date,
-            value: Some(raw),
+        require_term_coupon(spec, "projected_fixing_for_period")?;
+        let period = (accrual_start, accrual_end, accrual_year_fraction);
+        let (date, rate, published) = term_fixing(spec, period, as_of, market)?;
+        Ok((!published).then(|| crate::fixings::ProjectedFixing {
+            series_id: fixing_series_id(spec.index_id.as_str()),
+            date,
+            value: Some(rate),
         }))
     }
+}
+
+/// Reset date and benchmark rate of one term-rate period, and whether the rate
+/// is a published fixing rather than a projection.
+fn term_fixing(
+    spec: &FloatingRateSpec,
+    period: (Date, Date, f64),
+    as_of: Date,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+) -> finstack_quant_core::Result<(Date, f64, bool)> {
+    let index_id = spec.index_id.as_str();
+    let calendar_id = spec.get_fixing_calendar_id()?;
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+    let reset_date = crate::builder::term_reset_date(
+        index_id,
+        period.0,
+        spec.reset_lag_days,
+        None,
+        Some(calendar_id),
+    )?;
+    let cutoff = market.get_information_date(as_of);
+    let observed = crate::builder::observed_index_fixing(
+        reset_date,
+        market.get_series(fixing_series_id(index_id)).ok(),
+        index_id,
+        cutoff,
+        market.get_fixing_published(index_id, cutoff),
+    )?;
+    if let Some(rate) = observed {
+        return Ok((reset_date, rate, true));
+    }
+    let curve = market.get_forward(spec.forward_curve_id.as_str())?;
+    let rate = crate::builder::rate_helpers::project_term_rate(
+        spec, reset_date, period, &curve, calendar,
+    )?;
+    Ok((reset_date, rate, false))
+}
+
+/// One period rate reads one term fixing. An overnight coupon needs the daily
+/// observation schedule, whether its method or its registered index says so.
+fn require_term_coupon(
+    spec: &FloatingRateSpec,
+    operation: &str,
+) -> finstack_quant_core::Result<()> {
+    if spec.reset_lag_days < 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "reset_lag_days must be non-negative; got {}",
+            spec.reset_lag_days
+        )));
+    }
+    if let Some(compounding) = spec.compounding.filter(|c| c.is_overnight()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RateSpec::{operation} supports only term-rate coupons \
+             (`compounding` unset or `Simple`); got {compounding:?}"
+        )));
+    }
+    let index_id = spec.index_id.as_str();
+    if crate::builder::index_conventions::is_overnight_index(index_id)? {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RateSpec::{operation} supports only term-rate coupons; \
+             {index_id} is an overnight index that fixes daily"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -279,7 +242,25 @@ mod tests {
         let market = proxy_only
             .clone()
             .insert_series(observed("FIXING:EUR-EURIBOR-3M", 0.04));
-        let mut spec = FloatingRateSpec::euribor_3m(Decimal::ZERO);
+        let mut spec = FloatingRateSpec {
+            index_id: "EUR-EURIBOR-3M".into(),
+            forward_curve_id: "EUR-EURIBOR-3M".into(),
+            spread_bp: Decimal::ZERO,
+            gearing: Decimal::ONE,
+            gearing_includes_spread: true,
+            index_floor_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+            index_cap_bp: None,
+            overnight_index_constraints: Default::default(),
+            reset_frequency: Tenor::quarterly(),
+            index_tenor: Some(Tenor::quarterly()),
+            reset_lag_days: 2,
+            fixing_calendar_id: Some("target2".into()),
+            compounding: None,
+            overnight_basis: None,
+            index_day_count: None,
+        };
         spec.index_id = "EUR-EURIBOR-3M".into();
         spec.reset_lag_days = 0;
         for projection in ["EUR-EURIBOR-3M", "PROXY"] {

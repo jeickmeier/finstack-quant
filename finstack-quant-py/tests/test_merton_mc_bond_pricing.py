@@ -108,10 +108,10 @@ def test_merton_mc_bond_price_smoke() -> None:
     assert outcomes.path_id.tolist() == list(range(128))
     assert outcomes.loc[outcomes.default_time.notna(), "path_id"].tolist() == expected["default_path_ids"]
     assert outcomes.loc[outcomes.default_time.notna(), "pv"].tolist() == pytest.approx(
-        [expected["recovery_pv"]] * 15, abs=1e-11
+        [expected["recovery_pv"]] * 16, abs=1e-11
     )
     assert outcomes.loc[outcomes.default_time.isna(), "pv"].tolist() == pytest.approx(
-        [expected["survival_pv"]] * 113, abs=1e-11
+        [expected["survival_pv"]] * 112, abs=1e-11
     )
     assert paths.path(0)["payoffs"][-1] == paths.path(0)["pv"]
     assert paths.cashflows_table().to_pandas().payment_date.notna().all()

@@ -20,7 +20,6 @@ from finstack_quant.models.rates.hull_white import (
     hw1f_caplet_forward_rate_normal_vol,
     hw1f_convexity_adjustment,
     hw1f_zcb_option_price,
-    hw_bond_vol,
 )
 
 
@@ -31,7 +30,6 @@ def test_params_constant_and_piecewise_agree_with_scalars() -> None:
     assert json.loads(params.to_json())["volatility"] == {"times": [0.0], "values": [0.01]}
     assert params.get_sigma(2.0) == 0.01
     assert params.bond_vol(0.0, 1.0, 2.0) == pytest.approx(0.009515267115656556, abs=1e-15)
-    assert hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) == pytest.approx(0.009515267115656556, abs=1e-15)
     assert params.state_variance(1.0) == pytest.approx(9.516258196404042e-05, abs=1e-17)
     assert HullWhiteParams.from_json(params.to_json()) == params
     assert pickle.loads(pickle.dumps(params)) == params  # noqa: S301
@@ -57,7 +55,7 @@ def test_hull_white_scales_before_rounding_requested_output() -> None:
         with pytest.raises(RuntimeError):
             params.state_variance(1.0)
         assert params.bond_vol(0.0, 1.0, 2.0) == pytest.approx(sigma, rel=1e-13, abs=0.0)
-        assert hw_bond_vol(0.0, sigma, 0.0, 1.0, 2.0) == pytest.approx(sigma, rel=1e-13, abs=0.0)
+        assert HullWhiteParams(0.0, sigma).bond_vol(0.0, 1.0, 2.0) == pytest.approx(sigma, rel=1e-13, abs=0.0)
     covariance = HullWhiteParams(1.0, 1e150).state_covariance(1.0, 801.0)
     assert covariance == pytest.approx(1.5857408692258135e-48, rel=2e-13, abs=0.0)
     assert hw1f_zcb_option_price(0.9, 0.81, 0.9, 0.0, True) == 1.3322676295501878e-17
@@ -91,12 +89,11 @@ def test_convexity_invalid_parameters_remain_visible_at_zero_expiry(invalid: flo
 
 
 def test_short_bond_vol_and_delayed_floor() -> None:
-    assert hw_bond_vol(5e-324, 1.0, 0.0, 1.0, 2.5) == 1.5
+    assert HullWhiteParams(5e-324, 1.0).bond_vol(0.0, 1.0, 2.5) == 1.5
     model = HullWhiteParams(1e-10, 0.01)
-    assert hw_bond_vol(1e-10, 0.01, 0.0, 1e-7, 1.0000001) == model.bond_vol(0.0, 1e-7, 1.0000001)
     assert model.bond_vol(0.0, 1e-7, 1.0000001) == pytest.approx(3.16227766e-6, abs=1e-15)
     with pytest.raises(ValueError, match="bond option times"):
-        hw_bond_vol(0.0, 0.01, 1.0, 0.5, 2.0)
+        HullWhiteParams(0.0, 0.01).bond_vol(1.0, 0.5, 2.0)
     flat = DiscountCurve.flat("USD", datetime.date(2025, 1, 1), 0.0, "act_365f")
     periods = [(1.0, 1.0, 2.0, 3.0, 1.0)]
     assert hw1f_cap_floor_price(HullWhiteParams(0.0, 30.0), periods, 0.0, False, flat, flat) == 1.0

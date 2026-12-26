@@ -50,7 +50,7 @@
       "description": "Settlement-currency discount curve identifier."
     },
     "fixing_offset_days": {
-      "description": "Joint business days from fixing to maturity (typically 2); a negative\nvalue places the fixing after maturity's unadjusted date.",
+      "description": "Joint business days from fixing to maturity (typically 2); must be\nnon-negative (negative values are rejected by validation).",
       "format": "int64",
       "type": "integer"
     },

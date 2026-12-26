@@ -3,7 +3,8 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, Notional, RateSpec,
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingLegCompounding, Notional,
+    OvernightIndexConstraintApplication, RateSpec,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -22,6 +23,7 @@ use finstack_quant_statements::types::{AmountOrScalar, FinancialStatementInstrum
 use finstack_quant_valuations::instruments::fixed_income::BondConvention;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+use rust_decimal::Decimal;
 use time::Month;
 
 use finstack_quant_statements::capital_structure::SuppliedSchedule;
@@ -400,7 +402,25 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
     loan.maturity = date!(2025 - 03 - 31);
     loan.frequency = Tenor::monthly();
     loan.stub = StubKind::ShortBack;
-    let mut spec = FloatingRateSpec::sofr(0.into());
+    let mut spec = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        forward_curve_id: "USD-SOFR".into(),
+        spread_bp: 0.into(),
+        gearing: Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        index_cap_bp: None,
+        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+        reset_frequency: Tenor::quarterly(),
+        index_tenor: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        overnight_basis: Some(DayCount::Act360),
+        index_day_count: None,
+    };
     spec.reset_frequency = loan.frequency;
     loan.rate = RateSpec::Floating(spec);
     loan.notional_limit = usd(100_000_000.0);

@@ -82,25 +82,7 @@ impl Sampling {
     }
 }
 
-impl Serialize for Sampling {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        SamplingWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Sampling {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = SamplingWire::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_core::checked_wire!(Sampling, SamplingWire, Sampling::validate);
 
 finstack_quant_core::wire_fields! {
     /// Discounted Monte Carlo estimate tagged with a currency.
@@ -235,7 +217,7 @@ pub fn estimate_panel(
         vec![
             TableColumn::new("num_paths", TableColumnData::UInt32(paths)),
             TableColumn::new("runs", TableColumnData::UInt32(runs)),
-            TableColumn::new("mean_estimate", TableColumnData::Float64(means)),
+            TableColumn::float64("mean_estimate", means),
             TableColumn::new("mean_stderr", TableColumnData::NullableFloat64(stderrs)),
             TableColumn::new(
                 "estimate_std_dev",
@@ -395,25 +377,7 @@ impl MoneyEstimate {
     }
 }
 
-impl Serialize for MoneyEstimate {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        MoneyEstimateWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for MoneyEstimate {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = MoneyEstimateWire::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_core::checked_wire!(MoneyEstimate, MoneyEstimateWire, MoneyEstimate::validate);
 
 impl std::fmt::Display for MoneyEstimate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -486,20 +450,11 @@ finstack_quant_core::wire_fields! {
     struct MonteCarloResultWire;
 }
 
-impl Serialize for MonteCarloResult {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate_owner().map_err(serde::ser::Error::custom)?;
-        MonteCarloResultWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for MonteCarloResult {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let result = MonteCarloResultWire::deserialize(deserializer)?;
-        result.validate_owner().map_err(serde::de::Error::custom)?;
-        Ok(result)
-    }
-}
+finstack_quant_core::checked_wire!(
+    MonteCarloResult,
+    MonteCarloResultWire,
+    MonteCarloResult::validate_owner
+);
 
 impl MonteCarloResult {
     /// Verify estimator, execution policy, and retained physical observations agree.

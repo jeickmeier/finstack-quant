@@ -8,6 +8,7 @@ use crate::bindings::cashflows::builder::specs::{
     PyDefaultModelSpec, PyPrepaymentModelSpec, PyRecoveryModelSpec,
 };
 use crate::bindings::core::dates::tenor::PyTenor;
+use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::json_bridge::serde_to_py;
@@ -95,19 +96,12 @@ impl PyStructuredCredit {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.with_standard_fees")]
     #[pyo3(text_signature = "($self)")]
-    fn with_standard_fees(&self) -> Self {
-        Self {
-            inner: self.inner.clone().with_standard_fees(),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.enable_stochastic")]
-    #[pyo3(text_signature = "($self, granularity)")]
-    fn enable_stochastic(&self, granularity: &str) -> PyResult<Self> {
-        let mut deal = self.inner.clone();
-        deal.enable_stochastic(parse_label(granularity, "pool granularity")?)
-            .map_err(core_to_py)?;
-        Ok(Self { inner: deal })
+    fn with_standard_fees(&self) -> PyResult<Self> {
+        self.inner
+            .clone()
+            .with_standard_fees()
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.deal", "StructuredCredit.create_waterfall")]
@@ -151,6 +145,8 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
     tranches -> PyTrancheStructure = PyTrancheStructure { inner: s.inner.tranches.clone() };
 
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
+
+    quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     frequency -> PyTenor = PyTenor { inner: s.inner.frequency };
 
@@ -198,6 +194,10 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
 
     effective_principal_covers_senior_interest -> bool =
         s.inner.effective_principal_covers_senior_interest();
+
+    loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
+
+    loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
 });
 
 py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module = "finstack_quant.valuations.instruments._structured_credit.deal") |slf| {
@@ -219,6 +219,9 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     maturity(value: &Bound<'_, PyAny>) {
         let date = py_to_date(value)?;
     } => |b| b.maturity(date);
+    quote_compounding(value: &Bound<'_, PyAny>) {
+        let compounding = extract_compounding(value)?;
+    } => |b| b.quote_compounding(compounding);
     frequency(value: &Bound<'_, PyAny>) {
         let frequency = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(frequency);
@@ -333,11 +336,6 @@ py_builder_setters!(PyStructuredCreditBuilder("StructuredCreditBuilder", module 
     } => |b| b.attributes(attributes);
 });
 
-py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s| {
-    loss_allocation -> PyResult<Option<String>> = s.inner.loss_allocation.as_ref().map(label).transpose();
-    loss_recognition -> PyResult<Option<String>> = s.inner.loss_recognition.as_ref().map(label).transpose();
-});
-
 py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valuations.instruments._structured_credit.deal") |s, py, 'py| {
     closing_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.closing_date);
     first_payment_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.first_payment_date);
@@ -383,7 +381,9 @@ py_py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.v
             .card
             .as_ref())
     };
-    market_conditions -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.market_conditions);
+    market_conditions -> PyResult<Option<Bound<'py, PyAny>>> = {
+        crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.market_conditions.as_ref())
+    };
     deal_metadata -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.deal_metadata);
     fees -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::json_bridge::opt_serde_to_py(py, s.inner

@@ -14,6 +14,11 @@ use num_traits::Zero;
 
 pub(super) const ACCEPTANCE_TOLERANCE: f64 = 1e-12;
 
+/// Refinement passes over rounded coefficients. Each pass shrinks the error by
+/// about the design's condition number times `f64::EPSILON`, so well-conditioned
+/// fits stop after one; the limit serves designs close to the rank cutoff.
+const REFINEMENT_PASSES: usize = 8;
+
 fn calculation(message: &str) -> Error {
     Error::Internal(format!("least-squares calculation failed: {message}"))
 }
@@ -26,7 +31,7 @@ fn common_values(groups: &[&[Scaled]]) -> finstack_quant_core::Result<Vec<Vec<f6
     Ok(common_exponent_values(groups)?.1)
 }
 
-struct ConstraintStep<'a> {
+pub(super) struct ConstraintStep<'a> {
     weights: &'a [f64],
     unit: &'a [f64],
     h_norm: Scaled,
@@ -46,8 +51,39 @@ struct ShiftedDesign {
     model: Box<NormalizedSvd>,
 }
 
+/// How rounded coefficients meet a final check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Acceptance {
+    /// Within the acceptance budget.
+    Met,
+    /// Within it only after allowing for rounded coefficients. Refine before
+    /// accepting: a small singular value hides coefficient error from the fit.
+    RoundingOnly,
+    /// Outside both, for the named reason.
+    Failed(&'static str),
+}
+
+impl Acceptance {
+    fn of(error: f64, budget: f64, rounding: f64, failure: &'static str) -> Self {
+        if error <= budget {
+            Self::Met
+        } else if error <= budget + rounding {
+            Self::RoundingOnly
+        } else {
+            Self::Failed(failure)
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Met, _) | (_, Self::Failed(_)) => other,
+            _ => self,
+        }
+    }
+}
+
 /// One column-normalized bounded decomposition, reusable for every target.
-struct NormalizedSvd {
+pub(super) struct NormalizedSvd {
     original_design: DMatrix<f64>,
     design: DMatrix<f64>,
     scales: Vec<(f64, f64)>,
@@ -57,7 +93,7 @@ struct NormalizedSvd {
 }
 
 impl NormalizedSvd {
-    fn new(mut design: DMatrix<f64>) -> finstack_quant_core::Result<Self> {
+    pub(super) fn new(mut design: DMatrix<f64>) -> finstack_quant_core::Result<Self> {
         let (n, p) = design.shape();
         if p == 0 || n < p {
             return Err(InputError::DimensionMismatch.into());
@@ -222,17 +258,12 @@ impl NormalizedSvd {
         mut coefficients: Vec<f64>,
         constraint: Option<&ConstraintStep<'_>>,
     ) -> finstack_quant_core::Result<Vec<f64>> {
-        for _ in 0..2 {
-            let fitted = self.fitted(&coefficients)?;
-            let residual: Vec<Scaled> = target
-                .iter()
-                .zip(fitted)
-                .map(|(&r, y)| scaled_sum([r, y.neg_scaled()]))
-                .collect::<finstack_quant_core::Result<_>>()?;
+        for _ in 0..REFINEMENT_PASSES {
+            let (residual, mut coordinates) =
+                self.residual_coordinates(target, &coefficients, constraint)?;
             if residual.iter().all(|v| v.significand().abs() <= 0.0) {
                 break;
             }
-            let mut coordinates = self.refined_coordinates(&residual)?;
             if let Some(step) = constraint {
                 let step_y0 = self.projected_values(&coordinates)?;
                 let (_, step_delta) = equality(step.weights, &residual, &step_y0)?;
@@ -244,11 +275,14 @@ impl NormalizedSvd {
                     .collect::<finstack_quant_core::Result<_>>()?;
             }
             let (correction, _) = self.coefficients(&coordinates)?;
-            if correction.iter().all(|&c| c.abs() <= 0.0) {
-                break;
-            }
+            let mut changed = false;
             for (value, change) in coefficients.iter_mut().zip(correction) {
-                *value = scaled_sum([Scaled::new(*value), Scaled::new(change)])?.to_f64()?;
+                let refined = scaled_sum([Scaled::new(*value), Scaled::new(change)])?.to_f64()?;
+                changed |= refined.to_bits() != value.to_bits();
+                *value = refined;
+            }
+            if !changed {
+                break;
             }
         }
         Ok(coefficients)
@@ -298,7 +332,7 @@ impl NormalizedSvd {
             fit_scale.push(gross.div_scaled(s).div_scaled(v));
         }
         let stationarity: Vec<(Scaled, Scaled)> = if let Some(weights) = active_weights {
-            let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
+            let holdings = scaled(weights);
             let b: Vec<Scaled> = (0..p)
                 .map(|j| {
                     let column = self.original_design.column(j);
@@ -417,35 +451,181 @@ impl NormalizedSvd {
         Ok(true)
     }
 
-    fn fitted(&self, coefficients: &[f64]) -> finstack_quant_core::Result<Vec<Scaled>> {
+    pub(super) fn fitted(&self, coefficients: &[f64]) -> finstack_quant_core::Result<Vec<Scaled>> {
         (0..self.original_design.nrows())
             .map(|i| {
-                scaled_sum((0..self.original_design.ncols()).map(|j| {
-                    Scaled::new(self.original_design[(i, j)])
-                        .mul_scaled(Scaled::new(coefficients[j]))
+                scaled_sum(coefficients.iter().enumerate().flat_map(|(j, &f)| {
+                    Scaled::new(self.original_design[(i, j)]).mul_exact(Scaled::new(f))
                 }))
             })
             .collect()
     }
 
-    fn check_ols(&self, target: &[Scaled], fitted: &[Scaled]) -> finstack_quant_core::Result<()> {
-        let values = common_values(&[target, fitted])?;
-        let residual: Vec<Scaled> = values[0]
-            .iter()
-            .zip(&values[1])
-            .map(|(&r, &y)| Scaled::new(r - y))
-            .collect();
-        let projected: Vec<f64> = self
-            .projection_coordinates(&residual)?
-            .into_iter()
-            .map(Scaled::to_f64)
-            .collect::<finstack_quant_core::Result<_>>()?;
-        if norm(&projected)? > ACCEPTANCE_TOLERANCE * (norm(&values[0])? + norm(&values[1])?) {
-            return Err(calculation(
-                "final OLS coefficients fail projection optimality",
-            ));
+    /// Residual `target - X f - multiplier * weights` as a rounded part and the
+    /// remainder that rounding dropped.
+    ///
+    /// Large offsetting coefficients cancel here. The remainder keeps what a
+    /// single rounding would lose, which a small singular value would amplify.
+    fn residual(
+        &self,
+        target: &[Scaled],
+        coefficients: &[f64],
+        constraint: Option<(Scaled, &[f64])>,
+    ) -> finstack_quant_core::Result<[Vec<Scaled>; 2]> {
+        let mut rounded = Vec::with_capacity(target.len());
+        let mut remainder = Vec::with_capacity(target.len());
+        let mut terms = Vec::new();
+        for (i, &value) in target.iter().enumerate() {
+            terms.clear();
+            terms.push(value);
+            for (j, &f) in coefficients.iter().enumerate() {
+                terms.extend(Scaled::new(-f).mul_exact(Scaled::new(self.original_design[(i, j)])));
+            }
+            if let Some((multiplier, weights)) = constraint {
+                terms.extend(multiplier.neg_scaled().mul_exact(Scaled::new(weights[i])));
+            }
+            let leading = scaled_sum(terms.iter().copied())?;
+            terms.push(leading.neg_scaled());
+            remainder.push(scaled_sum(terms.iter().copied())?);
+            rounded.push(leading);
         }
-        Ok(())
+        Ok([rounded, remainder])
+    }
+
+    /// The rounded residual, and its coordinates in the design span.
+    ///
+    /// Under an active equality the optimal residual keeps a component along
+    /// the holdings. Subtracting that component first leaves coordinates that
+    /// vanish at the optimum, so no large values have to cancel in them.
+    fn residual_coordinates(
+        &self,
+        target: &[Scaled],
+        coefficients: &[f64],
+        constraint: Option<&ConstraintStep<'_>>,
+    ) -> finstack_quant_core::Result<(Vec<Scaled>, Vec<Scaled>)> {
+        let coordinates = |[rounded, remainder]: &[Vec<Scaled>; 2]| {
+            self.resolved_projection_coordinates(rounded)?
+                .into_iter()
+                .zip(self.resolved_projection_coordinates(remainder)?)
+                .map(|(a, b)| scaled_sum([a, b]))
+                .collect::<finstack_quant_core::Result<Vec<_>>>()
+        };
+        let residual = self.residual(target, coefficients, None)?;
+        let mut projected = coordinates(&residual)?;
+        if let Some(step) = constraint {
+            let multiplier = scaled_dot(step.unit, &projected)?.div_scaled(step.h_norm);
+            projected = coordinates(&self.residual(
+                target,
+                coefficients,
+                Some((multiplier, step.weights)),
+            )?)?;
+        }
+        let [rounded, _] = residual;
+        Ok((rounded, projected))
+    }
+
+    /// Check that rounded coefficients are a stationary point of the objective.
+    ///
+    /// The residual's projection onto the design span must vanish, except along
+    /// the direction that an active `constraint` fixes.
+    /// The projection is rebuilt from the design, because stored left singular
+    /// vectors lose the direction that separates nearly collinear columns.
+    ///
+    /// Beyond the acceptance budget, each coefficient may sit one unit in its
+    /// last place from the solution. That moves the fit by at most
+    /// `EPSILON * sum(|f_j| * ||x_j||)`, which only exceeds the budget when
+    /// near-collinear columns carry large offsetting coefficients.
+    pub(super) fn stationarity(
+        &self,
+        target: &[Scaled],
+        coefficients: &[f64],
+        fitted: &[Scaled],
+        constraint: Option<&ConstraintStep<'_>>,
+    ) -> finstack_quant_core::Result<Acceptance> {
+        let (_, projected) = self.residual_coordinates(target, coefficients, constraint)?;
+        let contributions: Vec<Scaled> = coefficients
+            .iter()
+            .zip(&self.scales)
+            .map(|(&f, &(scale, column_norm))| {
+                Scaled::new(f.abs())
+                    .mul_scaled(Scaled::new(scale))
+                    .mul_scaled(Scaled::new(column_norm))
+            })
+            .collect();
+        let values = common_values(&[&projected, target, fitted, &contributions])?;
+        let mut projected = values[0].clone();
+        if let Some(step) = constraint {
+            let along = neumaier_sum(step.unit.iter().zip(&projected).map(|(&u, &z)| u * z))?;
+            for (z, &u) in projected.iter_mut().zip(step.unit) {
+                *z -= u * along;
+            }
+        }
+        let rounding = f64::EPSILON * neumaier_sum(values[3].iter().copied())?;
+        Ok(Acceptance::of(
+            norm(&projected)?,
+            ACCEPTANCE_TOLERANCE * (norm(&values[1])? + norm(&values[2])?),
+            rounding,
+            if constraint.is_some() {
+                "final constrained coefficients fail projection optimality"
+            } else {
+                "final OLS coefficients fail projection optimality"
+            },
+        ))
+    }
+
+    /// Check stationarity, and with `weights` the weighted equality too.
+    ///
+    /// The equality has the same last-place allowance as stationarity: moving
+    /// each coefficient by one unit in its last place moves the weighted fit by
+    /// at most `EPSILON * sum(|f_j| * |w' x_j|)`. Only held assets enter it.
+    fn acceptance(
+        &self,
+        target: &[Scaled],
+        coefficients: &[f64],
+        fitted: &[Scaled],
+        weights: Option<&[f64]>,
+        constraint: Option<&ConstraintStep<'_>>,
+    ) -> finstack_quant_core::Result<Acceptance> {
+        let Some(weights) = weights else {
+            return self.stationarity(target, coefficients, fitted, constraint);
+        };
+        let (satisfied, mismatch) = equality(weights, target, fitted)?;
+        let feasibility = if satisfied {
+            Acceptance::Met
+        } else {
+            let holdings = scaled(weights);
+            let terms: Vec<Scaled> = coefficients
+                .iter()
+                .zip(self.original_design.column_iter())
+                .map(|(&f, column)| {
+                    Ok(scaled_dot(column.as_slice(), &holdings)?
+                        .abs()
+                        .mul_scaled(Scaled::new(f.abs())))
+                })
+                .collect::<finstack_quant_core::Result<_>>()?;
+            let values = common_values(&[&[mismatch.abs()], &terms])?;
+            Acceptance::of(
+                values[0][0],
+                0.0,
+                f64::EPSILON * neumaier_sum(values[1].iter().copied())?,
+                "final coefficients fail weighted-gross equality",
+            )
+        };
+        Ok(feasibility.and(self.stationarity(target, coefficients, fitted, constraint)?))
+    }
+
+    /// Report a persistent failure with the conditioning that explains it.
+    fn unresolved(&self, message: &str) -> Error {
+        let largest = self.singular_values.iter().copied().fold(0.0, f64::max);
+        let smallest = self
+            .singular_values
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        calculation(&format!(
+            "{message}; the scaled design has condition number {:.1e}, so check for nearly collinear columns",
+            largest / smallest
+        ))
     }
 }
 
@@ -530,82 +710,123 @@ impl ShiftedDesign {
     }
 }
 
+/// A full-rank design and, for offset-dominated predictors, its shifted twin.
+struct Solver {
+    original: NormalizedSvd,
+    shifted: Option<ShiftedDesign>,
+}
+
+impl Solver {
+    fn new(design: DMatrix<f64>) -> finstack_quant_core::Result<Self> {
+        let original = NormalizedSvd::new(design)?;
+        let shifted = ShiftedDesign::try_build(&original.original_design)?;
+        Ok(Self { original, shifted })
+    }
+
+    /// The model whose coordinates the solve uses.
+    fn model(&self) -> &NormalizedSvd {
+        self.shifted
+            .as_ref()
+            .map_or(&self.original, |shifted| shifted.model.as_ref())
+    }
+
+    /// Round solved coordinates to coefficients and accept or reject them.
+    ///
+    /// Coefficients that miss the objective are refined once more before they
+    /// fail. `weights` asks for the weighted equality as well as optimality, and
+    /// `step` is set only when that equality moved the solution. Coefficients
+    /// return in the original design's units, beside their fitted responses.
+    fn accept(
+        &self,
+        response: &[f64],
+        coordinates: &[Scaled],
+        weights: Option<&[f64]>,
+        step: Option<&ConstraintStep<'_>>,
+    ) -> finstack_quant_core::Result<(Vec<f64>, Vec<Scaled>)> {
+        let model = self.model();
+        let target = scaled(response);
+        let active_weights = step.map(|step| step.weights);
+        let (mut coefficients, underflowed) = model.coefficients(coordinates)?;
+        // One unit in a coefficient's last place leaves a residual near
+        // `EPSILON` times the largest response. If that is below the normal
+        // range, a perfect fit can be rejected, so refine the unit away first.
+        let tiny = largest_magnitude(response) * f64::EPSILON < f64::MIN_POSITIVE;
+        if underflowed || tiny {
+            coefficients = model.refine_rounded_coefficients(&target, coefficients, step)?;
+        }
+        let mut fitted = model.fitted(&coefficients)?;
+        model.check_underflow(
+            underflowed,
+            response,
+            &coefficients,
+            &fitted,
+            active_weights,
+        )?;
+        if model.acceptance(&target, &coefficients, &fitted, weights, step)? != Acceptance::Met {
+            coefficients = model.refine_rounded_coefficients(&target, coefficients, step)?;
+            fitted = model.fitted(&coefficients)?;
+            if let Acceptance::Failed(message) =
+                model.acceptance(&target, &coefficients, &fitted, weights, step)?
+            {
+                return Err(model.unresolved(message));
+            }
+        }
+        if let Some(shifted) = &self.shifted {
+            let (restored, constant_underflowed) = shifted.restore_coefficients(&coefficients)?;
+            if constant_underflowed || underflowed && weights.is_some() {
+                self.original.check_underflow(
+                    true,
+                    response,
+                    &restored,
+                    &fitted,
+                    active_weights,
+                )?;
+            }
+            coefficients = restored;
+        }
+        Ok((coefficients, fitted))
+    }
+}
+
+fn scaled(values: &[f64]) -> Vec<Scaled> {
+    values.iter().copied().map(Scaled::new).collect()
+}
+
+fn largest_magnitude(values: &[f64]) -> f64 {
+    values.iter().map(|v| v.abs()).fold(0.0, f64::max)
+}
+
 /// Coefficients and fitted values from the same normalized full-rank solve.
 pub(crate) struct LeastSquaresFit {
-    /// Coefficients in the original design/target units.
-    pub coefficients: DMatrix<f64>,
-    /// Fitted responses divided by their corresponding target scale.
-    pub fitted: DMatrix<f64>,
-    /// Maximum absolute target values, or one for a zero target.
-    pub target_scales: Vec<f64>,
+    /// Coefficients in the original design/response units.
+    pub coefficients: Vec<f64>,
+    /// Fitted responses divided by `response_scale`.
+    pub fitted: Vec<f64>,
+    /// Maximum absolute response, or one for a zero response.
+    pub response_scale: f64,
 }
 
 /// Solve equal-weight full-rank OLS and retain normalized fitted responses.
 pub(crate) fn normalized_svd_fit(
     design: DMatrix<f64>,
-    targets: &DMatrix<f64>,
+    response: &[f64],
 ) -> finstack_quant_core::Result<LeastSquaresFit> {
-    if targets.nrows() != design.nrows() || targets.ncols() == 0 {
+    if response.len() != design.nrows() {
         return Err(InputError::DimensionMismatch.into());
     }
-    validate_f64_slice_finite_input(targets.as_slice())?;
-    let orig_model = NormalizedSvd::new(design)?;
-    let shifted = ShiftedDesign::try_build(&orig_model.original_design)?;
-    let active_model = shifted.as_ref().map_or(&orig_model, |s| s.model.as_ref());
-
-    let mut coefficients = DMatrix::zeros(orig_model.design.ncols(), targets.ncols());
-    let mut fitted = DMatrix::zeros(targets.nrows(), targets.ncols());
-    let mut target_scales = Vec::with_capacity(targets.ncols());
-    for j in 0..targets.ncols() {
-        let column = targets.column(j);
-        let target: Vec<Scaled> = column.iter().copied().map(Scaled::new).collect();
-        let coordinates = active_model.refined_coordinates(&target)?;
-        let (solution_shifted, underflowed) = active_model.coefficients(&coordinates)?;
-        let solution_shifted = if underflowed {
-            active_model.refine_rounded_coefficients(&target, solution_shifted, None)?
-        } else {
-            solution_shifted
-        };
-        let actual_fitted = active_model.fitted(&solution_shifted)?;
-        active_model.check_underflow(
-            underflowed,
-            column.as_slice(),
-            &solution_shifted,
-            &actual_fitted,
-            None,
-        )?;
-        active_model.check_ols(&target, &actual_fitted)?;
-
-        let solution = if let Some(s) = &shifted {
-            let (orig_coeffs, const_underflow) = s.restore_coefficients(&solution_shifted)?;
-            if const_underflow {
-                orig_model.check_underflow(
-                    true,
-                    column.as_slice(),
-                    &orig_coeffs,
-                    &actual_fitted,
-                    None,
-                )?;
-            }
-            orig_coeffs
-        } else {
-            solution_shifted
-        };
-
-        let scale = column.iter().map(|v| v.abs()).fold(0.0, f64::max);
-        let scale = if scale <= 0.0 { 1.0 } else { scale };
-        target_scales.push(scale);
-        for (i, value) in solution.into_iter().enumerate() {
-            coefficients[(i, j)] = value;
-        }
-        for (i, value) in actual_fitted.into_iter().enumerate() {
-            fitted[(i, j)] = value.div_scaled(Scaled::new(scale)).to_f64()?;
-        }
-    }
+    validate_f64_slice_finite_input(response)?;
+    let solver = Solver::new(design)?;
+    let coordinates = solver.model().refined_coordinates(&scaled(response))?;
+    let (coefficients, fitted) = solver.accept(response, &coordinates, None, None)?;
+    let largest = largest_magnitude(response);
+    let response_scale = if largest <= 0.0 { 1.0 } else { largest };
     Ok(LeastSquaresFit {
         coefficients,
-        fitted,
-        target_scales,
+        fitted: fitted
+            .into_iter()
+            .map(|value| value.div_scaled(Scaled::new(response_scale)).to_f64())
+            .collect::<finstack_quant_core::Result<_>>()?,
+        response_scale,
     })
 }
 
@@ -695,16 +916,14 @@ pub fn constrained_least_squares(
     validate_f64_slice_finite_input(weights)?;
 
     let design = DMatrix::from_row_slice(n, n_factors, exposures);
-    let orig_model = NormalizedSvd::new(design)?;
-    let shifted = ShiftedDesign::try_build(&orig_model.original_design)?;
-    let model = shifted.as_ref().map_or(&orig_model, |s| s.model.as_ref());
+    let solver = Solver::new(design)?;
+    let model = solver.model();
 
-    let target: Vec<Scaled> = returns.iter().copied().map(Scaled::new).collect();
+    let target = scaled(returns);
     let coordinates = model.refined_coordinates(&target)?;
     let y0 = model.projected_values(&coordinates)?;
-    model.check_ols(&target, &y0)?;
     let (satisfied, delta) = equality(weights, &target, &y0)?;
-    let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
+    let holdings = scaled(weights);
     let direction = model.resolved_projection_coordinates(&holdings)?;
     let normalized = common_values(&[&direction])?;
     let direction_norm = norm(&normalized[0])?;
@@ -749,86 +968,13 @@ pub fn constrained_least_squares(
             .collect::<finstack_quant_core::Result<_>>()?;
         active_constraint = Some((unit, h_norm));
     }
-    let (coefficients_shifted, mut underflowed) = model.coefficients(&corrected)?;
-    let constraint_step = active_constraint
+    let step = active_constraint
         .as_ref()
         .map(|(unit, h_norm)| ConstraintStep {
             weights,
             unit,
             h_norm: *h_norm,
         });
-    let coefficients_shifted = if underflowed {
-        model.refine_rounded_coefficients(
-            &target,
-            coefficients_shifted,
-            constraint_step.as_ref(),
-        )?
-    } else {
-        coefficients_shifted
-    };
-    let fitted = model.fitted(&coefficients_shifted)?;
-    let active_weights = active_constraint.as_ref().map(|_| weights);
-    model.check_underflow(
-        underflowed,
-        returns,
-        &coefficients_shifted,
-        &fitted,
-        active_weights,
-    )?;
-    if !equality(weights, &target, &fitted)?.0 {
-        return Err(calculation(
-            "final coefficients fail weighted-gross equality",
-        ));
-    }
-    let common = common_values(&[&target, &fitted, &y0])?;
-    let change: Vec<f64> = common[1]
-        .iter()
-        .zip(&common[2])
-        .map(|(&y, &base)| y - base)
-        .collect();
-    let check = if let Some((unit, _)) = active_constraint {
-        let change_scaled: Vec<Scaled> = change.iter().copied().map(Scaled::new).collect();
-        let coordinates = model.projection_coordinates(&change_scaled)?;
-        let coordinates: Vec<f64> = coordinates
-            .into_iter()
-            .map(Scaled::to_f64)
-            .collect::<finstack_quant_core::Result<_>>()?;
-        let along = neumaier_sum(unit.iter().zip(&coordinates).map(|(&a, &b)| a * b))?;
-        let projected: Vec<f64> = model
-            .projected_values(
-                &unit
-                    .iter()
-                    .map(|&u| Scaled::new(u * along))
-                    .collect::<Vec<_>>(),
-            )?
-            .into_iter()
-            .map(Scaled::to_f64)
-            .collect::<finstack_quant_core::Result<_>>()?;
-        norm(
-            &change
-                .iter()
-                .zip(&projected)
-                .map(|(&v, &p)| v - p)
-                .collect::<Vec<_>>(),
-        )?
-    } else {
-        model.check_ols(&target, &fitted)?;
-        norm(&change)?
-    };
-    let bound = ACCEPTANCE_TOLERANCE * (norm(&common[0])? + norm(&common[1])? + norm(&common[2])?);
-    if check > bound {
-        return Err(calculation(
-            "final constrained coefficients fail projection optimality",
-        ));
-    }
-    if let Some(s) = &shifted {
-        let (orig_coeffs, const_underflow) = s.restore_coefficients(&coefficients_shifted)?;
-        underflowed |= const_underflow;
-        if underflowed {
-            orig_model.check_underflow(true, returns, &orig_coeffs, &fitted, active_weights)?;
-        }
-        Ok(orig_coeffs)
-    } else {
-        Ok(coefficients_shifted)
-    }
+    let (coefficients, _) = solver.accept(returns, &corrected, Some(weights), step.as_ref())?;
+    Ok(coefficients)
 }

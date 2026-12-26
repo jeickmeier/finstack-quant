@@ -114,7 +114,8 @@ impl InstrumentPricingOverrides {
     ///
     /// # Arguments
     ///
-    /// * `oas` - Decimal option-adjusted spread.
+    /// * `oas` - Decimal option-adjusted spread: the whole spread over the risk-free
+    ///   curve. A credit curve adds nothing to it.
     pub fn with_quoted_oas(mut self, oas: f64) -> Self {
         self.market_quotes.quoted_oas = Some(oas);
         self

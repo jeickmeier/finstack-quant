@@ -1,6 +1,9 @@
 //! Fixed and floating swap leg specifications shared across rate derivatives.
 
-use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_cashflows::builder::{
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Notional, merge_cashflow_schedules,
+};
+use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
@@ -23,12 +26,42 @@ use std::sync::Arc;
 ///
 /// * `leg` - Receive-oriented leg with its contractual notional, economic
 ///   principal changes, and signed cash in the settlement currency.
-pub(crate) fn pay_leg_schedule(mut leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
-    leg.update_flows(|row| {
-        row.amount = row.amount.checked_neg();
-        Ok(())
-    })?;
-    Ok(leg)
+pub(crate) fn pay_leg_schedule(leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
+    let (flows, notional, day_count, meta) = leg.into_parts();
+    let flows = flows
+        .iter()
+        .map(|flow| {
+            let mut row = CashFlowParams::from(flow);
+            row.amount = row.amount.checked_neg();
+            row.build()
+        })
+        .collect::<Result<_>>()?;
+    CashFlowSchedule::from_flows(flows, notional, day_count, meta)
+}
+
+/// Merge the signed legs of a swap into one projected schedule.
+///
+/// # Arguments
+///
+/// * `legs` - Signed leg schedules.
+/// * `notional` - Contractual notional reported on the merged schedule.
+/// * `day_count` - Day count reported on the merged schedule.
+pub(crate) fn projected_swap_schedule(
+    legs: [CashFlowSchedule; 2],
+    notional: Notional,
+    day_count: DayCount,
+) -> Result<CashFlowSchedule> {
+    let (flows, notional, day_count, meta) =
+        merge_cashflow_schedules(legs, notional, day_count)?.into_parts();
+    CashFlowSchedule::from_flows(
+        flows,
+        notional,
+        day_count,
+        CashFlowMeta {
+            representation: CashflowRepresentation::Projected,
+            ..meta
+        },
+    )
 }
 
 /// Projection curve resolved from [`MarketContext`]: either an explicit
@@ -155,6 +188,8 @@ pub(crate) fn term_index_interval(
 pub(crate) struct OvernightPeriodParams<'a> {
     /// Whether the benchmark release scheduled for the valuation date is available.
     pub(crate) published_today: bool,
+    /// Calendar the leg's coupon dates roll on, which sets the accrual dates.
+    pub(crate) accrual_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Holiday calendar used to step overnight fixing observations.
     pub(crate) fixing_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Whether `period.accrual_end` coincides with the leg's termination date.
@@ -165,7 +200,7 @@ pub(crate) struct OvernightPeriodParams<'a> {
 
 /// Shared overnight-leg period projector for `BasisSwap` and `XccySwap`.
 ///
-/// Adjusts the accrual window to business days, passes contractual
+/// Rolls the accrual window on the leg's coupon calendar, passes contractual
 /// `end_is_termination_date` and unadjusted `Act365L` coupon periods, and
 /// returns `Ok(None)` when the adjusted window collapses to empty.
 pub(crate) fn project_float_leg_overnight(
@@ -180,7 +215,7 @@ pub(crate) fn project_float_leg_overnight(
         period.accrual_start,
         period.accrual_end,
         leg.business_day_convention,
-        params.fixing_calendar,
+        params.accrual_calendar,
     )?;
     if accrual_end <= accrual_start {
         return Ok(None);
@@ -472,7 +507,7 @@ mod tests {
         let principal = Money::from((100_000_000_i64, Currency::USD));
         let receive = CashFlowSchedule::builder()
             .principal(principal, issue, maturity)
-            .build(None)
+            .build(None, None)
             .expect("funded bullet");
         let pay = pay_leg_schedule(receive.clone()).expect("pay the leg");
         assert_eq!(pay.get_notional(), receive.get_notional());

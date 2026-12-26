@@ -9,7 +9,7 @@ use finstack_quant_models::credit::pd::{
     ttc_to_pit as core_ttc_to_pit,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 use super::scoring::PyScoringResult;
 use crate::errors::core_to_py;
@@ -114,16 +114,11 @@ py_getters!(PyMasterScaleResult("MasterScaleResult", module = "finstack_quant.mo
 
 crate::bindings::macros::serde_repr!(PyMasterScaleResult, "MasterScaleResult");
 
-impl PyMasterScaleResult {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyMasterScaleResult,
     "MasterScaleResult",
-    module = "finstack_quant.models.credit.pd"
+    module = "finstack_quant.models.credit.pd",
+    table = to_table
 );
 wire_methods!(
     PyMasterScaleResult,
@@ -215,16 +210,11 @@ py_getters!(PyMasterScale("MasterScale", module = "finstack_quant.models.credit.
         .collect();
 });
 
-impl PyMasterScale {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyMasterScale,
     "MasterScale",
-    module = "finstack_quant.models.credit.pd"
+    module = "finstack_quant.models.credit.pd",
+    table = to_table
 );
 wire_methods!(
     PyMasterScale,
@@ -234,23 +224,12 @@ wire_methods!(
 );
 
 /// Build the `finstack_quant.models.credit.pd` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "pd")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "pd",
         pydoc!("finstack_quant.models.credit.pd", "__module__"),
-    )?;
-
-    m.add_function(wrap_pyfunction!(pit_to_ttc, &m)?)?;
-    m.add_function(wrap_pyfunction!(ttc_to_pit, &m)?)?;
-    m.add_function(wrap_pyfunction!(central_tendency, &m)?)?;
-    m.add_class::<PyMasterScale>()?;
-    m.add_class::<PyMasterScaleGrade>()?;
-    m.add_class::<PyMasterScaleResult>()?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "MasterScale",
             "MasterScaleGrade",
             "MasterScaleResult",
@@ -258,9 +237,14 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "pit_to_ttc",
             "ttc_to_pit",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-
-    Ok(())
+        |m| {
+            m.add_function(wrap_pyfunction!(pit_to_ttc, m)?)?;
+            m.add_function(wrap_pyfunction!(ttc_to_pit, m)?)?;
+            m.add_function(wrap_pyfunction!(central_tendency, m)?)?;
+            m.add_class::<PyMasterScale>()?;
+            m.add_class::<PyMasterScaleGrade>()?;
+            m.add_class::<PyMasterScaleResult>()?;
+            Ok(())
+        },
+    )
 }

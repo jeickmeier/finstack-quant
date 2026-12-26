@@ -1,8 +1,9 @@
 //! Day-count convention WASM handle.
 
 use super::context::JsDayCountContext;
-use crate::utils::input::{js_epoch_days, js_string};
+use crate::utils::input::js_epoch_days;
 use crate::utils::to_js_err;
+use crate::utils::wire::js_parse;
 use finstack_quant_core::dates::DayCount as RustDayCount;
 use wasm_bindgen::prelude::*;
 
@@ -45,15 +46,70 @@ pub struct JsDayCount {
     pub(crate) inner: RustDayCount,
 }
 
+enum_factories!(JsDayCount, DayCount, RustDayCount {
+    /// No-Leap/365: actual days excluding February 29, over 365.
+    /// @returns A `DayCount` handle for this convention.
+    nl365 => Nl365,
+    /// One unit per nonempty contractual accrual period; empty periods return zero.
+    /// @returns The 1/1 convention used for annual inflation accrual periods.
+    /// @throws This constructor does not throw.
+    one_one as oneOne => OneOne,
+    /// Actual/360 day count: actual days divided by a 360-day year.
+    /// @returns A `DayCount` handle for this convention.
+    act360 => Act360,
+    /// Actual/365 Fixed.
+    /// @returns A `DayCount` handle for this convention.
+    act365f => Act365F,
+    /// Actual/365L (ISDA coupon-end-year rule). Requires a `DayCountContext`
+    /// with the enclosing coupon period; no frequency is used. The
+    /// denominator is 366 exactly when the coupon end date's year is a leap
+    /// year, otherwise 365, for every coupon frequency. This is not ACT/ACT
+    /// AFB.
+    /// @returns A `DayCount` handle for this convention.
+    act365l => Act365L,
+    /// Fixed US 30U/360 EOM (QuantLib `Thirty360::USA`); not 30/360 PSA.
+    /// @returns A `DayCount` handle for this convention.
+    thirty360 => Thirty360,
+    /// 30/360 ISDA bond basis (2006 ISDA Definitions, Section 4.16(f); QuantLib
+    /// `Thirty360::BondBasis`), with no February rule.
+    /// @returns A `DayCount` handle for this convention.
+    thirty360_isda as thirty360Isda => Thirty360Isda,
+    /// 30E/360 (Eurobond Basis).
+    /// @returns A `DayCount` handle for this convention.
+    thirty_e360 as thirtyE360 => ThirtyE360,
+    /// 30E/360 ISDA day count (2006 ISDA Definitions, Section 4.16(h)). Requires
+    /// a context with an explicit `endIsTerminationDate`.
+    /// @returns A `DayCount` handle for this convention.
+    thirty_e360_isda as thirtyE360Isda => ThirtyE360Isda,
+    /// Actual/Actual (ISDA).
+    /// @returns A `DayCount` handle for this convention.
+    act_act as actAct => ActAct,
+    /// Actual/Actual (ICMA/ISMA).
+    /// @returns A `DayCount` handle for this convention.
+    act_act_isma as actActIsma => ActActIsma,
+    /// Actual/Actual AFB (Actual/Actual Euro).
+    ///
+    /// Walks whole years backwards from the end date (QuantLib
+    /// `ActualActual::AFB`). A year-step landing on 28 February of a leap
+    /// year is bumped to 29 February. The residual uses denominator 366 if
+    /// 29 February lies in `[start, residual_end)`, else 365.
+    /// @returns A `DayCount` handle for this convention.
+    act_act_afb as actActAfb => ActActAfb,
+    /// 30/360 Italian day count, with the February end-of-month rule below.
+    ///
+    /// Day 31 becomes 30, and any February day after the 27th becomes 30
+    /// (QuantLib `Thirty360::Italian`). Distinct from US SIA and 30E/360.
+    /// @returns A `DayCount` handle for this convention.
+    thirty360_it as thirty360It => Thirty360It,
+    /// Business/252 day count: business days divided by 252 (Brazilian market convention).
+    /// @returns A `DayCount` handle for this convention.
+    bus252 => Bus252,
+});
+
 #[wasm_bindgen(js_class = DayCount)]
 impl JsDayCount {
     /// Look up a convention by its canonical name (Rust `DayCount::from_str`,
     /// the twin of Python `DayCount.from_name`).
-    ///
-    /// # Arguments
-    ///
-    /// * `name` - Canonical snake_case convention name, for example
-    ///   `"act_360"`, `"30_360"` or `"act_act"` (see the class list).
     ///
     /// @returns The matching `DayCount`.
     /// @throws `TypeError` if `name` is not a string; `FinstackError` (kind
@@ -64,151 +120,7 @@ impl JsDayCount {
     pub fn from_name(
         #[wasm_bindgen(unchecked_param_type = "string")] name: JsValue,
     ) -> Result<JsDayCount, JsValue> {
-        let name: &str = &js_string(&name, "name")?;
-        name.parse::<RustDayCount>()
-            .map(|inner| JsDayCount { inner })
-            .map_err(to_js_err)
-    }
-
-    /// No-Leap/365: actual days excluding February 29, over 365.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = nl365)]
-    pub fn nl365() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Nl365,
-        }
-    }
-
-    /// One unit per nonempty contractual accrual period; empty periods return zero.
-    /// @returns The 1/1 convention used for annual inflation accrual periods.
-    /// @throws This constructor does not throw.
-    #[wasm_bindgen(js_name = oneOne)]
-    pub fn one_one() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::OneOne,
-        }
-    }
-
-    /// Actual/360 day count: actual days divided by a 360-day year.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = act360)]
-    pub fn act360() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Act360,
-        }
-    }
-
-    /// Actual/365 Fixed.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = act365f)]
-    pub fn act365f() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Act365F,
-        }
-    }
-
-    /// Actual/365L (ISDA coupon-end-year rule). Requires a `DayCountContext`
-    /// with the enclosing coupon period; no frequency is used. The
-    /// denominator is 366 exactly when the coupon end date's year is a leap
-    /// year, otherwise 365, for every coupon frequency. This is not ACT/ACT
-    /// AFB.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = act365l)]
-    pub fn act365l() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Act365L,
-        }
-    }
-
-    /// Fixed US 30U/360 EOM (QuantLib `Thirty360::USA`); not 30/360 PSA.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = thirty360)]
-    pub fn thirty360() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Thirty360,
-        }
-    }
-
-    /// 30/360 ISDA bond basis (2006 ISDA Definitions, Section 4.16(f); QuantLib
-    /// `Thirty360::BondBasis`), with no February rule.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = thirty360Isda)]
-    pub fn thirty360_isda() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Thirty360Isda,
-        }
-    }
-
-    /// 30E/360 (Eurobond Basis).
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = thirtyE360)]
-    pub fn thirty_e360() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::ThirtyE360,
-        }
-    }
-
-    /// 30E/360 ISDA day count (2006 ISDA Definitions, Section 4.16(h)). Requires
-    /// a context with an explicit `endIsTerminationDate`.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = thirtyE360Isda)]
-    pub fn thirty_e360_isda() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::ThirtyE360Isda,
-        }
-    }
-
-    /// Actual/Actual (ISDA).
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = actAct)]
-    pub fn act_act() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::ActAct,
-        }
-    }
-
-    /// Actual/Actual (ICMA/ISMA).
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = actActIsma)]
-    pub fn act_act_isma() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::ActActIsma,
-        }
-    }
-
-    /// Actual/Actual AFB (Actual/Actual Euro).
-    ///
-    /// Walks whole years backwards from the end date (QuantLib
-    /// `ActualActual::AFB`). A year-step landing on 28 February of a leap
-    /// year is bumped to 29 February. The residual uses denominator 366 if
-    /// 29 February lies in `[start, residual_end)`, else 365.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = actActAfb)]
-    pub fn act_act_afb() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::ActActAfb,
-        }
-    }
-
-    /// 30/360 Italian day count, with the February end-of-month rule below.
-    ///
-    /// Day 31 becomes 30, and any February day after the 27th becomes 30
-    /// (QuantLib `Thirty360::Italian`). Distinct from US SIA and 30E/360.
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = thirty360It)]
-    pub fn thirty360_it() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Thirty360It,
-        }
-    }
-
-    /// Business/252 day count: business days divided by 252 (Brazilian market convention).
-    /// @returns A `DayCount` handle for this convention.
-    #[wasm_bindgen(js_name = bus252)]
-    pub fn bus252() -> JsDayCount {
-        JsDayCount {
-            inner: RustDayCount::Bus252,
-        }
+        js_parse(&name, "name").map(|inner| JsDayCount { inner })
     }
 
     /// Compute the year fraction between two dates given as epoch days

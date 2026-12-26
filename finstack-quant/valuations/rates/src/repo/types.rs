@@ -688,7 +688,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
             .build()?,
         ];
 
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::schedule_from_classified_flows(
             flows,
             self.day_count,
             finstack_quant_cashflows::ScheduleBuildOpts {
@@ -698,10 +698,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
                     ..Default::default()
                 },
             },
-        )?;
-        Ok(schedule.with_representation(
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-        ))
+        )
     }
 }
 

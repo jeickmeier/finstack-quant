@@ -2,7 +2,8 @@
 
 use super::super::parameters::SabrParameters;
 use super::calibrator::SabrCalibrationOutcome;
-use crate::closed_form::{bachelier_vega, black_vega};
+use crate::closed_form::{bachelier_unit_greeks, black_unit_greeks};
+use crate::types::OptionType;
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
@@ -33,11 +34,12 @@ pub(super) fn normalized_quote_weights(
                 "Black SABR calibration requires positive effective rates".into(),
             ));
         }
-        let weight = if quote_type == VolQuoteType::Normal {
-            bachelier_vega(forward, strike, vol, time_to_expiry)
+        let greeks = if quote_type == VolQuoteType::Normal {
+            bachelier_unit_greeks
         } else {
-            black_vega(forward, strike, vol, time_to_expiry)
+            black_unit_greeks
         };
+        let (_, _, weight) = greeks(forward, strike, vol, time_to_expiry, OptionType::Call);
         if !weight.is_finite() || weight < 0.0 {
             return Err(Error::Validation(
                 "SABR quote produced invalid vega weight".to_owned(),

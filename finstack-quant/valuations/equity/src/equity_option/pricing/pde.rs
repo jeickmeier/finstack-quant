@@ -15,8 +15,67 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
-use finstack_quant_models::pde::{BlackScholesPde, Grid1D, Solver1D};
+use finstack_quant_models::pde::{BlackScholesPde, Grid1D, PdeSolution, Solver1D};
 use finstack_quant_models::types::OptionType;
+
+/// Price, delta and gamma of a whole trade, read from one solved grid.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PdeGreeks {
+    pub(crate) price: f64,
+    pub(crate) delta: f64,
+    pub(crate) gamma: f64,
+}
+
+impl PdeGreeks {
+    /// Convert a unit price and its first two log-spot derivatives.
+    pub(super) fn from_log_spot(
+        price: f64,
+        (first, second): (f64, f64),
+        spot: f64,
+        quantity: f64,
+    ) -> Self {
+        Self {
+            price: price * quantity,
+            delta: first / spot * quantity,
+            gamma: (second - first) / (spot * spot) * quantity,
+        }
+    }
+}
+
+/// A trade and the log-spot grid solved for it.
+pub(crate) struct SolvedGrid {
+    solution: PdeSolution,
+    spot: f64,
+    quantity: f64,
+}
+
+impl SolvedGrid {
+    /// Grid of the solution, for solving another state on the same nodes.
+    pub(crate) fn grid(&self) -> &Grid1D {
+        &self.solution.grid
+    }
+
+    fn unit_price(&self) -> f64 {
+        self.solution.interpolate(self.spot.ln())
+    }
+
+    /// Price, delta and gamma at the trade's spot.
+    pub(crate) fn greeks(&self) -> finstack_quant_core::Result<PdeGreeks> {
+        Ok(PdeGreeks::from_log_spot(
+            self.unit_price(),
+            self.solution.derivatives(self.spot.ln())?,
+            self.spot,
+            self.quantity,
+        ))
+    }
+}
+
+/// Result of the pricer: a value that needs no grid, or a solved grid.
+enum PdeOutcome {
+    /// Observed exercise, or zero volatility.
+    Known(Money),
+    Solved(SolvedGrid),
+}
 
 /// Equity option pricer using 1D PDE (Crank-Nicolson) with Black-Scholes dynamics.
 ///
@@ -46,6 +105,45 @@ impl EquityOptionPdePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<Money, PricingError> {
+        match self.solve(inst, market, as_of, None)? {
+            PdeOutcome::Known(value) => Ok(value),
+            PdeOutcome::Solved(solved) => Money::from_model_value(
+                solved.unit_price() * inst.quantity,
+                inst.currency,
+            )
+            .map_err(|error| {
+                PricingError::from_core(
+                    error,
+                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
+                )
+            }),
+        }
+    }
+
+    /// Solve the option's grid, or return `None` when its value needs none.
+    ///
+    /// `grid` replaces the option's own log-spot grid. Differences between
+    /// solves on one grid do not carry the error of moving the nodes.
+    pub(crate) fn solve_grid(
+        &self,
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+        grid: Option<&Grid1D>,
+    ) -> finstack_quant_core::Result<Option<SolvedGrid>> {
+        Ok(match self.solve(inst, market, as_of, grid)? {
+            PdeOutcome::Known(_) => None,
+            PdeOutcome::Solved(solved) => Some(solved),
+        })
+    }
+
+    fn solve(
+        &self,
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+        grid: Option<&Grid1D>,
+    ) -> std::result::Result<PdeOutcome, PricingError> {
         let model = ModelKey::PdeCrankNicolson1D;
         let inputs = match model_inputs(inst, market, as_of, model, || {
             if matches!(inst.exercise_style, ExerciseStyle::Bermudan) {
@@ -65,7 +163,7 @@ impl EquityOptionPdePricer {
             }
             Ok(())
         })? {
-            ModelInputs::Settled(pv) => return Ok(pv),
+            ModelInputs::Settled(pv) => return Ok(PdeOutcome::Known(pv)),
             ModelInputs::Live(inputs) => inputs,
         };
         let spot = inputs.spot;
@@ -73,7 +171,6 @@ impl EquityOptionPdePricer {
         let q = inputs.q;
         let sigma = inputs.sigma;
         let t = inputs.t_vol;
-        let ccy = inst.currency;
 
         let is_call = matches!(inst.option_type, OptionType::Call);
 
@@ -87,12 +184,15 @@ impl EquityOptionPdePricer {
                 is_call,
                 matches!(inst.exercise_style, ExerciseStyle::American),
             );
-            return Money::from_model_value(price * inst.quantity, ccy).map_err(|error| {
-                PricingError::from_core(
-                    error,
-                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
-                )
-            });
+            return Money::from_model_value(price * inst.quantity, inst.currency)
+                .map(PdeOutcome::Known)
+                .map_err(|error| {
+                    PricingError::from_core(
+                        error,
+                        PricingErrorContext::from_instrument(inst)
+                            .model(ModelKey::PdeCrankNicolson1D),
+                    )
+                });
         }
 
         let pde = BlackScholesPde {
@@ -104,15 +204,20 @@ impl EquityOptionPdePricer {
         };
 
         // Grid: span both ln(spot) and ln(strike), including deterministic
-        // drift as well as a 5σ√t margin even when volatility is very small,
-        // concentrated near the strike (payoff kink).
-        let spread = 5.0 * sigma * t.sqrt() + ((r - q) * t).abs();
+        // drift as well as a 5σ√t + σ²t/2 margin even when volatility is very
+        // small, concentrated near the strike (payoff kink).
+        let spread = log_spot_domain_spread(sigma, r, q, t);
         let ln_spot = spot.ln();
         let ln_strike = inst.strike.ln();
         let x_min = ln_spot.min(ln_strike) - spread;
         let x_max = ln_spot.max(ln_strike) + spread;
 
-        let grid = Grid1D::sinh_concentrated(x_min, x_max, self.space_points, ln_strike, 0.1)
+        let grid = grid
+            .cloned()
+            .map_or_else(
+                || Grid1D::sinh_concentrated(x_min, x_max, self.space_points, ln_strike, 0.1),
+                Ok,
+            )
             .map_err(|e| {
                 PricingError::model_failure_with_context(
                     e.to_string(),
@@ -149,10 +254,9 @@ impl EquityOptionPdePricer {
             // damps the high-frequency error component injected by the payoff
             // kink at the strike (Rannacher 1984; Giles & Carter 2006), which
             // plain CN propagates undamped. Measured at the production
-            // defaults (200 sinh points, 100 steps) the effect on PV and
-            // bump-and-revalue gamma is small, but the damped scheme is the
-            // configuration the tight-tolerance reference tests already use,
-            // at negligible cost.
+            // defaults (200 sinh points, 100 steps) the effect on PV and gamma
+            // is small, but the damped scheme is the configuration the
+            // tight-tolerance reference tests already use, at negligible cost.
             _ => Solver1D::builder()
                 .grid(grid)
                 .rannacher(4, self.time_steps)
@@ -171,15 +275,11 @@ impl EquityOptionPdePricer {
                 PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
             )
         })?;
-        let price = solution.interpolate(spot.ln());
-
-        Money::from_model_value(price * inst.quantity, ccy).map_err(|error| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(
-                error,
-                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(inst)
-                    .model(ModelKey::PdeCrankNicolson1D),
-            )
-        })
+        Ok(PdeOutcome::Solved(SolvedGrid {
+            solution,
+            spot,
+            quantity: inst.quantity,
+        }))
     }
 }
 
@@ -216,9 +316,17 @@ fn deterministic_price(
     price
 }
 
+fn log_spot_domain_spread(sigma: f64, r: f64, q: f64, t: f64) -> f64 {
+    5.0 * sigma * t.sqrt() + ((r - q) * t).abs() + 0.5 * sigma * sigma * t
+}
+
 impl Pricer for EquityOptionPdePricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::EquityOption, ModelKey::PdeCrankNicolson1D)
+    }
+
+    fn is_canonical_kernel(&self) -> bool {
+        true
     }
 
     #[tracing::instrument(
@@ -303,5 +411,52 @@ mod tests {
             );
             assert!(fine_error < 5e-4, "vol={volatility}: error={fine_error}");
         }
+    }
+
+    #[test]
+    fn log_spot_domain_spread_includes_half_variance_term() {
+        // ADR 09 §3: 5w + |(r - q)T| + w^2/2 with w = 0.5 * sqrt(4) = 1.0 gives 5.62.
+        let spread = log_spot_domain_spread(0.5, 0.05, 0.02, 4.0);
+        assert!((spread - 5.62).abs() < 1e-12, "spread={spread}");
+
+        let as_of = date!(2025 - 01 - 06);
+        let mut option = EquityOption::example().unwrap();
+        option.expiry = as_of + Duration::days(1460); // 4.0 Act365F years
+        option.strike = 100.0;
+        option.quantity = 1.0;
+        option.div_yield_id = Some("DIV".into());
+        option.instrument_pricing_overrides = option
+            .instrument_pricing_overrides
+            .with_implied_volatility(0.5);
+        let curve = DiscountCurve::builder(option.discount_curve_id.clone())
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (4.0, 0.818_730_753_077_981_8)])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert market curve")
+            .insert_price(
+                option.spot_id.as_str(),
+                MarketScalar::unitless(100.0).expect("valid scalar"),
+            )
+            .insert_price("DIV", MarketScalar::unitless(0.02).expect("valid scalar"));
+
+        // Offline Black-Scholes reference: S=K=100, r=5%, q=2%, sigma=50%, T=4.0.
+        let reference = 38.789_286_012_359;
+        let price = EquityOptionPdePricer {
+            space_points: 200,
+            time_steps: 100,
+        }
+        .price_internal(&option, &market, as_of)
+        .expect("pde price")
+        .amount();
+        assert!(
+            (price - reference).abs() < 1e-2,
+            "price={price}, reference={reference}"
+        );
     }
 }

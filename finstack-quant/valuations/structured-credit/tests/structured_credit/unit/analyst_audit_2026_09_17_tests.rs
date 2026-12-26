@@ -2,10 +2,9 @@
 //! (plan `2026-09-17-structured-credit-analyst-remediation.md`, Task 0).
 //!
 //! Every test asserts the economically correct behaviour the audit expected.
-//! Tests start `#[ignore]`d with the task that fixes them; each task removes
-//! its ignore attribute. Fixture conventions: flat 5% continuously
+//! Fixture conventions: flat 5% continuously
 //! compounded USD-OIS curve, `with_calendar_id("nyse")`, fees `None`,
-//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0)`
+//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0).unwrap()`
 //! unless a test says otherwise.
 
 use finstack_quant_cashflows::builder::RateSpec;
@@ -69,9 +68,10 @@ fn tranche(
 
 fn quiet(mut deal: StructuredCredit, cpr: f64) -> StructuredCredit {
     deal.fees = None;
-    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0);
+    deal.credit_model.prepayment_spec =
+        PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
     deal.with_calendar_id("nyse")
 }
 
@@ -81,7 +81,7 @@ fn flows_on(flows: &[(Date, Money)], date: Date) -> f64 {
         .copied()
         .filter(|(dt, _)| *dt == date)
         .collect();
-    finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(&dated, Currency::USD)
+    finstack_quant_cashflows::aggregation::cash_total(&dated, Currency::USD)
         .expect("USD distributions")
         .amount()
 }
@@ -553,7 +553,7 @@ fn p7_tranche_bump_metrics_are_per_tranche_and_severity01_is_live() {
         .expect("valid structured-credit dates"),
         0.0,
     );
-    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     let mkt = market(close);
     let a =
         tranche_metrics(&deal, "A", &mkt, close, None, &[MetricId::Default01]).expect("A metrics");
@@ -580,7 +580,7 @@ fn p7_tranche_bump_metrics_are_per_tranche_and_severity01_is_live() {
     // At 1% CDR the lifetime loss stays inside the 10M equity, so the
     // senior's sensitivity is a small fraction of equity's.
     let mut mild = deal.clone();
-    mild.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01);
+    mild.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.01).expect("valid model");
     let a_mild = tranche_metrics(&mild, "A", &mkt, close, None, &[MetricId::Default01])
         .expect("A metrics")
         .metrics[&MetricId::Default01];
@@ -758,7 +758,7 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
         .expect("valid structured-credit dates"),
         0.0,
     );
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0);
+    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
     deal.credit_model.card = Some(CardPortfolioSpec::new(0.15, 0.18, 0.0));
     deal.waterfall_rules = Some(WaterfallRules {
         controlled_accumulation: Some(ControlledAccumulationSpec {
@@ -880,7 +880,8 @@ fn cumulative_loss_curve_is_based_on_the_original_pool_balance() {
         2.9166666666666665,
         3.0,
     ];
-    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(curve, 0.5);
+    deal.credit_model.default_spec =
+        DefaultModelSpec::cumulative_loss(curve, 0.5).expect("valid model");
     let run = deal.run_simulation(&market(close), close).expect("run");
     // Each remaining 1/12 percentage point of net losses on USD 20m
     // implies USD 33,333.33 of defaults at 50% severity. No loss remains
@@ -961,11 +962,9 @@ fn deal_call_values_unresolved_npl_rows_at_net_proceeds() {
         .expect("run");
     // Net proceeds equal 50% of USD 100m. A receives deferred
     // interest and the remaining principal, with nothing left for E.
-    let a_total = finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(
-        &results["A"].cashflows,
-        Currency::USD,
-    )
-    .expect("A distributions");
+    let a_total =
+        finstack_quant_cashflows::aggregation::cash_total(&results["A"].cashflows, Currency::USD)
+            .expect("A distributions");
     assert!((a_total.amount() - 50_000_000.0).abs() < 1.0);
     assert_eq!(results["E"].total_interest, usd(0.0));
     assert_eq!(results["E"].total_principal, usd(0.0));
@@ -1214,7 +1213,7 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     let deal = two_tranche_clo();
     let close = deal.closing_date;
     let mkt = market(close);
-    // The same offline ledger with a +1 bp continuous spread change,
+    // The same offline ledger with a +1 bp quarterly spread change,
     // split linearly across the standard tenors by ACT/365F payment time.
     let check = |instrument: &dyn Instrument, expected: f64, reference: [f64; 11]| {
         let result = instrument
@@ -1261,15 +1260,15 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     let equity = StructuredCreditTranche::from_deal(deal.clone(), "EQ").expect("EQ");
     check(
         &senior,
-        -47_037.125_125_83,
+        -46_452.411_927_35,
         [
-            -28.311_040_39,
-            -96.476_867_87,
-            -375.426_642_55,
-            -822.498_814_47,
-            -1_917.469_057_22,
-            -22_992.898_764_15,
-            -20_804.043_939_18,
+            -27.959_014_23,
+            -95.277_272_76,
+            -370.758_726_14,
+            -812.272_588_70,
+            -1_893.630_533_96,
+            -22_707.078_818_47,
+            -20_545.434_973_11,
             0.0,
             0.0,
             0.0,
@@ -1278,15 +1277,15 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     );
     check(
         &equity,
-        -9_897.431_886_60,
+        -9_774.393_085_00,
         [
-            -22.019_698_08,
-            -75.037_563_90,
-            -291.998_499_76,
-            -639.721_300_14,
-            -1_491.364_822_28,
-            -4_649.538_919_71,
-            -2_727.751_082_72,
+            -21.745_899_96,
+            -74.104_545_48,
+            -288.367_898_11,
+            -631.767_568_99,
+            -1_472.823_748_63,
+            -4_591.740_275_40,
+            -2_693.843_148_44,
             0.0,
             0.0,
             0.0,
@@ -1295,15 +1294,15 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     );
     check(
         &deal,
-        -56_934.557_012_42,
+        -56_226.805_012_35,
         [
-            -50.330_738_46,
-            -171.514_431_77,
-            -667.425_142_31,
-            -1_462.220_114_62,
-            -3_408.833_879_50,
-            -27_642.437_683_86,
-            -23_531.795_021_90,
+            -49.704_914_19,
+            -169.381_818_23,
+            -659.126_624_24,
+            -1_444.040_157_68,
+            -3_366.454_282_59,
+            -27_298.819_093_87,
+            -23_239.278_121_55,
             0.0,
             0.0,
             0.0,
@@ -1325,12 +1324,12 @@ fn tranche_cs01_uses_the_explicit_note_quote_in_summary_and_registry() {
         let quoted = tranche_metrics(&deal, "A", &mkt, close, Some(96.0), &metrics)
             .expect("explicit senior quote");
         // Offline bisection against USD 86.4m settlement and revaluation
-        // at the solved continuous spread plus 1 bp.
-        assert!((quoted.z_spread_bp - 81.910_589_347_466_36).abs() < 1e-7);
-        assert!((quoted.metrics[&MetricId::ZSpread] - 0.008_191_058_934_746_635).abs() < 1e-11);
-        assert!((quoted.cs01 - (-44_890.346_834_14)).abs() < 1e-6);
+        // at the solved quarterly spread plus 1 bp.
+        assert!((quoted.z_spread_bp - 83.025_877_445_162).abs() < 1e-7);
+        assert!((quoted.metrics[&MetricId::ZSpread] - 0.008_302_587_744_516).abs() < 1e-11);
+        assert!((quoted.cs01 - (-44_241.657_113_25)).abs() < 1e-6);
         for metric in [MetricId::Cs01, MetricId::BucketedCs01] {
-            assert!((quoted.metrics[&metric] - (-44_890.346_834_14)).abs() < 1e-6);
+            assert!((quoted.metrics[&metric] - (-44_241.657_113_25)).abs() < 1e-6);
         }
     }
 }
@@ -1373,10 +1372,10 @@ fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk()
     // Independent USD 90M bullet ledger. Quarterly coupons accrue at
     // 5% Act/360 on contractual dates. QuantLib NYSE following payments
     // after May 15 settle against a flat 5% Act/365F continuous curve.
-    // Risk references use +1 bp for CS01 and modified duration and ±10 bp
-    // for convexity. The tolerances cover finite-difference roundoff.
+    // Risk references use +1 bp for CS01, on the quarterly spread, and for
+    // modified duration, and ±10 bp for convexity. The tolerances cover finite-difference roundoff.
     for (metric, expected, tolerance) in [
-        (MetricId::Cs01, -44_533.460_827_216_506, 1e-6),
+        (MetricId::Cs01, -43_979.861_258_189_405, 1e-6),
         (MetricId::DurationMac, 4.911_083_376_838_629, 1e-9),
         (MetricId::DurationMod, 4.909_764_426_006_546_5, 1e-9),
         (MetricId::Convexity, 26.383_922_726_197_24, 1e-7),

@@ -3,34 +3,62 @@
 use crate::bond::pricing::tree::BondValuator;
 use crate::earned_interest::EarnedCoupons;
 use crate::term_loan::{LoanCall, LoanCallType, TermLoan};
-use finstack_quant_cashflows::builder::{CashFlowSchedule, outstanding_on};
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
+/// Principal that has left the interest-bearing balance by `date` but is paid
+/// later, because its due date is not a business day.
+pub(crate) fn principal_due_unpaid(schedule: &CashFlowSchedule, date: Date) -> f64 {
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| {
+            flow.get_balance_date()
+                .is_some_and(|balance| balance <= date)
+                && flow.get_date() > date
+        })
+        // The pending par is the explicit principal decrease.
+        .map(|flow| {
+            flow.get_principal_delta()
+                .map_or(0.0, |delta| (-delta.amount()).max(0.0))
+        })
+        .sum()
+}
+
 /// Exercise-date claims on one loan schedule. The outstanding path and the native
 /// coupon observations are built once, so pricing every tree step or candidate
 /// exercise date does not rebuild them.
-pub(crate) struct ExerciseClaims {
+pub(crate) struct ExerciseClaims<'a> {
+    schedule: &'a CashFlowSchedule,
     outstanding: Vec<(Date, Money)>,
     earned: EarnedCoupons,
 }
 
-impl ExerciseClaims {
-    pub(crate) fn new(loan: &TermLoan, schedule: &CashFlowSchedule) -> Result<Self> {
+impl<'a> ExerciseClaims<'a> {
+    pub(crate) fn new(loan: &TermLoan, schedule: &'a CashFlowSchedule) -> Result<Self> {
         Ok(Self {
+            schedule,
             outstanding: schedule.outstanding_by_date()?,
             earned: EarnedCoupons::new(schedule, loan.currency)?,
         })
     }
 
-    /// Remaining principal and cash accrual after scheduled exercise-date events.
-    /// Earned but not yet capitalized PIK belongs to the principal exercise claim.
+    /// Remaining principal, and the cash already owed, after scheduled
+    /// exercise-date events. Earned but not yet capitalized PIK belongs to the
+    /// principal. The cash is earned interest plus any instalment due but not yet
+    /// paid, which the borrower owes at par whatever the call price.
     pub(crate) fn at(&self, exercise: Date) -> Result<(f64, f64)> {
-        let principal = outstanding_on(&self.outstanding, exercise, self.earned.initial.amount());
+        let principal =
+            crate::balance_path::balance_on(&self.outstanding, exercise, self.earned.initial)
+                .amount();
         let (cash, uncapitalized_pik) = self.earned.at(exercise, &self.outstanding)?;
-        Ok((principal + uncapitalized_pik, cash))
+        Ok((
+            principal + uncapitalized_pik,
+            cash + principal_due_unpaid(self.schedule, exercise),
+        ))
     }
 }
 
@@ -44,7 +72,8 @@ impl ExerciseClaims {
 /// * `exercise` - Exercise date, which excludes already-due flows from the reference PV.
 /// * `outstanding` - Remaining principal after scheduled events plus earned PIK,
 ///   in loan currency. Scheduled cash principal is paid separately.
-/// * `accrued` - Cash interest accrued to exercise, subtracted before applying the clean floor.
+/// * `accrued` - Cash already owed at exercise from [`ExerciseClaims::at`], subtracted
+///   from the reference PV before applying the clean floor.
 pub(crate) fn clean_call_price(
     call: &LoanCall,
     schedule: &CashFlowSchedule,
@@ -79,19 +108,18 @@ pub(crate) fn clean_call_price(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_cashflows::builder::CouponType;
-    use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
+    use finstack_quant_cashflows::builder::{
+        AmortizationSpec, CouponType, FloatingLegCompounding, FloatingRateSpec,
+        OvernightIndexConstraintApplication, RateSpec,
+    };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
     use finstack_quant_core::money::Money;
+    use rust_decimal::Decimal;
     use time::macros::date;
 
-    #[test]
-    fn sofr_exercise_only_earns_observations_through_march_17() {
-        use finstack_quant_core::market_data::scalars::{
-            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
-        };
-        use finstack_quant_core::market_data::term_structures::ForwardCurve;
+    /// USD 100m on compounded SOFR from Monday 3 March to 31 March 2025.
+    fn march_sofr_loan() -> TermLoan {
         let mut loan = TermLoan::example().expect("loan");
         loan.issue_date = date!(2025 - 03 - 03);
         loan.maturity = date!(2025 - 03 - 31);
@@ -102,29 +130,65 @@ mod tests {
         loan.business_day_convention = BusinessDayConvention::Unadjusted;
         loan.amortization = AmortizationSpec::None;
         loan.calendar_id = Some("weekends_only".into());
-        let mut spec = finstack_quant_cashflows::builder::FloatingRateSpec::sofr(0.into());
+        let mut spec = FloatingRateSpec {
+            index_id: "USD-SOFR".into(),
+            forward_curve_id: "USD-SOFR".into(),
+            spread_bp: 0.into(),
+            gearing: Decimal::ONE,
+            gearing_includes_spread: true,
+            index_floor_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+            index_cap_bp: None,
+            overnight_index_constraints: OvernightIndexConstraintApplication::default(),
+            reset_frequency: Tenor::quarterly(),
+            index_tenor: None,
+            reset_lag_days: 0,
+            fixing_calendar_id: Some("sofr".into()),
+            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+            overnight_basis: Some(DayCount::Act360),
+            index_day_count: None,
+        };
         spec.reset_frequency = Tenor::monthly();
         loan.rate = RateSpec::Floating(spec);
-        let cutoff = date!(2025 - 03 - 17);
+        loan
+    }
+
+    /// SOFR published at 2% through Friday 14 March and flat at `future_rate` after.
+    fn march_sofr_market(
+        cutoff: finstack_quant_core::dates::Date,
+        future_rate: f64,
+    ) -> MarketContext {
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::ForwardCurve;
         let history = ScalarTimeSeries::new(
             "FIXING:USD-SOFR",
             (0..14)
-                .map(|n| (loan.issue_date + time::Duration::days(n), 0.02))
+                .map(|n| (date!(2025 - 03 - 03) + time::Duration::days(n), 0.02))
                 .collect(),
             None,
             SeriesInterpolation::Step,
             SeriesExtrapolation::Error,
         )
         .expect("historical SOFR");
+        let forward = ForwardCurve::flat("USD-SOFR", cutoff, future_rate, DayCount::Act360)
+            .expect("forward curve");
+        MarketContext::new()
+            .insert(forward)
+            .expect("market")
+            .insert_series(history)
+            .with_published_fixings(cutoff, vec!["USD-SOFR".into()])
+            .expect("March 14 fixing published on March 17")
+    }
+
+    #[test]
+    fn sofr_exercise_only_earns_observations_through_march_17() {
+        let loan = march_sofr_loan();
+        let cutoff = date!(2025 - 03 - 17);
         for future_rate in [0.06, 0.14] {
-            let forward = ForwardCurve::flat("USD-SOFR", cutoff, future_rate, DayCount::Act360)
-                .expect("forward curve");
-            let market = MarketContext::new()
-                .insert(forward)
-                .expect("market")
-                .insert_series(history.clone())
-                .with_published_fixings(cutoff, vec!["USD-SOFR".into()])
-                .expect("March 14 fixing published on March 17");
+            let market = march_sofr_market(cutoff, future_rate);
             let schedule = crate::term_loan::cashflows::generate_cashflows(&loan, &market, cutoff)
                 .expect("schedule");
             let claims = ExerciseClaims::new(&loan, &schedule).expect("claims");
@@ -141,6 +205,49 @@ mod tests {
                 "earned {cash} at {future_rate}"
             );
         }
+    }
+
+    /// Ten fixings of 2%, two of them over a weekend, earn
+    /// 100m * ((1 + 0.02/360)^8 * (1 + 0.06/360)^2 - 1) = 77,804.02. The unused
+    /// commitment pays a fee, which adds nothing to that interest.
+    #[test]
+    fn delayed_draw_sofr_exercise_counts_each_coupon_once() {
+        use crate::loan_terms::DrawEvent;
+        use crate::term_loan::{CommitmentFeeBase, DdtlSpec};
+        let mut loan = march_sofr_loan();
+        let drawn = loan.notional_limit;
+        loan.notional_limit = Money::from((150_000_000_i64, Currency::USD));
+        loan.ddtl = Some(DdtlSpec {
+            commitment: loan.notional_limit,
+            availability_start: loan.issue_date,
+            availability_end: loan.maturity,
+            draws: vec![DrawEvent {
+                date: loan.issue_date,
+                amount: drawn,
+            }],
+            commitment_steps: Vec::new(),
+            usage_fee_bp: Decimal::ZERO,
+            commitment_fee_bp: Decimal::from(50),
+            fee_base: CommitmentFeeBase::Undrawn,
+            oid_policy: None,
+        });
+        let cutoff = date!(2025 - 03 - 17);
+        let market = march_sofr_market(cutoff, 0.06);
+        let schedule = crate::term_loan::cashflows::generate_cashflows(&loan, &market, cutoff)
+            .expect("schedule");
+        assert!(
+            schedule
+                .get_flows()
+                .iter()
+                .any(|flow| flow.get_kind() == finstack_quant_core::cashflow::CFKind::CommitmentFee)
+        );
+        let (principal, cash) = ExerciseClaims::new(&loan, &schedule)
+            .expect("claims")
+            .at(cutoff)
+            .expect("March 17 exercise");
+        assert_eq!(principal, 100_000_000.0);
+        assert!((cash - 77_804.02).abs() < 0.005, "earned {cash}");
+        assert_eq!(schedule.get_meta().overnight_coupons.len(), 1);
     }
 
     #[test]

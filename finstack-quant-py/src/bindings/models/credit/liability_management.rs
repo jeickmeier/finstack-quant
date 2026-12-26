@@ -1,7 +1,6 @@
 //! Python bindings for `finstack_quant_models::credit::liability_management`.
 
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
@@ -12,7 +11,7 @@ use finstack_quant_models::credit::liability_management::{
     self as lm, ExchangeOffer, ExchangeOfferAnalysis, LeverageImpact, LmeAnalysis, LmeTerms,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyModule};
+use pyo3::types::PyModule;
 
 #[doc = pydoc!("finstack_quant.models.credit.liability_management", "ExchangeOfferAnalysis")]
 #[pyclass(
@@ -37,16 +36,11 @@ py_getters!(PyExchangeOfferAnalysis("ExchangeOfferAnalysis", module = "finstack_
     clears_hurdle -> bool = s.inner.clears_hurdle;
 });
 
-impl PyExchangeOfferAnalysis {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyExchangeOfferAnalysis,
     "ExchangeOfferAnalysis",
-    module = "finstack_quant.models.credit.liability_management"
+    module = "finstack_quant.models.credit.liability_management",
+    table = to_table
 );
 wire_methods!(
     PyExchangeOfferAnalysis,
@@ -77,16 +71,11 @@ py_getters!(PyLeverageImpact("LeverageImpact", module = "finstack_quant.models.c
     leverage_reduction -> f64 = s.inner.leverage_reduction;
 });
 
-impl PyLeverageImpact {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyLeverageImpact,
     "LeverageImpact",
-    module = "finstack_quant.models.credit.liability_management"
+    module = "finstack_quant.models.credit.liability_management",
+    table = to_table
 );
 wire_methods!(
     PyLeverageImpact,
@@ -123,16 +112,11 @@ py_getters!(PyLmeAnalysis("LmeAnalysis", module = "finstack_quant.models.credit.
         .map(|inner| PyLeverageImpact { inner });
 });
 
-impl PyLmeAnalysis {
-    fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
-    }
-}
-
 tabular_methods!(
     PyLmeAnalysis,
     "LmeAnalysis",
-    module = "finstack_quant.models.credit.liability_management"
+    module = "finstack_quant.models.credit.liability_management",
+    table = to_table
 );
 wire_methods!(
     PyLmeAnalysis,
@@ -298,27 +282,15 @@ fn analyze_lme(terms: &Bound<'_, PyAny>) -> PyResult<PyLmeAnalysis> {
 }
 
 /// Build the `finstack_quant.models.credit.liability_management` submodule.
-pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    let m = crate::bindings::module_utils::new_submodule(parent, "liability_management")?;
-    m.setattr(
-        "__doc__",
+pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
+    crate::bindings::module_utils::register_submodule(
+        parent,
+        "liability_management",
         pydoc!(
             "finstack_quant.models.credit.liability_management",
             "__module__"
         ),
-    )?;
-
-    m.add_class::<PyExchangeOffer>()?;
-    m.add_class::<PyExchangeOfferAnalysis>()?;
-    m.add_class::<PyLeverageImpact>()?;
-    m.add_class::<PyLmeAnalysis>()?;
-    m.add_class::<PyLmeTerms>()?;
-    m.add_function(wrap_pyfunction!(analyze_exchange_offer, &m)?)?;
-    m.add_function(wrap_pyfunction!(analyze_lme, &m)?)?;
-
-    let all = PyList::new(
-        py,
-        [
+        &[
             "ExchangeOffer",
             "ExchangeOfferAnalysis",
             "LeverageImpact",
@@ -327,8 +299,15 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "analyze_exchange_offer",
             "analyze_lme",
         ],
-    )?;
-    m.setattr("__all__", all)?;
-    crate::bindings::module_utils::attach_submodule(parent, &m)?;
-    Ok(())
+        |m| {
+            m.add_class::<PyExchangeOffer>()?;
+            m.add_class::<PyExchangeOfferAnalysis>()?;
+            m.add_class::<PyLeverageImpact>()?;
+            m.add_class::<PyLmeAnalysis>()?;
+            m.add_class::<PyLmeTerms>()?;
+            m.add_function(wrap_pyfunction!(analyze_exchange_offer, m)?)?;
+            m.add_function(wrap_pyfunction!(analyze_lme, m)?)?;
+            Ok(())
+        },
+    )
 }

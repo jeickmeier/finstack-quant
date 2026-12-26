@@ -108,7 +108,7 @@ fn fx_market(
     }
 }
 
-fn input_request<'a>(
+pub(crate) fn input_request<'a>(
     inst: &'a FxDigitalOption,
     curves: &'a MarketContext,
     as_of: Date,

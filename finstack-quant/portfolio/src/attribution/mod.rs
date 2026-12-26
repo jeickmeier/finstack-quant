@@ -8,4 +8,4 @@ mod engine;
 mod tests;
 
 pub use engine::{PortfolioAttribution, ReconciliationReport, attribute_portfolio_pnl};
-pub(crate) use engine::{attribution_endpoint_profile, reduce_prepared};
+pub(crate) use engine::{attribution_endpoint_profile, recorded_portfolio, reduce_prepared};
