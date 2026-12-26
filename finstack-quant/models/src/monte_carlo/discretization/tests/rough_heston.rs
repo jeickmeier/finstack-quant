@@ -354,10 +354,25 @@ fn variance_mean_matches_fractional_riccati_mean() {
     );
 }
 
-/// At-the-money calls on the default 100-step grid against an independent
+struct RiccatiReferenceCase {
+    hurst: f64,
+    kappa: f64,
+    theta: f64,
+    vol_of_vol: f64,
+    rho: f64,
+    v0: f64,
+    expiry: f64,
+    reference: f64,
+}
+
+/// At-the-money call on the default 100-step grid against an independent
 /// fractional Riccati solution.
-#[test]
-fn mc_atm_price_matches_independent_riccati_prices_on_the_default_grid() {
+// Fractional Adams, 800 steps, and Lewis inversion with 160 Legendre
+// nodes in NumPy; halving the steps moves each price by less than 6e-6.
+// The half-year price is from 2048 steps and 96 nodes. Zero rates, spot
+// and strike 100. The 2% band holds the scheme's own bias (-0.9% to +0.1%
+// in independent NumPy runs) and three sampling errors.
+fn assert_mc_atm_price_matches_riccati(case: RiccatiReferenceCase) {
     use super::super::super::rng::philox::PhiloxRng;
     use crate::monte_carlo::{
         engine::{McEngine, McEngineConfig, McPricingInputs},
@@ -365,55 +380,140 @@ fn mc_atm_price_matches_independent_riccati_prices_on_the_default_grid() {
     };
     use finstack_quant_core::currency::Currency;
 
-    // Fractional Adams, 800 steps, and Lewis inversion with 160 Legendre
-    // nodes in NumPy; halving the steps moves each price by less than 6e-6.
-    // The half-year price is from 2048 steps and 96 nodes. Zero rates, spot
-    // and strike 100. The 2% band holds the scheme's own bias (-0.9% to +0.1%
-    // in independent NumPy runs) and three sampling errors.
-    for (hurst, kappa, theta, vol_of_vol, rho, v0, expiry, reference) in [
-        (0.05, 1e-6, 0.0256, 0.40, -0.65, 0.0256, 1.0, 4.54711795),
-        (0.10, 0.3, 0.04, 0.30, -0.70, 0.04, 1.0, 6.92385092),
-        (0.12, 0.1, 0.04, 0.33, -0.68, 0.04, 1.0, 6.62021432),
-        (0.20, 1.0, 0.04, 0.30, -0.70, 0.04, 1.0, 7.33878600),
-        (0.35, 2.0, 0.04, 0.60, -0.70, 0.09, 1.0, 8.74828427),
-        (0.10, 1.0, 0.04, 0.50, 0.60, 0.04, 1.0, 7.13136563),
-        (0.10, 2.0, 0.04, 0.30, -0.70, 0.04, 0.5, 5.31604420689591),
-    ] {
-        let process = RoughHestonProcess::new(RoughHestonParams {
-            r: 0.0,
-            q: 0.0,
-            hurst: HurstExponent::new(hurst).unwrap(),
-            model: HestonParams {
-                v0,
-                kappa,
-                theta,
-                vol_of_vol,
-                rho,
-            },
-        });
-        let config = McEngineConfig::uniform(200_000, expiry, 100)
-            .unwrap()
-            .antithetic(true);
-        let disc = RoughHestonHybrid::new(config.time_grid.times(), hurst).unwrap();
-        let price = McEngine::new(config)
-            .price(McPricingInputs {
-                rng: &PhiloxRng::new(192837),
-                process: &process,
-                disc: &disc,
-                initial_state: &[100.0, v0],
-                payoff: &European::new(crate::types::OptionType::Call, 100.0, 1.0, 100),
-                currency: Currency::USD,
-                discount_factor: 1.0,
-            })
-            .unwrap()
-            .estimate
-            .mean
-            .amount();
-        assert!(
-            (price - reference).abs() < 0.02 * reference,
-            "H {hurst}: price {price} vs {reference}"
-        );
-    }
+    let process = RoughHestonProcess::new(RoughHestonParams {
+        r: 0.0,
+        q: 0.0,
+        hurst: HurstExponent::new(case.hurst).unwrap(),
+        model: HestonParams {
+            v0: case.v0,
+            kappa: case.kappa,
+            theta: case.theta,
+            vol_of_vol: case.vol_of_vol,
+            rho: case.rho,
+        },
+    });
+    let config = McEngineConfig::uniform(200_000, case.expiry, 100)
+        .unwrap()
+        .antithetic(true);
+    let disc = RoughHestonHybrid::new(config.time_grid.times(), case.hurst).unwrap();
+    let price = McEngine::new(config)
+        .price(McPricingInputs {
+            rng: &PhiloxRng::new(192837),
+            process: &process,
+            disc: &disc,
+            initial_state: &[100.0, case.v0],
+            payoff: &European::new(crate::types::OptionType::Call, 100.0, 1.0, 100),
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        })
+        .unwrap()
+        .estimate
+        .mean
+        .amount();
+    assert!(
+        (price - case.reference).abs() < 0.02 * case.reference,
+        "H {}: price {price} vs {}",
+        case.hurst,
+        case.reference
+    );
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h005_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.05,
+        kappa: 1e-6,
+        theta: 0.0256,
+        vol_of_vol: 0.40,
+        rho: -0.65,
+        v0: 0.0256,
+        expiry: 1.0,
+        reference: 4.54711795,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h010_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.10,
+        kappa: 0.3,
+        theta: 0.04,
+        vol_of_vol: 0.30,
+        rho: -0.70,
+        v0: 0.04,
+        expiry: 1.0,
+        reference: 6.92385092,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h012_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.12,
+        kappa: 0.1,
+        theta: 0.04,
+        vol_of_vol: 0.33,
+        rho: -0.68,
+        v0: 0.04,
+        expiry: 1.0,
+        reference: 6.62021432,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h020_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.20,
+        kappa: 1.0,
+        theta: 0.04,
+        vol_of_vol: 0.30,
+        rho: -0.70,
+        v0: 0.04,
+        expiry: 1.0,
+        reference: 7.33878600,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h035_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.35,
+        kappa: 2.0,
+        theta: 0.04,
+        vol_of_vol: 0.60,
+        rho: -0.70,
+        v0: 0.09,
+        expiry: 1.0,
+        reference: 8.74828427,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h010_pos_rho_1y() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.10,
+        kappa: 1.0,
+        theta: 0.04,
+        vol_of_vol: 0.50,
+        rho: 0.60,
+        v0: 0.04,
+        expiry: 1.0,
+        reference: 7.13136563,
+    });
+}
+
+#[test]
+fn mc_atm_price_matches_riccati_h010_6m() {
+    assert_mc_atm_price_matches_riccati(RiccatiReferenceCase {
+        hurst: 0.10,
+        kappa: 2.0,
+        theta: 0.04,
+        vol_of_vol: 0.30,
+        rho: -0.70,
+        v0: 0.04,
+        expiry: 0.5,
+        reference: 5.31604420689591,
+    });
 }
 
 #[test]
