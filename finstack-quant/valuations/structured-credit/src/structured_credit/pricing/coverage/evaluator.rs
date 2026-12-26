@@ -422,7 +422,13 @@ fn rate_and_accrual(tranche: &Tranche, context: &TestContext<'_>) -> Result<(f64
             finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => *rate,
             finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
                 use rust_decimal::prelude::ToPrimitive;
-                spec.spread_bp.to_f64().unwrap_or_default() / BASIS_POINTS_PER_UNIT
+                let spread_bp = spec.spread_bp.to_f64().ok_or_else(|| {
+                    Error::Validation(format!(
+                        "floating tranche '{}' spread_bp cannot be represented as f64",
+                        tranche.id
+                    ))
+                })?;
+                spread_bp / BASIS_POINTS_PER_UNIT
             }
         }
     };

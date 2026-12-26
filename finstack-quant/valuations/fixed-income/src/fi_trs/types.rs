@@ -414,10 +414,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
-        let series = self
-            .fixing_series_id
-            .as_deref()
-            .and_then(|id| market.get_series(id).ok());
+        let series = match self.fixing_series_id.as_deref() {
+            Some(id) => match market.get_series(id) {
+                Ok(series) => Some(series),
+                Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound { .. },
+                )) => None,
+                Err(err) => return Err(err),
+            },
+            None => None,
+        };
         let resets = self.schedule.reset_dates()?;
         let first_reset = resets.first().copied();
         let crossed = resets.into_iter().filter(|&date| {

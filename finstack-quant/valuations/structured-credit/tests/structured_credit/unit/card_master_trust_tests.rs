@@ -10,15 +10,12 @@ use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AbsExcessSpreadCalculator, AbsPaymentRateCalculator, AssetPool, CardPortfolioSpec,
-    ControlledAccumulationSpec, DealFees, DealType, EarlyAmortizationSpec, PoolAsset,
-    ReinvestmentCriteria, ReinvestmentPeriod, StructuredCredit, Tranche, TrancheCashflows,
-    TrancheStructure, WaterfallRules,
+    AssetPool, CardPortfolioSpec, ControlledAccumulationSpec, DealFees, DealType,
+    EarlyAmortizationSpec, PoolAsset, ReinvestmentCriteria, ReinvestmentPeriod, StructuredCredit,
+    Tranche, TrancheCashflows, TrancheStructure, WaterfallRules,
 };
-use std::sync::Arc;
 use time::Month;
 
 fn d(y: i32, m: u8, day: u8) -> Date {
@@ -163,48 +160,6 @@ fn first_principal(results: &FxHashMap<String, TrancheCashflows>, id: &str) -> O
         .iter()
         .find(|(_, amount)| amount.amount() > 0.0)
         .map(|(date, _)| *date)
-}
-
-fn metric_context(deal: StructuredCredit) -> MetricContext {
-    MetricContext::new(
-        Arc::new(deal),
-        Arc::new(market()),
-        close(),
-        usd(0.0),
-        MetricContext::default_config(),
-    )
-}
-
-/// Excess spread = yield − weighted note coupon − servicing − charge-offs:
-/// 18% − (90M × 5%) / 100M − 1% − 5% = 7.5% per annum; the payment rate
-/// metric reports the monthly rate in percent.
-#[test]
-fn static_excess_spread_and_payment_rate_metrics_match_the_hand_computation() {
-    let deal = StructuredCredit {
-        fees: Some(fees(100.0)),
-        ..trust(card(0.05), d(2027, 1, 1))
-    };
-
-    let excess = AbsExcessSpreadCalculator
-        .calculate(&mut metric_context(deal.clone()))
-        .expect("excess spread");
-    let payment_rate = AbsPaymentRateCalculator
-        .calculate(&mut metric_context(deal))
-        .expect("payment rate");
-
-    assert!((excess - 7.5).abs() < 1e-9, "excess spread {excess}");
-    assert!(
-        (payment_rate - 15.0).abs() < 1e-12,
-        "payment rate {payment_rate}"
-    );
-
-    let mut plain = trust(card(0.05), d(2027, 1, 1));
-    plain.credit_model.card = None;
-    assert!(
-        AbsExcessSpreadCalculator
-            .calculate(&mut metric_context(plain))
-            .is_err()
-    );
 }
 
 /// During the revolving period cardholder payments are recycled and the

@@ -149,7 +149,7 @@ fixture's recorded tolerance. Each runner writes comparison rows before
 reporting numerical mismatches. The only exception is a metric listed in
 the unresolved list described below, within its recorded bound.
 
-The [discrepancy ledger](known_non_executable.json) lists the outstanding
+The [discrepancy ledger](known_benchmark_discrepancies.json) lists the outstanding
 Bloomberg comparisons, including CDX options, BHCCN callable bond measures,
 SOFR cap and swap measures, and 5% payer swaption vega. Retain the Bloomberg
 targets and acceptance limits while reconciling market inputs and conventions.
@@ -158,7 +158,7 @@ targets and acceptance limits while reconciling market inputs and conventions.
 
 A few metrics retain vendor or historical reference values that the executable
 runner cannot reproduce. Both layers read one strict shared file,
-[`known_non_executable.json`](known_non_executable.json), with paths relative
+[`known_benchmark_discrepancies.json`](known_benchmark_discrepancies.json), with paths relative
 to `data/`:
 
 ```jsonc
@@ -195,7 +195,7 @@ fixture tolerances still determine the comparison and the CSV pass flag.
 - A listed metric that passes or disappears fails as a stale entry.
 - Unlisted mismatches, missing fixtures and execution errors always fail.
 
-The Rust pricing walk implements this in `known_non_executable`,
+The Rust pricing walk implements this in `known_benchmark_discrepancies`,
 `unresolved_metrics_for_path`, and `classify_fixture_run` in
 [`pricing.rs`](pricing.rs). Python mirrors it in
 `_parse_unresolved_allowlist`, `_known_unresolved_metrics`, and `run_golden` in
@@ -301,7 +301,7 @@ targets are set independently of current residuals: vanilla prices must agree
 within 0.01-0.02 per 100, vanilla DV01 and credit CS01 within 0.1-0.5%, and
 callable OAS within 1.5bp with option-adjusted DV01 within 5%. Fixtures outside
 those targets remain source-backed but are parked in
-[`known_non_executable.json`](known_non_executable.json) until conventions or
+[`known_benchmark_discrepancies.json`](known_benchmark_discrepancies.json) until conventions or
 model risk are aligned; strict golden runs continue to fail on those gaps.
 
 The analytical option fixtures use absolute tolerances of 1e-7 for equity, FX,

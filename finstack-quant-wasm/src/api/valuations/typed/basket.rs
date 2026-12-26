@@ -54,9 +54,6 @@ getters!(JsBasket, "Basket", |i| {
     /// Read the contract's notional.
     /// @returns Position size as a number of basket units in the reporting currency: PV is the NAV per basket unit times this amount, not a cash amount to invest.
     notional as notional: "Money" => money(i.notional),
-    /// Read the contract's discount curve id.
-    /// @returns Discount curve identifier for present value calculations
-    discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
     /// Read the contract's pricing config.
     /// @returns Pricing configuration
     pricing_config as pricingConfig: "generated.valuations.Basket['pricing_config']" => json(i.pricing_config),
@@ -119,11 +116,6 @@ setters!(JsBasketBuilder, "BasketBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     reporting_currency as reportingCurrency: "string" => js_currency,
-    /// Set the contract's discount curve id.
-    /// @param value - Discount curve identifier for present value calculations
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    discount_curve_id as discountCurveId: "string" => id,
     /// Set the contract's pricing config.
     /// @param value - Pricing configuration
     /// @returns The active builder.

@@ -155,7 +155,7 @@ impl JsConventionRegistry {
 /// a live contract-month or liquidity feed.
 /// @param exchange - Optional exact filter: `"cme"`, `"eurex"`, `"montreal"`, or `"sgx"`.
 /// @returns Product-family coverage rows with instrument routes and official source URLs.
-/// @throws Error - Throws when `exchange` is unsupported, the embedded listed-product sidecar is invalid, or rows cannot be converted to JavaScript.
+/// @throws Error - Throws with kind `invalid_type` if `exchange` is not a string, kind `validation` if `exchange` is unsupported or the embedded listed-product sidecar is invalid, or kind `internal` if rows cannot be converted to JavaScript.
 #[wasm_bindgen(js_name = listedProductCatalog, unchecked_return_type = "ListedProductCoverage[]")]
 pub fn listed_product_catalog(
     #[wasm_bindgen(unchecked_optional_param_type = "'cme' | 'eurex' | 'montreal' | 'sgx' | null")]

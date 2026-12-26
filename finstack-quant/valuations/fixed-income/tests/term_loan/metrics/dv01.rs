@@ -12,7 +12,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn test_dv01_negative_for_asset() {
@@ -42,7 +42,7 @@ fn test_dv01_negative_for_asset() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -119,7 +119,7 @@ fn test_dv01_increases_with_maturity() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -194,7 +194,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .model_config
         .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
     let pricer = TermLoanTreePricer;
     let oas_bp = pricer
@@ -301,7 +301,7 @@ fn quoted_callable_discounting_dv01_uses_quote_spread_not_tree_oas() {
         .build()
         .unwrap();
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
     let options = PricingOptions::default().with_model(ModelKey::Discounting);
 

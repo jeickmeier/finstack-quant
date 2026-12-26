@@ -96,7 +96,7 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_core::types::{Attributes, CurveId, InstrumentId, PriceId};
+    use finstack_quant_core::types::{Attributes, InstrumentId, PriceId};
     use std::sync::Arc;
 
     #[test]
@@ -143,7 +143,6 @@ mod tests {
             })
             .reporting_currency(Currency::USD)
             .notional(Money::from((100_000_i64, Currency::USD)))
-            .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()

@@ -969,6 +969,7 @@ mod tests {
                 &[0.25, 1.0],
                 &[0.03, 0.05],
                 0.20,
+                None,
             ));
 
         let flows = swap

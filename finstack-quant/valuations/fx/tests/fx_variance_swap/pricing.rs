@@ -35,7 +35,7 @@ fn test_forward_variance_flat_surface() {
     // quadrature error, which previously consumed most of the tolerance.
     let strikes: Vec<_> = (50..=600).map(|i| f64::from(i) * 0.005).collect();
     let vol = 0.20;
-    let vol_surface = flat_vol_surface("EURUSD-VOL", &expiries, &strikes, vol);
+    let vol_surface = flat_vol_surface("EURUSD-VOL", &expiries, &strikes, vol, None);
 
     let fx_provider = Arc::new(SimpleFxProvider::new());
     fx_provider
@@ -377,6 +377,7 @@ fn fx_opening_and_shared_curve_bumps_use_one_official_close_and_one_live_level()
             &[1.],
             &[0.5, 0.8, 1., 1.1, 1.2, 1.4, 1.6, 2.],
             0.2,
+            None,
         ));
     // Independent Black strip on the forward-split refinement of the eight
     // quotes, truncated-moment flat wings, ACT/365F year. Zero carry under common

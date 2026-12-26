@@ -224,7 +224,8 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
                 PricingError::from_core(
                     e,
                     PricingErrorContext::from_instrument(instrument)
-                        .model(ModelKey::MonteCarloHullWhite1F),
+                        .model(ModelKey::MonteCarloHullWhite1F)
+                        .curve_ids(note.error_curve_ids()),
                 )
             })
     }
@@ -341,7 +342,6 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
     let boundaries = period_boundaries(spec.start_date, spec.payment_dates);
     let mut events = Vec::new();
     let mut event_times = Vec::new();
-    let tenor_years = spec.index_tenor.to_years_approx();
 
     for period in boundaries.windows(2) {
         let start = period[0];
@@ -362,12 +362,14 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
         let discount_factor = discount_curve.as_ref().df_between_dates(as_of, end)?;
 
         let proj_start = start.max(as_of);
-        let projected_index_rate = projected_index_forward(
-            forward_curve.as_ref(),
-            spec.day_count,
-            proj_start,
-            spec.index_tenor,
-        )?;
+        let index_end =
+            spec.index_tenor
+                .add_to_date(proj_start, None, BusinessDayConvention::Unadjusted)?;
+        let accrual_tau =
+            spec.day_count
+                .year_fraction(proj_start, index_end, DayCountContext::default())?;
+        let projected_index_rate =
+            forward_curve.rate_between_dates(proj_start, index_end, accrual_tau)?;
 
         if start > as_of {
             let fixing_time = model_time(as_of, start);
@@ -378,9 +380,11 @@ pub(crate) fn build_in_advance_coupon_schedule<N: Hw1fNote>(
                     spec.id.as_str()
                 )));
             }
+            let model_tau = model_time(as_of, index_end) - fixing_time;
             event_times.push(fixing_time);
-            let coeffs = term_forward.period_coeffs(fixing_time, tenor_years)?;
-            let discount_forward = term_forward.curve_forward(fixing_time, tenor_years)?;
+            let coeffs = term_forward.period_coeffs(fixing_time, model_tau, accrual_tau)?;
+            let discount_forward =
+                term_forward.curve_forward(fixing_time, model_tau, accrual_tau)?;
             let basis = projected_index_rate - discount_forward;
             events.push(CouponEvent {
                 payment_date: end,

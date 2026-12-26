@@ -7,8 +7,7 @@ use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, CreditModelConfig, DealFees, DealType, PoolAsset, StructuredCredit, Tranche,
-    TrancheStructure,
+    AssetPool, DealFees, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
 };
 use time::Month;
 
@@ -170,10 +169,10 @@ fn per_type_constructors_set_expected_assumptions() {
 
 /// One CLO profile in the registry: the BSL fee convention (small senior
 /// fee, larger subordinated fee), a senior-secured-loan recovery, and the
-/// serde credit-model defaults equal to what `new_standard(DealType::Clo, ...)` applies.
+/// explicit starter credit-model specs `new_standard(DealType::Clo, ...)` applies.
 #[test]
 fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
-    let fees = DealFees::clo_standard(Currency::USD);
+    let fees = DealFees::clo_standard(Currency::USD).expect("CLO starter fees");
     assert!(
         fees.senior_mgmt_fee_bp < fees.subordinated_mgmt_fee_bp,
         "senior {} bp must be below subordinated {} bp",
@@ -201,18 +200,19 @@ fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
         "senior secured loans recover at least 55%: {}",
         clo.credit_model.recovery_spec.rate
     );
-    let defaults = CreditModelConfig::default();
     assert_eq!(
-        format!("{:?}", clo.credit_model.prepayment_spec),
-        format!("{:?}", defaults.prepayment_spec)
+        clo.credit_model.prepayment_spec,
+        finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.20)
+            .expect("valid CPR")
     );
     assert_eq!(
-        format!("{:?}", clo.credit_model.default_spec),
-        format!("{:?}", defaults.default_spec)
+        clo.credit_model.default_spec,
+        finstack_quant_cashflows::builder::DefaultModelSpec::constant_cdr(0.02).expect("valid CDR")
     );
     assert_eq!(
-        format!("{:?}", clo.credit_model.recovery_spec),
-        format!("{:?}", defaults.recovery_spec)
+        clo.credit_model.recovery_spec,
+        finstack_quant_cashflows::builder::RecoveryModelSpec::with_lag(0.60, 12)
+            .expect("valid recovery")
     );
 }
 

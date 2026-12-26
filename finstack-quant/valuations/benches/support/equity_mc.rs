@@ -57,6 +57,7 @@ pub(super) fn create_mc_market(as_of: Date) -> MarketContext {
         &[0.5_f64, 1.0, 2.0],
         &[80.0_f64, 100.0, 120.0],
         0.25,
+        None,
     );
 
     MarketContext::new()

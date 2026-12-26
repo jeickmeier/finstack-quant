@@ -67,7 +67,7 @@ structured_credit/
 │   ├── instrument.rs / structured_credit_impl.rs  # the StructuredCredit struct and its impls
 │   ├── constructors.rs   # new_standard / example
 │   ├── pricing_methods.rs# advanced-only value_tranche / price_stochastic; hosts use ModelKey
-│   ├── stochastic.rs     # enable_stochastic, with_stochastic_* setters
+│   ├── stochastic.rs     # is_stochastic, disable_stochastic
 │   ├── constants.rs enums.rs pool.rs pool_state.rs tranches.rs waterfall.rs
 │   ├── results.rs setup.rs
 ├── pricing/
@@ -934,7 +934,7 @@ Both bindings expose structured credit under their `instruments` namespace:
   `attributes`), `TrancheStructure`, `CallAssumption`, `CoverageRules`,
   `HedgeSwap`, `Waterfall` (`StructuredCredit.create_waterfall()`
   introspection); deal methods `with_standard_fees`,
-  `enable_stochastic`, `tranche_cashflows` (`TrancheCashflows`),
+  `tranche_cashflows` (`TrancheCashflows`),
   `equity_metrics` (`EquityMetrics`), `run_simulation`
   (`SimulationRun`, whose `.tranches` contains cashflows and `.diagnostics`
   contains the per-period record and coverage-test frame), `price_stochastic`; tranche analytics

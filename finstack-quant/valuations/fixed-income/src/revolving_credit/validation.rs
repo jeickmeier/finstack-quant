@@ -107,17 +107,6 @@ impl RevolvingCredit {
     /// # Errors
     ///
     /// Returns a validation error describing the first failed check.
-    ///
-    /// # Example
-    ///
-    /// ```text
-    /// let facility = RevolvingCredit::builder()
-    ///     .id("RCF-001".into())
-    ///     // ... other fields ...
-    ///     .recovery_rate(0.40)
-    ///     .build()?;
-    /// facility.validate()?; // Validates all parameters
-    /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         use super::MAX_RECOVERY_RATE;
 
@@ -126,10 +115,19 @@ impl RevolvingCredit {
         // Commitment amount must be positive
         validation::validate_money_gt(self.commitment, 0.0, "RevolvingCredit commitment")?;
 
+        // Currency consistency must precede magnitude comparisons so
+        // cross-currency inputs report a currency mismatch instead of a
+        // misleading notional error.
+        validation::validate_money_currency(
+            self.drawn,
+            self.commitment.currency(),
+            "RevolvingCredit drawn currency must match commitment",
+        )?;
+
         // Drawn amount must be non-negative (check before relationship check
         // so a negative drawn is reported clearly rather than passing
         // the drawn <= commitment check vacuously)
-        validation::require_with(self.drawn.amount() >= 0.0, || {
+        validation::require_with(self.drawn.amount_decimal() >= Decimal::ZERO, || {
             format!(
                 "RevolvingCredit drawn must be non-negative, got {}",
                 self.drawn
@@ -137,18 +135,14 @@ impl RevolvingCredit {
         })?;
 
         // Drawn amount must not exceed commitment
-        validation::require_with(self.drawn.amount() <= self.commitment.amount(), || {
-            format!(
-                "RevolvingCredit drawn ({}) must not exceed commitment ({})",
-                self.drawn, self.commitment
-            )
-        })?;
-
-        // Currency consistency
-        validation::validate_money_currency(
-            self.drawn,
-            self.commitment.currency(),
-            "RevolvingCredit drawn currency must match commitment",
+        validation::require_with(
+            self.drawn.amount_decimal() <= self.commitment.amount_decimal(),
+            || {
+                format!(
+                    "RevolvingCredit drawn ({}) must not exceed commitment ({})",
+                    self.drawn, self.commitment
+                )
+            },
         )?;
 
         // Date ordering: commitment must be before maturity
@@ -184,12 +178,7 @@ impl RevolvingCredit {
         )?;
 
         if let Some(calendar_id) = self.calendar_id.as_deref() {
-            validation::require_with(calendar_by_id_strict(calendar_id).is_ok(), || {
-                format!(
-                    "RevolvingCredit {} unknown calendar_id '{calendar_id}'",
-                    self.id
-                )
-            })?;
+            calendar_by_id_strict(calendar_id)?;
         }
 
         validate_step_dates(
@@ -221,107 +210,7 @@ impl RevolvingCredit {
             }
         }
         if let Some(lc) = &self.lc {
-            validation::validate_money_gt(lc.sublimit, 0.0, "RevolvingCredit lc.sublimit")?;
-            validation::validate_money_currency(
-                lc.sublimit,
-                self.commitment.currency(),
-                "RevolvingCredit lc.sublimit currency",
-            )?;
-            validation::validate_money_currency(
-                lc.outstanding,
-                self.commitment.currency(),
-                "RevolvingCredit lc.outstanding currency",
-            )?;
-            validation::require_with(
-                lc.outstanding.amount() >= 0.0 && lc.outstanding.amount() <= lc.sublimit.amount(),
-                || {
-                    format!(
-                        "RevolvingCredit lc.outstanding ({}) must lie in [0, sublimit {}]",
-                        lc.outstanding, lc.sublimit
-                    )
-                },
-            )?;
-            validation::require_with(
-                self.drawn.amount() + lc.outstanding.amount() <= self.commitment.amount() + 1e-9,
-                || {
-                    format!(
-                        "RevolvingCredit drawn ({}) plus lc.outstanding ({}) must not \
-                         exceed commitment ({})",
-                        self.drawn, lc.outstanding, self.commitment
-                    )
-                },
-            )?;
-            validation::require_with(lc.leq.is_finite() && (0.0..=1.0).contains(&lc.leq), || {
-                format!(
-                    "RevolvingCredit lc.leq must be a finite decimal in [0, 1], got {}",
-                    lc.leq
-                )
-            })?;
-            validation::validate_f64_non_negative(
-                lc.fronting_fee_bp,
-                "RevolvingCredit lc.fronting_fee_bp",
-            )?;
-            match (lc.fee_bp, &self.rate) {
-                (Some(fee_bp), _) => {
-                    validation::validate_f64_non_negative(fee_bp, "RevolvingCredit lc.fee_bp")?;
-                }
-                (None, RateSpec::Fixed { .. }) => {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "RevolvingCredit {}: lc.fee_bp is required on a fixed-rate facility (no \
-                         floating margin to default to)",
-                        self.id
-                    )));
-                }
-                (None, RateSpec::Floating(_)) => {}
-            }
-            let mut outstanding = lc.outstanding.amount();
-            let mut previous: Option<Date> = None;
-            for (index, event) in lc.events.iter().enumerate() {
-                validation::require_with(
-                    event.date > self.issue_date && event.date <= self.maturity,
-                    || {
-                        format!(
-                            "RevolvingCredit lc.events[{index}] dated {} must be after the \
-                             commitment date and on or before maturity",
-                            event.date
-                        )
-                    },
-                )?;
-                if let Some(prev) = previous {
-                    validation::require_with(event.date >= prev, || {
-                        format!(
-                            "RevolvingCredit lc.events must be sorted by date: [{index}] {} < {prev}",
-                            event.date
-                        )
-                    })?;
-                }
-                previous = Some(event.date);
-                validation::validate_money_gt(
-                    event.amount,
-                    0.0,
-                    "RevolvingCredit lc.events amount",
-                )?;
-                validation::validate_money_currency(
-                    event.amount,
-                    self.commitment.currency(),
-                    "RevolvingCredit lc.events amount currency",
-                )?;
-                outstanding += if event.is_issue {
-                    event.amount.amount()
-                } else {
-                    -event.amount.amount()
-                };
-                validation::require_with(
-                    outstanding >= -1e-9 && outstanding <= lc.sublimit.amount() + 1e-9,
-                    || {
-                        format!(
-                            "RevolvingCredit lc.events[{index}] on {} takes the LC outstanding to {}, \
-                             outside [0, sublimit {}]",
-                            event.date, outstanding, lc.sublimit
-                        )
-                    },
-                )?;
-            }
+            self.validate_lc(lc)?;
         }
 
         // Validate optional corporate ABL borrowing base and term-out terms.
@@ -344,8 +233,19 @@ impl RevolvingCredit {
         // Opening drawn + LC must fit inside the effective limit in force at origination.
         let opening_limit = self.effective_limit_at(self.issue_date);
         let opening_lc = self.lc_outstanding_at(self.issue_date);
+        validation::validate_money_currency(
+            opening_limit,
+            self.commitment.currency(),
+            "RevolvingCredit opening effective limit currency must match commitment",
+        )?;
+        validation::validate_money_currency(
+            opening_lc,
+            self.commitment.currency(),
+            "RevolvingCredit opening LC outstanding currency must match commitment",
+        )?;
         validation::require_with(
-            self.drawn.amount() + opening_lc.amount() <= opening_limit.amount() + 1e-9,
+            self.drawn.amount_decimal() + opening_lc.amount_decimal()
+                <= opening_limit.amount_decimal(),
             || {
                 format!(
                     "RevolvingCredit drawn ({}) plus lc.outstanding ({}) exceeds effective limit \
@@ -362,6 +262,120 @@ impl RevolvingCredit {
             self.maturity,
             false,
         )?;
+        self.validate_fees()?;
+        self.validate_rate()?;
+        self.validate_draw_repay()?;
+
+        Ok(())
+    }
+
+    fn validate_lc(
+        &self,
+        lc: &crate::loan_terms::LetterOfCreditSpec,
+    ) -> finstack_quant_core::Result<()> {
+        validation::validate_money_currency(
+            lc.sublimit,
+            self.commitment.currency(),
+            "RevolvingCredit lc.sublimit currency",
+        )?;
+        validation::validate_money_gt(lc.sublimit, 0.0, "RevolvingCredit lc.sublimit")?;
+        validation::validate_money_currency(
+            lc.outstanding,
+            self.commitment.currency(),
+            "RevolvingCredit lc.outstanding currency",
+        )?;
+        validation::require_with(
+            lc.outstanding.amount_decimal() >= Decimal::ZERO
+                && lc.outstanding.amount_decimal() <= lc.sublimit.amount_decimal(),
+            || {
+                format!(
+                    "RevolvingCredit lc.outstanding ({}) must lie in [0, sublimit {}]",
+                    lc.outstanding, lc.sublimit
+                )
+            },
+        )?;
+        validation::require_with(
+            self.drawn.amount_decimal() + lc.outstanding.amount_decimal()
+                <= self.commitment.amount_decimal(),
+            || {
+                format!(
+                    "RevolvingCredit drawn ({}) plus lc.outstanding ({}) must not \
+                     exceed commitment ({})",
+                    self.drawn, lc.outstanding, self.commitment
+                )
+            },
+        )?;
+        validation::require_with(lc.leq.is_finite() && (0.0..=1.0).contains(&lc.leq), || {
+            format!(
+                "RevolvingCredit lc.leq must be a finite decimal in [0, 1], got {}",
+                lc.leq
+            )
+        })?;
+        validation::validate_f64_non_negative(
+            lc.fronting_fee_bp,
+            "RevolvingCredit lc.fronting_fee_bp",
+        )?;
+        match (lc.fee_bp, &self.rate) {
+            (Some(fee_bp), _) => {
+                validation::validate_f64_non_negative(fee_bp, "RevolvingCredit lc.fee_bp")?;
+            }
+            (None, RateSpec::Fixed { .. }) => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit {}: lc.fee_bp is required on a fixed-rate facility (no \
+                     floating margin to default to)",
+                    self.id
+                )));
+            }
+            (None, RateSpec::Floating(_)) => {}
+        }
+        let mut outstanding = lc.outstanding.amount_decimal();
+        let mut previous: Option<Date> = None;
+        for (index, event) in lc.events.iter().enumerate() {
+            validation::require_with(
+                event.date > self.issue_date && event.date <= self.maturity,
+                || {
+                    format!(
+                        "RevolvingCredit lc.events[{index}] dated {} must be after the \
+                         commitment date and on or before maturity",
+                        event.date
+                    )
+                },
+            )?;
+            if let Some(prev) = previous {
+                validation::require_with(event.date >= prev, || {
+                    format!(
+                        "RevolvingCredit lc.events must be sorted by date: [{index}] {} < {prev}",
+                        event.date
+                    )
+                })?;
+            }
+            previous = Some(event.date);
+            validation::validate_money_currency(
+                event.amount,
+                self.commitment.currency(),
+                "RevolvingCredit lc.events amount currency",
+            )?;
+            validation::validate_money_gt(event.amount, 0.0, "RevolvingCredit lc.events amount")?;
+            outstanding += if event.is_issue {
+                event.amount.amount_decimal()
+            } else {
+                -event.amount.amount_decimal()
+            };
+            validation::require_with(
+                outstanding >= Decimal::ZERO && outstanding <= lc.sublimit.amount_decimal(),
+                || {
+                    format!(
+                        "RevolvingCredit lc.events[{index}] on {} takes the LC outstanding to {}, \
+                         outside [0, sublimit {}]",
+                        event.date, outstanding, lc.sublimit
+                    )
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn validate_fees(&self) -> finstack_quant_core::Result<()> {
         validate_step_dates(
             self.fees.steps.iter().map(|step| step.date),
             "fees.steps",
@@ -443,7 +457,10 @@ impl RevolvingCredit {
             self.fees.facility_fee_bp,
             "RevolvingCredit facility_fee_bp",
         )?;
+        Ok(())
+    }
 
+    fn validate_rate(&self) -> finstack_quant_core::Result<()> {
         // Validate the complete coupon specification through the same canonical
         // conversion used by the cashflow engine. This keeps the public
         // validation/JSON boundary aligned with pricing for gearing, decimal
@@ -487,7 +504,10 @@ impl RevolvingCredit {
                 )?;
             }
         }
+        Ok(())
+    }
 
+    fn validate_draw_repay(&self) -> finstack_quant_core::Result<()> {
         match &self.draw_repay_spec {
             DrawRepaySpec::Deterministic(events) => {
                 let mut sorted_events = events.iter().collect::<Vec<_>>();
@@ -621,7 +641,27 @@ impl RevolvingCredit {
                 }
             }
         }
-
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::money::Money;
+
+    #[test]
+    fn cross_currency_drawn_exceeding_commitment_reports_currency_mismatch() {
+        let mut facility = RevolvingCredit::example().expect("example revolver");
+        facility.commitment = Money::new(100.0, Currency::USD).expect("usd commitment");
+        facility.drawn = Money::new(200.0, Currency::EUR).expect("eur drawn");
+        let err = facility
+            .validate()
+            .expect_err("cross-currency drawn must fail");
+        assert!(
+            err.to_string().contains("currency"),
+            "expected currency mismatch error before magnitude check, got: {err}"
+        );
     }
 }

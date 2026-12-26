@@ -100,7 +100,7 @@ def _cds_hand_written_json() -> str:
                     "frequency": {"count": 3, "unit": "months"},
                     "stub": "short_front",
                     "business_day_convention": "modified_following",
-                    "calendar_id": None,
+                    "calendar_id": "usny",
                     "day_count": "act_360",
                     "coupon_bp": "100",
                     "discount_curve_id": "USD-OIS",

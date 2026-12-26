@@ -286,7 +286,7 @@ impl BermudanSwaption {
                 swap_end,
                 CurveId::new("USD-OIS"),
                 CurveId::new("USD-OIS"),
-            ));
+            ))?;
 
         Ok(Self {
             id: InstrumentId::new("BERM-10NC2-USD"),
@@ -342,7 +342,7 @@ impl BermudanSwaption {
                 swap_end,
                 discount_curve_id,
                 forward_curve_id,
-            ));
+            ))?;
         let swaption = Self {
             id,
             option_type,

@@ -28,10 +28,13 @@ pub(super) fn build_market_context(
     MarketContext::new()
         .insert(flat_discount_with_tenor(DISC_ID, as_of, rate, 5.0))
         .expect("insert market curve")
-        .insert_surface(
-            flat_vol_surface(VOL_ID, &expiries, &strikes, vol)
-                .with_expiry_clock(act365f_clock(as_of)),
-        )
+        .insert_surface(flat_vol_surface(
+            VOL_ID,
+            &expiries,
+            &strikes,
+            vol,
+            Some(act365f_clock(as_of)),
+        ))
         .insert_price(SPOT_ID, MarketScalar::unitless(spot).expect("valid scalar"))
         .insert_price(
             DIV_ID,

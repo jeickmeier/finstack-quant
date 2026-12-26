@@ -394,8 +394,9 @@ class EquityOption(_FactoryOnly):
         as_of : datetime.date | datetime.datetime | pd.Timestamp | str
             Valuation date strictly before expiry and observed exercise.
         target_price : float
-            Observed option premium: finite non-negative total trade PV in the
-            option currency, including the contract multiplier.
+            Observed option premium: finite total trade PV in the option
+            currency, including the signed contract multiplier (non-negative
+            for long positions, non-positive for short positions).
 
         Returns
         -------

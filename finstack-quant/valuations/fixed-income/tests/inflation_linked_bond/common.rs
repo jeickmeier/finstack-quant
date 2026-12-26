@@ -16,14 +16,9 @@ pub use finstack_quant_test_utils::assert::relative_eq;
 use finstack_quant_valuations_fixed_income::inflation_linked_bond::{
     DeflationProtection, IndexationMethod, InflationLinkedBond,
 };
+pub use finstack_quant_valuations_test_support::date::date as d;
 pub use finstack_quant_valuations_test_support::inflation::simple_index;
 use rust_decimal::Decimal;
-use time::Month;
-
-/// Shorthand for date creation
-pub fn d(y: i32, m: u8, day: u8) -> Date {
-    Date::from_calendar_date(y, Month::try_from(m).unwrap(), day).unwrap()
-}
 
 // Synthetic monthly index levels tabulated offline using 45-digit Decimal.
 // US CPI-U starts at 250 in Oct 2019 (0.2% monthly), UK RPI at 280 in

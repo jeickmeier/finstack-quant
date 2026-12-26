@@ -7,12 +7,13 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use super::callable_credit_support::{as_of, discount_curve, hazard_curve};
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CallPut, CallPutSchedule};
@@ -25,33 +26,6 @@ use time::macros::date;
 /// the configuration refactor made them public inputs.
 const BASELINE_RATE_VOL: f64 = 0.01;
 const BASELINE_HAZARD_VOL: f64 = 0.20;
-
-fn as_of() -> Date {
-    date!(2025 - 01 - 01)
-}
-
-fn discount_curve() -> DiscountCurve {
-    DiscountCurve::from_zero_rates(
-        "USD-OIS",
-        as_of(),
-        &[(1.0, 0.04), (5.0, 0.04), (10.0, 0.04)],
-        finstack_quant_core::math::Compounding::Continuous,
-        finstack_quant_core::dates::DayCount::Act365F,
-        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
-        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-    )
-    .unwrap()
-}
-
-fn hazard_curve() -> HazardCurve {
-    HazardCurve::builder("USD-HAZ")
-        .base_date(as_of())
-        .recovery_rate(0.4)
-        .knots([(5.0, 0.03), (10.0, 0.03)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
-        .unwrap()
-}
 
 fn market() -> MarketContext {
     MarketContext::new()

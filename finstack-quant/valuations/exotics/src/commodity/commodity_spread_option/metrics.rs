@@ -88,36 +88,19 @@ impl MetricCalculator for SpreadVegaCalculator {
             )),
         };
         let pv_up = inst.value(&bump_market(vol_bump)?, context.as_of)?.amount();
+        let surface_is_low = |id: &str| -> finstack_quant_core::Result<bool> {
+            let surface = context.curves.get_surface(id)?;
+            Ok(
+                finstack_quant_valuations_core::metrics::min_grid_vol(&surface)?
+                    .is_some_and(|v| v <= vol_bump),
+            )
+        };
         let low_vol = match self.leg {
-            Some(1) => context
-                .curves
-                .get_surface(inst.leg1_vol_surface_id.as_str())?
-                .vols()
-                .iter()
-                .copied()
-                .any(|v| v <= vol_bump),
-            Some(2) => context
-                .curves
-                .get_surface(inst.leg2_vol_surface_id.as_str())?
-                .vols()
-                .iter()
-                .copied()
-                .any(|v| v <= vol_bump),
+            Some(1) => surface_is_low(inst.leg1_vol_surface_id.as_str())?,
+            Some(2) => surface_is_low(inst.leg2_vol_surface_id.as_str())?,
             None => {
-                context
-                    .curves
-                    .get_surface(inst.leg1_vol_surface_id.as_str())?
-                    .vols()
-                    .iter()
-                    .copied()
-                    .any(|v| v <= vol_bump)
-                    || context
-                        .curves
-                        .get_surface(inst.leg2_vol_surface_id.as_str())?
-                        .vols()
-                        .iter()
-                        .copied()
-                        .any(|v| v <= vol_bump)
+                surface_is_low(inst.leg1_vol_surface_id.as_str())?
+                    || surface_is_low(inst.leg2_vol_surface_id.as_str())?
             }
             Some(_) => {
                 return Err(finstack_quant_core::Error::Validation(
@@ -129,13 +112,9 @@ impl MetricCalculator for SpreadVegaCalculator {
             let pv_base = context.base_value.amount();
             return Ok((pv_up - pv_base) / (vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL));
         }
-        let pv_dn = match bump_market(-vol_bump).and_then(|dn| inst.value(&dn, context.as_of)) {
-            Ok(pv) => pv.amount(),
-            Err(_) => {
-                let pv_base = context.base_value.amount();
-                return Ok((pv_up - pv_base) / (vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL));
-            }
-        };
+        let pv_dn = inst
+            .value(&bump_market(-vol_bump)?, context.as_of)?
+            .amount();
 
         // Report cash P&L per one-vol-point move: normalise by the bump width
         // expressed in vol points (2.0 at the 1 vol-point default).
@@ -268,5 +247,76 @@ mod tests {
             .expect("low-vol vega must succeed");
         let vega = res.metric(MetricId::Vega).expect("vega");
         assert!(vega.is_finite() && vega >= 0.0, "vega={vega}");
+    }
+
+    #[test]
+    fn spread_option_above_low_vol_threshold_uses_central_difference_vega() {
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2025 - 07 - 01);
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+        let p1 = PriceCurve::builder("LEG1")
+            .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 80.0), (1.0, 82.0)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .build()
+            .expect("p1");
+        let p2 = PriceCurve::builder("LEG2")
+            .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 70.0), (1.0, 72.0)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .build()
+            .expect("p2");
+        let opts = finstack_quant_core::market_data::surfaces::VolGridOpts {
+            secondary_axis: VolSurfaceAxis::Strike,
+            quote_type: VolQuoteType::BlackLognormal,
+            interpolation_mode: VolInterpolationMode::Vol,
+        };
+        let v1 = VolSurface::from_grid("V1", &[0.1, 1.0], &[50.0, 100.0], &[0.015; 4], opts, None)
+            .expect("v1");
+        let v2 = VolSurface::from_grid("V2", &[0.1, 1.0], &[50.0, 100.0], &[0.20; 4], opts, None)
+            .expect("v2");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(p1)
+            .expect("p1")
+            .insert(p2)
+            .expect("p2")
+            .insert_surface(v1)
+            .insert_surface(v2);
+
+        let opt = CommoditySpreadOption::builder()
+            .id(finstack_quant_core::types::InstrumentId::new(
+                "SPREAD-CENTRAL-DIFF",
+            ))
+            .currency(Currency::USD)
+            .option_type(OptionType::Call)
+            .expiry(expiry)
+            .strike(10.0)
+            .quantity(100.0)
+            .leg1_forward_curve_id(finstack_quant_core::types::CurveId::new("LEG1"))
+            .leg2_forward_curve_id(finstack_quant_core::types::CurveId::new("LEG2"))
+            .leg1_vol_surface_id(finstack_quant_core::types::CurveId::new("V1"))
+            .leg2_vol_surface_id(finstack_quant_core::types::CurveId::new("V2"))
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .correlation(0.5)
+            .build()
+            .expect("spread");
+        let res = opt
+            .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
+            .expect("above-threshold vega must succeed");
+        let vega = res.metric(MetricId::Vega).expect("vega");
+        // Offline Kirk central-difference reference at 1 vol-point bump (forward diff is ~10.2957).
+        let expected = 9.835_543_548_122_615;
+        assert!(
+            (vega - expected).abs() < 1e-8,
+            "expected central-diff vega {expected}, got {vega}"
+        );
     }
 }

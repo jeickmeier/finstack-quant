@@ -27,7 +27,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 const COMMITMENT: Date = date!(2025 - 01 - 01);
 const MATURITY: Date = date!(2027 - 01 - 01);
@@ -133,7 +133,7 @@ fn assert_principal_conserved(schedule: &finstack_quant_cashflows::builder::Cash
 #[test]
 fn seasoned_stochastic_facility_prices_and_conserves_principal() {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
 
@@ -312,7 +312,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
     )
     .expect("forward curve");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
@@ -418,7 +418,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, curve_rate, DayCount::Act360)
         .expect("forward curve");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
@@ -498,7 +498,7 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
     use finstack_quant_models::rates::clock::model_time;
     let as_of = date!(2025 - 02 - 14);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .unwrap()
         .insert(ForwardCurve::flat("USD-SOFR-3M", COMMITMENT, 0.05, DayCount::Act360).unwrap())
         .unwrap()
@@ -670,7 +670,7 @@ fn leq_prices_the_draw_at_default() {
 #[test]
 fn stochastic_funding_leg_conserves_cash_for_small_draws() {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", COMMITMENT, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
     let mut f = facility(

@@ -225,11 +225,24 @@ test('typed builders set and read the three pricing-override bags', () => {
   quoted.free();
 });
 
-test('creditModel takes any subset of its keys and refuses a key the model does not have', () => {
+test('creditModel requires deterministic keys and refuses a key the model does not have', () => {
   for (const cls of [instruments.StructuredCredit, instruments.AssetBackedFacility]) {
     const builder = cls.builder();
-    builder.creditModel({});
-    builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } });
+    assert.throws(
+      () => builder.creditModel({}),
+      (error) =>
+        error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
+    );
+    assert.throws(
+      () => builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } }),
+      (error) =>
+        error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
+    );
+    builder.creditModel({
+      prepayment_spec: { curve: 'constant', cpr: 0.1 },
+      default_spec: { curve: 'constant', cdr: 0.02 },
+      recovery_spec: { rate: 0.5, recovery_lag: 6 },
+    });
     assert.throws(
       () => builder.creditModel({ prepayment_spce: { curve: 'constant', cpr: 0.05 } }),
       (error) =>
@@ -246,7 +259,13 @@ test('creditModel rejects invalid copula probabilities on input', () => {
     [0.02, 1.1],
   ]) {
     assert.throws(
-      () => builder.creditModel({ stochastic_default_spec: { ...copula, base_cdr, correlation } }),
+      () =>
+        builder.creditModel({
+          prepayment_spec: { curve: 'constant', cpr: 0.1 },
+          default_spec: { curve: 'constant', cdr: 0.02 },
+          recovery_spec: { rate: 0.4, recovery_lag: 12 },
+          stochastic_default_spec: { ...copula, base_cdr, correlation },
+        }),
       (error) => error.kind === 'validation' && error.message.includes('finite number in [0, 1]')
     );
   }
@@ -317,7 +336,7 @@ test('credit instruments match Python', () => {
   close(Number(result.value.amount), credit.cds_price, LOOSE, 'cds price');
   close(result.measures.par_spread, credit.cds_par_spread, LOOSE, 'par spread');
 
-  const conventionCds = instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, {
+  const cdsTradeParams = {
     include_valuation_date_cashflows: false,
     id: 'CDS-EU-5Y',
     notional: { amount: '10000000', currency: 'EUR' },
@@ -327,7 +346,16 @@ test('credit instruments match Python', () => {
     recovery_rate: 0.4,
     discount_curve_id: 'EUR-OIS',
     credit_curve_id: 'CORP-HAZARD',
-  });
+  };
+  assert.throws(
+    () => instruments.CreditDefaultSwap.fromConvention('isda_eu', 100, cdsTradeParams),
+    { name: 'TypeError', kind: 'invalid_type' }
+  );
+  const conventionCds = instruments.CreditDefaultSwap.fromConvention(
+    'isda_eu',
+    '100',
+    cdsTradeParams
+  );
   assert.equal(conventionCds.toJson(), credit.cds_from_convention);
   assert.equal(conventionCds.protectionLeg.settlement_delay, 0);
 
@@ -574,8 +602,26 @@ test('structured-credit deal analytics match Python', () => {
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
   assert.equal(deal.withStandardFees().toJson(), sc.with_standard_fees);
-  const stochastic = deal.enableStochastic('per_name');
-  assert.equal(stochastic.toJson(), sc.enable_stochastic);
+  const stochastic = deal
+    .toBuilder()
+    .instrumentPricingOverrides({
+      model_config: { structured_credit_pool_granularity: 'per_name' },
+    })
+    .stochasticPrepaySpec({
+      model: 'factor_correlated',
+      base_spec: { curve: 'constant', cpr: 0.2 },
+      factor_loading: 0.25,
+      cpr_volatility: 0.15,
+    })
+    .stochasticDefaultSpec({
+      model: 'copula',
+      copula_spec: { type: 'gaussian' },
+      base_cdr: 0.02,
+      correlation: 0.2,
+    })
+    .correlationStructure({ structure: 'sectored', intra_sector: 0.3, inter_sector: 0.1 })
+    .build();
+  assert.equal(stochastic.toJson(), sc.stochastic_deal);
   const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8);
   assert.equal(priced.num_paths, sc.stochastic_paths);
   assert.deepEqual(
@@ -905,10 +951,38 @@ test('instrument data-type constructors match Python', () => {
     'rep lines'
   );
   same(
-    plain({ ...data.pool, instruments: data.pool_with_instruments.instruments }),
+    plain(
+      instruments.assetPoolWithInstruments(data.pool, data.pool_with_instruments.instruments.bonds)
+    ),
     data.pool_with_instruments,
     'instruments'
   );
+  const withShorthandPolicies = instruments.assetPoolWithInstruments(
+    data.pool,
+    data.pool_with_instruments.instruments.bonds,
+    null,
+    null,
+    'first_call',
+    'first_put'
+  );
+  same(withShorthandPolicies.instruments.call_exercise, { policy: 'first_call' }, 'call shorthand');
+  same(withShorthandPolicies.instruments.put_exercise, { policy: 'first_put' }, 'put shorthand');
+  const withDefaultPolicies = instruments.assetPoolWithInstruments(data.pool, []);
+  same(withDefaultPolicies.instruments.call_exercise, { policy: 'contractual' }, 'call default');
+  same(withDefaultPolicies.instruments.put_exercise, { policy: 'never' }, 'put default');
+  const withStructuredPolicy = instruments.assetPoolWithInstruments(
+    data.pool,
+    [],
+    null,
+    null,
+    '{"policy":"refinancing_incentive","threshold_bp":50}'
+  );
+  same(
+    withStructuredPolicy.instruments.call_exercise,
+    { policy: 'refinancing_incentive', threshold_bp: 50 },
+    'call structured json string'
+  );
+  assert.throws(() => instruments.assetPoolWithInstruments(data.pool, [], null, null, 'bogus'));
   same(
     plain({ ...data.pool, reinvestment_period: data.reinvestment_period }),
     data.pool_with_reinvestment_period,
@@ -920,17 +994,26 @@ test('instrument data-type constructors match Python', () => {
     data.pool_with_reserve,
     'reserve'
   );
+  const withAccounts = instruments.assetPoolWithAccounts(data.pool, {
+    collection_account: usd(125_000),
+    original_balance: usd(3_000_000),
+  });
+  same(plain(withAccounts), data.pool_with_accounts, 'accounts');
+  const partialMerged = instruments.assetPoolWithAccounts(withAccounts, {
+    collection_account: null,
+    excess_spread_account: usd(25_000),
+  });
   same(
-    plain({
-      ...data.pool,
-      ...{
-        collection_account: usd(125_000),
-        original_balance: usd(3_000_000),
-      },
-    }),
-    data.pool_with_accounts,
-    'accounts'
+    partialMerged.collection_account,
+    usd(125_000),
+    'accounts null preserves collection_account'
   );
+  same(
+    partialMerged.original_balance,
+    usd(3_000_000),
+    'accounts omitted preserves original_balance'
+  );
+  same(partialMerged.excess_spread_account, usd(25_000), 'accounts updates excess_spread_account');
   same(
     plain([
       instruments.prepaymentPenaltyLockout('2026-01-15'),

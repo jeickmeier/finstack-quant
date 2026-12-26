@@ -7,7 +7,7 @@ use crate::bindings::macros::{
 };
 use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::pydoc::pydoc;
-use crate::errors::{core_to_py, display_to_py};
+use crate::errors::{core_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -127,8 +127,10 @@ impl PyValuationResult {
         let Ok(other) = other.cast::<Self>() else {
             return Ok(false);
         };
-        let lhs = serde_json::to_value(&self.inner).map_err(display_to_py)?;
-        let rhs = serde_json::to_value(&other.borrow().inner).map_err(display_to_py)?;
+        let lhs = serde_json::to_value(&self.inner)
+            .map_err(|err| serde_json_to_py(err, "ValuationResult comparison"))?;
+        let rhs = serde_json::to_value(&other.borrow().inner)
+            .map_err(|err| serde_json_to_py(err, "ValuationResult comparison"))?;
         Ok(lhs == rhs)
     }
 

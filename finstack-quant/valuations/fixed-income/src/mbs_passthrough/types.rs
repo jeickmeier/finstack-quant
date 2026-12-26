@@ -134,11 +134,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyMbsPassthrough {
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let _ = curves;
+        let max_periods = self.wam_months.checked_add(12).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "MBS '{}' wam_months ({}) overflows projection horizon",
+                self.id, self.wam_months
+            ))
+        })?;
         let (mut flows, notional, day_count, meta) =
             crate::mbs_passthrough::pricer::build_projected_schedule(
                 self,
                 as_of,
-                Some(self.wam_months + 12),
+                Some(max_periods),
             )?
             .into_parts();
         flows.retain(|flow| flow.get_date() > as_of);
@@ -550,7 +556,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassth
     > {
         // The exported flows are the prepayment projection, with the pool
         // balance and single monthly mortality behind every payment.
-        let projection = super::pricer::project_cashflows(self, as_of, Some(self.wam_months + 12))?;
+        let max_periods = self.wam_months.checked_add(12).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "MBS '{}' wam_months ({}) overflows projection horizon",
+                self.id, self.wam_months
+            ))
+        })?;
+        let projection = super::pricer::project_cashflows(self, as_of, Some(max_periods))?;
         let states = projection
             .diagnostics
             .into_iter()
@@ -614,10 +626,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassth
                 self.original_face.currency()
             )));
         }
-        if self.wam_months == 0 {
+        if self.wam_months == 0 || self.wam_months.checked_add(12).is_none() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "MBS '{}' wam_months must be positive",
-                self.id
+                "MBS '{}' wam_months ({}) must be positive and not overflow the projection horizon",
+                self.id, self.wam_months
             )));
         }
         if self.discount_curve_id.as_str().trim().is_empty() {

@@ -46,7 +46,7 @@ impl JsBond {
     /// @param discountCurveId - Identifier of the market discount curve for the scheduled cashflows.
     /// @param quotedCleanPricePct - Optional clean price in percent of par (99.5 means 99.5%).
     /// @returns A bond ready to price against the discount curve.
-    /// @throws FinstackWasmError if the schedule, quote compounding or bond terms are invalid.
+    /// @throws Error - Throws with kind `invalid_type` for a mistyped argument, or kind `validation` if the schedule, quote compounding or bond terms are invalid.
     #[wasm_bindgen(js_name = fromCashflows)]
     pub fn from_cashflows(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -155,7 +155,7 @@ impl JsBond {
         #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
         #[wasm_bindgen(
-            unchecked_param_type = "| 'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
+            unchecked_param_type = "'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
         )]
         convention: JsValue,
         #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
@@ -265,7 +265,7 @@ impl JsBond {
         )]
         params: JsValue,
         #[wasm_bindgen(
-            unchecked_param_type = "| 'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
+            unchecked_param_type = "'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
         )]
         convention: JsValue,
     ) -> Result<JsBond, JsValue> {
@@ -512,7 +512,7 @@ setters!(JsBondBuilder, "BondBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         call_put as callPut: "NonNullable<generated.valuations.Bond['call_put']>" => from_js_json,
         /// Set the return-floor specification (minimum MOIC / XIRR on early redemption).
-        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string), e.g. `Bond.example().min_moic(1.25).return_floor`.
+        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string), e.g. `Bond.example().minMoic(1.25).returnFloor`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         return_floor as returnFloor: "NonNullable<generated.valuations.Bond['return_floor']>" => from_js_json,

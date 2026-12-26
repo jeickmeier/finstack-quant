@@ -25,10 +25,32 @@ fn spread_call() -> (CommoditySpreadOption, MarketContext, Date) {
     let as_of = date(2025, 1, 1);
     let expiry = date(2025, 7, 1);
 
-    let leg1_fwd = flat_price_curve("LEG1-FWD", as_of, 100.0, 2.0);
-    let leg2_fwd = flat_price_curve("LEG2-FWD", as_of, 80.0, 2.0);
-    let leg1_vol = flat_vol_surface("LEG1-VOL", &[0.25, 1.0, 2.0], &[50.0, 100.0, 150.0], 0.30);
-    let leg2_vol = flat_vol_surface("LEG2-VOL", &[0.25, 1.0, 2.0], &[50.0, 100.0, 150.0], 0.30);
+    let leg1_fwd = flat_price_curve(
+        "LEG1-FWD",
+        as_of,
+        100.0,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
+    let leg2_fwd = flat_price_curve(
+        "LEG2-FWD",
+        as_of,
+        80.0,
+        finstack_quant_core::dates::DayCount::Act365F,
+    );
+    let leg1_vol = flat_vol_surface(
+        "LEG1-VOL",
+        &[0.25, 1.0, 2.0],
+        &[50.0, 100.0, 150.0],
+        0.30,
+        None,
+    );
+    let leg2_vol = flat_vol_surface(
+        "LEG2-VOL",
+        &[0.25, 1.0, 2.0],
+        &[50.0, 100.0, 150.0],
+        0.30,
+        None,
+    );
     let discount_curve = flat_discount_with_tenor("USD-OIS", as_of, 0.03, 2.0);
 
     let market = MarketContext::new()

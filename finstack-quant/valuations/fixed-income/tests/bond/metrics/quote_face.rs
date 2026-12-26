@@ -29,7 +29,7 @@ use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
 use finstack_quant_valuations_fixed_income::bond::{
     Bond, CallPut, CallPutSchedule, CashflowSpec, FloatingBondParams,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::Date;
 use time::macros::date;
 
@@ -40,12 +40,7 @@ const MID_PERIOD: Date = date!(2025 - 03 - 12);
 
 fn market(as_of: Date) -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.05,
-            as_of,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F))
         .expect("discount curve")
 }
 

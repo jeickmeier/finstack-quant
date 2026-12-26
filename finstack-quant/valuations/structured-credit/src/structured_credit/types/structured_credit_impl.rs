@@ -1,52 +1,9 @@
 use super::{
-    CoverageTestSpec, CreditModelConfig, DealFees, DealType, LossAllocationPolicy,
-    MarketConditions, PaymentCalculation, PaymentType, Recipient, RecipientType, StructuredCredit,
-    TemplateFees, TrancheSeniority, Waterfall,
+    CoverageTestSpec, DealFees, DealType, LossAllocationPolicy, PaymentCalculation, PaymentType,
+    Recipient, RecipientType, StructuredCredit, TemplateFees, TrancheSeniority, Waterfall,
 };
-use crate::structured_credit::assumptions::{
-    DEFAULT_REFI_RATE, default_default_spec, default_prepayment_spec, default_recovery_spec,
-};
-use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
-
-impl Default for MarketConditions {
-    fn default() -> Self {
-        Self {
-            refi_rate: DEFAULT_REFI_RATE,
-        }
-    }
-}
-
-impl Default for CreditModelConfig {
-    fn default() -> Self {
-        Self {
-            prepayment_spec: Self::default_prepayment_spec(),
-            default_spec: Self::default_default_spec(),
-            recovery_spec: Self::default_recovery_spec(),
-            stochastic_prepay_spec: None,
-            stochastic_default_spec: None,
-            stochastic_recovery_spec: None,
-            correlation_structure: None,
-            delinquency: None,
-            card: None,
-        }
-    }
-}
-
-impl CreditModelConfig {
-    pub(super) fn default_prepayment_spec() -> PrepaymentModelSpec {
-        default_prepayment_spec()
-    }
-
-    pub(super) fn default_default_spec() -> DefaultModelSpec {
-        default_default_spec()
-    }
-
-    pub(super) fn default_recovery_spec() -> RecoveryModelSpec {
-        default_recovery_spec()
-    }
-}
 
 impl StructuredCredit {
     /// Set the payment calendar ID for business day adjustments.
@@ -238,27 +195,31 @@ impl StructuredCredit {
 
     /// Attach the deal-type standard fee calibration.
     ///
-    /// Pulls the registry-backed [`DealFees`] for this deal's type — the same
-    /// constants exposed by `types::constants` (CLO senior management, ABS
-    /// servicing, CMBS master/special servicing, RMBS servicing).
+    /// Pulls the embedded-registry [`DealFees`] starter profile for this deal's
+    /// type (CLO senior management, ABS servicing, CMBS master/special
+    /// servicing, RMBS servicing).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the embedded assumptions registry fails to load,
+    /// fails validation, or rejects the trustee fee in the pool currency.
     ///
     /// # Examples
     ///
     /// ```no_run
     /// # use finstack_quant_valuations_structured_credit::structured_credit::StructuredCredit;
-    /// let deal = StructuredCredit::example().expect("example").with_standard_fees();
+    /// let deal = StructuredCredit::example().expect("example").with_standard_fees().expect("fees");
     /// assert!(deal.fees.is_some());
     /// ```
-    #[must_use]
-    pub fn with_standard_fees(mut self) -> Self {
+    pub fn with_standard_fees(mut self) -> finstack_quant_core::Result<Self> {
         let ccy = self.pool.get_currency();
         self.fees = Some(match self.deal_type {
-            DealType::Clo | DealType::Cbo => DealFees::clo_standard(ccy),
-            DealType::Cmbs => DealFees::cmbs_standard(ccy),
-            DealType::Rmbs => DealFees::rmbs_standard(ccy),
-            _ => DealFees::abs_standard(ccy),
+            DealType::Clo | DealType::Cbo => DealFees::clo_standard(ccy)?,
+            DealType::Cmbs => DealFees::cmbs_standard(ccy)?,
+            DealType::Rmbs => DealFees::rmbs_standard(ccy)?,
+            _ => DealFees::abs_standard(ccy)?,
         });
-        self
+        Ok(self)
     }
 
     /// Validate a set of coverage tests against this deal's tranches: known,

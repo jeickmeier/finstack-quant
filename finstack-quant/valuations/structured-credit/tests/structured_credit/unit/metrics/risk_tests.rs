@@ -1011,4 +1011,55 @@ mod oas_tests {
             oas.model_price
         );
     }
+
+    #[test]
+    fn forward_settlement_stochastic_oas_anchors_ou_to_settlement() {
+        use finstack_quant_core::dates::DateExt;
+
+        let as_of = closing();
+        let settlement = as_of.add_months(6).expect("forward settlement");
+        let mut sc = deal();
+        sc.quote_settlement_date = Some(settlement);
+        let mkt = steep_market();
+
+        let config = OasConfig {
+            num_paths: 64,
+            stochastic_rates: true,
+            stochastic_credit: false,
+            hw1f_sigma: 0.02,
+            prepay_beta: 0.0,
+            ..Default::default()
+        };
+        let oas = tranche_oas(&sc, "SR", &mkt, as_of, 99.0, &config).expect("forward OAS");
+        assert!(oas.oas.is_finite(), "OAS must be finite, got {}", oas.oas);
+        assert!(oas.price_std_error > 0.0);
+        assert!(
+            (oas.model_price - 99.0).abs() < 1e-4,
+            "relative OAS objective must reprice clean target 99.0, got {}",
+            oas.model_price
+        );
+
+        let z = tranche_metrics(&sc, "SR", &mkt, as_of, Some(99.0), &[MetricId::ZSpread])
+            .expect("quoted forward-settlement tranche")
+            .metrics[&MetricId::ZSpread];
+        let zero_vol = tranche_oas(
+            &sc,
+            "SR",
+            &mkt,
+            as_of,
+            99.0,
+            &OasConfig {
+                hw1f_sigma: 0.0,
+                ..config
+            },
+        )
+        .expect("zero-vol forward OAS");
+        assert!(
+            (zero_vol.oas - z).abs() < 1e-4,
+            "zero-vol forward-settlement OAS {} should equal Z-spread {} (decimal)",
+            zero_vol.oas,
+            z
+        );
+        assert_eq!(zero_vol.price_std_error, 0.0);
+    }
 }

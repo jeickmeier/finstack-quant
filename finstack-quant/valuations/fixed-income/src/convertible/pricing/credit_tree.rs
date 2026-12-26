@@ -141,10 +141,13 @@ impl<'a> CreditTreeEngine<'a> {
         // State tracking: (Total Value, Cash Component)
         let mut values: Vec<(f64, f64)> = Vec::with_capacity(self.steps + 1);
 
+        let log_spot = spot.ln();
+        let log_u = params.up_factor.ln();
+        let log_d = params.down_factor.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
-            let ups = node as i32;
-            let downs = step as i32 - node as i32;
-            spot * params.up_factor.powi(ups) * params.down_factor.powi(downs)
+            let ups = node as f64;
+            let downs = (step - node) as f64;
+            (log_spot + ups * log_u + downs * log_d).exp()
         };
 
         // 1. Terminal Step
@@ -174,11 +177,7 @@ impl<'a> CreditTreeEngine<'a> {
         let terminal_put = self.valuator.put_price_at_step(self.steps);
 
         // Log-spot spacing between adjacent terminal nodes.
-        let terminal_log_spacing = if num_nodes > 1 {
-            (get_spot(self.steps, 1) / get_spot(self.steps, 0)).ln()
-        } else {
-            0.0
-        };
+        let terminal_log_spacing = if num_nodes > 1 { log_u - log_d } else { 0.0 };
 
         // Exercise terms of the level being resolved; `None` marks a node
         // with no decision to correct (a forced conversion).
@@ -364,7 +363,11 @@ impl<'a> CreditTreeEngine<'a> {
                 // A soft call is allowed only if the trigger was met over the
                 // window ending here; the node knows only its spot, so the
                 // call is weighted by the probability of that condition.
-                let call_probability = self.valuator.soft_call_probability(node_spot);
+                let call_probability = if call_price_here.is_some() {
+                    self.valuator.soft_call_probability(node_spot)
+                } else {
+                    0.0
+                };
                 let call_allowed = call_probability > 0.0;
                 level.push(Some(NodeExercise {
                     hold: continuation_total,

@@ -239,8 +239,19 @@ fn stochastic_helper_methods_toggle_flags() {
     let mut sc = build_sc("ABS-STOCHASTIC", 1_000_000.0);
     assert!(!sc.is_stochastic());
 
-    sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-        .expect("valid built-in defaults");
+    sc.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::factor_correlated(
+        sc.credit_model.prepayment_spec.clone(),
+        0.30,
+        0.15,
+    ));
+    sc.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.10));
+    sc.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.08).expect("valid correlation"));
     assert!(sc.is_stochastic());
     assert!(sc.credit_model.stochastic_prepay_spec.is_some());
     assert!(sc.credit_model.stochastic_default_spec.is_some());
@@ -251,75 +262,12 @@ fn stochastic_helper_methods_toggle_flags() {
     assert!(sc.credit_model.stochastic_prepay_spec.is_none());
     assert!(sc.credit_model.stochastic_default_spec.is_none());
     assert!(sc.credit_model.correlation_structure.is_none());
-}
-
-#[test]
-fn enable_stochastic_populates_specs_for_each_deal_family() {
-    let mut abs = build_sc("ABS-DEFAULTS", 1_000_000.0);
-    abs.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-        .expect("valid built-in defaults");
-    assert!(abs.is_stochastic());
-
-    let pool = |deal_type| AssetPool::new("POOL", deal_type, Currency::USD);
-    let tranches = || single_tranche_structure(1_000_000.0);
-    let (close, legal) = (closing_date(), legal_maturity());
-    for sc in [
-        StructuredCredit::new_standard(
-            finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs,
-            finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-                id: "RMBS".into(),
-                pool: pool(DealType::Rmbs),
-                tranches: tranches(),
-                closing_date: close,
-                maturity: legal,
-                discount_curve_id: "USD-OIS".into(),
-                calendar_id: None,
-            },
-        ),
-        StructuredCredit::new_standard(
-            finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,
-            finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-                id: "CLO".into(),
-                pool: pool(DealType::Clo),
-                tranches: tranches(),
-                closing_date: close,
-                maturity: legal,
-                discount_curve_id: "USD-OIS".into(),
-                calendar_id: None,
-            },
-        ),
-        StructuredCredit::new_standard(
-            finstack_quant_valuations_structured_credit::structured_credit::DealType::Cmbs,
-            finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-                id: "CMBS".into(),
-                pool: pool(DealType::Cmbs),
-                tranches: tranches(),
-                closing_date: close,
-                maturity: legal,
-                discount_curve_id: "USD-OIS".into(),
-                calendar_id: None,
-            },
-        ),
-        StructuredCredit::new_standard(
-            finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
-            finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-                id: "CARD".into(),
-                pool: pool(DealType::Card),
-                tranches: tranches(),
-                closing_date: close,
-                maturity: legal,
-                discount_curve_id: "USD-OIS".into(),
-                calendar_id: None,
-            },
-        ),
-    ] {
-        let mut sc = sc.expect("valid structured-credit dates");
-        sc.enable_stochastic(finstack_quant_models::credit::pool::PoolGranularity::PerName)
-            .expect("valid built-in defaults");
-        assert!(sc.credit_model.stochastic_prepay_spec.is_some());
-        assert!(sc.credit_model.stochastic_default_spec.is_some());
-        assert!(sc.credit_model.correlation_structure.is_some());
-    }
+    assert!(
+        sc.instrument_pricing_overrides
+            .model_config
+            .structured_credit_pool_granularity
+            .is_none()
+    );
 }
 
 // Offline CPython projection of the USD 1m ABS with QuantLib NYSE

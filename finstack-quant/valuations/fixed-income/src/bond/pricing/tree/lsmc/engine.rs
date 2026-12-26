@@ -396,20 +396,7 @@ pub(super) fn map_paths<T: Send, S>(
     init: impl Fn() -> S + Send + Sync,
     work: impl Fn(&mut S, usize) -> Result<T> + Send + Sync,
 ) -> Result<Vec<T>> {
-    #[cfg(not(target_arch = "wasm32"))]
-    let results: Vec<Result<T>> = {
-        use rayon::prelude::*;
-        (0..paths)
-            .into_par_iter()
-            .map_init(init, |state, path| work(state, path))
-            .collect()
-    };
-    #[cfg(target_arch = "wasm32")]
-    let results: Vec<Result<T>> = {
-        let mut state = init();
-        (0..paths).map(|path| work(&mut state, path)).collect()
-    };
-    results.into_iter().collect()
+    finstack_quant_core::parallel::try_map_ordered_init(0..paths, init, work)
 }
 
 pub(super) fn simulated_path_count(estimators: usize, antithetic: bool) -> Result<usize> {

@@ -9,12 +9,13 @@ use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::payoff::asian::Asian;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
     DEFAULT_HESTON_MC_PATHS, DEFAULT_HESTON_STEPS_PER_YEAR, HestonMcRequest, price_heston_mc,
 };
+use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -48,9 +49,9 @@ impl AsianOptionHestonMcPricer {
         inst: &AsianOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<(Money, f64)> {
+    ) -> finstack_quant_core::Result<MoneyEstimate> {
         if let Some(value) = super::pricer::fixed_value(inst, market, as_of)? {
-            return Ok((value, 0.0));
+            return Ok(MoneyEstimate::deterministic(value));
         }
         let history = observed_fixings(&inst.past_fixings, as_of);
         let t = inst
@@ -170,15 +171,10 @@ impl Pricer for AsianOptionHestonMcPricer {
     ) -> std::result::Result<ValuationResult, PricingError> {
         let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
 
-        let (pv, stderr) = self.price_internal(asian, market, as_of)?;
+        let estimate = self.price_internal(asian, market, as_of)?;
 
-        let mut result = ValuationResult::stamped(asian.id(), as_of, pv);
-        if stderr > 0.0 {
-            result.measures.insert(
-                finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                stderr,
-            );
-        }
+        let mut result = ValuationResult::stamped(asian.id(), as_of, estimate.mean);
+        attach_mc_diagnostics(&mut result, &estimate);
         Ok(result)
     }
 }
@@ -189,6 +185,7 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::money::Money;
     use finstack_quant_models::types::OptionType;
     use time::Month;
 
@@ -212,11 +209,19 @@ mod tests {
             "SPX-SPOT",
             MarketScalar::price(Money::new(90.0, Currency::USD).expect("money")),
         );
-        let (pv, stderr) = AsianOptionHestonMcPricer::new()
+        let estimate = AsianOptionHestonMcPricer::new()
             .price_internal(&asian, &market, as_of)
             .expect("post-expiry settlement");
-        assert_eq!(stderr, 0.0);
+        assert_eq!(
+            estimate.sampling,
+            finstack_quant_models::monte_carlo::results::Sampling::Deterministic
+        );
+        assert!(estimate.stderr.is_none());
         // Average = (110 + 130)/2 = 120; payoff = (120 - 100) * 10 = 200.
-        assert!((pv.amount() - 200.0).abs() < 1e-10, "pv={}", pv.amount());
+        assert!(
+            (estimate.mean.amount() - 200.0).abs() < 1e-10,
+            "pv={}",
+            estimate.mean.amount()
+        );
     }
 }

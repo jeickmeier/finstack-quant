@@ -87,12 +87,7 @@ pub(super) fn valuation_result_value(result: &ValuationResult) -> Result<JsValue
 /// `ParsedInstrument.price`, a typed instrument's `price`, or a portfolio
 /// valuation's `valuation_result` entry.
 /// @returns Canonical `ValuationResult` JSON text.
-///
-/// # Errors
-///
-/// Throws a JavaScript exception if `result` does not match the
-/// `ValuationResult` schema (for example a seed given as a number) or the
-/// canonical result cannot be serialized.
+/// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema (for example a seed given as a number), or kind `internal` if the canonical result cannot be serialized.
 #[wasm_bindgen(js_name = valuationResultToJson)]
 pub fn valuation_result_to_json(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] result: JsValue,
@@ -110,11 +105,7 @@ pub fn valuation_result_to_json(
 /// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
 /// @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
 /// @returns `[components, value]` pairs in measure order.
-///
-/// # Errors
-///
-/// Throws with kind `validation` if `result` does not match the
-/// `ValuationResult` schema or `base` is not a canonically encoded metric key.
+/// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema or `base` is not a canonically encoded metric key.
 #[wasm_bindgen(js_name = valuationResultMetricSeries, unchecked_return_type = "[string[], number][]")]
 pub fn valuation_result_metric_series(
     #[wasm_bindgen(unchecked_param_type = "ValuationResult | string")] result: JsValue,

@@ -753,10 +753,7 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
                     .expect_err("one-sided strike grid")
             },
             |err| {
-                assert!(matches!(
-                    err,
-                    finstack_quant_core::Error::Calibration { .. }
-                ));
+                assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
                 assert!(err.to_string().contains("Carr-Madan replication failed"));
                 json!(err.to_string())
             },

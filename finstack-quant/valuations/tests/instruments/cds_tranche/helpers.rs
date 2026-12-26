@@ -22,10 +22,6 @@ pub fn base_date() -> Date {
 }
 
 /// Standard 5-year maturity date
-pub fn maturity_5y() -> Date {
-    Date::from_calendar_date(2030, Month::January, 1).unwrap()
-}
-
 fn tranche_schedule() -> ScheduleParams {
     ScheduleParams {
         stub: finstack_quant_core::dates::StubKind::ShortBack,
@@ -270,7 +266,7 @@ pub fn mezzanine_tranche() -> CdsTranche {
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         500.0, // 5% running coupon
     )
     .expect("valid tranche parameters");
@@ -292,7 +288,7 @@ pub fn equity_tranche() -> CdsTranche {
         "CDX.NA.IG.42",
         42,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         1000.0, // 10% running coupon (typical for equity)
     )
     .expect("valid tranche parameters");
@@ -316,7 +312,7 @@ pub fn senior_tranche() -> CdsTranche {
         7.0,
         10.0,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         100.0, // 1% running coupon (typical for senior)
     )
     .expect("valid tranche parameters");
@@ -345,7 +341,7 @@ pub fn custom_tranche(
         attach_pct,
         detach_pct,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        maturity_5y(),
+        finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         coupon_bp,
     )
     .expect("valid tranche parameters");

@@ -43,7 +43,10 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
         let as_of = as_of();
         let market = MarketContext::new()
             .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS", as_of, 0.05,
+                "USD-OIS",
+                as_of,
+                0.05,
+                finstack_quant_core::dates::DayCount::Act365F,
             ))
             .expect("insert market curve");
         let tranches: Vec<CmoTranche> = [0.03, 0.031, 0.032, 0.033, 0.034]
@@ -123,7 +126,10 @@ fn bench_cmo_structure_type(c: &mut Criterion) {
             let as_of = as_of();
             let market = MarketContext::new()
                 .insert(discount_forward_curve_support::flat_discount(
-                    "USD-OIS", as_of, 0.05,
+                    "USD-OIS",
+                    as_of,
+                    0.05,
+                    finstack_quant_core::dates::DayCount::Act365F,
                 ))
                 .expect("insert market curve");
             let cmo = fixture().expect("CMO fixture");

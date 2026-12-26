@@ -7,7 +7,7 @@
 use crate::term_loan::types::TermLoan;
 use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase, FeeSpec,
-    FloatingCouponSpec, PrincipalEventSpec, ScheduleParams, StepUpCouponSpec,
+    PrincipalEventSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
@@ -352,45 +352,14 @@ fn build_schedule(
         *combined_margin_deltas.entry(date).or_default() += delta_bp;
     }
 
-    match &loan.rate {
-        finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => {
-            let initial_rate = finstack_quant_core::decimal::f64_to_decimal(*rate)?;
-            let mut running_rate = initial_rate;
-            let mut step_schedule = Vec::with_capacity(combined_margin_deltas.len());
-            for (date, delta_bp) in combined_margin_deltas {
-                running_rate += delta_bp / Decimal::from(10_000);
-                step_schedule.push((date, running_rate));
-            }
-
-            let spec = StepUpCouponSpec {
-                coupon_type: loan.coupon_type,
-                initial_rate,
-                step_schedule,
-                schedule: loan_schedule_params(loan),
-            };
-            let _ = builder.step_up_cf(spec);
-        }
-        finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
-            // LSTA convention: a margin change takes effect from the start of
-            // the next interest period on or after its effective date, never
-            // mid-period. The coupon grid itself does not move.
-            let mut running = spec.spread_bp;
-            let steps: Vec<(Date, Decimal)> = combined_margin_deltas
-                .into_iter()
-                .map(|(date, delta_bp)| {
-                    running += delta_bp;
-                    (date, running)
-                })
-                .collect();
-
-            let base_spec = FloatingCouponSpec {
-                coupon_type: loan.coupon_type,
-                rate_spec: spec.clone(),
-                schedule: loan_schedule_params(loan),
-            };
-            let _ = builder.floating_step_cf(base_spec, steps);
-        }
-    }
+    crate::loan_terms::apply_rate_and_margin_steps(
+        &mut builder,
+        &loan.rate,
+        loan.coupon_type,
+        loan_schedule_params(loan),
+        Decimal::ZERO,
+        combined_margin_deltas,
+    )?;
 
     if !toggle_events.is_empty() {
         let _ = builder.coupon_type_steps(

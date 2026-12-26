@@ -257,6 +257,9 @@ def test_typed_facility_terms_are_accepted_by_the_facility_builder() -> None:
         .term_out(TermOutSpec(24).months)
         .amortization_events([AmortizationEvent.cumulative_loss(0.04), AmortizationEvent.excess_spread(0.01)])
         .discount_curve_id("USD-OIS")
+        .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
+        .default_spec(DefaultModelSpec.constant_cdr(0.0))
+        .recovery_spec(RecoveryModelSpec(0.5, 0))
         .build()
     )
     assert [event.kind for event in facility.amortization_events] == ["cumulative_loss", "excess_spread"]

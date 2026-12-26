@@ -42,24 +42,22 @@ pub struct Metadata {
 /// asset-backed facility. Both embed it with `#[serde(flatten)]`, so on the
 /// wire its keys sit beside the instrument's own.
 ///
-/// Every key is optional: an absent one takes the default documented on its
-/// field. An unknown key is refused wherever the model is read. Read on its
-/// own (a binding's `credit_model` setter) the refusal comes from
-/// `deny_unknown_fields` here; read as part of an instrument it comes from the
-/// instrument, which is closed too.
+/// `prepayment_spec`, `default_spec`, and `recovery_spec` are required (there
+/// are no hidden generic defaults; pass explicit no-event specs when desired).
+/// The remaining six model keys are optional. An unknown key is refused
+/// wherever the model is read. Read on its own (a binding's `credit_model`
+/// setter) the refusal comes from `deny_unknown_fields` here; read as part of
+/// an instrument it comes from the instrument, which is closed too.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditModelConfig {
-    /// Prepayment model specification.
-    #[serde(default = "CreditModelConfig::default_prepayment_spec")]
+    /// Required deterministic prepayment model specification.
     pub prepayment_spec: PrepaymentModelSpec,
 
-    /// Default model specification.
-    #[serde(default = "CreditModelConfig::default_default_spec")]
+    /// Required deterministic default model specification.
     pub default_spec: DefaultModelSpec,
 
-    /// Recovery model specification.
-    #[serde(default = "CreditModelConfig::default_recovery_spec")]
+    /// Required deterministic recovery model specification.
     pub recovery_spec: RecoveryModelSpec,
 
     /// Optional stochastic prepayment model specification.
@@ -94,6 +92,90 @@ pub struct CreditModelConfig {
     /// prepayment, coupon and default assumptions. See [`CardPortfolioSpec`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardPortfolioSpec>,
+}
+
+/// Builder-only staging state for [`CreditModelConfig`] with no generic
+/// defaults: every field starts as `None`, and [`Self::finish`] fails unless
+/// `prepayment_spec`, `default_spec`, and `recovery_spec` are all set.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CreditModelDraft {
+    pub(crate) prepayment_spec: Option<PrepaymentModelSpec>,
+    pub(crate) default_spec: Option<DefaultModelSpec>,
+    pub(crate) recovery_spec: Option<RecoveryModelSpec>,
+    pub(crate) stochastic_prepay_spec: Option<StochasticPrepaySpec>,
+    pub(crate) stochastic_default_spec: Option<StochasticDefaultSpec>,
+    pub(crate) stochastic_recovery_spec: Option<finstack_quant_models::correlation::RecoverySpec>,
+    pub(crate) correlation_structure: Option<CorrelationStructure>,
+    pub(crate) delinquency: Option<DelinquencyModel>,
+    pub(crate) card: Option<CardPortfolioSpec>,
+}
+
+impl From<CreditModelConfig> for CreditModelDraft {
+    fn from(config: CreditModelConfig) -> Self {
+        Self {
+            prepayment_spec: Some(config.prepayment_spec),
+            default_spec: Some(config.default_spec),
+            recovery_spec: Some(config.recovery_spec),
+            stochastic_prepay_spec: config.stochastic_prepay_spec,
+            stochastic_default_spec: config.stochastic_default_spec,
+            stochastic_recovery_spec: config.stochastic_recovery_spec,
+            correlation_structure: config.correlation_structure,
+            delinquency: config.delinquency,
+            card: config.card,
+        }
+    }
+}
+
+impl CreditModelDraft {
+    pub(crate) fn finish(
+        self,
+        builder_name: &str,
+    ) -> finstack_quant_core::Result<CreditModelConfig> {
+        let mut missing = Vec::new();
+        if self.prepayment_spec.is_none() {
+            missing.push("prepayment_spec");
+        }
+        if self.default_spec.is_none() {
+            missing.push("default_spec");
+        }
+        if self.recovery_spec.is_none() {
+            missing.push("recovery_spec");
+        }
+        if let (Some(prepayment_spec), Some(default_spec), Some(recovery_spec)) =
+            (self.prepayment_spec, self.default_spec, self.recovery_spec)
+        {
+            return Ok(CreditModelConfig {
+                prepayment_spec,
+                default_spec,
+                recovery_spec,
+                stochastic_prepay_spec: self.stochastic_prepay_spec,
+                stochastic_default_spec: self.stochastic_default_spec,
+                stochastic_recovery_spec: self.stochastic_recovery_spec,
+                correlation_structure: self.correlation_structure,
+                delinquency: self.delinquency,
+                card: self.card,
+            });
+        }
+        let mut names = missing.into_iter();
+        let mut message = format!("{builder_name}: missing required field");
+        if let Some(first) = names.next() {
+            message.push_str(" '");
+            message.push_str(first);
+            message.push('\'');
+        }
+        if let Some(second) = names.next() {
+            message.push_str(" (also missing: '");
+            message.push_str(second);
+            message.push('\'');
+            for name in names {
+                message.push_str(", '");
+                message.push_str(name);
+                message.push('\'');
+            }
+            message.push(')');
+        }
+        Err(finstack_quant_core::Error::Validation(message))
+    }
 }
 
 /// Unified structured credit instrument representation.
@@ -195,13 +277,15 @@ pub struct StructuredCredit {
     /// Credit model configuration (prepayment/default/recovery + optional stochastic specs).
     ///
     /// Serialized keys are flattened for flat JSON layout.
-    #[builder(default)]
-    #[serde(default, flatten)]
+    #[builder(staged = crate::structured_credit::types::deal::CreditModelDraft)]
+    #[serde(flatten)]
     pub credit_model: CreditModelConfig,
 
-    /// Market conditions impacting behavior.
+    /// Optional market conditions; required for routes consuming `refi_rate`
+    /// (Richard-Roll stochastic prepayment).
     #[builder(default)]
-    pub market_conditions: MarketConditions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_conditions: Option<MarketConditions>,
 
     /// Deal metadata (counterparties, identifiers).
     #[builder(default)]
@@ -390,12 +474,11 @@ pub struct StructuredCredit {
 /// Setters for single fields of the staged [`CreditModelConfig`].
 ///
 /// `credit_model(...)` replaces the whole configuration; these setters change
-/// one field of the staged configuration (starting from
-/// [`CreditModelConfig::default`] when none was staged) and leave the rest.
+/// one field of the staged draft (starting with every field unset — no generic
+/// defaults are supplied) and leave the rest.
 impl StructuredCreditBuilder {
-    fn staged_credit_model(&mut self) -> &mut CreditModelConfig {
-        self.credit_model
-            .get_or_insert_with(CreditModelConfig::default)
+    fn staged_credit_model(&mut self) -> &mut CreditModelDraft {
+        &mut self.credit_model
     }
 
     /// Set the deterministic prepayment model of the staged credit model.
@@ -405,7 +488,7 @@ impl StructuredCreditBuilder {
     /// * `value` - Prepayment curve and speed (CPR / PSA / SMM) applied to the
     ///   collateral pool.
     pub fn prepayment_spec(mut self, value: PrepaymentModelSpec) -> Self {
-        self.staged_credit_model().prepayment_spec = value;
+        self.staged_credit_model().prepayment_spec = Some(value);
         self
     }
 
@@ -416,7 +499,7 @@ impl StructuredCreditBuilder {
     /// * `value` - Default curve and rate (CDR / SDA / MDR) applied to the
     ///   collateral pool.
     pub fn default_spec(mut self, value: DefaultModelSpec) -> Self {
-        self.staged_credit_model().default_spec = value;
+        self.staged_credit_model().default_spec = Some(value);
         self
     }
 
@@ -427,7 +510,7 @@ impl StructuredCreditBuilder {
     /// * `value` - Recovery rate (decimal fraction of defaulted par) and the
     ///   recovery lag in months.
     pub fn recovery_spec(mut self, value: RecoveryModelSpec) -> Self {
-        self.staged_credit_model().recovery_spec = value;
+        self.staged_credit_model().recovery_spec = Some(value);
         self
     }
 
@@ -510,27 +593,45 @@ mod builder_credit_model_tests {
     fn field_setters_edit_the_staged_credit_model() {
         let prepayment = PrepaymentModelSpec::constant_cpr(0.123).expect("valid model");
         let default = DefaultModelSpec::constant_cdr(0.045).expect("valid model");
+        let recovery = RecoveryModelSpec::with_lag(0.55, 6).expect("valid model");
         let builder = StructuredCredit::builder()
             .prepayment_spec(prepayment.clone())
             .default_spec(default.clone());
-        let staged = builder.credit_model.as_ref().expect("staged credit model");
-        assert_eq!(staged.prepayment_spec, prepayment);
-        assert_eq!(staged.default_spec, default);
-        // The fields that were not set keep the defaults.
-        assert_eq!(
-            staged.recovery_spec.rate,
-            CreditModelConfig::default().recovery_spec.rate
-        );
+        assert_eq!(builder.credit_model.prepayment_spec, Some(prepayment));
+        assert_eq!(builder.credit_model.default_spec, Some(default));
+        // Unset deterministic fields stay None rather than adopting a default.
+        assert_eq!(builder.credit_model.recovery_spec, None);
+        let err = builder
+            .credit_model
+            .clone()
+            .finish("StructuredCreditBuilder")
+            .expect_err("missing recovery_spec must fail");
+        assert!(err.to_string().contains("recovery_spec"), "{err}");
 
         // `credit_model` replaces the whole staged configuration.
-        let replaced = builder.credit_model(CreditModelConfig::default());
+        let replacement = CreditModelConfig {
+            prepayment_spec: PrepaymentModelSpec::constant_cpr(0.05).expect("valid model"),
+            default_spec: DefaultModelSpec::constant_cdr(0.01).expect("valid model"),
+            recovery_spec: recovery,
+            stochastic_prepay_spec: None,
+            stochastic_default_spec: None,
+            stochastic_recovery_spec: None,
+            correlation_structure: None,
+            delinquency: None,
+            card: None,
+        };
+        let replaced = builder.credit_model(replacement.clone());
         assert_eq!(
-            replaced
-                .credit_model
-                .as_ref()
-                .expect("credit model")
-                .prepayment_spec,
-            CreditModelConfig::default().prepayment_spec
+            replaced.credit_model.prepayment_spec,
+            Some(replacement.prepayment_spec)
+        );
+        assert_eq!(
+            replaced.credit_model.default_spec,
+            Some(replacement.default_spec)
+        );
+        assert_eq!(
+            replaced.credit_model.recovery_spec,
+            Some(replacement.recovery_spec)
         );
     }
 }

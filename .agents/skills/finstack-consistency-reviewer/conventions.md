@@ -166,8 +166,11 @@ duplicate names (two types sharing one name in the workspace).
   `Box<[f64]>`, not `Vec<f64>`).
 - **Compact JSON** everywhere. Pretty-printing is presentation; callers can do
   it themselves.
-- **Absent values** are `Option<T>` (→ `undefined`), never `JsValue::NULL`.
-  `Result` is for *failed*, `Option` is for *absent*.
+- **Absent values** are represented as `null` in JSON-compatible values (wire
+  objects, `toJson()` payloads, and typed handle getters whose TS types mirror
+  the schema with `| null`), while direct Rust-native `wasm-bindgen`
+  `Option<T>` returns map to `undefined`. `Result` is for *failed*,
+  `Option`/nullable is for *absent*.
 
 ## Known Intentional Deviations
 

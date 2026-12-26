@@ -19,7 +19,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan,
 };
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 /// Build a 5Y bullet 6% fixed-rate loan, optionally with an upfront fee and/or
@@ -67,7 +67,7 @@ fn term_loan(upfront_fee: Option<Money>, callable: bool) -> TermLoan {
 fn market() -> MarketContext {
     let as_of = date!(2025 - 01 - 01);
     MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve")
 }
 

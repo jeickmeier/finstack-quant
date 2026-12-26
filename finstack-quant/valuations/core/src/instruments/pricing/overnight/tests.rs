@@ -227,7 +227,7 @@ impl HolidayCalendar for SingleVisitCalendar<'_> {
 
     fn is_business_day(&self, date: Date) -> finstack_quant_core::Result<bool> {
         let first = self.visited.lock().expect("calendar log").insert(date);
-        assert!(first, "repeated fixing-calendar lookup on {date}");
+        assert!(first, "repeated fixing-calendar lookup");
         self.inner.is_business_day(date)
     }
 }

@@ -76,6 +76,32 @@ impl Waterfall {
                 errors.len()
             )));
         }
+        for tier in self
+            .tiers
+            .iter()
+            .filter(|tier| tier.payment_type == PaymentType::CoverageTest)
+        {
+            if let Some(first) = tier.tests.first() {
+                if tier.tests.iter().any(|test| test.action != first.action) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "coverage-test tier '{}' mixes actions; every test in one tier must \
+                         share an action",
+                        tier.id
+                    )));
+                }
+                if tier
+                    .tests
+                    .iter()
+                    .any(|test| test.divert_pct != first.divert_pct)
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "coverage-test tier '{}' mixes divert_pct caps; every test in one tier \
+                         must share a divert_pct",
+                        tier.id
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -458,5 +484,47 @@ impl Waterfall {
                 tier.funding = Some(FundingSource::InterestThenPrincipal);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod validate_coverage_tier_tests {
+    use super::*;
+    use crate::structured_credit::types::CoverageTestAction;
+
+    #[test]
+    fn rejects_mixed_actions_in_coverage_test_tier() {
+        let mut t1 = CoverageTestSpec::oc("A", 1.2);
+        t1.id = "t1".to_string();
+        t1.action = CoverageTestAction::PayDownSenior;
+        let mut t2 = CoverageTestSpec::ic("A", 1.1);
+        t2.id = "t2".to_string();
+        t2.action = CoverageTestAction::Reinvest;
+        let wf = Waterfall::new(Currency::USD).add_tier(WaterfallTier::coverage_tests(
+            "cov",
+            1,
+            vec![t1, t2],
+        ));
+        let err = wf.validate().expect_err("mixed actions must be rejected");
+        assert!(err.to_string().contains("mixes actions"), "{err}");
+    }
+
+    #[test]
+    fn rejects_mixed_divert_pct_in_coverage_test_tier() {
+        let mut t1 = CoverageTestSpec::oc("A", 1.2);
+        t1.id = "t1".to_string();
+        t1.divert_pct = Some(50.0);
+        let mut t2 = CoverageTestSpec::ic("A", 1.1);
+        t2.id = "t2".to_string();
+        t2.divert_pct = Some(100.0);
+        let wf = Waterfall::new(Currency::USD).add_tier(WaterfallTier::coverage_tests(
+            "cov",
+            1,
+            vec![t1, t2],
+        ));
+        let err = wf
+            .validate()
+            .expect_err("mixed divert_pct must be rejected");
+        assert!(err.to_string().contains("mixes divert_pct"), "{err}");
     }
 }

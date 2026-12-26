@@ -103,24 +103,28 @@ fn create_commodity_market() -> MarketContext {
         &[0.25, 0.5, 1.0, 2.0],
         &[50.0, 60.0, 70.0, 80.0, 90.0],
         0.30,
+        None,
     );
     let cl_vol = volatility_support::flat_vol_surface(
         "CL-VOL",
         &[0.25, 0.5, 1.0, 2.0],
         &[50.0, 60.0, 70.0, 80.0, 90.0],
         0.30,
+        None,
     );
     let ng_vol = volatility_support::flat_vol_surface(
         "NG-VOL",
         &[0.25, 0.5, 1.0, 2.0],
         &[2.0, 3.0, 4.0, 5.0, 6.0],
         0.35,
+        None,
     );
     let rbob_vol = volatility_support::flat_vol_surface(
         "RBOB-VOL",
         &[0.25, 0.5, 1.0, 2.0],
         &[60.0, 75.0, 90.0, 105.0, 120.0],
         0.32,
+        None,
     );
 
     MarketContext::new()
@@ -757,6 +761,7 @@ fn matrix_market(volatility: f64, flat_forward: bool) -> MarketContext {
         &[0.25, 0.5, 1.0, 2.0, 5.0],
         &[50.0, 60.0, 70.0, 80.0, 90.0],
         volatility,
+        None,
     );
     let market = create_commodity_market().insert_surface(surface);
     if flat_forward {
@@ -765,7 +770,7 @@ fn matrix_market(volatility: f64, flat_forward: bool) -> MarketContext {
                 "CL-FORWARD",
                 base_date(),
                 75.0,
-                5.0,
+                DayCount::Act365F,
             ))
             .expect("insert market curve")
     } else {

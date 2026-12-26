@@ -331,7 +331,6 @@ impl ConvertibleBondValuator {
         };
 
         // ---- M1: Per-step discount factors from full term structure ----
-        let rf_curve = market_context.get_discount(bond.discount_curve_id.as_str())?;
         let recovery = match (bond.recovery_rate, bond.credit_curve_id.as_ref()) {
             (Some(r), _) if !r.is_finite() || !(0.0..=1.0).contains(&r) => {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -354,11 +353,20 @@ impl ConvertibleBondValuator {
         let mut survival_factors = Vec::with_capacity(steps);
         let mut credit_step_dfs = Vec::with_capacity(steps);
         let mut recovery_by_step = Vec::with_capacity(steps);
+        let mut boundaries = Vec::new();
+        let mut bal_start_idx = 0usize;
         for dates in step_dates.windows(2) {
             let start = dates[0];
             let end = dates[1];
             rf_step_dfs.push(rf_curve.df_between_dates(start, end)?);
-            survival_factors.push(survival_between(start, end)?);
+            let survival = survival_between(start, end)?;
+            if !(survival > 0.0 && survival.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "convertible tree requires a positive finite survival probability per step, \
+                     got {survival}"
+                )));
+            }
+            survival_factors.push(survival);
             let credit_df = credit_discount(start, end)?;
             if !(credit_df > 0.0 && credit_df.is_finite()) {
                 return Err(Error::Validation(format!(
@@ -370,23 +378,31 @@ impl ConvertibleBondValuator {
             // Split default integration at actual principal events. In
             // particular, never average in an amortization or PIK event that
             // has not yet happened.
-            let mut boundaries = vec![start];
-            boundaries.extend(
-                balance_path
-                    .iter()
-                    .filter_map(|(date, _)| (*date > start && *date < end).then_some(*date)),
-            );
+            while bal_start_idx < balance_path.len() && balance_path[bal_start_idx].0 <= start {
+                bal_start_idx += 1;
+            }
+            boundaries.clear();
+            boundaries.push(start);
+            let mut scan = bal_start_idx;
+            while scan < balance_path.len() && balance_path[scan].0 < end {
+                boundaries.push(balance_path[scan].0);
+                scan += 1;
+            }
             boundaries.push(end);
             let mut recovery_pv = 0.0;
+            let mut principal_idx = bal_start_idx;
             for interval in boundaries.windows(2) {
                 let left = interval[0];
                 let right = interval[1];
-                let principal = balance_path
-                    .iter()
-                    .rev()
-                    .find(|(date, _)| *date <= left)
-                    .map_or(bond.notional.amount(), |(_, balance)| balance.amount())
-                    .max(0.0);
+                while principal_idx < balance_path.len() && balance_path[principal_idx].0 <= left {
+                    principal_idx += 1;
+                }
+                let principal = if principal_idx > 0 {
+                    balance_path[principal_idx - 1].1.amount()
+                } else {
+                    bond.notional.amount()
+                }
+                .max(0.0);
                 let weight = crate::rates_credit::continuous_frp_weight(
                     rf_curve.df_between_dates(left, right)?,
                     survival_between(left, right)?,
@@ -447,10 +463,7 @@ impl ConvertibleBondValuator {
     /// at the specified date -- even if conversion value is below redemption value.
     /// This correctly models PERCS/DECS where holders bear downside equity risk.
     pub(super) fn conversion_is_mandatory(&self) -> bool {
-        matches!(
-            self.conversion_policy,
-            ConversionPolicy::MandatoryOn(_) | ConversionPolicy::MandatoryVariable { .. }
-        )
+        super::engine::is_mandatory_policy(&self.conversion_policy)
     }
 
     /// Check if conversion is allowed at a given time step.

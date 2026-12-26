@@ -69,9 +69,11 @@ pub(crate) mod get {
         Ok(JsValue::from_f64(value.as_f64()))
     }
 
-    /// An optional `Decimal` as a JavaScript number or `null`.
-    pub(crate) fn opt_dec(value: &Option<Decimal>) -> Js {
-        value.as_ref().map_or(Ok(JsValue::NULL), dec)
+    /// An optional exact `Decimal` as a decimal string or `null`.
+    pub(crate) fn opt_exact_decimal(value: &Option<Decimal>) -> Js {
+        value
+            .as_ref()
+            .map_or(Ok(JsValue::NULL), |d| Ok(JsValue::from(d.to_string())))
     }
 
     /// A `(payment date, amount)` pair as `[isoDate, Money]`, or `null`.

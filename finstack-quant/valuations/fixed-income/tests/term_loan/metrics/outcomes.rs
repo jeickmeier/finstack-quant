@@ -141,10 +141,11 @@ fn outcomes_require_the_tree_model() {
         .price_with_metrics(
             &finstack_quant_core::market_data::context::MarketContext::new()
                 .insert(
-                    finstack_quant_valuations_test_support::test_helpers::flat_discount_curve(
-                        0.05,
-                        date!(2025 - 01 - 01),
+                    finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
                         "USD-OIS",
+                        date!(2025 - 01 - 01),
+                        0.05,
+                        DayCount::Act360,
                     ),
                 )
                 .and_then(|m| {

@@ -1500,7 +1500,9 @@ export interface ProtectionLegSpec {
   recovery_rate: number;
   /**
    * Business days from default to protection payment. Standard CDS pay
-   * at default (zero). Spot upfront and accrued cash settle independently.
+   * at default (zero). A positive delay requires an explicit
+   * `premium_leg.calendar_id` (use `"weekends_only"` for weekdays only).
+   * Spot upfront and accrued cash settle independently.
    */
   settlement_delay: number;
 }
@@ -6571,9 +6573,9 @@ export interface StructuredCredit {
    */
   deal_type: DealType;
   /**
-   * Default model specification.
+   * Required deterministic default model specification.
    */
-  default_spec?: DefaultModelSpec;
+  default_spec: DefaultModelSpec;
   /**
    * Optional roll-rate delinquency model with servicer advancing and loan
    * modification. Asset and rep-line pools only: the default model then
@@ -6641,9 +6643,10 @@ export interface StructuredCredit {
    */
   loss_recognition?: LossRecognition | null;
   /**
-   * Market conditions impacting behavior.
+   * Optional market conditions; required for routes consuming `refi_rate`
+   * (Richard-Roll stochastic prepayment).
    */
-  market_conditions: MarketConditions;
+  market_conditions?: MarketConditions | null;
   /**
    * Legal final maturity date.
    */
@@ -6657,9 +6660,9 @@ export interface StructuredCredit {
    */
   pool: AssetPool;
   /**
-   * Prepayment model specification.
+   * Required deterministic prepayment model specification.
    */
-  prepayment_spec?: PrepaymentModelSpec;
+  prepayment_spec: PrepaymentModelSpec;
   /**
    * Whether the template waterfall pays senior fees and senior note
    * interest shortfalls from principal proceeds before any note is
@@ -6687,9 +6690,9 @@ export interface StructuredCredit {
    */
   quote_settlement_date?: DateWire | null;
   /**
-   * Recovery model specification.
+   * Required deterministic recovery model specification.
    */
-  recovery_spec?: RecoveryModelSpec;
+  recovery_spec: RecoveryModelSpec;
   /**
    * Scenario-only pricing adjustments.
    */
@@ -7475,7 +7478,6 @@ export interface LeveredRealEstateEquity {
   asset: RealEstateAsset;
   /**
    * Attributes for tagging and scenarios.
-   * Attributes for scenario selection and tagging
    */
   attributes: Attributes;
   /**

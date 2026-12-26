@@ -24,6 +24,7 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
             &[0.25, 0.5, 1.0, 2.0, 5.0],
             &[0.9, 1.0, 1.1, 1.2, 1.3],
             0.15,
+            None,
         ))
         .insert_price(
             "EURUSD-SPOT",

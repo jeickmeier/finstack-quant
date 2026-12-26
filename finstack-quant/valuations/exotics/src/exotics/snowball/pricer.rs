@@ -247,7 +247,12 @@ impl Pricer for SnowballDiscountingPricer {
             .map_err(|e| {
                 PricingError::from_core(
                     e,
-                    PricingErrorContext::from_instrument(instrument).model(ModelKey::Discounting),
+                    PricingErrorContext::from_instrument(instrument)
+                        .model(ModelKey::Discounting)
+                        .curve_ids([
+                            snowball.discount_curve_id.as_str().to_string(),
+                            snowball.forward_curve_id.as_str().to_string(),
+                        ]),
                 )
             })
     }

@@ -310,7 +310,7 @@ mod tests {
 
         // Offline annuity-ratio projection with 200 PSA, the USNY
         // payment calendar and ±50 bp shocks, the accrual month starting on
-        // the issue date being PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
+        // the issue date being PSA month 1.
         // Units are years squared.
         assert!((result.convexity - (-338.424_154_622_414)).abs() < 1e-6);
         // A premium agency MBS exhibits negative effective convexity.
@@ -414,7 +414,7 @@ mod production_mortgage_audit {
         // Offline 348-month annuity-ratio projection on 950k face
         // including the December receivable and full principal at Jan 2052 maturity.
         // Pool age counts calendar months from the January 2022 issue month
-        // to each accrual month's end (.plans/notebook-analyst-remediation/psa-references/t_mbs_duration.py).
+        // to each accrual month's end.
         // A ±1 bp shift on the flat 4% curve scales PSA by 2^(∓0.01).
         // Compare years and USD per bp separately, allowing only rounding
         // in the price differences.

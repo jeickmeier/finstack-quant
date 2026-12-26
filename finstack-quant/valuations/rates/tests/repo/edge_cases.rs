@@ -76,6 +76,7 @@ fn test_extremely_high_haircut() {
         required.unwrap(),
         Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"),
         1.0,
+        "required collateral at 50% haircut",
     );
 }
 
@@ -144,6 +145,7 @@ fn test_zero_rate_repo() {
         total,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         0.01,
+        "zero-rate total repayment",
     );
 }
 
@@ -255,6 +257,7 @@ fn test_collateral_with_zero_quantity() {
         market_value,
         Money::new(0.0, Currency::USD).expect("valid money fixture"),
         1e-6,
+        "zero collateral market value",
     );
 }
 

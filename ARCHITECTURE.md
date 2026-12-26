@@ -32,7 +32,7 @@ domain crate as a module (`finstack_quant::core`, `finstack_quant::valuations`,
 | [`valuations/macros`](finstack-quant/valuations/macros/README.md) | `FinancialBuilder` derive | — |
 | [`valuations/core`](finstack-quant/valuations/core/README.md) | Pricing framework: `Instrument` trait, `Pricer` / `PricerRegistry`, `Family`, `MetricId` and metric registry, `ValuationResult`, market conventions. No instrument types | core, cashflows, margin, models, valuations/macros |
 | [`valuations/rates`](finstack-quant/valuations/rates/README.md) | Rates and inflation instruments | valuations/core, core, cashflows, margin, models, valuations/macros |
-| [`valuations/fixed-income`](finstack-quant/valuations/fixed-income/README.md) | Bonds, loans, agency MBS/TBA, dollar rolls, FI TRS, bond futures | valuations/core, core, cashflows, covenants, margin, models, valuations/macros |
+| [`valuations/fixed-income`](finstack-quant/valuations/fixed-income/README.md) | Bonds, loans, agency MBS/TBA, dollar rolls, FI TRS, bond futures | valuations/core, core, cashflows, margin, models, valuations/macros |
 | [`valuations/credit`](finstack-quant/valuations/credit/README.md) | CDS, CDS indices, tranches, CDS options | valuations/core, core, cashflows, margin, models, valuations/macros |
 | [`valuations/equity`](finstack-quant/valuations/equity/README.md) | Equity spot, options, futures, TRS, variance, DCF, PE funds | valuations/core, core, cashflows, margin, models, valuations/macros |
 | [`valuations/fx`](finstack-quant/valuations/fx/README.md) | FX spot, forwards, swaps, NDFs, futures, vanilla and exotic options | valuations/core, core, cashflows, models, valuations/macros |

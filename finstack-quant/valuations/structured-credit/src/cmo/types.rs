@@ -80,7 +80,8 @@ impl PacCollar {
     /// * `lower_speed_multiplier` - Lower collar speed as a multiple of the
     ///   standard PSA curve (`1.0` = 100% PSA).
     /// * `upper_speed_multiplier` - Upper collar speed as a multiple of the
-    ///   standard PSA curve; at least `lower_speed_multiplier`.
+    ///   standard PSA curve; must be at least `lower_speed_multiplier` (enforced
+    ///   by [`PacSchedule::validate`], not this constructor).
     pub fn new(lower_speed_multiplier: f64, upper_speed_multiplier: f64) -> Self {
         Self {
             lower_speed_multiplier,
@@ -714,11 +715,14 @@ impl AgencyCmo {
             Some(pool) => (pool.coupon, pool.current_face.amount()),
             None => {
                 // Mirror the assumed-collateral construction in the pricer.
-                let defaults = crate::structured_credit::assumptions::CMO_COLLATERAL_DEFAULTS;
+                let defaults = crate::structured_credit::assumptions::embedded_registry()?
+                    .cmo_collateral_defaults();
                 let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
-                let pass_through = wac
-                    - defaults.servicing_fee_bp / BASIS_POINTS_PER_UNIT
-                    - defaults.guarantee_fee_bp / BASIS_POINTS_PER_UNIT;
+                let pass_through = assumed_pass_through_coupon(
+                    wac,
+                    defaults.servicing_fee_bp,
+                    defaults.guarantee_fee_bp,
+                );
                 (pass_through, cmo.waterfall.total_current_face()?.amount())
             }
         };
@@ -767,6 +771,14 @@ impl AgencyCmo {
         }
         Ok(())
     }
+}
+
+pub(crate) fn assumed_pass_through_coupon(
+    wac: f64,
+    servicing_fee_bp: f64,
+    guarantee_fee_bp: f64,
+) -> f64 {
+    wac - servicing_fee_bp / BASIS_POINTS_PER_UNIT - guarantee_fee_bp / BASIS_POINTS_PER_UNIT
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {

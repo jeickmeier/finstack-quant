@@ -168,6 +168,7 @@ fn template_funds_senior_coupons_from_principal_only_for_clo_deals() {
     let (clo_deal, _) = deal_for(DealType::Clo, 0.08, 0.05, None);
     let waterfall = clo_deal
         .with_standard_fees()
+        .expect("starter fees")
         .create_waterfall()
         .expect("waterfall");
     let funding = |id: &str| {

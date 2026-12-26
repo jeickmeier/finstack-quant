@@ -481,10 +481,10 @@ impl EquityOption {
     ///
     /// * `market` - Spot, dividend and discount inputs; trial volatility replaces any surface or scalar volatility override.
     /// * `as_of` - Valuation date, strictly before expiry and any observed exercise.
-    /// * `target_price` - Observed option premium: finite non-negative total trade PV in the notional currency, including the contract multiplier.
+    /// * `target_price` - Observed option premium: finite total trade PV in the notional currency, including the signed contract multiplier (non-negative for long positions, non-positive for short positions).
     ///
     /// # Errors
-    /// Returns a validation error for non-positive quantity, settled exercise, invalid prices or an unidentifiable deterministic limit; propagates market, pricing and convergence errors.
+    /// Returns a validation error for non-finite or zero quantity, settled exercise, non-finite or sign-mismatched prices, or an unidentifiable deterministic limit; propagates market, pricing and convergence errors.
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -493,13 +493,15 @@ impl EquityOption {
     ) -> finstack_quant_core::Result<f64> {
         use finstack_quant_core::{Error, math::solver::BrentSolver};
         let quantity = self.quantity;
-        if !target_price.is_finite()
-            || target_price < 0.0
-            || !quantity.is_finite()
-            || quantity <= 0.0
-        {
+        if !target_price.is_finite() || !quantity.is_finite() || quantity.abs() < f64::EPSILON {
             return Err(Error::Validation(
-                "equity implied vol requires finite non-negative PV and positive quantity".into(),
+                "equity implied vol requires finite PV and finite non-zero quantity".into(),
+            ));
+        }
+        let target = target_price / quantity;
+        if !target.is_finite() || target < 0.0 {
+            return Err(Error::Validation(
+                "equity implied vol requires target_price to match the sign of quantity".into(),
             ));
         }
         if as_of >= self.expiry || self.exercise.is_some_and(|exercise| as_of >= exercise.date) {
@@ -514,7 +516,6 @@ impl EquityOption {
                 .with_implied_volatility(sigma);
             super::pricing::compute_pv(&trial, market, as_of).map(|pv| pv.amount() / quantity)
         };
-        let target = target_price / quantity;
         // A tiny positive volatility can have an unrepresentable tail.
         // Evaluate the deterministic endpoint on its own pricing branch.
         let low = price(0.0)?;

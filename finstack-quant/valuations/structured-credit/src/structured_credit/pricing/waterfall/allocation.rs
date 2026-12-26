@@ -48,6 +48,24 @@ pub(super) fn to_currency_units(amount: f64, scale: f64) -> Result<i64> {
     Ok(rounded as i64)
 }
 
+#[inline]
+pub(super) fn to_currency_units_floor(amount: rust_decimal::Decimal, decimals: u32) -> Result<i64> {
+    use rust_decimal::prelude::ToPrimitive;
+
+    let scale = 10_i128.checked_pow(decimals).ok_or_else(|| {
+        Error::Validation("Currency decimal scale exceeds supported capacity".to_string())
+    })?;
+    let scaled = amount
+        .checked_mul(rust_decimal::Decimal::from(scale))
+        .ok_or_else(|| {
+            Error::Validation("Tier amount exceeds penny-safe allocation capacity".to_string())
+        })?
+        .floor();
+    scaled.to_i64().ok_or_else(|| {
+        Error::Validation("Tier amount exceeds penny-safe allocation capacity".to_string())
+    })
+}
+
 /// Immutable context for waterfall allocation operations.
 ///
 /// Groups parameters that remain constant during allocation, reducing
@@ -221,7 +239,7 @@ pub(super) fn allocate_pro_rata(
         recipient_requests.push((recipient, requested));
     }
 
-    let tier_available = if total_requested.amount() <= available.amount() {
+    let tier_available = if total_requested.amount_decimal() <= available.amount_decimal() {
         total_requested
     } else {
         available
@@ -236,7 +254,10 @@ pub(super) fn allocate_pro_rata(
     // weight would drop its excess past outstanding junior debt — a subordination
     // inversion.
     let scale = currency_scale_factor(currency);
-    let tier_available_units = to_currency_units(tier_available.amount(), scale)?;
+    let tier_available_units = to_currency_units_floor(
+        tier_available.amount_decimal(),
+        currency_decimal_places(currency),
+    )?;
 
     let weights: Vec<f64> = recipient_requests
         .iter()
@@ -361,7 +382,12 @@ pub(super) fn water_fill_allocation(total_units: i64, weights: &[f64], caps: &[i
         let mut provisional: Vec<(usize, i64, f64)> = open
             .iter()
             .map(|&i| {
-                let want = remaining_f * (weights[i].max(0.0) / active_weight);
+                let raw_want = remaining_f * (weights[i].max(0.0) / active_weight);
+                let want = if raw_want.is_finite() {
+                    raw_want.clamp(0.0, remaining_f)
+                } else {
+                    0.0
+                };
                 let floor = want.floor() as i64;
                 (i, floor, want - floor as f64)
             })
@@ -402,10 +428,6 @@ pub(super) fn water_fill_allocation(total_units: i64, weights: &[f64], caps: &[i
     alloc
 }
 
-/// Evaluate coverage tests.
-///
-/// `principal_collections` is the cash component of the OC numerator
-/// (standard CLO par-OC counts only principal proceeds, never interest).
 /// Whether a payment calculation pays PRINCIPAL rather than interest.
 ///
 /// The waterfall's own classification, decided in exactly one place.

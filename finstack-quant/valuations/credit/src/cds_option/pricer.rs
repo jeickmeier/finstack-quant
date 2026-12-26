@@ -146,6 +146,8 @@ pub(crate) fn implied_vol(
         Ok(context.price_per_n()? * option.notional.amount() - target_price)
     };
     let mut lo = 0.0;
+    // Ignore caller guesses above `step` so the initial bracket stays local;
+    // the expansion loop below still steps outward up to MAX_IMPLIED_VOL.
     let mut hi = initial_guess
         .filter(|g| *g > 0.0 && *g <= step)
         .unwrap_or(step);
@@ -185,8 +187,7 @@ pub(crate) fn implied_vol(
 ///    before materializing a surface.
 ///
 /// Enforces the `MAX_IMPLIED_VOL` ceiling on both paths.
-#[doc(hidden)]
-pub fn resolve_sigma(
+pub(super) fn resolve_sigma(
     option: &CdsOption,
     curves: &MarketContext,
     as_of: finstack_quant_core::dates::Date,

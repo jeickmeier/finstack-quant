@@ -304,10 +304,19 @@ test('AssetBackedFacility exposes undrawn, revolving end, projection and IRR', (
   const projection = facility.project(FLAT_USD_MARKET, '2024-01-15');
   assert.equal(projection.commitment_fees.length, 8);
   close(facility.facilityIrr(FLAT_USD_MARKET, '2024-01-15'), 0.06261943398520163, 1e-12, 'IRR');
-  const deal = JSON.parse(facility.synthesizedDealJson());
+  const dealJson = facility.synthesizedDealJson();
+  const deal = JSON.parse(dealJson);
   assert.equal(deal.schema, 'finstack_quant.instrument/1');
   assert.equal(deal.instrument.type, 'structured_credit');
   assert.equal(deal.instrument.spec.tranches.tranches.length, 2);
+  const typedDeal = facility.synthesizedDeal();
+  try {
+    assert.equal(typedDeal.toJson(), dealJson);
+    assert.equal(typedDeal.id, deal.instrument.spec.id);
+    assert.equal(typedDeal.tranches.tranches.length, 2);
+  } finally {
+    typedDeal.free();
+  }
 });
 
 test('RevolvingCredit exposes isStochastic and the expected cashflow schedule', () => {

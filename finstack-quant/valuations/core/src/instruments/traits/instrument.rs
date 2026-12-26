@@ -47,6 +47,31 @@ pub struct HorizonHold {
 /// NPV-plus-metrics entry point. Implement pricing in `base_value`; do not
 /// override the public lifecycle wrappers.
 ///
+/// # Method Index
+///
+/// - **Identity & downcasting:** `id`, `key`, `family`, `as_any`, `as_any_mut`,
+///   `clone_box`, `attributes`, `attributes_mut`, `as_marginable`.
+/// - **Overrides & config:** `get_instrument_pricing_overrides{,_mut}`,
+///   `get_metric_pricing_overrides{,_mut}`, `get_scenario_pricing_overrides{,_mut}`,
+///   `default_rate_bump_bp`, `default_model`, `scenario_spread_shock_supported`.
+/// - **Validation & pricing:** `validate_invariants`, `validate_for_pricing`,
+///   `resolve_pricing_as_of`, `base_value`, `valuation_details`, `value`,
+///   `base_value_raw{,_with_currency}`, `value_raw{,_with_currency}`,
+///   `price_with_metrics`, `composite_valuation`.
+/// - **Dependencies & risk hooks:** `market_dependencies{,_at}`, `fx_exposure`,
+///   `repo_curve_id`, `seed_metric_context`, `metrics_equivalent`,
+///   `metric_basis{,_in_market}`, `credit_spread_basis`, `applicable_metrics`,
+///   `with_bumped_fx_quote`, `rate_risk_rebuild`.
+/// - **Cashflows & lifecycle:** `includes_valuation_date_cashflows`,
+///   `includes_cashflows_on`, `validate_cashflow_export`,
+///   `cashflow_discount_curve`, `cashflow_export_terms`, `discounted_cashflow`,
+///   `credit_cashflow_attribution`, `contractual_accrual_config`,
+///   `earned_cash_interest`, `last_payment_date`, `expiry`, `notional_draw_date`,
+///   `cash_entitlement_date`, `period_cash_override`, `period_cash_components`.
+/// - **Horizon & observations:** `theta_observed_state`,
+///   `horizon_observed_state`, `recorded_at`, `has_settlement_record`,
+///   `projected_fixing_observations`.
+///
 /// # Examples
 ///
 /// A minimal instrument: one payment of `notional` on `maturity`, valued
@@ -1317,5 +1342,3 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         Ok(None)
     }
 }
-
-// Note: Methods formerly on the `Attributable` trait are now default methods on `Instrument`.

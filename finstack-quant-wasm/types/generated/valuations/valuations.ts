@@ -2373,7 +2373,6 @@ export interface ConvertibleGreeks {
    * Vega (volatility sensitivity per 1% vol move)
    */
   vega: number;
-  [k: string]: unknown;
 }
 /**
  * Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices.
@@ -2535,9 +2534,9 @@ export interface CreditModelConfig {
    */
   correlation_structure?: _common.CorrelationStructure | null;
   /**
-   * Default model specification.
+   * Required deterministic default model specification.
    */
-  default_spec?: _common.DefaultModelSpec;
+  default_spec: _common.DefaultModelSpec;
   /**
    * Optional roll-rate delinquency model with servicer advancing and loan
    * modification. Asset and rep-line pools only: the default model then
@@ -2546,13 +2545,13 @@ export interface CreditModelConfig {
    */
   delinquency?: _common.DelinquencyModel | null;
   /**
-   * Prepayment model specification.
+   * Required deterministic prepayment model specification.
    */
-  prepayment_spec?: _common.PrepaymentModelSpec;
+  prepayment_spec: _common.PrepaymentModelSpec;
   /**
-   * Recovery model specification.
+   * Required deterministic recovery model specification.
    */
-  recovery_spec?: _common.RecoveryModelSpec;
+  recovery_spec: _common.RecoveryModelSpec;
   /**
    * Optional stochastic default model specification.
    */
@@ -3898,8 +3897,8 @@ export interface NdfTradeDateParams {
    */
   domestic_discount_curve_id: _common.Id;
   /**
-   * Joint business days from fixing to maturity (typically 2); a negative
-   * value places the fixing after maturity's unadjusted date.
+   * Joint business days from fixing to maturity (typically 2); must be
+   * non-negative (negative values are rejected by validation).
    */
   fixing_offset_days: number;
   /**
@@ -4108,7 +4107,7 @@ export interface PoolReport {
    */
   total_balance: _common.Money;
   /**
-   * Moody's weighted-average rating factor, the number `CloWarfCalculator`
+   * Moody's weighted-average rating factor, the number the `clo_warf` metric
    * and `PeriodDiagnostics::warf` report: weighted by balance over the
    * performing rows only (defaulted and non-positive-balance rows are out of
    * both numerator and denominator). An unrated asset takes the Moody's table

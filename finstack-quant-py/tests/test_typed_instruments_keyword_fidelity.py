@@ -352,6 +352,7 @@ def test_structured_credit_builder_setters_accept_keyword_value() -> None:
         .frequency(value=Tenor.quarterly())
         .quote_compounding(value="semi_annual")
         .discount_curve_id(value="USD-SOFR-DISC")
+        .credit_model(value=StructuredCredit.example().credit_model)
         .build()
     )
     assert deal.id == "SC-KW"

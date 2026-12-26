@@ -62,7 +62,10 @@ fn fixture(index: usize) -> Fixture {
             pool,
             market: MarketContext::new()
                 .insert(discount_forward_curves::flat_discount(
-                    "USD-OIS", as_of, 0.05,
+                    "USD-OIS",
+                    as_of,
+                    0.05,
+                    finstack_quant_core::dates::DayCount::Act365F,
                 ))
                 .expect("insert market curve"),
             as_of,

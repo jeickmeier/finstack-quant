@@ -117,7 +117,8 @@ to_builder_method!(
 #[wasm_bindgen(js_name = convertibleSpotLadder, unchecked_return_type = "generated.valuations.ConvertibleSpotLadder")]
 pub fn convertible_spot_ladder(
     bond: &JsConvertibleBond,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "readonly number[] | null")] spots: Option<
         JsValue,
@@ -146,7 +147,7 @@ pub fn convertible_spot_ladder(
 
 /// One row per share price of a convertible spot ladder (mirrors Rust `ConvertibleSpotLadder::to_table`).
 ///
-/// Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
+/// Python reaches the same table through `ConvertibleSpotLadder.to_pandas`, `to_polars`, or `to_arrow`.
 /// @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
 /// @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.

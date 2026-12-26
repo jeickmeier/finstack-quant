@@ -19,7 +19,7 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_core::results::{ValuationDetails, ValuationResult};
 use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec};
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use time::macros::date;
 
 const AS_OF: Date = date!(2025 - 06 - 16);
@@ -68,12 +68,7 @@ fn quoted_oas(mut bond: Bond, oas: f64) -> Bond {
 
 fn market(hazard: f64, recovery: f64) -> MarketContext {
     MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.04,
-            AS_OF,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.04, DayCount::Act365F))
         .and_then(|market| {
             market.insert(HazardCurve::flat(
                 "HAZ",

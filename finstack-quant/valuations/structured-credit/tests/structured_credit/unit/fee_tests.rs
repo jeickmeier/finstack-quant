@@ -113,7 +113,8 @@ fn clo(adjust: impl FnOnce(&mut DealFees)) -> StructuredCredit {
     )
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse")
-    .with_standard_fees();
+    .with_standard_fees()
+    .expect("starter fees");
     let mut fees = deal.fees.take().expect("standard fees");
     adjust(&mut fees);
     deal.fees = Some(fees);

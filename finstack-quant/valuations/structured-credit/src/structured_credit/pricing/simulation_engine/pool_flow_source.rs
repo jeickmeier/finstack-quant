@@ -262,6 +262,11 @@ fn target_default_rate(request: &PoolFlowRequest<'_, '_>, spec: &DefaultModelSpe
             break;
         }
     }
+    if !request.months_per_period.is_finite() || request.months_per_period <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "months_per_period must be finite and positive".into(),
+        ));
+    }
     Ok(-(log_survival / request.months_per_period).exp_m1())
 }
 
@@ -368,7 +373,11 @@ impl OasPathFlowSource {
         // martingale correction keeps the mean PV unbiased so the OAS point
         // estimate survived, but the per-path dispersion — and therefore
         // `price_std_error` — measured a risk a CLO does not have.
-        let month = self.as_of.months_until(request.pay_date)? as usize;
+        let month = usize::try_from(self.as_of.months_until(request.pay_date)?).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "OAS scenario payment date cannot precede valuation date".into(),
+            )
+        })?;
         let rate_shift = self
             .rate_shift_path
             .as_ref()
@@ -588,6 +597,8 @@ impl PerNameDefaultEngine {
         self
     }
 
+    /// `path_key` must be a pre-hashed stream key (e.g., via `derive_stream_id`),
+    /// never a sequential path index, so adjacent paths do not collide across periods.
     #[inline]
     fn period_seed(&self, period: usize) -> u64 {
         self.path_key.wrapping_add(period as u64)

@@ -165,7 +165,8 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
 }
 
 fn revolving_credit_market(as_of: Date) -> MarketContext {
-    let disc = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05);
+    let disc =
+        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F);
     let fwd =
         finstack_quant_core::market_data::term_structures::ForwardCurve::builder("USD-SOFR-3M")
             .base_date(as_of)
@@ -262,7 +263,10 @@ fn bench_term_loan_pv(c: &mut Criterion) {
                 let as_of = as_of();
                 let market = MarketContext::new()
                     .insert(discount_forward_curve_support::flat_discount(
-                        "USD-OIS", as_of, 0.05,
+                        "USD-OIS",
+                        as_of,
+                        0.05,
+                        DayCount::Act365F,
                     ))
                     .expect("insert market curve");
                 let maturity = Date::from_calendar_date(2025 + years, Month::January, 1).unwrap();
@@ -378,7 +382,12 @@ fn bench_term_loan_tree(c: &mut Criterion) {
         };
 
         let as_of = as_of();
-        let disc = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05);
+        let disc = discount_forward_curve_support::flat_discount(
+            "USD-OIS",
+            as_of,
+            0.05,
+            DayCount::Act365F,
+        );
         let market = MarketContext::new()
             .insert(disc)
             .expect("insert market curve");
@@ -454,7 +463,10 @@ fn bench_agency_mbs_pv(c: &mut Criterion) {
         let as_of = as_of();
         let market = MarketContext::new()
             .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS", as_of, 0.05,
+                "USD-OIS",
+                as_of,
+                0.05,
+                DayCount::Act365F,
             ))
             .expect("insert market curve");
         let mbs = AgencyMbsPassthrough::example().unwrap();
@@ -479,7 +491,10 @@ fn bench_agency_mbs_pv(c: &mut Criterion) {
         let as_of = as_of();
         let market = MarketContext::new()
             .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS", as_of, 0.05,
+                "USD-OIS",
+                as_of,
+                0.05,
+                DayCount::Act365F,
             ))
             .expect("insert market curve");
         let tba = AgencyTba::example().unwrap();
@@ -509,7 +524,10 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
             let as_of = as_of();
             let market = MarketContext::new()
                 .insert(discount_forward_curve_support::flat_discount(
-                    "USD-OIS", as_of, 0.05,
+                    "USD-OIS",
+                    as_of,
+                    0.05,
+                    DayCount::Act365F,
                 ))
                 .expect("insert market curve");
             let mut mbs = AgencyMbsPassthrough::example().unwrap();
@@ -754,7 +772,8 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
 
 /// Market context for FI TRS: discount, forward, and scalar yield/duration data.
 fn fi_trs_market(as_of: Date) -> MarketContext {
-    let disc = discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05);
+    let disc =
+        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F);
     let fwd =
         finstack_quant_core::market_data::term_structures::ForwardCurve::builder("USD-SOFR-3M")
             .base_date(as_of)
@@ -885,7 +904,10 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
                 let as_of = as_of();
                 let market = MarketContext::new()
                     .insert(discount_forward_curve_support::flat_discount(
-                        "USD-OIS", as_of, 0.05,
+                        "USD-OIS",
+                        as_of,
+                        0.05,
+                        DayCount::Act365F,
                     ))
                     .expect("insert market curve");
                 let front_price = 98.50_f64;

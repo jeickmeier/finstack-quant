@@ -148,7 +148,8 @@ fn build_xi0_from_surface(
     }
 
     let surface = market.get_surface(equity_option.vol_surface_id.as_str())?;
-    super::inputs::equity_surface_clock(&surface, equity_option, as_of, true)?;
+    // Validate Strike axis, BlackLognormal quote type, anchor date, and matching clock.
+    let _clock = super::inputs::equity_surface_clock(&surface, equity_option, as_of, true)?;
 
     // Maturity strip: surface expiries strictly inside (0, t), plus t itself.
     let mut strip: Vec<f64> = surface

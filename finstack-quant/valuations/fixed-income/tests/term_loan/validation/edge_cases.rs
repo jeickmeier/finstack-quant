@@ -14,7 +14,7 @@ use finstack_quant_valuations_fixed_income::term_loan::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn loan_target_and_installments_preserve_the_last_integer_unit() {
@@ -70,7 +70,7 @@ fn test_zero_coupon_loan() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -113,7 +113,7 @@ fn test_very_short_maturity() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -153,7 +153,7 @@ fn test_very_long_maturity() {
         .build()
         .unwrap();
 
-    let disc_curve = flat_discount_curve(0.05, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");
@@ -194,7 +194,7 @@ fn test_negative_rate_environment() {
         .unwrap();
 
     // Negative discount rate
-    let disc_curve = flat_discount_curve(-0.01, as_of, "USD-OIS");
+    let disc_curve = flat_discount("USD-OIS", as_of, -0.01, DayCount::Act360);
     let market = MarketContext::new()
         .insert(disc_curve)
         .expect("insert market curve");

@@ -102,8 +102,23 @@ pub fn execute_waterfall_with_principal_breakdown(
     accrual_fraction: f64,
     payment_date: Date,
 ) -> finstack_quant_core::Result<CmoWaterfallPeriodResult> {
-    let tranches = &waterfall.tranches;
-    for tranche in tranches
+    validate_pac_schedules(waterfall)?;
+    execute_validated_waterfall_with_principal_breakdown(
+        waterfall,
+        scheduled_principal,
+        prepayment_principal,
+        available_interest,
+        collateral_survival,
+        accrual_fraction,
+        payment_date,
+    )
+}
+
+/// Validate every PAC tranche's dated principal schedule once before looping
+/// across payment periods.
+pub(crate) fn validate_pac_schedules(waterfall: &CmoWaterfall) -> finstack_quant_core::Result<()> {
+    for tranche in waterfall
+        .tranches
         .iter()
         .filter(|tranche| tranche.tranche_type == CmoTrancheType::Pac)
     {
@@ -118,6 +133,19 @@ pub fn execute_waterfall_with_principal_breakdown(
             })?
             .validate()?;
     }
+    Ok(())
+}
+
+pub(crate) fn execute_validated_waterfall_with_principal_breakdown(
+    waterfall: &mut CmoWaterfall,
+    scheduled_principal: f64,
+    prepayment_principal: f64,
+    available_interest: f64,
+    collateral_survival: f64,
+    accrual_fraction: f64,
+    payment_date: Date,
+) -> finstack_quant_core::Result<CmoWaterfallPeriodResult> {
+    let tranches = &waterfall.tranches;
     let n = tranches.len();
     let mut remaining_principal = scheduled_principal + prepayment_principal;
     let mut remaining_interest = available_interest;

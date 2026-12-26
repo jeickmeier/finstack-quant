@@ -41,14 +41,17 @@ impl MetricCalculator for LeveredCapRate01Calculator {
         let as_of = context.as_of;
 
         let levered: &LeveredRealEstateEquity = context.instrument_as()?;
+        levered_pricer::validate_currency(levered)?;
         ensure_cap_rate01_applicable(&levered.asset)?;
-        let mut up = levered.clone();
-        up.asset = bumped_cap_rate(&levered.asset, bump)?;
-        let mut down = levered.clone();
-        down.asset = bumped_cap_rate(&levered.asset, -bump)?;
-
-        let pv_up = up.value(market, as_of)?.amount();
-        let pv_down = down.value(market, as_of)?.amount();
+        // `validate_currency` above checks both asset and financing currencies.
+        // Financing PV does not depend on the asset cap rate and cancels out
+        // of the central difference, so only the bumped asset is repriced.
+        let pv_up = bumped_cap_rate(&levered.asset, bump)?
+            .value(market, as_of)?
+            .amount();
+        let pv_down = bumped_cap_rate(&levered.asset, -bump)?
+            .value(market, as_of)?
+            .amount();
 
         Ok((pv_up - pv_down) / (2.0 * bump_bp))
     }

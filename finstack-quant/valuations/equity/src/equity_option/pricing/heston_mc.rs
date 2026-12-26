@@ -10,12 +10,13 @@ use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::payoff::vanilla::European;
+use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::heston_market::{
     DEFAULT_HESTON_MC_PATHS, DEFAULT_HESTON_STEPS_PER_YEAR, HestonMcRequest, price_heston_mc,
 };
+use finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -40,17 +41,17 @@ impl EquityOptionHestonMcPricer {
         }
     }
 
-    /// Price an equity option using Heston Monte Carlo; returns the PV and
-    /// its Monte Carlo standard error (zero for a settled value).
+    /// Price an equity option using Heston Monte Carlo; returns the full
+    /// Monte Carlo estimate (deterministic for a settled value).
     fn price_internal(
         &self,
         inst: &EquityOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<(Money, f64), PricingError> {
+    ) -> std::result::Result<MoneyEstimate, PricingError> {
         let model = ModelKey::MonteCarloHeston;
         match stochastic_vol_inputs(inst, market, as_of, model, "Heston Monte Carlo")? {
-            ModelInputs::Settled(pv) => Ok((pv, 0.0)),
+            ModelInputs::Settled(pv) => Ok(MoneyEstimate::deterministic(pv)),
             ModelInputs::Live(inputs) => self
                 .simulate(inst, market, as_of, inputs)
                 .map_err(|e| model_error(inst, model, e)),
@@ -64,7 +65,7 @@ impl EquityOptionHestonMcPricer {
         market: &MarketContext,
         as_of: Date,
         inputs: EquityOptionInputs,
-    ) -> finstack_quant_core::Result<(Money, f64)> {
+    ) -> finstack_quant_core::Result<MoneyEstimate> {
         let (spot, r, q, t) = (inputs.spot, inputs.r, inputs.q, inputs.t_vol);
         let num_steps = ((t * self.steps_per_year).round() as usize).max(10);
         let time_grid = TimeGrid::uniform(t, num_steps)?;
@@ -129,15 +130,10 @@ impl Pricer for EquityOptionHestonMcPricer {
         as_of: Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         let equity_option = expect_inst::<EquityOption>(instrument, InstrumentType::EquityOption)?;
-        let (pv, stderr) = self.price_internal(equity_option, market, as_of)?;
+        let estimate = self.price_internal(equity_option, market, as_of)?;
 
-        let mut result = ValuationResult::stamped(equity_option.id(), as_of, pv);
-        if stderr > 0.0 {
-            result.measures.insert(
-                finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),
-                stderr,
-            );
-        }
+        let mut result = ValuationResult::stamped(equity_option.id(), as_of, estimate.mean);
+        attach_mc_diagnostics(&mut result, &estimate);
         Ok(result)
     }
 }

@@ -112,11 +112,11 @@ pub(super) fn visit_three_factor_paths(
             sigma,
             spread_sensitivity,
         } => {
-            // Zero (or effectively-zero) volatility is parity mode: pass a
-            // true σ = 0 so the utilization diffusion term vanishes exactly
-            // rather than substituting a tiny placeholder volatility.
-            let is_zero = sigma.abs() < 1e-8;
-            let vol = if is_zero { 0.0 } else { *sigma };
+            // Exact zero volatility is parity mode: pass σ = 0 so the
+            // utilization diffusion term vanishes without silently snapping
+            // small positive volatilities to zero.
+            let is_zero = *sigma == 0.0;
+            let vol = *sigma;
             (
                 UtilizationParams::new(*kappa, *theta, vol)?
                     .with_spread_sensitivity(*spread_sensitivity)?,
@@ -308,6 +308,11 @@ pub(super) fn visit_three_factor_paths(
         .as_ref()
         .map(|m| m.prepare_grid(&time_grid))
         .transpose()?;
+    if payment_dates.windows(2).any(|pair| pair[1] <= pair[0]) {
+        return Err(finstack_quant_core::Error::Validation(
+            "revolving-credit payment_dates must be strictly increasing".into(),
+        ));
+    }
     let obs_indices = obs_times
         .iter()
         .map(|t| time_grid.get_index(t.max(0.0)))
@@ -440,9 +445,10 @@ pub(super) fn visit_three_factor_paths(
     let simulate_path = |z_path: &[f64],
                          sign: f64,
                          z_step: &mut [f64],
+                         state: &mut [f64],
                          mut selected: Option<Box<CapturedPath>>|
      -> Result<GeneratedPath> {
-        let mut state = initial_state.to_vec();
+        state.copy_from_slice(&initial_state);
         // The pricing schedule observes the contractual dates only.
         let mut utilization_path = Vec::with_capacity(num_payment_dates);
         let mut short_rate_path = Vec::with_capacity(num_payment_dates);
@@ -462,7 +468,7 @@ pub(super) fn visit_three_factor_paths(
         if let Some(path) = &mut selected {
             path.simulation_times = time_grid.times().to_vec();
             path.simulation_states = Vec::with_capacity(3 * path.simulation_times.len());
-            path.simulation_states.extend_from_slice(&state);
+            path.simulation_states.extend_from_slice(state);
         }
         let mut centered_rate = 0.0;
         let mut log_bank = 0.0;
@@ -483,7 +489,7 @@ pub(super) fn visit_three_factor_paths(
             // rate and credit-spread dynamics keep stepping.
             let u_frozen = state[0];
             let z_rate = if time_grid.time(i) >= facility_start {
-                disc.step_with_rate_shock(&process, t, dt, &mut state, &z_step[..3])?
+                disc.step_with_rate_shock(&process, t, dt, state, &z_step[..3])?
             } else {
                 // Before commitment only the dated interest-rate model is active.
                 z_step[1]
@@ -518,7 +524,7 @@ pub(super) fn visit_three_factor_paths(
                 credit_spread_path.push(state[2].max(0.0));
             }
             if let Some(path) = &mut selected {
-                path.simulation_states.extend_from_slice(&state);
+                path.simulation_states.extend_from_slice(state);
             }
         }
 
@@ -543,32 +549,49 @@ pub(super) fn visit_three_factor_paths(
     let paths_per_iteration = if use_antithetic { 2 } else { 1 };
     let num_iterations = num_paths;
 
-    let generate_iteration = |iter_idx: usize, sink: Option<&PathRecorder>| {
-        let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
-        // Step-major, one factor block per step: the same draw order as
-        // filling one `num_factors` block per step.
-        let mut z_path = vec![0.0; num_steps * num_factors];
-        for block in z_path.chunks_mut(num_factors.max(1)) {
-            rng.fill_std_normals(block)?;
-        }
-        let mut z_step = vec![0.0; num_factors];
-        [1.0, -1.0][..paths_per_iteration]
-            .iter()
-            .enumerate()
-            .map(|(leg, &sign)| {
-                let id = iter_idx * paths_per_iteration + leg;
-                let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
-                    .then(|| Box::new(CapturedPath::new(id)));
-                simulate_path(&z_path, sign, &mut z_step, selected)
-            })
-            .collect::<Result<Vec<_>>>()
-    };
+    struct WorkerScratch {
+        z_path: Vec<f64>,
+        z_step: Vec<f64>,
+        state: Vec<f64>,
+    }
+
+    let generate_iteration =
+        |scratch: &mut WorkerScratch, iter_idx: usize, sink: Option<&PathRecorder>| {
+            let mut rng = PhiloxRng::with_stream(seed, iter_idx as u64);
+            // Step-major, one factor block per step: the same draw order as
+            // filling one `num_factors` block per step.
+            for block in scratch.z_path.chunks_mut(num_factors.max(1)) {
+                rng.fill_std_normals(block)?;
+            }
+            [1.0, -1.0][..paths_per_iteration]
+                .iter()
+                .enumerate()
+                .map(|(leg, &sign)| {
+                    let id = iter_idx * paths_per_iteration + leg;
+                    let selected = (capture_states && sink.is_some_and(|s| s.includes(id)))
+                        .then(|| Box::new(CapturedPath::new(id)));
+                    simulate_path(
+                        &scratch.z_path,
+                        sign,
+                        &mut scratch.z_step,
+                        &mut scratch.state,
+                        selected,
+                    )
+                })
+                .collect::<Result<Vec<_>>>()
+        };
 
     for start in (0..num_iterations).step_by(chunk_size) {
         let end = start.saturating_add(chunk_size).min(num_iterations);
-        let chunk = finstack_quant_core::parallel::try_map_ordered(start..end, |id| {
-            generate_iteration(id, recorder.as_deref())
-        })?;
+        let chunk = finstack_quant_core::parallel::try_map_ordered_init(
+            start..end,
+            || WorkerScratch {
+                z_path: vec![0.0; num_steps * num_factors],
+                z_step: vec![0.0; num_factors],
+                state: vec![0.0; initial_state.len()],
+            },
+            |scratch, id| generate_iteration(scratch, id, recorder.as_deref()),
+        )?;
         visit(
             chunk.into_iter().flatten().collect(),
             recorder.as_deref_mut(),
@@ -1001,5 +1024,67 @@ mod tests {
             (correlation - 0.698_539_154_201_042_3).abs() < 0.08,
             "utilization/rate correlation={correlation}"
         );
+    }
+
+    #[test]
+    fn visit_three_factor_paths_rejects_non_increasing_payment_dates() {
+        let mut facility = RevolvingCredit::example().expect("facility");
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 };
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder(facility.discount_curve_id.clone())
+                    .base_date(facility.issue_date)
+                    .knots([(0.0, 1.0), (5.0, 0.86)])
+                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                    .build()
+                    .expect("discount curve"),
+            )
+            .expect("insert discount curve");
+        let stoch_spec = StochasticUtilizationSpec {
+            utilization_process: UtilizationProcess::MeanReverting {
+                theta: 0.5,
+                kappa: 1.0,
+                sigma: 0.1,
+                spread_sensitivity: 0.0,
+            },
+            mc_config: None,
+        };
+        let mc_config = McConfig {
+            credit_spread_process: CreditSpreadProcessSpec::Constant(0.01),
+            interest_rate_process: None,
+            correlation_matrix: None,
+            util_credit_corr: None,
+        };
+        let run = RevolvingCreditMcRun {
+            num_paths: 4,
+            seed: 42,
+            antithetic: false,
+        };
+
+        for bad_dates in [
+            vec![date!(2025 - 01 - 01), date!(2025 - 01 - 01)],
+            vec![date!(2025 - 04 - 01), date!(2025 - 01 - 01)],
+        ] {
+            let err = visit_three_factor_paths(
+                ThreeFactorRun {
+                    stoch_spec: &stoch_spec,
+                    run: &run,
+                    mc_config: &mc_config,
+                    facility: &facility,
+                    market: &market,
+                    payment_dates: &bad_dates,
+                    as_of: facility.issue_date,
+                },
+                None,
+                |_, _| Ok(()),
+            )
+            .expect_err("non-increasing payment_dates must fail");
+            assert!(
+                err.to_string().contains("strictly increasing"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }

@@ -544,3 +544,40 @@ fn remote_origin_survival_underflow_still_prices_the_living_claim() {
     let value = price(&bond, &market, as_of).expect("locally conditioned price");
     assert!(value.amount() > 0.0);
 }
+
+#[test]
+fn spread_pair_grid_leaves_base_recovery_factors_empty_when_recovery_is_zero() {
+    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("valid date");
+    let bond = build_test_bond(issue, maturity);
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(issue)
+        .knots([(0.0, 1.0), (5.0, 0.85)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .build()
+        .expect("discount curve");
+    let zero_recovery_hazard = build_flat_hazard("USD-CREDIT", issue, 0.02, 0.0);
+    let positive_recovery_hazard = build_flat_hazard("USD-CREDIT", issue, 0.02, 0.4);
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(zero_recovery_hazard.clone())
+        .expect("insert hazard");
+    let prepared = PreparedHazardBond::prepare(&bond, &market, issue).expect("prepare");
+    let disc_grid = prepared
+        .get_discount_grid(market.get_discount("USD-OIS").expect("disc"))
+        .expect("disc grid");
+    let zero_haz_grid = prepared
+        .get_hazard_grid(Arc::new(zero_recovery_hazard))
+        .expect("zero hazard grid");
+    let zero_pair = prepared.build_spread_pair_grid(&disc_grid, &zero_haz_grid);
+    assert!(zero_pair.base_recovery_factors.is_empty());
+
+    let pos_haz_grid = prepared
+        .get_hazard_grid(Arc::new(positive_recovery_hazard))
+        .expect("pos hazard grid");
+    let pos_pair = prepared.build_spread_pair_grid(&disc_grid, &pos_haz_grid);
+    assert_eq!(pos_pair.base_recovery_factors.len(), prepared.steps);
+}

@@ -171,7 +171,7 @@ impl VanillaSwaptionUnderlier {
 
 pub(super) fn vanilla_underlier(
     underlier: VanillaSwaptionUnderlier,
-) -> (FixedLegSpec, FloatLegSpec) {
+) -> Result<(FixedLegSpec, FloatLegSpec)> {
     let calendar = underlier.calendar_id.as_ref().map(ToString::to_string);
     let fixed = FixedLegSpec {
         discount_curve_id: underlier.discount_curve_id.clone(),
@@ -190,9 +190,7 @@ pub(super) fn vanilla_underlier(
     let compounding =
         finstack_quant_valuations_core::instruments::pricing::overnight_conventions::compounding_from_index_id(
             underlier.forward_curve_id.as_str(),
-        )
-        .ok()
-        .flatten()
+        )?
         .unwrap_or(FloatingLegCompounding::Simple);
     let float = FloatLegSpec {
         discount_curve_id: underlier.discount_curve_id,
@@ -214,7 +212,7 @@ pub(super) fn vanilla_underlier(
         payment_lag_days: 0,
         end_of_month: false,
     };
-    (fixed, float)
+    Ok((fixed, float))
 }
 
 impl Swaption {
@@ -326,7 +324,7 @@ impl Swaption {
                 swap_end,
                 discount_curve_id,
                 CurveId::new("USD-OIS"),
-            ));
+            ))?;
         Ok(Self {
             id: InstrumentId::new("SWPN-1Yx5Y-USD"),
             option_type: OptionType::Call,
@@ -1077,7 +1075,7 @@ fn single_curve_float_leg_pv(
             as_of,
             period.payment_date,
         )?;
-        float_leg.add((df_start / df_end - 1.0 + spread * tau) * df_pay)?;
+        float_leg.add(((df_start - df_end) / df_end + spread * tau) * df_pay)?;
         annuity.add(tau * df_pay)?;
     }
     Ok((float_leg.get_total()?, annuity.get_total()?))

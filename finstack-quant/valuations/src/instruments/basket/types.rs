@@ -137,8 +137,6 @@ pub struct Basket {
     /// on a basket whose NAV is 150.40 per unit is worth USD 150.4m. The
     /// currency must equal `reporting_currency`.
     pub notional: Money,
-    /// Discount curve identifier for present value calculations
-    pub discount_curve_id: finstack_quant_core::types::CurveId,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -206,7 +204,6 @@ impl Basket {
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
             .notional(Money::from((1_000_000_i64, Currency::USD)))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()
@@ -227,12 +224,19 @@ impl Basket {
         validation::require_with(!self.constituents.is_empty(), || {
             "basket must contain at least one constituent".to_string()
         })?;
-        validation::require_with(
-            self.constituents.iter().all(|constituent| {
-                constituent.weight.is_finite() && constituent.units.is_none_or(f64::is_finite)
-            }),
-            || "basket constituent weights and units must be finite".to_string(),
-        )?;
+        let mut seen_ids = std::collections::BTreeSet::new();
+        for constituent in &self.constituents {
+            validation::require_with(seen_ids.insert(constituent.id.as_str()), || {
+                format!("duplicate basket constituent id '{}'", constituent.id)
+            })?;
+            validation::require_with(
+                constituent.weight.is_finite() && constituent.units.is_none_or(f64::is_finite),
+                || "basket constituent weights and units must be finite".to_string(),
+            )?;
+            if let ConstituentReference::Instrument(instrument) = &constituent.reference {
+                instrument.validate_for_pricing()?;
+            }
+        }
         validation::require_with(
             self.expense_ratio.is_finite() && self.expense_ratio >= 0.0,
             || "basket expense_ratio must be finite and nonnegative".to_string(),
@@ -271,7 +275,6 @@ impl Instrument for Basket {
         &self,
     ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
         let mut deps = crate::instruments::MarketDependencies::new();
-        deps.add_discount_curve(self.discount_curve_id.clone());
         for constituent in &self.constituents {
             match &constituent.reference {
                 ConstituentReference::Instrument(instrument) => deps.merge(
@@ -332,7 +335,6 @@ mod tests {
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
             notional: Money::from((1_000_000_i64, Currency::USD)),
-            discount_curve_id: "USD-OIS".into(),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -374,7 +376,6 @@ mod tests {
             expense: BasketExpense::None,
             reporting_currency: Currency::USD,
             notional: Money::from((1_000_000_i64, Currency::USD)),
-            discount_curve_id: "USD-OIS".into(),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -402,10 +403,7 @@ mod tests {
         let deps =
             crate::instruments::Instrument::market_dependencies(&basket).expect("dependencies");
 
-        assert_eq!(
-            deps.curves.discount_curves.as_slice(),
-            &[basket.discount_curve_id]
-        );
+        assert!(deps.curves.discount_curves.is_empty());
         assert_eq!(
             deps.market_scalar_ids,
             vec!["AAPL-SPOT".to_string(), "UST10Y-PRICE".to_string()]
@@ -506,5 +504,33 @@ mod tests {
             .constituents
             .push(quoted_equity_constituent("THIRD", 20.0, 3.0));
         assert_current_definition(&basket, &market, 140.0);
+    }
+
+    #[test]
+    fn basket_validate_rejects_duplicate_constituent_ids() {
+        let mut basket = Basket::example().expect("example");
+        basket.constituents[1].id = basket.constituents[0].id.clone();
+
+        let err = basket
+            .validate()
+            .expect_err("duplicate constituent IDs must fail validation");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("duplicate basket constituent id")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn basket_validate_rejects_invalid_embedded_instrument() {
+        let mut basket = Basket::example().expect("example");
+        basket.constituents = vec![quoted_equity_constituent("BAD-EQ", -10.0, 1.0)];
+
+        let err = basket
+            .validate()
+            .expect_err("invalid embedded instrument must fail basket validation");
+        assert!(
+            matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("quoted_spot")),
+            "unexpected error: {err:?}"
+        );
     }
 }

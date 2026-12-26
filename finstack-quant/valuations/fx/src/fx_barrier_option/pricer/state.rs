@@ -6,6 +6,7 @@ use crate::market_inputs::{
 };
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::PayoutTiming;
 use finstack_quant_models::closed_form::bs_price;
@@ -81,27 +82,6 @@ pub(super) fn expired_barrier_value_per_unit(
     ))
 }
 
-fn seasoned_breached_value_per_unit(
-    inst: &FxBarrierOption,
-    inputs: &FxOptionInputs,
-) -> finstack_quant_core::Result<f64> {
-    if inst.barrier_type.is_knock_in() {
-        return bs_price(&OptionMarketParams {
-            spot: inputs.spot,
-            strike: inst.strike,
-            rate: inputs.r_domestic,
-            dividend_yield: inputs.r_foreign,
-            volatility: inputs.sigma,
-            time_to_expiry: inputs.t,
-            option_type: inst.option_type,
-        });
-    }
-    Ok(match inst.rebate_terms_per_unit() {
-        Some((rebate, PayoutTiming::AtExpiry)) => rebate * inputs.df_domestic,
-        Some((_, PayoutTiming::AtHit)) | None => 0.0,
-    })
-}
-
 /// FX spot from the `fx_spot_id` scalar when set, else the FX matrix.
 pub(crate) fn resolve_fx_spot(
     inst: &FxBarrierOption,
@@ -160,8 +140,8 @@ pub(super) enum BarrierState {
     Live(FxOptionInputs),
 }
 
-/// Resolve spot once, then settle expired and breached contracts or return
-/// the live inputs both pricers price from.
+/// Settle expired and knocked-out contracts without requiring volatility inputs,
+/// otherwise resolve spot and market inputs for knocked-in or live pricing.
 pub(super) fn barrier_state(
     inst: &FxBarrierOption,
     curves: &MarketContext,
@@ -170,17 +150,38 @@ pub(super) fn barrier_state(
     let t = inst
         .day_count
         .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
-    let spot = resolve_fx_spot(inst, curves, as_of)?;
     if t <= 0.0 {
+        let spot = resolve_fx_spot(inst, curves, as_of)?;
         return Ok(BarrierState::Fixed(expired_barrier_value_per_unit(
             inst, spot,
         )?));
     }
+    // Knocked-out contracts have no volatility or FX spot exposure; only an
+    // at-expiry rebate requires the domestic discount factor.
+    if inst.observed_barrier_breached == Some(true) && inst.barrier_type.is_knock_out() {
+        let value = match inst.rebate_terms_per_unit() {
+            Some((rebate, PayoutTiming::AtExpiry)) => {
+                let df_domestic = curves
+                    .get_discount(inst.domestic_discount_curve_id.as_str())?
+                    .df_between_dates(as_of, inst.expiry)?;
+                rebate * df_domestic
+            }
+            Some((_, PayoutTiming::AtHit)) | None => 0.0,
+        };
+        return Ok(BarrierState::Fixed(value));
+    }
+    let spot = resolve_fx_spot(inst, curves, as_of)?;
     let inputs = collect_fx_barrier_inputs(inst, curves, as_of, spot)?;
     if inst.observed_barrier_breached == Some(true) {
-        return Ok(BarrierState::Fixed(seasoned_breached_value_per_unit(
-            inst, &inputs,
-        )?));
+        return Ok(BarrierState::Fixed(bs_price(&OptionMarketParams {
+            spot: inputs.spot,
+            strike: inst.strike,
+            rate: inputs.r_domestic,
+            dividend_yield: inputs.r_foreign,
+            volatility: inputs.sigma,
+            time_to_expiry: inputs.t,
+            option_type: inst.option_type,
+        })?));
     }
     Ok(BarrierState::Live(inputs))
 }

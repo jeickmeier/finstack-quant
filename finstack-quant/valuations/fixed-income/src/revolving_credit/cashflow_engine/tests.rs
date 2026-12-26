@@ -394,3 +394,40 @@ fn terminal_principal_uses_adjusted_payment_date_without_extra_accrual() {
     assert!((interest.get_accrual_factor() - 1.0).abs() < 1e-12);
     assert!((interest.get_amount().amount() - 50_000.0).abs() < 1e-8);
 }
+
+#[test]
+fn three_factor_path_data_round_trips_and_refuses_unknown_fields() {
+    let path = ThreeFactorPathData {
+        utilization_path: vec![0.4, 0.6],
+        short_rate_path: vec![0.04, 0.045],
+        credit_spread_path: vec![0.015, 0.018],
+        time_points: vec![0.0, 0.5],
+        payment_dates: vec![
+            Date::from_calendar_date(2025, Month::January, 1).expect("date"),
+            Date::from_calendar_date(2025, Month::July, 2).expect("date"),
+        ],
+        bank_discounts: Some(vec![
+            (
+                Date::from_calendar_date(2025, Month::January, 1).expect("date"),
+                1.0,
+            ),
+            (
+                Date::from_calendar_date(2025, Month::July, 2).expect("date"),
+                0.98,
+            ),
+        ]),
+    };
+    let json = serde_json::to_string(&path).expect("serialize");
+    let parsed: ThreeFactorPathData = serde_json::from_str(&json).expect("deserialize");
+    assert_eq!(parsed.utilization_path, path.utilization_path);
+    assert_eq!(parsed.short_rate_path, path.short_rate_path);
+    assert_eq!(parsed.credit_spread_path, path.credit_spread_path);
+    assert_eq!(parsed.time_points, path.time_points);
+    assert_eq!(parsed.payment_dates, path.payment_dates);
+    assert_eq!(parsed.bank_discounts, path.bank_discounts);
+
+    let extra = json.replacen('{', "{\"extra\":1,", 1);
+    let err = serde_json::from_str::<ThreeFactorPathData>(&extra)
+        .expect_err("unknown field must be rejected");
+    assert!(err.to_string().contains("unknown field"), "{err}");
+}

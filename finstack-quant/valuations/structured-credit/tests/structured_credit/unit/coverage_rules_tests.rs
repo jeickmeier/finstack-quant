@@ -25,7 +25,7 @@ use time::Month;
 use time::macros::date;
 
 use super::instrument_pool_tests::{DealSpec, deal_with};
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 fn d(y: i32, m: u8, day: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).expect("month"), day).expect("date")
@@ -444,7 +444,7 @@ fn bond_deal(rules: Option<CoverageRules>) -> StructuredCredit {
 fn nr_haircut_leaves_instrument_collateral_at_par() {
     let closing = date!(2024 - 01 - 15);
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.03, closing, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", closing, 0.03, DayCount::Act360))
         .expect("insert market curve");
     let first_principal = |deal: &StructuredCredit| -> Date {
         let run = deal.run_simulation(&market, closing).expect("run");

@@ -239,6 +239,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(ConvertibleBond);
 ///   drift sensitivity while the implied credit spread narrows by the bump;
 ///   the DV01 metric (parallel, all curves) is the full parallel-rate number.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConvertibleGreeks {
     /// Instrument price
     pub price: f64,
@@ -1224,5 +1225,30 @@ mod tests {
                 .to_string()
                 .contains("inconsistent")
         );
+    }
+
+    #[test]
+    fn convertible_greeks_round_trips_and_refuses_unknown_fields() {
+        let greeks = ConvertibleGreeks {
+            price: 105.25,
+            delta: 0.62,
+            gamma: 0.015,
+            vega: 0.42,
+            theta: -0.03,
+            rho: -0.18,
+        };
+        let json = serde_json::to_string(&greeks).expect("serialize");
+        let parsed: ConvertibleGreeks = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed.price, greeks.price);
+        assert_eq!(parsed.delta, greeks.delta);
+        assert_eq!(parsed.gamma, greeks.gamma);
+        assert_eq!(parsed.vega, greeks.vega);
+        assert_eq!(parsed.theta, greeks.theta);
+        assert_eq!(parsed.rho, greeks.rho);
+
+        let extra = json.replacen('{', "{\"extra\":1,", 1);
+        let err = serde_json::from_str::<ConvertibleGreeks>(&extra)
+            .expect_err("unknown field must be rejected");
+        assert!(err.to_string().contains("unknown field"), "{err}");
     }
 }

@@ -321,6 +321,36 @@ fn compile_floating_bond_view(
     )))
 }
 
+fn fold_floating_coupons(
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    first_date: Option<Date>,
+    coupon_dates: &[Date],
+    mut visit: impl FnMut(usize, Date, f64) -> finstack_quant_core::Result<()>,
+) -> finstack_quant_core::Result<()> {
+    let Some(first_date) = first_date else {
+        return Ok(());
+    };
+    let mut idx = 0_usize;
+    for cf in schedule.get_flows() {
+        if cf.get_kind() != CFKind::Floating || cf.get_date() < first_date {
+            continue;
+        }
+        if idx >= coupon_dates.len() || cf.get_date() != coupon_dates[idx] {
+            return Err(finstack_quant_core::Error::Validation(
+                "projected floating schedule mismatch".into(),
+            ));
+        }
+        visit(idx, cf.get_date(), cf.get_amount().amount())?;
+        idx += 1;
+    }
+    if idx != coupon_dates.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "projected floating schedule length mismatch".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl CompiledBondFloatView {
     fn extract_schedule_flows(
         &self,
@@ -328,27 +358,15 @@ impl CompiledBondFloatView {
     ) -> finstack_quant_core::Result<Vec<(Date, f64)>> {
         let mut out = Vec::with_capacity(self.coupon_dates.len() + self.non_float_flows.len());
         out.extend_from_slice(&self.non_float_flows);
-        let Some(first_date) = self.first_coupon_date else {
-            return Ok(out);
-        };
-        let mut idx = 0_usize;
-        for cf in schedule.get_flows() {
-            if cf.get_kind() != CFKind::Floating || cf.get_date() < first_date {
-                continue;
-            }
-            if idx >= self.coupon_dates.len() || cf.get_date() != self.coupon_dates[idx] {
-                return Err(finstack_quant_core::Error::Validation(
-                    "projected floating schedule mismatch".into(),
-                ));
-            }
-            out.push((cf.get_date(), cf.get_amount().amount()));
-            idx += 1;
-        }
-        if idx != self.coupon_dates.len() {
-            return Err(finstack_quant_core::Error::Validation(
-                "projected floating schedule length mismatch".into(),
-            ));
-        }
+        fold_floating_coupons(
+            schedule,
+            self.first_coupon_date,
+            &self.coupon_dates,
+            |_, date, amount| {
+                out.push((date, amount));
+                Ok(())
+            },
+        )?;
         Ok(out)
     }
 
@@ -413,26 +431,12 @@ impl CompiledBondFloatView {
                 let schedule = Bond::project_cashflow_plan(plan, market, as_of)?;
                 let mut acc = NeumaierAccumulator::default();
                 acc.add(non_float_pv)?;
-                if let Some(first_date) = self.first_coupon_date {
-                    let mut idx = 0_usize;
-                    for cf in schedule.get_flows() {
-                        if cf.get_kind() != CFKind::Floating || cf.get_date() < first_date {
-                            continue;
-                        }
-                        if idx >= coupon_dfs.len() || cf.get_date() != self.coupon_dates[idx] {
-                            return Err(finstack_quant_core::Error::Validation(
-                                "projected floating schedule mismatch".into(),
-                            ));
-                        }
-                        acc.add(cf.get_amount().amount() * coupon_dfs[idx])?;
-                        idx += 1;
-                    }
-                    if idx != coupon_dfs.len() {
-                        return Err(finstack_quant_core::Error::Validation(
-                            "projected floating schedule length mismatch".into(),
-                        ));
-                    }
-                }
+                fold_floating_coupons(
+                    &schedule,
+                    self.first_coupon_date,
+                    &self.coupon_dates,
+                    |idx, _, amount| acc.add(amount * coupon_dfs[idx]),
+                )?;
                 acc.get_total()
             }
             (true, true) => {
@@ -517,17 +521,14 @@ impl BondRateView {
                 .has_price_driver();
 
         let mut base_pv: Option<f64> = None;
-        let floating = bond.cashflow_spec.floating_rate_spec().map(|spec| {
+        let floating = if let Some(spec) = bond.cashflow_spec.floating_rate_spec() {
             let projection = &spec.forward_curve_id;
             let source = market
                 .get_overnight_projection_source(projection)
                 .unwrap_or(projection)
                 .clone();
             let (compiled, compiled_pv) = if can_direct_discount {
-                match compile_floating_bond_view(bond, schedule.as_ref(), market, as_of, &source)
-                    .ok()
-                    .flatten()
-                {
+                match compile_floating_bond_view(bond, schedule.as_ref(), market, as_of, &source)? {
                     Some((view, pv)) => (Some(view), pv),
                     None => (None, None),
                 }
@@ -537,7 +538,7 @@ impl BondRateView {
             if compiled_pv.is_some() {
                 base_pv = compiled_pv;
             }
-            Arc::new(FloatingProjection {
+            Some(Arc::new(FloatingProjection {
                 plan,
                 source,
                 conditioned: market
@@ -545,8 +546,10 @@ impl BondRateView {
                     .is_ok_and(|curve| curve.base_date() != as_of)
                     .then(OnceLock::new),
                 compiled,
-            })
-        });
+            }))
+        } else {
+            None
+        };
 
         let direct_fixed = if can_direct_discount
             && floating.is_none()
@@ -713,44 +716,30 @@ fn triangular_integral(
     prev: Option<f64>,
     target: f64,
     next: Option<f64>,
-) -> f64 {
-    let flat = -rate;
-    let mut sum = NeumaierAccumulator::default();
-    if let Some(p) = prev {
-        if t <= p {
-            return 0.0;
+) -> finstack_quant_core::Result<f64> {
+    let weight = if let Some(p) = prev
+        && t <= p
+    {
+        return Ok(0.0);
+    } else if t < target {
+        match prev {
+            Some(p) => (t - p) / (target - p),
+            None => 1.0,
         }
-        let _ = sum.add(0.0);
-        let coeff_up = -rate / (target - p);
-        let val_p = coeff_up * (2.0 * p - p);
-        let slope_p = 2.0 * coeff_up;
-        if t < target {
-            let width = t - p;
-            let _ = sum.add(width * (val_p + 0.5 * slope_p * width));
-            return sum.get_total().unwrap_or(0.0);
-        }
-        let width_up = target - p;
-        let _ = sum.add(width_up * (val_p + 0.5 * slope_p * width_up));
     } else {
-        if t < target {
-            return t * flat;
+        match next {
+            Some(n) if t >= n => return Ok(0.0),
+            Some(n) => (n - t) / (n - target),
+            None => 1.0,
         }
-        let _ = sum.add(target * flat);
+    };
+    let val = -t * rate * weight;
+    if !val.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "non-finite triangular key-rate integral".into(),
+        ));
     }
-    if let Some(n) = next {
-        if t >= n {
-            return 0.0;
-        }
-        let coeff_dn = rate / (n - target);
-        let val_t = coeff_dn * (2.0 * target - n);
-        let slope_t = 2.0 * coeff_dn;
-        let width = t - target;
-        let _ = sum.add(width * (val_t + 0.5 * slope_t * width));
-    } else {
-        let width = t - target;
-        let _ = sum.add(width * flat);
-    }
-    sum.get_total().unwrap_or(0.0)
+    Ok(val)
 }
 
 fn analytical_disc_series(
@@ -817,8 +806,8 @@ fn analytical_disc_series(
             } else {
                 let amount = dated_flows[idx].1;
                 let base_df = base_dfs[idx];
-                let exp_up = triangular_integral(t, rate_up, prev, target_time, next);
-                let exp_dn = triangular_integral(t, rate_dn, prev, target_time, next);
+                let exp_up = triangular_integral(t, rate_up, prev, target_time, next)?;
+                let exp_dn = triangular_integral(t, rate_dn, prev, target_time, next)?;
                 let df_up = base_df * exp_up.exp();
                 let df_dn = base_df * exp_dn.exp();
                 up_acc.add(amount * df_up)?;
@@ -1048,8 +1037,14 @@ fn try_fast_float_bond_bucketed_dv01(
         let series_id = finstack_quant_core::market_data::fixings::fixing_series_id(
             rate_spec.index_id.as_str(),
         );
-        if let Ok(series) = context.curves.get_series(series_id.as_str()) {
-            minimal_market = minimal_market.insert_series(series.clone());
+        match context.curves.get_series(series_id.as_str()) {
+            Ok(series) => {
+                minimal_market = minimal_market.insert_series(series.clone());
+            }
+            Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+                ..
+            })) => {}
+            Err(err) => return Err(err),
         }
     }
 
@@ -1063,28 +1058,12 @@ fn try_fast_float_bond_bucketed_dv01(
         let schedule = Bond::project_cashflow_plan(&float.plan, &bumped_ctx, as_of)?;
         let mut acc = NeumaierAccumulator::default();
         acc.add(compiled.base_non_float_pv)?;
-        if let Some(first_date) = compiled.first_coupon_date {
-            let mut idx = 0_usize;
-            for cf in schedule.get_flows() {
-                if cf.get_kind() != CFKind::Floating || cf.get_date() < first_date {
-                    continue;
-                }
-                if idx >= compiled.base_coupon_dfs.len()
-                    || cf.get_date() != compiled.coupon_dates[idx]
-                {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "projected floating schedule mismatch".into(),
-                    ));
-                }
-                acc.add(cf.get_amount().amount() * compiled.base_coupon_dfs[idx])?;
-                idx += 1;
-            }
-            if idx != compiled.base_coupon_dfs.len() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "projected floating schedule length mismatch".into(),
-                ));
-            }
-        }
+        fold_floating_coupons(
+            &schedule,
+            compiled.first_coupon_date,
+            &compiled.coupon_dates,
+            |idx, _, amount| acc.add(amount * compiled.base_coupon_dfs[idx]),
+        )?;
         acc.get_total()
     };
 

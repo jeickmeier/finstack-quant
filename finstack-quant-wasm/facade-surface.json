@@ -5898,6 +5898,8 @@
       "assetPoolWac",
       "assetPoolWeightedAvgMaturity",
       "assetPoolWeightedAvgSpreadBp",
+      "assetPoolWithAccounts",
+      "assetPoolWithInstruments",
       "assetPoolWithReserve",
       "bondBreakevenLadder",
       "bondBreakevenLadderTable",
@@ -6137,6 +6139,7 @@
       "marketDependencies",
       "price",
       "project",
+      "synthesizedDeal",
       "synthesizedDealJson",
       "toBuilder",
       "toDict",
@@ -7930,7 +7933,6 @@
       "attributes",
       "constituents",
       "defaultModel",
-      "discountCurveId",
       "expense",
       "expenseRatio",
       "expiry",
@@ -7951,7 +7953,6 @@
       "attributes",
       "build",
       "constituents",
-      "discountCurveId",
       "expense",
       "expenseRatio",
       "free",
@@ -9508,7 +9509,6 @@
     "methods": [
       "createWaterfall",
       "disableStochastic",
-      "enableStochastic",
       "equityMetrics",
       "free",
       "marketDependencies",
@@ -10507,7 +10507,13 @@
   "valuations.instruments.poolAssetFloatingRateLoan": {
     "kind": "function"
   },
+  "valuations.instruments.assetPoolWithInstruments": {
+    "kind": "function"
+  },
   "valuations.instruments.assetPoolWithReserve": {
+    "kind": "function"
+  },
+  "valuations.instruments.assetPoolWithAccounts": {
     "kind": "function"
   },
   "valuations.instruments.assetPoolTotalBalance": {

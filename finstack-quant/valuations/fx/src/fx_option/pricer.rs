@@ -8,6 +8,7 @@ use crate::market_inputs::{
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price};
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
@@ -296,6 +297,12 @@ pub(crate) fn compute_greeks(
             "live FX option Greeks are unavailable at zero expiry".into(),
         ));
     }
+    let spot_base_df = match inst.spot_basis {
+        crate::FxSpotBasis::Cash => 1.0,
+        crate::FxSpotBasis::ValueDate { date } => curves
+            .get_discount(inst.foreign_discount_curve_id.as_str())?
+            .df_between_dates(as_of, date)?,
+    };
     if inst.strike.abs() < STRIKE_ZERO_TOL {
         // A positive-time zero-strike call receives the underlying.
         let call_probability = 1.0;
@@ -315,9 +322,9 @@ pub(crate) fn compute_greeks(
             delta: delta * scale * spot_conversion,
             delta_forward: signed_probability * scale,
             delta_premium_adjusted_spot: if premium_in_base {
-                inst.strike / spot * domestic_df * signed_probability * scale
+                inst.strike / spot * domestic_df * signed_probability * scale / spot_base_df
             } else {
-                delta * scale
+                delta * scale / spot_base_df
             },
             delta_premium_adjusted_forward: if premium_in_base {
                 inst.strike / forward * signed_probability * scale
@@ -362,9 +369,9 @@ pub(crate) fn compute_greeks(
     };
     let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
     let delta_premium_adjusted_spot_unit = if premium_in_base {
-        (inst.strike / spot) * exp_rd_t * signed_cdf_d2
+        (inst.strike / spot) * exp_rd_t * signed_cdf_d2 / spot_base_df
     } else {
-        greeks_unit.get_delta()
+        greeks_unit.get_delta() / spot_base_df
     };
     let forward = spot * ((r_d - r_f) * t).exp();
     let delta_premium_adjusted_forward_unit = if premium_in_base {
@@ -887,5 +894,100 @@ mod delegation_tests {
         let market = build_market(as_of);
         let pv = compute_pv(&option, &market, as_of).expect("deep OTM PV should not overflow");
         assert_eq!(pv, Money::from((0_i64, Currency::USD)));
+    }
+
+    #[test]
+    fn value_date_spot_deltas_match_fx_vanilla_delta_adr() {
+        use crate::FxSpotBasis;
+        use crate::fx_option::{FxOptionDelivery, FxOptionPosition};
+        use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+
+        let as_of = date!(2025 - 01 - 01);
+        let spot_date = date!(2025 - 01 - 03);
+        let expiry = date!(2025 - 06 - 30);
+        let delivery = date!(2025 - 07 - 02);
+        let t_spot = 2.0 / 360.0;
+        let t_delivery = 182.0 / 360.0;
+
+        let mut market = build_market(as_of);
+        for (id, knots) in [
+            ("USD-OIS", [(0.0, 1.0), (t_spot, 0.98), (t_delivery, 0.94)]),
+            ("EUR-OIS", [(0.0, 1.0), (t_spot, 0.99), (t_delivery, 0.96)]),
+        ] {
+            let curve = DiscountCurve::builder(id)
+                .base_date(as_of)
+                .day_count(DayCount::Act360)
+                .knots(knots)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("adr curve");
+            market.insert_mut(curve).expect("insert curve");
+        }
+
+        let mut call = build_option(expiry);
+        call.day_count = DayCount::Act360;
+        call.strike = 1.21;
+        call.spot_basis = FxSpotBasis::ValueDate { date: spot_date };
+        call.delivery = FxOptionDelivery::Physical {
+            date: delivery,
+            position: FxOptionPosition::Long,
+            exercised: None,
+        };
+        call.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_implied_volatility(0.20);
+
+        // Reference values from docs/decisions/financial/valuations-fx-and-exotics/fx-vanilla-delta.md:134-149.
+        let pv = compute_pv(&call, &market, as_of).expect("call pv").amount();
+        assert!((pv - 65_693.688_967).abs() < 1e-5, "pv={pv}");
+
+        let quote_premium = compute_greeks(&call, &market, as_of).expect("quote-premium greeks");
+        assert!(
+            (quote_premium.delta - 508_890.365_658).abs() < 1e-5,
+            "delta={}",
+            quote_premium.delta
+        );
+        assert!(
+            (quote_premium.delta_premium_adjusted_spot - 519_275.883_324).abs() < 1e-5,
+            "delta_spot={}",
+            quote_premium.delta_premium_adjusted_spot
+        );
+        assert!(
+            (quote_premium.delta_forward - 535_503.254_678).abs() < 1e-5,
+            "delta_forward={}",
+            quote_premium.delta_forward
+        );
+
+        let mut base_premium_call = call.clone();
+        base_premium_call.delta_convention = FxDeltaConvention::new(Currency::EUR);
+        let base_premium =
+            compute_greeks(&base_premium_call, &market, as_of).expect("base-premium greeks");
+        assert!(
+            (base_premium.delta_premium_adjusted_spot - 463_413.902_910).abs() < 1e-5,
+            "premium_adjusted_spot={}",
+            base_premium.delta_premium_adjusted_spot
+        );
+        assert!(
+            (base_premium.delta_premium_adjusted_forward - 477_895.587_376).abs() < 1e-5,
+            "premium_adjusted_forward={}",
+            base_premium.delta_premium_adjusted_forward
+        );
+
+        // Zero-strike ValueDate call (cash-settled, quote-currency premium; delivery=182/360 => df_for=0.96):
+        // delta = 1_000_000 * 0.96 * (0.98 / 0.99), delta_spot = 1_000_000 * 0.96 / 0.99.
+        call.delivery = FxOptionDelivery::CashAtExpiry;
+        call.expiry = delivery;
+        call.strike = 0.0;
+        let zero_strike = compute_greeks(&call, &market, as_of).expect("zero-strike greeks");
+        assert!(
+            (zero_strike.delta - 950_303.030_303_030_3).abs() < 1e-6,
+            "zero-strike delta={}",
+            zero_strike.delta
+        );
+        assert!(
+            (zero_strike.delta_premium_adjusted_spot - 969_696.969_696_969_7).abs() < 1e-6,
+            "zero-strike delta_spot={}",
+            zero_strike.delta_premium_adjusted_spot
+        );
     }
 }

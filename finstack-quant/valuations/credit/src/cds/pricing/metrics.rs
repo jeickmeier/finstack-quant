@@ -13,6 +13,7 @@ use crate::constants::numerical;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Schedule, StubKind, Tenor};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::{Error, Result};
 
@@ -351,7 +352,7 @@ fn grid_annuity(
         None
     };
 
-    let mut annuity = 0.0;
+    let mut annuity = NeumaierAccumulator::new();
     for period in periods {
         if !crate::cds::cash_is_eligible(
             period.payment_date,
@@ -382,7 +383,7 @@ fn grid_annuity(
             include_aod,
         )?;
     }
-    Ok(annuity)
+    annuity.get_total()
 }
 
 /// Risky PV01: PV of 1bp of running premium on the notional, on the

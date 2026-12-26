@@ -1415,9 +1415,9 @@ class CreditModelConfig(TypedDict):
     """
     Optional correlation structure for stochastic modeling.
     """
-    default_spec: NotRequired[DefaultModelSpec]
+    default_spec: DefaultModelSpec
     """
-    Default model specification.
+    Required deterministic default model specification.
     """
     delinquency: NotRequired[DelinquencyModel | None]
     """
@@ -1426,13 +1426,13 @@ class CreditModelConfig(TypedDict):
     feeds the first delinquency bucket and only the roll out of the last
     bucket charges off. See [`DelinquencyModel`].
     """
-    prepayment_spec: NotRequired[PrepaymentModelSpec]
+    prepayment_spec: PrepaymentModelSpec
     """
-    Prepayment model specification.
+    Required deterministic prepayment model specification.
     """
-    recovery_spec: NotRequired[RecoveryModelSpec]
+    recovery_spec: RecoveryModelSpec
     """
-    Recovery model specification.
+    Required deterministic recovery model specification.
     """
     stochastic_default_spec: NotRequired[StochasticDefaultSpec | None]
     """
@@ -2205,8 +2205,8 @@ class NdfTradeDateParams(TypedDict):
     """
     fixing_offset_days: int
     """
-    Joint business days from fixing to maturity (typically 2); a negative
-    value places the fixing after maturity's unadjusted date.
+    Joint business days from fixing to maturity (typically 2); must be
+    non-negative (negative values are rejected by validation).
     """
     id: Id
     """
@@ -4326,7 +4326,7 @@ class PoolReportDict(TypedDict):
     """
     warf: NotRequired[float | None]
     """
-    Moody's weighted-average rating factor, the number `CloWarfCalculator`
+    Moody's weighted-average rating factor, the number the `clo_warf` metric
     and `PeriodDiagnostics::warf` report: weighted by balance over the
     performing rows only (defaulted and non-positive-balance rows are out of
     both numerator and denominator). An unrated asset takes the Moody's table

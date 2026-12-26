@@ -10,17 +10,15 @@ use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, R
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, BalloonSpec, CmbsDscrCalculator, DealFees, DealType, NonWaterfallSource,
-    PenaltyStep, PeriodDiagnostics, PoolAsset, PrepaymentPenalty, SpecialServicingSpec,
-    StructuredCredit, Tranche, TrancheStructure,
+    AssetPool, AssetType, BalloonSpec, DealFees, DealType, NonWaterfallSource, PenaltyStep,
+    PeriodDiagnostics, PoolAsset, PrepaymentPenalty, SpecialServicingSpec, StructuredCredit,
+    Tranche, TrancheStructure,
 };
-use std::sync::Arc;
 use time::Month;
 
 fn d(y: i32, m: u8, day: u8) -> Date {
@@ -58,7 +56,6 @@ fn loan(id: &str, maturity: Date) -> PoolAsset {
 
 const TRANCHES_10M: [f64; 3] = [7_000_000.0, 2_000_000.0, 1_000_000.0];
 const TRANCHES_20M: [f64; 3] = [14_000_000.0, 4_000_000.0, 2_000_000.0];
-const TRANCHES_100M: [f64; 3] = [70_000_000.0, 20_000_000.0, 10_000_000.0];
 
 /// CMBS on `loans`: A 70% at 6%, B 20% at 9%, E 10%; fee-free, no
 /// prepayments or defaults unless a test says otherwise.
@@ -364,45 +361,6 @@ fn special_servicing_fee_accrues_on_the_specially_serviced_balance_only() {
     assert_eq!(periods(&nothing_serviced)[0].fees_paid.amount(), 0.0);
 }
 
-/// Loan-level NOI drives the pool DSCR: interest-only debt service is the
-/// coupon on the balance, level-pay debt service is twelve contractual
-/// payments.
-#[test]
-fn dscr_comes_from_loan_level_noi_and_debt_service() {
-    let mut io_loan = loan("L1", maturity());
-    io_loan.noi = Some(usd(1_200_000.0));
-    let mut level_loan = loan("L2", maturity());
-    level_loan.io_months = None;
-    level_loan.contractual_payment = Some(usd(100_000.0));
-    level_loan.noi = Some(usd(1_466_666.666_666_666_7));
-    let deal = cmbs(vec![io_loan, level_loan], TRANCHES_20M);
-
-    let mut context = MetricContext::new(
-        Arc::new(deal),
-        Arc::new(MarketContext::new()),
-        close(),
-        usd(0.0),
-        MetricContext::default_config(),
-    );
-    let dscr = CmbsDscrCalculator::new()
-        .calculate(&mut context)
-        .expect("dscr");
-    // (1.2M + 1.4667M) / (0.8M + 1.2M)
-    assert!((dscr - 1.333_333_333_333_333_3).abs() < 1e-9, "{dscr}");
-
-    let mut without_noi = MetricContext::new(
-        Arc::new(cmbs(vec![loan("L1", maturity())], TRANCHES_10M)),
-        Arc::new(MarketContext::new()),
-        close(),
-        usd(0.0),
-        MetricContext::default_config(),
-    );
-    let err = CmbsDscrCalculator::new()
-        .calculate(&mut without_noi)
-        .expect_err("no NOI anywhere");
-    assert!(err.to_string().contains("pool.assets[].noi"));
-}
-
 /// Malformed commercial-mortgage terms are rejected by instrument validation.
 #[test]
 fn cmbs_terms_are_validated() {
@@ -574,80 +532,6 @@ fn a_balloon_default_books_the_loss_and_recovers_after_the_workout() {
             assert_eq!(period.recoveries.amount(), 0.0);
         }
     }
-}
-
-/// DSCR on live terms: a floating SOFR + 300 loan at a flat 4.3% curve pays
-/// about 7.3% (not its 3% spread alone), and a level-pay loan's debt service
-/// is twelve level payments over its remaining schedule, resolved as of the
-/// valuation date rather than from the closing coupon.
-#[test]
-fn dscr_uses_the_live_floating_coupon_and_the_amortization_schedule() {
-    let mut floating = PoolAsset::floating_rate_loan(
-        "F1",
-        usd(100_000_000.0),
-        "USD-SOFR-3M",
-        300.0,
-        maturity(),
-        DayCount::Act360,
-        2,
-    );
-    floating.asset_type = AssetType::CommercialMortgage { ltv: None };
-    floating.io_months = Some(close().months_until(maturity()).expect("forward range"));
-    floating.noi = Some(usd(8_000_000.0));
-    let sofr = ForwardCurve::builder("USD-SOFR-3M")
-        .base_date(close())
-        .day_count(DayCount::Act360)
-        .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-        .knots([(0.0, 1.0), (10.0, 0.650_509_094_723_316_5)])
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("forward curve");
-    let market = MarketContext::new()
-        .insert(sofr)
-        .expect("insert market curve");
-    let mut context = MetricContext::new(
-        Arc::new(cmbs(vec![floating], TRANCHES_100M)),
-        Arc::new(market.clone()),
-        close(),
-        usd(0.0),
-        MetricContext::default_config(),
-    );
-    let dscr = CmbsDscrCalculator::new()
-        .calculate(&mut context)
-        .expect("dscr");
-    assert!(
-        (dscr - 1.095_890_410_958_904).abs() < 0.01,
-        "8M NOI over 7.3% on 100M: {dscr}, not the spread-only 2.667"
-    );
-
-    // A level-pay 8% loan on a 30-year schedule: twelve level payments.
-    let mut amortizing = PoolAsset::fixed_rate_bond(
-        "A1",
-        usd(10_000_000.0),
-        0.08,
-        maturity(),
-        DayCount::Thirty360,
-    );
-    amortizing.asset_type = AssetType::CommercialMortgage { ltv: None };
-    amortizing.amortization_term_months = Some(360);
-    amortizing.noi = Some(usd(1_200_000.0));
-
-    // Offline 360-month level-payment schedule at 8% on USD 10M.
-    let mut context = MetricContext::new(
-        Arc::new(cmbs(vec![amortizing], TRANCHES_10M)),
-        Arc::new(market),
-        close(),
-        usd(0.0),
-        MetricContext::default_config(),
-    );
-    let dscr = CmbsDscrCalculator::new()
-        .calculate(&mut context)
-        .expect("dscr");
-    assert!(
-        (dscr - 1.362_834_941_339_629).abs() < 1e-6,
-        "NOI over twelve level payments: {dscr}"
-    );
 }
 
 /// A loan that defaults enters special servicing from the next period: the

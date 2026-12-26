@@ -17,9 +17,8 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 use time::macros::date;
 
 use crate::support::revolver_draws::floating_spec;
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 const AS_OF: Date = date!(2024 - 01 - 15);
 
@@ -50,7 +49,7 @@ fn market_with(forward: ForwardCurve) -> MarketContext {
         .map(|days| (AS_OF - time::Duration::days(days), 0.02))
         .collect();
     MarketContext::new()
-        .insert(flat_discount_curve(0.03, AS_OF, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", AS_OF, 0.03, DayCount::Act360))
         .expect("insert market curve")
         .insert(forward)
         .expect("insert market curve")

@@ -40,11 +40,14 @@ pub(super) fn allocate_realized_loss(
         // write-down at current balance so
         // `principal_repaid + write-down ≤ original_balance`; any excess loss
         // cascades to the next-most-senior tranche.
-        let already_allocated: f64 = state
-            .results
-            .values()
-            .map(|r| r.total_writedown.amount())
-            .sum();
+        let mut already_allocated_money = Money::zero(state.currency);
+        for tranche in &state.tranches.tranches {
+            if let Some(res) = state.results.get(tranche.id.as_str()) {
+                already_allocated_money =
+                    already_allocated_money.checked_add(res.total_writedown)?;
+            }
+        }
+        let already_allocated = already_allocated_money.amount();
         let mut remaining_loss =
             (state.cumulative_realized_loss - state.initial_realized_loss - already_allocated)
                 .max(0.0);
@@ -99,22 +102,19 @@ pub(super) fn allocate_realized_loss(
         // is fully written down (no notional left to absorb it). Debug-only —
         // compiled out in release builds.
         if cfg!(debug_assertions) && state.cumulative_loss_unallocated > WRITEDOWN_DE_MINIMIS {
-            let total_face: f64 = state
-                .tranches
-                .tranches
-                .iter()
-                .map(|t| t.current_balance.amount())
-                .sum();
-            let total_writedown: f64 = state
-                .results
-                .values()
-                .map(|r| r.total_writedown.amount())
-                .sum();
-            let total_principal: f64 = state
-                .results
-                .values()
-                .map(|r| r.total_principal.amount())
-                .sum();
+            let mut total_face = Money::zero(state.currency);
+            let mut total_writedown = Money::zero(state.currency);
+            let mut total_principal = Money::zero(state.currency);
+            for tranche in &state.tranches.tranches {
+                total_face = total_face.checked_add(tranche.current_balance)?;
+                if let Some(res) = state.results.get(tranche.id.as_str()) {
+                    total_writedown = total_writedown.checked_add(res.total_writedown)?;
+                    total_principal = total_principal.checked_add(res.total_principal)?;
+                }
+            }
+            let total_face = total_face.amount();
+            let total_writedown = total_writedown.amount();
+            let total_principal = total_principal.amount();
             debug_assert!(
                 total_writedown + total_principal >= total_face - WRITEDOWN_DE_MINIMIS,
                 "unallocated loss {} surfaced but structure is not fully \

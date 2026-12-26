@@ -93,7 +93,6 @@ pub struct CdsOptionBuilder {
     strike_index_factor: Option<f64>,
     realized_loss: Option<f64>,
     coupon_bp: Option<f64>,
-    protection_start_convention: ProtectionStartConvention,
     knockout: bool,
 }
 
@@ -113,12 +112,10 @@ impl CdsOptionBuilder {
             strike_index_factor: None,
             realized_loss: None,
             coupon_bp: None,
-            protection_start_convention: ProtectionStartConvention::Forward,
             knockout: true,
         }
     }
 
-    #[allow(dead_code)]
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = id.into();
         self
@@ -132,21 +129,18 @@ impl CdsOptionBuilder {
     /// Use a clean-price strike quoted in percentage points (CDX HY
     /// convention), e.g. `107.0`. Implies an index underlying; combine with
     /// [`Self::with_index`] and [`Self::strike_index_factor`].
-    #[allow(dead_code)]
     pub fn clean_price_strike(mut self, pct: f64) -> Self {
         self.clean_price_strike_pct = Some(pct);
         self
     }
 
     /// Contractual index factor `f0` at the time the strike was set.
-    #[allow(dead_code)]
     pub fn strike_index_factor(mut self, f0: f64) -> Self {
         self.strike_index_factor = Some(f0);
         self
     }
 
     /// Realized cumulative index loss per unit original notional.
-    #[allow(dead_code)]
     pub fn realized_loss(mut self, loss: f64) -> Self {
         self.realized_loss = Some(loss);
         self
@@ -182,12 +176,6 @@ impl CdsOptionBuilder {
         self
     }
 
-    #[allow(dead_code)]
-    pub fn no_vol_override(mut self) -> Self {
-        self.implied_vol = None;
-        self
-    }
-
     pub fn with_index(mut self, factor: f64) -> Self {
         self.is_index = true;
         self.index_factor = Some(factor);
@@ -198,15 +186,8 @@ impl CdsOptionBuilder {
     /// Set the contractual coupon `c` of the underlying CDS in basis
     /// points. Required for CDX-style index options (e.g. 100 bp) where
     /// the running coupon differs from the option strike.
-    #[allow(dead_code)]
     pub fn coupon_bp(mut self, bp: f64) -> Self {
         self.coupon_bp = Some(bp);
-        self
-    }
-
-    #[allow(dead_code)]
-    pub fn protection_start_convention(mut self, convention: ProtectionStartConvention) -> Self {
-        self.protection_start_convention = convention;
         self
     }
 
@@ -243,7 +224,7 @@ impl CdsOptionBuilder {
             .underlying_maturity(underlying_maturity)
             .notional(self.notional)
             .settlement(finstack_quant_valuations::instruments::SettlementType::Cash)
-            .protection_start_convention(self.protection_start_convention)
+            .protection_start_convention(ProtectionStartConvention::Forward)
             .recovery_rate(STANDARD_RECOVERY_SENIOR)
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("HZ-SN".into())

@@ -8478,87 +8478,41 @@ export interface ValuationsCompositeNamespace {
    * Resolve an unresolved composite specification into a priceable instrument.
    *
    * Fixed-quantity specs resolve without historical observations. Volatility
-   * weighting requires `history_json` to be strictly increasing and to end on
-   * `as_of`. There is no separate `initializeFixed` export.
-   *
-   * @returns Object containing a canonical composite instrument envelope and primitive establishment trades.
-   *
-   * # Arguments
-   *
-   * * `spec_json` - Bare serialized composite definition with embedded instruments.
-   * * `market_json` - Complete market used for unit values, additive metrics,
-   *   notionals, and reporting-currency FX conversion.
-   * * `as_of` - ISO-8601 state effective date; no later history is permitted.
-   * * `history_json` - Optional strictly increasing dated observations. Required
-   *   for volatility weighting and must end on `as_of`; unused for `fixed_quantity`.
-   *
-   * # Errors
-   *
-   * Throws for malformed JSON, invalid specifications, missing market/history
-   * inputs, unsupported metrics/notionals, or non-finite resolved quantities.
+   * weighting requires `historyJson` to be strictly increasing and to end on
+   * `asOf`. There is no separate `initializeFixed` export.
    * @param specJson - Bare canonical `CompositeSpec` object or JSON string.
    * @param marketJson - Complete market-context object or JSON string at `asOf`.
    * @param asOf - ISO-8601 state effective date; no later history is permitted.
-   * @param historyJson - Optional chronological market-observation array or JSON for volatility or expression inputs.
+   * @param historyJson - Optional chronological market-observation array or JSON for volatility or expression inputs; required for volatility weighting and must end on `asOf`, unused for `fixed_quantity`.
+   * @returns Object containing a canonical composite instrument envelope and primitive establishment trades.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for malformed JSON, invalid specifications, or invalid history, kind `not_found` for missing market/history inputs, or kind `computation` for unsupported metrics/notionals or non-finite resolved quantities.
    */
   readonly initialize: typeof wasm.initializeComposite;
   /**
    * Collect the market-data identifiers required by a resolved composite.
-   *
-   * # Arguments
-   *
-   * * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
-   *
-   * # Errors
-   *
-   * Throws if the envelope or a leg is invalid or a leg cannot enumerate its market dependencies.
-   *
    * @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
    * @returns Market dependencies merged across the composite legs, including its configured FX01 pair when present.
-   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for invalid instrument or dependency data.
+   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or kind `validation` for invalid instrument or dependency data.
    */
   readonly marketDependencies: typeof wasm.compositeMarketDependencies;
   /**
    * Return the canonical default pricing-model label for a resolved composite.
-   *
-   * # Arguments
-   *
-   * * `instrument` - Canonical v1 envelope for a resolved composite with frozen holdings.
-   *
-   * # Errors
-   *
-   * Throws if the argument cannot be decoded as a valid composite envelope.
-   *
    * @param instrument - Resolved `finstack_quant.instrument/1` composite envelope object or its JSON text.
    * @returns The Rust instrument's default pricing-model label, currently `"discounting"`.
-   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or `validation` for an invalid or non-composite envelope.
+   * @throws Error - Throws with kind `invalid_type` for a non-object, non-string argument, or kind `validation` for an invalid or non-composite envelope.
    */
   readonly defaultModel: typeof wasm.compositeDefaultModel;
   /**
    * Explicitly rebalance a resolved composite without mutating the prior state.
    *
    * Trades are net primitive quantity deltas from the supplied envelope to the
-   * newly resolved state. Volatility weighting requires history ending on `as_of`.
-   *
-   * @returns Object containing the new envelope and net primitive quantity deltas.
-   *
-   * # Arguments
-   *
-   * * `instrument_json` - Existing resolved composite envelope used as the trade baseline.
-   * * `market_json` - Complete market used to resolve new quantities and convert
-   *   notionals, metrics, and FX into the reporting currency.
-   * * `as_of` - ISO-8601 effective date for the distinct returned state.
-   * * `history_json` - Optional strictly increasing dated observations. Required
-   *   for volatility weighting and must end on `as_of`.
-   *
-   * # Errors
-   *
-   * Throws for malformed inputs, a non-composite envelope, invalid history,
-   * missing market data, or quantity-resolution failures.
+   * newly resolved state. Volatility weighting requires history ending on `asOf`.
    * @param instrumentJson - Canonical resolved composite envelope object or JSON.
    * @param marketJson - Complete rebalance-date market-context object or JSON.
    * @param asOf - ISO-8601 effective date for the new state.
    * @param historyJson - Optional chronological market-observation array or JSON; required for volatility weighting and must end on `asOf`.
+   * @returns Object containing the new envelope and net primitive quantity deltas.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for malformed inputs, a non-composite envelope, or invalid history, kind `not_found` for missing market data, or kind `computation` for quantity-resolution failures.
    */
   readonly rebalance: typeof wasm.rebalanceComposite;
   /**
@@ -8566,44 +8520,21 @@ export interface ValuationsCompositeNamespace {
    *
    * Only additive metrics can be requested. Yield, duration, implied
    * volatility, and other non-linear measures are rejected. Amounts are
-   * converted to the composite reporting currency on `as_of`.
-   *
-   * @returns Plain object containing primitive paths and net/gross aggregates.
-   *
-   * # Arguments
-   *
-   * * `instrument_json` - Resolved composite whose frozen quantities are decomposed.
-   * * `market_json` - Complete valuation and FX context.
-   * * `as_of` - ISO-8601 valuation date used for prices, metrics, and FX.
-   * * `metrics` - Optional JavaScript array of additive metric identifiers;
-   *   omit or pass `[]` to report value only.
-   *
-   * # Errors
-   *
-   * Throws for invalid input, non-additive metrics, missing market data, or
-   * primitive valuation failures.
+   * converted to the composite reporting currency on `asOf`.
    * @param instrumentJson - Canonical resolved composite envelope object or JSON.
    * @param marketJson - Complete valuation and FX context object or JSON.
    * @param asOf - ISO-8601 valuation date used for prices, metrics, and FX.
    * @param metrics - Optional additive metric identifiers; omit or pass `[]` to report value only.
+   * @returns Plain object containing primitive paths and net/gross aggregates.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for invalid input or non-additive metrics, kind `not_found` for missing market data, or kind `computation` for primitive valuation failures.
    */
   readonly primitiveExposures: typeof wasm.compositePrimitiveExposures;
   /**
    * Flatten current holdings or a state transition into executable primitive deltas.
-   *
-   * @returns Primitive trade array with signed quantity deltas.
-   *
-   * # Arguments
-   *
-   * * `instrument_json` - Target resolved composite state.
-   * * `previous_instrument_json` - Optional prior resolved state used to calculate net deltas.
-   *
-   * # Errors
-   *
-   * Throws for malformed or non-composite envelopes, conflicting primitive
-   * definitions, or invalid frozen states.
    * @param instrumentJson - Canonical target resolved composite envelope.
    * @param previousInstrumentJson - Optional prior resolved envelope; omit for establishment trades.
+   * @returns Primitive trade array with signed quantity deltas.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, or kind `validation` for malformed or non-composite envelopes, conflicting primitive definitions, or invalid frozen states.
    */
   readonly executionTrades: typeof wasm.compositeExecutionTrades;
   /**
@@ -8614,28 +8545,12 @@ export interface ValuationsCompositeNamespace {
    * reports pre-trade P&L, then the next interval opens at the post-trade
    * financed value. Period return is `pnl / capital`. The first row has
    * `return_index = 100` and zero P&L, cashflows, and period return.
-   *
-   * @returns Chronological rows containing value, cashflows, P&L, return, index, exposures, state dates, and trades.
-   *
-   * # Arguments
-   *
-   * * `spec_json` - Unresolved composite specification initialized from warmup
-   *   plus the first output observation.
-   * * `observations_json` - Non-empty strictly increasing complete snapshots
-   *   that become output rows.
-   * * `warmup_json` - Optional complete snapshots whose last date precedes the
-   *   first output observation; used only for weighting inputs.
-   * * `metrics` - Optional additive primitive metrics reported on every row;
-   *   omit or pass `[]` to report value only.
-   *
-   * # Errors
-   *
-   * Throws for empty, duplicate, or unordered observations; overlapping warmup;
-   * noncanonical metric keys; initialization/rebalance failures; or missing market/history inputs.
    * @param specJson - Bare canonical `CompositeSpec` object or JSON string.
    * @param observationsJson - Non-empty strictly increasing complete observation array or JSON.
    * @param warmupJson - Optional complete observations strictly before the output period.
    * @param metrics - Optional additive primitive metrics reported on every row; omit or pass `[]` for value only.
+   * @returns Chronological rows containing value, cashflows, P&L, return, index, exposures, state dates, and trades.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for empty, duplicate, or unordered observations, overlapping warmup, or noncanonical metric keys, kind `not_found` for missing market/history inputs, or kind `computation` for initialization/rebalance failures.
    */
   readonly historyFromSpec: typeof wasm.compositeHistoryFromSpec;
   /**
@@ -8644,25 +8559,11 @@ export interface ValuationsCompositeNamespace {
    * The initial state's effective date must be on or before the first
    * observation. Scheduled rebalances after that date are close-effective.
    * Period return is `pnl / capital`; `return_index` starts at `100`.
-   *
-   * @returns Chronological composite history rows.
-   *
-   * # Arguments
-   *
-   * * `instrument_json` - Resolved immutable holdings held from the first
-   *   observation until a later scheduled rebalance.
-   * * `observations_json` - Non-empty strictly increasing complete snapshots
-   *   that become output rows.
-   * * `metrics` - Optional additive primitive metrics reported on every row;
-   *   omit or pass `[]` to report value only.
-   *
-   * # Errors
-   *
-   * Throws for invalid states, empty/duplicate/unordered observations, missing
-   * market data, or valuation and rebalance failures.
    * @param instrumentJson - Canonical resolved composite envelope object or JSON.
    * @param observationsJson - Non-empty strictly increasing complete observation array or JSON.
    * @param metrics - Optional additive primitive metrics reported on every row; omit or pass `[]` for value only.
+   * @returns Chronological composite history rows.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` for invalid states or empty/duplicate/unordered observations, kind `not_found` for missing market data, or kind `computation` for valuation and rebalance failures.
    */
   readonly history: typeof wasm.compositeHistory;
   /**
@@ -8771,26 +8672,11 @@ export interface ValuationsInstrumentsNamespace {
    *
    * Deserializes the input against the known instrument schema and
    * returns the canonical (re-serialized) JSON.
-   *
-   * # Arguments
-   *
-   * * `json` - Required `finstack_quant.instrument/1` envelope.
-   * * `metric_pricing_overrides` - Plain object patch applied before native
-   *   validation. Only supplied fields replace stored overrides; `{}` preserves them.
-   *   Supplied `bump_config` fields merge into the stored object. Explicit `null`
-   *   clears nullable fields to their Rust fallback. Omitting the argument or
-   *   passing JavaScript `null`/`undefined` retains the envelope configuration.
-   *
-   * # Errors
-   *
-   * Throws `TypeError` if a present patch is not a plain object. Throws a
-   * validation error if the instrument is malformed, the merged payload is not
-   * a canonical v1 instrument envelope, or instrument validation fails.
    * @param json - Required `finstack_quant.instrument/1` envelope.
    * @param metricPricingOverrides - Plain `MetricPricingOverridesPatch` object applied before native validation. Only supplied fields replace stored overrides; `{}` preserves them. Supplied `bump_config` fields merge into the stored object. Explicit `null` clears nullable fields to their Rust fallback. Omitting the argument or passing JavaScript `null`/`undefined` retains the envelope configuration.
    * @param typeTag - If supplied, the required canonical instrument discriminator, for example `"bond"`. Omitting it accepts every registered instrument type.
    * @returns Canonical instrument envelope JSON after domain validation.
-   * @throws TypeError if a supplied patch is not a plain object or a supplied type tag is not a string. Throws a validation error if the merged envelope is invalid or its type differs from the requested tag.
+   * @throws Error - Throws with kind `invalid_type` if a supplied patch is not a plain object or a supplied type tag is not a string, and kind `validation` if the merged envelope is malformed, fails domain validation, or its type differs from the requested tag.
    */
   readonly validateInstrumentJson: typeof wasm.validateInstrumentJson;
   /**
@@ -8846,14 +8732,7 @@ export interface ValuationsInstrumentsNamespace {
    * `value`, `measures`, `meta`, `provenance`, …). `provenance` records the
    * model, requested date, declared market dependencies, scenario adjustment and,
    * when metrics are requested, the finite-difference bump sizes.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if an instrument, market or `extras` payload is
-   * invalid (including an unknown `extras` key); `metrics` is not a string array; `asOf`,
-   * `model`, or a metric identifier is invalid; required market data is missing;
-   * pricing or a metric calculation fails; or the valuation cannot be converted
-   * to a JavaScript value.
+   * @throws Error - Throws with kind `invalid_type` if `metrics` is not a string array or an argument has the wrong JS type, kind `validation` if an instrument, market, `extras` (including unknown keys), `asOf`, `model`, or metric identifier is invalid, kind `not_found` if required market data is missing, kind `computation` if pricing or a metric fails, or kind `internal` if serialization fails.
    */
   readonly priceInstrument: typeof wasm.priceInstrument;
   /**
@@ -8919,14 +8798,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param model - Must be `"discounting"` or `"hazard_rate"`; `"default"` is not accepted.
    * @returns `InstrumentCashflowEnvelope` with one row per flow and the total PV.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the instrument or market JSON or `asOf` is
-   * invalid, `model` is unsupported or incompatible with the instrument, a
-   * bond with embedded exercise rights is requested under a static cashflow
-   * model, required curves are missing, the schedule mixes currencies, or
-   * canonical pricing fails.
+   * @throws Error - Throws with kind `invalid_type` if an argument has the wrong JS type, kind `validation` if the instrument or market payload or `asOf` is invalid, `model` is unsupported or incompatible, a bond with embedded exercise rights is requested under a static cashflow model, or currencies mix, kind `not_found` if required curves are missing, or kind `computation` if canonical pricing fails.
    */
   readonly instrumentCashflows: typeof wasm.instrumentCashflows;
   /**
@@ -8990,12 +8862,8 @@ export interface ValuationsInstrumentsNamespace {
    * dispatch coverage: a model with no registered pricer is omitted. Returns a
    * sorted array of canonical keys (`"discounting"`, `"rates_credit"`, …)
    * accepted by the `model` argument of `priceInstrument`.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the model key list cannot be converted to
-   * a JavaScript value.
    * @returns Returns the resulting `string[]` collection in ascending model-key order.
+   * @throws Error - Throws with kind `internal` if the model key list cannot be converted to a JavaScript value.
    */
   readonly listModels: typeof wasm.listModels;
   /**
@@ -9006,22 +8874,14 @@ export interface ValuationsInstrumentsNamespace {
    * lists only the models that can actually price that instrument. The
    * `"bond"` entry includes `"discounting"`, `"hazard_rate"`, `"tree"`, and
    * `"rates_credit"`.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the grouped model registry cannot be
-   * converted to a JavaScript value.
    * @returns Returns the resulting `Record<string, string[]>` value keyed by instrument type.
+   * @throws Error - Throws with kind `internal` if the grouped model registry cannot be converted to a JavaScript value.
    */
   readonly listModelsGrouped: typeof wasm.listModelsGrouped;
   /**
    * List all metric IDs in the standard metric registry.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the metric identifier list cannot be
-   * converted to a JavaScript value.
    * @returns Canonical metric identifiers, sorted alphabetically.
+   * @throws Error - Throws with kind `internal` if the metric identifier list cannot be converted to a JavaScript value.
    */
   readonly listStandardMetrics: typeof wasm.listStandardMetrics;
   /**
@@ -9030,26 +8890,15 @@ export interface ValuationsInstrumentsNamespace {
    * Returns a JSON object `{ group_name: [metric_id, ...], ... }` where
    * each key is a human-readable group name (e.g. "Pricing", "Greeks",
    * "Sensitivity") and the value is a sorted array of metric ID strings.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the grouped metric registry cannot be
-   * converted to a JavaScript value.
    * @returns Metric identifiers grouped by human-readable group name.
+   * @throws Error - Throws with kind `internal` if the grouped metric registry cannot be converted to a JavaScript value.
    */
   readonly listStandardMetricsGrouped: typeof wasm.listStandardMetricsGrouped;
   /**
    * Describe canonical metric identifiers using Rust-owned units and coordinates.
-   *
-   * # Arguments
-   *
-   * * `keys` - Canonical scalar or qualified wire keys in output order. A custom
-   *   key has a unit only when Rust declares one; one the standard registry holds gets the group
-   *   `"Instrument Specific"`, any other gets no group; malformed or obsolete
-   *   encodings are rejected.
-   * @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
-   * @throws Error - Throws a validation error for malformed canonical metric keys or a serialization error when conversion fails.
    * @param keys - Canonical scalar or qualified wire keys in output order. A custom key has a unit only when Rust declares one; one the standard registry holds gets the group `"Instrument Specific"`, any other gets no group; malformed or obsolete encodings are rejected.
+   * @returns Ordered records with original keys, decoded components, ordering coordinates, unit, display group and bucket eligibility. Optional normalization and denominator specify the economic scale. For futures_price, by_instrument supplies the quote convention by contract type.
+   * @throws Error - Throws with kind `validation` for malformed canonical metric keys, kind `invalid_type` if `keys` is not a string array, or kind `internal` when serialization fails.
    *
    * @example
    * ```typescript
@@ -9074,13 +8923,9 @@ export interface ValuationsInstrumentsNamespace {
    * `"Instrument Specific"`. A listed metric is registered for the type; whether
    * it computes under a given pricing model or market still depends on that
    * model and market.
-   *
-   * # Arguments
-   *
-   * * `instrument_type` - Canonical instrument-type tag, matched exactly in snake case (for example `"bond"`, `"fx_option"` or `"structured_credit"`); the same tag an instrument envelope carries in its `type` field.
-   * @returns Applicable metric identifiers keyed by human-readable group name, each array sorted ascending.
-   * @throws Error - Throws a validation error when `instrumentType` is not a known instrument type, or a `TypeError` when it is not a string.
    * @param instrumentType - Canonical instrument-type tag, matched exactly in snake case (for example `"bond"`, `"fx_option"` or `"structured_credit"`); the same tag an instrument envelope carries in its `type` field.
+   * @returns Applicable metric identifiers keyed by human-readable group name, each array sorted ascending.
+   * @throws Error - Throws with kind `invalid_type` when `instrumentType` is not a string, and kind `validation` when it is not a known instrument type.
    *
    * @example
    * ```typescript
@@ -9192,16 +9037,12 @@ export interface ValuationsInstrumentsNamespace {
    * Break-even constant default rate (CDR, decimal) for a tranche — the highest
    * CDR at which the tranche takes no principal writedown.
    *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the market JSON is
-   * malformed; the instrument fails pricing validation; `as_of` is invalid; the tranche or required market
-   * data is missing; or the break-even calculation fails.
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @returns Break-even constant default rate as a decimal, such as `0.02` for 2% CDR.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
    */
   readonly trancheBreakevenCdr: typeof wasm.trancheBreakevenCdr;
   /**
@@ -9221,21 +9062,14 @@ export interface ValuationsInstrumentsNamespace {
    * is added exactly once; payments on or before settlement belong to the seller.
    * `configJson`, when present, is a JSON `OasConfig`; the default is used
    * otherwise.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the market or optional
-   * configuration JSON is malformed; the instrument fails pricing validation;
-   * `as_of` is invalid; the tranche or discount curve is missing; the OAS solve
-   * fails or produces a non-finite result; or the result cannot be converted to
-   * a JavaScript value.
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
    * @param marketPricePct - Clean settlement quote as a percentage of CURRENT balance; accrued interest is added once.
-   * @param configJson - Optional OasConfig JSON; omit to use the default OAS solver configuration.
+   * @param configJson - Optional OasConfig object or JSON; omit to use the default OAS solver configuration.
    * @returns Typed `OasResult` object for the tranche.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market or configuration payload or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or discount curve is missing, kind `computation` if the OAS solve fails or produces a non-finite result, or kind `internal` if serialization fails.
    */
   readonly trancheOas: typeof wasm.trancheOas;
   /**
@@ -9248,20 +9082,13 @@ export interface ValuationsInstrumentsNamespace {
    * `price`, `wal`, `writedown`) — the same shape Python exposes through its
    * typed `ScenarioTable` wrapper. Pass it to `JSON.stringify` if a wire
    * string is needed.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the market or scenario-grid
-   * JSON is malformed; the instrument fails pricing validation; `as_of` is
-   * invalid; the tranche or required market data is missing; a scenario fails
-   * or produces a non-finite result; or the table cannot be converted to a
-   * JavaScript value.
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @param gridJson - ScenarioGrid JSON containing the CPR, CDR, and severity axes for the table.
+   * @param gridJson - ScenarioGrid object or JSON containing the CPR, CDR, and severity axes for the table.
    * @returns Typed `ScenarioTable` object over the CPR/CDR/severity grid.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market or scenario-grid payload or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, kind `computation` if a scenario fails or produces a non-finite result, or kind `internal` if serialization fails.
    */
   readonly trancheScenarioTable: typeof wasm.trancheScenarioTable;
   /**
@@ -9281,14 +9108,6 @@ export interface ValuationsInstrumentsNamespace {
    * `effective_duration`, `effective_convexity`, `target_price_pct`, `dm_bp`
    * for floaters, `metrics`) Python exposes through its typed `TrancheMetrics`
    * wrapper. Pass it to `JSON.stringify` if a wire string is needed.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if the market JSON is
-   * malformed; a metric id is unknown; the instrument fails pricing
-   * validation; `as_of` is invalid; the tranche or discount curve is missing;
-   * a metric fails or is non-finite; or the result cannot be converted to a
-   * JavaScript value.
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
@@ -9296,6 +9115,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param marketPricePct - Optional clean settlement quote as a percentage of CURRENT balance; omit to use the deal quote, or its model clean price when no quote is supplied.
    * @param metrics - Optional registry metric ids to value on this note; omit or pass an empty array for none.
    * @returns Typed `TrancheMetrics` with native PV, accrued, WAL, yield, spreads, risk and registry metrics. Per-100 clean and dirty quotes are null without positive current face. The target quote is null when no solve was performed.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed, a metric id is unknown, or the deal fails pricing validation, kind `not_found` if the tranche or discount curve is missing, kind `computation` if a metric fails or is non-finite, or kind `internal` if serialization fails.
    */
   readonly trancheMetrics: typeof wasm.trancheMetrics;
   readonly Deposit: typeof wasm.Deposit;
@@ -9534,35 +9354,35 @@ export interface ValuationsInstrumentsNamespace {
    * Sum the tranche balances on the structure's native currency basis.
    * @param structure - Tranche structure object or JSON text.
    * @returns Total tranche balance as a Money wire value.
-   * @throws Error - Throws if the structure is malformed, currencies differ, or the amount overflows.
+   * @throws Error - Throws with kind `validation` if the structure is malformed, currencies differ, or the amount overflows.
    */
   readonly trancheStructureTotalSize: typeof wasm.trancheStructureTotalSize;
   /**
    * Resolve whether the tranche's interest must be paid without deferral.
    * @param tranche - Tranche object or JSON text, including any explicit non-deferrable election.
    * @returns The resolved interest treatment, using the tranche rules when the flag is absent.
-   * @throws Error - Throws if the input does not match the tranche schema.
+   * @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
    */
   readonly trancheIsNonDeferrable: typeof wasm.trancheIsNonDeferrable;
   /**
    * Read the tranche's waterfall payment priority.
    * @param tranche - Tranche object or JSON text, including its optional authored priority.
    * @returns The nonnegative integer priority used to order tranche payments.
-   * @throws Error - Throws if the input does not match the tranche schema.
+   * @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
    */
   readonly tranchePaymentPriority: typeof wasm.tranchePaymentPriority;
   /**
    * Resolve liquidation proceeds after modeled costs.
    * @param spec - Liquidation specification object or JSON text, with recovery and cost terms.
    * @returns Net proceeds as a decimal fraction of the liquidated balance.
-   * @throws Error - Throws if the input does not match the liquidation specification.
+   * @throws Error - Throws with kind `validation` if the input does not match the liquidation specification.
    */
   readonly liquidationSpecNetProceedsFraction: typeof wasm.liquidationSpecNetProceedsFraction;
   /**
    * Compute lender cashflows of an asset-backed facility projection.
    * @param projection - Facility projection object or JSON text containing the projected payments, fees and draws.
    * @returns Dated signed lender cashflows as ISO date and Money wire value pairs.
-   * @throws Error - Throws for malformed projection data or when the signed cashflows cannot be combined.
+   * @throws Error - Throws with kind `validation` for malformed projection data or when the signed cashflows cannot be combined.
    */
   readonly facilityProjectionLenderCashflows: typeof wasm.facilityProjectionLenderCashflows;
   /**
@@ -9571,7 +9391,7 @@ export interface ValuationsInstrumentsNamespace {
    * Free-function twin of Python `FacilityProjection.totals` (Rust `FacilityProjection::totals`).
    * @param projection - Facility projection object or JSON text containing the projected payments, fees and draws.
    * @returns `TableEnvelope` with one row and columns `interest`, `principal`, `commitment_fee`, `draw`, `lender_total` and `residual`: undiscounted sums in the facility currency.
-   * @throws Error - Throws for malformed projection data, mixed currencies, or a total that is not finite.
+   * @throws Error - Throws with kind `validation` for malformed projection data or mixed currencies, or kind `computation` for a total that is not finite.
    */
   readonly facilityProjectionTotals: typeof wasm.facilityProjectionTotals;
   /**
@@ -9609,6 +9429,24 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly poolAssetFloatingRateLoan: typeof wasm.poolAssetFloatingRateLoan;
   /**
+   * Return a copy of a pool backed by instrument collateral (mirrors Rust `AssetPool::with_instruments`).
+   *
+   * Constructs `InstrumentCollateral::new(...)`, defaulting omitted or `null`
+   * `callExercise` and `putExercise` policies to the Rust defaults
+   * (`"contractual"` and `"never"`). Both shorthand strings (`"first_call"`,
+   * `"first_put"`, etc.) and structured policy objects/JSON strings are accepted.
+   * @param pool - `AssetPool` plain object or JSON string.
+   * @param bonds - Optional array of `Bond` plain objects (or JSON string); defaults to empty.
+   * @param termLoans - Optional array of `TermLoan` plain objects (or JSON string); defaults to empty.
+   * @param revolvers - Optional array of `RevolvingCredit` plain objects (or JSON string); defaults to empty.
+   * @param callExercise - Optional deal-level call exercise policy shorthand string (`"contractual"`, `"first_call"`, `"worst"`), `CallExercisePolicy` object, or JSON string; defaults to `"contractual"`.
+   * @param putExercise - Optional deal-level put exercise policy shorthand string (`"never"`, `"first_put"`), `PutExercisePolicy` object, or JSON string; defaults to `"never"`.
+   * @param overrides - Optional array of `InstrumentExerciseOverride` objects (or JSON string); defaults to empty.
+   * @returns A new `AssetPool` plain object with `instruments` populated.
+   * @throws Error - Throws with kind `validation` if `pool`, any instrument array, an exercise policy, or `overrides` fails parsing or validation.
+   */
+  readonly assetPoolWithInstruments: typeof wasm.assetPoolWithInstruments;
+  /**
    * Return a copy of a pool with its reserve account configured.
    * @param pool - `AssetPool` plain object or JSON string.
    * @param reserveAccount - Opening reserve balance as a `Money` plain object.
@@ -9619,6 +9457,18 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if an argument does not match its schema, and kind `invalid_type` if `reserveAccountRate` is not a number.
    */
   readonly assetPoolWithReserve: typeof wasm.assetPoolWithReserve;
+  /**
+   * Return a copy of a pool with account balances and performance tallies partially merged.
+   *
+   * Mirrors Rust `AssetPool::with_accounts`: every non-`null` field provided in
+   * `accounts` replaces the corresponding field on `pool`, while omitted or
+   * `null` fields preserve `pool`'s existing value.
+   * @param pool - `AssetPool` plain object or JSON string.
+   * @param accounts - `PoolAccounts` plain object or JSON string with any subset of `original_balance`, `cumulative_defaults`, `cumulative_recoveries`, `cumulative_prepayments`, `cumulative_scheduled_amortization`, `collection_account`, and `excess_spread_account`.
+   * @returns A new `AssetPool` plain object with the provided account fields updated.
+   * @throws Error - Throws with kind `validation` if `pool` or `accounts` does not match its schema.
+   */
+  readonly assetPoolWithAccounts: typeof wasm.assetPoolWithAccounts;
   /**
    * Current balance of the whole pool (mirrors Rust `AssetPool::total_balance`).
    *
@@ -9694,7 +9544,7 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * The three concentration tables of a pool report stacked as one long table (mirrors Rust `PoolReport::to_table`).
    *
-   * Python reaches the same table through `PoolReport.to_dataframe`.
+   * Python reaches the same table through `PoolReport.to_pandas`, `to_polars`, or `to_arrow`.
    * @param report - `PoolReport` plain object or JSON string, as `poolReport` returns it.
    * @returns `TableEnvelope` with the obligor rows, then industry, then rating, each in report order, and columns `dimension` (`obligor`, `industry` or `rating`), `key` (nullable string, null for the assets with no value on the dimension), `balance` (float), `currency` (ISO code of the balance), `balance_pct` (percent points) and `asset_count` (integer). The columns remain when every table is empty.
    * @throws Error - Throws with kind `validation` if `report` does not match the `PoolReport` schema.
@@ -9732,7 +9582,7 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * One row per exit of a bond workout ladder (mirrors Rust `BondWorkoutLadder::to_table`).
    *
-   * Python reaches the same table through `BondWorkoutLadder.to_dataframe`.
+   * Python reaches the same table through `BondWorkoutLadder.to_pandas`, `to_polars`, or `to_arrow`.
    * @param ladder - `BondWorkoutLadder` plain object or JSON string, as `bondWorkoutLadder` returns it.
    * @returns `TableEnvelope` in date order with columns `date` (ISO string), `kind` (`call`, `put` or `maturity`), `redemption_price_pct` (percent of the principal redeemed), `redemption_amount` (float), `currency` (ISO code of the amount), `make_whole` (boolean), `yield_rate` and `i_spread` (nullable decimals) and `is_worst` (boolean). The columns remain when there are no rows.
    * @throws Error - Throws with kind `validation` if `ladder` does not match the `BondWorkoutLadder` schema.
@@ -9785,7 +9635,7 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * One row per share price of a convertible spot ladder (mirrors Rust `ConvertibleSpotLadder::to_table`).
    *
-   * Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
+   * Python reaches the same table through `ConvertibleSpotLadder.to_pandas`, `to_polars`, or `to_arrow`.
    * @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
    * @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
    * @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.
@@ -9817,7 +9667,7 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * The quote set of a bond as a one-row table (mirrors Rust `BondQuoteSet::to_table`).
    *
-   * Python reaches the same table through `BondQuoteSet.to_dataframe`.
+   * Python reaches the same table through `BondQuoteSet.to_pandas`, `to_polars`, or `to_arrow`.
    * @param quotes - `BondQuoteSet` plain object or JSON string, as `computeQuotes` returns it.
    * @returns `TableEnvelope` with one row and one column per field in declaration order: float `clean_price_currency`, `clean_price_pct` and `dirty_price_currency`, then nullable float `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread`, `japanese_simple_yield` and `moosmuller_ytm`, null where the quote does not apply.
    * @throws Error - Throws with kind `validation` if `quotes` does not match the `BondQuoteSet` schema.
@@ -9826,7 +9676,7 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * One row per payment date of a tranche's flows (mirrors Rust `TrancheCashflows::to_table`).
    *
-   * Python reaches the same table through `TrancheCashflows.to_dataframe`.
+   * Python reaches the same table through `TrancheCashflows.to_pandas`, `to_polars`, or `to_arrow`.
    * @param cashflows - `TrancheCashflows` plain object or JSON string, as `StructuredCredit.trancheCashflows` returns it.
    * @returns `TableEnvelope` with a `date` column in ascending order and float `cashflow`, `interest`, `principal`, `pik`, `deferred` and `writedown` columns in the flows' one currency, which the table does not state (read `total_interest.currency`). Flows on one date are summed per kind; a kind with no flow on a date is zero; the columns remain when there are no rows.
    * @throws Error - Throws with kind `validation` if `cashflows` does not match the `TrancheCashflows` schema or mixes currencies.
@@ -9944,13 +9794,6 @@ export interface ValuationsInstrumentsNamespace {
   readonly cdsIndexParamsItraxxEurope: typeof wasm.cdsIndexParamsItraxxEurope;
   /**
    * Construct validated CDS tranche parameters from their named wire fields.
-   *
-   * # Arguments
-   *
-   * * `fields` - Tranche terms in the wire shape. Attachment and detachment are
-   *   in percent points, notional is positive Money, and coupon is in basis points.
-   *   Supply index version, dated pool credit events, and the copula selection.
-   *
    * @param fields - Tranche terms, with attachment and detachment in percent points, a positive Money notional, ISO-8601 maturity, and a finite running coupon in basis points. Supply the index version, dated pool credit events, and copula selection.
    * @returns The validated `CdsTrancheParams` object, including its credit history and dependence law.
    * @throws Error - Throws with kind `invalid_type` if the argument cannot be represented as JSON, and kind `validation` for invalid fields or tranche bounds.
@@ -9981,11 +9824,10 @@ export interface ValuationsInstrumentsNamespace {
   /**
    * Wrap a bare instrument spec in the canonical envelope after validating it.
    *
-   * Mirrors Rust `pricer::instrument_envelope_from_spec`. This is the
-   * construction route for every instrument type without a typed class (FRA,
-   * deposit, inflation swaps, exotics, ...): build the type's `spec` object and
-   * pass the returned envelope object straight to `priceInstrument` or
-   * `instrumentCashflows`.
+   * Mirrors Rust `pricer::instrument_envelope_from_spec`. Build a registered
+   * instrument type's bare `spec` object and pass the returned envelope object
+   * straight to `priceInstrument` or `instrumentCashflows`, even when working
+   * from raw JSON rather than a typed class builder.
    * @param typeTag - Canonical instrument discriminator, one of `valuations.schema.instrumentTypes()`, e.g. `"forward_rate_agreement"` or `"fx_spot"`.
    * @param spec - The bare `spec` object for that type (plain object or JSON string); tagged `{type, spec}` payloads and envelopes are rejected.
    * @returns The canonical `finstack_quant.instrument/1` envelope as a plain object (`{ schema, instrument: { type, spec } }`); use `JSON.stringify` when the wire text is needed.
@@ -10013,7 +9855,7 @@ export interface ValuationsMarketNamespace {
    * a live contract-month or liquidity feed.
    * @param exchange - Optional exact filter: `"cme"`, `"eurex"`, `"montreal"`, or `"sgx"`.
    * @returns Product-family coverage rows with instrument routes and official source URLs.
-   * @throws Error - Throws when `exchange` is unsupported, the embedded listed-product sidecar is invalid, or rows cannot be converted to JavaScript.
+   * @throws Error - Throws with kind `invalid_type` if `exchange` is not a string, kind `validation` if `exchange` is unsupported or the embedded listed-product sidecar is invalid, or kind `internal` if rows cannot be converted to JavaScript.
    */
   readonly listedProductCatalog: typeof wasm.listedProductCatalog;
   readonly ConventionRegistry: typeof wasm.ConventionRegistry;
@@ -10090,28 +9932,17 @@ export interface ValuationsNamespace {
    * Each trade is priced for its mark and classified by its regulatory notional,
    * schedule asset class and residual maturity; gross IM (notional times the
    * schedule rate) is scaled by `0.4 + 0.6 * NGR`. Expired trades contribute nothing.
-   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
    * @param market - MarketContext the trades are priced on.
    * @param asOf - ISO-8601 valuation date for the marks, maturities and result.
    * @param currency - Calculation currency, omitted for USD. Every mark and notional must already be in it.
    * @returns Schedule initial margin with its asset-class breakdown, methodology, MPOR and valuation date.
-   * @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, a set with no live trade, a trade without a schedule classification, regulatory notional or expiry, a currency mismatch, missing market data or failed repricing.
-   *
-   * # Arguments
-   *
-   * * `instruments` - Canonical instrument envelopes of one netting set.
-   * * `market` - Market the trades are priced on.
-   * * `as_of` - Valuation date.
-   * * `currency` - Optional calculation currency (USD when omitted).
-   *
-   * # Errors
-   *
-   * Throws for invalid inputs, unclassifiable trades, currency mismatches or pricing failures.
+   * @throws Error - Throws with kind `invalid_type` for a mistyped input, kind `validation` for an invalid instrument, empty set, a set with no live trade, an unclassifiable trade, or a currency mismatch, kind `not_found` for missing market data, or kind `computation` for failed repricing.
    */
   readonly calculateScheduleIm: typeof wasm.calculateScheduleIm;
   /**
    * Calculate model SIMM for a single selected set of trades.
-   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
    * @param market - MarketContext supplying the trades' SIMM risk factors.
    * @param asOf - ISO-8601 valuation date used for sensitivities and the result.
    * @param version - Embedded SIMM label, omitted for the registered default.
@@ -10132,7 +9963,7 @@ export interface ValuationsNamespace {
    * `1 - confidence_level` empirical probability mass without zero clipping, so
    * offsetting positions diversify. Quote-recalibrated shocks (credit spreads)
    * use the same recalibration provider as `priceInstrument`.
-   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
+   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 64 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
    * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
    * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
    * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
@@ -10153,12 +9984,7 @@ export interface ValuationsNamespace {
    * `ParsedInstrument.price`, a typed instrument's `price`, or a portfolio
    * valuation's `valuation_result` entry.
    * @returns Canonical `ValuationResult` JSON text.
-   *
-   * # Errors
-   *
-   * Throws a JavaScript exception if `result` does not match the
-   * `ValuationResult` schema (for example a seed given as a number) or the
-   * canonical result cannot be serialized.
+   * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema (for example a seed given as a number), or kind `internal` if the canonical result cannot be serialized.
    */
   readonly valuationResultToJson: typeof wasm.valuationResultToJson;
   /**
@@ -10171,11 +9997,7 @@ export interface ValuationsNamespace {
    * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
    * @param base - Canonical base metric identifier (e.g. `"bucketed_dv01"`).
    * @returns `[components, value]` pairs in measure order.
-   *
-   * # Errors
-   *
-   * Throws with kind `validation` if `result` does not match the
-   * `ValuationResult` schema or `base` is not a canonically encoded metric key.
+   * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema or `base` is not a canonically encoded metric key.
    */
   readonly valuationResultMetricSeries: typeof wasm.valuationResultMetricSeries;
   /**

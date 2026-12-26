@@ -113,7 +113,7 @@ fn baseline() -> StructuredCredit {
     ])
     .expect("structure");
     let mut deal = StructuredCredit {
-        fees: Some(DealFees::clo_standard(Currency::USD)),
+        fees: Some(DealFees::clo_standard(Currency::USD).expect("CLO starter fees")),
         coverage_triggers: vec![CoverageTestSpec::oc("A", 1.20)],
         ..StructuredCredit::new_standard(
             finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo,

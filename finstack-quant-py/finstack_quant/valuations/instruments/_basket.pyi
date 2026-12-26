@@ -385,21 +385,6 @@ class Basket(_FactoryOnly):
         ...
 
     @property
-    def discount_curve_id(self) -> str:
-        """Read the contract's discount curve id.
-
-        Returns
-        -------
-        str
-            Discount curve identifier for present value calculations
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def pricing_config(self) -> dict[str, object] | str:
         """Read the contract's pricing config.
 
@@ -553,26 +538,6 @@ class BasketBuilder(_FactoryOnly):
             Position size as a number of basket units, in the basket's
             reporting currency. PV is the NAV per basket unit times this
             amount; it is a unit count, not a cash amount to invest.
-
-        Returns
-        -------
-        BasketBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def discount_curve_id(self, value: str) -> BasketBuilder:
-        """Set the contract's discount curve id.
-
-        Parameters
-        ----------
-        value : str
-            Discount curve identifier for present value calculations
 
         Returns
         -------

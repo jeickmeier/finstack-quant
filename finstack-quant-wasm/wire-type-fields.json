@@ -567,7 +567,6 @@
   "Basket": [
     "attributes",
     "constituents",
-    "discount_curve_id",
     "expense",
     "expense_ratio",
     "id",

@@ -28,10 +28,6 @@ fn closing() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
 }
 
-fn maturity_5y() -> Date {
-    Date::from_calendar_date(2030, Month::January, 1).unwrap()
-}
-
 fn flat_market() -> MarketContext {
     let discount = DiscountCurve::builder("USD_OIS")
         .base_date(as_of())
@@ -72,7 +68,7 @@ fn build_pool(n_assets: usize, balance_each: f64) -> AssetPool {
             forward_curve_id: None,
             index_floor_bp: None,
             reset_lag_days: None,
-            maturity: maturity_5y(),
+            maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             rating: Some(CreditRating::BB),
             industry: Some("Technology".to_string()),
             obligor_id: Some(format!("OB_{}", i)),
@@ -108,7 +104,7 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             TrancheSeniority::Senior,
             Money::new(senior, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.05 },
-            maturity_5y(),
+            finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
         Tranche::from_balance(
@@ -116,7 +112,7 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             TrancheSeniority::Mezzanine,
             Money::new(mezz, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.07 },
-            maturity_5y(),
+            finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
         Tranche::from_balance(
@@ -124,7 +120,7 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             TrancheSeniority::Equity,
             Money::new(equity, Currency::USD).expect("valid money fixture"),
             RateSpec::Fixed { rate: 0.0 },
-            maturity_5y(),
+            finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
     ])
@@ -139,7 +135,7 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, lag: u32) -> StructuredCredit {
             pool: build_pool(10, 10_000_000.0),
             tranches: build_tranches(70_000_000.0, 20_000_000.0, 10_000_000.0),
             closing_date: closing(),
-            maturity: maturity_5y(),
+            maturity: finstack_quant_valuations_test_support::date::date(2030, 1, 1),
             discount_curve_id: "USD_OIS".into(),
             calendar_id: None,
         },

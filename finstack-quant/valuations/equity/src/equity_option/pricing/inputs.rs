@@ -78,19 +78,10 @@ pub(crate) fn resolve_lifecycle_value(
                 .filter(|(date, _)| *date > as_of && *date <= exercise.settlement_date)
                 .collect::<Vec<_>>();
             let prepaid_forward = if future_dividends.is_empty() {
-                let q = if let Some(dividend_yield_id) = &inst.div_yield_id {
-                    market
-                        .get_price(dividend_yield_id.as_str())?
-                        .get_unitless()
-                        .ok_or_else(|| {
-                            finstack_quant_core::Error::Validation(format!(
-                                "Dividend yield '{}' must be unitless",
-                                dividend_yield_id
-                            ))
-                        })?
-                } else {
-                    0.0
-                };
+                let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+                    market,
+                    inst.div_yield_id.as_ref(),
+                )?;
                 spot * (-q * t).exp()
             } else {
                 let mut dividend_pv =

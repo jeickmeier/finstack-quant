@@ -142,6 +142,7 @@ fn auto_follows_normal_metadata_for_negative_forward() {
             &[-0.02, -0.01, 0.0, 0.01, 0.02, 0.03, 0.05],
             0.005,
             finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
+            None,
         ),
     );
     let auto = make_caplet(fixing, payment, -0.002, CapFloorVolType::Auto, true);

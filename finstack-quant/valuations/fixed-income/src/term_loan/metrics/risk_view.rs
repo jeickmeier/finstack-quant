@@ -208,13 +208,14 @@ impl MetricCalculator for TermLoanBucketedDv01Calculator {
     }
 }
 
-/// Parallel CS01: par-spread rebootstrap on the credit tree, OAS bump on
-/// the rates-only callable tree, and z-spread on discounting.
+/// Parallel CS01: par-spread rebootstrap on the credit tree and z-spread on
+/// discounting. Rates-only callable trees return `Error::MetricNotApplicable`
+/// rather than substituting OAS (VALUATIONS-OTHER-FIXED-INCOME-09).
 pub(crate) struct TermLoanCs01Calculator;
 
 impl MetricCalculator for TermLoanCs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let (uses_credit, is_tree, inst_id) = {
+        let (uses_credit, is_tree, inst_key) = {
             let loan: &TermLoan = context.instrument_as()?;
             let model = context
                 .pricing_model()
@@ -222,38 +223,17 @@ impl MetricCalculator for TermLoanCs01Calculator {
             (
                 uses_credit_tree(context, loan),
                 model == ModelKey::Tree,
-                loan.id().to_string(),
+                loan.key().to_string(),
             )
         };
         if uses_credit {
             return with_term_loan_risk_view(context, |ctx| GenericParallelCs01.calculate(ctx));
         }
         if is_tree {
-            let cs01 = with_term_loan_risk_view(context, |ctx| {
-                let pinned_loan: &TermLoan = ctx.instrument_as()?;
-                let base_oas = pinned_loan
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_oas
-                    .unwrap_or(0.0);
-                let mut base_clone = pinned_loan.clone();
-                base_clone
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .quoted_oas = Some(base_oas);
-                let base_pv =
-                    ctx.reprice_instrument_raw(&base_clone, ctx.curves.as_ref(), ctx.as_of)?;
-                let mut bumped = base_clone;
-                bumped.instrument_pricing_overrides.market_quotes.quoted_oas =
-                    Some(base_oas + 1.0e-4);
-                let bumped_pv =
-                    ctx.reprice_instrument_raw(&bumped, ctx.curves.as_ref(), ctx.as_of)?;
-                Ok(bumped_pv - base_pv)
-            })?;
-            context
-                .computed
-                .insert(MetricId::composite(&MetricId::Cs01, &[&inst_id]), cs01);
-            return Ok(cs01);
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id: MetricId::Cs01.as_str().to_owned(),
+                instrument_type: inst_key,
+            });
         }
         with_term_loan_risk_view(context, |ctx| {
             ZSpreadParallelCs01::<TermLoan>::z_spread_only().calculate(ctx)
@@ -261,21 +241,96 @@ impl MetricCalculator for TermLoanCs01Calculator {
     }
 }
 
-/// Bucketed CS01: par-spread rebootstrap on the credit tree, z-spread on discounting.
+/// Bucketed CS01: par-spread rebootstrap on the credit tree and z-spread on
+/// discounting. Rates-only callable trees return `Error::MetricNotApplicable`
+/// rather than running through the OAS-pinned tree view.
 pub(crate) struct TermLoanBucketedCs01Calculator;
 
 impl MetricCalculator for TermLoanBucketedCs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let (uses_credit, is_tree, inst_key) = {
+            let loan: &TermLoan = context.instrument_as()?;
+            let model = context
+                .pricing_model()
+                .unwrap_or_else(|| loan.default_model());
+            (
+                uses_credit_tree(context, loan),
+                model == ModelKey::Tree,
+                loan.key().to_string(),
+            )
+        };
+        if uses_credit {
+            return with_term_loan_risk_view(context, |ctx| GenericBucketedCs01.calculate(ctx));
+        }
+        if is_tree {
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id: MetricId::BucketedCs01.as_str().to_owned(),
+                instrument_type: inst_key,
+            });
+        }
         with_term_loan_risk_view(context, |ctx| {
-            let use_credit_tree = {
-                let loan: &TermLoan = ctx.instrument_as()?;
-                uses_credit_tree(ctx, loan)
-            };
-            if use_credit_tree {
-                GenericBucketedCs01.calculate(ctx)
-            } else {
-                ZSpreadBucketedCs01::<TermLoan>::z_spread_only().calculate(ctx)
-            }
+            ZSpreadBucketedCs01::<TermLoan>::z_spread_only().calculate(ctx)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use time::macros::date;
+
+    #[test]
+    fn rates_only_callable_tree_rejects_cs01_without_oas_substitution() {
+        let as_of = date!(2024 - 01 - 15);
+        let mut loan = TermLoan::example_callable().expect("callable loan example");
+        loan.credit_curve_id = None;
+        if let Some(schedule) = loan.call_schedule.as_mut() {
+            schedule.calls.retain(|call| {
+                !matches!(
+                    call.call_type,
+                    crate::term_loan::spec::LoanCallType::MakeWhole(_)
+                )
+            });
+        }
+        loan.instrument_pricing_overrides = loan
+            .instrument_pricing_overrides
+            .with_hw1f_sigma(0.01)
+            .with_hw1f_mean_reversion(0.03)
+            .with_quoted_oas(0.002);
+
+        let registry = loan.family().metrics();
+        assert_eq!(registry.metric_basis(&MetricId::Cs01, &loan), None);
+        assert_eq!(registry.metric_basis(&MetricId::BucketedCs01, &loan), None);
+        let applicable = loan.applicable_metrics(
+            &[MetricId::Dv01, MetricId::Cs01, MetricId::BucketedCs01],
+            registry,
+        );
+        assert_eq!(applicable, vec![MetricId::Dv01]);
+
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)
+                    .expect("discount curve"),
+            )
+            .expect("insert discount curve");
+
+        for (metric, expected_id) in [
+            (MetricId::Cs01, "cs01"),
+            (MetricId::BucketedCs01, "bucketed_cs01"),
+        ] {
+            let err = loan
+                .price_with_metrics(&market, as_of, &[metric], PricingOptions::default())
+                .expect_err("rates-only callable tree must reject CS01");
+            let expected =
+                format!("Metric '{expected_id}' is not applicable to instrument type 'term_loan'");
+            assert!(
+                err.to_string().contains(&expected),
+                "expected '{expected}'; got {err}"
+            );
+        }
     }
 }

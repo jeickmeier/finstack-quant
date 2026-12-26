@@ -75,11 +75,11 @@ fn loan_debt_service(
 }
 
 /// CMBS DSCR calculator
-pub struct CmbsDscrCalculator;
+pub(crate) struct CmbsDscrCalculator;
 
 impl CmbsDscrCalculator {
     /// Create a new DSCR calculator.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self
     }
 }

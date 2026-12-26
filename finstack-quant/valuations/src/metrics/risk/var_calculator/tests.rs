@@ -596,3 +596,77 @@ fn factor_sensitivity_has_zero_curvature_for_continuously_quoted_forward() -> Re
     assert!(gamma.abs() < 1e-6);
     Ok(())
 }
+
+#[test]
+fn taylor_and_full_revaluation_reject_invalid_zero_shift_vol_surfaces() -> Result<()> {
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+
+    let as_of = sample_as_of();
+    let eq = position("EQ", "EQ-SPOT", Currency::USD);
+    let grid = VolSurface::builder("GRID-VOL")
+        .expiries(&[0.5, 1.0])
+        .secondary_values(&[90.0, 110.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.2, 0.2])
+        .row(&[0.2, 0.2])
+        .build()?;
+    let flat = VolSurface::flat(
+        "FLAT-VOL",
+        0.2,
+        VolSurfaceAxis::Strike,
+        VolQuoteType::BlackLognormal,
+    )?;
+    let (flat_expiry, flat_strike, _) = flat
+        .grid_points()
+        .next()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("missing flat node".into()))?;
+    let base_market = usd_ois_market(as_of)?
+        .insert_price(
+            "EQ-SPOT",
+            MarketScalar::price(Money::from((100_i64, Currency::USD))),
+        )
+        .insert_surface(grid)
+        .insert_surface(flat);
+
+    for (label, vol_surface_id, expiry_years, strike) in [
+        ("flat surface", "FLAT-VOL", flat_expiry, flat_strike),
+        ("off-grid node", "GRID-VOL", 0.75, 100.0),
+        ("missing surface", "MISSING-VOL", 0.5, 90.0),
+    ] {
+        let scenario = MarketScenario::new(
+            as_of,
+            vec![RiskFactorShift {
+                factor: RiskFactorType::ImpliedVol {
+                    vol_surface_id: CurveId::from(vol_surface_id),
+                    expiry_years,
+                    strike,
+                },
+                shift: 0.0,
+            }],
+        );
+        let history = history_from_scenarios(as_of, 1, vec![scenario]);
+        for method in [VarMethod::FullRevaluation, VarMethod::TaylorApproximation] {
+            let err = calculate_var_with_dispatch(
+                &[&eq as &dyn Instrument],
+                &base_market,
+                &history,
+                as_of,
+                &VarConfig::var_95().with_method(method),
+                PricingDispatch::InstrumentDefault,
+                None,
+            )
+            .expect_err(&format!("{method:?} must reject zero-shift {label}"));
+            if label == "flat surface" {
+                assert!(
+                    err.to_string().contains("flat surface 'FLAT-VOL'"),
+                    "{method:?} unexpected flat error: {err}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

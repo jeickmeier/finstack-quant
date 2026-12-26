@@ -835,7 +835,11 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         .expect("term forward");
         let coeffs: Arc<[PeriodForwardCoeffs]> = event_times
             .iter()
-            .map(|&t| term_fwd.period_coeffs(t, 0.25).expect("period coeffs"))
+            .map(|&t| {
+                term_fwd
+                    .period_coeffs(t, 0.25, 0.25)
+                    .expect("period coeffs")
+            })
             .collect::<Vec<_>>()
             .into();
 
@@ -920,7 +924,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         .expect("det term fwd");
         let det_coeffs: Arc<[PeriodForwardCoeffs]> = event_times
             .iter()
-            .map(|&t| det_fwd.period_coeffs(t, 0.25).expect("det coeffs"))
+            .map(|&t| det_fwd.period_coeffs(t, 0.25, 0.25).expect("det coeffs"))
             .collect::<Vec<_>>()
             .into();
         let det_pricer = Hw1fMcPricer {

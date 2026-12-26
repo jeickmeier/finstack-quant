@@ -15,14 +15,14 @@ on the straight bond's settlement price at the same fitted OAS.
 
 | Measure | Finstack | Bloomberg |
 | --- | ---: | ---: |
-| OAS | 476.9576 bp | 477.1 bp |
+| OAS | 476.8273 bp | 477.1 bp |
 | Holder option value in USD | −19,533.71 as of May 1 | −19,800 at May 5 settlement |
 | Option-free yield | 8.82160% | 8.815% |
 
 The table rounds for readability. The comparisons use the native results
 at full precision. The holder value and option-free yield remain outside
 the original USD 10 and 0.000005 decimal yield tolerances respectively.
-The [discrepancy ledger](../../../../known_non_executable.json) bounds both
+The [discrepancy ledger](../../../../known_benchmark_discrepancies.json) bounds both
 gaps and the OAS difference. OAS is compared at half the 0.1 bp display
 increment; the wider warning bound is not a passing tolerance. A larger
 gap fails, and so does any ledger entry whose comparison now passes.

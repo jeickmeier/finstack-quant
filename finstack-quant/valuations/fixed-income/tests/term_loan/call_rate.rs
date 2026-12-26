@@ -14,9 +14,8 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::{CallRateMod
 use finstack_quant_valuations_fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan, TermLoanTreePricer,
 };
-use finstack_quant_valuations_test_support::test_helpers::{
-    flat_discount_curve, flat_discount_curve_with_day_count, flat_forward_curve,
-};
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
+use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -90,7 +89,7 @@ fn hazard_curve(rate: f64, recovery: f64) -> HazardCurve {
 
 fn market(hazard: Option<f64>) -> MarketContext {
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, ISSUE, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", ISSUE, 0.05, DayCount::Act360))
         .expect("discount curve");
     match hazard {
         Some(rate) => market
@@ -208,12 +207,7 @@ fn daily_fixed_loans_match_an_independent_calculation() {
 #[test]
 fn floating_loan_calls_cover_the_time_between_coupon_dates() {
     let market = MarketContext::new()
-        .insert(flat_discount_curve_with_day_count(
-            0.05,
-            ISSUE,
-            "USD-OIS",
-            DayCount::Act365F,
-        ))
+        .insert(flat_discount("USD-OIS", ISSUE, 0.05, DayCount::Act365F))
         .and_then(|m| m.insert(flat_forward_curve(0.0, ISSUE, "USD-SOFR-3M")))
         .and_then(|m| m.insert(hazard_curve(0.02, 0.0)))
         .expect("market");

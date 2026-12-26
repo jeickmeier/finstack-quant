@@ -144,7 +144,8 @@ common_setters!(JsBondFutureBuilder, "BondFutureBuilder");
 #[wasm_bindgen(js_name = bondFutureBasis, unchecked_return_type = "generated.valuations.BondFutureBasis")]
 pub fn bond_future_basis(
     future: &JsBondFuture,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "string")] market_json: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
 ) -> Result<JsValue, JsValue> {
     let market = load_market(&market_json, "marketJson")?;

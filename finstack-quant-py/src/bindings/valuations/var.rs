@@ -17,8 +17,8 @@ use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "calculate_var")]
 #[pyfunction]
-#[pyo3(signature = (instruments, market, history, as_of, config=None, model="default"))]
-#[pyo3(text_signature = "(instruments, market, history, as_of, config=None, model='default')")]
+#[pyo3(signature = (instruments, market, history, as_of, config=None, model=None))]
+#[pyo3(text_signature = "(instruments, market, history, as_of, config=None, model=None)")]
 fn calculate_var(
     py: Python<'_>,
     instruments: Vec<Bound<'_, PyAny>>,
@@ -26,7 +26,7 @@ fn calculate_var(
     history: &Bound<'_, PyAny>,
     as_of: &Bound<'_, PyAny>,
     config: Option<&Bound<'_, PyAny>>,
-    model: &str,
+    model: Option<&str>,
 ) -> PyResult<PyVarResult> {
     let instruments = instruments
         .iter()
@@ -50,7 +50,7 @@ fn calculate_var(
             &history,
             as_of,
             config,
-            Some(model),
+            model,
             finstack_quant_calibration::recalibration::pricing_options().recalibration_provider,
         )
     })

@@ -217,12 +217,14 @@ impl RangeAccrualMcPricer {
         drift_dates.dedup();
         let mut drift_times = vec![0.0];
         let mut cumulative_growth = vec![0.0];
-        for date in drift_dates {
+        let mut drift_log_growths = Vec::with_capacity(drift_dates.len());
+        for &date in &drift_dates {
             let time =
                 inst.terms
                     .day_count
                     .year_fraction(as_of, date, DayCountContext::default())?;
             let growth = asset_growth(inst, curves, as_of, date, sigma)?.ln();
+            drift_log_growths.push(growth);
             let last = drift_times.len() - 1;
             if time.total_cmp(&drift_times[last]) != std::cmp::Ordering::Equal {
                 drift_times.push(time);
@@ -237,10 +239,12 @@ impl RangeAccrualMcPricer {
             .iter()
             .zip(&observation_times)
             .map(|(&date, &time)| {
-                Ok(
-                    (asset_growth(inst, curves, as_of, date, sigma)?.ln() - drift.cumulative(time))
-                        .exp(),
-                )
+                let idx = drift_dates.binary_search(&date).map_err(|_| {
+                    finstack_quant_core::Error::Internal(
+                        "range accrual observation date missing from drift cache".into(),
+                    )
+                })?;
+                Ok((drift_log_growths[idx] - drift.cumulative(time)).exp())
             })
             .collect::<Result<Vec<_>>>()?;
         let process = GbmProcess::new(GbmParams::new(r, 0.0, sigma)?)

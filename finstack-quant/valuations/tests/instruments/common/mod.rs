@@ -7,6 +7,7 @@
 //! Curve builders, tolerances and parity helpers live in
 //! `finstack_quant_valuations_test_support`.
 
+mod callable_credit_support;
 pub mod parameters;
 pub mod pricer;
 pub mod test_callable_credit_baseline;

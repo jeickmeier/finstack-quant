@@ -23,11 +23,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
-use crate::structured_credit::pricing::coverage::TestContext;
-use crate::structured_credit::pricing::waterfall::{
-    SeniorFeeInputs, coverage_inputs, evaluate_coverage_tests, senior_fee_accrual,
-    special_serviced_balance,
-};
+use crate::structured_credit::pricing::waterfall::special_serviced_balance;
 use crate::structured_credit::types::{
     CoverageTestAction, CoverageTestSpec, CoverageTrigger, PaymentCalculation, PaymentType,
     TriggerConsequence,
@@ -149,6 +145,13 @@ pub(super) struct TriggerCashInputs {
 
 /// Advance the per-tranche breach/cure states and evaluate the waterfall's
 /// own coverage tests for this period's reinvestment rule.
+///
+/// Timing: evaluated **pre-reinvestment and pre-reserve** (before collateral
+/// purchases, excess-spread capture/draw, reserve release/draw, and funding-
+/// account transfers) so breach consequences control current-period buying.
+/// Callers must pass a waterfall that already reflects this period's hedge
+/// payments and live AFC cap so IC claims agree with `execute_waterfall`
+/// (which later runs on post-account cash).
 pub(super) fn advance(
     state: &mut SimulationState,
     waterfall: &Waterfall,
@@ -200,13 +203,8 @@ pub(super) fn advance(
         return Ok(TriggerActions::default());
     }
 
-    let tranche_index = state
-        .tranches
-        .tranches
-        .iter()
-        .enumerate()
-        .map(|(i, tranche)| (tranche.id.as_str(), i))
-        .collect();
+    let tranche_index =
+        crate::structured_credit::pricing::waterfall::build_tranche_index(state.tranches);
     let pool_balance =
         Money::from_model_value(state.pool_state.balances.iter().sum(), state.currency)?;
     let unresolved_npl = state.unresolved_npl();
@@ -216,62 +214,33 @@ pub(super) fn advance(
         Some(&state.pool_state.special_serviced),
         state.currency,
     )?;
-    let fees = senior_fee_accrual(
-        waterfall,
-        state.tranches,
-        &tranche_index,
-        SeniorFeeInputs {
-            available: interest,
-            tranche_balances: Some(&state.tranche_balances),
-            deferred_interest: Some(&state.deferred_interest),
-            pool_balance,
-            special_serviced_balance,
-            period_start,
-            payment_date: period.payment,
-            accrual_end: period.accrual_end,
-            valuation_date: period.valuation,
-            market,
-            reserve_balance: state.reserve_balance,
-            floating_rate_shift: state.floating_rate_shift,
-        },
-    )?;
-    let payable: Vec<_> = waterfall
-        .tiers
-        .iter()
-        .filter(|tier| tier.payment_type == PaymentType::Principal)
-        .min_by_key(|tier| tier.priority)
-        .into_iter()
-        .flat_map(|tier| &tier.recipients)
-        .filter_map(|recipient| match &recipient.recipient_type {
-            RecipientType::Tranche(id) => Some(id.as_str()),
-            _ => None,
-        })
-        .collect();
     let all_specs: Vec<&CoverageTestSpec> = specs.iter().chain(waterfall_specs.iter()).collect();
-    let (claim_caps, coverage_rules) = coverage_inputs(waterfall);
-    let results = evaluate_coverage_tests(
+    // Pre-reinvestment/pre-reserve inputs: trigger evaluation runs before
+    // reserve draws, excess-spread capture, and reinvestment purchases.
+    let results = crate::structured_credit::pricing::waterfall::evaluate_waterfall_coverage(
+        waterfall,
         &all_specs,
-        &TestContext {
+        crate::structured_credit::pricing::waterfall::WaterfallCoverageParams {
             pool: &state.pool,
             tranches: state.tranches,
-            as_of: period.payment,
+            tranche_index: &tranche_index,
+            special_serviced_balance,
+            payment_date: period.payment,
+            accrual_end: period.accrual_end,
+            period_start,
             valuation_date: period.valuation,
-            period_start: Some(period_start),
-            cash_balance: principal,
+            market,
+            principal_collections: principal,
             interest_collections: interest,
-            rules: coverage_rules,
-            market: Some(market),
+            pool_balance,
             tranche_balances: Some(&state.tranche_balances),
-            payable_principal_tranche_ids: Some(&payable),
             asset_balances: Some(&state.pool_state.balances),
             live_collateral: Some(state.live_collateral(&unresolved_npl)),
-            current_pool_balance: Some(pool_balance),
-            senior_fees: fees,
+            deferred_interest: Some(&state.deferred_interest),
+            reserve_balance: state.reserve_balance,
             restricted_cash: state.principal_funding_account,
             defaulted_collateral_value,
-            interest_claim_caps: &claim_caps,
             floating_rate_shift: state.floating_rate_shift,
-            deferred_interest: Some(&state.deferred_interest),
         },
     )?;
 

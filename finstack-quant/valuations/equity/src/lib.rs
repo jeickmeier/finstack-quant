@@ -26,22 +26,22 @@
 //!
 //! # Features
 //!
-//! - **Vanilla Options**: European calls/puts with analytical Greeks
+//! - **Vanilla Options**: European/American calls and puts with analytical, PDE, tree, Fourier, and MC Greeks
 //! - **Volatility Products**: Variance swaps, VIX futures/options
-//! - **Structured Products**: Autocallables, cliquets, equity-linked notes
+//! - **Structured Products**: Autocallables, cliquets
 //! - **Total Return Swaps**: Equity TRS with financing legs
-//! - **Private Markets**: PE funds, real estate with waterfall distributions
+//! - **Private Markets**: PE funds with distribution waterfalls, unlevered real estate
 //! - **Corporate Valuation**: DCF models with terminal value
 //!
 //! # Pricing Models
 //!
 //! | Instrument | Models Available |
 //! |------------|------------------|
-//! | Vanilla Options | Black-Scholes, Heston Fourier, Monte Carlo |
+//! | Vanilla Options | Black-Scholes, Heston Fourier, PDE, Tree, Monte Carlo |
 //! | Autocallables | Monte Carlo with early exercise |
 //! | Variance Swaps | Replication via log contract |
-//! | Equity TRS | Discounted cashflows |
-//! | Private Markets | DCF with distribution waterfall |
+//! | Equity TRS | Return-model cashflow projection |
+//! | Private Markets | PE distribution waterfall; unlevered real-estate DCF |
 //!
 //! # Quick Example
 //!

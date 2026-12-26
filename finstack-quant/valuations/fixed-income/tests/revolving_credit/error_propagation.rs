@@ -14,7 +14,7 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 };
 use time::macros::date;
 
-use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
 #[test]
 fn fee_tier_lookup_rejects_non_finite_utilization() {
@@ -56,7 +56,7 @@ fn unknown_pricing_model_override_is_an_error() {
         .build()
         .expect("facility");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
     assert!(facility.value(&market, as_of).is_ok());
 

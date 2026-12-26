@@ -34,6 +34,15 @@ impl MetricCalculator for BreakevenCalculator {
                 id: "breakeven_config: set BreakevenConfig on MetricPricingOverrides".into(),
             })?;
 
+        let Some(sensitivity_id) = config.target.sensitivity_metric() else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Breakeven target {:?} is unavailable without a dedicated OAS sensitivity metric \
+                 (VALUATIONS-BONDS-16 / VALUATIONS-FRAMEWORK-13); neither CS01 nor a parallel \
+                 discount-curve shift is substituted.",
+                config.target
+            )));
+        };
+
         if config.mode == BreakevenMode::Iterative
             && let Some(message) = iterative_mode_error(context, config.target)?
         {
@@ -42,7 +51,6 @@ impl MetricCalculator for BreakevenCalculator {
 
         let carry_total = context.computed_metric(&MetricId::CarryTotal)?;
 
-        let sensitivity_id = config.target.sensitivity_metric();
         let sensitivity = context
             .computed
             .get(&sensitivity_id)
@@ -68,7 +76,7 @@ impl MetricCalculator for BreakevenCalculator {
         match config.mode {
             BreakevenMode::Linear => Ok(-carry_total / sensitivity),
             BreakevenMode::Iterative => {
-                iterative_breakeven(context, carry_total, sensitivity, &config)
+                iterative_breakeven(context, carry_total, sensitivity, &sensitivity_id, &config)
             }
         }
     }
@@ -101,21 +109,21 @@ impl MetricCalculator for BreakevenCalculator {
             // back to the static set so ordering stays well-defined.
             return Cow::Borrowed(self.dependencies());
         };
+        let Some(sensitivity_id) = config.target.sensitivity_metric() else {
+            return Cow::Borrowed(self.dependencies());
+        };
         if config.mode == BreakevenMode::Iterative
             && !matches!(iterative_mode_error(context, config.target), Ok(None))
         {
             return Cow::Borrowed(self.dependencies());
         }
-        Cow::Owned(vec![
-            MetricId::CarryTotal,
-            config.target.sensitivity_metric(),
-        ])
+        Cow::Owned(vec![MetricId::CarryTotal, sensitivity_id])
     }
 }
 
 /// Describe why [`BreakevenMode::Iterative`] is unsupported for this context.
 ///
-/// `iterative_breakeven` shifts the **discount curve** for `ZSpread`/`Oas`.
+/// `iterative_breakeven` shifts the **discount curve** for `ZSpread`.
 /// That matches `CS01` only when `CS01` itself resolved to a z-spread bump,
 /// which is the no-credit-curve fallback. When the instrument carries a credit
 /// curve, `CS01` is a **hazard-curve** bump (par spreads re-bootstrapped), so a
@@ -132,7 +140,15 @@ fn iterative_mode_error(
 ) -> Result<Option<String>> {
     match target {
         BreakevenTarget::Ytm | BreakevenTarget::ImpliedVol => return Ok(None),
-        BreakevenTarget::ZSpread | BreakevenTarget::Oas => {}
+        BreakevenTarget::ZSpread => {}
+        BreakevenTarget::Oas => {
+            return Ok(Some(
+                "Breakeven target Oas is unavailable without a dedicated OAS sensitivity metric \
+                 (VALUATIONS-BONDS-16 / VALUATIONS-FRAMEWORK-13); neither CS01 nor a parallel \
+                 discount-curve shift is substituted."
+                    .to_string(),
+            ));
+        }
         _ => {
             return Ok(Some(format!(
                 "BreakevenMode::Iterative is unsupported for {target:?}. Use BreakevenMode::Linear."
@@ -157,13 +173,20 @@ fn iterative_mode_error(
 }
 
 /// Discount and forward curves a yield breakeven shifts, discount curves
-/// first, without duplicates.
-fn ytm_curve_ids(instrument: &dyn Instrument) -> Result<Vec<CurveId>> {
+/// first, resolving linked overnight projections to their source discount
+/// curve without duplicates.
+fn ytm_curve_ids(instrument: &dyn Instrument, market: &MarketContext) -> Result<Vec<CurveId>> {
     let curves = instrument.market_dependencies()?.curves;
-    let mut ids: Vec<CurveId> = curves.discount_curves.iter().cloned().collect();
+    let mut ids: Vec<CurveId> = Vec::new();
+    for disc in &curves.discount_curves {
+        if !ids.contains(disc) {
+            ids.push(disc.clone());
+        }
+    }
     for fwd in &curves.forward_curves {
-        if !ids.contains(fwd) {
-            ids.push(fwd.clone());
+        let resolved = market.get_overnight_projection_source(fwd).unwrap_or(fwd);
+        if !ids.contains(resolved) {
+            ids.push(resolved.clone());
         }
     }
     Ok(ids)
@@ -183,7 +206,7 @@ fn bump_market_for_target(
     target: BreakevenTarget,
 ) -> Result<MarketContext> {
     match target {
-        BreakevenTarget::ZSpread | BreakevenTarget::Oas => {
+        BreakevenTarget::ZSpread => {
             // Use the instrument's first discount curve, falling back to
             // the cached `discount_curve_id` on the context.
             let curve_id = context
@@ -203,7 +226,7 @@ fn bump_market_for_target(
             // A yield move shifts every rate the instrument discounts or
             // projects with, so all its discount and forward curves move
             // together in parallel.
-            let mut curve_ids = ytm_curve_ids(context.instrument.as_ref())?;
+            let mut curve_ids = ytm_curve_ids(context.instrument.as_ref(), base)?;
             if curve_ids.is_empty() {
                 curve_ids.push(context.discount_curve_id.clone().ok_or_else(|| {
                     finstack_quant_core::InputError::NotFound {
@@ -221,6 +244,10 @@ fn bump_market_for_target(
             base.bump(bumps)
         }
         BreakevenTarget::ImpliedVol => {
+            // Iterative implied-vol breakeven shifts grid volatility surfaces
+            // only; scalar vol quotes and instrument-level overrides are not
+            // bumped here. `check_target_moves_price` rejects unresponsive
+            // prices and directs callers to `BreakevenMode::Linear`.
             let vol_surface_ids = context
                 .instrument
                 .market_dependencies()?
@@ -265,22 +292,81 @@ fn bump_market_for_target(
 fn check_target_moves_price(
     context: &MetricContext,
     sensitivity: f64,
+    sensitivity_id: &MetricId,
     target: BreakevenTarget,
 ) -> Result<()> {
     let price = |shift: f64| -> Result<f64> {
         let market = bump_market_for_target(context, &context.curves, shift, target)?;
         context.reprice_raw(&market, context.as_of)
     };
-    let response = (price(1.0)? - price(-1.0)?) / 2.0;
+    let response = if target == BreakevenTarget::ImpliedVol {
+        if crate::metrics::finite_difference::volatility_override(context.instrument.as_ref())
+            .is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BreakevenMode::Iterative cannot move {target:?} for '{}': the instrument \
+                 carries an implied-volatility override that surface bumps do not reach. Use \
+                 BreakevenMode::Linear.",
+                context.instrument.id(),
+            )));
+        }
+        let vol_surface_ids = context
+            .instrument
+            .market_dependencies()?
+            .grid_vol_surface_ids(&context.curves)?;
+        if vol_surface_ids.is_empty() {
+            return Err(finstack_quant_core::InputError::NotFound {
+                id: "iterative_breakeven: no vol surface found for instrument".into(),
+            }
+            .into());
+        }
+        let price_abs = |bump_abs: f64| -> Result<f64> {
+            let market = crate::metrics::finite_difference::bump_surfaces_vol_absolute(
+                &context.curves,
+                &vol_surface_ids,
+                bump_abs,
+            )?;
+            context.reprice_raw(&market, context.as_of)
+        };
+        let mut min_vol: Option<f64> = None;
+        for id in &vol_surface_ids {
+            let surface = context.curves.get_surface(id.as_str())?;
+            let vol =
+                crate::metrics::finite_difference::min_grid_vol(&surface)?.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "volatility grid '{id}' has no values"
+                    ))
+                })?;
+            min_vol = Some(min_vol.map_or(vol, |current| current.min(vol)));
+        }
+        if let Some(minimum) = min_vol {
+            if !minimum.is_finite() || minimum < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "breakeven volatility must be finite and nonnegative".into(),
+                ));
+            }
+            if minimum == 0.0 {
+                price_abs(0.01)? - context.reprice_raw(&context.curves, context.as_of)?
+            } else {
+                // Clamp directly in absolute decimal-vol units to avoid the
+                // `/ 0.01 * 0.01` round-trip overshooting `minimum` below zero.
+                let bump_abs = minimum.min(0.01);
+                (price_abs(bump_abs)? - price_abs(-bump_abs)?) / (2.0 * (bump_abs / 0.01))
+            }
+        } else {
+            (price_abs(0.01)? - price_abs(-0.01)?) / 2.0
+        }
+    } else {
+        (price(1.0)? - price(-1.0)?) / 2.0
+    };
     if response / sensitivity >= MIN_RESPONSE_SHARE {
         return Ok(());
     }
     Err(finstack_quant_core::Error::Validation(format!(
         "BreakevenMode::Iterative cannot move {target:?} for '{}': a one-unit shift changes the \
-         price by {response} while {} is {sensitivity}. The price is set by a quote or an input \
+         price by {response} while {sensitivity_id} is {sensitivity}. The price is set by a quote or an input \
          the shift does not reach. Use BreakevenMode::Linear.",
         context.instrument.id(),
-        target.sensitivity_metric(),
     )))
 }
 
@@ -311,9 +397,16 @@ fn iterative_breakeven(
     context: &MetricContext,
     carry_total: f64,
     sensitivity: f64,
+    sensitivity_id: &MetricId,
     config: &BreakevenConfig,
 ) -> Result<f64> {
-    check_target_moves_price(context, sensitivity, config.target)?;
+    // Linear estimate as initial guess — validate before any reprices.
+    let initial_guess = -carry_total / sensitivity;
+    if !initial_guess.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "breakeven initial guess is not finite (zero or invalid sensitivity)".into(),
+        ));
+    }
 
     // Determine the horizon date (same convention as carry decomposition).
     let period = crate::metrics::sensitivities::theta::theta_period(context);
@@ -321,24 +414,29 @@ fn iterative_breakeven(
         .instrument
         .last_payment_date(&context.curves, context.as_of)?;
     let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
+    if rolled_date <= context.as_of {
+        if carry_total == 0.0 {
+            tracing::warn!(
+                as_of = %context.as_of,
+                rolled_date = %rolled_date,
+                "Breakeven horizon rolled to or before the valuation date with zero carry; returning 0.0"
+            );
+            return Ok(0.0);
+        }
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "BreakevenMode::Iterative horizon ({rolled_date}) is on or before valuation date ({}) with non-zero carry ({carry_total})",
+            context.as_of
+        )));
+    }
+
+    check_target_moves_price(context, sensitivity, sensitivity_id, config.target)?;
 
     let held_market = context.fixings_held_market(rolled_date)?;
 
     // Base PV at the horizon with current (un-bumped) curves.
     let base_pv_at_horizon = context.reprice_money(&held_market, rolled_date)?.amount();
 
-    // Linear estimate as initial guess.
-    let initial_guess = -carry_total / sensitivity;
-
     let target = config.target;
-
-    // A bump or repricing failure (e.g. "no vol surface found") aborts the
-    // solve and is surfaced as the real cause.
-    if !initial_guess.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(
-            "breakeven initial guess is not finite (zero or invalid sensitivity)".into(),
-        ));
-    }
 
     let objective = |delta: f64| -> Result<f64> {
         let bumped_market = bump_market_for_target(context, &held_market, delta, target)?;
@@ -364,4 +462,267 @@ fn iterative_breakeven(
         half_width,
         30,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instruments::MarketDependencies;
+    use crate::pricer::InstrumentType;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{Attributes, IndexId};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use time::macros::date;
+
+    #[derive(Clone)]
+    struct VolProbeInstrument {
+        attrs: Attributes,
+        surface_id: CurveId,
+        expiry: Date,
+        reprices: Arc<AtomicUsize>,
+        pricing_overrides:
+            Option<crate::instruments::pricing_overrides::InstrumentPricingOverrides>,
+    }
+
+    crate::impl_empty_cashflow_provider!(
+        VolProbeInstrument,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+
+    impl Instrument for VolProbeInstrument {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            false
+        }
+
+        fn id(&self) -> &str {
+            "vol-probe"
+        }
+
+        fn key(&self) -> InstrumentType {
+            InstrumentType::EquityOption
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+
+        fn attributes(&self) -> &Attributes {
+            &self.attrs
+        }
+
+        fn attributes_mut(&mut self) -> &mut Attributes {
+            &mut self.attrs
+        }
+
+        fn get_instrument_pricing_overrides(
+            &self,
+        ) -> Option<&crate::instruments::pricing_overrides::InstrumentPricingOverrides> {
+            self.pricing_overrides.as_ref()
+        }
+
+        fn market_dependencies(&self) -> Result<MarketDependencies> {
+            let mut deps = MarketDependencies::new();
+            deps.add_volatility_dependency(
+                crate::instruments::dependencies::VolatilityDependency::new(
+                    self.surface_id.clone(),
+                    None,
+                    None,
+                ),
+            );
+            Ok(deps)
+        }
+
+        fn last_payment_date(&self, _: &MarketContext, _: Date) -> Result<Option<Date>> {
+            Ok(Some(self.expiry))
+        }
+
+        fn base_value(&self, market: &MarketContext, _: Date) -> Result<Money> {
+            self.reprices.fetch_add(1, Ordering::Relaxed);
+            let surface = market.get_surface(self.surface_id.as_str())?;
+            let vol = finstack_quant_models::volatility::get_surface_vol(&surface, 1.0, 100.0)?;
+            // Linear in vol: +1.0 vol point (0.01) adds 10.0 to PV.
+            Money::new(1_000.0 * vol, Currency::USD)
+        }
+
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+    }
+
+    fn flat_vol_surface(id: &str, vol: f64) -> VolSurface {
+        VolSurface::builder(id)
+            .expiries(&[1.0])
+            .secondary_values(&[100.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[vol])
+            .build()
+            .expect("vol surface")
+    }
+
+    fn vol_context(vol: f64, expiry: Date) -> (MetricContext, Arc<AtomicUsize>) {
+        vol_context_with_override(vol, expiry, None)
+    }
+
+    fn vol_context_with_override(
+        vol: f64,
+        expiry: Date,
+        override_vol: Option<f64>,
+    ) -> (MetricContext, Arc<AtomicUsize>) {
+        let reprices = Arc::new(AtomicUsize::new(0));
+        let pricing_overrides = override_vol.map(|v| {
+            crate::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_implied_volatility(v)
+        });
+        let inst = Arc::new(VolProbeInstrument {
+            attrs: Attributes::default(),
+            surface_id: CurveId::new("VOL"),
+            expiry,
+            reprices: Arc::clone(&reprices),
+            pricing_overrides,
+        });
+        let market = Arc::new(MarketContext::new().insert_surface(flat_vol_surface("VOL", vol)));
+        let context = MetricContext::new(
+            inst,
+            market,
+            date!(2025 - 01 - 01),
+            Money::new(1_000.0 * override_vol.unwrap_or(vol), Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        (context, reprices)
+    }
+
+    #[test]
+    fn check_target_moves_price_clamps_low_and_zero_vol_probes() -> Result<()> {
+        for vol in [0.005, 0.0033, 0.0013, 0.0] {
+            let (context, reprices) = vol_context(vol, date!(2026 - 01 - 01));
+            check_target_moves_price(&context, 10.0, &MetricId::Vega, BreakevenTarget::ImpliedVol)?;
+            assert_eq!(reprices.load(Ordering::Relaxed), 2);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn check_target_moves_price_rejects_volatility_override_with_low_vol_surface() {
+        let (context, reprices) =
+            vol_context_with_override(0.005, date!(2026 - 01 - 01), Some(0.20));
+        let err =
+            check_target_moves_price(&context, 10.0, &MetricId::Vega, BreakevenTarget::ImpliedVol)
+                .expect_err("volatility override must fail upfront");
+        let msg = err.to_string();
+        assert!(msg.contains("cannot move ImpliedVol"), "unexpected: {msg}");
+        assert!(
+            msg.contains("Use BreakevenMode::Linear"),
+            "unexpected: {msg}"
+        );
+        assert_eq!(reprices.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn iterative_breakeven_validates_initial_guess_and_zero_horizon_before_repricing() -> Result<()>
+    {
+        let config = BreakevenConfig {
+            target: BreakevenTarget::ImpliedVol,
+            mode: BreakevenMode::Iterative,
+        };
+        let (nan_ctx, nan_reprices) = vol_context(0.20, date!(2026 - 01 - 01));
+        let err = iterative_breakeven(&nan_ctx, f64::NAN, 10.0, &MetricId::Vega, &config)
+            .expect_err("non-finite initial guess must fail");
+        assert!(err.to_string().contains("initial guess is not finite"));
+        assert_eq!(nan_reprices.load(Ordering::Relaxed), 0);
+
+        let (expired_ctx, expired_reprices) = vol_context(0.20, date!(2025 - 01 - 01));
+        let be = iterative_breakeven(&expired_ctx, 0.0, 10.0, &MetricId::Vega, &config)?;
+        assert_eq!(be, 0.0);
+        assert_eq!(expired_reprices.load(Ordering::Relaxed), 0);
+
+        let err = iterative_breakeven(&expired_ctx, 5.0, 10.0, &MetricId::Vega, &config)
+            .expect_err("non-zero carry at zero horizon must fail");
+        assert!(err.to_string().contains("on or before valuation date"));
+        assert_eq!(expired_reprices.load(Ordering::Relaxed), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn ytm_curve_ids_resolves_linked_overnight_projection_to_source_once() -> Result<()> {
+        use finstack_quant_core::market_data::context::MarketContextState;
+        use finstack_quant_core::market_data::term_structures::OvernightProjection;
+
+        #[derive(Clone)]
+        struct LinkedSwapStub {
+            attrs: Attributes,
+        }
+
+        crate::impl_empty_cashflow_provider!(
+            LinkedSwapStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+
+        impl Instrument for LinkedSwapStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "linked-stub"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Irs
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve("USD-OIS");
+                deps.add_forward_curve("USD-SOFR-ON");
+                Ok(deps)
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> Result<Money> {
+                Money::new(0.0, Currency::USD)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let base_market = MarketContext::new().insert(disc)?;
+        let mut state = MarketContextState::try_from(&base_market)?;
+        state.overnight_projections.insert(
+            CurveId::new("USD-OIS"),
+            OvernightProjection {
+                index_id: IndexId::new("SOFR"),
+                projection_curve_id: CurveId::new("USD-SOFR-ON"),
+            },
+        );
+        let market = MarketContext::try_from(state)?;
+        let stub = LinkedSwapStub {
+            attrs: Attributes::default(),
+        };
+        let ids = ytm_curve_ids(&stub, &market)?;
+        assert_eq!(ids, vec![CurveId::new("USD-OIS")]);
+        Ok(())
+    }
 }

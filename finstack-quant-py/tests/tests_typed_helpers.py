@@ -200,6 +200,7 @@ def cds_legs() -> tuple[PremiumLegSpec, ProtectionLegSpec]:
             day_count=DayCount.ACT_360,
             coupon_bp="100",
             discount_curve_id="USD-OIS",
+            calendar_id="usny",
             date_regime="standard",
         ),
         ProtectionLegSpec("ACME-CDS", 0.4, 3),

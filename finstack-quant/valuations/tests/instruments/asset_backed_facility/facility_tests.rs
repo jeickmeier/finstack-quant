@@ -98,7 +98,7 @@ fn rules() -> BorrowingBaseRules {
 /// Clean facility: 6% fixed, 50 bp commitment fee, quarterly, two-year revolving
 /// period and a 24-month term-out; no prepayments or defaults.
 fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
-    let mut facility = AssetBackedFacility::builder()
+    AssetBackedFacility::builder()
         .id(InstrumentId::new("WH-1".to_string()))
         .collateral(collateral())
         .borrowing_base_rules(rules())
@@ -114,13 +114,11 @@ fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
         .calendar_id("nyse".into())
         .term_out(TermOutSpec { months: 24 })
         .discount_curve_id(CurveId::new("USD-OIS".to_string()))
+        .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
+        .default_spec(DefaultModelSpec::constant_cdr(0.0).expect("valid model"))
+        .recovery_spec(RecoveryModelSpec::with_lag(0.5, 6).expect("valid model"))
         .build()
-        .expect("facility");
-    facility.credit_model.prepayment_spec =
-        PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
-    facility.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    facility.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 6).expect("valid model");
-    facility
+        .expect("facility")
 }
 
 #[test]
