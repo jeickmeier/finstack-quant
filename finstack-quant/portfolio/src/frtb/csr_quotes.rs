@@ -13,7 +13,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::Seniority;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_margin::regulatory::frtb::FrtbSensitivities;
-use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
 };
@@ -330,18 +329,17 @@ pub fn csr_quote_delta(
         }
         let cds = position
             .instrument
-            .as_any()
-            .downcast_ref::<CreditDefaultSwap>()
+            .single_name_cds_binding()
             .ok_or_else(|| {
                 Error::invalid_input(format!(
                     "Position '{}' has credit exposure outside the ordinary issuer CDS route",
                     position.position_id
                 ))
             })?;
-        if date >= cds.premium_leg.end {
+        if date >= cds.maturity {
             continue;
         }
-        let curve_id = &cds.protection_leg.credit_curve_id;
+        let curve_id = cds.credit_curve_id;
         let source = sources
             .iter()
             .find(|s| &s.curve_id == curve_id)
@@ -351,7 +349,7 @@ pub fn csr_quote_delta(
                     position.position_id
                 ))
             })?;
-        if cds.notional.currency() != source.classification.currency {
+        if cds.protection_currency != source.classification.currency {
             return Err(Error::invalid_input(format!(
                 "CSR quote currency differs from the protection currency on '{}'",
                 position.position_id
@@ -506,6 +504,7 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
     use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
     use time::macros::date;
 

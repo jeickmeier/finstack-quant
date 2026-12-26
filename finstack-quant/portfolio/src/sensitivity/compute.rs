@@ -1,7 +1,7 @@
 //! Portfolio-keyed sensitivity and P&L-profile entry points.
 //!
-//! These free functions run the shared engines ([`DeltaBasedEngine`],
-//! [`FullRepricingEngine`]) over a [`Portfolio`]: one row per position, in
+//! These free functions run the shared engines (`DeltaBasedEngine`,
+//! `FullRepricingEngine`) over a [`Portfolio`]: one row per position, in
 //! portfolio order, weighted by [`crate::position::Position::scale_factor`],
 //! with every PV converted to `portfolio.base_currency` on the bumped market.
 //! [`crate::factor_model::FactorModel::compute_sensitivities`] builds its rows

@@ -5,7 +5,7 @@ use crate::api::core::config::JsFinstackConfig;
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{from_js_json, js_currency, json_text};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_portfolio::margin;
+use finstack_quant_portfolio::exposure;
 use finstack_quant_valuations::pricer::parse_boxed_instrument_from_json;
 use wasm_bindgen::prelude::*;
 
@@ -25,9 +25,13 @@ pub fn portfolio_exposure_profile(
     spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     let spec = from_js_json(&spec, "spec")?;
-    let profile =
-        margin::portfolio_exposure_profile(&portfolio.inner, market.inner(), &pricing.inner, &spec)
-            .map_err(to_js_err)?;
+    let profile = exposure::portfolio_exposure_profile(
+        &portfolio.inner,
+        market.inner(),
+        &pricing.inner,
+        &spec,
+    )
+    .map_err(to_js_err)?;
     to_js_value(&profile)
 }
 
@@ -54,7 +58,7 @@ pub fn instrument_exposure_profile(
             .map_err(to_js_err)?;
     let currency = js_currency(&currency, "currency")?;
     let spec = from_js_json(&spec, "spec")?;
-    let profile = margin::instrument_exposure_profile(
+    let profile = exposure::instrument_exposure_profile(
         instrument.as_instrument(),
         currency,
         market.inner(),

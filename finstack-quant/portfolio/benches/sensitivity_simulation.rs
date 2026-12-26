@@ -1,6 +1,6 @@
 //! Benchmarks for the factor-model hot paths:
 //!
-//! * `FullRepricingEngine::compute_pnl_profiles` — parallelized across factors
+//! * `compute_pnl_profiles` — parallelized across factors
 //!   (previously a serial factor loop).
 //! * `decompose_factors` — closed-form factor risk decomposition.
 //!
@@ -24,7 +24,7 @@ use finstack_quant_factor::{
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
-use finstack_quant_portfolio::sensitivity::{DeltaBasedEngine, FullRepricingEngine};
+use finstack_quant_portfolio::sensitivity::{compute_factor_sensitivities, compute_pnl_profiles};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_valuations::instruments::{Instrument, rates::deposit::Deposit};
 use std::sync::Arc;
@@ -129,6 +129,33 @@ fn sparse_repricing_factors(n_factors: usize) -> Vec<FactorDefinition> {
         .collect()
 }
 
+fn bench_portfolio(instruments: Vec<Deposit>, as_of: Date) -> Portfolio {
+    instruments
+        .into_iter()
+        .fold(
+            Portfolio::builder("SENS_BENCH")
+                .base_currency(Currency::USD)
+                .as_of(as_of),
+            |builder, instrument| {
+                let position_id = instrument.id().to_owned();
+                let instrument_id = instrument.id().to_owned();
+                builder.position(
+                    Position::new(
+                        position_id,
+                        DUMMY_ENTITY_ID,
+                        instrument_id,
+                        Arc::new(instrument),
+                        1.0,
+                        PositionUnit::Units,
+                    )
+                    .expect("bench: position should build"),
+                )
+            },
+        )
+        .build()
+        .expect("bench: portfolio should build")
+}
+
 fn bench_full_repricing(c: &mut Criterion) {
     let mut group = c.benchmark_group("full_repricing_pnl_profiles");
     group.sample_size(10);
@@ -144,28 +171,21 @@ fn bench_full_repricing(c: &mut Criterion) {
             |b, _| {
                 let as_of = date!(2025 - 01 - 01);
                 let market = repricing_market(as_of);
-                let engine = FullRepricingEngine::new(BumpSizeConfig::default(), 5)
-                    .expect("five points form a valid full-repricing grid");
-
-                let instruments = repricing_instruments(n_positions);
-                let positions: Vec<(String, &dyn Instrument, f64)> = instruments
-                    .iter()
-                    .map(|inst| (inst.id().to_owned(), inst as &dyn Instrument, 1.0))
-                    .collect();
+                let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 let factors = repricing_factors(n_factors);
 
                 // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = engine
-                    .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)
-                    .expect("preflight");
+                let checked =
+                    compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))
+                        .expect("preflight");
                 assert!((checked[0].position_pnls[0][0] - 1.94019401293398).abs() < 1e-8);
                 assert_eq!(checked[0].position_pnls[2][0], 0.);
                 assert!((checked[0].position_pnls[4][0] + 1.939806012932687).abs() < 1e-8);
                 drop(checked);
                 b.iter(|| {
-                    let profiles = engine
-                        .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)
-                        .expect("bench: pnl profiles should compute");
+                    let profiles =
+                        compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))
+                            .expect("bench: pnl profiles should compute");
                     std::hint::black_box(profiles);
                 });
             },
@@ -179,47 +199,35 @@ fn bench_full_repricing(c: &mut Criterion) {
             &n_positions,
             |b, _| {
                 let as_of = date!(2025 - 01 - 01);
-                let engine = FullRepricingEngine::new(BumpSizeConfig::default(), 5)
-                    .expect("five points form a valid full-repricing grid");
-
                 let sparse_market = sparse_repricing_market(as_of, n_factors);
-                let sparse_instruments = sparse_repricing_instruments(n_positions, n_factors);
-                let sparse_positions: Vec<(String, &dyn Instrument, f64)> = sparse_instruments
-                    .iter()
-                    .map(|instrument| {
-                        (
-                            instrument.id().to_owned(),
-                            instrument as &dyn Instrument,
-                            1.0,
-                        )
-                    })
-                    .collect();
+                let sparse_portfolio =
+                    bench_portfolio(sparse_repricing_instruments(n_positions, n_factors), as_of);
                 let sparse_factors = sparse_repricing_factors(n_factors);
                 // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = engine
-                    .compute_pnl_profiles(
-                        &sparse_positions,
-                        &sparse_factors,
-                        &sparse_market,
-                        as_of,
-                        Currency::USD,
-                    )
-                    .expect("preflight");
+                let checked = compute_pnl_profiles(
+                    &sparse_portfolio,
+                    &sparse_factors,
+                    &sparse_market,
+                    as_of,
+                    None,
+                    Some(5),
+                )
+                .expect("preflight");
                 assert!((checked[0].position_pnls[0][0] - 1.94019401293398).abs() < 1e-8);
                 assert_eq!(checked[0].position_pnls[2][0], 0.);
                 assert!((checked[0].position_pnls[4][0] + 1.939806012932687).abs() < 1e-8);
                 assert_eq!(checked[1].position_pnls[0][0], 0.);
                 drop(checked);
                 b.iter(|| {
-                    let profiles = engine
-                        .compute_pnl_profiles(
-                            &sparse_positions,
-                            &sparse_factors,
-                            &sparse_market,
-                            as_of,
-                            Currency::USD,
-                        )
-                        .expect("bench: dependency-routed pnl profiles should compute");
+                    let profiles = compute_pnl_profiles(
+                        &sparse_portfolio,
+                        &sparse_factors,
+                        &sparse_market,
+                        as_of,
+                        None,
+                        Some(5),
+                    )
+                    .expect("bench: dependency-routed pnl profiles should compute");
                     std::hint::black_box(profiles);
                 });
             },
@@ -243,25 +251,19 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
             |b, _| {
                 let as_of = date!(2025 - 01 - 01);
                 let market = repricing_market(as_of);
-                let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
-
-                let instruments = repricing_instruments(n_positions);
-                let positions: Vec<(String, &dyn Instrument, f64)> = instruments
-                    .iter()
-                    .map(|inst| (inst.id().to_owned(), inst as &dyn Instrument, 1.0))
-                    .collect();
+                let portfolio = bench_portfolio(repricing_instruments(n_positions), as_of);
                 let factors = repricing_factors(n_factors);
 
                 // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = engine
-                    .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
-                    .expect("preflight");
+                let checked =
+                    compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
+                        .expect("preflight");
                 assert!((checked.delta(0, 0).unwrap() + 0.9700000016166667).abs() < 1e-8);
                 drop(checked);
                 b.iter(|| {
-                    let matrix = engine
-                        .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
-                        .expect("bench: delta sensitivities should compute");
+                    let matrix =
+                        compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
+                            .expect("bench: delta sensitivities should compute");
                     std::hint::black_box(matrix);
                 });
             },
@@ -275,44 +277,31 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
             &n_positions,
             |b, _| {
                 let as_of = date!(2025 - 01 - 01);
-                let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
-
                 let sparse_market = sparse_repricing_market(as_of, n_factors);
-                let sparse_instruments = sparse_repricing_instruments(n_positions, n_factors);
-                let sparse_positions: Vec<(String, &dyn Instrument, f64)> = sparse_instruments
-                    .iter()
-                    .map(|instrument| {
-                        (
-                            instrument.id().to_owned(),
-                            instrument as &dyn Instrument,
-                            1.0,
-                        )
-                    })
-                    .collect();
+                let sparse_portfolio =
+                    bench_portfolio(sparse_repricing_instruments(n_positions, n_factors), as_of);
                 let sparse_factors = sparse_repricing_factors(n_factors);
                 // USD 9,700, one year. Independent continuous rate bump controls.
-                let checked = engine
-                    .compute_sensitivities(
-                        &sparse_positions,
-                        &sparse_factors,
-                        &sparse_market,
-                        as_of,
-                        Currency::USD,
-                    )
-                    .expect("preflight");
+                let checked = compute_factor_sensitivities(
+                    &sparse_portfolio,
+                    &sparse_factors,
+                    &sparse_market,
+                    as_of,
+                    None,
+                )
+                .expect("preflight");
                 assert!((checked.delta(0, 0).unwrap() + 0.9700000016166667).abs() < 1e-8);
                 assert_eq!(checked.delta(0, 1).unwrap(), 0.);
                 drop(checked);
                 b.iter(|| {
-                    let matrix = engine
-                        .compute_sensitivities(
-                            &sparse_positions,
-                            &sparse_factors,
-                            &sparse_market,
-                            as_of,
-                            Currency::USD,
-                        )
-                        .expect("bench: dependency-routed delta sensitivities should compute");
+                    let matrix = compute_factor_sensitivities(
+                        &sparse_portfolio,
+                        &sparse_factors,
+                        &sparse_market,
+                        as_of,
+                        None,
+                    )
+                    .expect("bench: dependency-routed delta sensitivities should compute");
                     std::hint::black_box(matrix);
                 });
             },
@@ -537,15 +526,31 @@ fn bench_context_bump_equity_delta(c: &mut Criterion) {
         |b| {
             let market = context_bump_fixture::market(1024);
             let instrument = context_bump_fixture::option();
-            let engine = DeltaBasedEngine::new(BumpSizeConfig {
+            let inst_id = instrument.id().to_owned();
+            let portfolio = Portfolio::builder("CCM_BENCH")
+                .base_currency(Currency::USD)
+                .as_of(context_bump_fixture::as_of())
+                .position(
+                    Position::new(
+                        "CCM-POS",
+                        DUMMY_ENTITY_ID,
+                        inst_id,
+                        Arc::new(instrument),
+                        1.0,
+                        PositionUnit::Units,
+                    )
+                    .expect("bench: position should build"),
+                )
+                .build()
+                .expect("bench: portfolio should build");
+            let bump_config = BumpSizeConfig {
                 rates_bp: 1.0,
                 credit_bp: 1.0,
                 equity_pct: 1.0,
                 fx_pct: 1.0,
                 vol_points: 1.0,
                 overrides: Default::default(),
-            });
-            let positions = [("CCM-POS".to_string(), &instrument as &dyn Instrument, 1.0)];
+            };
             let factors = [FactorDefinition {
                 id: FactorId::new("CCM-EQUITY-PCT"),
                 factor_type: FactorType::Equity,
@@ -555,15 +560,14 @@ fn bench_context_bump_equity_delta(c: &mut Criterion) {
                 description: None,
             }];
             let compute = || {
-                engine
-                    .compute_sensitivities(
-                        std::hint::black_box(&positions),
-                        std::hint::black_box(&factors),
-                        std::hint::black_box(&market),
-                        context_bump_fixture::as_of(),
-                        Currency::USD,
-                    )
-                    .expect("generic EquitySpot factor sensitivity")
+                compute_factor_sensitivities(
+                    std::hint::black_box(&portfolio),
+                    std::hint::black_box(&factors),
+                    std::hint::black_box(&market),
+                    context_bump_fixture::as_of(),
+                    Some(bump_config.clone()),
+                )
+                .expect("generic EquitySpot factor sensitivity")
             };
             let checked = compute();
             assert_eq!(checked.n_positions(), 1);

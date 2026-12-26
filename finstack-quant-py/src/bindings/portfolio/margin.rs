@@ -22,7 +22,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::margin::PyFrtbSensitivities;
 use crate::bindings::portfolio::container::PyPortfolio;
-use finstack_quant_portfolio::margin::{
+use finstack_quant_portfolio::frtb::{
     CsrQuoteClassification, CsrQuoteDelta, CsrQuoteSource, GirrQuoteDelta, GirrQuoteTarget,
     csr_quote_delta as csr_quote_delta_rs, girr_quote_delta as girr_quote_delta_rs,
 };
@@ -511,14 +511,14 @@ fn csr_quote_delta(
     frozen
 )]
 struct PyPortfolioFrtbConfig {
-    inner: finstack_quant_portfolio::margin::PortfolioFrtbConfig,
+    inner: finstack_quant_portfolio::frtb::PortfolioFrtbConfig,
 }
 
 serde_repr!(PyPortfolioFrtbConfig, "PortfolioFrtbConfig");
 
 wire_methods!(
     PyPortfolioFrtbConfig,
-    finstack_quant_portfolio::margin::PortfolioFrtbConfig,
+    finstack_quant_portfolio::frtb::PortfolioFrtbConfig,
     "PortfolioFrtbConfig",
     module = "finstack_quant.portfolio._margin"
 );
@@ -551,7 +551,7 @@ impl PyPortfolioFrtbConfig {
         csr_sources: Vec<Py<PyCsrQuoteSource>>,
     ) -> Self {
         Self {
-            inner: finstack_quant_portfolio::margin::PortfolioFrtbConfig {
+            inner: finstack_quant_portfolio::frtb::PortfolioFrtbConfig {
                 girr_targets: girr_targets
                     .iter()
                     .map(|target| target.borrow(py).inner.clone())
@@ -572,7 +572,7 @@ impl PyPortfolioFrtbConfig {
     frozen
 )]
 struct PyPortfolioFrtbSensitivitiesResult {
-    inner: finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,
+    inner: finstack_quant_portfolio::frtb::PortfolioFrtbSensitivitiesResult,
 }
 
 serde_repr!(
@@ -582,7 +582,7 @@ serde_repr!(
 
 wire_methods!(
     PyPortfolioFrtbSensitivitiesResult,
-    finstack_quant_portfolio::margin::PortfolioFrtbSensitivitiesResult,
+    finstack_quant_portfolio::frtb::PortfolioFrtbSensitivitiesResult,
     "PortfolioFrtbSensitivitiesResult",
     module = "finstack_quant.portfolio._margin"
 );
@@ -623,7 +623,7 @@ fn portfolio_frtb_sensitivities(
     let market = &market.inner;
     let inner = py
         .detach(|| {
-            finstack_quant_portfolio::margin::portfolio_frtb_sensitivities(
+            finstack_quant_portfolio::frtb::portfolio_frtb_sensitivities(
                 portfolio,
                 market,
                 &pricing.inner,

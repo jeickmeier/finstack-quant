@@ -16,8 +16,6 @@ use finstack_quant_core::config::{FinstackConfig, RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::composite::CompositeInstrument;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -232,19 +230,23 @@ impl PortfolioAttribution {
 }
 
 pub(super) fn attribute_composite_primitives(
-    composite: &CompositeInstrument,
+    target: (
+        &str,
+        finstack_quant_core::currency::Currency,
+        Vec<finstack_quant_valuations::results::composite::PrimitiveExposure>,
+    ),
     markets: (&MarketContext, &MarketContext),
     dates: (Date, Date),
     config: &FinstackConfig,
     method: &AttributionMethod,
     simulated_closing: bool,
 ) -> Result<PnlAttribution> {
+    let (instrument_id, reporting_currency, primitives) = target;
     let (market_t0, market_t1) = markets;
     let (as_of_t0, as_of_t1) = dates;
-    let reporting_currency = composite.spec.reporting_currency;
     let mut aggregate = PnlAttribution::new(
         Money::from((0_i64, reporting_currency)),
-        composite.id(),
+        instrument_id,
         as_of_t0,
         as_of_t1,
         method.clone(),
@@ -254,10 +256,10 @@ pub(super) fn attribute_composite_primitives(
     aggregate.pv_t1 = Some(Money::from((0_i64, reporting_currency)));
     aggregate.residual = Money::from((0_i64, reporting_currency));
 
-    for exposure in composite.flatten_primitives().map_err(Error::Core)? {
+    for exposure in primitives {
         let instrument = exposure.instrument.ok_or_else(|| {
             Error::valuation(
-                composite.id(),
+                instrument_id,
                 finstack_quant_core::ErrorKind::Computation,
                 format!(
                     "primitive path '{}' lost its embedded definition",
@@ -535,13 +537,13 @@ pub(crate) fn reduce_prepared(
                 message: format!("Attribution failed: {error}"),
                 kind: error.kind(),
             };
-            let mut pos_attr = if let Some(composite) = position
+            let mut pos_attr = if let Some((reporting_currency, primitives)) = position
                 .instrument
-                .as_any()
-                .downcast_ref::<CompositeInstrument>()
+                .composite_primitives()
+                .map_err(Error::Core)?
             {
                 attribute_composite_primitives(
-                    composite,
+                    (position.instrument.id(), reporting_currency, primitives),
                     (market_t0, market_t1),
                     (as_of_t0, as_of_t1),
                     config,

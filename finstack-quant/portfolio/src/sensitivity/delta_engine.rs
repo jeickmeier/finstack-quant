@@ -17,7 +17,7 @@ use finstack_quant_valuations::instruments::Instrument;
 
 /// Finite-difference sensitivity engine using central bumps around the base market.
 #[derive(Debug, Clone)]
-pub struct DeltaBasedEngine {
+pub(crate) struct DeltaBasedEngine {
     bump_config: BumpSizeConfig,
 }
 

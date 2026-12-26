@@ -582,10 +582,13 @@ pub(crate) fn checked_contribution(value: f64, scale: f64, fx: f64) -> Result<f6
     let amount = if native.is_normal() || value == 0.0 || scale == 0.0 {
         native * fx
     } else {
-        let (v, ev) = libm::frexp(value);
-        let (s, es) = libm::frexp(scale);
-        let (r, er) = libm::frexp(fx);
-        libm::scalbn(v * s * r, ev + es + er)
+        finstack_quant_core::math::scaled::ScaledFloat::new(value)
+            .mul_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(scale))
+            .mul_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(fx))
+            .to_f64()
+            .map_err(|_| {
+                crate::Error::invalid_input("scaled metric contribution outside binary64 range")
+            })?
     };
     if !amount.is_finite() || (amount == 0.0 && value != 0.0 && scale != 0.0) {
         return Err(crate::Error::invalid_input(

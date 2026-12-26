@@ -167,7 +167,7 @@ impl ScenarioGrid {
 /// [`Self::compute_pnl_profiles`] evaluates each configured shift; first-order
 /// sensitivity extraction belongs to [`super::DeltaBasedEngine`].
 #[derive(Debug, Clone)]
-pub struct FullRepricingEngine {
+pub(crate) struct FullRepricingEngine {
     bump_config: BumpSizeConfig,
     scenario_grid: ScenarioGrid,
 }

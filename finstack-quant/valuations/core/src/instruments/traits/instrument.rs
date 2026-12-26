@@ -39,6 +39,28 @@ pub struct HorizonHold {
     pub volatility: bool,
 }
 
+/// Contractual credit-index tranche selector for base-correlation lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreditIndexTrancheContract {
+    /// Published index series.
+    pub series: u16,
+    /// Published version within the series, starting at one.
+    pub index_version: u16,
+    /// Literal contractual maturity date.
+    pub maturity: Date,
+}
+
+/// Contractual binding for an ordinary single-name credit default swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SingleNameCdsBinding<'a> {
+    /// Credit/hazard curve identifier referenced by the protection leg.
+    pub credit_curve_id: &'a CurveId,
+    /// Currency of the protection notional.
+    pub protection_currency: Currency,
+    /// Scheduled end date of the premium leg (protection maturity).
+    pub maturity: Date,
+}
+
 /// Unified instrument trait: identity, attributes, and pricing.
 ///
 /// [`value`](Instrument::value) is the rounded NPV. [`value_raw`](Instrument::value_raw)
@@ -50,14 +72,15 @@ pub struct HorizonHold {
 /// # Method Index
 ///
 /// - **Identity & downcasting:** `id`, `key`, `family`, `as_any`, `as_any_mut`,
-///   `clone_box`, `attributes`, `attributes_mut`, `as_marginable`.
+///   `clone_box`, `attributes`, `attributes_mut`, `as_marginable`,
+///   `credit_index_tranche_contract`, `single_name_cds_binding`.
 /// - **Overrides & config:** `get_instrument_pricing_overrides{,_mut}`,
 ///   `get_metric_pricing_overrides{,_mut}`, `get_scenario_pricing_overrides{,_mut}`,
 ///   `default_rate_bump_bp`, `default_model`, `scenario_spread_shock_supported`.
 /// - **Validation & pricing:** `validate_invariants`, `validate_for_pricing`,
 ///   `resolve_pricing_as_of`, `base_value`, `valuation_details`, `value`,
 ///   `base_value_raw{,_with_currency}`, `value_raw{,_with_currency}`,
-///   `price_with_metrics`, `composite_valuation`.
+///   `price_with_metrics`, `composite_valuation`, `composite_primitives`.
 /// - **Dependencies & risk hooks:** `market_dependencies{,_at}`, `fx_exposure`,
 ///   `repo_curve_id`, `seed_metric_context`, `metrics_equivalent`,
 ///   `metric_basis{,_in_market}`, `credit_spread_basis`, `applicable_metrics`,
@@ -1145,6 +1168,38 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     {
         let _ = (pricing, metrics);
         Ok(None)
+    }
+
+    /// Return the flattened primitive exposures and reporting currency for a
+    /// composite instrument.
+    ///
+    /// Atomic instruments return `Ok(None)`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates composite flattening errors.
+    fn composite_primitives(
+        &self,
+    ) -> finstack_quant_core::Result<
+        Option<(Currency, Vec<crate::results::composite::PrimitiveExposure>)>,
+    > {
+        Ok(None)
+    }
+
+    /// Return the explicit credit-index tranche selector for base-correlation
+    /// lookup when this instrument is a `CdsTranche` using an explicit copula.
+    ///
+    /// All other instruments return `None`.
+    fn credit_index_tranche_contract(&self) -> Option<CreditIndexTrancheContract> {
+        None
+    }
+
+    /// Return the single-name CDS curve, protection currency, and maturity
+    /// binding for regulatory CSR quote routing.
+    ///
+    /// All other instruments return `None`.
+    fn single_name_cds_binding(&self) -> Option<SingleNameCdsBinding<'_>> {
+        None
     }
 
     /// Validate that the cashflow exporter can decompose this instrument

@@ -682,7 +682,7 @@ mod tests {
     /// CSR capital silently zero.
     #[test]
     fn admitted_bond_is_reported_missing_csr() {
-        use crate::margin::frtb::{
+        use super::super::sensitivities::{
             OrdinaryDeltaStatus, PortfolioFrtbConfig, portfolio_frtb_sensitivities,
         };
         let as_of = date!(2025 - 01 - 02);

@@ -9,11 +9,9 @@ use crate::factor_model::{
     CreditVolReport, FactorAssignmentReport, PositionVolContribution, StressPnl, WhatIfResult,
 };
 use crate::fi_attribution::{FiAttributionResult, FiCarinoLinkedResult};
+use crate::frtb::{CsrQuoteDelta, GirrQuoteDelta, PortfolioFrtbSensitivitiesResult};
 use crate::grid_attribution::{GridAttributionResult, GridCarinoLinkedResult};
-use crate::margin::{
-    CsrQuoteDelta, GirrQuoteDelta, NettingSetMargin, PortfolioFrtbSensitivitiesResult,
-    PortfolioMarginResult,
-};
+use crate::margin::{NettingSetMargin, PortfolioMarginResult};
 use crate::materialization::MaterializationReport;
 use crate::metrics::PortfolioMetrics;
 use crate::optimization::{PortfolioOptimizationResult, TradeSpec};

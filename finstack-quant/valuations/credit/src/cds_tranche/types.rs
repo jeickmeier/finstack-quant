@@ -418,6 +418,18 @@ impl Instrument for CdsTranche {
         CdsTranche::validate(self)
     }
 
+    fn credit_index_tranche_contract(
+        &self,
+    ) -> Option<finstack_quant_valuations_core::instruments::CreditIndexTrancheContract> {
+        matches!(self.copula, super::TrancheCopula::Explicit { .. }).then_some(
+            finstack_quant_valuations_core::instruments::CreditIndexTrancheContract {
+                series: self.series,
+                index_version: self.index_version,
+                maturity: self.maturity,
+            },
+        )
+    }
+
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
         finstack_quant_valuations_core::pricer::ModelKey::HazardRate
     }

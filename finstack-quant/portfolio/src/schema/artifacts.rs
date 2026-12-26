@@ -1,13 +1,13 @@
 //! Portfolio JSON Schema artifact registry and packaging.
 
+use crate::exposure::{ExposureCashVm, ExposureSimulationConfig};
 use crate::fi_attribution::FiPositionSnapshot;
-use crate::margin::{
+use crate::frtb::{
     CsrQuoteClassification, CsrQuoteDelta, CsrQuoteSource, GirrQuoteDelta, GirrQuoteTarget,
+    PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
 };
-use crate::margin::{ExposureCashVm, ExposureSimulationConfig};
-use crate::margin::{PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult};
 use crate::{
-    CreditAllocation, CreditAllocationSpec, PortfolioResult, PortfolioSpec,
+    PortfolioResult, PortfolioSpec,
     allocation::WeightAllocationResult,
     allocation::WeightAllocationSpec,
     attribution::ReconciliationReport,
@@ -16,6 +16,7 @@ use crate::{
     },
     cashflows::CashflowAggregationOptions,
     cashflows::PortfolioCashflows,
+    credit_decision::{CreditAllocation, CreditAllocationSpec},
     dependencies::MarketFactorKey,
     excess_return::CellConfig,
     excess_return::DurationCellTable,

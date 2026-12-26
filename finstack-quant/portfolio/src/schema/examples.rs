@@ -511,7 +511,7 @@ pub(super) fn dated_cashflow() -> Result<Vec<Value>> {
 // Cash-funded credit ticket
 // ---------------------------------------------------------------------------
 
-fn credit_example() -> Result<crate::CreditAllocationSpec> {
+fn credit_example() -> Result<crate::credit_decision::CreditAllocationSpec> {
     let facility = |id: &str, funded: f64, max: f64| {
         json!({
             "id":id, "parent":"P", "sector":"tech", "rating":"BB",
@@ -539,7 +539,9 @@ pub(super) fn credit_allocation_spec() -> Result<Vec<Value>> {
 }
 
 pub(super) fn credit_allocation() -> Result<Vec<Value>> {
-    example(&crate::credit_allocation(&credit_example()?)?)
+    example(&crate::credit_decision::credit_allocation(
+        &credit_example()?,
+    )?)
 }
 
 // ---------------------------------------------------------------------------

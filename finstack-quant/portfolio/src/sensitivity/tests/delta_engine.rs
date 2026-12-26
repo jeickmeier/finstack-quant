@@ -1,4 +1,5 @@
 use super::*;
+use crate::sensitivity::FullRepricingEngine;
 use crate::test_utils::sensitivity_spot_market;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::math::interp::InterpStyle;
@@ -225,5 +226,44 @@ fn multiplicative_bumps_reject_non_positive_multipliers_across_spot_price_curve_
         assert!(matches!(err, Error::Validation(_)), "{err}");
     }
 
+    Ok(())
+}
+
+#[test]
+fn non_finite_position_weights_fail_even_with_no_factors() -> Result<()> {
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+    let as_of = date!(2025 - 01 - 01);
+    let market = sensitivity_spot_market(as_of)?;
+    let instrument = Deposit::builder()
+        .id("invalid-weight".into())
+        .notional(finstack_quant_core::money::Money::from((
+            100_000_i64,
+            Currency::USD,
+        )))
+        .start_date(date!(2025 - 01 - 01))
+        .maturity(date!(2026 - 01 - 01))
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("deposit");
+    let delta = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let full = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?;
+    for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let positions = [(
+            "invalid-weight".to_string(),
+            &instrument as &dyn Instrument,
+            weight,
+        )];
+        let error = delta
+            .compute_sensitivities(&positions, &[], &market, as_of, Currency::USD)
+            .expect_err("invalid weight must fail before the empty factor pass");
+        assert!(error.to_string().contains("weight must be finite"));
+        assert!(
+            full.compute_pnl_profiles(&positions, &[], &market, as_of, Currency::USD)
+                .is_err()
+        );
+    }
     Ok(())
 }

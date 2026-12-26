@@ -1104,7 +1104,6 @@ dependencies = [
  "indexmap",
  "js-sys",
  "jsonschema",
- "libm",
  "num-rational",
  "num-traits",
  "rayon",

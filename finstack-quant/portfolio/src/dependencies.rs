@@ -353,7 +353,8 @@ pub struct DependencyIndex {
     credit_indices: Vec<CurveId>,
     /// Direct, explicit-copula tranches have enough contractual information
     /// to select one fitted curve. Nested and opaque users stay conservative.
-    tranche_contracts: FxHashMap<usize, TrancheContract>,
+    tranche_contracts:
+        FxHashMap<usize, finstack_quant_valuations::instruments::CreditIndexTrancheContract>,
     /// Position indices whose instruments failed to report dependencies.
     /// These are always included in any affected-position query as a
     /// conservative fallback.
@@ -362,13 +363,6 @@ pub struct DependencyIndex {
     /// detect a stale index (positions mutated without a matching index
     /// update) before trusting a selective-repricing query.
     indexed_positions: usize,
-}
-
-#[derive(Clone, Debug)]
-struct TrancheContract {
-    series: u16,
-    version: u16,
-    maturity: finstack_quant_core::dates::Date,
 }
 
 impl DependencyIndex {
@@ -535,21 +529,8 @@ impl DependencyIndex {
         keys: impl IntoIterator<Item = MarketFactorKey>,
         has_credit_index: bool,
     ) {
-        use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-            CdsTranche, TrancheCopula,
-        };
-        if has_credit_index
-            && let Some(tranche) = instrument.as_any().downcast_ref::<CdsTranche>()
-            && matches!(tranche.copula, TrancheCopula::Explicit { .. })
-        {
-            self.tranche_contracts.insert(
-                idx,
-                TrancheContract {
-                    series: tranche.series,
-                    version: tranche.index_version,
-                    maturity: tranche.maturity,
-                },
-            );
+        if has_credit_index && let Some(contract) = instrument.credit_index_tranche_contract() {
+            self.tranche_contracts.insert(idx, contract);
         }
 
         // `idx` is the new, strictly-increasing appended index (enforced by the
@@ -672,7 +653,7 @@ impl DependencyIndex {
                         .get_tranche_index(
                             index_id,
                             contract.series,
-                            contract.version,
+                            contract.index_version,
                             contract.maturity,
                         )
                         .ok()

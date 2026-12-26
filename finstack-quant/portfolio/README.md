@@ -64,10 +64,12 @@ through its module path. See the rustdoc for detail (`mise run rust-doc`).
 | `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `build_credit_vol_report` |
 | `allocation` | `allocate_weights` for fixed, equal, inverse-volatility and risk-budget allocations |
 | `primitive` | `primitive_exposures` → `PortfolioPrimitiveExposureReport` (composite look-through) |
-| Crate root | `credit_allocation` for a single cash-funded credit decision |
-| `sensitivity` | `compute_factor_sensitivities`, `compute_pnl_profiles`, `DeltaBasedEngine`, `FullRepricingEngine`, `FactorPnlProfile`, `SensitivityMatrixJson` |
+| `credit_decision` | `credit_allocation` for a single cash-funded credit decision |
+| `sensitivity` | `compute_factor_sensitivities`, `compute_pnl_profiles`, `FactorPnlProfile` |
 | `optimization` | `PortfolioOptimizationProblem`, `PortfolioOptimizationSpec`, `optimize`, `optimize_portfolio`, `rebalance`, `rebalance_from_spec`, `PortfolioOptimizationResult` |
-| `margin` | `portfolio_margin`, `girr_quote_delta`, `csr_quote_delta`, `portfolio_frtb_sensitivities`, `portfolio_exposure_profile`, `instrument_exposure_profile` — see [`src/margin/README.md`](src/margin/README.md) |
+| `margin` | `portfolio_margin`, `NettingSetMargin`, `PortfolioMarginResult` — see [`src/margin/README.md`](src/margin/README.md) |
+| `frtb` | `girr_quote_delta`, `csr_quote_delta`, `portfolio_frtb_sensitivities` |
+| `exposure` | `portfolio_exposure_profile`, `instrument_exposure_profile` |
 | `scenarios` | `apply_scenario_and_revalue`, `scenario_pnl`, `attribute_scenario_pnl`, `historical_risk_source` |
 | `replay` | `replay_portfolio` over a `ReplayTimeline` of dated market snapshots |
 

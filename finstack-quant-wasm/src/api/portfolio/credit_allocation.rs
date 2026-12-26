@@ -2,7 +2,7 @@
 
 use crate::utils::input::{from_js_json, invalid_type, is_plain_object};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_portfolio::CreditAllocationSpec;
+use finstack_quant_portfolio::credit_decision::CreditAllocationSpec;
 use wasm_bindgen::prelude::*;
 
 /// Choose one credit purchase or trim against the expected profit of making no trade.
@@ -50,6 +50,7 @@ pub fn credit_allocation(
         return Err(invalid_type("spec", "expected a credit allocation object"));
     }
     let spec: CreditAllocationSpec = from_js_json(&spec, "spec")?;
-    let allocation = finstack_quant_portfolio::credit_allocation(&spec).map_err(to_js_err)?;
+    let allocation =
+        finstack_quant_portfolio::credit_decision::credit_allocation(&spec).map_err(to_js_err)?;
     to_js_value(&allocation)
 }

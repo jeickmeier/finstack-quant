@@ -46,13 +46,14 @@ use finstack_quant_portfolio::fi_attribution::{
     FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, FiReportingBasis,
     campisi_attribution, campisi_carino_link,
 };
+use finstack_quant_portfolio::frtb::{
+    CsrQuoteDelta, GirrQuoteDelta, PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
+    portfolio_frtb_sensitivities,
+};
 use finstack_quant_portfolio::grid_attribution::{
     GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
 };
-use finstack_quant_portfolio::margin::{
-    CsrQuoteDelta, GirrQuoteDelta, NettingSetMargin, PortfolioFrtbConfig,
-    PortfolioFrtbSensitivitiesResult, PortfolioMarginResult, portfolio_frtb_sensitivities,
-};
+use finstack_quant_portfolio::margin::{NettingSetMargin, PortfolioMarginResult};
 use finstack_quant_portfolio::materialization::{MaterializationPhases, MaterializationReport};
 use finstack_quant_portfolio::metrics::{AggregatedMetric, PortfolioMetrics, PositionMetrics};
 use finstack_quant_portfolio::optimization::{
@@ -65,7 +66,7 @@ use finstack_quant_portfolio::replay::{
     ReplayConfig, ReplayMode, ReplayTimeline, replay_portfolio,
 };
 use finstack_quant_portfolio::scenarios::{ScenarioPnlBatchItem, scenario_pnl};
-use finstack_quant_portfolio::sensitivity::{FactorPnlProfile, FullRepricingEngine};
+use finstack_quant_portfolio::sensitivity::{FactorPnlProfile, compute_pnl_profiles};
 use finstack_quant_portfolio::types::{Entity, EntityId, PositionId};
 use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
 use finstack_quant_valuations::instruments::Instrument;
@@ -1109,19 +1110,48 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
         .expect("market");
     let bond_a = bond("BOND-A", Currency::USD, "USD-OIS");
     let bond_b = bond("BOND-B", Currency::USD, "USD-OIS");
-    let positions = vec![
-        ("pos-a".to_owned(), &bond_a as &dyn Instrument, 1.0),
-        ("pos-b".to_owned(), &bond_b as &dyn Instrument, 3.0),
-    ];
+    let portfolio = Portfolio::builder("profile-table")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("e"))
+        .position(
+            Position::new(
+                "pos-a",
+                "e",
+                "BOND-A",
+                Arc::new(bond_a),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("pos-a"),
+        )
+        .position(
+            Position::new(
+                "pos-b",
+                "e",
+                "BOND-B",
+                Arc::new(bond_b),
+                3.0,
+                PositionUnit::Units,
+            )
+            .expect("pos-b"),
+        )
+        .build()
+        .expect("portfolio");
     let bump_config = BumpSizeConfig {
         rates_bp: 25.0,
         ..BumpSizeConfig::default()
     };
-    let profile = FullRepricingEngine::new(bump_config, 5)
-        .expect("engine")
-        .compute_pnl_profiles(&positions, &[rates_factor()], &market, as_of, Currency::USD)
-        .expect("profiles")
-        .remove(0);
+    let profile = compute_pnl_profiles(
+        &portfolio,
+        &[rates_factor()],
+        &market,
+        as_of,
+        Some(bump_config),
+        Some(5),
+    )
+    .expect("profiles")
+    .remove(0);
 
     let table = profile.to_table().expect("profile table");
     assert_shape(&table, &["shift", "move", "pos-a", "pos-b"], 5);
