@@ -1,5 +1,6 @@
 //! Revalue an admitted netting set on dated market factor paths.
 
+use crate::evaluation::{EvaluationProfile, PortfolioEvaluationPlan, PositionExecution};
 use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio_at};
 use crate::{Error, Portfolio, Result};
 use finstack_quant_core::canonical::content_hash;
@@ -21,7 +22,16 @@ use finstack_quant_scenarios::{
 };
 use finstack_quant_valuations::instruments::HorizonHold;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+
+/// Maximum number of Monte Carlo paths evaluated per parallel batch, bounding
+/// both per-batch mark buffers and per-batch scenario recalibration caches.
+const PATH_BATCH_SIZE: usize = 256;
+
+/// Minimum simulated path count at which outer path-level parallelism replaces
+/// inner per-date position-level Rayon dispatch.
+const PATH_PARALLEL_MIN_PATHS: usize = 8;
 
 /// Mapping from an admitted simulation state component to an exact market target.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -635,59 +645,55 @@ pub fn portfolio_exposure_profile(
         strict_risk: true,
         metrics: RequestedMetrics::Only(Vec::new()),
     };
-    let engine = ScenarioEngine::with_config(pricing.clone());
     let opening = value_portfolio_at(portfolio, market, pricing, &options, portfolio.as_of)?
         .total_base_currency;
-    let stride = dates.len() * simulated.dim;
-    for path in simulated.values.chunks_exact(stride) {
-        let mut path_market = market.clone();
-        let mut path_book = portfolio.clone();
-        let mut path_vm = cash_vm.as_ref().map(PathCashVm::new);
-        for (index, ((state, &date), sum)) in path
-            .chunks_exact(simulated.dim)
-            .zip(dates)
-            .zip(&mut sums)
-            .enumerate()
-        {
-            let mark = if index == 0 {
-                opening
-            } else {
-                if let Some(vm) = &mut path_vm {
-                    vm.advance(&path_market, dates[index - 1], date)?;
-                }
-                let previous = &path[(index - 1) * simulated.dim..index * simulated.dim];
-                let shocks = spec
-                    .factors
-                    .iter()
-                    .map(|factor| factor.operation(&path_market, date, previous, state))
-                    .collect::<Result<Vec<_>>>()?;
-                let observed =
-                    observe_crossed_levels(&path_book, &path_market, dates[index - 1], date)?;
-                roll_market(
-                    &mut path_market,
-                    &path_book,
-                    dates[index - 1],
-                    date,
-                    shocks,
-                    &engine,
-                )?;
-                if let Some(positions) = observed {
-                    path_book.set_positions(positions)?;
-                }
-                for factor in &spec.factors {
-                    factor.check_state(&path_market, date, state)?;
-                }
-                value_portfolio_at(&path_book, &path_market, pricing, &options, date)?
-                    .total_base_currency
-            };
-            let net = match &mut path_vm {
-                Some(vm) => vm.net_mark(mark, date)?,
-                None => mark,
+    let stride = dates
+        .len()
+        .checked_mul(simulated.dim)
+        .ok_or_else(|| Error::invalid_input("Exposure simulation path stride overflowed"))?;
+    let expected_values = simulated
+        .num_simulated_paths
+        .checked_mul(stride)
+        .ok_or_else(|| Error::invalid_input("Exposure simulation buffer size overflowed"))?;
+    if stride == 0 || simulated.values.len() != expected_values {
+        return Err(Error::invalid_input(
+            "Exposure simulation path buffer shape does not match dates and state dimension",
+        ));
+    }
+
+    let run = ExposureRun {
+        portfolio,
+        market,
+        pricing,
+        spec,
+        dates,
+        dim: simulated.dim,
+        opening,
+        cash_vm: cash_vm.as_ref(),
+        profile: EvaluationProfile::strict_metrics(&[]),
+        position_execution: if simulated.num_simulated_paths >= PATH_PARALLEL_MIN_PATHS {
+            PositionExecution::Serial
+        } else {
+            PositionExecution::Auto
+        },
+    };
+
+    let batch_stride = PATH_BATCH_SIZE
+        .checked_mul(stride)
+        .ok_or_else(|| Error::invalid_input("Exposure simulation batch stride overflowed"))?;
+    for batch in simulated.values.chunks(batch_stride) {
+        let engine = ScenarioEngine::with_config(pricing.clone());
+        let batch_paths: Vec<&[f64]> = batch.chunks_exact(stride).collect();
+        let batch_results =
+            finstack_quant_core::parallel::try_map_ordered(&batch_paths, |&path| {
+                run.simulate_path(path, &engine)
+            })?;
+        for path_marks in batch_results {
+            for (sum, [mtm, pos, neg]) in sums.iter_mut().zip(path_marks) {
+                sum[0].add(mtm)?;
+                sum[1].add(pos)?;
+                sum[2].add(neg)?;
             }
-            .amount();
-            sum[0].add(mark.amount())?;
-            sum[1].add(net.max(0.0))?;
-            sum[2].add((-net).max(0.0))?;
         }
     }
 
@@ -727,6 +733,91 @@ pub fn portfolio_exposure_profile(
     }
     profile.validate()?;
     Ok(profile)
+}
+
+/// Read-only simulation context shared across Monte Carlo path evaluations.
+struct ExposureRun<'a> {
+    portfolio: &'a Portfolio,
+    market: &'a MarketContext,
+    pricing: &'a FinstackConfig,
+    spec: &'a ExposureSimulationConfig,
+    dates: &'a [Date],
+    dim: usize,
+    opening: Money,
+    cash_vm: Option<&'a CashVmSchedule>,
+    profile: EvaluationProfile,
+    position_execution: PositionExecution,
+}
+
+impl ExposureRun<'_> {
+    fn value_path_date(
+        &self,
+        portfolio: &Portfolio,
+        market: &MarketContext,
+        date: Date,
+    ) -> Result<Money> {
+        let mut plan = PortfolioEvaluationPlan::new(self.pricing);
+        let market_state = plan.register_market(Cow::Borrowed(market), date);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(portfolio));
+        let eval_id = plan.register_evaluation(
+            market_state,
+            portfolio_state,
+            self.profile.clone(),
+            self.position_execution,
+        )?;
+        Ok(plan.execute().take_valuation(eval_id)?.total_base_currency)
+    }
+
+    fn simulate_path(&self, path: &[f64], engine: &ScenarioEngine) -> Result<Vec<[f64; 3]>> {
+        let mut path_market = self.market.clone();
+        let mut path_book = Cow::Borrowed(self.portfolio);
+        let mut path_vm = self.cash_vm.map(PathCashVm::new);
+        let mut marks = Vec::with_capacity(self.dates.len());
+        for (index, (state, &date)) in path.chunks_exact(self.dim).zip(self.dates).enumerate() {
+            let mark = if index == 0 {
+                self.opening
+            } else {
+                if let Some(vm) = &mut path_vm {
+                    vm.advance(&path_market, self.dates[index - 1], date)?;
+                }
+                let previous = &path[(index - 1) * self.dim..index * self.dim];
+                let shocks = self
+                    .spec
+                    .factors
+                    .iter()
+                    .map(|factor| factor.operation(&path_market, date, previous, state))
+                    .collect::<Result<Vec<_>>>()?;
+                let observed = observe_crossed_levels(
+                    path_book.as_ref(),
+                    &path_market,
+                    self.dates[index - 1],
+                    date,
+                )?;
+                roll_market(
+                    &mut path_market,
+                    path_book.as_ref(),
+                    self.dates[index - 1],
+                    date,
+                    shocks,
+                    engine,
+                )?;
+                if let Some(positions) = observed {
+                    path_book.to_mut().set_positions(positions)?;
+                }
+                for factor in &self.spec.factors {
+                    factor.check_state(&path_market, date, state)?;
+                }
+                self.value_path_date(path_book.as_ref(), &path_market, date)?
+            };
+            let net = match &mut path_vm {
+                Some(vm) => vm.net_mark(mark, date)?,
+                None => mark,
+            }
+            .amount();
+            marks.push([mark.amount(), net.max(0.0), (-net).max(0.0)]);
+        }
+        Ok(marks)
+    }
 }
 
 /// Simulate the dated exposure of one contractual instrument.
@@ -1315,6 +1406,223 @@ mod tests {
         let expected = [555_555.555_555_555_5, 0.0, 120_568.445_422_225_56];
         for (value, expected) in values.iter().zip(expected) {
             assert!((value - expected).abs() < 1e-6, "{value} vs {expected}");
+        }
+    }
+
+    #[test]
+    fn multi_batch_stochastic_exposure_is_deterministic_on_immutable_and_resetting_books() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use finstack_quant_core::math::Compounding;
+        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+
+        // 150 antithetic streams = 300 simulated paths (> PATH_BATCH_SIZE = 256).
+        let as_of = date!(2024 - 01 - 02);
+        let dates = vec![as_of, date!(2024 - 03 - 29), date!(2024 - 04 - 02)];
+        let discount = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("OIS");
+        let forward =
+            ForwardCurve::from_discount_curve("USD-SOFR-3M", &discount, Some(Tenor::quarterly()));
+        let market = MarketContext::new()
+            .insert(discount)
+            .expect("discount")
+            .insert(forward)
+            .expect("forward")
+            .insert_price(
+                "SPX-SPOT",
+                MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+            )
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR-3M",
+                    (1..=7)
+                        .rev()
+                        .map(|days| (as_of - time::Duration::days(days), 0.03))
+                        .collect(),
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("fixings"),
+            );
+        let pricing = FinstackConfig::default();
+        let market_hash = content_hash(&market).expect("market hash");
+
+        // 1. Non-mutating portfolio (Equity + Bond): exercises zero-clone Cow::Borrowed across 300 paths.
+        let equity =
+            Equity::new("spx-eq", "SPX", Currency::USD, "USD-OIS").with_spot_id("SPX-SPOT");
+        let bond = Bond::zero_coupon(
+            "zc-bond",
+            Money::from((1_000_i64, Currency::USD)),
+            as_of,
+            date!(2025 - 01 - 02),
+            Compounding::Continuous,
+            "USD-OIS",
+        )
+        .expect("bond");
+        let immutable_book = Portfolio::builder("immutable-stochastic")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("DESK"))
+            .position(
+                Position::new(
+                    "eq",
+                    "DESK",
+                    equity.id().to_owned(),
+                    Arc::new(equity),
+                    10.0,
+                    PositionUnit::Units,
+                )
+                .expect("eq"),
+            )
+            .position(
+                Position::new(
+                    "bond",
+                    "DESK",
+                    bond.id().to_owned(),
+                    Arc::new(bond),
+                    -1.0,
+                    PositionUnit::Units,
+                )
+                .expect("bond"),
+            )
+            .build()
+            .expect("immutable book");
+
+        let immutable_spec = ExposureSimulationConfig {
+            dates: dates.clone(),
+            position_ids: vec!["eq".into(), "bond".into()],
+            cash_vm: None,
+            netting_set: NettingSetId::bilateral("dealer", "csa-1"),
+            netting_source_id: "multi-batch-immutable".into(),
+            factors: vec![ExposureFactor::Equity {
+                state: 0,
+                price_id: "SPX-SPOT".into(),
+            }],
+            simulation: ExposurePathSpec {
+                process: ProcessSpec::Gbm(GbmParams::new(0.03, 0.0, 0.25).expect("gbm")),
+                scheme: SchemeSpec::Default,
+                initial_state: vec![100.0],
+                num_paths: 150,
+                seed: 2025,
+                antithetic: true,
+                fbm: None,
+            },
+        };
+        let run1 = portfolio_exposure_profile(&immutable_book, &market, &pricing, &immutable_spec)
+            .expect("first immutable run");
+        let run2 = portfolio_exposure_profile(&immutable_book, &market, &pricing, &immutable_spec)
+            .expect("second immutable run");
+        assert_eq!(run1.mtm_values, run2.mtm_values);
+        assert_eq!(run1.epe, run2.epe);
+        assert_eq!(run1.ene, run2.ene);
+        assert!(run1.epe.iter().all(|v| v.is_finite() && *v >= 0.0));
+        assert!(run1.ene.iter().all(|v| v.is_finite() && *v >= 0.0));
+        assert!(run1.epe[2] > 0.0 && run1.ene[2] > 0.0);
+        assert_eq!(content_hash(&market).expect("unchanged hash"), market_hash);
+
+        // 2. Path-stateful resetting portfolio (EquityTotalReturnSwap crossing 2024-04-01 reset):
+        // exercises lazy Cow::to_mut() across 300 parallel paths without cross-path bleed.
+        let trs = zero_spread_trs(100.0);
+        let trs_spec = ExposureSimulationConfig {
+            dates,
+            position_ids: vec![trs.id().to_string()],
+            cash_vm: None,
+            netting_set: NettingSetId::bilateral("dealer", "csa-trs"),
+            netting_source_id: "multi-batch-resetting".into(),
+            factors: vec![ExposureFactor::Equity {
+                state: 0,
+                price_id: "SPX-SPOT".into(),
+            }],
+            simulation: ExposurePathSpec {
+                process: ProcessSpec::Gbm(GbmParams::new(0.03, 0.0, 0.25).expect("gbm")),
+                scheme: SchemeSpec::Default,
+                initial_state: vec![100.0],
+                num_paths: 150,
+                seed: 2025,
+                antithetic: true,
+                fbm: None,
+            },
+        };
+        let trs1 = instrument_exposure_profile(&trs, Currency::USD, &market, &pricing, &trs_spec)
+            .expect("first resetting run");
+        let trs2 = instrument_exposure_profile(&trs, Currency::USD, &market, &pricing, &trs_spec)
+            .expect("second resetting run");
+        assert_eq!(trs1.mtm_values, trs2.mtm_values);
+        assert_eq!(trs1.epe, trs2.epe);
+        assert_eq!(trs1.ene, trs2.ene);
+        assert!(trs1.epe[1] > 0.0 && trs1.ene[1] > 0.0);
+        assert!(trs1.epe[2] > 0.0 && trs1.ene[2] > 0.0);
+        assert_eq!(content_hash(&market).expect("unchanged hash"), market_hash);
+    }
+
+    #[test]
+    fn parallel_exposure_returns_deterministic_lowest_index_path_error() {
+        let as_of = date!(2025 - 01 - 02);
+        let dates = vec![as_of, date!(2025 - 01 - 12), date!(2025 - 07 - 02)];
+        let equity =
+            Equity::new("equity", "STOCK", Currency::USD, "USD").with_spot_id("STOCK-SPOT");
+        let market = MarketContext::new().insert_price(
+            "STOCK-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        );
+        // Short 10-day first step + long 171-day second step at sigma = 18.0:
+        // path 0 survives 2025-01-12 and underflows Decimal to zero on
+        // 2025-07-02 ("Exposure spot 'STOCK-SPOT' must be positive and finite"),
+        // whereas later paths fail faster on 2025-01-12 ("Observation on
+        // 2025-01-12..."). Lowest-index ordering must always report path 0's
+        // slower error on the 3-date grid.
+        let make_spec = |dates: Vec<Date>| ExposureSimulationConfig {
+            dates,
+            position_ids: vec![equity.id().to_string()],
+            cash_vm: None,
+            netting_set: NettingSetId::bilateral("dealer", "csa-err"),
+            netting_source_id: "deterministic-error-fixture".into(),
+            factors: vec![ExposureFactor::Equity {
+                state: 0,
+                price_id: "STOCK-SPOT".into(),
+            }],
+            simulation: ExposurePathSpec {
+                process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 18.0).expect("extreme vol")),
+                scheme: SchemeSpec::Default,
+                initial_state: vec![100.0],
+                num_paths: 32,
+                seed: 99,
+                antithetic: true,
+                fbm: None,
+            },
+        };
+        let pricing = FinstackConfig::default();
+
+        // Confirm at least one later path fails on step 1 (2025-01-12).
+        let step1_err = instrument_exposure_profile(
+            &equity,
+            Currency::USD,
+            &market,
+            &pricing,
+            &make_spec(vec![as_of, date!(2025 - 01 - 12)]),
+        )
+        .expect_err("a later path must fail on 2025-01-12");
+        assert!(
+            step1_err.to_string().contains(
+                "Observation on 2025-01-12 for equity:STOCK-SPOT does not match the simulated level"
+            ),
+            "unexpected step-1 error: {step1_err}"
+        );
+
+        // On the full 3-date grid, path 0's slower step-2 error must still win deterministically.
+        let full_spec = make_spec(dates);
+        let expected = "Exposure spot 'STOCK-SPOT' must be positive and finite";
+        for _ in 0..4 {
+            let err =
+                instrument_exposure_profile(&equity, Currency::USD, &market, &pricing, &full_spec)
+                    .expect_err("extreme vol paths must fail");
+            assert!(
+                err.to_string().contains(expected),
+                "expected lowest-index path error '{expected}', got: {err}"
+            );
         }
     }
 }

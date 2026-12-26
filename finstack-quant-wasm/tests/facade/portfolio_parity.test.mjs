@@ -565,7 +565,10 @@ test('optimizePortfolio validates constraint objects and requires a UnitScaling 
   }
   assert.throws(
     () => portfolio.optimizePortfolio(spec([], 'unit_scaling'), inputs.market_t0),
-    (error) => error.kind === 'validation' && /MO-9/.test(error.message)
+    (error) =>
+      error.kind === 'validation' &&
+      /UnitScaling requires an explicit budget/.test(error.message) &&
+      !/MO-9/.test(error.message)
   );
 });
 

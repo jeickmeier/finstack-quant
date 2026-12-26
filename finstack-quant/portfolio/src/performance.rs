@@ -22,8 +22,8 @@
 //!
 //! * [`mwr_xirr`] — money-weighted return via the existing
 //!   [`finstack_quant_core::cashflow::xirr`] solver. Returns the annualised
-//!   dollar-weighted IRR of the cashflow stream, Newton-Raphson with
-//!   fallback to bracketed bisection.
+//!   dollar-weighted IRR of the cashflow stream via log-rate grid scanning and
+//!   Brent refinement.
 //!
 //! # Conventions
 //!
@@ -54,9 +54,8 @@
 //!   Methodology, Modified-Dietz, Time-Weighted Returns.
 //! - Feibel, B. (2003). *Investment Performance Measurement.* Wiley.
 //!   Ch. 2–4 (Dietz formulas), Ch. 9 (money-weighted return).
-//! - Shaw, W. T. (1990). "On the solution of f(x) = 0 by Newton-Raphson
-//!   when f has no simple root." (Context for Newton+Brent fallback in
-//!   XIRR.) `docs/REFERENCES.md#brent-1973`
+//! - Brent, R. P. (1973). *Algorithms for Minimization Without Derivatives*
+//!   (bracketed root refinement in XIRR). `docs/REFERENCES.md#brent-1973`
 
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::math::{growth, stats::exact};
@@ -94,7 +93,7 @@ pub struct TwrrPeriod {
     ///
     /// Sign convention: **positive** = contribution into the portfolio
     /// (capital added by the client); **negative** = withdrawal. This
-    /// matches `ReplaySummary.total_pnl` conventions already in use in
+    /// matches `ReplaySummary.total_mtm_pnl` conventions already in use in
     /// `portfolio::replay` and is the **opposite** of [`DatedCashflow`] /
     /// [`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the
     /// wire default when omitted) for a period with no external flows.

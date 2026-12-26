@@ -286,7 +286,7 @@ impl PyPortfolioOptimizationResult {
     #[pyo3(text_signature = "($self)")]
     fn to_trade_list(&self) -> Vec<PyTradeSpec> {
         self.inner
-            .trades
+            .to_trade_list()
             .iter()
             .cloned()
             .map(PyTradeSpec::from_inner)
@@ -373,6 +373,7 @@ py_getters!(PyPortfolioOptimizationResult("PortfolioOptimizationResult", module 
         .iter()
         .map(|id| id.as_str().to_owned())
         .collect();
+    label -> Option<String> = s.inner.label.clone();
 });
 serde_getters!(
     PyPortfolioOptimizationResult(

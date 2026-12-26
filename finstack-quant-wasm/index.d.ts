@@ -13057,7 +13057,10 @@ export interface PortfolioNamespace {
    * Throws a JavaScript exception if either JSON input is malformed, the
    * reference universe is empty or contains an invalid duration or return, the
    * cell width is not finite and positive, labels collide, the grid exceeds its
-   * safety bound, or the result cannot be converted to a JavaScript value.
+   * safety bound or its upper bound overflows finite `f64` (`FinstackError`,
+   * kind `validation`), a cell's compensated sum or mean return overflows
+   * finite `f64` (`FinstackError`, kind `computation`), or the result cannot be
+   * converted to a JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly cellReturnsFromReference: typeof wasm.cellReturnsFromReference;
@@ -13081,10 +13084,13 @@ export interface PortfolioNamespace {
    * # Errors
    *
    * Throws a JavaScript exception if `config` is malformed; the width,
-   * horizon, or maximum duration is invalid; a cell matures within the holding
-   * period; the grid is too large or has duplicate labels; a required discount
-   * factor is not finite and positive; or the result cannot be converted to a
-   * JavaScript value.
+   * horizon, or maximum duration is invalid; `start` and `end` use different
+   * `day_count` conventions or `end.base_date()` precedes `start.base_date()`;
+   * the grid upper bound or a cell midpoint overflows finite `f64`; a cell
+   * matures within the holding period; the grid is too large or has duplicate
+   * labels (`FinstackError`, kind `validation`); a required discount factor is
+   * not finite and positive; or the result cannot be converted to a JavaScript
+   * value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly cellReturnsFromCurves: typeof wasm.cellReturnsFromCurves;
@@ -13163,10 +13169,15 @@ export interface PortfolioNamespace {
    *
    * # Errors
    *
-   * Throws a JavaScript exception if `input` is malformed; the asset or
-   * factor sets are empty; dimensions disagree; a value is non-finite; either
-   * weight vector does not sum to one; benchmark factor completeness is outside
-   * tolerance; or the result cannot be converted to a JavaScript value.
+   * Throws a `FinstackError` (kind `validation`) if `input` is malformed, the
+   * asset or factor sets are empty, `asset_ids` or `factor_names` contain blank
+   * or duplicate labels, dimensions disagree or `n_assets * n_factors`
+   * overflows, any value is non-finite, either weight vector does not sum to
+   * one, or benchmark factor completeness is outside tolerance; a
+   * `FinstackError` (kind `computation`) if finite inputs overflow intermediate
+   * or output quantities or benchmark/active-return closure exceeds tolerance;
+   * or a JavaScript exception if the result cannot be converted to a JavaScript
+   * value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly factorBrinsonAttribution: typeof wasm.factorBrinsonAttribution;
@@ -13734,8 +13745,12 @@ export interface PortfolioNamespace {
    * Throws a `TypeError` (kind `invalid_type`) if `decomposition` is not a JSON
    * string or plain object or `byPosition` is not a boolean, and a
    * `FinstackError` (kind `validation`) if `decomposition` does not match the
-   * `RiskDecomposition` schema or holds a factor contribution that is neither
-   * the generic credit factor nor a bucket of one of `model`'s hierarchy levels.
+   * `RiskDecomposition` schema, holds a duplicate factor contribution or a
+   * factor absent from `model`'s hierarchy/covariance axis, references an
+   * unreported factor in a position contribution, carries negative aggregate
+   * residual variance, omits or sums to zero `position_residual_contributions`
+   * with non-zero `residual_risk` when `byPosition` is `true`, or overflows
+   * during residual scaling.
    */
   readonly buildCreditVolReport: typeof wasm.buildCreditVolReport;
   /**
@@ -13754,14 +13769,16 @@ export interface PortfolioNamespace {
    * @param portfolio - Built portfolio whose direct and composite positions are decomposed.
    * @param market - `core.MarketContext` handle with the complete valuation and FX market.
    * @param metrics - Array of additive metric ids (e.g. `"dv01"`); pass `[]` for quantity and value only.
+   * @param config - Optional `core.FinstackConfig` handle supplying rounding and tolerance settings; omit or pass `null` for default settings. The handle is borrowed and remains reusable.
    * @returns The `PortfolioPrimitiveExposureReport`.
    *
    * # Errors
    *
    * Throws a `TypeError` (kind `invalid_type`) if `metrics` is not an array or
-   * JSON string, and a `FinstackError` if a metric id is not canonical or is
-   * non-additive, primitive definitions conflict across positions, a composite
-   * is invalid, or market data or FX is missing.
+   * JSON string or if `config` is neither `null`/`undefined` nor a live
+   * `FinstackConfig` handle, and a `FinstackError` if a metric id is not
+   * canonical or is non-additive, primitive definitions conflict across
+   * positions, a composite is invalid, or market data or FX is missing.
    */
   readonly primitiveExposures: typeof wasm.portfolioPrimitiveExposures;
   /**

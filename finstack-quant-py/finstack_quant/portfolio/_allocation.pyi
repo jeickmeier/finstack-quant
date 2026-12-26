@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Literal
 import pandas as pd
@@ -57,9 +57,13 @@ class StrategyAllocationInput:
         ------
         TypeError
             If an argument has an incompatible Python type (such as ``float``
-            or ``bool`` for an exact decimal field).
+            or ``bool`` for an exact decimal field, or text/bytes/mapping for
+            ``returns``).
         ValueError
-            If an exact decimal string cannot be parsed losslessly.
+            If an exact decimal string cannot be parsed losslessly or
+            ``returns`` has a non-1-D array shape.
+        PortfolioError
+            If ``returns`` exceeds the allocation return-history byte limit.
         """
         ...
 
@@ -202,9 +206,9 @@ class WeightAllocationSpec:
         strategies: Sequence[StrategyAllocationInput],
         *,
         capital_decimal_places: int,
-        sample: AllocationSampleProvenance | None = None,
-        covariance: AllocationCovarianceProvenance | dict[str, Any] | None = None,
-        risk_budget_controls: RiskBudgetControls | None = None,
+        sample: AllocationSampleProvenance | Mapping[str, Any] | None = None,
+        covariance: AllocationCovarianceProvenance | Mapping[str, Any] | None = None,
+        risk_budget_controls: RiskBudgetControls | Mapping[str, Any] | None = None,
     ) -> None:
         """Store validated inputs to the native strategy allocator.
 
@@ -219,19 +223,19 @@ class WeightAllocationSpec:
         capital_decimal_places : int
             Explicit minor-unit precision in ``0..=12`` used for half-to-even
             capital rounding and largest-remainder apportionment.
-        sample : AllocationSampleProvenance | None, optional
+        sample : AllocationSampleProvenance | Mapping[str, Any] | None, optional
             For ``"inverse_volatility"`` only, supply ``dates`` (at least three
             strictly increasing ISO dates or ``datetime.date`` objects),
             ``cutoff`` (on or after the last valuation), ``sampling``,
             ``return_basis``, ``currency``, and ``fees`` and ``flows`` labels
             describing the treatment of charges and external cash flows.
-        covariance : AllocationCovarianceProvenance | dict[str, Any] | None, optional
+        covariance : AllocationCovarianceProvenance | Mapping[str, Any] | None, optional
             For ``"risk_budget"`` only, supply ``strategy_ids`` (rows) and
             ``column_ids`` in strategy order, ``values`` (a square symmetric
             matrix of return covariances as nested sequences, a 2-D numeric
             array, DataFrame or Arrow table), ``horizon``, ``source``,
             ``return_basis``, ``currency`` and an ISO ``cutoff`` date.
-        risk_budget_controls : RiskBudgetControls | None, optional
+        risk_budget_controls : RiskBudgetControls | Mapping[str, Any] | None, optional
             Required for ``"risk_budget"`` and forbidden otherwise; maps
             ``"tolerance"`` (strictly in ``(0, 1)``) and ``"max_sweeps"``
             (``1..=10_000``).
@@ -241,13 +245,15 @@ class WeightAllocationSpec:
         TypeError
             If an argument has an incompatible Python type (such as ``float``
             or ``bool`` for ``total_capital``, ``bool`` for
-            ``capital_decimal_places`` or matrix entries, or non-dict ``covariance``).
+            ``capital_decimal_places`` or matrix entries, non-sequence
+            ``strategies``, or non-mapping ``covariance``).
         ValueError
             If ``scheme`` is unknown, ``total_capital`` cannot be parsed as an
             exact decimal, ``capital_decimal_places`` is negative or above 28,
             or ``sample`` / ``covariance`` / ``risk_budget_controls`` is malformed.
         PortfolioError
-            If the covariance dimensions are empty, nonsquare or exceed the allocation workspace limit.
+            If ``strategies``, ``sample["dates"]``, or ``covariance`` dimensions
+            are empty, nonsquare, or exceed the allocation workspace limit.
         """
         ...
 
@@ -642,7 +648,9 @@ class WeightAllocationResult(_FactoryOnly):
         """
         ...
 
-def allocate_weights(spec: WeightAllocationSpec | WeightAllocationSpecDict) -> WeightAllocationResult:
+def allocate_weights(
+    spec: WeightAllocationSpec | WeightAllocationSpecDict | Mapping[str, Any],
+) -> WeightAllocationResult:
     """Allocate strategy weights and exact capital amounts from a typed specification.
 
     For ``"inverse_volatility"`` and ``"risk_budget"``, requires explicit
@@ -656,7 +664,7 @@ def allocate_weights(spec: WeightAllocationSpec | WeightAllocationSpecDict) -> W
 
     Parameters
     ----------
-    spec : WeightAllocationSpec | dict[str, Any]
+    spec : WeightAllocationSpec | WeightAllocationSpecDict | Mapping[str, Any]
         Typed request or wire mapping carrying ``scheme``, exact string
         ``total_capital``, explicit ``capital_decimal_places``, strategy inputs,
         and required scheme metadata.

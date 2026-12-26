@@ -49,43 +49,16 @@
 //! Sum                 = r^P − r^B
 //! ```
 //!
-//! This is *not* a universal exactness guarantee: the identity holds to
-//! floating-point precision **only for well-conditioned inputs**, and
-//! degrades continuously and measurably as any bucket's net weight
-//! approaches the fail-closed guard's own boundary — the guard bounds how
-//! explosive a bucket's rate can become, it does not bound how much
-//! numerical noise that rate injects into the reconstructed sum. Measured on
-//! a fixture with a ~1% return spread (a bucket netting to `eps` relative to
-//! its own gross weight, `eps` decreasing toward the guard's `1e-6`
-//! boundary):
-//!
-//! ```text
-//! eps = 1e-3  ->  reconciliation residual ~  1.1e-13   (float noise floor)
-//! eps = 1e-4  ->  reconciliation residual ~ -7.1e-12
-//! eps = 1e-5  ->  reconciliation residual ~  5.7e-10
-//! eps = 1e-6  ->  reconciliation residual ~ -5.7e-08   (just inside the guard)
-//! ```
-//!
-//! A wider return spread amplifies the same effect: the same `eps = 1e-6`
-//! bucket against a ~100% return spread measured a residual around `-8.6e-6`
-//! — roughly 150x worse than the ~1% case, because the residual scales with
-//! both the near-cancellation amplification *and* the magnitude of the
-//! return differences it amplifies. So a caller relying on this module's
-//! output tying out to a tight (sub-`1e-9`) tolerance must itself check how
-//! close its own buckets' net weights sit to zero, not just that
-//! [`grid_attribution()`] returned `Ok`; the fixtures in this module's own
-//! tests all use net weights well clear of the guard's boundary (or are
-//! adversarial in other ways, not in near-cancellation), and their tight
-//! tolerances (`1e-12`, `1e-15`) hold *for those specific fixtures*, not as a
-//! bound on every valid input.
-//!
-//! The per-side weight-sum validation, within-cell share normalization, and
-//! near-zero-net-weight rejection enforced by [`grid_attribution()`] are
-//! therefore not cosmetic input checks — without them the identity does not
-//! hold even approximately — but clearing them is necessary, not sufficient,
-//! for a *tight* reconciliation; see `NET_WEIGHT_RELATIVE_TOLERANCE`'s own
-//! doc comment for why that bound was deliberately not tightened further to
-//! close this gap.
+//! Bucket aggregation, cell/sector rates, within-cell shares, and all
+//! attribution effects are evaluated in exact `BigRational` arithmetic with
+//! verified exact rational closure (`total_curve + total_sector +
+//! total_selection == active_return`) before each published output is
+//! projected once to finite `f64`. Any discrepancy between summed projected
+//! `f64` components and projected totals is solely binary64 projection
+//! rounding. `crate::carino::check_net_weight` still rejects any present
+//! bucket whose net weight satisfies `|net weight| <= 1e-6 * gross weight`,
+//! because a near-zero net weight makes the per-unit bucket rate economically
+//! meaningless or explosive.
 //!
 //! # Out-of-benchmark fallbacks
 //!
@@ -113,7 +86,7 @@
 //!
 //! # Fail-closed validation
 //!
-//! - Each side's weights must sum to `1.0` within `±1e-6`.
+//! - Each side's exact decimal weights must sum to `1`.
 //! - A bucket (cell, or cell+sector) that has positions on a side but nets to
 //!   zero, or to a weight smaller than an internal relative tolerance
 //!   (1e-6 of its own gross weight; e.g. a long/short pair in the same
@@ -148,8 +121,9 @@
 //!   above. `docs/REFERENCES.md#dynkin-hyman-vankudre-1998`
 
 use crate::carino::{
-    CarinoExactPeriod, carino_link_exact, check_net_weight, checked_size, decimal_to_rational,
-    exact_f64, project_f64, validate_contiguous_periods, validate_period_config,
+    CarinoExactPeriod, carino_link_totals_exact, check_net_weight, checked_size,
+    decimal_to_rational, exact_f64, project_f64, validate_contiguous_periods,
+    validate_period_config,
 };
 use crate::error::{Error, Result};
 use crate::fi_attribution::FiReportingBasis;
@@ -728,7 +702,7 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
         });
     }
 
-    let linked = carino_link_exact("Grid", &exact_periods)?;
+    let linked = carino_link_totals_exact("Grid", &exact_periods)?;
     let [linked_curve, linked_sector, linked_selection] = linked.totals;
 
     Ok(GridCarinoLinkedResult {
@@ -740,4 +714,106 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
         linked_sector,
         linked_selection,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn grid_carino_link_succeeds_on_subnormal_equal_growth_when_published_totals_are_representable()
+    {
+        // 23 contiguous daily periods with exact equal horizon growth:
+        //   P0: curve = +0.5 (G_p = 3/2, G_b = 1)
+        //   P1: sector = +0.25 (G_p = 5/4, G_b = 1)
+        //   P2: selection = -0.875 (G_p = 1, G_b = 15/8)
+        //   P3..P22 (20 periods): r_p = r_b = -1 + 2^-53 (growth = 2^-53 each)
+        // Exact horizon growth: G_p = G_b = (15/8) * 2^-1060, so active == 0 exactly
+        // and each published linked effect is a valid finite binary64 subnormal:
+        //   linked_curve     = ln(3/2)  * G -> 12456 * 2^-1074 =  6.154081684598567e-320
+        //   linked_sector    = ln(5/4)  * G ->  6855 * 2^-1074 =  3.386820002241745e-320
+        //   linked_selection = -ln(15/8)* G -> -19311 * 2^-1074 = -9.540901686840312e-320
+        // The 53-bit log1p rounding residue across the three effects sums to 3 * 2^-1115
+        // (well inside the reconciliation envelope), which is never published by
+        // GridCarinoLinkedResult and must not fail projection.
+        let basis = FiReportingBasis {
+            portfolio_series_id: "PORT".into(),
+            benchmark_series_id: "BENCH".into(),
+            return_policy: "total_return".into(),
+            valuation: "eod".into(),
+            fx: "USD".into(),
+            fees: "gross".into(),
+        };
+        let pos = |cell: &str, sector: &str, total_return: f64| GridPosition {
+            cell: cell.into(),
+            sector: sector.into(),
+            weight: DecimalWire(Decimal::ONE),
+            total_return,
+        };
+
+        let mut start = date!(2025 - 01 - 01);
+        let mut make_cfg = || {
+            let end = start.next_day().expect("next day");
+            let config = GridAttributionConfig {
+                start,
+                end,
+                currency: Currency::USD,
+                basis: basis.clone(),
+            };
+            start = end;
+            config
+        };
+
+        let mut periods = Vec::with_capacity(23);
+        periods.push(
+            grid_attribution(
+                &[pos("C1", "S1", 0.5)],
+                &[pos("C2", "S1", 0.0)],
+                &make_cfg(),
+            )
+            .expect("period 0"),
+        );
+        periods.push(
+            grid_attribution(
+                &[pos("C1", "S2", 0.25)],
+                &[pos("C1", "S1", 0.0)],
+                &make_cfg(),
+            )
+            .expect("period 1"),
+        );
+        periods.push(
+            grid_attribution(
+                &[pos("C1", "S1", 0.0)],
+                &[pos("C1", "S1", 0.875)],
+                &make_cfg(),
+            )
+            .expect("period 2"),
+        );
+        let tiny_growth_return = -1.0 + 2.0_f64.powi(-53);
+        for _ in 0..20 {
+            periods.push(
+                grid_attribution(
+                    &[pos("C1", "S1", tiny_growth_return)],
+                    &[pos("C1", "S1", tiny_growth_return)],
+                    &make_cfg(),
+                )
+                .expect("equal-growth scaling period"),
+            );
+        }
+
+        let linked = grid_carino_link(&periods)
+            .expect("grid_carino_link must succeed when all published fields are representable");
+        assert_eq!(linked.portfolio_return_compounded, -1.0);
+        assert_eq!(linked.benchmark_return_compounded, -1.0);
+        assert_eq!(linked.active_return_compounded, 0.0);
+        assert_eq!(linked.linked_curve, 6.154e-320_f64);
+        assert_eq!(linked.linked_sector, 3.387e-320_f64);
+        assert_eq!(linked.linked_selection, -9.541e-320_f64);
+
+        let wire = serde_json::to_string(&linked).expect("serialize linked grid result");
+        let restored: GridCarinoLinkedResult =
+            serde_json::from_str(&wire).expect("deserialize linked grid result");
+        assert_eq!(restored, linked);
+    }
 }

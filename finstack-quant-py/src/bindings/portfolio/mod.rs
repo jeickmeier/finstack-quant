@@ -21,6 +21,7 @@ mod margin;
 mod materialization;
 mod metrics;
 pub(crate) mod optimization;
+mod parse;
 mod performance;
 mod primitive;
 mod replay;
@@ -74,8 +75,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     attribution::register(py, &m)?;
     optimization::register(py, &m)?;
     allocation::register(py, &m)?;
-    m.add_class::<credit_allocation::PyCreditAllocation>()?;
-    m.add_function(wrap_pyfunction!(credit_allocation::credit_allocation, &m)?)?;
+    credit_allocation::register(py, &m)?;
     replay::register(py, &m)?;
     factor_model::register(py, &m)?;
     primitive::register(py, &m)?;

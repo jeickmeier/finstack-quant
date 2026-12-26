@@ -1,11 +1,9 @@
 //! Shared held-position P&L for exact regulatory quote shocks.
 
-use crate::evaluation::{EvaluationProfile, PortfolioEvaluationPlan, PositionInvalidation};
 use crate::types::{EntityId, PositionId};
 use crate::valuation::PortfolioValuation;
-use crate::{Error, Portfolio, Result};
-use finstack_quant_core::config::FinstackConfig;
-use finstack_quant_core::market_data::context::MarketContext;
+use crate::{Error, Result};
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use serde::{Deserialize, Serialize};
 
@@ -34,26 +32,12 @@ pub struct RegulatoryQuoteReprice {
     pub pnl_base_per_pp: f64,
 }
 
-pub(super) fn reprice_rows(
-    portfolio: &Portfolio,
-    shocked_market: &MarketContext,
-    pricing: &FinstackConfig,
+pub(super) fn diff_reprice_rows(
+    base_currency: Currency,
     center: &PortfolioValuation,
+    shocked: &PortfolioValuation,
     affected: &[(usize, &PositionId)],
 ) -> Result<Vec<RegulatoryQuoteReprice>> {
-    let mut plan = PortfolioEvaluationPlan::new(pricing);
-    let market_state =
-        plan.register_market(std::borrow::Cow::Borrowed(shocked_market), center.as_of);
-    let portfolio_state = plan.register_portfolio(std::borrow::Cow::Borrowed(portfolio));
-    let reprice = plan.register_selective_evaluation(
-        market_state,
-        portfolio_state,
-        EvaluationProfile::strict_metrics(&[]),
-        center,
-        PositionInvalidation::new(affected.iter().map(|(index, _)| *index).collect(), false),
-    )?;
-    let shocked = plan.execute().take_valuation(reprice)?;
-
     affected
         .iter()
         .map(|&(_, id)| {
@@ -73,7 +57,7 @@ pub(super) fn reprice_rows(
             let difference = new.value_native.checked_sub(old.value_native)?;
             let held_fx = match old.fx_rate {
                 Some(rate) if rate.is_finite() && rate > 0.0 => rate,
-                None if old.value_native.currency() == portfolio.base_currency => 1.0,
+                None if old.value_native.currency() == base_currency => 1.0,
                 _ => {
                     return Err(Error::invalid_input(format!(
                         "Missing valid held FX for position '{id}'"

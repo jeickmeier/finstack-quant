@@ -1052,7 +1052,7 @@
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Compounded portfolio vs.",
+  "description": "Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.",
   "examples": [
     {
       "active_return_compounded": 0.00916675,

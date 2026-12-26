@@ -10,8 +10,8 @@ historical replay. Shared calculation ownership is indexed in [`ARCHITECTURE.md`
 Top of the Rust stack. It depends on `finstack-quant-core`,
 `finstack-quant-valuations`, `finstack-quant-attribution`,
 `finstack-quant-calibration`, `finstack-quant-cashflows`,
-`finstack-quant-factor`, `finstack-quant-margin`, and
-`finstack-quant-scenarios`. No other domain crate
+`finstack-quant-factor`, `finstack-quant-margin`, `finstack-quant-models`,
+and `finstack-quant-scenarios`. No other domain crate
 depends on it; only the `finstack-quant` umbrella crate and the Python/WASM
 binding crates do.
 
@@ -21,8 +21,7 @@ The crate has no Cargo features: `schemars` derives, the schema registry, the
 ## Public surface
 
 Headline types are re-exported at the crate root; everything else is reachable
-through its module path. See the rustdoc for detail
-(`cargo doc -p finstack-quant-portfolio --open`).
+through its module path. See the rustdoc for detail (`mise run rust-doc`).
 
 ### Container and construction
 
@@ -30,8 +29,8 @@ through its module path. See the rustdoc for detail
 |------|---------|
 | `Portfolio`, `Portfolio::builder` | Entities, positions, books, base currency, `as_of` |
 | `PortfolioBuilder` | Fluent construction; auto-creates the dummy entity when positions use `DUMMY_ENTITY_ID` |
-| `Position`, `PositionUnit` | A held instrument (`Arc<dyn Instrument>`) plus signed quantity and its scaling unit |
-| `Entity`, `EntityId`, `PositionId` | Ownership and identity types |
+| `position::Position`, `position::PositionUnit` | A held instrument (`Arc<dyn Instrument>`) plus signed quantity and its scaling unit |
+| `types::Entity`, `types::EntityId`, `types::PositionId` | Ownership and identity types |
 | `book::Book`, `book::BookId` | Optional parent/child book hierarchy |
 | `types::AttributeValue`, `AttributeTest`, `ComparisonOp` | Position attributes and filters |
 | `PortfolioSpec`, `Portfolio::to_spec` / `from_spec` | Portable JSON interchange |
@@ -45,17 +44,17 @@ through its module path. See the rustdoc for detail
 | `valuation::value_portfolio_at` | Same, at an explicit `as_of` |
 | `valuation::revalue_affected` | Selective repricing driven by changed `MarketFactorKey`s |
 | `valuation::PortfolioValuationOptions`, `RequestedMetrics` | Strict-risk policy and metric selection |
-| `DependencyIndex`, `MarketFactorKey`, `flatten_dependencies` (crate root) | Market-factor → position inverted index |
+| `dependencies::DependencyIndex`, `dependencies::MarketFactorKey`, `dependencies::flatten_dependencies` | Market-factor → position inverted index |
 | `metrics::aggregate_metrics` | Signed holdings, complete totals and subtotals by financial basis |
 | `grouping::aggregate_by_book` | Book-tree rollup including descendants |
 | `cashflows::aggregate_full_cashflows` | Currency-preserving cashflow ladder (`PortfolioCashflows`) |
-| `positions_to_table`, `metrics_to_table`, `aggregated_metrics_to_table` | `core::table::TableEnvelope` exports |
+| `dataframe::positions_to_table`, `dataframe::metrics_to_table`, `dataframe::aggregated_metrics_to_table` | `core::table::TableEnvelope` exports |
 
 ### Analytics
 
 | Module | Entry points |
 |--------|--------------|
-| `attribution` | `attribute_portfolio_pnl` → `PortfolioAttribution`; re-exports `AttributionMethod`, `PnlAttribution` and friends from `finstack-quant-attribution` |
+| `attribution` | `attribute_portfolio_pnl` → `PortfolioAttribution`, `ReconciliationReport` |
 | `brinson` | `brinson_fachler`, `carino_link`, `brinson_linked` |
 | `fi_attribution` | `campisi_attribution`, `campisi_carino_link` |
 | `grid_attribution` | `grid_attribution`, `grid_carino_link` |
@@ -64,11 +63,12 @@ through its module path. See the rustdoc for detail
 | `performance` | `twrr_modified_dietz`, `twrr_linked`, `mwr_xirr`, `mwr_xirr_from_period` |
 | `factor_model` | `FactorModel` (`assign_factors` / `compute_sensitivities` / `analyze`), `build_credit_vol_report` |
 | `allocation` | `allocate_weights` for fixed, equal, inverse-volatility and risk-budget allocations |
+| `primitive` | `primitive_exposures` → `PortfolioPrimitiveExposureReport` (composite look-through) |
 | Crate root | `credit_allocation` for a single cash-funded credit decision |
-| `sensitivity` | `DeltaBasedEngine`, `FullRepricingEngine` + `ScenarioGrid` |
-| `optimization` | `PortfolioOptimizationProblem`, `optimize`, `optimize_portfolio`, `PortfolioOptimizationResult` |
-| `margin` | `portfolio_margin`, `PortfolioMarginResult`, `NettingSetMargin` — see [`src/margin/README.md`](src/margin/README.md) |
-| `scenarios` | `apply_scenario_and_revalue`, `scenario_pnl` |
+| `sensitivity` | `compute_factor_sensitivities`, `compute_pnl_profiles`, `DeltaBasedEngine`, `FullRepricingEngine`, `FactorPnlProfile`, `SensitivityMatrixJson` |
+| `optimization` | `PortfolioOptimizationProblem`, `PortfolioOptimizationSpec`, `optimize`, `optimize_portfolio`, `rebalance`, `rebalance_from_spec`, `PortfolioOptimizationResult` |
+| `margin` | `portfolio_margin`, `girr_quote_delta`, `csr_quote_delta`, `portfolio_frtb_sensitivities`, `portfolio_exposure_profile`, `instrument_exposure_profile` — see [`src/margin/README.md`](src/margin/README.md) |
+| `scenarios` | `apply_scenario_and_revalue`, `scenario_pnl`, `attribute_scenario_pnl`, `historical_risk_source` |
 | `replay` | `replay_portfolio` over a `ReplayTimeline` of dated market snapshots |
 
 ## Quick start
@@ -217,7 +217,9 @@ default losses and execution restrictions before trading.
   deal notional. `Position.quantity` scales the already-built instrument:
   - `Units` — share or contract count.
   - `Notional(Option<Currency>)` — lots (`1` = one deal, `2` = two deals).
-    Scale is `quantity`. The optional currency is a validation tag only.
+    Scale is `quantity`. When present, the optional currency is validated
+    against the instrument's valuation currency during scaling
+    (`Position::scale_value`).
   - `FaceValue` — held face amount.
   - `Percentage` — percentage points (`50.0` → `0.50` internally).
 - **CIP forwards for future cashflow collapse.** `PortfolioCashflows` is
@@ -263,11 +265,11 @@ default losses and execution restrictions before trading.
 - **Determinism.** Automatic valuation uses Rayon from 16 distinct instruments
   requiring pricing, including sparse updates. A batch using state-level
   parallelism keeps each job serial. Workers return results in portfolio order
-  and a serial pass applies lot scaling and FX refreshes. Ordered Neumaier
-  summation preserves entity and portfolio totals. All evaluation state and
-  caches are request-local. See
-  [INVARIANTS.md §2.6](../../INVARIANTS.md) for the full portfolio-evaluation
-  contract.
+  and a serial pass applies lot scaling and FX refreshes. Exact checked Money
+  summation (`Money::checked_sum`) preserves entity and portfolio totals
+  without floating-point rounding drift. All evaluation state and caches are
+  request-local. See [INVARIANTS.md §2.6](../../INVARIANTS.md) for the full
+  portfolio-evaluation contract.
 
 ## Bindings
 
@@ -287,18 +289,18 @@ The [schema index](schemas/index.json) lists the checked-in
 inputs and decisions. Regenerate and verify them with
 
 ```bash
-cargo run -p finstack-quant-portfolio --bin gen_portfolio_schemas -- --write
+mise run gen-write
 mise run gen-check
 ```
 
 ## Verification
 
 ```bash
-mise run rust-test                                        # whole workspace, cargo-nextest
-cargo nextest run -p finstack-quant-portfolio             # this crate only
-cargo nextest run -p finstack-quant-portfolio --test portfolio selective_repricing
+mise run rust-test                                                                 # whole workspace, cargo-nextest
+mise run rust-test-crate -- finstack-quant-portfolio                               # this crate only
+mise run rust-test-filter -- finstack-quant-portfolio selective_repricing --integration portfolio
 cargo run -p finstack-quant-portfolio --example portfolio_optimization
-mise run rust-lint
+mise run rust-lint-crate -- finstack-quant-portfolio
 ```
 
 Do not invoke `cargo test` directly in this workspace — it pulls in doc tests.

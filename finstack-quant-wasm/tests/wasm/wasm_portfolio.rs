@@ -547,7 +547,7 @@ fn mwr_xirr_solves_money_weighted_return() {
 #[wasm_bindgen_test]
 fn allocation_checked_replay_preserves_decimal_residuals_and_subnormal_sources() {
     use finstack_quant_portfolio::allocation::WeightAllocationResult;
-    use finstack_quant_wasm::api::portfolio::factor_model::allocate_weights;
+    use finstack_quant_wasm::api::portfolio::allocation::allocate_weights;
 
     let cases: serde_json::Value = serde_json::from_str(include_str!(
         "../../../finstack-quant/portfolio/tests/fixtures/allocation_cases.json"

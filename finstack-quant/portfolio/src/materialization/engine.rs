@@ -28,19 +28,39 @@ struct PreparedArtifact {
     content_hash: String,
     instrument_version: u32,
     envelope: InstrumentEnvelope,
-    encoded_bytes: usize,
     claimed_dependencies: Option<MarketDependencies>,
 }
 
 struct ValidatedInput {
     bundle: PortfolioMaterializationEnvelope,
-    decoded: FxHashMap<String, CachedArtifact>,
+    unique_instruments: usize,
+    decoded: FxHashMap<String, Arc<CachedArtifact>>,
     diagnostics: ValidationReport,
     parse_nanos: Option<u64>,
     validation_nanos: Option<u64>,
     decode_nanos: Option<u64>,
     cache_hits: usize,
     dependency_count: usize,
+}
+
+struct ByteCounter(usize);
+
+impl std::io::Write for ByteCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn encoded_byte_len(envelope: &InstrumentEnvelope) -> crate::Result<usize> {
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, envelope)
+        .map_err(|error| Error::invalid_input(error.to_string()))?;
+    Ok(counter.0)
 }
 
 /// Allocation-free preflight counts for resource-bounded collections.
@@ -167,6 +187,7 @@ impl Portfolio {
     ) -> crate::Result<(Portfolio, MaterializationReport)> {
         let ValidatedInput {
             bundle,
+            unique_instruments,
             decoded,
             mut diagnostics,
             parse_nanos,
@@ -178,33 +199,43 @@ impl Portfolio {
 
         let build_started = report::start_timer();
         let book_by_position = position_book_index(&bundle);
-        let mut positions = Vec::with_capacity(bundle.positions.len());
-        for (index, materialized) in bundle.positions.iter().enumerate() {
+        let position_count = bundle.positions.len();
+        let mut positions = Vec::with_capacity(position_count);
+        let mut position_artifacts: Vec<Arc<CachedArtifact>> = Vec::with_capacity(position_count);
+        for (index, materialized) in bundle.positions.into_iter().enumerate() {
             let Some(artifact) = decoded.get(&materialized.artifact_id) else {
                 // Reference validation guarantees this cannot happen unless a
                 // prior decode failed, which has already returned above.
-                diagnostics.push_bounded(limits, missing_artifact_diagnostic(index, materialized));
+                diagnostics.push_bounded(limits, missing_artifact_diagnostic(index, &materialized));
                 continue;
             };
             // A quantity the semantic check rejected is reported once, there.
-            if !validate_position_semantics(index, materialized, artifact, limits, &mut diagnostics)
-            {
+            if !validate_position_semantics(
+                index,
+                &materialized,
+                artifact,
+                limits,
+                &mut diagnostics,
+            ) {
                 continue;
             }
 
+            let book_id = book_by_position.get(&materialized.id).cloned();
+            let position_id_for_err = materialized.id.clone();
             match Position::new(
-                materialized.id.clone(),
-                materialized.entity_id.clone(),
-                materialized.instrument_id.clone(),
+                materialized.id,
+                materialized.entity_id,
+                materialized.instrument_id,
                 Arc::clone(&artifact.instrument),
                 materialized.quantity,
                 materialized.unit,
             ) {
                 Ok(mut position) => {
-                    position.attributes.clone_from(&materialized.attributes);
-                    position.meta.clone_from(&materialized.meta);
-                    position.book_id = book_by_position.get(&materialized.id).cloned();
+                    position.attributes = materialized.attributes;
+                    position.meta = materialized.meta;
+                    position.book_id = book_id;
                     positions.push(position);
+                    position_artifacts.push(Arc::clone(artifact));
                 }
                 Err(error) => diagnostics.push_bounded(
                     limits,
@@ -215,7 +246,7 @@ impl Portfolio {
                         error.to_string(),
                     )
                     .with_pointer(format!("/positions/{index}"))
-                    .with_position_id(materialized.id.to_string()),
+                    .with_position_id(position_id_for_err.to_string()),
                 ),
             }
         }
@@ -226,6 +257,15 @@ impl Portfolio {
         }
 
         let index_started = report::start_timer();
+        let mut dependency_index = DependencyIndex::default();
+        for (idx, (position, artifact)) in positions.iter().zip(&position_artifacts).enumerate() {
+            dependency_index.add_position_with_keys(
+                idx,
+                position.instrument.as_ref(),
+                &artifact.flattened_keys,
+                !artifact.dependencies.credit_index_ids.is_empty(),
+            );
+        }
         let mut portfolio = Portfolio {
             id: bundle.portfolio.id,
             name: bundle.portfolio.name,
@@ -240,7 +280,7 @@ impl Portfolio {
             meta: bundle.portfolio.meta,
             evaluation_state_id: 0,
         };
-        portfolio.rebuild_index();
+        portfolio.install_indices(dependency_index);
         if let Err(error) = portfolio.validate() {
             diagnostics.push_bounded(
                 limits,
@@ -262,8 +302,8 @@ impl Portfolio {
             && index_nanos.is_some();
         let report = MaterializationReport {
             report: diagnostics,
-            unique_instruments: bundle.instruments.len(),
-            positions: bundle.positions.len(),
+            unique_instruments,
+            positions: position_count,
             dependencies: dependency_count,
             cache_hits,
             input_bytes: bytes.len(),
@@ -312,6 +352,7 @@ impl Portfolio {
     ) -> crate::Result<MaterializationReport> {
         let ValidatedInput {
             bundle,
+            unique_instruments,
             decoded,
             mut diagnostics,
             parse_nanos,
@@ -336,7 +377,7 @@ impl Portfolio {
 
         Ok(MaterializationReport {
             report: diagnostics,
-            unique_instruments: bundle.instruments.len(),
+            unique_instruments,
             positions: bundle.positions.len(),
             dependencies: dependency_count,
             cache_hits,
@@ -449,7 +490,7 @@ fn validate_and_decode(
     let parse_started = report::start_timer();
     check_json_limits(bytes, limits).map_err(materialization_contract_error)?;
     enforce_materialization_collection_limits(bytes, limits)?;
-    let bundle: PortfolioMaterializationEnvelope =
+    let mut bundle: PortfolioMaterializationEnvelope =
         serde_json::from_slice(bytes).map_err(|error| {
             let mut report = ValidationReport::default();
             let diagnostic = match error.classify() {
@@ -471,14 +512,19 @@ fn validate_and_decode(
     let validation_started = report::start_timer();
     let mut diagnostics = ValidationReport::default();
     validate_references(&bundle, limits, &mut diagnostics);
-    let prepared = prepare_artifacts(&bundle, limits, &mut diagnostics)?;
+    let unique_instruments = bundle.instruments.len();
+    let prepared = prepare_artifacts(
+        std::mem::take(&mut bundle.instruments),
+        limits,
+        &mut diagnostics,
+    )?;
     if diagnostics.has_errors() {
         return Err(Error::MaterializationFailed(Box::new(diagnostics)));
     }
     let validation_nanos = report::elapsed_nanos(validation_started);
 
     let decode_started = report::start_timer();
-    let mut decoded: FxHashMap<String, CachedArtifact> = FxHashMap::default();
+    let mut decoded: FxHashMap<String, Arc<CachedArtifact>> = FxHashMap::default();
     let mut cache_hits = 0usize;
     let mut dependency_count = 0usize;
     for artifact in prepared {
@@ -488,18 +534,25 @@ fn validate_and_decode(
             content_hash,
             instrument_version,
             envelope,
-            encoded_bytes,
             claimed_dependencies,
         } = artifact;
         let key = CacheKey::new(content_hash.clone(), instrument_version, CANONICAL_VERSION);
-        let decode_result = cache.get_or_decode(key, encoded_bytes, || {
+        let decode_result = cache.get_or_decode(key, || {
+            let encoded_bytes = encoded_byte_len(&envelope)?;
             let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
                 Arc::from(envelope.instrument.into_boxed().map_err(Error::Core)?);
             let dependencies = instrument.market_dependencies().map_err(Error::Core)?;
-            Ok(CachedArtifact {
-                instrument,
-                dependencies,
-            })
+            let flattened_keys = crate::dependencies::flatten_dependencies(&dependencies)
+                .into_iter()
+                .collect();
+            Ok((
+                CachedArtifact {
+                    instrument,
+                    dependencies,
+                    flattened_keys,
+                },
+                encoded_bytes,
+            ))
         });
 
         let (cached, hit) = match decode_result {
@@ -522,8 +575,7 @@ fn validate_and_decode(
         if hit {
             cache_hits += 1;
         }
-        dependency_count = dependency_count
-            .saturating_add(crate::dependencies::flatten_dependencies(&cached.dependencies).len());
+        dependency_count = dependency_count.saturating_add(cached.flattened_keys.len());
         if let Some(claimed) = claimed_dependencies
             && claimed != cached.dependencies
         {
@@ -550,6 +602,7 @@ fn validate_and_decode(
 
     Ok(ValidatedInput {
         bundle,
+        unique_instruments,
         decoded,
         diagnostics,
         parse_nanos,
@@ -602,9 +655,8 @@ fn validate_position_semantics(
             .with_revision_id(position.artifact_id.clone()),
         );
     }
-    let invalid_quantity = !position.quantity.is_finite()
-        || (matches!(position.unit, crate::position::PositionUnit::Percentage)
-            && position.quantity.abs() > 100.0);
+    let invalid_quantity =
+        crate::position::validate_position_quantity(position.quantity, position.unit).is_err();
     if invalid_quantity {
         diagnostics.push_bounded(
             limits,
@@ -756,14 +808,14 @@ fn missing_artifact_diagnostic(index: usize, position: &MaterializedPosition) ->
 }
 
 fn prepare_artifacts(
-    bundle: &PortfolioMaterializationEnvelope,
+    instruments: Vec<InstrumentArtifact>,
     limits: &LoadLimits,
     report: &mut ValidationReport,
 ) -> crate::Result<Vec<PreparedArtifact>> {
-    let mut prepared = Vec::with_capacity(bundle.instruments.len());
+    let mut prepared = Vec::with_capacity(instruments.len());
     let mut hashes: FxHashMap<String, (usize, String)> = FxHashMap::default();
 
-    for (index, artifact) in bundle.instruments.iter().enumerate() {
+    for (index, artifact) in instruments.into_iter().enumerate() {
         let content_hash = artifact.envelope.content_hash().map_err(Error::Core)?;
         let hash_valid = artifact.content_hash.as_ref().is_none_or(|claimed| {
             if claimed == &content_hash {
@@ -808,17 +860,13 @@ fn prepare_artifacts(
         }
 
         if hash_valid {
-            let encoded_bytes = serde_json::to_vec(&artifact.envelope)
-                .map_err(|error| Error::invalid_input(error.to_string()))?
-                .len();
             prepared.push(PreparedArtifact {
                 input_index: index,
-                artifact_id: artifact.artifact_id.clone(),
+                artifact_id: artifact.artifact_id,
                 content_hash,
                 instrument_version: ContractDescriptor::VERSION,
-                envelope: artifact.envelope.clone(),
-                encoded_bytes,
-                claimed_dependencies: artifact.dependencies.clone(),
+                envelope: artifact.envelope,
+                claimed_dependencies: artifact.dependencies,
             });
         }
     }
@@ -836,4 +884,237 @@ fn position_book_index(
         }
     }
     by_position
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dependencies::MarketFactorKey;
+    use crate::position::PositionUnit;
+    use crate::types::Entity;
+    use crate::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, revalue_affected, value_portfolio,
+    };
+    use finstack_quant_core::config::FinstackConfig;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::term_structures::{
+        BaseCorrelationCurve, TrancheCorrelationBinding,
+    };
+    use finstack_quant_core::types::CurveId;
+    use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
+        CdsTranche, TrancheCopula,
+    };
+    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_valuations::instruments::rates::cms_swap::CmsSwap;
+    use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+    #[test]
+    fn byte_counter_matches_serde_json_to_vec_exact_length() {
+        let mut deposit = Deposit::example().expect("deposit");
+        deposit.id = "DEP \"escaped\" \\ \n\t".into();
+        let bond = Bond::example().expect("bond");
+        let cms = CmsSwap::example().expect("cms");
+        let tranche = CdsTranche::example().expect("tranche");
+
+        let instruments: [&dyn Instrument; 4] = [&deposit, &bond, &cms, &tranche];
+        for instrument in instruments {
+            let json = instrument_json_of(instrument).expect("serializable instrument");
+            let envelope = InstrumentEnvelope::new(json);
+            let expected = serde_json::to_vec(&envelope).expect("to_vec").len();
+            let actual = encoded_byte_len(&envelope).expect("ByteCounter");
+            assert_eq!(actual, expected, "mismatch for {}", instrument.id());
+        }
+    }
+
+    #[test]
+    fn materialized_dependency_index_matches_rebuild_index_including_cds_tranche() {
+        let (long, market, as_of) = crate::dependencies::tests::credit_index_fixture();
+        let mut short = long.clone();
+        short.id = "SHORT-TRANCHE".into();
+        short.maturity = time::macros::date!(2027 - 12 - 20);
+        let TrancheCopula::Explicit { spec } = &long.copula else {
+            panic!("expected explicit copula");
+        };
+        let fingerprint = finstack_quant_core::canonical::content_hash(spec).expect("copula hash");
+        let binding = |maturity, curve_id: &str| TrancheCorrelationBinding {
+            series: long.series,
+            index_version: long.index_version,
+            maturity,
+            copula_fingerprint: fingerprint.clone(),
+            curve_id: curve_id.into(),
+        };
+        let make_bc = |id: &str, rho: f64| {
+            BaseCorrelationCurve::builder(id)
+                .knots([
+                    (3.0, rho),
+                    (7.0, 0.45),
+                    (10.0, 0.47),
+                    (15.0, 0.48),
+                    (30.0, 0.50),
+                ])
+                .build()
+                .expect("base correlation curve")
+        };
+        let index = market.get_credit_index("INDEX").expect("index");
+        let bind_index = index
+            .to_builder()
+            .correlation_bindings(vec![
+                binding(long.maturity, "INDEX-BC"),
+                binding(short.maturity, "SHORT-BC"),
+            ])
+            .build()
+            .expect("bound index");
+        let opening = market
+            .insert(make_bc("SHORT-BC", 0.26))
+            .expect("insert short bc")
+            .insert_credit_index("INDEX", bind_index)
+            .expect("insert bound index");
+
+        let mut deposit = Deposit::example().expect("deposit");
+        deposit.discount_curve_id = "USD-OIS".into();
+        let dep_arc: Arc<dyn Instrument> = Arc::new(deposit.clone());
+
+        let original = Portfolio::builder("tranche-materialization")
+            .as_of(as_of)
+            .base_currency(Currency::USD)
+            .entity(Entity::new("DESK"))
+            .position(
+                Position::new(
+                    "DEP-1",
+                    "DESK",
+                    deposit.id(),
+                    Arc::clone(&dep_arc),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("dep 1"),
+            )
+            .position(
+                Position::new(
+                    "DEP-2",
+                    "DESK",
+                    deposit.id(),
+                    dep_arc,
+                    2.0,
+                    PositionUnit::Units,
+                )
+                .expect("dep 2"),
+            )
+            .position(
+                Position::new(
+                    "TRANCHE-LONG",
+                    "DESK",
+                    long.id().to_owned(),
+                    Arc::new(long),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("long tranche"),
+            )
+            .position(
+                Position::new(
+                    "TRANCHE-SHORT",
+                    "DESK",
+                    short.id().to_owned(),
+                    Arc::new(short),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("short tranche"),
+            )
+            .build()
+            .expect("original portfolio");
+
+        let bundle = original.to_materialization().expect("to_materialization");
+        let bytes = serde_json::to_vec(&bundle).expect("serialize bundle");
+        let cache = InstrumentArtifactCache::default();
+
+        // Verify both cold decode and warm cache hit paths produce identical DependencyIndex.
+        let (cold, cold_report) =
+            Portfolio::from_materialization(&bytes, &cache, &LoadLimits::default())
+                .expect("cold materialization");
+        let (warm, warm_report) =
+            Portfolio::from_materialization(&bytes, &cache, &LoadLimits::default())
+                .expect("warm materialization");
+        assert_eq!(cold_report.cache_hits, 0);
+        assert_eq!(warm_report.cache_hits, 3);
+        assert_ne!(cold.evaluation_state_id, 0);
+        assert_ne!(warm.evaluation_state_id, 0);
+        assert_ne!(cold.evaluation_state_id, warm.evaluation_state_id);
+
+        let mut rebuilt = cold.clone();
+        rebuilt.rebuild_index();
+
+        use finstack_quant_valuations::instruments::RatesCurveKind;
+        let probe_keys = [
+            MarketFactorKey::curve(CurveId::new("USD-OIS"), RatesCurveKind::Discount),
+            MarketFactorKey::CreditIndex(CurveId::new("INDEX")),
+            MarketFactorKey::curve(CurveId::new("INDEX-HZ"), RatesCurveKind::Credit),
+            MarketFactorKey::BaseCorrelation(CurveId::new("INDEX-BC")),
+            MarketFactorKey::BaseCorrelation(CurveId::new("SHORT-BC")),
+            MarketFactorKey::curve(CurveId::new("UNRELATED"), RatesCurveKind::Discount),
+        ];
+        for portfolio in [&cold, &warm] {
+            assert_eq!(
+                portfolio.dependency_index().indexed_position_count(),
+                portfolio.positions().len()
+            );
+            for key in &probe_keys {
+                assert_eq!(
+                    portfolio
+                        .dependency_index()
+                        .affected_positions(std::slice::from_ref(key), &opening)
+                        .expect("materialized affected_positions"),
+                    rebuilt
+                        .dependency_index()
+                        .affected_positions(std::slice::from_ref(key), &opening)
+                        .expect("rebuilt affected_positions"),
+                    "affected positions diverged for key {key:?}"
+                );
+            }
+            // SHORT-BC affects ONLY position 3 (TRANCHE-SHORT), proving TrancheContract was indexed!
+            assert_eq!(
+                portfolio
+                    .dependency_index()
+                    .affected_positions(
+                        &[MarketFactorKey::BaseCorrelation(CurveId::new("SHORT-BC"))],
+                        &opening
+                    )
+                    .expect("SHORT-BC affected_positions"),
+                vec![3]
+            );
+        }
+
+        // Verify selective revalue_affected on SHORT-BC bump updates ONLY TRANCHE-SHORT and matches full valuation.
+        let bumped = opening
+            .clone()
+            .insert(make_bc("SHORT-BC", 0.32))
+            .expect("bumped short bc");
+        let config = FinstackConfig::default();
+        let options = PortfolioValuationOptions {
+            strict_risk: true,
+            metrics: RequestedMetrics::Only(Vec::new()),
+        };
+        let base_val = value_portfolio(&warm, &opening, &config, &options).expect("base valuation");
+        let selective = revalue_affected(
+            &warm,
+            &bumped,
+            &config,
+            &options,
+            &base_val,
+            &[MarketFactorKey::BaseCorrelation(CurveId::new("SHORT-BC"))],
+        )
+        .expect("selective revalue");
+        let full = value_portfolio(&warm, &bumped, &config, &options).expect("full valuation");
+        assert_eq!(selective.total_base_currency, full.total_base_currency);
+        assert_ne!(
+            selective.position_values["TRANCHE-SHORT"].value_base,
+            base_val.position_values["TRANCHE-SHORT"].value_base
+        );
+        assert_eq!(
+            selective.position_values["TRANCHE-LONG"].value_base,
+            base_val.position_values["TRANCHE-LONG"].value_base
+        );
+    }
 }

@@ -1007,6 +1007,7 @@
       "type": "object"
     },
     "FiLinkedSectorEffect": {
+      "additionalProperties": false,
       "description": "Carino-linked per-sector FI effects summed across periods.",
       "properties": {
         "active_carry": {

@@ -40,8 +40,11 @@ pub fn attribute_portfolio_pnl(
     #[wasm_bindgen(js_name = "marketT1")] market_t1: &JsMarketContext,
     #[wasm_bindgen(js_name = "asOfT0", unchecked_param_type = "string")] as_of_t0: JsValue,
     #[wasm_bindgen(js_name = "asOfT1", unchecked_param_type = "string")] as_of_t1: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] method: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "generated.core.FinstackConfig | JsonInput")]
+    #[wasm_bindgen(unchecked_param_type = "generated.attribution.AttributionMethod | string")]
+    method: JsValue,
+    #[wasm_bindgen(
+        unchecked_optional_param_type = "generated.core.FinstackConfig | string | null"
+    )]
     config: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let attribution = portfolio_pnl(
@@ -93,9 +96,10 @@ pub fn attribute_portfolio_pnl_with_report(
     #[wasm_bindgen(js_name = "marketT1")] market_t1: &JsMarketContext,
     #[wasm_bindgen(js_name = "asOfT0", unchecked_param_type = "string")] as_of_t0: JsValue,
     #[wasm_bindgen(js_name = "asOfT1", unchecked_param_type = "string")] as_of_t1: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] method: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.attribution.AttributionMethod | string")]
+    method: JsValue,
     #[wasm_bindgen(
-        unchecked_param_type = "{ reconciliationTolerance: number; config?: generated.core.FinstackConfig | JsonInput }"
+        unchecked_param_type = "{ reconciliationTolerance: number; config?: generated.core.FinstackConfig | string | null }"
     )]
     options: JsValue,
 ) -> Result<JsValue, JsValue> {

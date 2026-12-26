@@ -39,10 +39,10 @@ use std::sync::Arc;
 /// instrument with unit notional of 1 and put the dollar notional in
 /// `quantity`.
 ///
-/// Optional `Notional(Some(ccy))` only validates currency against the
+/// Optional `Notional(Some(ccy))` validates currency against the
 /// instrument's native PV currency. It does not change the scale factor.
-/// A warning is emitted when it disagrees with the instrument's valuation
-/// currency.
+/// [`Position::scale_value`] returns a currency-mismatch error when it
+/// disagrees with the monetary amount's currency.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -258,12 +258,12 @@ impl Position {
     ) -> Result<Self> {
         let pos_id: PositionId = position_id.into();
 
-        if !quantity.is_finite() {
-            return Err(Error::invalid_input(format!(
-                "Position quantity must be finite, got: {} (position_id: {})",
-                quantity, pos_id
-            )));
-        }
+        validate_position_quantity(quantity, unit).map_err(|err| match err {
+            Error::InvalidInput(message) => {
+                Error::invalid_input(format!("{message} (position_id: {pos_id})"))
+            }
+            other => other,
+        })?;
 
         if quantity.abs() > 1e15 {
             tracing::warn!(
@@ -271,13 +271,6 @@ impl Position {
                 quantity,
                 "Unusually large position quantity"
             );
-        }
-
-        if matches!(unit, PositionUnit::Percentage) && quantity.abs() > 100.0 {
-            return Err(Error::invalid_input(format!(
-                "Percentage quantity must be between -100.0 and 100.0, got: {} (position_id: {})",
-                quantity, pos_id
-            )));
         }
 
         Ok(Self {
@@ -349,6 +342,13 @@ impl Position {
     ///
     /// * `value` - Monetary value to scale, typically from `instrument.value()`.
     ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::CurrencyMismatch`] if `self.unit` is
+    /// [`PositionUnit::Notional`] with a specified currency that disagrees with
+    /// `value.currency()`, or a core input/overflow error if the scaled amount
+    /// cannot be represented as [`Money`].
+    ///
     /// # Examples
     ///
     /// ```
@@ -388,11 +388,10 @@ impl Position {
         if let PositionUnit::Notional(Some(notional_currency)) = self.unit
             && notional_currency != value.currency()
         {
-            tracing::warn!(
-                position_id = %self.position_id,
-                "Notional currency {} differs from instrument currency {}",
-                notional_currency, value.currency()
-            );
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: notional_currency,
+                actual: value.currency(),
+            });
         }
         Money::from_model_value(value.amount() * self.scale_factor(), value.currency())
     }
@@ -491,6 +490,21 @@ impl Position {
     }
 }
 
+/// Validate that a position quantity is finite and within unit bounds.
+pub(crate) fn validate_position_quantity(quantity: f64, unit: PositionUnit) -> Result<()> {
+    if !quantity.is_finite() {
+        return Err(Error::invalid_input(format!(
+            "Position quantity must be finite, got: {quantity}"
+        )));
+    }
+    if matches!(unit, PositionUnit::Percentage) && quantity.abs() > 100.0 {
+        return Err(Error::invalid_input(format!(
+            "Percentage quantity must be between -100.0 and 100.0, got: {quantity}"
+        )));
+    }
+    Ok(())
+}
+
 impl std::fmt::Debug for Position {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Position")
@@ -499,19 +513,31 @@ impl std::fmt::Debug for Position {
             .field("instrument_id", &self.instrument_id)
             .field("quantity", &self.quantity)
             .field("unit", &self.unit)
+            .field("book_id", &self.book_id)
             .field("attributes", &self.attributes)
             .field("meta", &self.meta)
             .finish_non_exhaustive()
     }
 }
 
+/// Compares all structural holding fields (`position_id`, `entity_id`,
+/// `instrument_id`, `quantity`, `unit`, `book_id`, `attributes`, and `meta`).
+///
+/// The opaque `instrument` trait object is not compared because [`Instrument`]
+/// does not implement `PartialEq`; callers comparing full instrument payloads
+/// should compare [`Position::to_spec`].
 impl PartialEq for Position {
     fn eq(&self, other: &Self) -> bool {
         self.position_id == other.position_id
+            && self.entity_id == other.entity_id
+            && self.instrument_id == other.instrument_id
+            && self.quantity == other.quantity
+            && self.unit == other.unit
+            && self.book_id == other.book_id
+            && self.attributes == other.attributes
+            && self.meta == other.meta
     }
 }
-
-impl Eq for Position {}
 
 #[cfg(test)]
 mod tests {
@@ -656,5 +682,137 @@ mod tests {
             .scale_value(deal_pv)
             .expect("valid scale_value fixture");
         assert_eq!(scaled.amount(), 2_000_000.0);
+    }
+
+    #[test]
+    fn scale_value_enforces_notional_currency_match() {
+        let deposit = Deposit::builder()
+            .id("DEP_1M".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .start_date(date!(2024 - 01 - 01))
+            .maturity(date!(2024 - 02 - 01))
+            .day_count(finstack_quant_core::dates::DayCount::Act360)
+            .discount_curve_id("USD".into())
+            .build()
+            .expect("deposit");
+        let deposit: Arc<dyn Instrument> = Arc::new(deposit);
+
+        let eur_notional = Position::new(
+            "POS_EUR",
+            "FUND_A",
+            "DEP_1M",
+            Arc::clone(&deposit),
+            2.0,
+            PositionUnit::Notional(Some(Currency::EUR)),
+        )
+        .expect("position");
+
+        let mismatch = eur_notional
+            .scale_value(Money::from((1_000_i64, Currency::USD)))
+            .expect_err("Notional(Some(EUR)) must reject USD value");
+        assert!(matches!(
+            mismatch,
+            finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::USD
+            }
+        ));
+
+        let matched = eur_notional
+            .scale_value(Money::from((1_000_i64, Currency::EUR)))
+            .expect("matching EUR currency should scale");
+        assert_eq!(matched, Money::from((2_000_i64, Currency::EUR)));
+
+        let untagged = Position::new(
+            "POS_UNTAGGED",
+            "FUND_A",
+            "DEP_1M",
+            deposit,
+            2.0,
+            PositionUnit::Notional(None),
+        )
+        .expect("untagged notional position");
+        assert_eq!(
+            untagged
+                .scale_value(Money::from((1_000_i64, Currency::USD)))
+                .expect("Notional(None) accepts any currency"),
+            Money::from((2_000_i64, Currency::USD))
+        );
+    }
+
+    #[test]
+    fn partial_eq_compares_all_structural_fields_and_debug_includes_book_id() {
+        let deposit = Deposit::builder()
+            .id("DEP_1M".into())
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .start_date(date!(2024 - 01 - 01))
+            .maturity(date!(2024 - 02 - 01))
+            .day_count(finstack_quant_core::dates::DayCount::Act360)
+            .discount_curve_id("USD".into())
+            .build()
+            .expect("deposit");
+
+        let base = Position::new(
+            "POS_001",
+            "FUND_A",
+            "DEP_1M",
+            Arc::new(deposit),
+            10.0,
+            PositionUnit::Units,
+        )
+        .expect("base position")
+        .with_book("RATES")
+        .with_attribute("desk", "core")
+        .with_meta("owner", serde_json::json!("alpha"));
+
+        let equal_copy = base.clone();
+        assert_eq!(base, equal_copy);
+
+        let debug_text = format!("{base:?}");
+        assert!(
+            debug_text.contains("book_id") && debug_text.contains("RATES"),
+            "Debug output must include book_id: {debug_text}"
+        );
+
+        let mut diff_position_id = base.clone();
+        diff_position_id.position_id = PositionId::new("POS_002");
+        assert_ne!(base, diff_position_id);
+
+        let mut diff_entity = base.clone();
+        diff_entity.entity_id = EntityId::new("FUND_B");
+        assert_ne!(base, diff_entity);
+
+        let mut diff_instrument_id = base.clone();
+        diff_instrument_id.instrument_id = "DEP_2M".to_string();
+        assert_ne!(base, diff_instrument_id);
+
+        let mut diff_quantity = base.clone();
+        diff_quantity.quantity = 11.0;
+        assert_ne!(base, diff_quantity);
+
+        let mut diff_unit = base.clone();
+        diff_unit.unit = PositionUnit::FaceValue;
+        assert_ne!(base, diff_unit);
+
+        let mut diff_book = base.clone();
+        diff_book.book_id = Some(BookId::new("CREDIT"));
+        assert_ne!(base, diff_book);
+
+        let mut no_book = base.clone();
+        no_book.book_id = None;
+        assert_ne!(base, no_book);
+
+        let mut diff_attr = base.clone();
+        diff_attr.attributes.insert(
+            "desk".to_string(),
+            AttributeValue::Text("macro".to_string()),
+        );
+        assert_ne!(base, diff_attr);
+
+        let mut diff_meta = base.clone();
+        diff_meta
+            .meta
+            .insert("owner".to_string(), serde_json::json!("beta"));
+        assert_ne!(base, diff_meta);
     }
 }

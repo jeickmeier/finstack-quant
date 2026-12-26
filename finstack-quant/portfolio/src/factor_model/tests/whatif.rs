@@ -70,6 +70,10 @@ fn test_position_remove_zeroes_risk() {
     };
 
     assert!((result.after.total_risk).abs() < 1e-12);
+    assert!(
+        result.after.position_factor_contributions.is_empty(),
+        "removed position must be dropped from after-state factor contributions"
+    );
 }
 
 #[test]
@@ -126,7 +130,7 @@ fn test_m1_position_resize_rejects_non_finite_quantity() {
         }],
     );
 
-    let err = result.expect_err("M-1 non-finite resize quantity must fail at input boundary");
+    let err = result.expect_err("non-finite resize quantity must fail at input boundary");
     assert!(
         err.to_string().contains("new_quantity"),
         "resize validation should name new_quantity, got {err}"
@@ -318,7 +322,7 @@ fn factor_stress_subtracts_raw_endpoints_before_position_scaling() {
 fn factor_stress_rejects_an_instrument_that_returns_a_non_finite_raw_pv() {
     // `Instrument` is a public trait, so a caller's own pricer can hand the
     // shared executor a raw PV that is not a number. The whole public
-    // `factor_stress` path must return the M-1 validation error naming the
+    // `factor_stress` path must return a validation error naming the
     // position, for each kind of non-finite amount.
     let Some((model, _, market)) = build_test_model() else {
         panic!("setup");
@@ -355,7 +359,11 @@ fn factor_stress_rejects_an_instrument_that_returns_a_non_finite_raw_pv() {
         ] {
             let message = error.to_string();
             assert!(
-                message.contains("M-1") && message.contains("pos-non-finite"),
+                matches!(error, crate::Error::InvalidInput(_)),
+                "{amount}: expected InvalidInput, got: {error:?}"
+            );
+            assert!(
+                message.contains("non-finite") && message.contains("pos-non-finite"),
                 "{amount}: unexpected error: {message}"
             );
         }
@@ -485,10 +493,11 @@ fn factor_stress_reprices_combined_credit_hierarchy_shocks() {
     .expect("bond");
     bond.credit_curve_id = Some(curve_id);
     bond.attributes = Attributes::new().with_meta(ISSUER_ID_META_KEY, "ISSUER-B");
+    let instrument_id = bond.id.as_str().to_owned();
     let position = Position::new(
         "pos-credit",
         DUMMY_ENTITY_ID,
-        "bond-credit",
+        instrument_id,
         Arc::new(bond),
         1.0,
         PositionUnit::Units,
@@ -667,4 +676,403 @@ fn build_test_model_with_unit(
         portfolio,
         build_test_market_at(date!(2024 - 01 - 01)),
     ))
+}
+
+#[test]
+fn position_resize_rejects_percentage_out_of_bounds() {
+    let (model, portfolio, market) =
+        build_test_model_with_unit(50.0, PositionUnit::Percentage).expect("setup");
+    let as_of = date!(2024 - 01 - 01);
+
+    for invalid in [101.0, -100.5] {
+        let err = model
+            .position_what_if(
+                &portfolio,
+                &market,
+                as_of,
+                &[PositionChange::Resize {
+                    position_id: PositionId::new("pos-1"),
+                    new_quantity: invalid,
+                }],
+            )
+            .expect_err("out-of-bounds percentage resize must fail");
+        let msg = err.to_string();
+        assert!(
+            matches!(err, Error::InvalidInput(_))
+                && msg.contains("new_quantity")
+                && msg.contains("pos-1"),
+            "{msg}"
+        );
+    }
+
+    // Valid endpoints -100% and 100% both have |scale| = 1.0 -> variance (-9.800000016333334)^2 * 0.04.
+    for valid in [-100.0, 100.0] {
+        let res = model
+            .position_what_if(
+                &portfolio,
+                &market,
+                as_of,
+                &[PositionChange::Resize {
+                    position_id: PositionId::new("pos-1"),
+                    new_quantity: valid,
+                }],
+            )
+            .expect("boundary percentage resize");
+        assert!((res.after.total_risk - 3.841_600_012_805_334).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn position_resize_handles_tiny_nonzero_and_zero_quantities() {
+    let as_of = date!(2024 - 01 - 01);
+
+    // Tiny normal quantity < f64::EPSILON (1e-20 -> 2e-20) must scale cleanly (4x variance).
+    // Unit ±1 bp delta is -98_000 * sinh(1e-4) = -9.800000016333334 and rate variance is 0.04:
+    //   before variance = (-9.800000016333334 * 1e-20)^2 * 0.04 = 3.841_600_012_805_333_4e-40
+    //   after  variance = (-9.800000016333334 * 2e-20)^2 * 0.04 = 1.536_640_005_122_133_4e-39
+    let (model_tiny, pf_tiny, market) =
+        build_test_model_with_unit(1e-20, PositionUnit::Units).expect("tiny setup");
+    let res_tiny = model_tiny
+        .position_what_if(
+            &pf_tiny,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 2e-20,
+            }],
+        )
+        .expect("tiny nonzero quantity must resize proportionally");
+    assert!((res_tiny.before.total_risk - 3.841_600_012_805_333_4e-40).abs() < 1e-48);
+    assert!((res_tiny.after.total_risk - 1.536_640_005_122_133_4e-39).abs() < 1e-47);
+
+    // Zero -> zero retains the position with zero risk.
+    let (model_zero, pf_zero, market_zero) =
+        build_test_model_with_unit(0.0, PositionUnit::Units).expect("zero setup");
+    let res_zero = model_zero
+        .position_what_if(
+            &pf_zero,
+            &market_zero,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 0.0,
+            }],
+        )
+        .expect("0.0 -> 0.0 resize must succeed");
+    assert_eq!(res_zero.after.total_risk, 0.0);
+    assert_eq!(res_zero.after.position_factor_contributions.len(), 1);
+    assert_eq!(
+        res_zero.after.position_factor_contributions[0].position_id,
+        "pos-1"
+    );
+
+    // Zero -> nonzero fails closed.
+    let err = model_zero
+        .position_what_if(
+            &pf_zero,
+            &market_zero,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 1.0,
+            }],
+        )
+        .expect_err("0.0 -> 1.0 proportional resize must fail");
+    assert!(
+        matches!(err, Error::InvalidInput(_)) && err.to_string().contains("pos-1"),
+        "{err}"
+    );
+}
+
+#[test]
+fn position_resize_rejects_sensitivity_overflow_and_keeps_zero_delta_finite() {
+    let as_of = date!(2024 - 01 - 01);
+    let (model, pf, market) =
+        build_test_model_with_unit(1.0, PositionUnit::Units).expect("unit setup");
+    let err = model
+        .position_what_if(
+            &pf,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 1e308,
+            }],
+        )
+        .expect_err("overflowing scaled sensitivity must fail");
+    let msg = err.to_string();
+    assert!(
+        matches!(err, Error::InvalidInput(_)) && msg.contains("pos-1") && msg.contains("Rates"),
+        "{msg}"
+    );
+
+    // Extreme scale (1e-300 -> 1e200 => scale = +inf) on a position with 0.0 delta must stay 0.0 (never NaN).
+    let market_other = market
+        .insert(
+            DiscountCurve::builder("USD-OTHER")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (1.0, 0.98)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+                .build()
+                .expect("other curve"),
+        )
+        .expect("insert other curve");
+    let pf_other = Portfolio::builder("extreme-scale-zero-delta")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-other",
+                DUMMY_ENTITY_ID,
+                "inst-other",
+                Arc::new(zero("inst-other", "USD-OTHER", 100_000, Currency::USD)),
+                1e-300,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let res = model
+        .position_what_if(
+            &pf_other,
+            &market_other,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-other"),
+                new_quantity: 1e200,
+            }],
+        )
+        .expect("0.0 delta under overflowing scale must remain 0.0");
+    assert_eq!(res.after.total_risk, 0.0);
+    assert!(res.after.position_factor_contributions[0].risk_contribution == 0.0);
+}
+
+#[test]
+fn position_remove_omits_position_from_after_axis_and_renets_credit_hedge() {
+    use super::super::model::tests::{
+        credit_bond_portfolio, credit_hierarchy_model, credit_market,
+    };
+
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let model = credit_hierarchy_model();
+    let portfolio =
+        credit_bond_portfolio(as_of, &curve_id, &[("pos-long", 1.0), ("pos-short", -1.0)]);
+
+    let result = model
+        .position_what_if(
+            &portfolio,
+            &market,
+            as_of,
+            &[PositionChange::Remove {
+                position_id: PositionId::new("pos-short"),
+            }],
+        )
+        .expect("remove credit hedge");
+
+    assert_eq!(result.before.total_risk, 0.0);
+    assert_eq!(result.before.residual_risk, 0.0);
+    assert!(
+        result
+            .after
+            .position_factor_contributions
+            .iter()
+            .all(|entry| entry.position_id == "pos-long"),
+        "removed pos-short must be absent from after.position_factor_contributions: {:?}",
+        result.after.position_factor_contributions
+    );
+    assert_eq!(result.after.position_residual_contributions.len(), 1);
+    assert_eq!(
+        result.after.position_residual_contributions[0].position_id,
+        "pos-long"
+    );
+    // Independent unit-bond credit variance figures from credit_hierarchy_analysis_adds_idiosyncratic_residual_variance.
+    assert!((result.after.residual_risk - 2_102_098.878377514).abs() < 0.01);
+    assert!((result.after.total_risk - 2_569_231.962461406).abs() < 0.01);
+}
+
+#[test]
+fn position_resize_preserves_precision_on_ratio_underflow_subnormal_and_hedges() {
+    let as_of = date!(2024 - 01 - 01);
+    let market = build_test_market_at(as_of);
+
+    let covariance =
+        FactorCovarianceMatrix::new(vec![FactorId::new("Rates")], vec![0.04]).expect("cov");
+    let model = FactorModel::from_config(FactorModelConfig {
+        factors: vec![FactorDefinition {
+            id: FactorId::new("Rates"),
+            factor_type: FactorType::Rates,
+            market_mapping: MarketMapping::CurveParallel {
+                curve_ids: vec![CurveId::new("USD-OIS")],
+                units: BumpUnits::RateBp,
+            },
+            description: None,
+        }],
+        covariance,
+        matching: MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter {
+                dependency_type: Some(DependencyType::Discount),
+                curve_type: Some(CurveType::Discount),
+                id: None,
+            },
+            attribute_filter: finstack_quant_factor::AttributeFilter::default(),
+            factor_id: FactorId::new("Rates"),
+        }]),
+        risk_measure: RiskMeasure::Volatility,
+        bump_config: None,
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    })
+    .expect("volatility model");
+
+    // Closed-form unit ±1 bp central delta = -98_000 * sinh(1e-4) = -9.800000016333334.
+    // With rate variance 0.04 (vol = 0.2), portfolio volatility at quantity q is:
+    //   |delta_unit| * 0.2 * |q| = 1.960_000_003_266_667 * |q|
+    // and for a single negative-delta rates factor:
+    //   relative_risk = 1.0, marginal_risk = (0.04 * delta) / (|delta| * 0.2) = -0.2.
+
+    // 1. Ratio underflow (1e180 -> 1e-180, scale = 0.0): must not wipe risk to 0.0.
+    let pf_underflow = Portfolio::builder("ratio-underflow")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-1",
+                DUMMY_ENTITY_ID,
+                "inst-1",
+                Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
+                1e180,
+                PositionUnit::Units,
+            )
+            .expect("pos-1"),
+        )
+        .build()
+        .expect("portfolio");
+    let res_underflow = model
+        .position_what_if(
+            &pf_underflow,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 1e-180,
+            }],
+        )
+        .expect("ratio underflow resize must preserve full precision");
+    let expected_before_180 = 1.960_000_003_266_667e180_f64;
+    let expected_after_180 = 1.960_000_003_266_667e-180_f64;
+    assert!(
+        (res_underflow.before.total_risk - expected_before_180).abs() / expected_before_180 < 1e-12,
+        "unexpected before volatility: {:e}",
+        res_underflow.before.total_risk
+    );
+    assert!(
+        (res_underflow.after.total_risk - expected_after_180).abs() / expected_after_180 < 1e-12,
+        "ratio underflow corrupted after volatility: {:e} vs {:e}",
+        res_underflow.after.total_risk,
+        expected_after_180
+    );
+    assert_eq!(res_underflow.after.factor_contributions.len(), 1);
+    assert!(
+        res_underflow.after.factor_contributions[0]
+            .relative_risk
+            .is_some_and(|r| (r - 1.0).abs() < 1e-12),
+        "expected relative_risk = Some(1.0), got {:?}",
+        res_underflow.after.factor_contributions[0].relative_risk
+    );
+    assert!(
+        res_underflow.after.factor_contributions[0]
+            .marginal_risk
+            .is_some_and(|m| (m + 0.2).abs() < 1e-12),
+        "expected marginal_risk = Some(-0.2), got {:?}",
+        res_underflow.after.factor_contributions[0].marginal_risk
+    );
+
+    // 2. Subnormal ratio (1e160 -> 1e-160, scale = 1e-320 < f64::MIN_POSITIVE):
+    //    must maintain full f64 precision (rel_err < 1e-12, not ~1.1e-5 subnormal loss).
+    let pf_subnormal = Portfolio::builder("ratio-subnormal")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-1",
+                DUMMY_ENTITY_ID,
+                "inst-1",
+                Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
+                1e160,
+                PositionUnit::Units,
+            )
+            .expect("pos-1"),
+        )
+        .build()
+        .expect("portfolio");
+    let res_subnormal = model
+        .position_what_if(
+            &pf_subnormal,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 1e-160,
+            }],
+        )
+        .expect("subnormal ratio resize must preserve full precision");
+    let expected_after_160 = 1.960_000_003_266_667e-160_f64;
+    assert!(
+        (res_subnormal.after.total_risk - expected_after_160).abs() / expected_after_160 < 1e-12,
+        "subnormal ratio lost precision: {:e} vs {:e}",
+        res_subnormal.after.total_risk,
+        expected_after_160
+    );
+
+    // 3. 2-position hedge (+1e180 -> +1e-180 vs -1e-180 on the same bond):
+    //    exact hedge must cancel to 0.0 rather than leaving p2 unhedged.
+    let pf_hedge = Portfolio::builder("ratio-underflow-hedge")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "p1",
+                DUMMY_ENTITY_ID,
+                "inst-1",
+                Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
+                1e180,
+                PositionUnit::Units,
+            )
+            .expect("p1"),
+        )
+        .position(
+            Position::new(
+                "p2",
+                DUMMY_ENTITY_ID,
+                "inst-2",
+                Arc::new(zero("inst-2", "USD-OIS", 100_000, Currency::USD)),
+                -1e-180,
+                PositionUnit::Units,
+            )
+            .expect("p2"),
+        )
+        .build()
+        .expect("hedge portfolio");
+    let res_hedge = model
+        .position_what_if(
+            &pf_hedge,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("p1"),
+                new_quantity: 1e-180,
+            }],
+        )
+        .expect("hedged ratio underflow resize must preserve exact hedge");
+    assert!(
+        (res_hedge.before.total_risk - expected_before_180).abs() / expected_before_180 < 1e-12,
+        "unexpected before hedged volatility: {:e}",
+        res_hedge.before.total_risk
+    );
+    assert_eq!(res_hedge.after.total_risk, 0.0);
 }

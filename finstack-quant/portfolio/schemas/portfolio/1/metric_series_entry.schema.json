@@ -972,7 +972,7 @@
         "format": "double",
         "type": "number"
       },
-      "description": "Per-entity sums on the same financial basis, in holding order.",
+      "description": "Per-entity sums on the same financial basis, in ascending position-id\nfirst-appearance order.",
       "type": "object"
     },
     "complete": {

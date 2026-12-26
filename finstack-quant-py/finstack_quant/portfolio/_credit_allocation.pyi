@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import datetime
 from typing import Any
 
@@ -487,7 +488,7 @@ class CreditAllocation(_FactoryOnly):
     def _repr_html_(self) -> str | None: ...
     def __repr__(self) -> str: ...
 
-def credit_allocation(spec: CreditAllocationSpec) -> CreditAllocation:
+def credit_allocation(spec: CreditAllocationSpec | Mapping[str, Any]) -> CreditAllocation:
     """Choose one credit purchase or trim against the expected profit of making no trade.
 
     The opening book must comply with the mandate. Each opportunity is evaluated
@@ -496,8 +497,8 @@ def credit_allocation(spec: CreditAllocationSpec) -> CreditAllocation:
 
     Parameters
     ----------
-    spec : CreditAllocationSpec
-        Portfolio dictionary with one ISO date (YYYY-MM-DD), base currency, horizon
+    spec : CreditAllocationSpec | Mapping[str, Any]
+        Portfolio mapping with one ISO date (YYYY-MM-DD), base currency, horizon
         in months, capital, cash return, limits and dated positions. Use the same
         date on every position and give each facility a distinct ID. Zero funded
         principal identifies a candidate. Express cash, funding, minimum tickets,
@@ -517,7 +518,7 @@ def credit_allocation(spec: CreditAllocationSpec) -> CreditAllocation:
     Raises
     ------
     TypeError
-        The input is not a dictionary or contains an unsupported Python object.
+        The input is not a mapping or contains an unsupported Python object.
     ValueError
         Required fields are missing, a field has the wrong type or a number is nonfinite.
     PortfolioError

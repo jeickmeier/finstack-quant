@@ -315,7 +315,7 @@ fn unchanged(key: &MarketFactorKey, opening: &MarketContext, target: &MarketCont
                             && a.issuer_credit_curves().is_none()
                             && b.issuer_credit_curves().is_none()
                             && Arc::ptr_eq(a.index_credit_curve(), b.index_credit_curve())
-                            && a.base_correlation_curve().id() == b.base_correlation_curve().id())
+                            && Arc::ptr_eq(a.base_correlation_curve(), b.base_correlation_curve()))
                 }
                 _ => false,
             }
@@ -475,7 +475,7 @@ impl DependencyIndex {
     ///
     /// * `idx` - Positional index in the portfolio's position vector.
     /// * `position` - The position to index.
-    pub fn add_position(&mut self, idx: usize, position: &crate::position::Position) {
+    pub(crate) fn add_position(&mut self, idx: usize, position: &crate::position::Position) {
         debug_assert_eq!(
             idx, self.indexed_positions,
             "DependencyIndex only supports appends; idx must equal the indexed \
@@ -490,12 +490,56 @@ impl DependencyIndex {
         };
 
         let keys = flatten_dependencies(&deps);
+        self.add_position_keys(
+            idx,
+            position.instrument.as_ref(),
+            keys,
+            !deps.credit_index_ids.is_empty(),
+        );
+    }
 
+    /// Incrementally index a single appended position using pre-flattened
+    /// deduplicated factor keys extracted from `instrument`.
+    ///
+    /// # Arguments
+    ///
+    /// * `idx` - Positional index in the portfolio's position vector (must equal
+    ///   [`Self::indexed_position_count`]).
+    /// * `instrument` - Runtime instrument at `idx`, consulted when
+    ///   `has_credit_index` is true to record explicit tranche contracts.
+    /// * `keys` - Pre-flattened, deduplicated market factor keys produced by
+    ///   [`flatten_dependencies`].
+    /// * `has_credit_index` - Whether the instrument declared at least one
+    ///   credit-index dependency.
+    pub(crate) fn add_position_with_keys(
+        &mut self,
+        idx: usize,
+        instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+        keys: &[MarketFactorKey],
+        has_credit_index: bool,
+    ) {
+        debug_assert_eq!(
+            idx, self.indexed_positions,
+            "DependencyIndex only supports appends; idx must equal the indexed \
+             position count (got {idx}, expected {})",
+            self.indexed_positions
+        );
+        self.indexed_positions = self.indexed_positions.max(idx + 1);
+        self.add_position_keys(idx, instrument, keys.iter().cloned(), has_credit_index);
+    }
+
+    fn add_position_keys(
+        &mut self,
+        idx: usize,
+        instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+        keys: impl IntoIterator<Item = MarketFactorKey>,
+        has_credit_index: bool,
+    ) {
         use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
             CdsTranche, TrancheCopula,
         };
-        if !deps.credit_index_ids.is_empty()
-            && let Some(tranche) = position.instrument.as_any().downcast_ref::<CdsTranche>()
+        if has_credit_index
+            && let Some(tranche) = instrument.as_any().downcast_ref::<CdsTranche>()
             && matches!(tranche.copula, TrancheCopula::Explicit { .. })
         {
             self.tranche_contracts.insert(
@@ -951,10 +995,11 @@ pub(crate) mod tests {
         use finstack_quant_core::market_data::term_structures::HazardCurve;
         use std::sync::Arc;
         let (tranche, market, as_of) = credit_index_fixture();
+        let instrument_id = tranche.id.as_str().to_owned();
         let position = Position::new(
             "tranche",
             crate::types::DUMMY_ENTITY_ID,
-            "tranche",
+            instrument_id,
             Arc::new(tranche),
             1.0,
             PositionUnit::Units,
@@ -1116,6 +1161,79 @@ pub(crate) mod tests {
                 )
                 .expect("dependency routing"),
             vec![7, 11],
+        );
+    }
+
+    #[test]
+    fn unchanged_detects_in_place_base_correlation_replacement_with_same_id() {
+        use crate::position::{Position, PositionUnit};
+        use crate::types::Entity;
+        use crate::valuation::{
+            PortfolioValuationOptions, RequestedMetrics, revalue_affected, value_portfolio,
+        };
+        use finstack_quant_core::config::FinstackConfig;
+        use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
+        use finstack_quant_valuations::instruments::Instrument;
+
+        let (tranche, opening, as_of) = credit_index_fixture();
+        let bumped_correlation = BaseCorrelationCurve::builder("INDEX-BC")
+            .knots([
+                (3.0, 0.35),
+                (7.0, 0.40),
+                (10.0, 0.44),
+                (15.0, 0.50),
+                (30.0, 0.60),
+            ])
+            .build()
+            .expect("bumped base correlation");
+        let target = opening
+            .clone()
+            .insert(bumped_correlation)
+            .expect("replace base correlation under same id");
+
+        assert!(
+            !unchanged(
+                &MarketFactorKey::CreditIndex("INDEX".into()),
+                &opening,
+                &target
+            ),
+            "replacing INDEX-BC under the same ID must invalidate CreditIndex reuse"
+        );
+
+        let instrument_id = tranche.id().to_owned();
+        let portfolio = crate::Portfolio::builder("TRANCHE_BC")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("DESK"))
+            .position(
+                Position::new(
+                    "POS_TRANCHE",
+                    "DESK",
+                    instrument_id,
+                    Arc::new(tranche),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("tranche position"),
+            )
+            .build()
+            .expect("tranche portfolio");
+        let config = FinstackConfig::default();
+        let options = PortfolioValuationOptions {
+            strict_risk: true,
+            metrics: RequestedMetrics::Only(Vec::new()),
+        };
+
+        let prior = value_portfolio(&portfolio, &opening, &config, &options).expect("opening");
+        let fresh = value_portfolio(&portfolio, &target, &config, &options).expect("target fresh");
+        let selective = revalue_affected(&portfolio, &target, &config, &options, &prior, &[])
+            .expect("selective revalue with empty hints");
+
+        assert_ne!(prior.total_base_currency, fresh.total_base_currency);
+        assert_eq!(selective.total_base_currency, fresh.total_base_currency);
+        assert_eq!(
+            selective.position_values["POS_TRANCHE"].value_native,
+            fresh.position_values["POS_TRANCHE"].value_native
         );
     }
 }

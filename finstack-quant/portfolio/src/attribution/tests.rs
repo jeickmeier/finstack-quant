@@ -289,12 +289,11 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
     let composite = spec.initialize_fixed(as_of_t0)?.instrument;
     let composite_attribution = attribute_composite_primitives(
         &composite,
-        &market_t0,
-        &market_t1,
-        as_of_t0,
-        as_of_t1,
+        (&market_t0, &market_t1),
+        (as_of_t0, as_of_t1),
         &config,
         &AttributionMethod::MetricsBased,
+        false,
     )?;
 
     assert!(
@@ -1009,4 +1008,284 @@ fn reconciliation_report_round_trips_a_nan_residual() {
     let json = serde_json::to_string(&report).expect("serialize");
     let decoded: ReconciliationReport = serde_json::from_str(&json).expect("deserialize");
     assert!(decoded.closure_error.is_nan(), "{json}");
+}
+
+fn zero_portfolio_attribution(currency: Currency) -> PortfolioAttribution {
+    let zero = Money::zero(currency);
+    PortfolioAttribution {
+        total_pnl: zero,
+        carry: zero,
+        rates_curves_pnl: zero,
+        credit_curves_pnl: zero,
+        inflation_curves_pnl: zero,
+        correlations_pnl: zero,
+        fx_pnl: zero,
+        fx_translation_pnl: zero,
+        cross_factor_pnl: zero,
+        vol_pnl: zero,
+        model_params_pnl: zero,
+        market_scalars_pnl: zero,
+        residual: zero,
+        by_position: IndexMap::new(),
+        result_invalid: false,
+        fx_policy: None,
+        notes: Vec::new(),
+    }
+}
+
+fn exact_usd(text: &str) -> Money {
+    Money::from_decimal(
+        rust_decimal::Decimal::from_str_exact(text).expect("valid decimal"),
+        Currency::USD,
+    )
+}
+
+#[test]
+fn reconciliation_check_uses_exact_money_without_f64_loss() {
+    // Case 1: 1e16 USD + 0.01 USD loses the cent in f64 (ULP at 1e16 is 2.0),
+    // but exact Decimal arithmetic keeps the exact -0.01 USD closure error.
+    let mut large = zero_portfolio_attribution(Currency::USD);
+    large.total_pnl = exact_usd("10000000000000000.00");
+    large.carry = exact_usd("10000000000000000.00");
+    large.rates_curves_pnl = exact_usd("0.01");
+
+    let tight = large.reconciliation_check(0.005);
+    assert_eq!(tight.closure_error, -0.01);
+    assert!(!tight.is_reconciled);
+
+    let at_boundary = large.reconciliation_check(0.01);
+    assert_eq!(at_boundary.closure_error, -0.01);
+    assert!(at_boundary.is_reconciled);
+
+    // Case 2: high-precision buckets that sum exactly to total_pnl in Decimal
+    // must reconcile with exact 0.0 closure error (no binary64 1-ULP drift).
+    let mut exact = zero_portfolio_attribution(Currency::USD);
+    exact.total_pnl = exact_usd("-1150.5516469855126335883511");
+    exact.carry = exact_usd("328.8101066148422953180211");
+    exact.rates_curves_pnl = exact_usd("-1479.3617536003549289063722");
+
+    let zero_tol = exact.reconciliation_check(0.0);
+    assert_eq!(zero_tol.closure_error, 0.0);
+    assert!(zero_tol.is_reconciled);
+}
+
+#[test]
+fn reconciliation_check_and_explained_pct_reject_currency_mismatch() {
+    let mut attr = zero_portfolio_attribution(Currency::USD);
+    attr.total_pnl = Money::from((100_i64, Currency::USD));
+    attr.carry = Money::from((100_i64, Currency::EUR));
+
+    let report = attr.reconciliation_check(0.01);
+    assert!(report.closure_error.is_nan());
+    assert!(!report.is_reconciled);
+    assert!(attr.explained_pct_of_total().is_none());
+}
+
+#[test]
+fn reconciliation_check_rejects_non_finite_and_negative_tolerances() {
+    let mut reconciled = zero_portfolio_attribution(Currency::USD);
+    reconciled.total_pnl = Money::from((100_i64, Currency::USD));
+    reconciled.carry = Money::from((100_i64, Currency::USD));
+
+    let mut mismatched = zero_portfolio_attribution(Currency::USD);
+    mismatched.total_pnl = Money::from((1000_i64, Currency::USD));
+    mismatched.carry = Money::from((100_i64, Currency::USD));
+
+    for invalid_tol in [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        -0.01,
+        -f64::MIN_POSITIVE,
+    ] {
+        assert!(
+            !reconciled.reconciliation_check(invalid_tol).is_reconciled,
+            "reconciled attribution must reject invalid tolerance {invalid_tol}"
+        );
+        assert!(
+            !mismatched.reconciliation_check(invalid_tol).is_reconciled,
+            "mismatched attribution must reject invalid tolerance {invalid_tol}"
+        );
+    }
+
+    assert!(reconciled.reconciliation_check(0.0).is_reconciled);
+    assert!(reconciled.reconciliation_check(1e-30).is_reconciled);
+
+    let mut one_cent_off = zero_portfolio_attribution(Currency::USD);
+    one_cent_off.total_pnl = exact_usd("100.01");
+    one_cent_off.carry = exact_usd("100.00");
+    assert!(!one_cent_off.reconciliation_check(0.0).is_reconciled);
+    assert!(!one_cent_off.reconciliation_check(1e-30).is_reconciled);
+
+    // Exact 0.03 mismatch must pass tolerance = 0.03 despite binary64(0.03) < 3/100.
+    let mut three_cents_off = zero_portfolio_attribution(Currency::USD);
+    three_cents_off.total_pnl = exact_usd("100.03");
+    three_cents_off.carry = exact_usd("100.00");
+    assert!(three_cents_off.reconciliation_check(0.03).is_reconciled);
+
+    // Sub-ULP Decimal excess above 100.0 must be caught when tolerance = 100.0.
+    let mut sub_ulp_over = zero_portfolio_attribution(Currency::USD);
+    sub_ulp_over.total_pnl = exact_usd("100.0000000000000000001");
+    assert!(!sub_ulp_over.reconciliation_check(100.0).is_reconciled);
+}
+
+#[test]
+fn composite_attribution_forwards_simulated_closing_on_time_roll_scenario() -> Result<()> {
+    use crate::scenarios::attribute_scenario_pnl;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_scenarios::{OperationSpec, ScenarioSpec, TimeRollMode};
+    use finstack_quant_valuations::instruments::commodity::commodity_forward::CommodityForward;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+
+    let t0 = date!(2025 - 03 - 13);
+    let delivery = date!(2025 - 03 - 14);
+    let t1 = date!(2025 - 03 - 17);
+
+    let mut forward_a = CommodityForward::example().expect("commodity forward example");
+    forward_a.id = "WTI-1".into();
+    forward_a.maturity = delivery;
+    forward_a.spot_id = Some("CLS".into());
+    forward_a.contract_price = Some(65.0);
+    forward_a.settlement_days = Some(0);
+
+    let mut forward_b = forward_a.clone();
+    forward_b.id = "WTI-2".into();
+
+    let spec = CompositeSpec::new(
+        "COMP-WTI",
+        Currency::USD,
+        Money::from((100_000_i64, Currency::USD)),
+        vec![
+            CompositeLegSpec::new("WTI-1", InstrumentJson::CommodityForward(forward_a), 1.0),
+            CompositeLegSpec::new("WTI-2", InstrumentJson::CommodityForward(forward_b), 1.0),
+        ],
+        WeightingMethod::FixedQuantity,
+        RebalanceRule::Manual,
+    );
+    let composite = spec.initialize_fixed(t0)?.instrument;
+    let composite_id = composite.id().to_string();
+
+    let position = Position::new(
+        "POS-COMP",
+        "FUND",
+        composite_id,
+        Arc::new(composite),
+        1.0,
+        PositionUnit::Units,
+    )?;
+    let portfolio = Portfolio::builder("WTI-BOOK")
+        .as_of(t0)
+        .base_currency(Currency::USD)
+        .entity(Entity::new("FUND"))
+        .position(position)
+        .build()?;
+
+    let market_for = |as_of| -> Result<MarketContext> {
+        let curve = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        Ok(MarketContext::new().insert(curve)?.insert_price(
+            "CLS",
+            MarketScalar::price(Money::from((70_i64, Currency::USD))),
+        ))
+    };
+    let opening = market_for(t0)?;
+    let closing = market_for(t1)?;
+    let config = FinstackConfig::default();
+
+    let scenario = ScenarioSpec {
+        id: "roll_4d".into(),
+        name: None,
+        description: None,
+        priority: 0,
+        resolution_mode: Default::default(),
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "4D".into(),
+            apply_shocks: true,
+            roll_mode: TimeRollMode::CalendarDays,
+        }],
+    };
+
+    // Closed-form analytical carry per 1,000 bbl contract:
+    // 1,000 * (70 * exp(0.04/365) - 65) - (70,000 - 65,000 * exp(-0.04/365))
+    // = 0.548755865 USD; times 2 units = 1.097511730 USD.
+    let expected_carry = 1.097_511_730;
+    let view = attribute_scenario_pnl(
+        &portfolio,
+        &scenario,
+        &opening,
+        &config,
+        &AttributionMethod::Parallel,
+    )?;
+    assert!(
+        (view.market_attribution.total_pnl.amount() - expected_carry).abs() < 1e-6,
+        "total_pnl = {}",
+        view.market_attribution.total_pnl
+    );
+    assert!(
+        (view.market_attribution.carry.amount() - expected_carry).abs() < 1e-6,
+        "carry = {}",
+        view.market_attribution.carry
+    );
+    assert!(
+        view.market_attribution
+            .reconciliation_check(1e-9)
+            .is_reconciled
+    );
+
+    // Realized attribution (`simulated_closing = false`) must still reject a
+    // matured delivery without a recorded fixing series.
+    let realized_err = attribute_portfolio_pnl(
+        &portfolio,
+        &opening,
+        &closing,
+        t0,
+        t1,
+        &config,
+        AttributionMethod::Parallel,
+    );
+    assert!(
+        realized_err.is_err(),
+        "realized composite attribution must still require a recorded fixing"
+    );
+    Ok(())
+}
+
+#[test]
+fn explain_matches_pct_of_total_by_bucket_order_and_formatting() {
+    let mut attr = zero_portfolio_attribution(Currency::USD);
+    attr.total_pnl = exact_usd("-1150.55");
+    attr.carry = exact_usd("328.81");
+    attr.rates_curves_pnl = exact_usd("-1479.36");
+
+    let explained = attr.explain();
+    let expected = [
+        "Portfolio P&L: USD -1150.55",
+        "  ├─ Carry: USD 328.81 (-28.6%)",
+        "  ├─ Rates Curves: USD -1479.36 (128.6%)",
+        "  ├─ Credit Curves: USD 0.00 (-0.0%)",
+        "  ├─ Inflation: USD 0.00 (-0.0%)",
+        "  ├─ Correlations: USD 0.00 (-0.0%)",
+        "  ├─ FX: USD 0.00 (-0.0%)",
+        "  ├─ FX Translation: USD 0.00 (-0.0%)",
+        "  ├─ Cross Factor: USD 0.00 (-0.0%)",
+        "  ├─ Vol: USD 0.00 (-0.0%)",
+        "  ├─ Model Params: USD 0.00 (-0.0%)",
+        "  ├─ Market Scalars: USD 0.00 (-0.0%)",
+        "  └─ Residual: USD 0.00 (-0.0%)",
+    ]
+    .join("\n");
+    assert_eq!(explained, expected);
+
+    // Effectively zero total_pnl prints 0.0% for every bucket.
+    let zero_attr = zero_portfolio_attribution(Currency::USD);
+    let zero_explained = zero_attr.explain();
+    let zero_lines: Vec<&str> = zero_explained.lines().collect();
+    assert_eq!(zero_lines.len(), 13);
+    assert_eq!(zero_lines[0], "Portfolio P&L: USD 0.00");
+    assert!(
+        zero_lines[1..12]
+            .iter()
+            .all(|line| line.starts_with("  ├─ ") && line.ends_with("(0.0%)"))
+    );
+    assert!(zero_lines[12].starts_with("  └─ Residual:") && zero_lines[12].ends_with("(0.0%)"));
 }

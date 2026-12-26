@@ -20,10 +20,10 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
-      "bytes": 33880,
+      "bytes": 33948,
       "kind": "output",
       "path": "schemas/portfolio/1/carino_linked_attribution.schema.json",
-      "summary": "Compounded portfolio vs.",
+      "summary": "Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.",
       "title": "CarinoLinkedAttribution",
       "type_name": "CarinoLinkedAttribution"
     },
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_carino_linked_result.schema.json",
-      "bytes": 55340,
+      "bytes": 55377,
       "kind": "output",
       "path": "schemas/portfolio/1/fi_carino_linked_result.schema.json",
       "summary": "Multi-period Carino-linked Campisi attribution.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
-      "bytes": 27809,
+      "bytes": 27841,
       "kind": "output",
       "path": "schemas/portfolio/1/metric_series_entry.schema.json",
       "summary": "One decoded portfolio risk coordinate with basis, coverage and per-entity totals.",
@@ -353,7 +353,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
-      "bytes": 20484,
+      "bytes": 20519,
       "kind": "output",
       "path": "schemas/portfolio/1/portfolio_optimization_result.schema.json",
       "summary": "Optimizer weights and diagnostics.",
@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
-      "bytes": 60389,
+      "bytes": 60418,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_optimization_spec.schema.json",
       "summary": "JSON-serializable specification for a portfolio optimization problem.",
@@ -389,7 +389,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
-      "bytes": 33211,
+      "bytes": 33240,
       "kind": "input",
       "path": "schemas/portfolio/1/portfolio_spec.schema.json",
       "summary": "Entities and positions with their instruments, as the bare document a portfolio is loaded from.",
@@ -399,7 +399,7 @@
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/position_change.schema.json",
       "bytes": 2885,
-      "kind": "output",
+      "kind": "input",
       "path": "schemas/portfolio/1/position_change.schema.json",
       "summary": "Position edits supported by `FactorModel::position_what_if`.",
       "title": "PositionChange",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
-      "bytes": 2855,
+      "bytes": 2878,
       "kind": "output",
       "path": "schemas/portfolio/1/reconciliation_report.schema.json",
       "summary": "Report from reconciling an attribution's effect buckets against its total.",
@@ -416,10 +416,10 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/reference_return.schema.json",
-      "bytes": 788,
+      "bytes": 872,
       "kind": "input",
       "path": "schemas/portfolio/1/reference_return.schema.json",
-      "summary": "One reference (e.g.",
+      "summary": "One reference instrument's duration and period total return for duration-cell base-return construction.",
       "title": "ReferenceReturn",
       "type_name": "ReferenceReturn"
     },
@@ -443,7 +443,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
-      "bytes": 150424,
+      "bytes": 150259,
       "kind": "output",
       "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
       "summary": "Ordered portfolio scenario attribution and stressed revaluation.",
@@ -506,8 +506,8 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/twrr_period.schema.json",
-      "bytes": 2754,
-      "kind": "output",
+      "bytes": 2758,
+      "kind": "input",
       "path": "schemas/portfolio/1/twrr_period.schema.json",
       "summary": "A single sub-period of a portfolio, with the information needed to compute a Modified-Dietz return.",
       "title": "TwrrPeriod",

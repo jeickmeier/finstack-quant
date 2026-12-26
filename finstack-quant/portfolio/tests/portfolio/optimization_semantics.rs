@@ -351,7 +351,11 @@ fn value_weighted_average_objective_on_a_long_short_book_needs_a_unit_budget() {
 
     let err = optimize(&problem, &note_market(), &FinstackConfig::default())
         .expect_err("Σw = 1/3 scales the average");
-    assert!(err.to_string().contains("MO-19"), "{err}");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("ValueWeightedAverage") && msg.contains("Budget") && !msg.contains("MO-19"),
+        "{msg}"
+    );
 }
 
 /// S12 (F4-2, D4). A 130/30 bound on two longs (PV 100 each, Budget 1): the
@@ -449,7 +453,7 @@ fn book_with_failing_metrics() -> Portfolio {
         Position::new(
             "FAILING",
             "ENT_A",
-            "FAILING",
+            "MIXED",
             Arc::new(crate::common::incompatible_book_leg()),
             1.0,
             PositionUnit::Units,

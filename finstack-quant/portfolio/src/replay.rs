@@ -9,18 +9,26 @@
 //! payments. A coupon or redemption therefore creates an expected difference
 //! between these explicitly distinct measures; cash is not reinvested here.
 
+use crate::Portfolio;
 use crate::attribution::{
     PortfolioAttribution, attribution_endpoint_profile, recorded_portfolio, reduce_prepared,
 };
+use crate::carino::decimal_to_rational;
 use crate::error::{Error, Result};
 use crate::evaluation::{EvaluationMetricProfile, EvaluationProfile, PortfolioEvaluationPlan};
 use crate::valuation::{PortfolioValuation, RequestedMetrics};
 use finstack_quant_attribution::{AttributionMethod, default_attribution_metrics};
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::stats::exact::rational_to_f64;
 use finstack_quant_core::money::Money;
 use indexmap::IndexMap;
+use num_rational::BigRational;
+use num_traits::Zero;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use std::ops::RangeInclusive;
 
 const STRICT_ENDPOINT_BATCH_SIZE: usize = 8;
@@ -103,6 +111,11 @@ impl ReplayTimeline {
     /// This is the canonical entry point used by the Python and WASM bindings;
     /// they do not parse snapshots themselves.
     ///
+    /// # Arguments
+    ///
+    /// * `json` - JSON array of `{"date": "YYYY-MM-DD", "market": ...}`
+    ///   snapshot objects in strictly ascending date order.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] when the JSON or any ISO-8601 date is
@@ -122,14 +135,15 @@ impl ReplayTimeline {
     /// Returns an error if the vector is empty, not sorted by date, or
     /// contains duplicate dates.
     ///
+    /// # Arguments
+    ///
+    /// * `snapshots` - Non-empty vector of `(date, market)` pairs in strictly
+    ///   ascending date order.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] for an empty timeline or dates that are
     /// not strictly ascending.
-    ///
-    /// # Arguments
-    ///
-    /// * `snapshots` - Chronologically ordered portfolio snapshots to replay.
     pub fn new(snapshots: Vec<(Date, MarketContext)>) -> Result<Self> {
         if snapshots.is_empty() {
             return Err(Error::InvalidInput(
@@ -246,9 +260,6 @@ pub struct ReplayResult {
     #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, String)>")]
     pub skipped_attributions: Vec<(Date, String)>,
 }
-
-use crate::Portfolio;
-use finstack_quant_core::config::FinstackConfig;
 
 /// Phase-A valuation profile, widened so its results can also serve as the
 /// metrics-based attribution endpoints.
@@ -468,10 +479,22 @@ pub fn replay_portfolio(
     }
 
     if surviving.is_empty() {
+        const MAX_REPORTED_FAILURES: usize = 5;
+        let sample = skipped_dates
+            .iter()
+            .take(MAX_REPORTED_FAILURES)
+            .map(|(date, message)| format!("{date}: {message}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let remaining = skipped_dates.len().saturating_sub(MAX_REPORTED_FAILURES);
+        let detail = if remaining > 0 {
+            format!("{sample}; ... ({remaining} more)")
+        } else {
+            sample
+        };
         return Err(Error::InvalidInput(format!(
-            "Replay produced no valid steps: {} of {} snapshots failed under \
-             best-effort policy. Inspect skipped_dates on the result for \
-             the originating error messages.",
+            "Replay produced no valid steps: all {} of {} snapshots failed under \
+             best-effort policy ({detail})",
             skipped_dates.len(),
             timeline.len()
         )));
@@ -538,7 +561,7 @@ pub fn replay_portfolio(
             IndexMap::new()
         };
         if next_index == 1 {
-            previous_endpoint = endpoint_batch.shift_remove(&0);
+            previous_endpoint = endpoint_batch.swap_remove(&0);
         }
 
         for (offset, (date, market, valuation)) in
@@ -623,7 +646,7 @@ pub fn replay_portfolio(
                 None
             };
 
-            let current_endpoint = endpoint_batch.shift_remove(&index);
+            let current_endpoint = endpoint_batch.swap_remove(&index);
             steps.push(ReplayStep {
                 date,
                 valuation: val_i,
@@ -650,71 +673,107 @@ pub fn replay_portfolio(
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] when the end-minus-start total MTM P&L is not
-/// representable (the same `checked_sub` discipline used for the per-step
-/// daily and cumulative P&L).
+/// Returns [`Error::InvalidInput`] when `steps` is empty or when the
+/// end-minus-start total MTM P&L or winning maximum MTM drawdown overflows
+/// [`Money`] representation, or [`Error::Core`] when step currencies disagree
+/// or the winning drawdown ratio cannot be projected to a finite `f64`.
 fn compute_summary(steps: &[ReplayStep]) -> Result<ReplaySummary> {
-    let start_value = steps[0].valuation.total_base_currency;
-    let end_value = steps[steps.len() - 1].valuation.total_base_currency;
-    let total_mtm_pnl = end_value.checked_sub(start_value).map_err(|e| {
-        Error::InvalidInput(format!(
-            "total MTM P&L overflow computing {} minus {} (base {}): {e}",
-            steps[steps.len() - 1].date,
-            steps[0].date,
-            end_value.currency()
-        ))
-    })?;
+    let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
+        return Err(Error::InvalidInput(
+            "Replay summary requires at least one step".into(),
+        ));
+    };
+    let start_value = first.valuation.total_base_currency;
+    let end_value = last.valuation.total_base_currency;
 
-    // Max drawdown via high-water mark. The dollar-selected and the
-    // percentage-selected drawdowns are tracked independently in one pass:
-    // the largest dollar decline and the largest relative decline can fall
-    // from different peaks (a small early peak can host the deepest relative
-    // loss while a later, larger peak hosts the biggest dollar loss).
-    let mut peak_value = start_value.amount();
-    let mut peak_date = steps[0].date;
+    // Max drawdown via high-water mark on exact Decimal marks. The dollar-selected
+    // and percentage-selected drawdowns are ranked independently in exact rational
+    // arithmetic before any binary64 projection, retaining earliest ties (strict `>`):
+    // the largest dollar decline and the largest relative decline can fall from
+    // different peaks (a small early peak can host the deepest relative loss while
+    // a later, larger peak hosts the biggest dollar loss).
+    let mut peak_value = start_value;
+    let mut peak_date = first.date;
+    let mut peak_rational: Option<BigRational> = None;
+
     // Dollar-selected drawdown.
-    let mut max_dd = 0.0_f64;
-    let mut max_dd_peak_date = steps[0].date;
-    let mut max_dd_trough_date = steps[0].date;
+    let mut max_dd_exact = BigRational::zero();
+    let mut max_dd_pair: Option<(Money, Money)> = None;
+    let mut max_dd_peak_date = first.date;
+    let mut max_dd_trough_date = first.date;
+
     // Percentage-selected drawdown. Each percentage is relative to the
     // contemporaneous peak the decline fell from, and only positive peaks
     // participate: a "percentage of a non-positive value" is not meaningful,
     // so if no positive peak ever existed the percentage reports 0.0.
-    let mut max_dd_fraction = 0.0_f64;
+    let mut max_dd_fraction_exact = BigRational::zero();
     let mut max_dd_fraction_peak_date: Option<Date> = None;
     let mut max_dd_fraction_trough_date: Option<Date> = None;
 
     for step in steps {
-        let val = step.valuation.total_base_currency.amount();
-        if val > peak_value {
-            peak_value = val;
-            peak_date = step.date;
-        }
-        let dd = peak_value - val;
-        if dd > max_dd {
-            max_dd = dd;
-            max_dd_peak_date = peak_date;
-            max_dd_trough_date = step.date;
-        }
-        if peak_value > 0.0 {
-            let dd_fraction = dd / peak_value;
-            if dd_fraction > max_dd_fraction {
-                max_dd_fraction = dd_fraction;
-                max_dd_fraction_peak_date = Some(peak_date);
-                max_dd_fraction_trough_date = Some(step.date);
+        let val = step.valuation.total_base_currency;
+        match peak_value.checked_cmp(val)? {
+            Ordering::Less => {
+                peak_value = val;
+                peak_date = step.date;
+                peak_rational = None;
+            }
+            Ordering::Equal => {}
+            Ordering::Greater => {
+                let peak_rat = peak_rational
+                    .get_or_insert_with(|| decimal_to_rational(peak_value.amount_decimal()));
+                let dd_exact = &*peak_rat - decimal_to_rational(val.amount_decimal());
+                if dd_exact > max_dd_exact {
+                    max_dd_exact = dd_exact.clone();
+                    max_dd_pair = Some((peak_value, val));
+                    max_dd_peak_date = peak_date;
+                    max_dd_trough_date = step.date;
+                }
+                if peak_value.amount_decimal() > Decimal::ZERO {
+                    let dd_fraction = dd_exact / &*peak_rat;
+                    if dd_fraction > max_dd_fraction_exact {
+                        max_dd_fraction_exact = dd_fraction;
+                        max_dd_fraction_peak_date = Some(peak_date);
+                        max_dd_fraction_trough_date = Some(step.date);
+                    }
+                }
             }
         }
     }
 
+    let total_mtm_pnl = end_value.checked_sub(start_value).map_err(|e| {
+        Error::InvalidInput(format!(
+            "total MTM P&L overflow computing {} minus {} (base {}): {e}",
+            last.date,
+            first.date,
+            end_value.currency()
+        ))
+    })?;
+    let max_mtm_drawdown = match max_dd_pair {
+        Some((peak, trough)) => peak.checked_sub(trough).map_err(|e| {
+            Error::InvalidInput(format!(
+                "MTM drawdown overflow computing {max_dd_peak_date} minus \
+                 {max_dd_trough_date} (base {}): {e}",
+                start_value.currency()
+            ))
+        })?,
+        None => Money::zero(start_value.currency()),
+    };
+    let max_mtm_drawdown_fraction = if max_dd_fraction_exact.is_zero() {
+        0.0
+    } else {
+        rational_to_f64(&max_dd_fraction_exact)?
+    };
+
     Ok(ReplaySummary {
-        start_date: steps[0].date,
-        end_date: steps[steps.len() - 1].date,
+        start_date: first.date,
+        end_date: last.date,
         num_steps: steps.len(),
         start_value,
         end_value,
         total_mtm_pnl,
-        max_mtm_drawdown: Money::from_model_value(max_dd, start_value.currency())?,
-        max_mtm_drawdown_fraction: max_dd_fraction,
+        max_mtm_drawdown,
+        max_mtm_drawdown_fraction,
         max_mtm_drawdown_peak_date: max_dd_peak_date,
         max_mtm_drawdown_trough_date: max_dd_trough_date,
         max_mtm_drawdown_fraction_peak_date: max_dd_fraction_peak_date,
@@ -838,5 +897,222 @@ mod tests {
         assert_eq!(summary.max_mtm_drawdown_fraction, 0.0);
         assert_eq!(summary.max_mtm_drawdown_fraction_peak_date, None);
         assert_eq!(summary.max_mtm_drawdown_fraction_trough_date, None);
+    }
+
+    fn synthetic_decimal_step(date: Date, amount: &str, currency: Currency) -> ReplayStep {
+        ReplayStep {
+            date,
+            valuation: PortfolioValuation {
+                as_of: date,
+                position_values: IndexMap::new(),
+                total_base_currency: Money::from_decimal_str(amount, currency)
+                    .expect("valid decimal money fixture"),
+                by_entity: IndexMap::new(),
+                degraded_positions: Vec::new(),
+                fx_collapse_policy: FxConversionPolicy::CashflowDate,
+                provenance: None,
+            },
+            daily_mtm_pnl: None,
+            cumulative_mtm_pnl: None,
+            attribution: None,
+        }
+    }
+
+    #[test]
+    fn drawdown_detects_exact_decimal_decline_indistinguishable_in_f64() {
+        let steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "9007199254740993", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "9007199254740992", Currency::USD),
+        ];
+
+        let summary = compute_summary(&steps).expect("summary computes");
+
+        assert_eq!(
+            summary.max_mtm_drawdown,
+            Money::from_decimal_str("1", Currency::USD).expect("1 USD")
+        );
+        assert_eq!(summary.max_mtm_drawdown_peak_date, date!(2024 - 01 - 01));
+        assert_eq!(summary.max_mtm_drawdown_trough_date, date!(2024 - 01 - 02));
+        assert_eq!(
+            summary.max_mtm_drawdown_fraction_peak_date,
+            Some(date!(2024 - 01 - 01))
+        );
+        assert_eq!(
+            summary.max_mtm_drawdown_fraction_trough_date,
+            Some(date!(2024 - 01 - 02))
+        );
+        let expected_fraction = 1.110_223_024_625_156_4e-16_f64;
+        assert!(
+            (summary.max_mtm_drawdown_fraction - expected_fraction).abs()
+                <= 4.0 * f64::EPSILON * expected_fraction,
+            "got {}",
+            summary.max_mtm_drawdown_fraction
+        );
+    }
+
+    #[test]
+    fn drawdown_fraction_retains_earliest_exact_tie_and_strict_order_reversed_in_f64() {
+        // Exact 10% tie: (3 - 2.7)/3 == (10 - 9)/10 == 1/10. Earliest pair must win.
+        let tie_steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "3", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "2.7", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 03), "10", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 04), "9", Currency::USD),
+        ];
+        let tie = compute_summary(&tie_steps).expect("tie summary");
+        assert_eq!(
+            tie.max_mtm_drawdown,
+            Money::from_decimal_str("1", Currency::USD).expect("1 USD")
+        );
+        assert_eq!(tie.max_mtm_drawdown_peak_date, date!(2024 - 01 - 03));
+        assert_eq!(tie.max_mtm_drawdown_trough_date, date!(2024 - 01 - 04));
+        assert_eq!(tie.max_mtm_drawdown_fraction, 0.1);
+        assert_eq!(
+            tie.max_mtm_drawdown_fraction_peak_date,
+            Some(date!(2024 - 01 - 01))
+        );
+        assert_eq!(
+            tie.max_mtm_drawdown_fraction_trough_date,
+            Some(date!(2024 - 01 - 02))
+        );
+
+        // Strict order reversed under binary64 projection:
+        // 0.3 / 3 = 0.1 > 0.9999999999999999 / 10.
+        let strict_steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "3", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "2.7", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 03), "10", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 04), "9.0000000000000001", Currency::USD),
+        ];
+        let strict = compute_summary(&strict_steps).expect("strict summary");
+        assert_eq!(strict.max_mtm_drawdown_fraction, 0.1);
+        assert_eq!(
+            strict.max_mtm_drawdown_fraction_peak_date,
+            Some(date!(2024 - 01 - 01))
+        );
+        assert_eq!(
+            strict.max_mtm_drawdown_fraction_trough_date,
+            Some(date!(2024 - 01 - 02))
+        );
+    }
+
+    #[test]
+    fn drawdown_fraction_exceeds_one_when_nav_crosses_negative_from_positive_peak() {
+        let steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "100", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "-20", Currency::USD),
+        ];
+
+        let summary = compute_summary(&steps).expect("summary computes");
+        assert_eq!(
+            summary.max_mtm_drawdown,
+            Money::from_decimal_str("120", Currency::USD).expect("120 USD")
+        );
+        assert_eq!(summary.max_mtm_drawdown_peak_date, date!(2024 - 01 - 01));
+        assert_eq!(summary.max_mtm_drawdown_trough_date, date!(2024 - 01 - 02));
+        assert_eq!(summary.max_mtm_drawdown_fraction, 1.2);
+        assert_eq!(
+            summary.max_mtm_drawdown_fraction_peak_date,
+            Some(date!(2024 - 01 - 01))
+        );
+        assert_eq!(
+            summary.max_mtm_drawdown_fraction_trough_date,
+            Some(date!(2024 - 01 - 02))
+        );
+    }
+
+    #[test]
+    fn drawdown_zero_peak_and_nonpositive_then_positive_peak() {
+        let zero_peak_steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "0", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "-50", Currency::USD),
+        ];
+        let zero_summary = compute_summary(&zero_peak_steps).expect("zero-peak summary");
+        assert_eq!(
+            zero_summary.max_mtm_drawdown,
+            Money::from_decimal_str("50", Currency::USD).expect("50 USD")
+        );
+        assert_eq!(zero_summary.max_mtm_drawdown_fraction, 0.0);
+        assert_eq!(zero_summary.max_mtm_drawdown_fraction_peak_date, None);
+        assert_eq!(zero_summary.max_mtm_drawdown_fraction_trough_date, None);
+
+        let mixed_steps = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "-100", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "-150", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 03), "10", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 04), "5", Currency::USD),
+        ];
+        let mixed_summary = compute_summary(&mixed_steps).expect("mixed summary");
+        assert_eq!(
+            mixed_summary.max_mtm_drawdown,
+            Money::from_decimal_str("50", Currency::USD).expect("50 USD")
+        );
+        assert_eq!(
+            mixed_summary.max_mtm_drawdown_peak_date,
+            date!(2024 - 01 - 01)
+        );
+        assert_eq!(
+            mixed_summary.max_mtm_drawdown_trough_date,
+            date!(2024 - 01 - 02)
+        );
+        assert_eq!(mixed_summary.max_mtm_drawdown_fraction, 0.5);
+        assert_eq!(
+            mixed_summary.max_mtm_drawdown_fraction_peak_date,
+            Some(date!(2024 - 01 - 03))
+        );
+        assert_eq!(
+            mixed_summary.max_mtm_drawdown_fraction_trough_date,
+            Some(date!(2024 - 01 - 04))
+        );
+    }
+
+    #[test]
+    fn drawdown_overflow_empty_and_currency_mismatch_surface_as_errors() {
+        assert!(matches!(compute_summary(&[]), Err(Error::InvalidInput(_))));
+
+        let overflow_steps = vec![
+            synthetic_decimal_step(
+                date!(2024 - 01 - 01),
+                "79000000000000000000000000000",
+                Currency::USD,
+            ),
+            synthetic_decimal_step(
+                date!(2024 - 01 - 02),
+                "-79000000000000000000000000000",
+                Currency::USD,
+            ),
+            synthetic_decimal_step(date!(2024 - 01 - 03), "0", Currency::USD),
+        ];
+        let overflow_err = compute_summary(&overflow_steps)
+            .expect_err("winning drawdown exceeding Decimal::MAX must fail");
+        assert!(
+            matches!(&overflow_err, Error::InvalidInput(msg) if msg.contains("drawdown overflow")),
+            "unexpected error: {overflow_err:?}"
+        );
+
+        let endpoint_mismatch = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "100", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "90", Currency::EUR),
+        ];
+        assert!(matches!(
+            compute_summary(&endpoint_mismatch),
+            Err(Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::USD,
+                actual: Currency::EUR
+            }))
+        ));
+
+        let intermediate_mismatch = vec![
+            synthetic_decimal_step(date!(2024 - 01 - 01), "100", Currency::USD),
+            synthetic_decimal_step(date!(2024 - 01 - 02), "110", Currency::EUR),
+            synthetic_decimal_step(date!(2024 - 01 - 03), "100", Currency::USD),
+        ];
+        assert!(matches!(
+            compute_summary(&intermediate_mismatch),
+            Err(Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::USD,
+                actual: Currency::EUR
+            }))
+        ));
     }
 }

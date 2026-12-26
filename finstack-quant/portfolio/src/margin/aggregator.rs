@@ -1,20 +1,23 @@
 //! Portfolio margin aggregation.
 
+use std::collections::BTreeMap;
+
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, FxHashSet};
+use indexmap::IndexMap;
 
 use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
 use finstack_quant_margin::calculators::im::{ClearingHouseImCalculator, SimmCalculator};
 use finstack_quant_margin::calculators::{ImCalculator, VmCalculator};
-use finstack_quant_margin::types::{ImMethodology, NettingSetId, SimmSensitivities};
+use finstack_quant_margin::types::{CsaSpec, ImMethodology, NettingSetId, SimmSensitivities};
 
 use crate::Portfolio;
 use crate::margin::netting_set::NettingSet;
 use crate::margin::results::{NettingSetMargin, PortfolioMarginResult};
-use crate::position::{Position, PositionUnit};
+use crate::position::Position;
 use crate::types::PositionId;
 use crate::{Error, Result};
 
@@ -113,15 +116,20 @@ pub fn portfolio_margin(
         }
     }
 
+    let mut netting_set_margins = Vec::with_capacity(netting_sets.len());
     for netting_set in netting_sets.values() {
         let NettingSetOutcome {
             margin: mut ns_margin,
             degraded_positions,
             notes,
         } = run.calculate_netting_set_margin(netting_set, aggregated.get(&netting_set.id))?;
-        let mut failed = failed_by_set.remove(&netting_set.id).unwrap_or_default();
+        let mut failed: FxHashSet<PositionId> = failed_by_set
+            .remove(&netting_set.id)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
         for (position_id, message) in degraded_positions {
-            failed.push(position_id.clone());
+            failed.insert(position_id.clone());
             result.add_degraded_position(position_id, message);
         }
         // Portfolio order, one entry per position.
@@ -132,8 +140,9 @@ pub fn portfolio_margin(
             .filter(|id| failed.contains(id))
             .collect();
         result.notes.extend(notes);
-        result.add_netting_set(ns_margin)?;
+        netting_set_margins.push(ns_margin);
     }
+    result.add_netting_sets(netting_set_margins)?;
 
     let tracked: FxHashSet<&str> = members
         .iter()
@@ -166,12 +175,12 @@ struct NettingSetOutcome {
     margin: NettingSetMargin,
     /// Positions whose VM or IM calculation failed, with the error message.
     degraded_positions: Vec<(PositionId, String)>,
-    /// Informational notes on included positions (MO-16).
+    /// Informational notes on included positions.
     notes: Vec<(PositionId, String)>,
 }
 
-/// Netting sets of one run, keyed by their identifier.
-type NettingSets<'a> = FxHashMap<NettingSetId, NettingSet<'a>>;
+/// Netting sets of one run, keyed by their identifier in first-encounter portfolio order.
+type NettingSets<'a> = IndexMap<NettingSetId, NettingSet<'a>>;
 
 /// `(position, netting set)` membership pairs in portfolio order.
 type Members<'a> = Vec<(&'a Position, NettingSetId)>;
@@ -182,7 +191,7 @@ type Members<'a> = Vec<(&'a Position, NettingSetId)>;
 /// in portfolio order; the pairs drive the parallel sensitivity fan-out and
 /// fix the merge and degradation order.
 fn build_netting_sets(portfolio: &Portfolio) -> Result<(NettingSets<'_>, Members<'_>)> {
-    let mut netting_sets: NettingSets<'_> = FxHashMap::default();
+    let mut netting_sets: NettingSets<'_> = IndexMap::new();
     let mut members = Vec::new();
     for position in &portfolio.positions {
         let Some(marginable) = position.instrument.as_marginable() else {
@@ -278,7 +287,7 @@ impl MarginRun<'_> {
         result: &mut PortfolioMarginResult,
         current: &FxHashMap<String, Money>,
     ) -> Result<()> {
-        let mut gross_by_csa = FxHashMap::default();
+        let mut gross_by_csa: BTreeMap<String, (&CsaSpec, Vec<Money>)> = BTreeMap::new();
         for ns in netting_sets.values() {
             let Some(spec) = &ns.margin_spec else {
                 continue;
@@ -292,51 +301,58 @@ impl MarginRun<'_> {
                 .ok_or_else(|| Error::invalid_input("Missing netting-set IM result"))?
                 .initial_margin;
             let amount =
-                crate::fx::convert_to_base(gross, self.as_of, self.market, spec.csa.base_currency)?
-                    .amount();
-            let entry = gross_by_csa
+                crate::fx::convert_to_base(gross, self.as_of, self.market, spec.csa.base_currency)?;
+            gross_by_csa
                 .entry(spec.csa.id.clone())
-                .or_insert((&spec.csa, 0.0));
-            entry.1 += amount;
+                .or_insert_with(|| (&spec.csa, Vec::new()))
+                .1
+                .push(amount);
         }
-        for id in current.keys() {
-            if !gross_by_csa.contains_key(id) {
-                return Err(Error::invalid_input(format!(
-                    "Unknown IM collateral CSA '{id}'"
-                )));
-            }
+        if let Some(id) = current
+            .keys()
+            .filter(|id| !gross_by_csa.contains_key(id.as_str()))
+            .min()
+        {
+            return Err(Error::invalid_input(format!(
+                "Unknown IM collateral CSA '{id}'"
+            )));
         }
-        for (id, (csa, gross)) in gross_by_csa {
+
+        let mut required_terms = Vec::with_capacity(gross_by_csa.len());
+        let mut transfer_terms = Vec::with_capacity(gross_by_csa.len());
+        let mut segregated_terms = Vec::with_capacity(gross_by_csa.len());
+        let mut accounts = BTreeMap::new();
+
+        for (id, (csa, gross_terms)) in gross_by_csa {
             let params = csa
                 .im_params
                 .as_ref()
                 .ok_or_else(|| Error::invalid_input("Missing IM terms"))?;
             let currency = csa.base_currency;
+            let gross_im = Money::zero(currency).checked_sum(gross_terms)?;
             let account = params.apply_collateral_terms(
-                Money::from_model_value(gross, currency)?,
+                gross_im,
                 current
                     .get(&id)
                     .copied()
-                    .unwrap_or(Money::from((0_i64, currency))),
+                    .unwrap_or_else(|| Money::zero(currency)),
             )?;
             let required = self.convert_to_base(account.required_collateral)?;
             let transfer = self.convert_to_base(account.transfer)?;
-            result.total_required_im_collateral = Money::from_model_value(
-                result.total_required_im_collateral.amount() + required,
-                self.base_currency,
-            )?;
-            result.total_im_transfer = Money::from_model_value(
-                result.total_im_transfer.amount() + transfer,
-                self.base_currency,
-            )?;
+            required_terms.push(required);
+            transfer_terms.push(transfer);
             if account.segregated {
-                result.total_segregated_im = Money::from_model_value(
-                    result.total_segregated_im.amount() + required,
-                    self.base_currency,
-                )?;
+                segregated_terms.push(required);
             }
-            result.by_csa.insert(id, account);
+            accounts.insert(id, account);
         }
+
+        result.total_required_im_collateral =
+            Money::zero(self.base_currency).checked_sum(required_terms)?;
+        result.total_im_transfer = Money::zero(self.base_currency).checked_sum(transfer_terms)?;
+        result.total_segregated_im =
+            Money::zero(self.base_currency).checked_sum(segregated_terms)?;
+        result.by_csa = accounts;
         Ok(())
     }
 
@@ -353,8 +369,8 @@ impl MarginRun<'_> {
                 .map_err(|e| {
                     Error::valuation(position.position_id.clone(), e.kind(), e.to_string())
                 })?;
-            // B-6: instrument sensitivities are per unit (same contract as
-            // `mtm_for_vm`), so scale them to the HELD sensitivity by the signed
+            // Instrument sensitivities are per unit (same contract as
+            // `mtm_for_vm`), so scale them to the held sensitivity by the signed
             // position factor before the netting-set merge. The sign matters:
             // ISDA SIMM nets signed trade-level sensitivities within a netting
             // set, so a short position must offset an equal long.
@@ -366,17 +382,17 @@ impl MarginRun<'_> {
             // position's own base currency are added across currencies, breaking
             // currency safety and the SIMM calculation-currency convention.
             let mut sens = self.convert_sensitivities_to_base(sens, &position.position_id)?;
-            // Owner decision D5: SIMM FX delta is the P&L for a 1% rise in the
-            // position's currency against the calculation currency, i.e. 1% of
-            // its held PV in base currency. The aggregator supplies it for every
-            // position whose value is in another currency; an instrument with
-            // FX optionality (an FX option) emits its own and is left alone.
-            // The PV is priced only for a position that needs it, so a failed
-            // VM mark on a base-currency position does not cost its IR delta.
+            // SIMM FX delta is the P&L for a 1% rise in the position's currency
+            // against the calculation currency, i.e. 1% of its held PV in base
+            // currency. The aggregator supplies it for every position whose
+            // value is in another currency; an instrument with FX optionality
+            // (an FX option) emits its own and is left alone. The PV is priced
+            // only for a position that needs it, so a failed VM mark on a
+            // base-currency position does not cost its IR delta.
             if !emits_fx_delta && native_currency != self.base_currency {
                 let mtm = self.get_position_mtm(position)?;
                 if mtm.currency() != self.base_currency {
-                    let pv_base = self.convert_to_base(mtm)?;
+                    let pv_base = self.convert_to_base(mtm)?.amount();
                     sens.add_fx_delta(mtm.currency(), SIMM_FX_DELTA_SHIFT * pv_base);
                 }
             }
@@ -398,15 +414,17 @@ impl MarginRun<'_> {
         }
         if !sensitivities.fx_delta.is_empty() {
             return Err(Error::invalid_input(format!(
-                "MO-17: cannot rebase SIMM FX delta from {} to {} for position '{}' without an explicit calculation-currency remap policy",
+                "cannot rebase SIMM FX delta from {} to {} for position '{}' without an explicit calculation-currency remap policy",
                 sensitivities.base_currency, self.base_currency, position_id
             )));
         }
-        // One unit of the sensitivity currency expressed in base currency is the
-        // spot conversion factor applied uniformly to every (amount) entry.
-        let fx_rate = self
-            .convert_to_base(Money::from((1_i64, sensitivities.base_currency)))
-            .map_err(|e| Error::valuation(position_id.clone(), e.kind(), e.to_string()))?;
+        let fx_rate = crate::fx::spot_rate_to_base(
+            sensitivities.base_currency,
+            self.as_of,
+            self.market,
+            self.base_currency,
+        )
+        .map_err(|e| Error::valuation(position_id.clone(), e.kind(), e.to_string()))?;
         Ok(sensitivities.scaled_to_currency(self.base_currency, fx_rate))
     }
 
@@ -416,7 +434,7 @@ impl MarginRun<'_> {
         netting_set: &NettingSet<'_>,
         sensitivities: Option<&SimmSensitivities>,
     ) -> Result<NettingSetOutcome> {
-        let mut total_mtm = 0.0;
+        let mut mtm_terms = Vec::with_capacity(netting_set.positions.len());
         let mut position_count = 0;
         let mut degraded_positions = Vec::new();
         let mut notes = Vec::new();
@@ -424,28 +442,20 @@ impl MarginRun<'_> {
 
         for position in &netting_set.positions {
             match self.get_position_mtm(position) {
-                Ok(mtm) => {
-                    let mtm_base = if mtm.currency() == self.base_currency {
-                        Ok(mtm.amount())
-                    } else {
-                        self.convert_to_base(mtm)
-                    };
-                    match mtm_base {
-                        Ok(value) => {
-                            total_mtm += value;
-                            position_count += 1;
-                        }
-                        Err(err) => {
-                            tracing::warn!(
-                                position_id = %position.position_id,
-                                error = %err,
-                                "Failed to FX-convert VM MTM during margin aggregation"
-                            );
-                            degraded_positions
-                                .push((position.position_id.clone(), err.to_string()));
-                        }
+                Ok(mtm) => match self.convert_to_base(mtm) {
+                    Ok(value) => {
+                        mtm_terms.push(value);
+                        position_count += 1;
                     }
-                }
+                    Err(err) => {
+                        tracing::warn!(
+                            position_id = %position.position_id,
+                            error = %err,
+                            "Failed to FX-convert VM MTM during margin aggregation"
+                        );
+                        degraded_positions.push((position.position_id.clone(), err.to_string()));
+                    }
+                },
                 Err(err) => {
                     tracing::warn!(
                         position_id = %position.position_id,
@@ -459,26 +469,23 @@ impl MarginRun<'_> {
 
         // VM is the net CSA call amount after threshold/MTA terms. A netting
         // set with no `margin_spec` has no CSA to apply, so negative gross MTM is
-        // reported as desk outflow — that is a degradation, not a result, and it is
-        // recorded rather than passed off silently. Repo netting sets reach
-        // this path: repos carry no CSA terms, so their haircuts are not
-        // reflected in VM.
+        // reported as desk outflow — that is noted rather than passed off
+        // silently. Repo netting sets reach this path: repos carry no CSA
+        // terms, so their haircuts are not reflected in VM.
         if netting_set.margin_spec.is_none() && !is_cleared {
             for position in &netting_set.positions {
                 notes.push((
                     position.position_id.clone(),
                     format!(
-                        "MO-16: netting set '{}' has no margin_spec; variation margin is the \
+                        "netting set '{}' has no margin_spec; variation margin is the \
                          negative gross MTM with no threshold, MTA or haircut applied",
                         netting_set.id
                     ),
                 ));
             }
         }
-        let vm = self.apply_vm_terms(
-            netting_set,
-            Money::from_model_value(total_mtm, self.base_currency)?,
-        )?;
+        let gross_vm = Money::zero(self.base_currency).checked_sum(mtm_terms)?;
+        let vm = self.apply_vm_terms(netting_set, gross_vm)?;
 
         let method = netting_set
             .margin_spec
@@ -510,13 +517,10 @@ impl MarginRun<'_> {
                         )?;
                         (
                             im_result.amount,
-                            Some((
-                                sensitivities.clone(),
-                                im_result.breakdown.into_iter().collect(),
-                            )),
+                            Some((sensitivities.clone(), im_result.breakdown)),
                         )
                     } else {
-                        (Money::from((0_i64, self.base_currency)), None)
+                        (Money::zero(self.base_currency), None)
                     }
                 }
                 ImMethodology::Schedule => (
@@ -581,15 +585,17 @@ impl MarginRun<'_> {
                 )),
             }
         }
-        let amount = calculator
-            .calculate_netting_set_with_ngr(&inputs, self.as_of)?
-            .map(|r| r.amount.amount())
-            .unwrap_or(0.0);
         let days = target_mpor.unwrap_or(calculator.mpor_days);
-        Ok(Money::from_model_value(
-            rescale_to_mpor(amount, calculator.mpor_days, days)?,
-            self.base_currency,
-        )?)
+        let scale = rescale_to_mpor(1.0, calculator.mpor_days, days)?;
+        let Some(im_result) = calculator.calculate_netting_set_with_ngr(&inputs, self.as_of)?
+        else {
+            return Ok(Money::zero(self.base_currency));
+        };
+        if days == calculator.mpor_days {
+            Ok(im_result.amount)
+        } else {
+            Ok(im_result.amount.checked_mul_f64(scale)?)
+        }
     }
 
     /// One position's schedule-IM input `(mtm, notional, class, years)` in base
@@ -606,10 +612,9 @@ impl MarginRun<'_> {
             return Ok(None);
         };
         let notional = exposure.checked_mul_f64(position.scale_factor().abs())?;
-        let notional =
-            Money::from_model_value(self.convert_to_base(notional)?, self.base_currency)?;
+        let notional = self.convert_to_base(notional)?;
         let mtm = self.get_position_mtm(position)?;
-        let mtm = Money::from_model_value(self.convert_to_base(mtm)?, self.base_currency)?;
+        let mtm = self.convert_to_base(mtm)?;
         Ok(Some((mtm, notional, class, years)))
     }
 
@@ -622,13 +627,13 @@ impl MarginRun<'_> {
         degraded_positions: &mut Vec<(PositionId, String)>,
     ) -> Result<Money> {
         let calculator = ClearingHouseImCalculator::for_ccp(netting_set.id.counterparty_id());
-        let mut total = 0.0;
+        let mut im_terms = Vec::with_capacity(netting_set.positions.len());
 
         for position in &netting_set.positions {
             let Some(marginable) = position.instrument.as_marginable() else {
                 degraded_positions.push((
                     position.position_id.clone(),
-                    "M-10: cleared position is not marginable".to_string(),
+                    "cleared position is not marginable".to_string(),
                 ));
                 continue;
             };
@@ -641,13 +646,8 @@ impl MarginRun<'_> {
                         im_result.mpor_days,
                         target_mpor,
                     )?;
-                    let amount = if scaled_im.currency() == self.base_currency {
-                        Ok(scaled_im.amount())
-                    } else {
-                        self.convert_to_base(scaled_im)
-                    };
-                    match amount {
-                        Ok(value) => total += value,
+                    match self.convert_to_base(scaled_im) {
+                        Ok(value) => im_terms.push(value),
                         Err(err) => {
                             degraded_positions.push((position.position_id.clone(), err.to_string()))
                         }
@@ -655,31 +655,28 @@ impl MarginRun<'_> {
                 }
                 Err(err) => degraded_positions.push((
                     position.position_id.clone(),
-                    format!("M-10: clearing IM calculation failed: {err}"),
+                    format!("clearing IM calculation failed: {err}"),
                 )),
             }
         }
 
-        Ok(Money::from_model_value(total, self.base_currency)?)
+        Ok(Money::zero(self.base_currency).checked_sum(im_terms)?)
     }
 
     fn apply_vm_terms(&self, netting_set: &NettingSet<'_>, gross_vm: Money) -> Result<Money> {
         // No CSA on this netting set: nothing to net against. The caller
-        // records the degradation so the unadjusted figure is not mistaken
-        // for a CSA-netted call amount.
+        // records an informational note so the unadjusted figure is not
+        // mistaken for a CSA-netted call amount.
         let Some(spec) = &netting_set.margin_spec else {
-            return Ok(Money::from_model_value(
-                -gross_vm.amount(),
-                self.base_currency,
-            )?);
+            return Ok(gross_vm.checked_neg());
         };
 
         let gross_vm =
             crate::fx::convert_to_base(gross_vm, self.as_of, self.market, spec.csa.base_currency)?;
-        let current_collateral = Money::from((0_i64, spec.csa.base_currency));
+        let current_collateral = Money::zero(spec.csa.base_currency);
         let vm_result = VmCalculator::new(spec.csa.clone())
             .calculate(gross_vm, current_collateral, self.as_of)
-            .map_err(|e| Error::invalid_input(format!("M-13: CSA VM calculation failed: {e}")))?;
+            .map_err(|e| Error::invalid_input(format!("CSA VM calculation failed: {e}")))?;
         crate::fx::convert_to_base(
             vm_result.net_margin(),
             self.as_of,
@@ -691,7 +688,8 @@ impl MarginRun<'_> {
     /// Get MTM for a position in its native currency, scaled by position quantity.
     ///
     /// `mtm_for_vm` returns the instrument's deal MTM; this method applies
-    /// [`Position::scale_value`] so VM reflects the lot multiplier.
+    /// [`Position::scale_value`] so VM reflects the lot multiplier and enforces
+    /// any declared notional currency.
     fn get_position_mtm(&self, position: &Position) -> Result<Money> {
         if let Some(marginable) = position.instrument.as_marginable() {
             let unit_mtm = marginable
@@ -699,26 +697,23 @@ impl MarginRun<'_> {
                 .map_err(|e| {
                     Error::valuation(position.position_id.clone(), e.kind(), e.to_string())
                 })?;
-            if let PositionUnit::Notional(Some(notional_currency)) = position.unit
-                && notional_currency != unit_mtm.currency()
-            {
-                return Err(Error::invalid_input(format!(
-                    "minor 18: position '{}' notional currency {} does not match VM currency {}",
-                    position.position_id,
-                    notional_currency,
-                    unit_mtm.currency()
-                )));
-            }
-            Ok(position.scale_value(unit_mtm)?)
+            position.scale_value(unit_mtm).map_err(|err| match err {
+                finstack_quant_core::Error::CurrencyMismatch { expected, actual } => {
+                    Error::invalid_input(format!(
+                        "position '{}' notional currency {expected} does not match VM currency {actual}",
+                        position.position_id
+                    ))
+                }
+                other => Error::Core(other),
+            })
         } else {
-            Ok(Money::from((0_i64, self.base_currency)))
+            Ok(Money::zero(self.base_currency))
         }
     }
 
-    /// Spot-convert `amount` to the portfolio base currency as `f64`.
-    fn convert_to_base(&self, amount: Money) -> Result<f64> {
+    /// Spot-convert `amount` to the portfolio base currency.
+    fn convert_to_base(&self, amount: Money) -> Result<Money> {
         crate::fx::convert_to_base(amount, self.as_of, self.market, self.base_currency)
-            .map(|m| m.amount())
     }
 }
 

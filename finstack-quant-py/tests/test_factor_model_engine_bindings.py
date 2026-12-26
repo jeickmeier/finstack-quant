@@ -14,6 +14,7 @@ from finstack_quant.models.factor.risk import (
 )
 from finstack_quant.portfolio import (
     CreditVolReport,
+    PortfolioError,
     build_credit_vol_report,
 )
 
@@ -126,7 +127,9 @@ def test_build_credit_vol_report_from_typed_inputs() -> None:
                     "risk_contribution": 0.20,
                 },
             ],
-            "position_residual_contributions": [],
+            "position_residual_contributions": [
+                {"position_id": "POS1", "residual_variance": 0.40, "source": {"kind": "other"}},
+            ],
         })
     )
 
@@ -142,6 +145,39 @@ def test_build_credit_vol_report_from_typed_inputs() -> None:
     assert report.by_level[1].total == pytest.approx(0.30)
     assert report.by_position is not None
     assert report.by_position[0].position_id == "POS1"
+    assert report.by_position[0].factor_total == pytest.approx(0.30)
+    assert report.by_position[0].idiosyncratic == pytest.approx(0.40)
+    assert report.by_position[0].total == pytest.approx(0.70)
+
+
+def test_build_credit_vol_report_rejects_missing_position_residuals_when_by_position() -> None:
+    model = _two_level_model()
+    decomposition = RiskDecomposition.from_json(
+        json.dumps({
+            "total_risk": 0.50,
+            "measure": "variance",
+            "factor_contributions": [
+                {
+                    "factor_id": "credit::generic",
+                    "absolute_risk": 0.10,
+                    "relative_risk": 0.20,
+                    "marginal_risk": 0.0,
+                },
+            ],
+            "residual_risk": 0.40,
+            "position_factor_contributions": [
+                {
+                    "position_id": "POS1",
+                    "factor_id": "credit::generic",
+                    "risk_contribution": 0.10,
+                },
+            ],
+            "position_residual_contributions": [],
+        })
+    )
+
+    with pytest.raises(PortfolioError, match="residual"):
+        build_credit_vol_report(decomposition, model, by_position=True)
 
 
 @pytest.mark.parametrize("factor_id", ["usd_rates", "credit::level2::a.b.c::x.y.z"])

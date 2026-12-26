@@ -33,7 +33,5 @@ pub(super) fn rebalance_from_spec(
     let portfolio = py
         .detach(|| opt::rebalance_from_spec(&spec.inner, &result.inner))
         .map_err(crate::errors::portfolio_to_py)?;
-    Ok(crate::bindings::portfolio::container::PyPortfolio {
-        inner: std::sync::Arc::new(portfolio),
-    })
+    Ok(crate::bindings::portfolio::container::PyPortfolio::from_inner(portfolio))
 }

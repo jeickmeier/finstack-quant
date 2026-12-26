@@ -196,8 +196,9 @@ impl PortfolioCashflows {
     ///
     /// # Errors
     ///
-    /// Returns an error when FX conversion, discount-curve resolution, or
-    /// monetary aggregation fails.
+    /// Returns [`Error::InvalidInput`] if a flow amount's currency disagrees
+    /// with its bucket, or returns an error when FX conversion, discount-curve
+    /// resolution, or monetary aggregation fails.
     pub fn collapse_to_base_by_date_kind(
         &self,
         market: &MarketContext,
@@ -208,10 +209,11 @@ impl PortfolioCashflows {
         let mut by_date_base: IndexMap<Date, IndexMap<CFKind, Money>> = IndexMap::new();
 
         for (date, per_currency) in &self.by_date {
-            let mut per_kind_base: IndexMap<CFKind, Money> = IndexMap::new();
+            let mut per_kind_terms: IndexMap<CFKind, Vec<Money>> = IndexMap::new();
 
-            for per_kind in per_currency.values() {
+            for (bucket_currency, per_kind) in per_currency {
                 for (kind, money) in per_kind {
+                    validate_bucket_currency(*date, *bucket_currency, *kind, *money)?;
                     let converted = convert_money_to_base_on_date(
                         *money,
                         *date,
@@ -220,14 +222,18 @@ impl PortfolioCashflows {
                         as_of,
                         discount_curves,
                     )?;
-                    let entry = per_kind_base
-                        .entry(*kind)
-                        .or_insert_with(|| Money::from((0_i64, base_currency)));
-                    *entry = entry.checked_add(converted).map_err(Error::Core)?;
+                    per_kind_terms.entry(*kind).or_default().push(converted);
                 }
             }
 
-            if !per_kind_base.is_empty() {
+            if !per_kind_terms.is_empty() {
+                let mut per_kind_base = IndexMap::with_capacity(per_kind_terms.len());
+                for (kind, terms) in per_kind_terms {
+                    let total = Money::zero(base_currency)
+                        .checked_sum(terms)
+                        .map_err(Error::Core)?;
+                    per_kind_base.insert(kind, total);
+                }
                 by_date_base.insert(*date, per_kind_base);
             }
         }
@@ -237,41 +243,52 @@ impl PortfolioCashflows {
 
     /// Net same-currency cashflow amounts across kinds for each payment date.
     ///
-    /// Dates with no flows in `currency` are omitted. Totals use Neumaier
-    /// compensated summation over the kind buckets in ladder order.
+    /// Dates with no flows in `currency` are omitted. Kind buckets for
+    /// `currency` are summed with exact multi-term [`Money::checked_sum`] before
+    /// converting each date's net total to `f64`.
     ///
     /// # Arguments
     ///
     /// * `currency` - ISO currency whose kind buckets are summed at each date.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] if a flow amount's currency disagrees
     /// with its bucket, including buckets outside the requested currency.
-    /// Returns [`Error::Core`] if the sum overflows the finite `f64` range.
+    /// Returns [`Error::Core`] if summing the kind buckets for a date overflows
+    /// exact [`Money`] representation.
     pub fn net_in_currency_by_date(&self, currency: Currency) -> Result<Vec<(Date, f64)>> {
         let mut rows = Vec::new();
         for (date, per_currency) in &self.by_date {
             for (bucket_currency, per_kind) in per_currency {
-                let matched = *bucket_currency == currency && !per_kind.is_empty();
-                let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
                 for (kind, money) in per_kind {
-                    if money.currency() != *bucket_currency {
-                        return Err(Error::invalid_input(format!(
-                            "cashflow money at '{date}/{bucket_currency}/{kind}' has currency {}, expected {bucket_currency}",
-                            money.currency()
-                        )));
-                    }
-                    if matched {
-                        acc.add(money.amount())?;
-                    }
+                    validate_bucket_currency(*date, *bucket_currency, *kind, *money)?;
                 }
-                if matched {
-                    rows.push((*date, acc.get_total()?));
+                if *bucket_currency == currency && !per_kind.is_empty() {
+                    let total = Money::zero(currency)
+                        .checked_sum(per_kind.values().copied())
+                        .map_err(Error::Core)?;
+                    rows.push((*date, total.amount()));
                 }
             }
         }
         Ok(rows)
     }
+}
+
+fn validate_bucket_currency(
+    date: Date,
+    bucket_currency: Currency,
+    kind: CFKind,
+    money: Money,
+) -> Result<()> {
+    if money.currency() != bucket_currency {
+        return Err(Error::invalid_input(format!(
+            "cashflow money at '{date}/{bucket_currency}/{kind}' has currency {}, expected {bucket_currency}",
+            money.currency()
+        )));
+    }
+    Ok(())
 }
 
 /// Aggregate contractual portfolio cashflows while preserving `CFKind` classification.
@@ -290,8 +307,11 @@ impl PortfolioCashflows {
 ///
 /// Returns [`Error::InvalidInput`] when `options.allow_partial` is `false`
 /// (the default) and at least one position failed schedule construction.
-/// Also returns an error if successful same-date, same-currency, same-kind
-/// amounts cannot be added (for example, a monetary overflow).
+/// Returns [`Error::Core`] if position scaling fails (for example, monetary
+/// overflow or a [`PositionUnit::Notional`](crate::position::PositionUnit::Notional)
+/// currency mismatch) — scaling failures always abort even when
+/// `options.allow_partial` is `true` — or if successful same-date,
+/// same-currency, same-kind amounts cannot be added.
 ///
 /// # Arguments
 ///
@@ -307,51 +327,64 @@ pub fn aggregate_full_cashflows(
     market: &MarketContext,
     options: &CashflowAggregationOptions,
 ) -> Result<PortfolioCashflows> {
+    enum PositionCashflowOutcome {
+        Extracted {
+            representation: CashflowRepresentation,
+            events: Vec<PortfolioCashflowEvent>,
+        },
+        ScheduleFailed(finstack_quant_core::Error),
+    }
+
     struct PositionCashflowResult {
         position_id: PositionId,
         instrument_id: String,
         instrument_type: InstrumentType,
-        flows: finstack_quant_core::Result<(CashflowRepresentation, Vec<PortfolioCashflowEvent>)>,
+        outcome: PositionCashflowOutcome,
     }
 
-    let schedule_position = |position: &crate::position::Position| -> PositionCashflowResult {
-        let instrument_id = position.instrument.id().to_string();
-        let instrument_type = position.instrument.key();
-        let flows = position
-            .instrument
-            .cashflow_schedule(market, portfolio.as_of)
-            .and_then(|schedule| {
-                let events = schedule
-                    .get_flows()
-                    .iter()
-                    .filter(|flow| flow.get_kind().is_cash_settlement())
-                    .map(|flow| {
-                        Ok(PortfolioCashflowEvent {
-                            position_id: position.position_id.clone(),
-                            instrument_id: instrument_id.clone(),
-                            instrument_type,
-                            date: flow.get_date(),
-                            amount: position.scale_value(flow.get_amount())?,
-                            kind: flow.get_kind(),
-                            reset_date: flow.get_reset_date(),
-                            accrual_factor: flow.get_accrual_factor(),
-                            rate: flow.get_rate(),
+    let schedule_position =
+        |position: &crate::position::Position| -> Result<PositionCashflowResult> {
+            let instrument_id = position.instrument.id().to_string();
+            let instrument_type = position.instrument.key();
+            let outcome = match position
+                .instrument
+                .cashflow_schedule(market, portfolio.as_of)
+            {
+                Ok(schedule) => {
+                    let events = schedule
+                        .get_flows()
+                        .iter()
+                        .filter(|flow| flow.get_kind().is_cash_settlement())
+                        .map(|flow| {
+                            Ok(PortfolioCashflowEvent {
+                                position_id: position.position_id.clone(),
+                                instrument_id: instrument_id.clone(),
+                                instrument_type,
+                                date: flow.get_date(),
+                                amount: position.scale_value(flow.get_amount())?,
+                                kind: flow.get_kind(),
+                                reset_date: flow.get_reset_date(),
+                                accrual_factor: flow.get_accrual_factor(),
+                                rate: flow.get_rate(),
+                            })
                         })
-                    })
-                    .collect::<finstack_quant_core::Result<Vec<_>>>()?;
-                Ok((schedule.get_meta().representation, events))
-            });
-        PositionCashflowResult {
-            position_id: position.position_id.clone(),
-            instrument_id,
-            instrument_type,
-            flows,
-        }
-    };
+                        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+                    PositionCashflowOutcome::Extracted {
+                        representation: schedule.get_meta().representation,
+                        events,
+                    }
+                }
+                Err(err) => PositionCashflowOutcome::ScheduleFailed(err),
+            };
+            Ok(PositionCashflowResult {
+                position_id: position.position_id.clone(),
+                instrument_id,
+                instrument_type,
+                outcome,
+            })
+        };
 
-    let per_position = try_map_positions(&portfolio.positions, |position| {
-        Ok(schedule_position(position))
-    })?;
+    let per_position = try_map_positions(&portfolio.positions, schedule_position)?;
 
     let mut events = Vec::new();
     let mut by_position: IndexMap<PositionId, Vec<PortfolioCashflowEvent>> = IndexMap::new();
@@ -360,8 +393,11 @@ pub fn aggregate_full_cashflows(
     let mut issues = Vec::new();
 
     for result in per_position {
-        match result.flows {
-            Ok((representation, position_events)) => {
+        match result.outcome {
+            PositionCashflowOutcome::Extracted {
+                representation,
+                events: position_events,
+            } => {
                 let event_count = position_events.len();
                 events.extend(position_events.iter().cloned());
                 by_position.insert(result.position_id.clone(), position_events);
@@ -376,7 +412,7 @@ pub fn aggregate_full_cashflows(
                     },
                 );
             }
-            Err(err) => {
+            PositionCashflowOutcome::ScheduleFailed(err) => {
                 tracing::warn!(
                     position_id = %result.position_id,
                     instrument_id = %result.instrument_id,
@@ -409,14 +445,34 @@ pub fn aggregate_full_cashflows(
 
     events.sort_by_key(|event| event.date);
 
-    let mut by_date: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Money>>> = IndexMap::new();
+    let mut by_date_terms: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Vec<Money>>>> =
+        IndexMap::new();
     for event in &events {
-        let per_currency = by_date.entry(event.date).or_default();
-        let per_kind = per_currency.entry(event.amount.currency()).or_default();
-        let entry = per_kind
+        by_date_terms
+            .entry(event.date)
+            .or_default()
+            .entry(event.amount.currency())
+            .or_default()
             .entry(event.kind)
-            .or_insert_with(|| Money::from((0_i64, event.amount.currency())));
-        *entry = entry.checked_add(event.amount).map_err(Error::Core)?;
+            .or_default()
+            .push(event.amount);
+    }
+
+    let mut by_date: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Money>>> =
+        IndexMap::with_capacity(by_date_terms.len());
+    for (date, per_currency_terms) in by_date_terms {
+        let mut per_currency = IndexMap::with_capacity(per_currency_terms.len());
+        for (currency, per_kind_terms) in per_currency_terms {
+            let mut per_kind = IndexMap::with_capacity(per_kind_terms.len());
+            for (kind, terms) in per_kind_terms {
+                let total = Money::zero(currency)
+                    .checked_sum(terms)
+                    .map_err(Error::Core)?;
+                per_kind.insert(kind, total);
+            }
+            per_currency.insert(currency, per_kind);
+        }
+        by_date.insert(date, per_currency);
     }
 
     Ok(PortfolioCashflows {

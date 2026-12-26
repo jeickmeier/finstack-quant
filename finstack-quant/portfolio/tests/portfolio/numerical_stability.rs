@@ -164,3 +164,169 @@ fn test_neumaier_sum_accuracy() {
         1.0
     );
 }
+
+#[test]
+fn exact_money_reduction_preserves_sub_ulp_cents_across_entities() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+    let as_of = base_date();
+    let market = market_with_usd()
+        .insert_price(
+            "BIG",
+            MarketScalar::price(
+                Money::from_decimal_str("1000000000000000", Currency::USD).expect("1e15 USD"),
+            ),
+        )
+        .insert_price(
+            "CENT",
+            MarketScalar::price(Money::from_decimal_str("0.01", Currency::USD).expect("0.01 USD")),
+        );
+
+    let big_long = Equity::new("EQ_BIG_LONG", "BIG", Currency::USD, "USD").with_spot_id("BIG");
+    let cent = Equity::new("EQ_CENT", "CENT", Currency::USD, "USD").with_spot_id("CENT");
+    let big_short = Equity::new("EQ_BIG_SHORT", "BIG", Currency::USD, "USD").with_spot_id("BIG");
+
+    let portfolio = Portfolio::builder("EXACT_REDUCTION")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .entity(Entity::new("ENTITY_B"))
+        .position(
+            Position::new(
+                "POS_A_LARGE",
+                "ENTITY_A",
+                "EQ_BIG_LONG",
+                Arc::new(big_long),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("large position"),
+        )
+        .position(
+            Position::new(
+                "POS_A_CENT",
+                "ENTITY_A",
+                "EQ_CENT",
+                Arc::new(cent),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("cent position"),
+        )
+        .position(
+            Position::new(
+                "POS_B_HEDGE",
+                "ENTITY_B",
+                "EQ_BIG_SHORT",
+                Arc::new(big_short),
+                -1.0,
+                PositionUnit::Units,
+            )
+            .expect("hedge position"),
+        )
+        .build()
+        .expect("portfolio");
+
+    let valuation = finstack_quant_portfolio::valuation::value_portfolio(
+        &portfolio,
+        &market,
+        &FinstackConfig::default(),
+        &finstack_quant_portfolio::valuation::PortfolioValuationOptions {
+            strict_risk: true,
+            metrics: finstack_quant_portfolio::valuation::RequestedMetrics::Only(Vec::new()),
+        },
+    )
+    .expect("valuation");
+
+    // In binary64, ULP(1e15) = 0.125 > 0.01 so an f64 entity subtotal would drop the cent.
+    assert_eq!(
+        valuation
+            .by_entity
+            .keys()
+            .map(|id| id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["ENTITY_A", "ENTITY_B"]
+    );
+    assert_eq!(
+        valuation.by_entity["ENTITY_A"],
+        Money::from_decimal_str("1000000000000000.01", Currency::USD).expect("exact ENTITY_A")
+    );
+    assert_eq!(
+        valuation.by_entity["ENTITY_B"],
+        Money::from_decimal_str("-1000000000000000", Currency::USD).expect("exact ENTITY_B")
+    );
+    assert_eq!(
+        valuation.total_base_currency,
+        Money::from_decimal_str("0.01", Currency::USD).expect("exact total")
+    );
+}
+
+#[test]
+fn host_parity_fixture_reconciles_exact_money_totals() {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_portfolio::PortfolioSpec;
+    use finstack_quant_portfolio::scenarios::scenario_pnl;
+    use finstack_quant_portfolio::valuation::{
+        PortfolioValuationOptions, RequestedMetrics, value_portfolio,
+    };
+    use finstack_quant_scenarios::ScenarioSpec;
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/host_parity.json"))
+            .expect("parse host_parity.json");
+    let inputs = &fixture["inputs"];
+    let portfolio_spec: PortfolioSpec =
+        serde_json::from_value(inputs["portfolio_spec"].clone()).expect("portfolio spec");
+    let portfolio = Portfolio::from_spec(portfolio_spec).expect("portfolio");
+    let market_t0: MarketContext =
+        serde_json::from_value(inputs["market_t0"].clone()).expect("market_t0");
+    let scenarios: Vec<ScenarioSpec> =
+        serde_json::from_value(inputs["scenarios"].clone()).expect("scenarios");
+    let config = FinstackConfig::default();
+
+    let valuation = value_portfolio(
+        &portfolio,
+        &market_t0,
+        &config,
+        &PortfolioValuationOptions {
+            strict_risk: false,
+            metrics: RequestedMetrics::Only(vec![
+                finstack_quant_valuations::metrics::MetricId::Dv01,
+            ]),
+        },
+    )
+    .expect("value_portfolio");
+    let expected_pos0 =
+        Money::from_decimal_str("1000075.9402703039", Currency::USD).expect("exact POS-0");
+    let expected_pos1 =
+        Money::from_decimal_str("2000151.8805406077", Currency::USD).expect("exact POS-1");
+    let expected_base =
+        Money::from_decimal_str("3000227.8208109116", Currency::USD).expect("exact base");
+    assert_eq!(valuation.position_values["POS-0"].value_base, expected_pos0);
+    assert_eq!(valuation.position_values["POS-1"].value_base, expected_pos1);
+    assert_eq!(valuation.total_base_currency, expected_base);
+    assert_eq!(valuation.by_entity["FUND"], expected_base);
+
+    let pnl = scenario_pnl(&portfolio, &scenarios, &market_t0, &config).expect("scenario_pnl");
+    let pnl_json = serde_json::to_value(&pnl).expect("serialize scenario_pnl");
+    let expected_scenarios = &fixture["expected"]["scenario_pnl"];
+    assert_eq!(
+        pnl_json[0]["pnl"]["total"]["amount"].as_str(),
+        Some("-1487.41537904")
+    );
+    assert_eq!(
+        pnl_json[0]["pnl"]["base_value"]["amount"].as_str(),
+        Some("3000227.8208109116")
+    );
+    assert_eq!(
+        pnl_json[1]["pnl"]["total"]["amount"].as_str(),
+        Some("2232.5065165433")
+    );
+    assert_eq!(
+        pnl_json[1]["pnl"]["base_value"]["amount"].as_str(),
+        Some("3000227.8208109116")
+    );
+    assert_eq!(pnl_json[0]["pnl"], expected_scenarios[0]["pnl"]);
+    assert_eq!(pnl_json[1]["pnl"], expected_scenarios[1]["pnl"]);
+}

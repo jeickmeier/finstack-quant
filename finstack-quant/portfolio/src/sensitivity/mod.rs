@@ -19,13 +19,14 @@ mod credit;
 mod delta_engine;
 mod json;
 mod repricing_engine;
-mod traits;
+mod routing;
 
 pub(crate) use compute::portfolio_rows;
 pub use compute::{compute_factor_sensitivities, compute_pnl_profiles};
 pub(crate) use credit::{bump_credit_spreads, shift_credit_curves};
 pub use delta_engine::DeltaBasedEngine;
 pub(crate) use delta_engine::bump_factor_market;
-pub use json::{DEFAULT_PNL_SCENARIO_POINTS, SensitivityMatrixJson};
+pub(crate) use json::DEFAULT_PNL_SCENARIO_POINTS;
+pub use json::SensitivityMatrixJson;
 pub use repricing_engine::{FactorPnlProfile, FullRepricingEngine};
-pub(crate) use traits::exact_factor_market_keys;
+pub(crate) use routing::{exact_factor_market_keys, factor_bump};

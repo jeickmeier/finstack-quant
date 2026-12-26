@@ -19,8 +19,10 @@ use wasm_bindgen::prelude::*;
 /// @returns Returns a plain structured JavaScript object (`BrinsonPeriodResult`).
 #[wasm_bindgen(js_name = brinsonFachler, unchecked_return_type = "BrinsonPeriodResult")]
 pub fn brinson_fachler(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] sectors: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.SectorPeriod[] | string")]
+    sectors: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.BrinsonPeriodConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
         from_js_json(&sectors, "sectors")?;
@@ -48,7 +50,7 @@ pub fn brinson_fachler(
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = carinoLink, unchecked_return_type = "CarinoLinkedAttribution")]
 pub fn carino_link(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "BrinsonPeriodResult[] | string")] periods: JsValue,
 ) -> Result<JsValue, JsValue> {
     let periods: Vec<finstack_quant_portfolio::brinson::BrinsonPeriodResult> =
         from_js_json(&periods, "periods")?;

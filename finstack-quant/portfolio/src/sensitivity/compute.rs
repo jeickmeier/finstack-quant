@@ -10,9 +10,9 @@
 
 use super::{DEFAULT_PNL_SCENARIO_POINTS, DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
 use crate::Portfolio;
+use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
 
@@ -35,26 +35,6 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
             )
         })
         .collect()
-}
-
-/// Reject factors the free engines cannot give an exposure (every cell would
-/// silently be zero): hierarchy credit factors, and mappings that name no
-/// market object.
-fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
-    for factor in factors {
-        if !factor.is_assignment_driven() {
-            factor.validate_mapping()?;
-        }
-    }
-    match factors.iter().find(|factor| factor.is_assignment_driven()) {
-        Some(factor) => Err(Error::Validation(format!(
-            "credit factor '{}' maps to no curve (a credit hierarchy factor); its exposure \
-             comes from the factor assignment, so compute it with \
-             FactorModel::compute_sensitivities",
-            factor.id
-        ))),
-        None => Ok(()),
-    }
 }
 
 /// Compute the position-by-factor sensitivity matrix of `portfolio`.
@@ -96,8 +76,10 @@ fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] for a credit hierarchy factor, a non-finite
-/// position weight, PV, or weighted sensitivity. Propagates market-bump,
+/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// factor, an empty factor mapping, a multiplicative shock that leaves a
+/// non-positive spot, price-curve, or FX level, or a non-finite position
+/// weight, PV, or weighted sensitivity. Propagates market-bump,
 /// instrument-pricing, and FX-conversion failures.
 ///
 /// # Examples
@@ -126,7 +108,6 @@ pub fn compute_factor_sensitivities(
     as_of: Date,
     bump_config: Option<BumpSizeConfig>,
 ) -> Result<SensitivityMatrix> {
-    reject_factors_without_exposure(factors)?;
     DeltaBasedEngine::new(bump_config.unwrap_or_default()).compute_sensitivities(
         &portfolio_rows(portfolio),
         factors,
@@ -158,7 +139,7 @@ pub fn compute_factor_sensitivities(
 /// * `bump_config` - Bump sizes per factor; `None` selects
 ///   [`BumpSizeConfig::default`].
 /// * `n_points` - Odd number of grid points, including the unshifted base,
-///   in `3..=1001`; `None` selects [`DEFAULT_PNL_SCENARIO_POINTS`] (5).
+///   in `3..=1001`; `None` defaults to `5` (shifts `[-2, -1, 0, 1, 2]`).
 ///
 /// # Returns
 ///
@@ -166,10 +147,10 @@ pub fn compute_factor_sensitivities(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] for a credit hierarchy factor, an invalid
-/// scenario grid, a grid whose largest move reaches 100% of an equity spot or
-/// FX rate, a non-finite weight, PV, or P&L. Propagates market-bump,
-/// instrument-pricing, and FX-conversion failures.
+/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// factor, an invalid scenario grid, a grid whose largest move reaches 100% of
+/// an equity spot, price curve, or FX rate, or a non-finite weight, PV, or
+/// P&L. Propagates market-bump, instrument-pricing, and FX-conversion failures.
 ///
 /// # Examples
 ///
@@ -198,7 +179,6 @@ pub fn compute_pnl_profiles(
     bump_config: Option<BumpSizeConfig>,
     n_points: Option<usize>,
 ) -> Result<Vec<FactorPnlProfile>> {
-    reject_factors_without_exposure(factors)?;
     FullRepricingEngine::new(
         bump_config.unwrap_or_default(),
         n_points.unwrap_or(DEFAULT_PNL_SCENARIO_POINTS),
@@ -218,6 +198,7 @@ mod tests {
     use crate::factor_model::FactorModel;
     use crate::position::{Position, PositionUnit};
     use crate::types::DUMMY_ENTITY_ID;
+    use finstack_quant_core::Error;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
@@ -280,11 +261,11 @@ mod tests {
             .expect("portfolio builds")
     }
 
-    /// S18 (S-4). A 1% equity factor on a 301-point grid reaches shifts of
-    /// ±150: the spot multiplier 1 − 1.5 = −0.5 prices the index at −50% of
-    /// its level. Grids whose largest move reaches 100% of a multiplicative
-    /// mapping are rejected, naming the factor; 101 points (±50%) still run.
-    /// (FX moves of −100% or worse are already refused by the FX bump.)
+    /// A 1% equity factor on a 301-point grid reaches shifts of ±150: the spot
+    /// multiplier `1 − 1.5 = −0.5` would price the index at −50% of its level.
+    /// Grids whose largest move reaches 100% of a multiplicative mapping are
+    /// rejected, naming the factor; 101 points (±50%) still run. (FX moves of
+    /// −100% or worse are also refused by the FX bump.)
     #[test]
     fn profile_grids_reaching_a_full_multiplicative_move_are_rejected() {
         use finstack_quant_core::market_data::scalars::MarketScalar;

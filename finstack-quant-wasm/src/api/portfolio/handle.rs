@@ -95,7 +95,10 @@ impl JsPortfolio {
     /// @returns A reusable portfolio handle.
     #[wasm_bindgen(js_name = fromSpec)]
     pub fn from_spec(
-        #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")]
+        #[wasm_bindgen(
+            js_name = "specJson",
+            unchecked_param_type = "generated.portfolio.PortfolioSpec | string"
+        )]
         spec_json: JsValue,
     ) -> Result<JsPortfolio, JsValue> {
         let spec: finstack_quant_portfolio::PortfolioSpec = from_js_json(&spec_json, "specJson")?;
@@ -121,7 +124,7 @@ impl JsPortfolio {
         self.inner.base_currency.to_string()
     }
 
-    /// Human-readable portfolio name, or `null` when unset.
+    /// Human-readable portfolio name, or `undefined` when unset.
     #[wasm_bindgen(getter)]
     pub fn name(&self) -> Option<String> {
         self.inner.name.clone()

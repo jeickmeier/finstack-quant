@@ -1052,3 +1052,167 @@ fn risk_budget_unreachable_tolerance_returns_solver_exhausted_not_limit() {
     let err = allocate_json(&spec).expect_err("1e-30 tolerance unreachable in f64");
     assert!(matches!(err, Error::SolverExhausted { .. }), "got {err:?}");
 }
+
+#[test]
+fn risk_budget_stagnation_reports_actual_completed_sweeps_not_max_sweeps() {
+    // Case A1: coordinate stagnation on sweep 1 with max_sweeps = 10.
+    // With identity covariance and budgets 0.25 ± 1e-28, b_f64 = 0.25 and sqrt(0.25) = 0.5
+    // are exact in binary64, so 0.25 / 0.5 = 0.5 gives max_delta == 0.0 on sweep 1.
+    let coord_stagnation_1 = json!({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.2499999999999999999999999999"},
+            {"id": "b", "risk_budget": "0.2500000000000000000000000001"},
+            {"id": "c", "risk_budget": "0.25"},
+            {"id": "d", "risk_budget": "0.25"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b", "c", "d"],
+            "column_ids": ["a", "b", "c", "d"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+            "values": [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0]
+            ],
+            "horizon": "annual",
+            "source": "sample"
+        },
+        "risk_budget_controls": {"tolerance": 1e-30, "max_sweeps": 10}
+    });
+    let err_a1 = allocate_json(&coord_stagnation_1).expect_err("sweep-1 stagnation must fail");
+    assert!(
+        matches!(
+            err_a1,
+            Error::SolverExhausted {
+                sweeps: 1,
+                max_sweeps: 10,
+                ..
+            }
+        ),
+        "expected sweeps == 1, max_sweeps == 10, got {err_a1:?}"
+    );
+
+    // Case A2: coordinate stagnation on sweep 2 with max_sweeps = 10.
+    // For budgets 0.5 ± 1e-28, sweep 1 moves y from sqrt(0.5) to 0.5 / sqrt(0.5) (1 ULP)
+    // and sweep 2 sees max_delta == 0.0 and breaks early.
+    let coord_stagnation_2 = json!({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.4999999999999999999999999999"},
+            {"id": "b", "risk_budget": "0.5000000000000000000000000001"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b"],
+            "column_ids": ["a", "b"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+            "values": [
+                [1.0, 0.0],
+                [0.0, 1.0]
+            ],
+            "horizon": "annual",
+            "source": "sample"
+        },
+        "risk_budget_controls": {"tolerance": 1e-30, "max_sweeps": 10}
+    });
+    let err_a2 = allocate_json(&coord_stagnation_2).expect_err("sweep-2 stagnation must fail");
+    assert!(
+        matches!(
+            err_a2,
+            Error::SolverExhausted {
+                sweeps: 2,
+                max_sweeps: 10,
+                ..
+            }
+        ),
+        "expected sweeps == 2, max_sweeps == 10, got {err_a2:?}"
+    );
+
+    // Case B: certified-error stagnation before max_sweeps = 10_000 on 3-asset problem
+    // with unreachable 1e-30 tolerance.
+    let cert_stagnation = json!({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.3333333333"},
+            {"id": "b", "risk_budget": "0.3333333333"},
+            {"id": "c", "risk_budget": "0.3333333334"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b", "c"],
+            "column_ids": ["a", "b", "c"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+            "values": [
+                [1.0, 0.2, 0.1],
+                [0.2, 2.0, 0.3],
+                [0.1, 0.3, 3.0]
+            ],
+            "horizon": "annual",
+            "source": "sample"
+        },
+        "risk_budget_controls": {"tolerance": 1e-30, "max_sweeps": 10000}
+    });
+    let err_b = allocate_json(&cert_stagnation).expect_err("certified stagnation must fail");
+    match err_b {
+        Error::SolverExhausted {
+            sweeps,
+            max_sweeps: 10_000,
+            ..
+        } => {
+            assert!(
+                sweeps > 0 && sweeps < 10_000,
+                "expected early stagnation with 0 < sweeps < 10_000, got sweeps={sweeps}"
+            );
+        }
+        other => panic!("expected SolverExhausted with max_sweeps=10_000, got {other:?}"),
+    }
+
+    // Case C: true full exhaustion without early stagnation reports sweeps == max_sweeps == 2.
+    let full_exhaustion = json!({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.1"},
+            {"id": "b", "risk_budget": "0.9"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b"],
+            "column_ids": ["a", "b"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+            "values": [
+                [1.0, -0.999999],
+                [-0.999999, 1.0]
+            ],
+            "horizon": "annual",
+            "source": "sample"
+        },
+        "risk_budget_controls": {"tolerance": 1e-12, "max_sweeps": 2}
+    });
+    let err_c = allocate_json(&full_exhaustion).expect_err("2 sweeps insufficient to converge");
+    assert!(
+        matches!(
+            err_c,
+            Error::SolverExhausted {
+                sweeps: 2,
+                max_sweeps: 2,
+                ..
+            }
+        ),
+        "expected sweeps == 2, max_sweeps == 2, got {err_c:?}"
+    );
+}

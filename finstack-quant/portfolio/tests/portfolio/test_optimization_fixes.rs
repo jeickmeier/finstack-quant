@@ -1011,10 +1011,11 @@ fn m9_duplicate_turnover_constraints_are_rejected() -> Result<(), Box<dyn std::e
     ];
 
     let err = optimize(&problem, &note_market(), &FinstackConfig::default())
-        .expect_err("M-9: duplicate turnover constraints must fail fast");
+        .expect_err("duplicate turnover constraints must fail fast");
+    let msg = err.to_string();
     assert!(
-        err.to_string().contains("M-9") && err.to_string().contains("MaxTurnover"),
-        "M-9: duplicate turnover error should identify the review fix, got {err}"
+        msg.contains("duplicate") && msg.contains("MaxTurnover") && !msg.contains("M-9"),
+        "duplicate turnover error should explain the conflict without audit tag, got {msg}"
     );
     Ok(())
 }
@@ -1124,8 +1125,14 @@ fn mo8_value_weight_existing_zero_pv_position_errors() -> Result<(), Box<dyn std
     );
 
     let err = optimize(&problem, &note_market(), &FinstackConfig::default())
-        .expect_err("MO-8: zero-PV existing ValueWeight positions must fail fast");
-    assert!(err.to_string().contains("MO-8"), "unexpected error: {err}");
+        .expect_err("zero-PV existing ValueWeight positions must fail fast");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("POS_ZERO")
+            && msg.contains("zero base-currency PV per unit")
+            && !msg.contains("MO-8"),
+        "unexpected error: {msg}"
+    );
     Ok(())
 }
 
@@ -1300,11 +1307,11 @@ fn mo19_unfiltered_vwa_objective_with_non_unit_budget_is_rejected() {
         vec![finstack_quant_portfolio::optimization::Constraint::Budget { rhs: 2.0 }];
 
     let err = optimize(&problem, &note_market(), &FinstackConfig::default())
-        .expect_err("MO-19: VWA objective with Σw = 2 budget must fail, not rescale");
+        .expect_err("VWA objective with Σw = 2 budget must fail, not rescale");
     let msg = err.to_string();
     assert!(
-        msg.contains("MO-19") && msg.contains("Budget"),
-        "error should carry the MO-19 tag and mention the budget: {msg}"
+        msg.contains("ValueWeightedAverage") && msg.contains("Budget") && !msg.contains("MO-19"),
+        "error should name ValueWeightedAverage and Budget without audit tag: {msg}"
     );
 }
 
@@ -1614,11 +1621,11 @@ fn mo21_duplicate_budget_constraints_are_rejected() {
     ];
 
     let err = optimize(&problem, &note_market(), &FinstackConfig::default())
-        .expect_err("MO-21: duplicate Budget constraints must fail fast");
+        .expect_err("duplicate Budget constraints must fail fast");
     let msg = err.to_string();
     assert!(
-        msg.contains("MO-21") && msg.contains("Budget"),
-        "error should carry the MO-21 tag and mention Budget: {msg}"
+        msg.contains("duplicate") && msg.contains("Budget") && !msg.contains("MO-21"),
+        "error should name duplicate Budget without audit tag: {msg}"
     );
 }
 
@@ -1653,8 +1660,12 @@ fn mo9_unit_scaling_without_budget_does_not_synthesize_sum_multiplier_budget() {
     problem.weighting = WeightingScheme::UnitScaling;
 
     let err = optimize(&problem, &deposit_market(), &FinstackConfig::default())
-        .expect_err("MO-9: UnitScaling must not get a synthetic budget");
-    assert!(err.to_string().contains("MO-9"), "unexpected error: {err}");
+        .expect_err("UnitScaling must not get a synthetic budget");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("UnitScaling") && msg.contains("explicit budget") && !msg.contains("MO-9"),
+        "unexpected error: {msg}"
+    );
 }
 
 #[test]
@@ -2019,8 +2030,8 @@ fn rebalance_from_spec_matches_the_live_result_and_rejects_foreign_results() {
         rebalance_from_spec,
     };
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let usd = test_deposit("USD", 1_000_000.0, as_of).unwrap();
-    let other = test_deposit("USD", 500_000.0, as_of).unwrap();
+    let usd = test_deposit("A", 1_000_000.0, as_of).unwrap();
+    let other = test_deposit("B", 500_000.0, as_of).unwrap();
     let portfolio = Portfolio::builder("REBALANCE")
         .base_currency(Currency::USD)
         .as_of(as_of)
@@ -2074,7 +2085,7 @@ fn rebalance_from_spec_matches_the_live_result_and_rejects_foreign_results() {
 fn unit_scaling_spec_without_budget_is_rejected() {
     use finstack_quant_portfolio::optimization::{PortfolioOptimizationSpec, optimize_portfolio};
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let deposit = test_deposit("USD", 1_000_000.0, as_of).unwrap();
+    let deposit = test_deposit("A", 1_000_000.0, as_of).unwrap();
     let portfolio = Portfolio::builder("UNIT_SCALING")
         .base_currency(Currency::USD)
         .as_of(as_of)
@@ -2103,8 +2114,12 @@ fn unit_scaling_spec_without_budget_is_rejected() {
     let market = build_multi_currency_market();
 
     let err = optimize_portfolio(&spec, &market, &FinstackConfig::default())
-        .expect_err("MO-9: a unit_scaling spec without a budget must fail");
-    assert!(err.to_string().contains("MO-9"), "unexpected error: {err}");
+        .expect_err("a unit_scaling spec without a budget must fail");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("UnitScaling") && msg.contains("explicit budget") && !msg.contains("MO-9"),
+        "unexpected error: {msg}"
+    );
 
     spec.constraints = vec![Constraint::Budget { rhs: 1.0 }];
     let result = optimize_portfolio(&spec, &market, &FinstackConfig::default())
@@ -2119,7 +2134,7 @@ fn unit_scaling_spec_without_budget_is_rejected() {
 fn invalid_json_constraints_are_rejected_before_solving() {
     use finstack_quant_portfolio::optimization::{PortfolioOptimizationSpec, optimize_portfolio};
     let as_of = create_date(2024, Month::January, 1).unwrap();
-    let deposit = test_deposit("USD", 1_000_000.0, as_of).unwrap();
+    let deposit = test_deposit("A", 1_000_000.0, as_of).unwrap();
     let portfolio = Portfolio::builder("INVALID_CONSTRAINTS")
         .base_currency(Currency::USD)
         .as_of(as_of)
@@ -2168,4 +2183,1532 @@ fn invalid_json_constraints_are_rejected_before_solving() {
 #[test]
 fn obsolete_native_pv_metric_is_rejected_at_the_wire_boundary() {
     assert!(serde_json::from_str::<PerPositionMetric>("\"pv_native\"").is_err());
+}
+
+#[test]
+fn value_weight_sizes_zero_quantity_tradeables_across_units_percentage_and_fx()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = build_multi_currency_market();
+
+    // 1. Same-currency Units zero-quantity tradeable: base PV = 100 USD, zero-qty share = 50 USD -> qty = 2.0.
+    let base_pos = Position::new(
+        "POS_BASE",
+        "ENT_A",
+        "BASE",
+        Arc::new(share("BASE", 100.0)),
+        1.0,
+        PositionUnit::Units,
+    )?
+    .with_attribute("pref", 1.0);
+    let zero_units = Position::new(
+        "POS_ZERO_UNITS",
+        "ENT_A",
+        "Z_UNITS",
+        Arc::new(share("Z_UNITS", 50.0)),
+        0.0,
+        PositionUnit::Units,
+    )?
+    .with_attribute("pref", 2.0);
+    let pf_units = Portfolio::builder("ZERO_QTY_UNITS")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(base_pos.clone())
+        .position(zero_units)
+        .build()?;
+    let prob_units = PortfolioOptimizationProblem::new(
+        pf_units,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    let res_units = optimize(&prob_units, &market, &FinstackConfig::default())?;
+    assert_eq!(res_units.status, OptimizationStatus::Optimal);
+    assert!((res_units.optimal_weights["POS_ZERO_UNITS"] - 1.0).abs() < 1e-6);
+    assert!(
+        (res_units.implied_quantities["POS_ZERO_UNITS"] - 2.0).abs() < 1e-6,
+        "expected 100 / 50 = 2.0, got {}",
+        res_units.implied_quantities["POS_ZERO_UNITS"]
+    );
+
+    // 2. Percentage zero-quantity tradeable: unscaled 100% ownership PV = 200 USD,
+    //    gross = 100 USD, w* = 1.0 -> scale = 0.5 -> quantity = 50.0 percentage points.
+    let zero_pct = Position::new(
+        "POS_ZERO_PCT",
+        "ENT_A",
+        "Z_PCT",
+        Arc::new(share("Z_PCT", 200.0)),
+        0.0,
+        PositionUnit::Percentage,
+    )?
+    .with_attribute("pref", 2.0);
+    let pf_pct = Portfolio::builder("ZERO_QTY_PCT")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(base_pos)
+        .position(zero_pct)
+        .build()?;
+    let prob_pct = PortfolioOptimizationProblem::new(
+        pf_pct,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    let res_pct = optimize(&prob_pct, &market, &FinstackConfig::default())?;
+    assert_eq!(res_pct.status, OptimizationStatus::Optimal);
+    assert!(
+        (res_pct.implied_quantities["POS_ZERO_PCT"] - 50.0).abs() < 1e-6,
+        "expected 50.0 percentage points, got {}",
+        res_pct.implied_quantities["POS_ZERO_PCT"]
+    );
+
+    // 3. Cross-currency EUR zero-quantity tradeable: EUR 100 @ EUR/USD 1.20 -> 120 USD per unit;
+    //    base PV = 120 USD, w* = 1.0 -> exact implied quantity = 1.0.
+    let eur_base = Position::new(
+        "POS_USD_120",
+        "ENT_A",
+        "USD120",
+        Arc::new(share("USD120", 120.0)),
+        1.0,
+        PositionUnit::Units,
+    )?
+    .with_attribute("pref", 1.0);
+    let eur_zero = Position::new(
+        "POS_EUR_ZERO",
+        "ENT_A",
+        "EUR100",
+        Arc::new(Equity::new("EUR100", "EUR100", Currency::EUR, "EUR").with_quoted_spot(100.0)),
+        0.0,
+        PositionUnit::Units,
+    )?
+    .with_attribute("pref", 2.0);
+    let pf_eur = Portfolio::builder("ZERO_QTY_EUR")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(eur_base)
+        .position(eur_zero)
+        .build()?;
+    let prob_eur = PortfolioOptimizationProblem::new(
+        pf_eur,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    let res_eur = optimize(&prob_eur, &market, &FinstackConfig::default())?;
+    assert_eq!(res_eur.status, OptimizationStatus::Optimal);
+    assert!(
+        (res_eur.implied_quantities["POS_EUR_ZERO"] - 1.0).abs() < 1e-6,
+        "expected 120 / (100 * 1.20) = 1.0, got {}",
+        res_eur.implied_quantities["POS_EUR_ZERO"]
+    );
+
+    // 4. Tradeable zero-quantity position whose instrument itself has zero PV MUST fail closed.
+    let true_zero = Position::new(
+        "POS_TRUE_ZERO",
+        "ENT_A",
+        "ZERO_INST",
+        Arc::new(share("ZERO_INST", 0.0)),
+        0.0,
+        PositionUnit::Units,
+    )?
+    .with_attribute("pref", 2.0);
+    let pf_true_zero = Portfolio::builder("TRUE_ZERO_QTY")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "POS_ANCHOR",
+                "ENT_A",
+                "ANCHOR",
+                Arc::new(share("ANCHOR", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("pref", 1.0),
+        )
+        .position(true_zero)
+        .build()?;
+    let prob_true_zero = PortfolioOptimizationProblem::new(
+        pf_true_zero,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    let err = optimize(&prob_true_zero, &market, &FinstackConfig::default())
+        .expect_err("tradeable zero-PV zero-quantity position must fail closed");
+    assert!(err.to_string().contains("POS_TRUE_ZERO"), "{err}");
+    Ok(())
+}
+
+#[test]
+fn value_weight_rejects_short_only_zero_pv_candidate_and_accepts_disabled_candidate()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::optimization::{
+        CandidatePosition, OptimizationStatus, TradeUniverse,
+    };
+
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let portfolio = Portfolio::builder("SHORT_ZERO_CAND")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(Position::new(
+            "POS_BASE",
+            "ENT_A",
+            "BASE",
+            Arc::new(share("BASE", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+
+    let short_only = CandidatePosition::new(
+        "CAND_SHORT_ZERO",
+        "ENT_A",
+        Arc::new(share("ZERO_S", 0.0)),
+        PositionUnit::Units,
+    )
+    .with_min_weight(-0.5)
+    .with_max_weight(0.0);
+    let problem_reject = PortfolioOptimizationProblem::new(
+        portfolio.clone(),
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Constant(1.0),
+            filter: None,
+        }),
+    )
+    .with_trade_universe(TradeUniverse::default().with_candidate(short_only));
+    let err = optimize(&problem_reject, &market, &FinstackConfig::default())
+        .expect_err("short-only zero-PV candidate must be rejected");
+    assert!(err.to_string().contains("CAND_SHORT_ZERO"), "{err}");
+
+    let disabled = CandidatePosition::new(
+        "CAND_DISABLED_ZERO",
+        "ENT_A",
+        Arc::new(share("ZERO_D", 0.0)),
+        PositionUnit::Units,
+    )
+    .with_min_weight(0.0)
+    .with_max_weight(0.0);
+    let problem_ok = PortfolioOptimizationProblem::new(
+        portfolio,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Constant(1.0),
+            filter: None,
+        }),
+    )
+    .with_trade_universe(TradeUniverse::default().with_candidate(disabled));
+    let res = optimize(&problem_ok, &market, &FinstackConfig::default())?;
+    assert_eq!(res.status, OptimizationStatus::Optimal);
+    assert_eq!(res.optimal_weights["CAND_DISABLED_ZERO"], 0.0);
+    Ok(())
+}
+
+#[test]
+fn optimize_rejects_non_finite_constants_attributes_and_attribute_tests()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::optimization::{CandidatePosition, TradeUniverse};
+    use finstack_quant_portfolio::types::{AttributeTest, ComparisonOp};
+
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let base_pf = Portfolio::builder("FINITE_GUARD")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "POS_A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 1.0),
+        )
+        .build()?;
+
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        // Non-finite Constant in objective (even when filter matches 0 items).
+        let prob_const = PortfolioOptimizationProblem::new(
+            base_pf.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Constant(bad),
+                filter: Some(PositionFilter::ByPositionIds(vec!["NONE".into()])),
+            }),
+        );
+        assert!(
+            optimize(&prob_const, &market, &FinstackConfig::default()).is_err(),
+            "Constant({bad}) in objective must fail"
+        );
+
+        // Non-finite AttributeTest threshold in tradeable_filter and AttributeIndicator.
+        let prob_filter = PortfolioOptimizationProblem::new(
+            base_pf.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Constant(1.0),
+                filter: None,
+            }),
+        )
+        .with_trade_universe(TradeUniverse::filtered(PositionFilter::ByAttribute(
+            AttributeTest::new("score", ComparisonOp::Ge, bad),
+        )));
+        assert!(
+            optimize(&prob_filter, &market, &FinstackConfig::default()).is_err(),
+            "AttributeTest({bad}) in tradeable_filter must fail"
+        );
+
+        let prob_ind = PortfolioOptimizationProblem::new(
+            base_pf.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::AttributeIndicator(AttributeTest::new(
+                    "score",
+                    ComparisonOp::Eq,
+                    bad,
+                )),
+                filter: None,
+            }),
+        );
+        assert!(
+            optimize(&prob_ind, &market, &FinstackConfig::default()).is_err(),
+            "AttributeIndicator({bad}) must fail"
+        );
+
+        // Non-finite numeric attribute on existing position.
+        let bad_pf = Portfolio::builder("FINITE_GUARD_BAD_ATTR")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENT_A"))
+            .position(
+                Position::new(
+                    "POS_A",
+                    "ENT_A",
+                    "A",
+                    Arc::new(share("A", 100.0)),
+                    1.0,
+                    PositionUnit::Units,
+                )?
+                .with_attribute("score", bad),
+            )
+            .build()?;
+        let prob_pos_attr = PortfolioOptimizationProblem::new(
+            bad_pf,
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Attribute("score".to_string()),
+                filter: None,
+            }),
+        );
+        assert!(
+            optimize(&prob_pos_attr, &market, &FinstackConfig::default()).is_err(),
+            "Position numeric attribute ({bad}) must fail"
+        );
+
+        // Non-finite numeric attribute on candidate.
+        let bad_cand = CandidatePosition::new(
+            "CAND_BAD",
+            "ENT_A",
+            Arc::new(share("B", 100.0)),
+            PositionUnit::Units,
+        )
+        .with_attribute("score", bad);
+        let prob_cand_attr = PortfolioOptimizationProblem::new(
+            base_pf.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Constant(1.0),
+                filter: None,
+            }),
+        )
+        .with_trade_universe(TradeUniverse::default().with_candidate(bad_cand));
+        assert!(
+            optimize(&prob_cand_attr, &market, &FinstackConfig::default()).is_err(),
+            "Candidate numeric attribute ({bad}) must fail"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn optimize_accepts_institutional_scale_tight_weighted_sum_and_vwa_constraints()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
+
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let config = FinstackConfig::default();
+
+    // Exact analytical vertices for A = 1.13*S (pref=3), B = 3.71*S (pref=1), C = 7.29*S (pref=2)
+    // subject to w_A + w_B + w_C = 1 and Σ w_i * m_i >= ratio*S (or == ratio*S):
+    //   ratio = 1.48 -> w_C = (1.48 - 1.13)/(7.29 - 1.13) = 5/88, w_A = 83/88, w_B = 0
+    //   ratio = 2.57 -> w_C = (2.57 - 1.13)/(7.29 - 1.13) = 18/77, w_A = 59/77, w_B = 0
+    let cases = [
+        (
+            1.48_f64,
+            0.943_181_818_181_818_2_f64,
+            0.056_818_181_818_181_816_f64,
+            MetricExpr::WeightedSum {
+                metric: PerPositionMetric::PvBase,
+                filter: None,
+            },
+            Inequality::Eq,
+        ),
+        (
+            1.48_f64,
+            0.943_181_818_181_818_2_f64,
+            0.056_818_181_818_181_816_f64,
+            MetricExpr::WeightedSum {
+                metric: PerPositionMetric::PvBase,
+                filter: None,
+            },
+            Inequality::Ge,
+        ),
+        (
+            2.57_f64,
+            0.766_233_766_233_766_3_f64,
+            0.233_766_233_766_233_76_f64,
+            MetricExpr::WeightedSum {
+                metric: PerPositionMetric::PvBase,
+                filter: None,
+            },
+            Inequality::Eq,
+        ),
+        (
+            2.57_f64,
+            0.766_233_766_233_766_3_f64,
+            0.233_766_233_766_233_76_f64,
+            MetricExpr::WeightedSum {
+                metric: PerPositionMetric::PvBase,
+                filter: None,
+            },
+            Inequality::Ge,
+        ),
+        (
+            2.57_f64,
+            0.766_233_766_233_766_3_f64,
+            0.233_766_233_766_233_76_f64,
+            MetricExpr::ValueWeightedAverage {
+                metric: PerPositionMetric::Attribute("m".to_string()),
+                filter: None,
+            },
+            Inequality::Eq,
+        ),
+        (
+            2.57_f64,
+            0.766_233_766_233_766_3_f64,
+            0.233_766_233_766_233_76_f64,
+            MetricExpr::ValueWeightedAverage {
+                metric: PerPositionMetric::Attribute("m".to_string()),
+                filter: None,
+            },
+            Inequality::Ge,
+        ),
+    ];
+
+    for scale in [1e10_f64, 1e11_f64, 1e12_f64, 1e14_f64] {
+        let mk_pos =
+            |id: &str, mult: f64, pref: f64| -> Result<Position, Box<dyn std::error::Error>> {
+                Ok(Position::new(
+                    id,
+                    "ENT_A",
+                    id,
+                    Arc::new(share(id, mult * scale)),
+                    1.0,
+                    PositionUnit::Units,
+                )?
+                .with_attribute("m", mult * scale)
+                .with_attribute("pref", pref))
+            };
+        let portfolio = Portfolio::builder("INSTITUTIONAL_SCALE")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENT_A"))
+            .position(mk_pos("A", 1.13, 3.0)?)
+            .position(mk_pos("B", 3.71, 1.0)?)
+            .position(mk_pos("C", 7.29, 2.0)?)
+            .build()?;
+
+        for (ratio, expected_w_a, expected_w_c, metric, op) in &cases {
+            let mut problem = PortfolioOptimizationProblem::new(
+                portfolio.clone(),
+                Objective::Maximize(MetricExpr::WeightedSum {
+                    metric: PerPositionMetric::Attribute("pref".to_string()),
+                    filter: None,
+                }),
+            );
+            problem.constraints = vec![
+                Constraint::Budget { rhs: 1.0 },
+                Constraint::MetricBound {
+                    label: Some("tight".to_string()),
+                    metric: metric.clone(),
+                    op: *op,
+                    rhs: ratio * scale,
+                },
+            ];
+
+            let result = optimize(&problem, &market, &config)?;
+            assert_eq!(
+                result.status,
+                OptimizationStatus::Optimal,
+                "scale={scale:.0e}, ratio={ratio}, op={op:?}: {:?}",
+                result.status
+            );
+            assert!(
+                (result.optimal_weights["A"] - expected_w_a).abs() < 1e-9,
+                "scale={scale:.0e}, ratio={ratio}: expected w_A={expected_w_a}, got {}",
+                result.optimal_weights["A"]
+            );
+            assert!(
+                result.optimal_weights["B"].abs() < 1e-9,
+                "scale={scale:.0e}, ratio={ratio}: expected w_B=0, got {}",
+                result.optimal_weights["B"]
+            );
+            assert!(
+                (result.optimal_weights["C"] - expected_w_c).abs() < 1e-9,
+                "scale={scale:.0e}, ratio={ratio}: expected w_C={expected_w_c}, got {}",
+                result.optimal_weights["C"]
+            );
+            assert_eq!(
+                result.constraint_slacks["tight"].to_bits(),
+                0.0_f64.to_bits(),
+                "scale={scale:.0e}, ratio={ratio}, op={op:?}: tight slack must clamp to +0.0, got {}",
+                result.constraint_slacks["tight"]
+            );
+            assert!(
+                result
+                    .binding_constraints
+                    .iter()
+                    .any(|name| name == "tight"),
+                "scale={scale:.0e}, ratio={ratio}, op={op:?}: 'tight' must be binding: {:?}",
+                result.binding_constraints
+            );
+            assert_eq!(
+                result.constraint_slacks["budget"].to_bits(),
+                0.0_f64.to_bits(),
+                "scale={scale:.0e}, ratio={ratio}: budget slack must clamp to +0.0"
+            );
+            assert!(
+                result
+                    .binding_constraints
+                    .iter()
+                    .any(|name| name == "budget"),
+                "scale={scale:.0e}, ratio={ratio}: 'budget' must be binding"
+            );
+            for (name, &slack) in &result.constraint_slacks {
+                assert!(
+                    slack.is_nan() || (slack >= 0.0 && !slack.is_sign_negative()),
+                    "scale={scale:.0e}, ratio={ratio}: Optimal result leaked negative slack {slack:e} on '{name}'"
+                );
+            }
+        }
+    }
+
+    // Institutional UnitScaling: Budget { rhs: 1e14 }, MaxTurnover { max_turnover: 1e14 },
+    // and declared WeightBounds [1e14, 2e14] must produce zero negative slacks and classify
+    // all binding constraints (including budget, turnover, and declared weight bounds).
+    let unit_portfolio = Portfolio::builder("INSTITUTIONAL_UNIT_SCALING")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("pref", 2.0)
+            .with_attribute("k", 1.13),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("pref", 1.0)
+            .with_attribute("k", 7.29),
+        )
+        .build()?;
+
+    let mut unit_box_prob = PortfolioOptimizationProblem::new(
+        unit_portfolio.clone(),
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    unit_box_prob.weighting = WeightingScheme::UnitScaling;
+    unit_box_prob.constraints = vec![
+        Constraint::Budget { rhs: 1e14 },
+        Constraint::MaxTurnover {
+            label: Some("turn".to_string()),
+            max_turnover: 1e14,
+        },
+        Constraint::WeightBounds {
+            label: Some("wb_a".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["A".into()]),
+            min: 1e14,
+            max: 2e14,
+        },
+        Constraint::WeightBounds {
+            label: Some("wb_b".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["B".into()]),
+            min: 0.0,
+            max: 1e14,
+        },
+    ];
+    let unit_box_res = optimize(&unit_box_prob, &market, &config)?;
+    assert_eq!(unit_box_res.status, OptimizationStatus::Optimal);
+    assert!(
+        unit_box_res
+            .binding_constraints
+            .iter()
+            .any(|name| name == "budget"),
+        "binding: {:?}",
+        unit_box_res.binding_constraints
+    );
+    assert!(
+        unit_box_res
+            .binding_constraints
+            .iter()
+            .any(|name| name == "wb_a[A].min"),
+        "binding: {:?}",
+        unit_box_res.binding_constraints
+    );
+    assert!(
+        unit_box_res
+            .binding_constraints
+            .iter()
+            .any(|name| name == "turn"),
+        "binding: {:?}",
+        unit_box_res.binding_constraints
+    );
+    for (name, &slack) in &unit_box_res.constraint_slacks {
+        assert!(
+            slack.is_nan() || (slack >= 0.0 && !slack.is_sign_negative()),
+            "UnitScaling box/turnover Optimal result leaked negative slack {slack:e} on '{name}'"
+        );
+    }
+
+    // Non-dyadic UnitScaling at 1e14 where ULP rounding occurs on budget and linear equality.
+    let mut unit_nondyadic_prob = PortfolioOptimizationProblem::new(
+        unit_portfolio,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    unit_nondyadic_prob.weighting = WeightingScheme::UnitScaling;
+    unit_nondyadic_prob.constraints = vec![
+        Constraint::Budget { rhs: 1e14 },
+        Constraint::MaxTurnover {
+            label: Some("turn".to_string()),
+            max_turnover: 1e14,
+        },
+        Constraint::WeightBounds {
+            label: Some("wb".to_string()),
+            filter: PositionFilter::All,
+            min: 0.0,
+            max: 2e14,
+        },
+        Constraint::MetricBound {
+            label: Some("k_eq".to_string()),
+            metric: MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Attribute("k".to_string()),
+                filter: None,
+            },
+            op: Inequality::Eq,
+            rhs: 2.57e14,
+        },
+    ];
+    let unit_nondyadic_res = optimize(&unit_nondyadic_prob, &market, &config)?;
+    assert_eq!(unit_nondyadic_res.status, OptimizationStatus::Optimal);
+    for required_binding in ["budget", "k_eq"] {
+        assert_eq!(
+            unit_nondyadic_res.constraint_slacks[required_binding].to_bits(),
+            0.0_f64.to_bits()
+        );
+        assert!(
+            unit_nondyadic_res
+                .binding_constraints
+                .iter()
+                .any(|name| name == required_binding),
+            "'{required_binding}' must be in binding_constraints: {:?}",
+            unit_nondyadic_res.binding_constraints
+        );
+    }
+    for (name, &slack) in &unit_nondyadic_res.constraint_slacks {
+        assert!(
+            slack.is_nan() || (slack >= 0.0 && !slack.is_sign_negative()),
+            "non-dyadic UnitScaling leaked negative slack {slack:e} on '{name}'"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn optimize_rejects_infeasible_long_short_vwa_bounds_with_tiny_positive_denominator()
+-> Result<(), Box<dyn std::error::Error>> {
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let config = FinstackConfig::default();
+
+    // 1. Long-short 3-asset portfolio: A and B share identical metric `m_val`, and
+    //    w_A + w_B >= eps > 0, so VWA(m over {A, B}) == m_val identically on every
+    //    box-feasible point. Every case below is strictly infeasible.
+    let cases = [
+        ("unlevered_0.6_le", 10.0, 0.6, 1.1e-9, Inequality::Le, 3.0),
+        ("m50_le", 50.0, 1.0, 1.5e-9, Inequality::Le, 3.0),
+        ("ge", 10.0, 1.0, 1.5e-9, Inequality::Ge, 17.0),
+        ("eq", 10.0, 1.0, 1.5e-9, Inequality::Eq, 3.0),
+        ("levered_5.0_le", 10.0, 5.0, 5.0e-9, Inequality::Le, 3.0),
+    ];
+    for (label, m_val, bound, eps, op, rhs) in cases {
+        let portfolio = Portfolio::builder(label)
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENT_A"))
+            .position(
+                Position::new(
+                    "A",
+                    "ENT_A",
+                    "A",
+                    Arc::new(share("A", 100.0)),
+                    1.0,
+                    PositionUnit::Units,
+                )?
+                .with_attribute("m", m_val)
+                .with_attribute("pref", 10.0),
+            )
+            .position(
+                Position::new(
+                    "B",
+                    "ENT_A",
+                    "B",
+                    Arc::new(share("B", 100.0)),
+                    1.0,
+                    PositionUnit::Units,
+                )?
+                .with_attribute("m", m_val)
+                .with_attribute("pref", 0.0),
+            )
+            .position(
+                Position::new(
+                    "C",
+                    "ENT_A",
+                    "C",
+                    Arc::new(share("C", 100.0)),
+                    1.0,
+                    PositionUnit::Units,
+                )?
+                .with_attribute("m", 0.0)
+                .with_attribute("pref", 0.0),
+            )
+            .build()?;
+
+        let mut problem = PortfolioOptimizationProblem::new(
+            portfolio,
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Attribute("pref".to_string()),
+                filter: None,
+            }),
+        );
+        problem.constraints = vec![
+            Constraint::Budget { rhs: 1.0 },
+            Constraint::WeightBounds {
+                label: Some("a_pin".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["A".into()]),
+                min: bound,
+                max: bound,
+            },
+            Constraint::WeightBounds {
+                label: Some("b_range".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["B".into()]),
+                min: -bound + eps,
+                max: bound,
+            },
+            Constraint::WeightBounds {
+                label: Some("c_range".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["C".into()]),
+                min: 0.0,
+                max: 2.0,
+            },
+            Constraint::MetricBound {
+                label: Some("vwa_bound".to_string()),
+                metric: MetricExpr::ValueWeightedAverage {
+                    metric: PerPositionMetric::Attribute("m".to_string()),
+                    filter: Some(PositionFilter::ByPositionIds(vec!["A".into(), "B".into()])),
+                },
+                op,
+                rhs,
+            },
+        ];
+
+        let result = optimize(&problem, &market, &config)?;
+        assert!(
+            !result.status.is_feasible(),
+            "{label}: strictly infeasible VWA must never return Optimal (got {:?}, slacks={:?})",
+            result.status,
+            result.constraint_slacks
+        );
+    }
+
+    // 2. Single-asset tiny positive denominator (eps in [2e-9, 2e-8]): A has m = 7.0,
+    //    w_A pinned to eps, VWA(m over {A}) <= 3.0 has true average 7.0 (slack = -4.0)
+    //    and is strictly infeasible.
+    let single_pf = Portfolio::builder("SINGLE_TINY_DENOM")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 7.0)
+            .with_attribute("pref", 10.0),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 0.0)
+            .with_attribute("pref", 0.0),
+        )
+        .build()?;
+    for eps in [2e-9_f64, 2e-8_f64] {
+        let mut single_prob = PortfolioOptimizationProblem::new(
+            single_pf.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Attribute("pref".to_string()),
+                filter: None,
+            }),
+        );
+        single_prob.constraints = vec![
+            Constraint::Budget { rhs: 1.0 },
+            Constraint::WeightBounds {
+                label: Some("a_pin".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["A".into()]),
+                min: eps,
+                max: eps,
+            },
+            Constraint::MetricBound {
+                label: Some("vwa_cap".to_string()),
+                metric: MetricExpr::ValueWeightedAverage {
+                    metric: PerPositionMetric::Attribute("m".to_string()),
+                    filter: Some(PositionFilter::ByPositionIds(vec!["A".into()])),
+                },
+                op: Inequality::Le,
+                rhs: 3.0,
+            },
+        ];
+        let single_res = optimize(&single_prob, &market, &config)?;
+        assert!(
+            !single_res.status.is_feasible(),
+            "single-asset eps={eps:.1e} infeasible VWA must never return Optimal (got {:?})",
+            single_res.status
+        );
+    }
+
+    // 3. Trojan tiny-weight giant-metric outlier + long-short basket:
+    //    A (m = 1e15, pinned w_A = 1e-25), B (m = 10, pinned w_B = 0.6),
+    //    C (m = 10, pinned w_C = -0.6 + 1.1e-9), D absorbs remainder.
+    //    True VWA over {A, B, C} ≈ 10.09 > 3.0 (slack ≈ -7.09), strictly infeasible.
+    let trojan_pf = Portfolio::builder("TROJAN_VWA")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 1e15)
+            .with_attribute("pref", 1.0),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 10.0)
+            .with_attribute("pref", 10.0),
+        )
+        .position(
+            Position::new(
+                "C",
+                "ENT_A",
+                "C",
+                Arc::new(share("C", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 10.0)
+            .with_attribute("pref", 0.0),
+        )
+        .position(
+            Position::new(
+                "D",
+                "ENT_A",
+                "D",
+                Arc::new(share("D", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("m", 0.0)
+            .with_attribute("pref", 0.0),
+        )
+        .build()?;
+    let mut trojan_prob = PortfolioOptimizationProblem::new(
+        trojan_pf,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("pref".to_string()),
+            filter: None,
+        }),
+    );
+    trojan_prob.constraints = vec![
+        Constraint::Budget { rhs: 1.0 },
+        Constraint::WeightBounds {
+            label: Some("a_pin".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["A".into()]),
+            min: 1e-25,
+            max: 1e-25,
+        },
+        Constraint::WeightBounds {
+            label: Some("b_pin".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["B".into()]),
+            min: 0.6,
+            max: 0.6,
+        },
+        Constraint::WeightBounds {
+            label: Some("c_pin".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["C".into()]),
+            min: -0.6 + 1.1e-9,
+            max: -0.6 + 1.1e-9,
+        },
+        Constraint::WeightBounds {
+            label: Some("d_range".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["D".into()]),
+            min: 0.0,
+            max: 2.0,
+        },
+        Constraint::MetricBound {
+            label: Some("vwa_trojan".to_string()),
+            metric: MetricExpr::ValueWeightedAverage {
+                metric: PerPositionMetric::Attribute("m".to_string()),
+                filter: Some(PositionFilter::ByPositionIds(vec![
+                    "A".into(),
+                    "B".into(),
+                    "C".into(),
+                ])),
+            },
+            op: Inequality::Le,
+            rhs: 3.0,
+        },
+    ];
+    let trojan_res = optimize(&trojan_prob, &market, &config)?;
+    assert!(
+        !trojan_res.status.is_feasible(),
+        "Trojan giant-metric VWA must never return Optimal (got {:?}, slacks={:?})",
+        trojan_res.status,
+        trojan_res.constraint_slacks
+    );
+    Ok(())
+}
+
+#[test]
+fn vwa_objective_under_exclude_rejects_negative_reporting_weight_and_solves_positive_case()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::Error;
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
+
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let config = FinstackConfig::default();
+
+    // 1. UnitScaling + Exclude + Budget { rhs: 1.0 } with 2 missing-metric positions:
+    //    C_MISS and D_MISS are frozen at w = 1.0 each (excluded_weight = 2.0),
+    //    forcing reporting weight w_A + w_B = 1.0 - 2.0 = -1.0 < 0, which would
+    //    invert Maximize and Minimize of the VWA objective. Both MUST fail closed.
+    let unit_portfolio = Portfolio::builder("UNIT_EXCLUDE_NEG_DENOM")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 10.0),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 2.0),
+        )
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "D_MISS",
+            "ENT_A",
+            "D_MISS",
+            Arc::new(share("D_MISS", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+
+    let vwa_score = MetricExpr::ValueWeightedAverage {
+        metric: PerPositionMetric::Attribute("score".to_string()),
+        filter: None,
+    };
+    for objective in [
+        Objective::Maximize(vwa_score.clone()),
+        Objective::Minimize(vwa_score.clone()),
+    ] {
+        let mut problem = PortfolioOptimizationProblem::new(unit_portfolio.clone(), objective);
+        problem.weighting = WeightingScheme::UnitScaling;
+        problem.missing_metric_policy = MissingMetricPolicy::Exclude;
+        problem.constraints = vec![
+            Constraint::Budget { rhs: 1.0 },
+            Constraint::WeightBounds {
+                label: Some("ab_bounds".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["A".into(), "B".into()]),
+                min: -2.0,
+                max: 2.0,
+            },
+        ];
+
+        let err = optimize(&problem, &market, &config)
+            .expect_err("negative reporting weight under Exclude must fail closed");
+        let msg = err.to_string();
+        assert!(
+            matches!(err, Error::InvalidInput(_))
+                && msg.contains("ValueWeightedAverage")
+                && msg.contains("Exclude")
+                && msg.contains("negative reporting weight"),
+            "unexpected error message: {msg}"
+        );
+    }
+
+    // 2. Positive reporting weight under ValueWeight + Exclude:
+    //    A (PV=100, score=10), B (PV=100, score=2), C_MISS (PV=200, frozen at w=0.5).
+    //    Reporting weight sum is w_A + w_B = 1.0 - 0.5 = 0.5 > 0.
+    //    Maximize(VWA) -> w_A=0.5, w_B=0.0, obj=10.0; Minimize(VWA) -> w_A=0.0, w_B=0.5, obj=2.0.
+    let vw_portfolio = Portfolio::builder("VW_EXCLUDE_POS_DENOM")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 10.0),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 2.0),
+        )
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 200.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+
+    let mut max_prob = PortfolioOptimizationProblem::new(
+        vw_portfolio.clone(),
+        Objective::Maximize(vwa_score.clone()),
+    );
+    max_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    let max_res = optimize(&max_prob, &market, &config)?;
+    assert_eq!(max_res.status, OptimizationStatus::Optimal);
+    assert!((max_res.optimal_weights["A"] - 0.5).abs() < 1e-9);
+    assert!(max_res.optimal_weights["B"].abs() < 1e-9);
+    assert!((max_res.optimal_weights["C_MISS"] - 0.5).abs() < 1e-9);
+    assert!((max_res.objective_value - 10.0).abs() < 1e-9);
+
+    let mut min_prob =
+        PortfolioOptimizationProblem::new(vw_portfolio, Objective::Minimize(vwa_score));
+    min_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    let min_res = optimize(&min_prob, &market, &config)?;
+    assert_eq!(min_res.status, OptimizationStatus::Optimal);
+    assert!(min_res.optimal_weights["A"].abs() < 1e-9);
+    assert!((min_res.optimal_weights["B"] - 0.5).abs() < 1e-9);
+    assert!((min_res.optimal_weights["C_MISS"] - 0.5).abs() < 1e-9);
+    assert!((min_res.objective_value - 2.0).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn vwa_objective_under_exclude_handles_zero_reporting_budget_and_objective_overflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    use finstack_quant_portfolio::Error;
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
+
+    let as_of = create_date(2024, Month::January, 1)?;
+    let market = deposit_market();
+    let config = FinstackConfig::default();
+
+    let vwa_score = MetricExpr::ValueWeightedAverage {
+        metric: PerPositionMetric::Attribute("score".to_string()),
+        filter: None,
+    };
+
+    // --- Case A: zero reporting_budget with tradeable reporting positions -> Err(InvalidInput) ---
+    // A1. UnitScaling 3-var non-dyadic counterexample (S = 1e7..1e10), Max & Min.
+    let unit_zero_pf = Portfolio::builder("UNIT_ZERO_REPORTING_BUDGET")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 10.0)
+            .with_attribute("k1", 7.29)
+            .with_attribute("k2", 1.31),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 5.0)
+            .with_attribute("k1", 3.71)
+            .with_attribute("k2", 5.17),
+        )
+        .position(
+            Position::new(
+                "D",
+                "ENT_A",
+                "D",
+                Arc::new(share("D", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 2.0)
+            .with_attribute("k1", 1.13)
+            .with_attribute("k2", 2.03),
+        )
+        .position(
+            Position::new(
+                "C_MISS",
+                "ENT_A",
+                "C_MISS",
+                Arc::new(share("C_MISS", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("k1", 0.0)
+            .with_attribute("k2", 0.0),
+        )
+        .build()?;
+
+    for scale in [1e7_f64, 1e8_f64, 1e9_f64, 1e10_f64] {
+        for objective in [
+            Objective::Maximize(vwa_score.clone()),
+            Objective::Minimize(vwa_score.clone()),
+        ] {
+            let mut prob = PortfolioOptimizationProblem::new(unit_zero_pf.clone(), objective);
+            prob.weighting = WeightingScheme::UnitScaling;
+            prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+            prob.constraints = vec![
+                Constraint::Budget { rhs: 1.0 },
+                Constraint::WeightBounds {
+                    label: Some("abd_bounds".to_string()),
+                    filter: PositionFilter::ByPositionIds(vec!["A".into(), "B".into(), "D".into()]),
+                    min: -10.0 * scale,
+                    max: 10.0 * scale,
+                },
+                Constraint::MetricBound {
+                    label: Some("k1_cap".to_string()),
+                    metric: MetricExpr::WeightedSum {
+                        metric: PerPositionMetric::Attribute("k1".to_string()),
+                        filter: None,
+                    },
+                    op: Inequality::Le,
+                    rhs: 1.48 * scale,
+                },
+                Constraint::MetricBound {
+                    label: Some("k2_eq".to_string()),
+                    metric: MetricExpr::WeightedSum {
+                        metric: PerPositionMetric::Attribute("k2".to_string()),
+                        filter: None,
+                    },
+                    op: Inequality::Eq,
+                    rhs: 2.57 * scale,
+                },
+            ];
+            let err = optimize(&prob, &market, &config)
+                .expect_err("zero reporting_budget over tradeables must fail closed");
+            let msg = err.to_string();
+            assert!(
+                matches!(err, Error::InvalidInput(_))
+                    && msg.contains("ValueWeightedAverage")
+                    && msg.contains("Exclude")
+                    && msg.contains("zero reporting weight"),
+                "scale={scale:.0e}: unexpected error: {msg}"
+            );
+        }
+    }
+
+    // A2. ValueWeight 100%-excluded + zero-quantity tradeable reporting positions -> Err(InvalidInput).
+    let vw_zero_qty_pf = Portfolio::builder("VW_ZERO_QTY_TRADEABLE")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                0.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 10.0),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 100.0)),
+                0.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 2.0),
+        )
+        .build()?;
+    let mut vw_zero_qty_prob =
+        PortfolioOptimizationProblem::new(vw_zero_qty_pf, Objective::Maximize(vwa_score.clone()));
+    vw_zero_qty_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    vw_zero_qty_prob.constraints = vec![Constraint::WeightBounds {
+        label: Some("ab".to_string()),
+        filter: PositionFilter::ByPositionIds(vec!["A".into(), "B".into()]),
+        min: -1.0,
+        max: 1.0,
+    }];
+    let err = optimize(&vw_zero_qty_prob, &market, &config)
+        .expect_err("100%-excluded + zero-qty tradeable reporting must fail closed");
+    let msg = err.to_string();
+    assert!(
+        matches!(err, Error::InvalidInput(_))
+            && msg.contains("ValueWeightedAverage")
+            && msg.contains("Exclude")
+            && msg.contains("zero reporting weight"),
+        "unexpected error: {msg}"
+    );
+
+    // A3. ValueWeight 100%-excluded + reporting candidate -> Err(InvalidInput).
+    let vw_only_excluded = Portfolio::builder("VW_ONLY_EXCLUDED")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let cand = CandidatePosition::new(
+        "CAND_A",
+        "ENT_A",
+        Arc::new(share("CAND_A", 100.0)),
+        PositionUnit::Units,
+    )
+    .with_attribute("score", 10.0)
+    .with_min_weight(-1.0)
+    .with_max_weight(1.0);
+    let mut vw_cand_prob = PortfolioOptimizationProblem::new(
+        vw_only_excluded.clone(),
+        Objective::Maximize(vwa_score.clone()),
+    )
+    .with_trade_universe(
+        TradeUniverse::default()
+            .with_candidate(cand)
+            .allow_shorting_candidates(),
+    );
+    vw_cand_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    let err = optimize(&vw_cand_prob, &market, &config)
+        .expect_err("100%-excluded + reporting candidate must fail closed");
+    let msg = err.to_string();
+    assert!(
+        matches!(err, Error::InvalidInput(_))
+            && msg.contains("ValueWeightedAverage")
+            && msg.contains("Exclude")
+            && msg.contains("zero reporting weight"),
+        "unexpected error: {msg}"
+    );
+
+    // --- Case B: zero reporting_budget with NO tradeable reporting -> Optimal with NaN objective ---
+    // B1. All-missing ValueWeight.
+    let all_missing_pf = Portfolio::builder("VW_ALL_MISSING")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(Position::new(
+            "M1",
+            "ENT_A",
+            "M1",
+            Arc::new(share("M1", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(Position::new(
+            "M2",
+            "ENT_A",
+            "M2",
+            Arc::new(share("M2", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let mut all_missing_prob =
+        PortfolioOptimizationProblem::new(all_missing_pf, Objective::Maximize(vwa_score.clone()));
+    all_missing_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    let all_missing_res = optimize(&all_missing_prob, &market, &config)?;
+    assert_eq!(all_missing_res.status, OptimizationStatus::Optimal);
+    assert!(all_missing_res.objective_value.is_nan());
+    assert!((all_missing_res.optimal_weights["M1"] - 0.5).abs() < 1e-12);
+    assert!((all_missing_res.optimal_weights["M2"] - 0.5).abs() < 1e-12);
+
+    // B2. Single-position all-missing UnitScaling + Budget { rhs: 1.0 }.
+    let mut single_unit_prob =
+        PortfolioOptimizationProblem::new(vw_only_excluded, Objective::Maximize(vwa_score.clone()));
+    single_unit_prob.weighting = WeightingScheme::UnitScaling;
+    single_unit_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    single_unit_prob.constraints = vec![Constraint::Budget { rhs: 1.0 }];
+    let single_unit_res = optimize(&single_unit_prob, &market, &config)?;
+    assert_eq!(single_unit_res.status, OptimizationStatus::Optimal);
+    assert!(single_unit_res.objective_value.is_nan());
+    assert!((single_unit_res.optimal_weights["C_MISS"] - 1.0).abs() < 1e-12);
+
+    // B3. Held zero-qty reporting position alongside 100%-excluded ValueWeight position.
+    let held_zero_pf = Portfolio::builder("VW_HELD_ZERO_REPORTING")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                0.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 10.0),
+        )
+        .build()?;
+    let mut held_zero_prob =
+        PortfolioOptimizationProblem::new(held_zero_pf, Objective::Maximize(vwa_score.clone()))
+            .with_trade_universe(TradeUniverse {
+                held_filter: Some(PositionFilter::ByPositionIds(vec!["A".into()])),
+                ..TradeUniverse::default()
+            });
+    held_zero_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    let held_zero_res = optimize(&held_zero_prob, &market, &config)?;
+    assert_eq!(held_zero_res.status, OptimizationStatus::Optimal);
+    assert!(held_zero_res.objective_value.is_nan());
+    assert!((held_zero_res.optimal_weights["C_MISS"] - 1.0).abs() < 1e-12);
+    assert!(held_zero_res.optimal_weights["A"].abs() < 1e-12);
+
+    // --- Non-finite objective overflow must produce OptimizationStatus::Error, never Optimal(+inf) ---
+    let overflow_ws_pf = Portfolio::builder("OBJ_OVERFLOW_WS")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 100.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 1e308),
+        )
+        .build()?;
+    let mut overflow_ws_prob = PortfolioOptimizationProblem::new(
+        overflow_ws_pf,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::Attribute("score".to_string()),
+            filter: None,
+        }),
+    );
+    overflow_ws_prob.weighting = WeightingScheme::UnitScaling;
+    overflow_ws_prob.constraints = vec![
+        Constraint::Budget { rhs: 2.0 },
+        Constraint::WeightBounds {
+            label: Some("pin".to_string()),
+            filter: PositionFilter::All,
+            min: 2.0,
+            max: 2.0,
+        },
+    ];
+    let overflow_ws_res = optimize(&overflow_ws_prob, &market, &config)?;
+    assert!(
+        matches!(overflow_ws_res.status, OptimizationStatus::Error { .. }),
+        "WeightedSum objective overflow (1e308 * 2) must return OptimizationStatus::Error, got {:?}",
+        overflow_ws_res.status
+    );
+    assert!(overflow_ws_res.objective_value.is_nan());
+
+    // VWA quotient overflow: reporting_budget = 1e-8, w_A = 1.0 (score = 1e307),
+    // w_B = -1.0 + 1e-8 (score = 0.0), w_C_MISS = 1.0 - 1e-8 (frozen).
+    let overflow_vwa_pf = Portfolio::builder("OBJ_OVERFLOW_VWA")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENT_A"))
+        .position(
+            Position::new(
+                "A",
+                "ENT_A",
+                "A",
+                Arc::new(share("A", 1.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 1e307),
+        )
+        .position(
+            Position::new(
+                "B",
+                "ENT_A",
+                "B",
+                Arc::new(share("B", 1.0)),
+                1.0,
+                PositionUnit::Units,
+            )?
+            .with_attribute("score", 0.0),
+        )
+        .position(Position::new(
+            "C_MISS",
+            "ENT_A",
+            "C_MISS",
+            Arc::new(share("C_MISS", 2e8 - 2.0)),
+            1.0,
+            PositionUnit::Units,
+        )?)
+        .build()?;
+    let mut overflow_vwa_prob =
+        PortfolioOptimizationProblem::new(overflow_vwa_pf, Objective::Maximize(vwa_score));
+    overflow_vwa_prob.missing_metric_policy = MissingMetricPolicy::Exclude;
+    overflow_vwa_prob.constraints = vec![
+        Constraint::Budget { rhs: 1.0 },
+        Constraint::WeightBounds {
+            label: Some("a_pin".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["A".into()]),
+            min: 1.0,
+            max: 1.0,
+        },
+        Constraint::WeightBounds {
+            label: Some("b_pin".to_string()),
+            filter: PositionFilter::ByPositionIds(vec!["B".into()]),
+            min: -1.0 + 1e-8,
+            max: -1.0 + 1e-8,
+        },
+    ];
+    let overflow_vwa_res = optimize(&overflow_vwa_prob, &market, &config)?;
+    assert!(
+        matches!(overflow_vwa_res.status, OptimizationStatus::Error { .. }),
+        "VWA objective quotient overflow (1e307 / 1e-8) must return OptimizationStatus::Error, got {:?}",
+        overflow_vwa_res.status
+    );
+    assert!(overflow_vwa_res.objective_value.is_nan());
+    Ok(())
 }

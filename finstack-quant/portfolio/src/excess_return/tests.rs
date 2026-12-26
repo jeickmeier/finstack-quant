@@ -471,7 +471,6 @@ fn portfolio_excess_return_avoids_catastrophic_cancellation() {
         .iter()
         .enumerate()
         .map(|(i, &total_return)| ReferenceReturn {
-            #[allow(clippy::cast_precision_loss)]
             duration: 0.25 + i as f64 * 0.5,
             total_return,
         })
@@ -491,7 +490,6 @@ fn portfolio_excess_return_avoids_catastrophic_cancellation() {
         .map(|(i, &total_return)| ExcessReturnPosition {
             id: format!("P{i}"),
             weight: 0.2,
-            #[allow(clippy::cast_precision_loss)]
             duration: 0.25 + i as f64 * 0.5,
             total_return,
         })
@@ -814,4 +812,281 @@ fn excess_return_position_denies_unknown_fields() {
     let json = r#"{"id": "A", "weight": 1.0, "duration": 1.0, "total_return": 0.01, "extra": 1}"#;
     let result: std::result::Result<ExcessReturnPosition, _> = serde_json::from_str(json);
     assert!(result.is_err());
+}
+
+#[test]
+fn cell_returns_from_reference_uses_compensated_summation_and_rejects_overflow() {
+    use crate::error::Error;
+
+    // Exact mean of [1e16, 1.0, 1.0, -1e16] is 2.0 / 4.0 = 0.5; naive f64 summation
+    // loses both 1.0 terms and returns 0.0.
+    let reference = vec![
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: 1e16,
+        },
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: 1.0,
+        },
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: 1.0,
+        },
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: -1e16,
+        },
+    ];
+    let table =
+        cell_returns_from_reference(&reference, "UST", &CellConfig { width: 1.0 }).expect("valid");
+    assert!(
+        (table.cells[0].base_return - 0.5).abs() < 1e-15,
+        "got {}",
+        table.cells[0].base_return
+    );
+
+    // Overflowing sum of finite returns must fail closed with Error::NumericalRange.
+    let overflowing = vec![
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: f64::MAX,
+        },
+        ReferenceReturn {
+            duration: 0.25,
+            total_return: f64::MAX,
+        },
+    ];
+    let err = cell_returns_from_reference(&overflowing, "UST", &CellConfig { width: 1.0 })
+        .expect_err("overflowing cell sum must fail");
+    assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
+}
+
+#[test]
+fn fill_gaps_extrapolates_leading_interior_and_trailing_gaps() {
+    // Trailing flat extrapolation.
+    let mut trailing = [0.01, 0.03, 0.0, 0.0];
+    fill_gaps(&mut trailing, &[true, true, false, false]);
+    assert_eq!(trailing, [0.01, 0.03, 0.03, 0.03]);
+
+    // Single middle observed cell extrapolates flat in both directions.
+    let mut middle = [0.0, 0.0, 0.04, 0.0, 0.0];
+    fill_gaps(&mut middle, &[false, false, true, false, false]);
+    assert_eq!(middle, [0.04, 0.04, 0.04, 0.04, 0.04]);
+
+    // Single leading observed cell extrapolates flat across all trailing cells.
+    let mut leading_only = [0.02, 0.0, 0.0];
+    fill_gaps(&mut leading_only, &[true, false, false]);
+    assert_eq!(leading_only, [0.02, 0.02, 0.02]);
+
+    // All observed remains unchanged; all empty is a safe no-op.
+    let mut all_observed = [0.01, 0.05, 0.02];
+    fill_gaps(&mut all_observed, &[true, true, true]);
+    assert_eq!(all_observed, [0.01, 0.05, 0.02]);
+
+    let mut all_empty = [0.0, 0.0];
+    fill_gaps(&mut all_empty, &[false, false]);
+    assert_eq!(all_empty, [0.0, 0.0]);
+
+    // Extreme finite endpoints must not overflow hi_value - lo_value during interior interpolation.
+    let mut extreme = [-1e308, 0.0, 1e308];
+    fill_gaps(&mut extreme, &[true, false, true]);
+    assert!(extreme[1].is_finite(), "midpoint was {}", extreme[1]);
+    assert_eq!(extreme[1], 0.0);
+}
+
+#[test]
+fn cell_returns_from_curves_validates_day_count_base_date_and_huge_width() {
+    use crate::error::Error;
+    use finstack_quant_core::dates::DayCount;
+
+    let start_365 = DiscountCurve::flat("UST", date!(2025 - 01 - 01), 0.04, DayCount::Act365F)
+        .expect("start curve");
+    let end_360 = DiscountCurve::flat("UST", date!(2025 - 04 - 01), 0.04, DayCount::Act360)
+        .expect("end curve act360");
+    let err = cell_returns_from_curves(
+        &start_365,
+        &end_360,
+        0.25,
+        2.0,
+        "UST",
+        &CellConfig { width: 1.0 },
+    )
+    .expect_err("mismatched day_count must fail");
+    assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    assert!(err.to_string().contains("day_count"), "{err}");
+
+    let end_earlier = DiscountCurve::flat("UST", date!(2024 - 10 - 01), 0.04, DayCount::Act365F)
+        .expect("earlier end curve");
+    let err = cell_returns_from_curves(
+        &start_365,
+        &end_earlier,
+        0.25,
+        2.0,
+        "UST",
+        &CellConfig { width: 1.0 },
+    )
+    .expect_err("inverted base_date must fail");
+    assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+    assert!(err.to_string().contains("base_date"), "{err}");
+
+    // Valid forward-dated pair with matching Act365F: pure 4% flat carry over 0.25y
+    // is exp(0.04 * 0.25) - 1 = exp(0.01) - 1 = 0.010050167084168058.
+    let end_forward = DiscountCurve::flat("UST", date!(2025 - 04 - 01), 0.04, DayCount::Act365F)
+        .expect("forward end curve");
+    let table = cell_returns_from_curves(
+        &start_365,
+        &end_forward,
+        0.25,
+        2.0,
+        "UST",
+        &CellConfig { width: 1.0 },
+    )
+    .expect("forward-dated curves with matching day_count must succeed");
+    assert_eq!(table.cells.len(), 2);
+    for cell in &table.cells {
+        assert!(
+            (cell.base_return - 0.010_050_167_084_168_058).abs() < 1e-12,
+            "got {}",
+            cell.base_return
+        );
+    }
+
+    // Width overflowing cell upper bound fails closed with InvalidInput.
+    let err = cell_returns_from_curves(
+        &start_365,
+        &end_forward,
+        0.25,
+        1.5e308,
+        "UST",
+        &CellConfig { width: 1e308 },
+    )
+    .expect_err("overflowing upper bound must fail");
+    assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+
+    // Width with finite lower = 0.6e308 and upper = 1.2e308 would overflow
+    // `lower + upper`, but `0.5 * lower + 0.5 * upper` keeps mid = 0.9e308 finite.
+    let flat_zero_start = DiscountCurve::flat("UST", date!(2025 - 01 - 01), 0.0, DayCount::Act365F)
+        .expect("zero curve start");
+    let flat_zero_end = DiscountCurve::flat("UST", date!(2025 - 04 - 01), 0.0, DayCount::Act365F)
+        .expect("zero curve end");
+    let wide = cell_returns_from_curves(
+        &flat_zero_start,
+        &flat_zero_end,
+        0.25,
+        1.1e308,
+        "UST",
+        &CellConfig { width: 0.6e308 },
+    )
+    .expect("overflow-safe midpoint must succeed on finite bounds");
+    assert_eq!(wide.cells.len(), 2);
+    assert_eq!(wide.cells[1].lower, 0.6e308);
+    assert_eq!(wide.cells[1].upper, 1.2e308);
+    assert_eq!(wide.cells[1].base_return, 0.0);
+}
+
+#[test]
+fn compute_num_cells_covers_ieee754_top_boundary_durations_for_reference_and_curves() {
+    use finstack_quant_core::dates::DayCount;
+
+    let width = 0.1_f64;
+    let config = CellConfig { width };
+
+    // Each of these durations satisfies `d / 0.1 == k` in binary64 even though
+    // `k * 0.1 < d`, so `ceil(d / 0.1)` under-covers `d` by 1 cell unless stepped up.
+    let cases = [
+        (0.900_000_000_000_000_1_f64, 10usize, "0.9-1.0"),
+        (1.800_000_000_000_000_3_f64, 19usize, "1.8-1.9"),
+        (3.500_000_000_000_000_4_f64, 36usize, "3.5-3.6"),
+    ];
+
+    let start = DiscountCurve::flat("UST", date!(2025 - 01 - 01), 0.04, DayCount::Act365F)
+        .expect("start curve");
+    let end = DiscountCurve::flat("UST", date!(2025 - 01 - 05), 0.04, DayCount::Act365F)
+        .expect("end curve");
+
+    for (d, expected_cells, expected_top_label) in cases {
+        let ref_table = cell_returns_from_reference(
+            &[ReferenceReturn {
+                duration: d,
+                total_return: 0.05,
+            }],
+            "UST",
+            &config,
+        )
+        .expect("reference table must succeed");
+        assert_eq!(ref_table.cells.len(), expected_cells, "d={d}");
+        let top = ref_table.cells.last().expect("non-empty table");
+        assert_eq!(top.label, expected_top_label, "d={d}");
+        assert!(top.upper >= d, "d={d}, upper={}", top.upper);
+        assert!(top.observed, "top cell for d={d} must be observed");
+
+        let res = excess_returns(
+            &[ExcessReturnPosition {
+                id: "EXACT_REF".into(),
+                weight: 1.0,
+                duration: d,
+                total_return: 0.06,
+            }],
+            &ref_table,
+        )
+        .expect("lookup at exact reference duration must succeed");
+        assert_eq!(res.positions[0].cell, expected_top_label, "d={d}");
+        assert_eq!(res.positions[0].base_return, 0.05, "d={d}");
+        assert!(
+            (res.positions[0].excess_return - 0.01).abs() < 1e-15,
+            "d={d}, got {}",
+            res.positions[0].excess_return
+        );
+        assert!(
+            (res.portfolio_excess_return - 0.01).abs() < 1e-15,
+            "d={d}, got {}",
+            res.portfolio_excess_return
+        );
+
+        let curve_table = cell_returns_from_curves(&start, &end, 0.01, d, "UST", &config)
+            .expect("curve table must succeed");
+        assert_eq!(curve_table.cells.len(), expected_cells, "curve d={d}");
+        let curve_top = curve_table.cells.last().expect("non-empty curve table");
+        assert_eq!(curve_top.label, expected_top_label, "curve d={d}");
+        assert!(
+            curve_top.upper >= d,
+            "curve d={d}, upper={}",
+            curve_top.upper
+        );
+    }
+
+    // Exact multiple d = 0.9 == 9 * 0.1 must continue folding cleanly into cell 8 (9 cells total).
+    let exact_ref = cell_returns_from_reference(
+        &[ReferenceReturn {
+            duration: 0.9,
+            total_return: 0.05,
+        }],
+        "UST",
+        &config,
+    )
+    .expect("exact multiple reference table");
+    assert_eq!(exact_ref.cells.len(), 9);
+    let exact_top = exact_ref.cells.last().expect("non-empty");
+    assert_eq!(exact_top.label, "0.8-0.9");
+    assert_eq!(exact_top.upper, 0.9);
+    assert!(exact_top.observed);
+
+    let exact_lookup = excess_returns(
+        &[ExcessReturnPosition {
+            id: "EXACT_09".into(),
+            weight: 1.0,
+            duration: 0.9,
+            total_return: 0.06,
+        }],
+        &exact_ref,
+    )
+    .expect("lookup at exact multiple 0.9");
+    assert_eq!(exact_lookup.positions[0].cell, "0.8-0.9");
+    assert!((exact_lookup.positions[0].excess_return - 0.01).abs() < 1e-15);
+
+    let exact_curve = cell_returns_from_curves(&start, &end, 0.01, 0.9, "UST", &config)
+        .expect("exact multiple curve table");
+    assert_eq!(exact_curve.cells.len(), 9);
+    assert_eq!(exact_curve.cells.last().expect("non-empty").upper, 0.9);
 }

@@ -6,6 +6,8 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import PortfolioPrimitiveAggregate, PortfolioPrimitivePath
+from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
@@ -121,6 +123,42 @@ class PortfolioPrimitiveExposureReport(_FactoryOnly):
         """
         ...
 
+    @property
+    def paths(self) -> list[PortfolioPrimitivePath]:
+        """
+        Position-aware primitive exposure paths before overlap netting.
+
+        Returns
+        -------
+        list[PortfolioPrimitivePath]
+            One wire-shaped dictionary per direct position or composite leg reached,
+            carrying signed scaled quantity, base-currency value, and additive measures.
+
+        Raises
+        ------
+        ValueError
+            If the path records cannot be converted to Python objects.
+        """
+        ...
+
+    @property
+    def aggregates(self) -> list[PortfolioPrimitiveAggregate]:
+        """
+        Net and gross primitive exposure aggregates ordered by instrument id.
+
+        Returns
+        -------
+        list[PortfolioPrimitiveAggregate]
+            One wire-shaped dictionary per distinct primitive instrument id across all
+            positions, carrying net/gross quantities, base-currency values, and measures.
+
+        Raises
+        ------
+        ValueError
+            If the aggregate records cannot be converted to Python objects.
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export the net/gross aggregates as an :class:`~finstack_quant.core.table.ArrowTable`.
@@ -226,6 +264,7 @@ def primitive_exposures(
     portfolio: Portfolio,
     market: MarketContext,
     metrics: list[str],
+    config: FinstackConfig | None = None,
 ) -> PortfolioPrimitiveExposureReport:
     """
     Decompose every portfolio position into primitive economic exposures.
@@ -244,6 +283,9 @@ def primitive_exposures(
     metrics : list[str]
         Additive metric ids to report per primitive (e.g. ``"dv01"``); pass
         ``[]`` for quantity and value only.
+    config : FinstackConfig | None, default None
+        Optional pricing and sensitivity configuration (for example DV01 bucket
+        tenors and rounding policy); ``None`` uses ``FinstackConfig()`` defaults.
 
     Returns
     -------
@@ -252,6 +294,9 @@ def primitive_exposures(
 
     Raises
     ------
+    TypeError
+        If ``portfolio``, ``market``, ``metrics``, or ``config`` has an
+        unsupported Python type.
     ValueError
         If a metric id is not canonical.
     PortfolioError

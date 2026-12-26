@@ -9,7 +9,6 @@ use crate::valuation::{PortfolioValuation, PositionValue};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxRateResult};
 use finstack_quant_valuations::instruments::PricingOptions;
@@ -426,7 +425,7 @@ fn raw_position_endpoint(input: &RawEvaluationInput<'_>, position: &Position) ->
 fn checked_raw_endpoint(id: &PositionId, amount: f64) -> Result<f64> {
     if !amount.is_finite() {
         return Err(Error::invalid_input(format!(
-            "M-1: non-finite factor-stress PV for position '{id}' ({amount})"
+            "non-finite factor-stress PV for position '{id}' ({amount})"
         )));
     }
     Ok(amount)
@@ -476,30 +475,27 @@ fn assemble_valuation(
     input: &EvaluationInput<'_>,
 ) -> Result<PortfolioValuation> {
     let base_currency = input.portfolio.base_currency;
-    let mut entity_amounts: IndexMap<&EntityId, NeumaierAccumulator> = IndexMap::new();
-    let mut degraded_positions = Vec::new();
+    let total_base_currency = Money::zero(base_currency)
+        .checked_sum(position_values.values().map(|value| value.value_base))?;
 
+    let mut entity_amounts: IndexMap<&EntityId, Vec<Money>> = IndexMap::new();
+    let mut degraded_positions = Vec::new();
     for value in position_values.values() {
         entity_amounts
             .entry(&value.entity_id)
             .or_default()
-            .add(value.value_base.amount())?;
+            .push(value.value_base);
         if !value.risk_metrics_complete {
             degraded_positions.push(value.position_id.clone());
         }
     }
 
-    let by_entity: IndexMap<EntityId, Money> = entity_amounts
-        .into_iter()
-        .map(|(entity_id, amounts)| {
-            Money::from_model_value(amounts.get_total()?, base_currency)
-                .map(|money| (entity_id.clone(), money))
-        })
-        .collect::<finstack_quant_core::Result<_>>()?;
-    let total_base_currency = Money::from_model_value(
-        neumaier_sum(by_entity.values().map(Money::amount))?,
-        base_currency,
-    )?;
+    let mut by_entity = IndexMap::with_capacity(entity_amounts.len());
+    for (entity_id, amounts) in entity_amounts {
+        let subtotal = Money::zero(base_currency).checked_sum(amounts)?;
+        by_entity.insert(entity_id.clone(), subtotal);
+    }
+
     let provenance = super::EvaluationProvenance::capture(input, position_values.values());
     Ok(PortfolioValuation {
         as_of: input.as_of,
@@ -510,4 +506,338 @@ fn assemble_valuation(
         fx_collapse_policy: FxConversionPolicy::CashflowDate,
         provenance,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::Entity;
+    use finstack_quant_core::config::FinstackConfig;
+    use finstack_quant_core::currency::Currency;
+    use time::macros::date;
+
+    fn usd(text: &str) -> Money {
+        Money::from_decimal_str(text, Currency::USD).expect("valid USD decimal")
+    }
+
+    fn test_position_value(
+        position_id: &str,
+        entity_id: &str,
+        value_base: Money,
+    ) -> (PositionId, PositionValue) {
+        let pos_id = PositionId::new(position_id);
+        (
+            pos_id.clone(),
+            PositionValue {
+                position_id: pos_id,
+                entity_id: EntityId::new(entity_id),
+                value_native: value_base,
+                value_base,
+                fx_rate: None,
+                fx_triangulated: None,
+                metric_scale: 1.0,
+                risk_metrics_complete: true,
+                risk_error: None,
+                inapplicable_metrics: Vec::new(),
+                metric_bases: Arc::default(),
+                valuation_result: None,
+            },
+        )
+    }
+
+    fn test_portfolio() -> Portfolio {
+        Portfolio::builder("ASSEMBLE_TEST")
+            .base_currency(Currency::USD)
+            .as_of(date!(2024 - 01 - 01))
+            .entity(Entity::new("ENTITY_A"))
+            .entity(Entity::new("ENTITY_B"))
+            .entity(Entity::new("ENTITY_C"))
+            .build()
+            .expect("test portfolio")
+    }
+
+    fn eval_input<'a>(
+        portfolio: &'a Portfolio,
+        market: &'a MarketContext,
+        profile: &'a EvaluationProfile,
+        pricing_options: &'a PricingOptions,
+    ) -> EvaluationInput<'a> {
+        EvaluationInput {
+            portfolio,
+            market,
+            as_of: portfolio.as_of,
+            fx_revision: None,
+            profile,
+            pricing_options,
+            execution: PositionExecution::Serial,
+            seed: None,
+        }
+    }
+
+    #[test]
+    fn assemble_valuation_empty_is_zero_and_rejects_currency_mismatch() {
+        let portfolio = test_portfolio();
+        let market = MarketContext::new();
+        let profile = EvaluationProfile::strict_metrics(&[]);
+        let pricing_options = PricingOptions::default().with_config(&FinstackConfig::default());
+        let input = eval_input(&portfolio, &market, &profile, &pricing_options);
+
+        let empty = assemble_valuation(IndexMap::new(), &input).expect("empty portfolio");
+        assert_eq!(empty.total_base_currency, Money::zero(Currency::USD));
+        assert!(empty.by_entity.is_empty());
+
+        let mismatched = IndexMap::from([test_position_value(
+            "POS_EUR",
+            "ENTITY_A",
+            Money::from((100_i64, Currency::EUR)),
+        )]);
+        let err = assemble_valuation(mismatched, &input)
+            .expect_err("EUR base value in USD portfolio must fail");
+        assert!(
+            matches!(
+                err,
+                Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: Currency::USD,
+                    actual: Currency::EUR
+                })
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn assemble_valuation_is_order_invariant_and_reconciles_entities() {
+        let portfolio = test_portfolio();
+        let market = MarketContext::new();
+        let profile = EvaluationProfile::strict_metrics(&[]);
+        let pricing_options = PricingOptions::default().with_config(&FinstackConfig::default());
+        let input = eval_input(&portfolio, &market, &profile, &pricing_options);
+
+        // Sub-minor-unit case: exact total is 12.0000000000000000000000000008
+        // (30 digits), which rounds once half-even to 12.000000000000000000000000001.
+        let sub_minor_expected = usd("12.000000000000000000000000001");
+        let sub_minor_rows = [
+            ("POS_0", "ENTITY_A", usd("6.0000000000000000000000000002")),
+            ("POS_1", "ENTITY_B", usd("6.0000000000000000000000000002")),
+            ("POS_2", "ENTITY_B", usd("0.0000000000000000000000000004")),
+        ];
+
+        let forward = assemble_valuation(
+            sub_minor_rows
+                .iter()
+                .map(|&(pos, ent, amt)| test_position_value(pos, ent, amt))
+                .collect(),
+            &input,
+        )
+        .expect("forward sub-minor valuation");
+        assert_eq!(forward.total_base_currency, sub_minor_expected);
+        assert_eq!(
+            forward
+                .by_entity
+                .keys()
+                .map(EntityId::as_str)
+                .collect::<Vec<_>>(),
+            vec!["ENTITY_A", "ENTITY_B"]
+        );
+        assert_eq!(
+            forward.by_entity["ENTITY_A"],
+            usd("6.0000000000000000000000000002")
+        );
+        assert_eq!(
+            forward.by_entity["ENTITY_B"],
+            usd("6.0000000000000000000000000006")
+        );
+        assert_eq!(
+            forward.by_entity["ENTITY_A"]
+                .checked_add(forward.by_entity["ENTITY_B"])
+                .expect("entity reconciliation"),
+            sub_minor_expected
+        );
+
+        let reverse = assemble_valuation(
+            sub_minor_rows
+                .iter()
+                .rev()
+                .map(|&(pos, ent, amt)| test_position_value(pos, ent, amt))
+                .collect(),
+            &input,
+        )
+        .expect("reverse sub-minor valuation");
+        assert_eq!(reverse.total_base_currency, sub_minor_expected);
+        assert_eq!(
+            reverse
+                .by_entity
+                .keys()
+                .map(EntityId::as_str)
+                .collect::<Vec<_>>(),
+            vec!["ENTITY_B", "ENTITY_A"]
+        );
+        assert_eq!(
+            reverse.by_entity["ENTITY_A"],
+            usd("6.0000000000000000000000000002")
+        );
+        assert_eq!(
+            reverse.by_entity["ENTITY_B"],
+            usd("6.0000000000000000000000000006")
+        );
+
+        let single_entity = assemble_valuation(
+            sub_minor_rows
+                .iter()
+                .map(|&(pos, _, amt)| test_position_value(pos, "ENTITY_A", amt))
+                .collect(),
+            &input,
+        )
+        .expect("single-entity sub-minor valuation");
+        assert_eq!(single_entity.total_base_currency, sub_minor_expected);
+        assert_eq!(single_entity.by_entity["ENTITY_A"], sub_minor_expected);
+
+        // $0.01-scale case: exact sum is 100000000000000000000000000.008, which
+        // rounds once half-even at USD minor-unit scale (2) to .01 in every order.
+        let cent_expected = usd("100000000000000000000000000.01");
+        let cent_rows = [
+            ("POS_0", "ENTITY_A", usd("100000000000000000000000000")),
+            ("POS_1", "ENTITY_B", usd("0.004")),
+            ("POS_2", "ENTITY_B", usd("0.004")),
+        ];
+
+        let cent_forward = assemble_valuation(
+            cent_rows
+                .iter()
+                .map(|&(pos, ent, amt)| test_position_value(pos, ent, amt))
+                .collect(),
+            &input,
+        )
+        .expect("forward cent-scale valuation");
+        assert_eq!(cent_forward.total_base_currency, cent_expected);
+        assert_eq!(
+            cent_forward.by_entity["ENTITY_A"],
+            usd("100000000000000000000000000")
+        );
+        assert_eq!(cent_forward.by_entity["ENTITY_B"], usd("0.008"));
+        assert_eq!(
+            cent_forward.by_entity["ENTITY_A"]
+                .checked_add(cent_forward.by_entity["ENTITY_B"])
+                .expect("cent entity reconciliation"),
+            cent_expected
+        );
+
+        let cent_reverse = assemble_valuation(
+            cent_rows
+                .iter()
+                .rev()
+                .map(|&(pos, ent, amt)| test_position_value(pos, ent, amt))
+                .collect(),
+            &input,
+        )
+        .expect("reverse cent-scale valuation");
+        assert_eq!(cent_reverse.total_base_currency, cent_expected);
+        assert_eq!(
+            cent_reverse.by_entity["ENTITY_A"],
+            usd("100000000000000000000000000")
+        );
+        assert_eq!(cent_reverse.by_entity["ENTITY_B"], usd("0.008"));
+    }
+
+    #[test]
+    fn assemble_valuation_handles_offsetting_overflow_and_rejects_unhedged_overflow() {
+        let portfolio = test_portfolio();
+        let market = MarketContext::new();
+        let profile = EvaluationProfile::strict_metrics(&[]);
+        let pricing_options = PricingOptions::default().with_config(&FinstackConfig::default());
+        let input = eval_input(&portfolio, &market, &profile, &pricing_options);
+
+        // Offsetting large positions around a cent must succeed in every order.
+        let hedged_cent = [
+            ("POS_0", "ENTITY_A", usd("10000000000000000000000000000")),
+            ("POS_1", "ENTITY_B", usd("0.01")),
+            ("POS_2", "ENTITY_C", usd("-10000000000000000000000000000")),
+        ];
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [2, 1, 0]] {
+            let valuation = assemble_valuation(
+                order
+                    .into_iter()
+                    .map(|idx| {
+                        let (pos, ent, amt) = hedged_cent[idx];
+                        test_position_value(pos, ent, amt)
+                    })
+                    .collect(),
+                &input,
+            )
+            .expect("offsetting large positions must not spuriously overflow");
+            assert_eq!(valuation.total_base_currency, usd("0.01"));
+            assert_eq!(
+                valuation.by_entity["ENTITY_A"],
+                usd("10000000000000000000000000000")
+            );
+            assert_eq!(valuation.by_entity["ENTITY_B"], usd("0.01"));
+            assert_eq!(
+                valuation.by_entity["ENTITY_C"],
+                usd("-10000000000000000000000000000")
+            );
+        }
+
+        // Transient Decimal::MAX exceedance (5e28 + 5e28 - 5e28 = 5e28) must
+        // succeed across entities and within a single entity.
+        let five_e28 = usd("50000000000000000000000000000");
+        let neg_five_e28 = usd("-50000000000000000000000000000");
+        let multi_entity = assemble_valuation(
+            IndexMap::from([
+                test_position_value("POS_0", "ENTITY_A", five_e28),
+                test_position_value("POS_1", "ENTITY_B", five_e28),
+                test_position_value("POS_2", "ENTITY_C", neg_five_e28),
+            ]),
+            &input,
+        )
+        .expect("multi-entity offsetting 5e28 sum");
+        assert_eq!(multi_entity.total_base_currency, five_e28);
+
+        let single_entity = assemble_valuation(
+            IndexMap::from([
+                test_position_value("POS_0", "ENTITY_A", five_e28),
+                test_position_value("POS_1", "ENTITY_A", five_e28),
+                test_position_value("POS_2", "ENTITY_A", neg_five_e28),
+            ]),
+            &input,
+        )
+        .expect("single-entity offsetting 5e28 sum");
+        assert_eq!(single_entity.total_base_currency, five_e28);
+        assert_eq!(single_entity.by_entity["ENTITY_A"], five_e28);
+
+        // Unhedged 1e28 + 0.01 genuinely cannot preserve USD cents and must fail.
+        let unhedged = IndexMap::from([
+            test_position_value("POS_0", "ENTITY_A", usd("10000000000000000000000000000")),
+            test_position_value("POS_1", "ENTITY_B", usd("0.01")),
+        ]);
+        let err = assemble_valuation(unhedged, &input)
+            .expect_err("unhedged 1e28 + 0.01 must fail with ConversionOverflow");
+        assert!(
+            matches!(
+                err,
+                Error::Core(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::ConversionOverflow
+                ))
+            ),
+            "unexpected error: {err:?}"
+        );
+
+        // Even when another entity offsets the portfolio total, an entity whose
+        // own subtotal (1e28 + 0.01) cannot preserve cents must still fail.
+        let entity_unhedged = IndexMap::from([
+            test_position_value("POS_0", "ENTITY_A", usd("10000000000000000000000000000")),
+            test_position_value("POS_1", "ENTITY_A", usd("0.01")),
+            test_position_value("POS_2", "ENTITY_B", usd("-10000000000000000000000000000")),
+        ]);
+        let entity_err = assemble_valuation(entity_unhedged, &input)
+            .expect_err("unrepresentable entity subtotal must fail with ConversionOverflow");
+        assert!(
+            matches!(
+                entity_err,
+                Error::Core(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::ConversionOverflow
+                ))
+            ),
+            "unexpected error: {entity_err:?}"
+        );
+    }
 }

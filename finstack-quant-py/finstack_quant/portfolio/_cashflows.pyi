@@ -467,11 +467,10 @@ class PortfolioCashflows(_FactoryOnly):
         TypeError
             If ``currency`` is not a ``Currency`` or an ISO-4217 code string.
         ValueError
-            If ``currency`` is not a valid ISO-4217 code.
+            If ``currency`` is not a valid ISO-4217 code, or summing the per-kind
+            cashflows overflows the exact decimal money range.
         PortfolioError
             If a cashflow amount's currency differs from its ladder bucket.
-        RuntimeError
-            If summing the per-kind cashflows overflows the finite float64 range.
         """
         ...
 

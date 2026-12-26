@@ -155,3 +155,75 @@ fn equity_spot_converts_any_unit_to_fractional_multiplier() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn multiplicative_bumps_reject_non_positive_multipliers_across_spot_price_curve_and_fx()
+-> Result<()> {
+    use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+
+    let as_of = date!(2025 - 01 - 01);
+    let wti = PriceCurve::builder("WTI")
+        .kind(PriceCurveKind::Price)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .base_date(as_of)
+        .knots([(0.0, 80.0), (1.0, 100.0)])
+        .interp(InterpStyle::Linear)
+        .build()?;
+    let market = MarketContext::new()
+        .insert(wti)?
+        .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"));
+
+    let equity_mapping = MarketMapping::EquitySpot {
+        tickers: vec!["SPX".into()],
+    };
+    for (size, units) in [
+        (-100.0, BumpUnits::Percent),
+        (-150.0, BumpUnits::Percent),
+        (-1.0, BumpUnits::Fraction),
+        (f64::NAN, BumpUnits::Percent),
+    ] {
+        let err = mapping_to_market_bumps(&market, &equity_mapping, size, units, as_of)
+            .expect_err("non-positive or non-finite equity multiplier must fail");
+        assert!(matches!(err, Error::Validation(_)), "{err}");
+    }
+    let valid_equity =
+        mapping_to_market_bumps(&market, &equity_mapping, -99.0, BumpUnits::Percent, as_of)?;
+    let (_, spec) = valid_equity[0]
+        .target_and_spec()
+        .expect("equity scalar bump");
+    assert!((spec.value - 0.01).abs() < 1e-12);
+
+    let price_curve_mapping = MarketMapping::CurveParallel {
+        curve_ids: vec![CurveId::new("WTI")],
+        units: BumpUnits::Percent,
+    };
+    for size in [-100.0, -150.0, f64::NAN] {
+        let err = mapping_to_market_bumps(
+            &market,
+            &price_curve_mapping,
+            size,
+            BumpUnits::Percent,
+            as_of,
+        )
+        .expect_err("non-positive or non-finite price-curve multiplier must fail");
+        assert!(matches!(err, Error::Validation(_)), "{err}");
+        assert!(err.to_string().contains("WTI"), "{err}");
+    }
+
+    let fx_mapping = MarketMapping::FxRate {
+        pair: (Currency::EUR, Currency::USD),
+    };
+    for (size, units) in [
+        (-100.0, BumpUnits::Percent),
+        (-150.0, BumpUnits::Percent),
+        (f64::NAN, BumpUnits::Percent),
+        (1e307, BumpUnits::Fraction),
+    ] {
+        let err = mapping_to_market_bumps(&market, &fx_mapping, size, units, as_of)
+            .expect_err("non-positive or overflowing FX multiplier must fail");
+        assert!(matches!(err, Error::Validation(_)), "{err}");
+    }
+
+    Ok(())
+}

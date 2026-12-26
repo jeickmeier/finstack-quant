@@ -1,5 +1,5 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Optimization result envelope, trade-list derivation, and portfolio rebalancing.
+
 use super::types::{SLACK_TOL, WEIGHT_TOL};
 use super::universe::CandidatePosition;
 use crate::Portfolio;
@@ -164,10 +164,11 @@ pub struct PortfolioOptimizationResult {
     #[serde(with = "slack_values")]
     #[schemars(with = "IndexMap<String, finstack_quant_core::wire::NonFiniteF64Wire>")]
     pub constraint_slacks: IndexMap<String, f64>,
-    /// Names of the approximately binding constraints (slack within
-    /// `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
-    /// in slack order, including any position held at a declared weight bound
-    /// (`position_limits[BBB].max`); empty for an infeasible solve.
+    /// Names of the approximately binding constraints (slack within the row's
+    /// scale-aware feasibility tolerance of zero, stored as canonical `0.0` in
+    /// `constraint_slacks`), in slack order, including any position held at a
+    /// declared weight bound (`position_limits[BBB].max`); empty for an
+    /// infeasible solve.
     pub binding_constraints: Vec<String>,
     /// Positions whose pricing failed, so that their PV came from the PV-only
     /// fallback and they reported no metrics: any metric the problem reads
@@ -331,26 +332,29 @@ pub(crate) fn trade_list(
         })
         .collect();
 
-    trades.sort_by(|a, b| {
-        b.delta_quantity
-            .abs()
-            .partial_cmp(&a.delta_quantity.abs())
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    trades.sort_by(|a, b| b.delta_quantity.abs().total_cmp(&a.delta_quantity.abs()));
 
     trades
 }
 
-/// Names of the constraints whose slack is approximately zero, in slack
-/// order, with each such slack set to exactly `0.0`.
+/// Names of the constraints whose slack is within their binding tolerance of
+/// zero, in slack order, with each such slack set to exactly `0.0`.
 ///
-/// A slack inside `SLACK_TOL` is solver rounding, not room left, so the
-/// stored value reads zero for every binding constraint. See
-/// `optimization::types::SLACK_TOL` for the rationale behind the chosen scale.
-pub(crate) fn binding_constraint_names(slacks: &mut IndexMap<String, f64>) -> Vec<String> {
+/// Each constraint uses its per-row scale-aware tolerance from `tolerances`
+/// (falling back to [`SLACK_TOL`] when absent), matching post-solve primal
+/// feasibility verification. Any finite slack with `slack.abs() <= tol` is
+/// treated as solver rounding and clamped to `+0.0`; non-finite slacks (`NaN`,
+/// `±inf`) are left untouched and never marked binding.
+pub(crate) fn binding_constraint_names(
+    slacks: &mut IndexMap<String, f64>,
+    tolerances: &IndexMap<String, f64>,
+) -> Vec<String> {
     slacks
         .iter_mut()
-        .filter(|(_, slack)| slack.abs() < SLACK_TOL)
+        .filter(|(name, slack)| {
+            let tol = tolerances.get(name.as_str()).copied().unwrap_or(SLACK_TOL);
+            slack.is_finite() && slack.abs() <= tol
+        })
         .map(|(name, slack)| {
             *slack = 0.0;
             name.clone()
@@ -382,8 +386,17 @@ pub(crate) fn binding_constraint_names(slacks: &mut IndexMap<String, f64>) -> Ve
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] if the solution is not feasible, and
-/// propagates position-construction and portfolio validation failures.
+/// Returns [`Error::InvalidInput`] if:
+/// - the solution is not feasible;
+/// - `result.implied_quantities` or `result.optimal_weights` names a position ID
+///   that is neither in `portfolio` nor in `candidates`;
+/// - any optimal weight is non-finite; or
+/// - any existing or candidate implied quantity fails position quantity
+///   validation (non-finite or out-of-range `PositionUnit::Percentage`,
+///   including candidates below `WEIGHT_TOL`).
+///
+/// Propagates position-construction and portfolio validation failures (including
+/// pre-existing invalid book memberships on `portfolio`).
 pub fn rebalance(
     mut portfolio: Portfolio,
     candidates: &[CandidatePosition],
@@ -395,15 +408,54 @@ pub fn rebalance(
         ));
     }
 
-    for position in &mut portfolio.positions {
-        if let Some(qty) = result.implied_quantities.get(&position.position_id) {
-            position.quantity = *qty;
+    // Validate the incoming portfolio before `set_positions` rebuilds book
+    // memberships so pre-existing broken book references fail closed.
+    portfolio.validate()?;
+
+    let known = |id: &PositionId| {
+        portfolio.get_position(id.as_str()).is_some() || candidates.iter().any(|c| &c.id == id)
+    };
+    if let Some(unknown) = result
+        .implied_quantities
+        .keys()
+        .chain(result.optimal_weights.keys())
+        .find(|id| !known(id))
+    {
+        return Err(Error::invalid_input(format!(
+            "optimization result names position '{unknown}', which is neither in the portfolio \
+             nor a trade-universe candidate"
+        )));
+    }
+
+    for (position_id, &weight) in &result.optimal_weights {
+        if !weight.is_finite() {
+            return Err(Error::invalid_input(format!(
+                "optimization result has non-finite optimal weight ({weight}) for position '{position_id}'"
+            )));
         }
     }
+
+    let mut updated_positions = portfolio.positions().to_vec();
+    for position in &mut updated_positions {
+        if let Some(&qty) = result.implied_quantities.get(&position.position_id) {
+            position.quantity = qty;
+        }
+    }
+
     for candidate in candidates {
         let Some(target_qty) = result.implied_quantities.get(&candidate.id).copied() else {
             continue;
         };
+        // Validate candidate quantity before skipping small target weights so
+        // NaN/Inf or out-of-range percentage quantities cannot bypass checks.
+        crate::position::validate_position_quantity(target_qty, candidate.unit).map_err(|err| {
+            match err {
+                Error::InvalidInput(msg) => {
+                    Error::invalid_input(format!("{msg} (position_id: {})", candidate.id))
+                }
+                other => other,
+            }
+        })?;
         let target_weight = result
             .optimal_weights
             .get(&candidate.id)
@@ -426,9 +478,10 @@ pub fn rebalance(
             candidate.unit,
         )?;
         position.attributes = candidate.attributes.clone();
-        portfolio.add_position(position)?;
+        updated_positions.push(position);
     }
 
+    portfolio.set_positions(updated_positions)?;
     portfolio.validate()?;
     Ok(portfolio)
 }
@@ -490,7 +543,7 @@ mod tests {
         slacks.insert("budget".to_string(), 1.1102230246251565e-16);
         slacks.insert("floor".to_string(), -5e-7);
         slacks.insert("cap".to_string(), 0.25);
-        let names = binding_constraint_names(&mut slacks);
+        let names = binding_constraint_names(&mut slacks, &IndexMap::new());
         assert_eq!(names, vec!["budget".to_string(), "floor".to_string()]);
         assert_eq!(slacks["budget"].to_bits(), 0.0_f64.to_bits());
         assert_eq!(slacks["floor"].to_bits(), 0.0_f64.to_bits());
@@ -498,11 +551,63 @@ mod tests {
     }
 
     #[test]
+    fn binding_constraint_names_uses_per_constraint_tolerances_and_clamps_inclusive_boundary() {
+        let mut slacks = IndexMap::new();
+        slacks.insert("institutional_ge".to_string(), -1.907_349e-6);
+        slacks.insert("exact_neg_tol".to_string(), -1.0);
+        slacks.insert("exact_pos_tol".to_string(), 1.0);
+        slacks.insert("neg_zero".to_string(), -0.0);
+        slacks.insert("outside_tol".to_string(), 1.000_001);
+        slacks.insert("fallback_exact_neg".to_string(), -SLACK_TOL);
+        slacks.insert("fallback_outside".to_string(), 2.0 * SLACK_TOL);
+        slacks.insert("vacuous_nan".to_string(), f64::NAN);
+        slacks.insert("overflow_inf".to_string(), f64::INFINITY);
+
+        let mut tolerances = IndexMap::new();
+        tolerances.insert("institutional_ge".to_string(), 1.0);
+        tolerances.insert("exact_neg_tol".to_string(), 1.0);
+        tolerances.insert("exact_pos_tol".to_string(), 1.0);
+        tolerances.insert("neg_zero".to_string(), 1.0);
+        tolerances.insert("outside_tol".to_string(), 1.0);
+        tolerances.insert("vacuous_nan".to_string(), 1.0);
+        tolerances.insert("overflow_inf".to_string(), f64::INFINITY);
+
+        let names = binding_constraint_names(&mut slacks, &tolerances);
+        assert_eq!(
+            names,
+            vec![
+                "institutional_ge".to_string(),
+                "exact_neg_tol".to_string(),
+                "exact_pos_tol".to_string(),
+                "neg_zero".to_string(),
+                "fallback_exact_neg".to_string(),
+            ]
+        );
+        for binding in [
+            "institutional_ge",
+            "exact_neg_tol",
+            "exact_pos_tol",
+            "neg_zero",
+            "fallback_exact_neg",
+        ] {
+            assert_eq!(
+                slacks[binding].to_bits(),
+                0.0_f64.to_bits(),
+                "{binding} must clamp to exact +0.0"
+            );
+        }
+        assert_eq!(slacks["outside_tol"], 1.000_001);
+        assert_eq!(slacks["fallback_outside"], 2.0 * SLACK_TOL);
+        assert!(slacks["vacuous_nan"].is_nan());
+        assert!(slacks["overflow_inf"].is_infinite() && slacks["overflow_inf"].is_sign_positive());
+    }
+
+    #[test]
     fn binding_constraints_read_the_stored_names() {
         let mut solved = result();
         assert_eq!(solved.binding_constraints(), vec![("budget", 0.0)]);
         assert_eq!(
-            binding_constraint_names(&mut solved.constraint_slacks.clone()),
+            binding_constraint_names(&mut solved.constraint_slacks.clone(), &IndexMap::new()),
             solved.binding_constraints
         );
 
@@ -578,6 +683,187 @@ mod tests {
         let feasible = serde_json::to_value(result()).expect("serialize");
         assert_eq!(feasible["objective_value"], serde_json::json!(1.0));
         assert_eq!(feasible["turnover"], serde_json::json!(0.0));
+    }
+
+    #[test]
+    fn rebalance_bumps_state_id_preserves_books_and_validates_inputs() {
+        use crate::book::{Book, BookId};
+        use crate::position::PositionUnit;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        let as_of = date!(2024 - 01 - 01);
+        let eq_a = Equity::new("EQ_A", "EQ_A", Currency::USD, "USD").with_quoted_spot(100.0);
+        let eq_c = Equity::new("EQ_C", "EQ_C", Currency::USD, "USD").with_quoted_spot(50.0);
+        let mut pos_a = Position::new(
+            "POS_A",
+            "ENT_A",
+            "EQ_A",
+            Arc::new(eq_a),
+            2.0,
+            PositionUnit::Units,
+        )
+        .expect("pos_a");
+        pos_a.book_id = Some(BookId::new("BOOK_CORE"));
+
+        let portfolio = Portfolio::builder("REBAL_TEST")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENT_A"))
+            .book(Book::new("BOOK_CORE", Some("Core Book".to_string())))
+            .position(pos_a)
+            .tag("desk", "macro")
+            .build()
+            .expect("portfolio builds");
+        let original_state_id = portfolio.evaluation_state_id;
+
+        // 1. Existing-only rebalance bumps evaluation_state_id and preserves book/tags/entities.
+        let mut ok_res = result();
+        ok_res.optimal_weights = IndexMap::from([(PositionId::new("POS_A"), 1.0)]);
+        ok_res.implied_quantities = IndexMap::from([(PositionId::new("POS_A"), 3.5)]);
+        let rebalanced = rebalance(portfolio.clone(), &[], &ok_res).expect("rebalance succeeds");
+        assert_ne!(
+            rebalanced.evaluation_state_id, original_state_id,
+            "rebalance must bump evaluation_state_id even when no candidates are added"
+        );
+        assert_eq!(rebalanced.positions[0].quantity, 3.5);
+        assert_eq!(
+            rebalanced.tags.get("desk").map(String::as_str),
+            Some("macro")
+        );
+        assert_eq!(
+            rebalanced
+                .books
+                .get(&BookId::new("BOOK_CORE"))
+                .expect("book preserved")
+                .position_ids,
+            vec![PositionId::new("POS_A")]
+        );
+
+        // 2. Unknown position ID in implied_quantities or optimal_weights is rejected directly.
+        let mut bad_unknown = ok_res.clone();
+        bad_unknown
+            .implied_quantities
+            .insert(PositionId::new("GHOST"), 1.0);
+        let err = rebalance(portfolio.clone(), &[], &bad_unknown)
+            .expect_err("unknown implied_quantities ID must fail");
+        assert!(
+            matches!(err, Error::InvalidInput(_)) && err.to_string().contains("GHOST"),
+            "{err}"
+        );
+
+        let mut bad_unknown_w = ok_res.clone();
+        bad_unknown_w
+            .optimal_weights
+            .insert(PositionId::new("GHOST_W"), 0.5);
+        let err = rebalance(portfolio.clone(), &[], &bad_unknown_w)
+            .expect_err("unknown optimal_weights ID must fail");
+        assert!(
+            matches!(err, Error::InvalidInput(_)) && err.to_string().contains("GHOST_W"),
+            "{err}"
+        );
+
+        // 3. Non-finite optimal_weight is rejected.
+        let mut bad_weight = ok_res.clone();
+        bad_weight
+            .optimal_weights
+            .insert(PositionId::new("POS_A"), f64::NAN);
+        let err = rebalance(portfolio.clone(), &[], &bad_weight)
+            .expect_err("non-finite optimal_weight must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err}");
+
+        // 4. Candidate quantity validation runs BEFORE WEIGHT_TOL skip:
+        //    target_weight = 0.0 with NaN or 150% Percentage quantity MUST fail.
+        let cand_pct = CandidatePosition::new(
+            "CAND_PCT",
+            "ENT_A",
+            Arc::new(eq_c),
+            PositionUnit::Percentage,
+        );
+        for bad_qty in [f64::NAN, f64::INFINITY, 150.0, -100.01] {
+            let mut bad_cand_res = ok_res.clone();
+            bad_cand_res
+                .optimal_weights
+                .insert(PositionId::new("CAND_PCT"), 0.0);
+            bad_cand_res
+                .implied_quantities
+                .insert(PositionId::new("CAND_PCT"), bad_qty);
+            let err = rebalance(
+                portfolio.clone(),
+                std::slice::from_ref(&cand_pct),
+                &bad_cand_res,
+            )
+            .expect_err("invalid skipped candidate quantity must fail");
+            assert!(
+                matches!(err, Error::InvalidInput(_)) && err.to_string().contains("CAND_PCT"),
+                "bad_qty={bad_qty}: {err}"
+            );
+        }
+
+        // 5. Pre-existing invalid book membership must fail closed (not be silently healed).
+        let mut broken = portfolio;
+        broken
+            .books
+            .get_mut(&BookId::new("BOOK_CORE"))
+            .expect("book")
+            .position_ids
+            .push(PositionId::new("MISSING_POS"));
+        let err = rebalance(broken, &[], &ok_res)
+            .expect_err("pre-existing broken book membership must fail rebalance");
+        assert!(err.to_string().contains("MISSING_POS"), "{err}");
+    }
+
+    #[test]
+    fn trade_list_sort_uses_total_order_and_preserves_insertion_order_on_ties() {
+        use crate::position::PositionUnit;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        let as_of = date!(2024 - 01 - 01);
+        let mk_pos = |id: &str| {
+            Position::new(
+                id,
+                "ENT_A",
+                id,
+                Arc::new(Equity::new(id, id, Currency::USD, "USD").with_quoted_spot(100.0)),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("pos")
+        };
+        let portfolio = Portfolio::builder("TIE_SORT")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENT_A"))
+            .position(mk_pos("FIRST_TIE"))
+            .position(mk_pos("SECOND_TIE"))
+            .position(mk_pos("BIGGER"))
+            .build()
+            .expect("portfolio");
+
+        let current_w = IndexMap::from([
+            (PositionId::new("FIRST_TIE"), 0.3),
+            (PositionId::new("SECOND_TIE"), 0.3),
+            (PositionId::new("BIGGER"), 0.4),
+        ]);
+        let optimal_w = IndexMap::from([
+            (PositionId::new("FIRST_TIE"), 0.4),
+            (PositionId::new("SECOND_TIE"), 0.2),
+            (PositionId::new("BIGGER"), 0.4 + 0.1),
+        ]);
+        let implied_q = IndexMap::from([
+            (PositionId::new("FIRST_TIE"), 3.0),   // delta = +2.0
+            (PositionId::new("SECOND_TIE"), -1.0), // delta = -2.0 (tie with FIRST_TIE)
+            (PositionId::new("BIGGER"), 6.0),      // delta = +5.0
+        ]);
+
+        let trades = trade_list(&portfolio, &[], &current_w, &optimal_w, &implied_q);
+        let ids: Vec<&str> = trades.iter().map(|t| t.position_id.as_str()).collect();
+        assert_eq!(ids, vec!["BIGGER", "FIRST_TIE", "SECOND_TIE"]);
     }
 }
 

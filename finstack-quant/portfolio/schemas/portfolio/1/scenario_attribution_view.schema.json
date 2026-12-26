@@ -2817,7 +2817,7 @@
       "type": "object"
     },
     "ScenarioRevalueView": {
-      "description": "Scenario-and-revalue view returned by binding surfaces.\n\nThis pre-1.0 API intentionally has no alias under its former\npersistence-implying name:\n\n```compile_fail\nuse finstack_quant_portfolio::scenarios::ScenarioRevalueEnvelope;\n```",
+      "description": "Stressed portfolio valuation paired with its scenario application report.",
       "properties": {
         "report": {
           "$ref": "#/$defs/ApplicationReport",

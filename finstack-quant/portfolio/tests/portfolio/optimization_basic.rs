@@ -317,15 +317,16 @@ fn optimize_partial_trade_universe_keeps_excluded_positions_fixed() {
     assert!((candidate_weight - 0.2).abs() < 1.0e-9);
 }
 
-/// A `ValueWeightedAverage` bound is linearized as `Σ_F wᵢ(mᵢ − rhs) OP 0`,
-/// the multiply-through form of `average OP rhs`, which flips its inequality
-/// sense when the filtered weight sum `Σ_F wᵢ` goes negative (dividing by a
-/// negative quantity reverses the inequality). Here the basket average is 1,
-/// the floor demands ≥ 2, yet a net-short filtered holding "satisfies" the
-/// flipped row — the optimizer must fail loudly instead of reporting
-/// Optimal for a bound that enforced the opposite of what was asked.
+/// A `ValueWeightedAverage` bound is linearized as `Σ_F wᵢ(mᵢ − rhs) OP 0`
+/// paired with an explicit `Σ_F wᵢ >= 0` LP row so long-short books cannot
+/// flip the inequality sense by taking a net-short filtered holding.
+///
+/// Here `POS_SHORT` has default box `[-1, 0]` and metric `1.0` with floor `>= 2.0`.
+/// Adding `w_short >= 0` pins `w_short = 0.0`, leaving `w_long = 0.5` as the
+/// unique valid optimum (with the vacuous `short_avg` slack reported as `NaN`).
 #[test]
-fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
+fn value_weighted_average_bound_enforces_non_negative_filtered_weight_sum() {
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
     let as_of = base_date();
     let long_pos = Position::new(
         "POS_LONG",
@@ -355,12 +356,6 @@ fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
         .build()
         .expect("portfolio should build");
 
-    // The short basket's metric is a constant 1.0 and the floor demands an
-    // average >= 2 — no positive holding can satisfy it. The linearized row
-    // `w_short * (1 - 2) >= 0` is instead satisfied by w_short <= 0, so the
-    // solver happily drives the short negative (budget 0.5 forces
-    // w_long = 1, w_short = -0.5) while the true basket average (1.0)
-    // violates the requested floor.
     let mut problem = PortfolioOptimizationProblem::new(
         portfolio,
         Objective::Maximize(MetricExpr::WeightedSum {
@@ -368,8 +363,6 @@ fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
             filter: Some(PositionFilter::ByPositionIds(vec!["POS_LONG".into()])),
         }),
     );
-    // Replace the default Budget { rhs: 1.0 } — the net-short book needs a
-    // 0.5 budget so the short leg can go negative while the long maxes out.
     problem.constraints = vec![
         Constraint::Budget { rhs: 0.5 },
         Constraint::MetricBound {
@@ -383,13 +376,140 @@ fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
         },
     ];
 
-    let error = optimize(&problem, &market_with_usd(), &FinstackConfig::default())
-        .expect_err("negative filtered weight sum must fail loudly");
-    let message = error.to_string();
+    let result = optimize(&problem, &market_with_usd(), &FinstackConfig::default())
+        .expect("explicit Σ_F w_i >= 0 row prevents sign flip cleanly");
+    assert_eq!(result.status, OptimizationStatus::Optimal);
+    assert!((result.optimal_weights["POS_LONG"] - 0.5).abs() < 1e-6);
+    assert!(result.optimal_weights["POS_SHORT"].abs() < 1e-6);
     assert!(
-        message.contains("short_avg") && message.contains("weight sum"),
-        "error should name the constraint and the flipped weight sum: {message}"
+        result.constraint_slacks["short_avg"].is_nan(),
+        "vacuous zero-weight VWA basket must report NaN slack"
     );
+
+    // Pinning POS_SHORT strictly negative [-0.5, -0.2] makes the explicit
+    // Σ_F w_i >= 0 row infeasible rather than returning a sign-flipped optimum.
+    let mut pinned = problem;
+    pinned.constraints.push(Constraint::WeightBounds {
+        label: Some("pin_short".to_string()),
+        filter: PositionFilter::ByPositionIds(vec!["POS_SHORT".into()]),
+        min: -0.5,
+        max: -0.2,
+    });
+    let infeasible = optimize(&pinned, &market_with_usd(), &FinstackConfig::default())
+        .expect("solver returns structured Infeasible status");
+    assert_eq!(infeasible.status, OptimizationStatus::Infeasible);
+}
+
+/// Verify `ValueWeightedAverage` bounds on a long-short basket (`w_A, w_B in [-1, 1]`):
+/// 1. When `w_C in [0, 1.5]` allows a tempting negative-denominator corner
+///    (`w_C = 1.5, w_A = -0.25, w_B = -0.25`, `pref = 2.75`, `denom = -0.5 < 0`),
+///    the explicit `Σ_F wᵢ >= 0` LP row blocks that corner and pins the optimum
+///    to `w_A = 0, w_B = 0, w_C = 1.0`, `pref = 2.0`, with vacuous `NaN` slack.
+/// 2. When `w_C in [0, 0.5]` forces `w_A + w_B = 1 - w_C >= 0.5 > 0`, the VWA cap
+///    binds cleanly at `w_A = 0.25, w_B = 0.25, w_C = 0.5`, `pref = 1.25`, `slack = 0.0`.
+#[test]
+fn value_weighted_average_bound_finds_positive_denominator_optimum_on_long_short_book() {
+    use finstack_quant_portfolio::optimization::OptimizationStatus;
+    let as_of = base_date();
+    let mk_pos = |id: &str, metric: f64, pref: f64| {
+        Position::new(
+            id,
+            "ENTITY_A",
+            id,
+            Arc::new(share(id, 100.0)),
+            1.0,
+            PositionUnit::Units,
+        )
+        .expect("pos")
+        .with_attribute("metric", metric)
+        .with_attribute("pref", pref)
+    };
+    let portfolio = Portfolio::builder("VWA_LONG_SHORT_OPT")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(finstack_quant_portfolio::types::Entity::new("ENTITY_A"))
+        .position(mk_pos("A", 3.0, 1.0))
+        .position(mk_pos("B", 1.0, 0.0))
+        .position(mk_pos("C", 0.0, 2.0))
+        .build()
+        .expect("portfolio");
+
+    let build_problem = |c_max: f64| {
+        let mut problem = PortfolioOptimizationProblem::new(
+            portfolio.clone(),
+            Objective::Maximize(MetricExpr::WeightedSum {
+                metric: PerPositionMetric::Attribute("pref".to_string()),
+                filter: None,
+            }),
+        );
+        problem.constraints = vec![
+            Constraint::Budget { rhs: 1.0 },
+            Constraint::WeightBounds {
+                label: Some("ab_long_short".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["A".into(), "B".into()]),
+                min: -1.0,
+                max: 1.0,
+            },
+            Constraint::WeightBounds {
+                label: Some("c_cap".to_string()),
+                filter: PositionFilter::ByPositionIds(vec!["C".into()]),
+                min: 0.0,
+                max: c_max,
+            },
+            Constraint::MetricBound {
+                label: Some("ab_avg".to_string()),
+                metric: MetricExpr::ValueWeightedAverage {
+                    metric: PerPositionMetric::Attribute("metric".to_string()),
+                    filter: Some(PositionFilter::ByPositionIds(vec!["A".into(), "B".into()])),
+                },
+                op: finstack_quant_portfolio::optimization::Inequality::Le,
+                rhs: 2.0,
+            },
+        ];
+        problem
+    };
+
+    // Case 1: Negative-denominator trap blocked (`c_cap` in [0, 1.5]).
+    // Maximize `w_A + 2*w_C` subject to `w_A + w_B + w_C = 1`, `w_A, w_B in [-1, 1]`,
+    // `w_C in [0, 1.5]`, and `VWA(metric over {A, B}) <= 2.0` (`w_A <= w_B`).
+    // Without `w_A + w_B >= 0`, the LP takes `w_C = 1.5, w_A = -0.25, w_B = -0.25`
+    // (`pref = 2.75`, `denom = -0.5 < 0`). With `w_A + w_B >= 0` enforced,
+    // `w_A + 2*w_C = 2 - w_A - 2*w_B <= 2` is uniquely maximized at
+    // `w_A = 0.0, w_B = 0.0, w_C = 1.0`, `pref = 2.0`, `denom = 0.0` (`NaN` slack).
+    let blocked = optimize(
+        &build_problem(1.5),
+        &market_with_usd(),
+        &FinstackConfig::default(),
+    )
+    .expect("explicit Σ_F w_i >= 0 row must block negative-denominator trap");
+    assert_eq!(blocked.status, OptimizationStatus::Optimal);
+    assert!(blocked.optimal_weights["A"].abs() < 1e-6);
+    assert!(blocked.optimal_weights["B"].abs() < 1e-6);
+    assert!((blocked.optimal_weights["C"] - 1.0).abs() < 1e-6);
+    assert!((blocked.objective_value - 2.0).abs() < 1e-6);
+    assert!(
+        blocked.constraint_slacks["ab_avg"].is_nan(),
+        "zero-denominator VWA bound must report NaN slack, got {}",
+        blocked.constraint_slacks["ab_avg"]
+    );
+
+    // Case 2: Positive-denominator binding optimum (`c_cap` in [0, 0.5]).
+    // Here `w_C <= 0.5` forces `w_A + w_B = 1.0 - w_C >= 0.5 > 0` on the long-short
+    // basket `w_A, w_B in [-1, 1]`. Maximizing `w_A + 2*w_C` subject to `w_A <= w_B`
+    // binds at `w_A = 0.25, w_B = 0.25, w_C = 0.5` (`pref = 1.25`, basket average
+    // `(0.25*3 + 0.25*1)/0.5 = 2.0`, `slack = 0.0`).
+    let binding = optimize(
+        &build_problem(0.5),
+        &market_with_usd(),
+        &FinstackConfig::default(),
+    )
+    .expect("positive-denominator optimum must succeed");
+    assert_eq!(binding.status, OptimizationStatus::Optimal);
+    assert!((binding.optimal_weights["A"] - 0.25).abs() < 1e-6);
+    assert!((binding.optimal_weights["B"] - 0.25).abs() < 1e-6);
+    assert!((binding.optimal_weights["C"] - 0.5).abs() < 1e-6);
+    assert!((binding.objective_value - 1.25).abs() < 1e-6);
+    assert_eq!(binding.constraint_slacks["ab_avg"], 0.0);
 }
 
 /// `PvBase` in an aggregated objective must be rejected when candidate

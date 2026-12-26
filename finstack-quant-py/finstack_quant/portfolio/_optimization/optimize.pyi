@@ -103,7 +103,7 @@ def rebalance_from_spec(
     ------
     PortfolioError
         If the solution is infeasible, the result names a position that is
-        neither in the spec portfolio nor a trade-universe candidate (a result
+        neither in the portfolio nor a trade-universe candidate (a result
         paired with the wrong spec), or portfolio validation fails.
 
     Examples
@@ -130,7 +130,7 @@ def rebalance_from_spec(
     >>> try:
     ...     rebalance_from_spec(spec, foreign)
     ... except PortfolioError as exc:
-    ...     print("neither in the spec portfolio" in str(exc))
+    ...     print("neither in the portfolio" in str(exc))
     True
     """
     ...

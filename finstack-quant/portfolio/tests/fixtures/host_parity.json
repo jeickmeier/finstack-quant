@@ -467,7 +467,15 @@
           "risk_contribution": 0.2
         }
       ],
-      "position_residual_contributions": []
+      "position_residual_contributions": [
+        {
+          "position_id": "POS1",
+          "residual_variance": 0.4,
+          "source": {
+            "kind": "other"
+          }
+        }
+      ]
     },
     "twrr_returns": [
       0.05,
@@ -569,7 +577,7 @@
         "scenario_id": "up_10bp",
         "pnl": {
           "total": {
-            "amount": "-1487.4153790397",
+            "amount": "-1487.41537904",
             "currency": "USD"
           },
           "by_position": {
@@ -583,7 +591,7 @@
             }
           },
           "base_value": {
-            "amount": "3000227.8208109117",
+            "amount": "3000227.8208109116",
             "currency": "USD"
           }
         },
@@ -654,7 +662,7 @@
             }
           },
           "base_value": {
-            "amount": "3000227.8208109117",
+            "amount": "3000227.8208109116",
             "currency": "USD"
           }
         },
@@ -1085,7 +1093,7 @@
       }
     ],
     "attribution_reconciliation_check": {
-      "closure_error": -2.2737367544323206e-13,
+      "closure_error": 0.0,
       "is_reconciled": true,
       "tolerance": 1e-06
     },
@@ -1172,11 +1180,6 @@
             "position_id": "POS-0",
             "factor_id": "usd_rates",
             "risk_contribution": 0.24594464983546807
-          },
-          {
-            "position_id": "POS-1",
-            "factor_id": "usd_rates",
-            "risk_contribution": -0.0
           }
         ],
         "position_residual_contributions": []
@@ -1213,9 +1216,9 @@
       "by_position": [
         {
           "position_id": "POS1",
-          "factor_total": 0.30000000000000004,
-          "idiosyncratic": 0.0,
-          "total": 0.30000000000000004
+          "factor_total": 0.3,
+          "idiosyncratic": 0.4,
+          "total": 0.7
         }
       ]
     },

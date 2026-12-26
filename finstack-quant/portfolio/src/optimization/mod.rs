@@ -1,5 +1,3 @@
-#![allow(clippy::module_name_repetitions)]
-
 //! Portfolio optimization on top of valuations.
 //!
 //! This module provides a deterministic, metric‑driven portfolio optimization

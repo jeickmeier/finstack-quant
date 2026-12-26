@@ -6,6 +6,7 @@ use crate::fi_attribution::FiReportingBasis;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::elementary;
+use finstack_quant_core::math::stats::exact::rational_to_f64;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
@@ -49,15 +50,13 @@ pub(crate) fn checked_size(value: &BigRational, label: &str) -> Result<()> {
     Ok(())
 }
 
-/// Project an exact rational once to finite binary64, rejecting nonzero underflow.
+/// Project an exact rational once to finite binary64, rejecting nonzero underflow
+/// and rationals exceeding the attribution bit-length bound.
 pub(crate) fn project_f64(number: &BigRational, label: &str) -> Result<f64> {
     checked_size(number, label)?;
-    number
-        .to_f64()
-        .filter(|output| output.is_finite() && (*output != 0.0 || number.is_zero()))
-        .ok_or_else(|| {
-            Error::invalid_input(format!("{label} output cannot be represented as binary64"))
-        })
+    rational_to_f64(number).map_err(|_| {
+        Error::invalid_input(format!("{label} output cannot be represented as binary64"))
+    })
 }
 
 /// Require a valid date span and explicit reporting basis strings.
@@ -152,13 +151,36 @@ pub(crate) struct CarinoExactPeriod<const N: usize> {
     pub(crate) rows: Vec<[BigRational; N]>,
 }
 
+/// Projected Carino-linked effects and exact-summed total for a single row.
+pub(crate) struct CarinoLinkedRow<const N: usize> {
+    pub(crate) effects: [f64; N],
+    pub(crate) total: f64,
+}
+
 /// Projected Carino-linked outputs from [`carino_link_exact`].
 pub(crate) struct CarinoLinkedExact<const N: usize> {
     pub(crate) portfolio_return_compounded: f64,
     pub(crate) benchmark_return_compounded: f64,
     pub(crate) active_return_compounded: f64,
-    pub(crate) rows: Vec<[f64; N]>,
+    pub(crate) rows: Vec<CarinoLinkedRow<N>>,
     pub(crate) totals: [f64; N],
+}
+
+/// Projected Carino-linked horizon totals and compounded returns from
+/// [`carino_link_totals_exact`], for callers that do not publish per-row outputs.
+pub(crate) struct CarinoLinkedTotals<const N: usize> {
+    pub(crate) portfolio_return_compounded: f64,
+    pub(crate) benchmark_return_compounded: f64,
+    pub(crate) active_return_compounded: f64,
+    pub(crate) totals: [f64; N],
+}
+
+struct CarinoReconciledExact<const N: usize> {
+    portfolio_growth: BigRational,
+    benchmark_growth: BigRational,
+    active: BigRational,
+    acc: Vec<[BigRational; N]>,
+    totals_exact: [BigRational; N],
 }
 
 /// Evaluate exact Carino logarithmic secant `(ln a - ln b) / (a - b)` for
@@ -196,11 +218,10 @@ fn carino_exact_secant(label: &str, a: &BigRational, b: &BigRational) -> Result<
     Ok(exact_f64(ln_ratio, label, "Carino log coefficient")? / gap)
 }
 
-/// Link verified single-period exact returns and effects across a horizon.
-pub(crate) fn carino_link_exact<const N: usize>(
+fn accumulate_and_reconcile_carino<const N: usize>(
     label: &str,
     periods: &[CarinoExactPeriod<N>],
-) -> Result<CarinoLinkedExact<N>> {
+) -> Result<CarinoReconciledExact<N>> {
     let Some(first) = periods.first() else {
         return Err(Error::invalid_input(format!(
             "{label} Carino linking requires at least one period"
@@ -250,17 +271,11 @@ pub(crate) fn carino_link_exact<const N: usize>(
     }
 
     let mut totals_exact: [BigRational; N] = std::array::from_fn(|_| BigRational::zero());
-    let mut projected_rows = Vec::with_capacity(row_count);
     for row_effects in &acc {
         for (total, effect) in totals_exact.iter_mut().zip(row_effects.iter()) {
             *total += effect;
             checked_size(total, label)?;
         }
-        let mut projected_row = [0.0; N];
-        for (dst, effect) in projected_row.iter_mut().zip(row_effects.iter()) {
-            *dst = project_f64(effect, label)?;
-        }
-        projected_rows.push(projected_row);
     }
 
     let reconstructed = totals_exact.iter().sum::<BigRational>();
@@ -273,16 +288,166 @@ pub(crate) fn carino_link_exact<const N: usize>(
         )));
     }
 
+    Ok(CarinoReconciledExact {
+        portfolio_growth,
+        benchmark_growth,
+        active,
+        acc,
+        totals_exact,
+    })
+}
+
+fn project_carino_totals<const N: usize>(
+    label: &str,
+    portfolio_growth: &BigRational,
+    benchmark_growth: &BigRational,
+    active: &BigRational,
+    totals_exact: &[BigRational; N],
+) -> Result<CarinoLinkedTotals<N>> {
     let mut projected_totals = [0.0; N];
     for (dst, total) in projected_totals.iter_mut().zip(totals_exact.iter()) {
         *dst = project_f64(total, label)?;
     }
 
-    Ok(CarinoLinkedExact {
+    Ok(CarinoLinkedTotals {
         portfolio_return_compounded: project_f64(&(portfolio_growth - BigRational::one()), label)?,
         benchmark_return_compounded: project_f64(&(benchmark_growth - BigRational::one()), label)?,
-        active_return_compounded: project_f64(&active, label)?,
-        rows: projected_rows,
+        active_return_compounded: project_f64(active, label)?,
         totals: projected_totals,
     })
+}
+
+/// Link verified single-period exact returns and effects across a horizon,
+/// projecting both per-row effects/totals and horizon column totals.
+pub(crate) fn carino_link_exact<const N: usize>(
+    label: &str,
+    periods: &[CarinoExactPeriod<N>],
+) -> Result<CarinoLinkedExact<N>> {
+    let reconciled = accumulate_and_reconcile_carino(label, periods)?;
+
+    let mut projected_rows = Vec::with_capacity(reconciled.acc.len());
+    for row_effects in &reconciled.acc {
+        let mut row_total = BigRational::zero();
+        for effect in row_effects {
+            row_total += effect;
+            checked_size(&row_total, label)?;
+        }
+        let mut effects = [0.0; N];
+        for (dst, effect) in effects.iter_mut().zip(row_effects.iter()) {
+            *dst = project_f64(effect, label)?;
+        }
+        projected_rows.push(CarinoLinkedRow {
+            effects,
+            total: project_f64(&row_total, label)?,
+        });
+    }
+
+    let linked_totals = project_carino_totals(
+        label,
+        &reconciled.portfolio_growth,
+        &reconciled.benchmark_growth,
+        &reconciled.active,
+        &reconciled.totals_exact,
+    )?;
+
+    Ok(CarinoLinkedExact {
+        portfolio_return_compounded: linked_totals.portfolio_return_compounded,
+        benchmark_return_compounded: linked_totals.benchmark_return_compounded,
+        active_return_compounded: linked_totals.active_return_compounded,
+        rows: projected_rows,
+        totals: linked_totals.totals,
+    })
+}
+
+/// Link verified single-period exact returns and horizon totals without
+/// computing or projecting per-row outputs.
+pub(crate) fn carino_link_totals_exact<const N: usize>(
+    label: &str,
+    periods: &[CarinoExactPeriod<N>],
+) -> Result<CarinoLinkedTotals<N>> {
+    let reconciled = accumulate_and_reconcile_carino(label, periods)?;
+    project_carino_totals(
+        label,
+        &reconciled.portfolio_growth,
+        &reconciled.benchmark_growth,
+        &reconciled.active,
+        &reconciled.totals_exact,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pow2(exp: i32) -> BigRational {
+        BigRational::from_integer(2.into()).pow(exp)
+    }
+
+    #[test]
+    fn project_f64_matches_ieee754_boundaries_and_enforces_size_limit() {
+        let zero = project_f64(&BigRational::zero(), "Test").expect("zero projects");
+        assert_eq!(zero, 0.0);
+        assert!(zero.is_sign_positive());
+
+        assert_eq!(
+            project_f64(&BigRational::new(3.into(), 2.into()), "Test").expect("3/2"),
+            1.5
+        );
+        assert_eq!(
+            project_f64(&BigRational::new((-5).into(), 4.into()), "Test").expect("-5/4"),
+            -1.25
+        );
+
+        // Tie-to-even midpoints at 1.0 + (2k + 1) * 2^-53.
+        let half_ulp = BigRational::one() + pow2(-53);
+        assert_eq!(
+            project_f64(&half_ulp, "Test").expect("tie to even down"),
+            1.0
+        );
+        let three_half_ulp = BigRational::one() + BigRational::from_integer(3.into()) * pow2(-53);
+        assert_eq!(
+            project_f64(&three_half_ulp, "Test").expect("tie to even up"),
+            1.0 + 2.0_f64.powi(-51)
+        );
+
+        // Minimum positive and negative subnormals (±2^-1074).
+        let min_sub = pow2(-1074);
+        assert_eq!(
+            project_f64(&min_sub, "Test").expect("min positive subnormal"),
+            f64::from_bits(1)
+        );
+        assert_eq!(
+            project_f64(&(-&min_sub), "Test").expect("min negative subnormal"),
+            -f64::from_bits(1)
+        );
+
+        // Nonzero underflow (±2^-1075) must be rejected as binary64 unrepresentable.
+        let underflow = pow2(-1075);
+        for value in [underflow.clone(), -underflow] {
+            let err = project_f64(&value, "CarinoTest").expect_err("nonzero underflow must fail");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("CarinoTest") && msg.contains("binary64"),
+                "{msg}"
+            );
+        }
+
+        // Overflow (2^1024) must be rejected as binary64 unrepresentable.
+        let overflow = pow2(1024);
+        let err = project_f64(&overflow, "CarinoTest").expect_err("overflow must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("CarinoTest") && msg.contains("binary64"),
+            "{msg}"
+        );
+
+        // Bit-length bound (> 16,384 bits) must run before rational_to_f64 even
+        // when the rational has magnitude ~1.0.
+        let huge_bits = BigRational::one() + pow2(-16_385);
+        let err = project_f64(&huge_bits, "CarinoTest").expect_err("size limit must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        assert!(err.to_string().contains("size limit"), "{err}");
+    }
 }

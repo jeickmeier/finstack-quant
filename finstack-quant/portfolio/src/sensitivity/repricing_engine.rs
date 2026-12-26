@@ -1,10 +1,14 @@
 //! Full-repricing engine for per-factor scenario P&L profiles.
 //!
 use super::delta_engine::{bump_factor_market, validate_position_weights};
-use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
+use super::routing::{
+    FactorRepricingPlan, factor_bump, mapping_bumps_fx, reject_factors_without_exposure,
+};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{BumpMode, BumpSpec, BumpType, BumpUnits};
+use finstack_quant_core::market_data::bumps::{
+    BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, FactorId, MarketMapping};
@@ -101,51 +105,6 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
     }
 }
 
-impl FullRepricingEngine {
-    /// Reject a grid whose largest move takes a multiplicative mapping (an
-    /// equity spot multiplier `1 + k·bump`, an FX rate move) to −100% or
-    /// beyond: the shocked price would be zero or negative, a meaningless
-    /// P&L row rather than an error.
-    fn reject_full_multiplicative_moves(
-        &self,
-        factor: &FactorDefinition,
-        bump_size: f64,
-        bump_units: BumpUnits,
-    ) -> Result<()> {
-        if !matches!(
-            factor.market_mapping,
-            MarketMapping::EquitySpot { .. } | MarketMapping::FxRate { .. }
-        ) {
-            return Ok(());
-        }
-        let Some((unit_fraction, _)) = (BumpSpec {
-            mode: BumpMode::Additive,
-            units: bump_units,
-            value: bump_size,
-            bump_type: BumpType::Parallel,
-        })
-        .resolve_standard_values() else {
-            return Ok(());
-        };
-        let max_shift = self
-            .scenario_grid
-            .shifts()
-            .iter()
-            .fold(0.0_f64, |max, shift| max.max(shift.abs()));
-        let largest_move = (unit_fraction * max_shift).abs();
-        if largest_move >= 1.0 {
-            return Err(Error::Validation(format!(
-                "factor '{}': the P&L-profile grid reaches a {:.0}% move (shift {max_shift} × \
-                 bump {bump_size} {bump_units:?}); a multiplicative spot or FX move of 100% or \
-                 more leaves no positive price. Use fewer grid points or a smaller bump.",
-                factor.id,
-                largest_move * 100.0
-            )));
-        }
-        Ok(())
-    }
-}
-
 /// Symmetric grid of scenario shifts used by the full repricing engine.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ScenarioGrid {
@@ -234,6 +193,54 @@ impl FullRepricingEngine {
         })
     }
 
+    /// Reject a grid whose largest move takes a multiplicative mapping (an
+    /// equity spot multiplier `1 + k·bump`, a commodity price curve, or an FX
+    /// rate move) to −100% or beyond: the shocked price would be zero or
+    /// negative, a meaningless P&L row rather than an error.
+    fn reject_full_multiplicative_moves(
+        &self,
+        factor: &FactorDefinition,
+        market: &MarketContext,
+        bump_size: f64,
+        bump_units: BumpUnits,
+    ) -> Result<()> {
+        let is_multiplicative = match &factor.market_mapping {
+            MarketMapping::EquitySpot { .. } | MarketMapping::FxRate { .. } => true,
+            MarketMapping::CurveParallel { curve_ids, .. } => curve_ids
+                .iter()
+                .any(|id| matches!(market.curve_target(id), Ok(MarketDataTarget::PriceCurve(_)))),
+            MarketMapping::CurveBucketed { .. } | MarketMapping::VolShift { .. } => false,
+        };
+        if !is_multiplicative {
+            return Ok(());
+        }
+        let Some((unit_fraction, _)) = (BumpSpec {
+            mode: BumpMode::Additive,
+            units: bump_units,
+            value: bump_size,
+            bump_type: BumpType::Parallel,
+        })
+        .resolve_standard_values() else {
+            return Ok(());
+        };
+        let max_shift = self
+            .scenario_grid
+            .shifts()
+            .iter()
+            .fold(0.0_f64, |max, shift| max.max(shift.abs()));
+        let largest_move = (unit_fraction * max_shift).abs();
+        if !largest_move.is_finite() || largest_move >= 1.0 {
+            return Err(Error::Validation(format!(
+                "factor '{}': the P&L-profile grid reaches a {:.0}% move (shift {max_shift} × \
+                 bump {bump_size} {bump_units:?}); a multiplicative spot, price-curve, or FX move \
+                 of 100% or more leaves no positive price. Use fewer grid points or a smaller bump.",
+                factor.id,
+                largest_move * 100.0
+            )));
+        }
+        Ok(())
+    }
+
     /// Collect unscaled base-currency PVs on the unbumped market.
     ///
     /// Each instrument is priced native via `value_raw_with_currency`, then
@@ -251,7 +258,7 @@ impl FullRepricingEngine {
                 let pv = crate::fx::raw_pv_in_base(*instrument, market, as_of, base_currency)?;
                 if !pv.is_finite() {
                     return Err(Error::Validation(format!(
-                        "minor 15: non-finite base PV for position '{position_id}' ({pv})"
+                        "non-finite base PV for position '{position_id}' ({pv})"
                     )));
                 }
                 Ok(pv)
@@ -278,9 +285,12 @@ impl FullRepricingEngine {
     ///
     /// # Errors
     ///
-    /// Returns validation errors for non-finite weights, base or bumped PVs,
-    /// weighted P&L, or a non-finite/zero bump. Propagates market-bump,
-    /// instrument-pricing, and FX-conversion failures.
+    /// Returns validation errors for assignment-driven credit hierarchy
+    /// factors, mappings that name no market object, grids whose largest move
+    /// reaches 100% of a multiplicative spot, price-curve, or FX mapping,
+    /// non-finite weights, base or bumped PVs, weighted P&L, or a
+    /// non-finite/zero bump. Propagates market-bump, instrument-pricing, and
+    /// FX-conversion failures.
     pub fn compute_pnl_profiles(
         &self,
         positions: &[(String, &dyn Instrument, f64)],
@@ -290,12 +300,13 @@ impl FullRepricingEngine {
         base_currency: Currency,
     ) -> Result<Vec<FactorPnlProfile>> {
         validate_position_weights(positions)?;
+        reject_factors_without_exposure(factors)?;
         let base_pvs = Self::collect_base_pvs(positions, market, as_of, base_currency)?;
         let repricing_plan = FactorRepricingPlan::build(positions, factors, market);
 
         let compute_profile = |(factor_index, factor): (usize, &FactorDefinition)| {
             let (bump_size, bump_units) = factor_bump(&self.bump_config, factor)?;
-            self.reject_full_multiplicative_moves(factor, bump_size, bump_units)?;
+            self.reject_full_multiplicative_moves(factor, market, bump_size, bump_units)?;
             let affected_positions = repricing_plan.affected(factor_index);
             let reconvert_all = mapping_bumps_fx(&factor.market_mapping);
             let mut position_pnls = Vec::with_capacity(self.scenario_grid.shifts().len());
@@ -326,7 +337,7 @@ impl FullRepricingEngine {
                             if !pv.is_finite() {
                                 let position_id = &positions[position_idx].0;
                                 return Err(Error::Validation(format!(
-                                    "minor 15: non-finite bumped PV for position '{position_id}' on factor '{}' at shift {shift} ({pv})",
+                                    "non-finite bumped PV for position '{position_id}' on factor '{}' at shift {shift} ({pv})",
                                     factor.id.as_str()
                                 )));
                             }

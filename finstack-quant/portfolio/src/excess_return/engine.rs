@@ -122,24 +122,51 @@ fn validate_width(width: f64) -> Result<()> {
 /// with orders of magnitude of headroom.
 const MAX_DURATION_CELLS: usize = 100_000;
 
-/// Compute `num_cells = ceil(max_duration / width)`, clamped to at least `1`,
+/// Compute the smallest `num_cells >= 1` such that the materialized grid upper
+/// edge `num_cells as f64 * width` covers `max_duration` (`>= max_duration`),
 /// failing closed if the result would exceed [`MAX_DURATION_CELLS`] (see its
-/// doc comment for why this bound exists) before any cell-sized allocation
-/// is attempted.
+/// doc comment for why this bound exists) or overflow finite `f64` before any
+/// cell-sized allocation is attempted.
+///
+/// Starting from `ceil(max_duration / width)`, a plain IEEE-754 quotient can
+/// round down to an exact integer `k` even when `k as f64 * width < max_duration`
+/// (e.g. `0.9000000000000001 / 0.1 == 9.0` while `9.0 * 0.1 == 0.9`). Stepping
+/// `num_cells` upward against the exact grid-origin edge `num_cells as f64 * width`
+/// guarantees `find_cell` covers `max_duration` on the closed top cell while
+/// preserving exact-multiple folding (`d == k * width` stays in cell `k - 1`).
 ///
 /// Callers must validate `width` (via [`validate_width`]) and `max_duration`
 /// as finite beforehand; this function assumes both are already finite.
 fn compute_num_cells(max_duration: f64, width: f64) -> Result<usize> {
     let num_cells_f = (max_duration / width).ceil();
-    if num_cells_f > MAX_DURATION_CELLS as f64 {
+    if !num_cells_f.is_finite() || num_cells_f > MAX_DURATION_CELLS as f64 {
         return Err(Error::invalid_input(format!(
             "duration grid would require {num_cells_f} cells (max_duration={max_duration}, \
              width={width}), exceeding the sanity bound of {MAX_DURATION_CELLS} cells; check \
              that max_duration and width are both expressed in years"
         )));
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let num_cells = (num_cells_f as usize).max(1);
+    let mut num_cells = (num_cells_f as usize).max(1);
+    while (num_cells as f64 * width) < max_duration {
+        if num_cells >= MAX_DURATION_CELLS {
+            return Err(Error::invalid_input(format!(
+                "duration grid requires more than {MAX_DURATION_CELLS} cells \
+                 (max_duration={max_duration}, width={width}); check that max_duration and \
+                 width are both expressed in years"
+            )));
+        }
+        num_cells += 1;
+        if !(num_cells as f64 * width).is_finite() {
+            return Err(Error::invalid_input(format!(
+                "duration grid upper bound ({num_cells} * {width}) overflows finite f64"
+            )));
+        }
+    }
+    if !(num_cells as f64 * width).is_finite() {
+        return Err(Error::invalid_input(format!(
+            "duration grid upper bound ({num_cells} * {width}) overflows finite f64"
+        )));
+    }
     Ok(num_cells)
 }
 
@@ -153,24 +180,21 @@ fn compute_num_cells(max_duration: f64, width: f64) -> Result<usize> {
 /// `(duration / width) as usize` truncation is *not* equivalent at grid
 /// edges: e.g. `4.3 / 0.1` truncates to `42` even though `43 * 0.1 <= 4.3`
 /// in f64, so truncation and the partition over materialized lowers would
-/// assign the same duration to different cells (audit finding M-1). The
+/// assign the same duration to different cells. The
 /// truncated quotient is therefore only a starting guess, corrected against
 /// the exact `i * width` bounds.
 ///
 /// Callers must ensure `num_cells >= 1` (guaranteed by
 /// [`compute_num_cells`]) and `width` validated positive.
 fn cell_index_for(duration: f64, width: f64, num_cells: usize) -> usize {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mut idx = ((duration / width) as usize).min(num_cells - 1);
     // Correct the guess against the exact grid bounds `i * width`, matching
     // `find_cell`'s partition on `cell.lower <= duration`. Each loop moves at
     // most one step in practice (the truncated quotient is within one cell of
     // the true index), but is written as a loop for robustness.
-    #[allow(clippy::cast_precision_loss)]
     while idx + 1 < num_cells && (idx + 1) as f64 * width <= duration {
         idx += 1;
     }
-    #[allow(clippy::cast_precision_loss)]
     while idx > 0 && idx as f64 * width > duration {
         idx -= 1;
     }
@@ -229,10 +253,14 @@ fn validate_reference(r: &ReferenceReturn, index: usize) -> Result<()> {
 /// `total_return` or a non-finite/negative `duration`, `config.width`
 /// produces two numerically distinct cells that format to the same
 /// `"{lower:.1}-{upper:.1}"` label (e.g. `width = 0.03`) — labels must stay
-/// unique because downstream lookups key cells by label — or the largest
-/// reference `duration` divided by `config.width` would require more than an
-/// internal sanity bound of cells (100,000; a units mistake, e.g. days
-/// instead of years, rather than a legitimate duration grid).
+/// unique because downstream lookups key cells by label — the grid upper
+/// bound overflows finite `f64`, or the largest reference `duration` divided
+/// by `config.width` would require more than an internal sanity bound of
+/// cells (100,000; a units mistake, e.g. days instead of years, rather than
+/// a legitimate duration grid).
+///
+/// Returns [`Error::NumericalRange`] if the compensated sum or mean of
+/// `total_return` values inside any cell overflows finite `f64`.
 ///
 /// # Examples
 ///
@@ -274,13 +302,17 @@ pub fn cell_returns_from_reference(
         .fold(f64::MIN, f64::max);
     let num_cells = compute_num_cells(max_duration, width)?;
 
-    // Accumulate simple sums and counts per cell, using the same
+    // Accumulate compensated sums and counts per cell, using the same
     // grid-origin predicate as position lookup (see `cell_index_for`).
-    let mut sums = vec![0.0_f64; num_cells];
-    let mut counts = vec![0_u32; num_cells];
+    let mut sums = vec![NeumaierAccumulator::new(); num_cells];
+    let mut counts = vec![0_usize; num_cells];
     for r in reference {
         let idx = cell_index_for(r.duration, width, num_cells);
-        sums[idx] += r.total_return;
+        sums[idx].add(r.total_return).map_err(|err| {
+            Error::numerical_range(format!(
+                "reference total_return sum in duration cell {idx} overflowed finite f64: {err}"
+            ))
+        })?;
         counts[idx] += 1;
     }
 
@@ -288,7 +320,18 @@ pub fn cell_returns_from_reference(
     let mut observed = vec![false; num_cells];
     for i in 0..num_cells {
         if counts[i] > 0 {
-            base_return[i] = sums[i] / f64::from(counts[i]);
+            let total = sums[i].get_total().map_err(|err| {
+                Error::numerical_range(format!(
+                    "reference total_return sum in duration cell {i} overflowed finite f64: {err}"
+                ))
+            })?;
+            let mean = total / (counts[i] as f64);
+            if !mean.is_finite() {
+                return Err(Error::numerical_range(format!(
+                    "reference mean return in duration cell {i} is non-finite ({mean})"
+                )));
+            }
+            base_return[i] = mean;
             observed[i] = true;
         }
     }
@@ -303,9 +346,7 @@ pub fn cell_returns_from_reference(
             // desynchronised cell i's upper bound from cell i+1's lower bound
             // by one ULP — either tripping `validate_cell_table`'s overlap
             // rejection or opening a genuine gap.
-            #[allow(clippy::cast_precision_loss)]
             let lower = i as f64 * width;
-            #[allow(clippy::cast_precision_loss)]
             let upper = (i + 1) as f64 * width;
             CellReturn {
                 label: duration_cell_label(lower, upper),
@@ -389,15 +430,18 @@ pub fn cell_returns_from_reference(
 ///
 /// Returns [`Error::InvalidInput`] if `config.width` is not finite and
 /// positive, `horizon_years` is not finite and positive, `max_duration` is
-/// not finite or does not exceed `horizon_years`, `max_duration` divided by
-/// `config.width` would require more than an internal sanity bound of cells
-/// (100,000; a units mistake rather than a legitimate duration grid), any cell's
-/// midpoint `d` does not exceed `horizon_years` (the hypothetical zero would
-/// mature inside the holding period — the error names the offending cell;
-/// see `# Cell Width Constraint` above for when this is unavoidable), either
-/// curve produces a non-finite or non-positive discount factor at a queried
-/// time, or `config.width` produces colliding cell labels (see
-/// [`cell_returns_from_reference`]'s error documentation).
+/// not finite or does not exceed `horizon_years`, `start` and `end` use
+/// different `day_count` conventions, `end.base_date()` precedes
+/// `start.base_date()`, the grid upper bound or cell midpoint overflows
+/// finite `f64`, `max_duration` divided by `config.width` would require more
+/// than an internal sanity bound of cells (100,000; a units mistake rather
+/// than a legitimate duration grid), any cell's midpoint `d` does not exceed
+/// `horizon_years` (the hypothetical zero would mature inside the holding
+/// period — the error names the offending cell; see `# Cell Width Constraint`
+/// above for when this is unavoidable), either curve produces a non-finite
+/// or non-positive discount factor at a queried time, or `config.width`
+/// produces colliding cell labels (see [`cell_returns_from_reference`]'s
+/// error documentation).
 ///
 /// # Examples
 ///
@@ -461,6 +505,24 @@ pub fn cell_returns_from_curves(
              ({horizon_years}) (got {max_duration})"
         )));
     }
+    if start.day_count() != end.day_count() {
+        return Err(Error::invalid_input(format!(
+            "start curve '{}' day_count ({}) does not match end curve '{}' day_count ({})",
+            start.id(),
+            start.day_count(),
+            end.id(),
+            end.day_count()
+        )));
+    }
+    if end.base_date() < start.base_date() {
+        return Err(Error::invalid_input(format!(
+            "end curve '{}' base_date ({}) precedes start curve '{}' base_date ({})",
+            end.id(),
+            end.base_date(),
+            start.id(),
+            start.base_date()
+        )));
+    }
 
     let width = config.width;
     let num_cells = compute_num_cells(max_duration, width)?;
@@ -470,11 +532,14 @@ pub fn cell_returns_from_curves(
         // Grid-origin edges, mirroring `cell_returns_from_reference`: see the
         // comment there for why `upper` must not be computed as
         // `lower + width`.
-        #[allow(clippy::cast_precision_loss)]
         let lower = i as f64 * width;
-        #[allow(clippy::cast_precision_loss)]
         let upper = (i + 1) as f64 * width;
-        let mid = 0.5 * (lower + upper);
+        let mid = 0.5 * lower + 0.5 * upper;
+        if !upper.is_finite() || !mid.is_finite() {
+            return Err(Error::invalid_input(format!(
+                "duration cell {i} bounds overflow finite f64 (lower={lower}, upper={upper}, mid={mid})"
+            )));
+        }
         let label = duration_cell_label(lower, upper);
 
         if mid <= horizon_years {
@@ -562,22 +627,23 @@ pub(super) fn check_label_collisions(cells: &[CellReturn], width: f64) -> Result
 /// Precondition (guaranteed by the only caller): at least one entry of
 /// `observed` is `true`, since every reference instrument is bucketed into
 /// some cell.
-fn fill_gaps(base_return: &mut [f64], observed: &[bool]) {
-    // Leading flat extrapolation: fill cells before the first observed one.
-    if let Some(first) = observed.iter().position(|&o| o) {
-        let first_value = base_return[first];
-        for value in &mut base_return[..first] {
-            *value = first_value;
-        }
-    }
-
-    // Interior linear interpolation (by cell index) between consecutive
-    // observed cells.
-    let observed_indices: Vec<usize> = observed
+pub(super) fn fill_gaps(base_return: &mut [f64], observed: &[bool]) {
+    let len = base_return.len().min(observed.len());
+    let observed_indices: Vec<usize> = observed[..len]
         .iter()
         .enumerate()
         .filter_map(|(i, &o)| o.then_some(i))
         .collect();
+    let (Some(&first), Some(&last)) = (observed_indices.first(), observed_indices.last()) else {
+        return;
+    };
+
+    // Leading flat extrapolation: fill cells before the first observed one.
+    let first_value = base_return[first];
+    base_return[..first].fill(first_value);
+
+    // Interior linear interpolation (by cell index) between consecutive
+    // observed cells.
     for pair in observed_indices.windows(2) {
         let (lo, hi) = (pair[0], pair[1]);
         let gap = hi - lo;
@@ -586,13 +652,22 @@ fn fill_gaps(base_return: &mut [f64], observed: &[bool]) {
         }
         let lo_value = base_return[lo];
         let hi_value = base_return[hi];
-        #[allow(clippy::cast_precision_loss)]
+        let delta = hi_value - lo_value;
         let gap_f = gap as f64;
         for step in 1..gap {
-            #[allow(clippy::cast_precision_loss)]
             let t = step as f64 / gap_f;
-            base_return[lo + step] = lo_value + t * (hi_value - lo_value);
+            base_return[lo + step] = if delta.is_finite() {
+                lo_value + t * delta
+            } else {
+                (1.0 - t) * lo_value + t * hi_value
+            };
         }
+    }
+
+    // Trailing flat extrapolation: fill cells after the last observed one.
+    if last + 1 < base_return.len() {
+        let last_value = base_return[last];
+        base_return[last + 1..].fill(last_value);
     }
 }
 

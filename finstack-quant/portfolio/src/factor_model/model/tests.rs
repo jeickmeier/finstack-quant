@@ -128,11 +128,13 @@ fn test_assign_factors_collects_matches_and_unmatched() {
         return;
     };
 
+    let bond = canonical_credit_bond(CurveId::new("ISSUER-B-HAZ"));
+    let instrument_id = bond.id().to_owned();
     let position_result = Position::new(
         "pos-1",
         DUMMY_ENTITY_ID,
-        "inst-1",
-        Arc::new(canonical_credit_bond(CurveId::new("ISSUER-B-HAZ"))),
+        instrument_id,
+        Arc::new(bond),
         2.0,
         PositionUnit::Units,
     );
@@ -966,11 +968,13 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();
+    let bond = canonical_credit_bond(curve_id);
+    let instrument_id = bond.id().to_owned();
     let position = Position::new(
         "pos-credit",
         DUMMY_ENTITY_ID,
-        "inst-credit",
-        Arc::new(canonical_credit_bond(curve_id)),
+        instrument_id,
+        Arc::new(bond),
         1.0,
         PositionUnit::Units,
     )
@@ -1103,10 +1107,11 @@ fn strict_policy_rejects_runtime_tags_without_authorized_loadings() {
     bond.attributes = Attributes::new()
         .with_meta(ISSUER_ID_META_KEY, "NEWCO")
         .with_meta("credit::rating", "HY");
+    let instrument_id = bond.id().to_owned();
     let position = Position::new(
         "pos-newco",
         DUMMY_ENTITY_ID,
-        "inst-newco",
+        instrument_id,
         Arc::new(bond),
         1.0,
         PositionUnit::Units,
@@ -1213,11 +1218,13 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();
+    let bond = canonical_credit_bond(curve_id);
+    let instrument_id = bond.id().to_owned();
     let position = Position::new(
         "pos-credit",
         DUMMY_ENTITY_ID,
-        "inst-credit",
-        Arc::new(canonical_credit_bond(curve_id)),
+        instrument_id,
+        Arc::new(bond),
         1.0,
         PositionUnit::Units,
     )
@@ -1257,7 +1264,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
 /// Credit-hierarchical model with a single issuer (`ISSUER-B`, unit
 /// betas, `adder_vol_annualized = 3.0`) used by the idiosyncratic
 /// residual-variance tests.
-fn credit_hierarchy_model() -> FactorModel {
+pub(crate) fn credit_hierarchy_model() -> FactorModel {
     credit_hierarchy_model_with(UnmatchedPolicy::Warn)
 }
 
@@ -1373,17 +1380,23 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
 
 /// Portfolio holding `canonical_credit_bond` positions with the given
 /// `(position_id, quantity)` pairs, all on the same issuer curve.
-fn credit_bond_portfolio(as_of: Date, curve_id: &CurveId, holdings: &[(&str, f64)]) -> Portfolio {
+pub(crate) fn credit_bond_portfolio(
+    as_of: Date,
+    curve_id: &CurveId,
+    holdings: &[(&str, f64)],
+) -> Portfolio {
     let mut builder = Portfolio::builder("portfolio")
         .base_currency(Currency::USD)
         .as_of(as_of);
     for (position_id, quantity) in holdings {
+        let bond = canonical_credit_bond(curve_id.clone());
+        let instrument_id = bond.id().to_owned();
         builder = builder.position(
             Position::new(
                 *position_id,
                 DUMMY_ENTITY_ID,
-                format!("inst-{position_id}"),
-                Arc::new(canonical_credit_bond(curve_id.clone())),
+                instrument_id,
+                Arc::new(bond),
                 *quantity,
                 PositionUnit::Units,
             )
@@ -1658,7 +1671,7 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
             Position::new(
                 "tranche",
                 DUMMY_ENTITY_ID,
-                "tranche",
+                tranche.id(),
                 Arc::new(tranche.clone()),
                 1.0,
                 PositionUnit::Units,
@@ -1847,6 +1860,7 @@ fn issuer_bond_portfolio(as_of: Date, curve_id: &CurveId, issuer_id: &str) -> Po
     bond.attributes = Attributes::new()
         .with_meta(ISSUER_ID_META_KEY, issuer_id)
         .with_meta("rating", "B");
+    let instrument_id = bond.id().to_owned();
     Portfolio::builder("portfolio")
         .base_currency(Currency::USD)
         .as_of(as_of)
@@ -1854,7 +1868,7 @@ fn issuer_bond_portfolio(as_of: Date, curve_id: &CurveId, issuer_id: &str) -> Po
             Position::new(
                 "pos-new-issuer",
                 DUMMY_ENTITY_ID,
-                "inst",
+                instrument_id,
                 Arc::new(bond),
                 1.0,
                 PositionUnit::Units,
@@ -1935,8 +1949,8 @@ fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
     assert!(calibrated.unmodelled_risk.is_empty());
 }
 
-/// S15 (F4-8). Under Warn a dependency no factor matches is dropped from the
-/// risk; the decomposition lists it instead of only logging it.
+/// Under Warn a dependency no factor matches is dropped from the risk; the
+/// decomposition lists it instead of only logging it.
 #[test]
 fn warn_policy_lists_unmatched_dependencies_in_the_decomposition() {
     use finstack_quant_factor::risk::UnmodelledReason;
@@ -1984,4 +1998,491 @@ fn warn_policy_lists_unmatched_dependencies_in_the_decomposition() {
         "{:?}",
         decomposition.unmodelled_risk
     );
+}
+
+#[test]
+fn factor_stress_and_pnl_reject_duplicate_factor_ids() {
+    let as_of = date!(2024 - 01 - 01);
+    let model = FactorModel::from_config(simple_config()).expect("valid model");
+    let market = crate::test_utils::build_test_market_at(as_of);
+    let portfolio = Portfolio::builder("dup-stress")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-1",
+                DUMMY_ENTITY_ID,
+                "inst-1",
+                Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let dup_stresses = [(FactorId::new("Rates"), 1.0), (FactorId::new("Rates"), 2.0)];
+
+    for err in [
+        model
+            .factor_stress_pnl(&portfolio, &market, as_of, &dup_stresses)
+            .expect_err("duplicate stress factor ID must fail"),
+        model
+            .factor_stress(&portfolio, &market, as_of, &dup_stresses)
+            .expect_err("duplicate stress factor ID must fail"),
+    ] {
+        let msg = err.to_string();
+        assert!(
+            matches!(err, crate::Error::InvalidInput(_))
+                && msg.contains("Rates")
+                && msg.contains("Duplicate"),
+            "{msg}"
+        );
+    }
+}
+
+#[test]
+fn credit_stress_respects_unmatched_policy_for_uncalibrated_issuer() {
+    let as_of = date!(2024 - 01 - 01);
+    let curve_b = CurveId::new("ISSUER-B-HAZ");
+    let curve_new = CurveId::new("ISSUER-NEW-HAZ");
+    let market_b = credit_market(as_of, curve_b.clone());
+    let market_new = credit_market(as_of, curve_new.clone());
+    let hazard_new = market_new.get_hazard(curve_new.as_str()).unwrap();
+    let market = market_b
+        .insert(hazard_new.as_ref().clone())
+        .expect("combined credit market");
+
+    let bond_b = canonical_credit_bond(curve_b.clone());
+    let mut bond_new = canonical_credit_bond(curve_new);
+    bond_new.id = "bond-new".into();
+    bond_new.attributes = Attributes::new()
+        .with_meta(finstack_quant_factor::ISSUER_ID_META_KEY, "ISSUER-NEW")
+        .with_meta("rating", "B");
+
+    let portfolio = Portfolio::builder("mixed-issuers")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-calibrated",
+                DUMMY_ENTITY_ID,
+                bond_b.id().to_owned(),
+                Arc::new(bond_b),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .position(
+            Position::new(
+                "pos-uncalibrated",
+                DUMMY_ENTITY_ID,
+                bond_new.id().to_owned(),
+                Arc::new(bond_new),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+
+    // Under Warn, ISSUER-NEW is skipped (0 P&L) while ISSUER-B takes the +10 bp shift
+    // (beta=1.0 * 10bp -> exact clean par change 940887.5268177777 - 945697.3474615654).
+    let warn_model = credit_hierarchy_model_with(UnmatchedPolicy::Warn);
+    let pnl = warn_model
+        .factor_stress_pnl(
+            &portfolio,
+            &market,
+            as_of,
+            &[(FactorId::new("credit::generic"), 10.0)],
+        )
+        .expect("Warn policy should skip uncalibrated issuer during credit stress");
+    assert!(
+        (pnl.position_pnl[0].1 + 4_809.820_643_787_7).abs() < 1e-4,
+        "calibrated P&L: {}",
+        pnl.position_pnl[0].1
+    );
+    assert_eq!(pnl.position_pnl[1].1, 0.0);
+    assert!((pnl.total_pnl + 4_809.820_643_787_7).abs() < 1e-4);
+
+    // Under Strict, ISSUER-NEW fails admission.
+    let strict_model = credit_hierarchy_model_with(UnmatchedPolicy::Strict);
+    let err = strict_model
+        .factor_stress_pnl(
+            &portfolio,
+            &market,
+            as_of,
+            &[(FactorId::new("credit::generic"), 10.0)],
+        )
+        .expect_err("Strict policy must reject uncalibrated issuer during credit stress");
+    assert!(
+        matches!(err, crate::Error::InvalidInput(_)) && err.to_string().contains("ISSUER-NEW"),
+        "{err}"
+    );
+
+    // Hard matching errors (MissingRequiredTag) must still fail even under Warn.
+    let mut require_id_cfg = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    if let MatchingConfig::CreditHierarchical(ref mut credit) = require_id_cfg.matching {
+        credit.require_issuer_id = true;
+    }
+    let require_id_model = FactorModel::from_config(require_id_cfg).unwrap();
+    let mut untagged_bond = canonical_credit_bond(curve_b);
+    untagged_bond.attributes = Attributes::new().with_meta("rating", "B");
+    let untagged_pf = Portfolio::builder("missing-tag")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-untagged",
+                DUMMY_ENTITY_ID,
+                untagged_bond.id().to_owned(),
+                Arc::new(untagged_bond),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let err = require_id_model
+        .factor_stress_pnl(
+            &untagged_pf,
+            &market,
+            as_of,
+            &[(FactorId::new("credit::generic"), 10.0)],
+        )
+        .expect_err("MissingRequiredTag must fail even under Warn");
+    assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
+}
+
+#[test]
+fn conflicting_betas_on_shared_hazard_curve_are_rejected() {
+    use finstack_quant_factor::credit::hierarchy::{
+        AdderVolSource, IssuerBetaMode, IssuerBetaRow, IssuerBetas, IssuerTags,
+    };
+    use std::collections::BTreeMap;
+
+    let as_of = date!(2024 - 01 - 01);
+    let shared_curve = CurveId::new("SHARED-HAZ");
+    let market = credit_market(as_of, shared_curve.clone());
+
+    let make_row = |issuer: &str, pc: f64, lvl: f64| {
+        let betas = IssuerBetas {
+            pc,
+            levels: vec![lvl],
+        };
+        IssuerBetaRow {
+            issuer_id: finstack_quant_core::types::IssuerId::new(issuer),
+            tags: IssuerTags(BTreeMap::from([("rating".to_string(), "B".to_string())])),
+            mode: IssuerBetaMode::IssuerBeta,
+            loadings: betas.supplied_loadings(),
+            betas,
+            adder_at_anchor: 0.0,
+            adder_vol_annualized: 3.0,
+            adder_vol_source: AdderVolSource::CallerSupplied,
+            fit_quality: None,
+            level_fit_quality: vec![],
+            spread_duration: 1.0,
+        }
+    };
+
+    let make_portfolio = |issuer_a: &str, issuer_b: &str| {
+        let mut bond_a = canonical_credit_bond(shared_curve.clone());
+        bond_a.id = "bond-a".into();
+        bond_a.attributes = Attributes::new()
+            .with_meta(finstack_quant_factor::ISSUER_ID_META_KEY, issuer_a)
+            .with_meta("rating", "B");
+        let mut bond_b = canonical_credit_bond(shared_curve.clone());
+        bond_b.id = "bond-b".into();
+        bond_b.attributes = Attributes::new()
+            .with_meta(finstack_quant_factor::ISSUER_ID_META_KEY, issuer_b)
+            .with_meta("rating", "B");
+        Portfolio::builder("shared-curve")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .position(
+                Position::new(
+                    "pos-a",
+                    DUMMY_ENTITY_ID,
+                    bond_a.id().to_owned(),
+                    Arc::new(bond_a),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .unwrap(),
+            )
+            .position(
+                Position::new(
+                    "pos-b",
+                    DUMMY_ENTITY_ID,
+                    bond_b.id().to_owned(),
+                    Arc::new(bond_b),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .unwrap(),
+            )
+            .build()
+            .unwrap()
+    };
+
+    let mut conflict_cfg = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    if let MatchingConfig::CreditHierarchical(ref mut credit) = conflict_cfg.matching {
+        credit.issuer_betas = vec![
+            make_row("ISSUER-A", 1.0, 1.0),
+            make_row("ISSUER-B", 2.0, 2.0),
+        ];
+    }
+    let conflict_model = FactorModel::from_config(conflict_cfg).unwrap();
+    let conflict_pf = make_portfolio("ISSUER-A", "ISSUER-B");
+    let stress = [(FactorId::new("credit::generic"), 5.0)];
+
+    for err in [
+        conflict_model
+            .compute_sensitivities(&conflict_pf, &market, as_of)
+            .expect_err("compute_sensitivities must reject conflicting shared-curve betas"),
+        conflict_model
+            .analyze(&conflict_pf, &market, as_of)
+            .expect_err("analyze must reject conflicting shared-curve betas"),
+        conflict_model
+            .factor_stress_pnl(&conflict_pf, &market, as_of, &stress)
+            .expect_err("factor_stress_pnl must reject conflicting shared-curve betas"),
+        conflict_model
+            .factor_stress(&conflict_pf, &market, as_of, &stress)
+            .expect_err("factor_stress must reject conflicting shared-curve betas"),
+    ] {
+        let msg = err.to_string();
+        assert!(
+            matches!(err, crate::Error::InvalidInput(_))
+                && msg.contains("SHARED-HAZ")
+                && msg.contains("credit::generic"),
+            "{msg}"
+        );
+    }
+
+    // Identical betas (including +0.0 vs -0.0) on a shared curve must succeed.
+    let mut matching_cfg = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    if let MatchingConfig::CreditHierarchical(ref mut credit) = matching_cfg.matching {
+        credit.issuer_betas = vec![
+            make_row("ISSUER-POS0", 0.0, 1.0),
+            make_row("ISSUER-NEG0", -0.0, 1.0),
+        ];
+    }
+    let matching_model = FactorModel::from_config(matching_cfg).unwrap();
+    let matching_pf = make_portfolio("ISSUER-POS0", "ISSUER-NEG0");
+    matching_model
+        .compute_sensitivities(&matching_pf, &market, as_of)
+        .expect("+0.0 and -0.0 betas must not conflict");
+    matching_model
+        .factor_stress_pnl(&matching_pf, &market, as_of, &stress)
+        .expect("+0.0 and -0.0 betas must not conflict in stress");
+}
+
+#[derive(Clone)]
+struct DepAndValueCountedBond {
+    inner: finstack_quant_valuations::instruments::fixed_income::bond::Bond,
+    dep_calls: Arc<AtomicUsize>,
+    val_calls: Arc<AtomicUsize>,
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for DepAndValueCountedBond {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        self.inner.notional()
+    }
+    fn raw_cashflow_schedule(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.inner.raw_cashflow_schedule(market, as_of)
+    }
+}
+
+impl Instrument for DepAndValueCountedBond {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        self.inner.includes_valuation_date_cashflows()
+    }
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn key(&self) -> InstrumentType {
+        self.inner.key()
+    }
+    fn as_any(&self) -> &dyn Any {
+        &self.inner
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        &mut self.inner
+    }
+    fn attributes(&self) -> &Attributes {
+        self.inner.attributes()
+    }
+    fn attributes_mut(&mut self) -> &mut Attributes {
+        self.inner.attributes_mut()
+    }
+    fn clone_box(&self) -> Box<dyn Instrument> {
+        Box::new(self.clone())
+    }
+    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        self.inner.validate_invariants()
+    }
+    fn base_value(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        self.val_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.base_value(market, as_of)
+    }
+    fn base_value_raw(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
+        self.val_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.base_value_raw(market, as_of)
+    }
+    fn value_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
+        self.val_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.value_raw(market, as_of)
+    }
+    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+        self.dep_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.market_dependencies()
+    }
+}
+
+#[test]
+fn analyze_and_what_if_cache_dependencies_and_credit_bumps_and_preserve_mixed_columns() {
+    use crate::factor_model::PositionChange;
+
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+
+    // 1. Pure credit-hierarchy model: analyze extracts dependencies once and
+    // position_what_if reuses both dependencies and cached unit credit exposures.
+    let dep_calls = Arc::new(AtomicUsize::new(0));
+    let val_calls = Arc::new(AtomicUsize::new(0));
+    let bond = DepAndValueCountedBond {
+        inner: canonical_credit_bond(curve_id.clone()),
+        dep_calls: Arc::clone(&dep_calls),
+        val_calls: Arc::clone(&val_calls),
+    };
+    let inst_id = bond.id().to_owned();
+    let portfolio = Portfolio::builder("cached-credit")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-1",
+                DUMMY_ENTITY_ID,
+                inst_id,
+                Arc::new(bond),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    // Reset counter after Portfolio::builder dependency indexing.
+    dep_calls.store(0, Ordering::SeqCst);
+    val_calls.store(0, Ordering::SeqCst);
+
+    let credit_only = credit_hierarchy_model();
+    let result = credit_only
+        .position_what_if(
+            &portfolio,
+            &market,
+            as_of,
+            &[PositionChange::Resize {
+                position_id: PositionId::new("pos-1"),
+                new_quantity: 2.0,
+            }],
+        )
+        .expect("credit hierarchy what-if");
+    assert_eq!(
+        dep_calls.load(Ordering::SeqCst),
+        1,
+        "position_what_if must extract factor dependencies once (not in residual pass or clone)"
+    );
+    assert_eq!(
+        val_calls.load(Ordering::SeqCst),
+        2,
+        "position_what_if must reuse cached unit credit exposures (2 endpoint pricings total)"
+    );
+    assert!((result.before.residual_risk - 2_102_098.878377514).abs() < 0.01);
+    assert!((result.after.residual_risk - 8_408_395.513510056).abs() < 0.04);
+
+    // 2. Mixed market-mapped rates + assignment-driven credit hierarchy model:
+    // preserves declared column order after filtering assignment-driven factors out of DeltaBasedEngine.
+    let mixed_model = credit_hierarchy_model_with_rates(UnmatchedPolicy::Strict);
+    let simple_pf = credit_bond_portfolio(as_of, &curve_id, &[("pos-1", 1.0)]);
+    let matrix = mixed_model
+        .compute_sensitivities(&simple_pf, &market, as_of)
+        .expect("mixed model sensitivities");
+    assert_eq!(
+        matrix.factor_ids(),
+        &[
+            FactorId::new("credit::generic"),
+            FactorId::new("credit::level0::Rating::B"),
+            FactorId::new("rates"),
+        ]
+    );
+    assert!((matrix.delta(0, 0).unwrap() + 483.287225200445).abs() < 1e-6);
+    assert!((matrix.delta(0, 1).unwrap() + 483.287225200445).abs() < 1e-6);
+    assert!(matrix.delta(0, 2).unwrap() < 0.0);
+}
+
+#[test]
+fn equity_factor_stress_rejects_full_downward_move() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+    let as_of = date!(2024 - 01 - 01);
+    let market = MarketContext::new().insert_price("SPX", MarketScalar::unitless(100.0).unwrap());
+    let spx = Equity::new("SPX", "SPX", Currency::USD, "USD").with_spot_id("SPX");
+    let portfolio = Portfolio::builder("eq-stress")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(
+            Position::new(
+                "pos-spx",
+                DUMMY_ENTITY_ID,
+                "SPX",
+                Arc::new(spx),
+                1.0,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
+        .build()
+        .unwrap();
+    let factor = FactorDefinition {
+        id: FactorId::new("SPX"),
+        factor_type: FactorType::Equity,
+        market_mapping: MarketMapping::EquitySpot {
+            tickers: vec!["SPX".into()],
+        },
+        description: None,
+    };
+    let model = FactorModel::from_config(FactorModelConfig {
+        factors: vec![factor.clone()],
+        covariance: FactorCovarianceMatrix::new(vec![factor.id], vec![1.0]).unwrap(),
+        matching: MatchingConfig::MappingTable(vec![]),
+        risk_measure: RiskMeasure::Variance,
+        bump_config: None,
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    })
+    .unwrap();
+
+    for shift in [-100.0, -150.0] {
+        let err = model
+            .factor_stress(&portfolio, &market, as_of, &[(FactorId::new("SPX"), shift)])
+            .expect_err("equity stress of -100% or worse must be rejected");
+        assert!(err.to_string().contains("1.0 + fraction > 0.0"), "{err}");
+    }
 }

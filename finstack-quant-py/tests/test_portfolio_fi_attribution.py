@@ -197,5 +197,35 @@ def test_authored_fi_values_preserve_types_and_exact_amounts_when_pickled() -> N
         restored_item = pickle.loads(pickle.dumps(item))  # noqa: S301
         assert type(restored_item) is type(item)
         assert restored_item.to_json() == item.to_json()
+
+    assert opening.basis == "UST 5Y par"
+    assert opening.rate == pytest.approx(0.03)
+    assert leg.sensitivity_basis == "UST 5Y par"
+    assert leg.duration == pytest.approx(5.0)
+    assert leg.opening.to_json() == opening.to_json()
+    assert leg.closing.rate == pytest.approx(0.031)
+    assert (
+        basis.portfolio_series_id,
+        basis.benchmark_series_id,
+        basis.return_policy,
+        basis.valuation,
+        basis.fx,
+        basis.fees,
+    ) == ("P", "B", "reinvested", "dirty", "USD", "net")
+    assert config.start == date(2025, 1, 1)
+    assert config.end == date(2025, 3, 15)
+    assert config.currency == "USD"
+    assert config.basis.to_json() == basis.to_json()
+    assert config.sectors == ["Core"]
+    assert original.id == "BOND"
+    assert original.sector == "Core"
+    assert original.weight == Decimal("0.99999999999999999999999")
+    assert original.total_return == pytest.approx(0.02)
+    assert original.opening_market_value == Money(80, "USD")
+    assert original.annual_coupon == Money.from_decimal(Decimal("5.00000000000000001"), "USD")
+    assert original.treasury is not None
+    assert original.treasury.to_json() == leg.to_json()
+    assert original.spread is None
+
     with pytest.raises(ValueError, match="unknown field"):
         FiQuote.from_json('{"basis":"UST 5Y par","rate":0.03,"duration":5}')

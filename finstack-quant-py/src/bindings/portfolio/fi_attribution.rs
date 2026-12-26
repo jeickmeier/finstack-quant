@@ -7,9 +7,11 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
+use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::attribution::PyReconciliationReport;
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -148,6 +150,11 @@ wire_methods!(
     module = "finstack_quant.portfolio._fi_attribution"
 );
 
+py_getters!(PyFiQuote("FiQuote", module = "finstack_quant.portfolio._fi_attribution") |s| {
+    basis -> String = s.inner.basis.clone();
+    rate -> f64 = s.inner.rate;
+});
+
 #[pymethods]
 impl PyFiQuote {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiQuote.__init__")]
@@ -173,6 +180,17 @@ wire_methods!(
     "FiQuoteLeg",
     module = "finstack_quant.portfolio._fi_attribution"
 );
+
+py_getters!(PyFiQuoteLeg("FiQuoteLeg", module = "finstack_quant.portfolio._fi_attribution") |s| {
+    sensitivity_basis -> String = s.inner.sensitivity_basis.clone();
+    duration -> f64 = s.inner.duration;
+    opening -> PyFiQuote = PyFiQuote {
+        inner: s.inner.opening.clone(),
+    };
+    closing -> PyFiQuote = PyFiQuote {
+        inner: s.inner.closing.clone(),
+    };
+});
 
 #[pymethods]
 impl PyFiQuoteLeg {
@@ -209,6 +227,15 @@ wire_methods!(
     "FiReportingBasis",
     module = "finstack_quant.portfolio._fi_attribution"
 );
+
+py_getters!(PyFiReportingBasis("FiReportingBasis", module = "finstack_quant.portfolio._fi_attribution") |s| {
+    portfolio_series_id -> String = s.inner.portfolio_series_id.clone();
+    benchmark_series_id -> String = s.inner.benchmark_series_id.clone();
+    return_policy -> String = s.inner.return_policy.clone();
+    valuation -> String = s.inner.valuation.clone();
+    fx -> String = s.inner.fx.clone();
+    fees -> String = s.inner.fees.clone();
+});
 
 #[pymethods]
 impl PyFiReportingBasis {
@@ -254,6 +281,19 @@ wire_methods!(
     module = "finstack_quant.portfolio._fi_attribution"
 );
 
+py_getters!(PyFiAttributionConfig("FiAttributionConfig", module = "finstack_quant.portfolio._fi_attribution") |s| {
+    currency -> String = s.inner.currency.to_string();
+    basis -> PyFiReportingBasis = PyFiReportingBasis {
+        inner: s.inner.basis.clone(),
+    };
+    sectors -> Vec<String> = s.inner.sectors.clone();
+});
+
+py_py_getters!(PyFiAttributionConfig("FiAttributionConfig", module = "finstack_quant.portfolio._fi_attribution") |s, py, 'py| {
+    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start);
+    end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end);
+});
+
 #[pymethods]
 impl PyFiAttributionConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionConfig.__init__")]
@@ -298,6 +338,28 @@ wire_methods!(
     "FiPositionSnapshot",
     module = "finstack_quant.portfolio._fi_attribution"
 );
+
+py_getters!(PyFiPositionSnapshot("FiPositionSnapshot", module = "finstack_quant.portfolio._fi_attribution") |s| {
+    id -> String = s.inner.id.clone();
+    sector -> String = s.inner.sector.clone();
+    total_return -> f64 = s.inner.total_return;
+    opening_market_value -> PyMoney = PyMoney::from_inner(s.inner.opening_market_value);
+    annual_coupon -> PyMoney = PyMoney::from_inner(s.inner.annual_coupon);
+    treasury -> Option<PyFiQuoteLeg> = s
+        .inner
+        .treasury
+        .clone()
+        .map(|inner| PyFiQuoteLeg { inner });
+    spread -> Option<PyFiQuoteLeg> = s
+        .inner
+        .spread
+        .clone()
+        .map(|inner| PyFiQuoteLeg { inner });
+});
+
+py_py_getters!(PyFiPositionSnapshot("FiPositionSnapshot", module = "finstack_quant.portfolio._fi_attribution") |s, py, 'py| {
+    weight -> PyResult<Bound<'py, PyAny>> = decimal_to_py(py, s.inner.weight.0);
+});
 
 #[pymethods]
 impl PyFiPositionSnapshot {

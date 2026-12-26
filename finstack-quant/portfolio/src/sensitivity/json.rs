@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Default scenario count for symmetric P&L profile grids.
 ///
 /// `5` produces `[-2, -1, 0, 1, 2]`.
-pub const DEFAULT_PNL_SCENARIO_POINTS: usize = 5;
+pub(crate) const DEFAULT_PNL_SCENARIO_POINTS: usize = 5;
 
 /// Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
 ///
@@ -83,23 +83,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn monetary_matrix_wire_roundtrip_preserves_reporting_currency_and_rows() {
+    fn sensitivity_wire_round_trips_through_the_matrix() {
         let matrix = SensitivityMatrix::from_rows(
-            vec!["A".into()],
-            vec![FactorId::new("FX")],
-            vec![vec![2.5]],
+            vec!["A".into(), "B".into()],
+            vec![FactorId::new("F1"), FactorId::new("F2")],
+            vec![vec![1.0, 2.0], vec![3.0, -1.0]],
         )
         .expect("valid matrix");
+        assert_eq!(matrix.as_slice(), &[1.0, 2.0, 3.0, -1.0]);
+
+        let expected = serde_json::json!({
+            "base_currency": "EUR",
+            "position_ids": ["A", "B"],
+            "factor_ids": ["F1", "F2"],
+            "data": [[1.0, 2.0], [3.0, -1.0]],
+        });
         let wire = SensitivityMatrixJson::from_matrix(&matrix, Currency::EUR);
-        let value = serde_json::to_value(&wire).expect("serialize");
-        assert_eq!(
-            value,
-            serde_json::json!({
-                "base_currency": "EUR", "position_ids": ["A"],
-                "factor_ids": ["FX"], "data": [[2.5]],
-            })
-        );
-        let restored: SensitivityMatrixJson = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(serde_json::to_value(&wire).expect("serialize"), expected);
+
+        let json = serde_json::to_string(&wire).expect("serialize string");
+        let restored: SensitivityMatrixJson =
+            serde_json::from_str(&json).expect("deserialize wire");
+        assert_eq!(restored, wire);
         assert_eq!(restored.base_currency, Currency::EUR);
         assert_eq!(
             SensitivityMatrix::try_from(restored).expect("valid rows"),
@@ -108,58 +113,27 @@ mod tests {
     }
 
     #[test]
-    fn monetary_matrix_wire_rejects_missing_currency_and_unknown_fields() {
-        for value in [
-            serde_json::json!({"position_ids": [], "factor_ids": [], "data": []}),
-            serde_json::json!({"base_currency": "BAD", "position_ids": [], "factor_ids": [], "data": []}),
-            serde_json::json!({"base_currency": "USD", "position_ids": [], "factor_ids": [], "data": [], "n_factors": 0}),
-        ] {
-            assert!(serde_json::from_value::<SensitivityMatrixJson>(value).is_err());
-        }
-    }
-
-    fn wire_json(value: serde_json::Value) -> String {
-        value.to_string()
-    }
-
-    #[test]
-    fn sensitivity_wire_round_trips_through_the_matrix() {
-        let json = wire_json(serde_json::json!({
-            "base_currency": "EUR",
-            "position_ids": ["A", "B"],
-            "factor_ids": ["F1", "F2"],
-            "data": [[1.0, 2.0], [3.0, -1.0]]
-        }));
-        let wire: SensitivityMatrixJson = serde_json::from_str(&json).unwrap();
-        let matrix = SensitivityMatrix::try_from(wire.clone()).unwrap();
-        assert_eq!(matrix.as_slice(), &[1.0, 2.0, 3.0, -1.0]);
-        let back = SensitivityMatrixJson::from_matrix(&matrix, Currency::EUR);
-        assert_eq!(back, wire);
-        assert_eq!(
-            serde_json::to_value(&back).unwrap(),
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()
-        );
-    }
-
-    #[test]
     fn sensitivity_wire_rejects_unknown_keys_and_bad_currency() {
-        let unknown = wire_json(serde_json::json!({
+        let unknown = serde_json::json!({
             "base_currency": "USD", "position_ids": [], "factor_ids": [], "data": [],
             "n_factors": 0
-        }));
+        })
+        .to_string();
         let err = serde_json::from_str::<SensitivityMatrixJson>(&unknown).unwrap_err();
         assert!(
             err.to_string().contains("unknown field `n_factors`"),
             "{err}"
         );
-        let bad_currency = wire_json(serde_json::json!({
-            "base_currency": "NOT_A_CCY", "position_ids": [], "factor_ids": [], "data": []
-        }));
-        assert!(serde_json::from_str::<SensitivityMatrixJson>(&bad_currency).is_err());
-        let missing_currency = wire_json(serde_json::json!({
-            "position_ids": [], "factor_ids": [], "data": []
-        }));
-        assert!(serde_json::from_str::<SensitivityMatrixJson>(&missing_currency).is_err());
+
+        for invalid in [
+            serde_json::json!({"base_currency": "NOT_A_CCY", "position_ids": [], "factor_ids": [], "data": []}),
+            serde_json::json!({"position_ids": [], "factor_ids": [], "data": []}),
+        ] {
+            assert!(
+                serde_json::from_str::<SensitivityMatrixJson>(&invalid.to_string()).is_err(),
+                "expected invalid wire to fail: {invalid}"
+            );
+        }
     }
 
     #[test]

@@ -30,11 +30,14 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(js_name = replayPortfolio, unchecked_return_type = "ReplayResult")]
 pub fn replay_portfolio(
     portfolio: &JsPortfolio,
-    #[wasm_bindgen(js_name = "snapshotsJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "snapshotsJson",
+        unchecked_param_type = "{ date: string; market: generated.core.MarketContextState }[] | string"
+    )]
     snapshots_json: JsValue,
     #[wasm_bindgen(
         js_name = "configJson",
-        unchecked_param_type = "generated.portfolio.ReplayConfig | JsonInput"
+        unchecked_param_type = "generated.portfolio.ReplayConfig | string"
     )]
     config_json: JsValue,
 ) -> Result<JsValue, JsValue> {

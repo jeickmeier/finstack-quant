@@ -23,6 +23,8 @@ def test_cash_vm_pickle_preserves_signed_opening_balance() -> None:
     restored = pickle.loads(pickle.dumps(vm))  # noqa: S301
     assert isinstance(restored, ExposureCashVm)
     assert restored.to_json() == vm.to_json()
+    assert restored.terms.to_json() == CsaSpec.usd_regulatory("USD-OIS").to_json()
+    assert restored.opening_settled == Money(-250.25, "USD")
 
 
 def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> None:
@@ -52,6 +54,13 @@ def test_dated_paths_reprice_signed_positions_without_mutating_the_market() -> N
     config = scope(["short"])
     restored = pickle.loads(pickle.dumps(config))  # noqa: S301
     assert restored.to_json() == config.to_json()
+    assert str(restored.netting_set) == "dealer:agreement"
+    assert restored.netting_source_id == "trading-book"
+    assert restored.position_ids == ["short"]
+    assert restored.dates == dates
+    assert restored.factors == [{"kind": "equity", "state": 0, "price_id": "AAPL-SPOT"}]
+    assert restored.simulation["num_paths"] == 5
+    assert restored.cash_vm is None
     book_result = portfolio_exposure_profile(book, market, FinstackConfig(), restored)
     assert standalone.dates == dates == book_result.dates
     # The process runs on the dates as ACT/365F year fractions.

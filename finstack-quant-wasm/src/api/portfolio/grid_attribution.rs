@@ -22,9 +22,12 @@ use wasm_bindgen::prelude::*;
 /// @returns Returns a plain structured JavaScript object (`GridAttributionResult`).
 #[wasm_bindgen(js_name = gridAttribution, unchecked_return_type = "GridAttributionResult")]
 pub fn grid_attribution(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] portfolio: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] benchmark: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.GridPosition[] | string")]
+    portfolio: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.GridPosition[] | string")]
+    benchmark: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.GridAttributionConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let portfolio: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         from_js_json(&portfolio, "portfolio")?;
@@ -58,7 +61,7 @@ pub fn grid_attribution(
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = gridCarinoLink, unchecked_return_type = "GridCarinoLinkedResult")]
 pub fn grid_carino_link(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "GridAttributionResult[] | string")] periods: JsValue,
 ) -> Result<JsValue, JsValue> {
     let periods: Vec<finstack_quant_portfolio::grid_attribution::GridAttributionResult> =
         from_js_json(&periods, "periods")?;

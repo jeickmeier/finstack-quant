@@ -52,7 +52,7 @@
     },
     "cashflows": {
       "default": [],
-      "description": "External cashflows during the period, each dated within `(start, end]`.\n\nSign convention: **positive** = contribution into the portfolio\n(capital added by the client); **negative** = withdrawal. This\nmatches `ReplaySummary.total_pnl` conventions already in use in\n`portfolio::replay` and is the **opposite** of [`DatedCashflow`] /\n[`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the\nwire default when omitted) for a period with no external flows.",
+      "description": "External cashflows during the period, each dated within `(start, end]`.\n\nSign convention: **positive** = contribution into the portfolio\n(capital added by the client); **negative** = withdrawal. This\nmatches `ReplaySummary.total_mtm_pnl` conventions already in use in\n`portfolio::replay` and is the **opposite** of [`DatedCashflow`] /\n[`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the\nwire default when omitted) for a period with no external flows.",
       "items": {
         "$ref": "#/$defs/DietzFlow"
       },

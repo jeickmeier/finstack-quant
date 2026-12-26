@@ -19,14 +19,20 @@ use wasm_bindgen::prelude::*;
 ///
 /// # Errors
 ///
-/// Throws a JavaScript exception if `input` is malformed; the asset or
-/// factor sets are empty; dimensions disagree; a value is non-finite; either
-/// weight vector does not sum to one; benchmark factor completeness is outside
-/// tolerance; or the result cannot be converted to a JavaScript value.
+/// Throws a `FinstackError` (kind `validation`) if `input` is malformed, the
+/// asset or factor sets are empty, `asset_ids` or `factor_names` contain blank
+/// or duplicate labels, dimensions disagree or `n_assets * n_factors`
+/// overflows, any value is non-finite, either weight vector does not sum to
+/// one, or benchmark factor completeness is outside tolerance; a
+/// `FinstackError` (kind `computation`) if finite inputs overflow intermediate
+/// or output quantities or benchmark/active-return closure exceeds tolerance;
+/// or a JavaScript exception if the result cannot be converted to a JavaScript
+/// value.
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = factorBrinsonAttribution, unchecked_return_type = "FactorBrinsonResult")]
 pub fn factor_brinson_attribution(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] input: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.FactorBrinsonInput | string")]
+    input: JsValue,
     #[wasm_bindgen(js_name = "factorReturns", unchecked_param_type = "NumericArray")]
     factor_returns: JsValue,
 ) -> Result<JsValue, JsValue> {

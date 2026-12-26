@@ -461,7 +461,7 @@ pub(crate) fn extract_labeled_square_dataframe(
 }
 
 /// Check for a mapping without classifying ordinary sequences as mappings.
-fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+pub(crate) fn is_mapping(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
     static MAPPING: pyo3::sync::PyOnceLock<Py<PyAny>> = pyo3::sync::PyOnceLock::new();
     let py = obj.py();
     let mapping = MAPPING.get_or_try_init(py, || -> PyResult<_> {
@@ -510,7 +510,7 @@ pub(crate) fn index_integer<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bou
     Ok(Some(index.call1((obj,))?.cast_into()?))
 }
 
-fn is_text_or_bytes(obj: &Bound<'_, PyAny>) -> bool {
+pub(crate) fn is_text_or_bytes(obj: &Bound<'_, PyAny>) -> bool {
     obj.is_instance_of::<PyString>()
         || obj.is_instance_of::<PyBytes>()
         || obj.is_instance_of::<PyByteArray>()
