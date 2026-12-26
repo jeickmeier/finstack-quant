@@ -525,7 +525,7 @@ pub fn revalue_affected(
         return value_portfolio(portfolio, market, config, options);
     };
     let index = portfolio.dependency_index();
-    if index.indexed_position_count() != portfolio.positions.len() {
+    if index.indexed_position_count() != portfolio.positions().len() {
         return value_portfolio(portfolio, market, config, options);
     }
     let refresh_base_currency = opening.fx_changed(market)

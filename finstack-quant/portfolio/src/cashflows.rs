@@ -384,7 +384,7 @@ pub fn aggregate_full_cashflows(
             })
         };
 
-    let per_position = try_map_positions(&portfolio.positions, schedule_position)?;
+    let per_position = try_map_positions(portfolio.positions(), schedule_position)?;
 
     let mut events = Vec::new();
     let mut by_position: IndexMap<PositionId, Vec<PortfolioCashflowEvent>> = IndexMap::new();

@@ -256,7 +256,7 @@ pub fn girr_quote_delta(
         validate_quote_coverage(source.primary_curve(), &source_targets, &recipe)?;
     }
     let dependencies = portfolio
-        .positions
+        .positions()
         .iter()
         .map(|position| {
             Ok((
@@ -1122,7 +1122,7 @@ mod tests {
             .base_currency(Currency::USD)
             .as_of(as_of)
             .entity(Entity::new("RATES"))
-            .position(portfolio.positions[1].clone())
+            .position(portfolio.positions()[1].clone())
             .build()
             .expect("usd only");
         let err = girr_quote_delta(&usd_only_portfolio, &market, &pricing, &targets)

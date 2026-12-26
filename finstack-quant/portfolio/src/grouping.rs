@@ -69,7 +69,7 @@ const MAX_BOOK_GROUPING_RECURSION_DEPTH: usize = crate::book::MAX_BOOK_DEPTH;
 /// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
 /// use finstack_quant_portfolio::{grouping::aggregate_by_book,valuation::value_portfolio};
 /// let valuation = value_portfolio(&portfolio,&market,&FinstackConfig::default(),&Default::default())?;
-/// let totals = aggregate_by_book(&valuation,&portfolio.books,Currency::USD)?;
+/// let totals = aggregate_by_book(&valuation,portfolio.books(),Currency::USD)?;
 /// assert_eq!(totals["americas"].amount(),200.);
 /// # Ok(())
 /// # }
@@ -522,7 +522,7 @@ mod tests {
                 &Default::default(),
             )
             .expect("portfolio valuation");
-            let totals = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+            let totals = aggregate_by_book(&valuation, portfolio.books(), Currency::USD)
                 .expect("book aggregation");
             assert_eq!(valuation.total_base_currency, cent_expected);
             assert_eq!(totals["ROOT"], cent_expected);

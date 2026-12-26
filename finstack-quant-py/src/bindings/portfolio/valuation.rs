@@ -258,7 +258,7 @@ fn aggregate_by_book<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let totals = finstack_quant_portfolio::grouping::aggregate_by_book(
         &valuation.inner,
-        &portfolio.inner.books,
+        portfolio.inner.books(),
         portfolio.inner.base_currency,
     )
     .map_err(portfolio_to_py)?;

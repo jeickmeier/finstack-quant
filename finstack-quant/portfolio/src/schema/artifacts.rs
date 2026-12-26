@@ -51,7 +51,6 @@ use crate::{
     scenarios::ScenarioPnlBatchItem,
     scenarios::ScenarioRevalueView,
     sensitivity::FactorPnlProfile,
-    sensitivity::SensitivityMatrixJson,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::schema::{
@@ -670,15 +669,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::sector_period),
-    finstack_quant_core::schema_artifact!(
-        SensitivityMatrixJson,
-        "portfolio",
-        "sensitivity_matrix_json",
-        Output,
-        "Canonical wire form of a factor-sensitivity matrix, shared by both hosts."
-    )
-    .with_packager(package_materialization_schema)
-    .with_examples(super::examples::sensitivity_matrix_json),
     finstack_quant_core::schema_artifact!(
         StressPnl,
         "portfolio",

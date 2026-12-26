@@ -379,7 +379,7 @@ pub(crate) fn build_decision_space(
     let mut net_notional_acc = NeumaierAccumulator::new();
     let mut position_notionals: IndexMap<PositionId, f64> = IndexMap::new();
 
-    for position in &problem.portfolio.positions {
+    for position in problem.portfolio.positions() {
         validate_attributes("position", &position.position_id, &position.attributes)?;
         let pv_entry = valuation
             .position_values

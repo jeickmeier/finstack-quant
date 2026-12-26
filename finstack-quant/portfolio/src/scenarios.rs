@@ -49,11 +49,11 @@ fn selective_invalidation(
 ) -> Option<PositionInvalidation> {
     if changes.as_of_changed
         || changes.all_dirty
-        || portfolio.dependency_index().indexed_position_count() != portfolio.positions.len()
+        || portfolio.dependency_index().indexed_position_count() != portfolio.positions().len()
         || changes
             .changed_instrument_indices
             .iter()
-            .any(|index| *index >= portfolio.positions.len())
+            .any(|index| *index >= portfolio.positions().len())
     {
         return None;
     }
@@ -148,7 +148,7 @@ fn apply_scenario<'a>(
     let mut market_copy = market.clone();
     let mut instruments = scenario.requires_instruments().then(|| {
         portfolio
-            .positions
+            .positions()
             .iter()
             .map(|position| position.instrument.clone_box())
             .collect::<Vec<Box<dyn Instrument>>>()
@@ -200,23 +200,7 @@ fn replace_portfolio_instruments(
     portfolio: &mut Portfolio,
     instruments: Vec<Box<dyn Instrument>>,
 ) -> Result<()> {
-    let position_count = portfolio.positions.len();
-    let instrument_count = instruments.len();
-    if position_count != instrument_count {
-        return Err(Error::scenario(
-            ErrorKind::Validation,
-            format!(
-                "scenario engine returned {instrument_count} instruments for {position_count} portfolio positions"
-            ),
-        ));
-    }
-
-    for (position, modified_inst) in portfolio.positions.iter_mut().zip(instruments) {
-        position.instrument = Arc::from(modified_inst);
-    }
-    portfolio.rebuild_index();
-
-    Ok(())
+    portfolio.replace_instruments(instruments)
 }
 
 /// Apply a scenario and re-value the portfolio.

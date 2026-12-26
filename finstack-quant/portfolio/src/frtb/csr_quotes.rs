@@ -242,16 +242,19 @@ fn subset_portfolio(
         .as_of(portfolio.as_of);
     let mut seen_entities = finstack_quant_core::FxHashSet::default();
     for &(index, _) in positions {
-        let position = portfolio.positions.get(index).ok_or_else(|| {
+        let position = portfolio.positions().get(index).ok_or_else(|| {
             Error::invalid_input("Exposed CSR position index is outside the portfolio")
         })?;
         if seen_entities.insert(&position.entity_id) {
-            let entity = portfolio.entities.get(&position.entity_id).ok_or_else(|| {
-                Error::invalid_input(format!(
-                    "Missing entity '{}' for position '{}'",
-                    position.entity_id, position.position_id
-                ))
-            })?;
+            let entity = portfolio
+                .entities()
+                .get(&position.entity_id)
+                .ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "Missing entity '{}' for position '{}'",
+                        position.entity_id, position.position_id
+                    ))
+                })?;
             builder = builder.entity(entity.clone());
         }
         let mut subset_position = position.clone();
@@ -319,7 +322,7 @@ pub fn csr_quote_delta(
         &CurveId,
         Vec<(usize, &crate::types::PositionId)>,
     >::default();
-    for (index, position) in portfolio.positions.iter().enumerate() {
+    for (index, position) in portfolio.positions().iter().enumerate() {
         if position.quantity == 0.0 {
             continue;
         }

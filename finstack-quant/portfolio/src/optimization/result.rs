@@ -5,7 +5,7 @@ use super::universe::CandidatePosition;
 use crate::Portfolio;
 use crate::error::{Error, Result};
 use crate::position::Position;
-use crate::types::{Entity, PositionId};
+use crate::types::PositionId;
 use finstack_quant_core::config::ResultsMeta;
 use finstack_quant_core::wire::SchemaVersion;
 use indexmap::IndexMap;
@@ -465,10 +465,7 @@ pub fn rebalance(
             continue;
         }
 
-        portfolio
-            .entities
-            .entry(candidate.entity_id.clone())
-            .or_insert_with(|| Entity::new(candidate.entity_id.clone()));
+        portfolio.ensure_entity(candidate.entity_id.clone());
         let mut position = Position::new(
             candidate.id.clone(),
             candidate.entity_id.clone(),
@@ -489,6 +486,7 @@ pub fn rebalance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Entity;
 
     fn trade(position_id: &str, trade_type: TradeType) -> TradeSpec {
         TradeSpec {
@@ -728,14 +726,14 @@ mod tests {
             rebalanced.evaluation_state_id, original_state_id,
             "rebalance must bump evaluation_state_id even when no candidates are added"
         );
-        assert_eq!(rebalanced.positions[0].quantity, 3.5);
+        assert_eq!(rebalanced.positions()[0].quantity, 3.5);
         assert_eq!(
             rebalanced.tags.get("desk").map(String::as_str),
             Some("macro")
         );
         assert_eq!(
             rebalanced
-                .books
+                .books()
                 .get(&BookId::new("BOOK_CORE"))
                 .expect("book preserved")
                 .position_ids,
@@ -805,7 +803,7 @@ mod tests {
         // 5. Pre-existing invalid book membership must fail closed (not be silently healed).
         let mut broken = portfolio;
         broken
-            .books
+            .books_mut()
             .get_mut(&BookId::new("BOOK_CORE"))
             .expect("book")
             .position_ids

@@ -338,7 +338,7 @@ pub fn position_component_var(
 /// @returns Returns a structured `RiskDecomposition` object.
 #[wasm_bindgen(js_name = decomposeFactors, unchecked_return_type = "RiskDecomposition")]
 pub fn decompose_factors(
-    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.SensitivityMatrixJson | string")]
+    #[wasm_bindgen(unchecked_param_type = "generated.models.SensitivityMatrixJson | string")]
     sensitivities: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.models.FactorCovarianceMatrix | string")]
     covariance: JsValue,
@@ -348,7 +348,7 @@ pub fn decompose_factors(
     )]
     risk_measure: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson =
+    let wire: finstack_quant_factor::SensitivityMatrixJson =
         from_js_json(&sensitivities, "sensitivities")?;
     let matrix = finstack_quant_factor::SensitivityMatrix::try_from(wire).map_err(to_js_err)?;
     let covariance: finstack_quant_factor::FactorCovarianceMatrix =

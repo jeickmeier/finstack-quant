@@ -167,12 +167,12 @@ impl FactorModel {
         let (before, sensitivities, position_deps, mut credit_exposures) =
             self.analyze_for_what_if(portfolio, market, as_of)?;
         let position_index: finstack_quant_core::FxHashMap<&str, usize> = portfolio
-            .positions
+            .positions()
             .iter()
             .enumerate()
             .map(|(idx, position)| (position.position_id.as_str(), idx))
             .collect();
-        let mut targets = vec![PositionTarget::Unchanged; portfolio.positions.len()];
+        let mut targets = vec![PositionTarget::Unchanged; portfolio.positions().len()];
         let mut changed = FxHashSet::default();
         let mut removed = FxHashSet::default();
 
@@ -208,7 +208,7 @@ impl FactorModel {
                             position_id
                         )));
                     };
-                    let position = &portfolio.positions[position_idx];
+                    let position = &portfolio.positions()[position_idx];
                     crate::position::validate_position_quantity(*new_quantity, position.unit)
                         .map_err(|err| match err {
                             Error::InvalidInput(msg) => Error::invalid_input(format!(
@@ -228,12 +228,12 @@ impl FactorModel {
         }
 
         let n_factors = sensitivities.n_factors();
-        let mut after_position_ids = Vec::with_capacity(portfolio.positions.len());
-        let mut after_rows = Vec::with_capacity(portfolio.positions.len());
-        let mut surviving = Vec::with_capacity(portfolio.positions.len());
+        let mut after_position_ids = Vec::with_capacity(portfolio.positions().len());
+        let mut after_rows = Vec::with_capacity(portfolio.positions().len());
+        let mut surviving = Vec::with_capacity(portfolio.positions().len());
 
         for (orig_idx, (position, target)) in
-            portfolio.positions.iter().zip(targets.iter()).enumerate()
+            portfolio.positions().iter().zip(targets.iter()).enumerate()
         {
             match *target {
                 PositionTarget::Removed => {}
@@ -371,8 +371,8 @@ impl FactorModel {
                 }),
         })?;
 
-        let mut position_pnl = Vec::with_capacity(portfolio.positions.len());
-        for (position_index, position) in portfolio.positions.iter().enumerate() {
+        let mut position_pnl = Vec::with_capacity(portfolio.positions().len());
+        for (position_index, position) in portfolio.positions().iter().enumerate() {
             let base_endpoint = base_valuation.endpoint(position_index).ok_or_else(|| {
                 Error::invalid_input(format!(
                     "Factor stress base endpoint is missing position '{}'",

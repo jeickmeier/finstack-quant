@@ -204,7 +204,7 @@ fn builder_required_fields_and_dummy_auto_create() {
         .position(p)
         .build()
         .unwrap();
-    assert!(portfolio.entities.contains_key(DUMMY_ENTITY_ID));
+    assert!(portfolio.entities().contains_key(DUMMY_ENTITY_ID));
 }
 
 #[test]

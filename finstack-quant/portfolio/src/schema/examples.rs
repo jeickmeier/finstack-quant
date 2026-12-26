@@ -831,15 +831,6 @@ pub(super) fn reconciliation_report() -> Result<Vec<Value>> {
 // Factor model
 // ---------------------------------------------------------------------------
 
-pub(super) fn sensitivity_matrix_json() -> Result<Vec<Value>> {
-    example_from_json::<crate::sensitivity::SensitivityMatrixJson>(json!({
-        "base_currency": "USD",
-        "position_ids": ["POS_001", "POS_002"],
-        "factor_ids": ["USD-RATES", "IG-CREDIT"],
-        "data": [[-4_600.0, 0.0], [-7_400.0, -6_900.0]]
-    }))
-}
-
 pub(super) fn factor_pnl_profile() -> Result<Vec<Value>> {
     example_from_json::<crate::sensitivity::FactorPnlProfile>(json!({
         "base_currency": "USD",

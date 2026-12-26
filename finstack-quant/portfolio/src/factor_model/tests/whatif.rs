@@ -249,11 +249,11 @@ fn factor_stress_preserves_raw_pv_precision_in_shared_executor() {
             &[(FactorId::new("Rates"), 1.0)],
         )
         .expect("stressed market");
-    let base_raw = portfolio.positions[0]
+    let base_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&market, as_of)
         .expect("base raw");
-    let stressed_raw = portfolio.positions[0]
+    let stressed_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");
@@ -302,11 +302,11 @@ fn factor_stress_subtracts_raw_endpoints_before_position_scaling() {
             &[(FactorId::new("Rates"), 1.0)],
         )
         .expect("stressed market");
-    let base_raw = portfolio.positions[0]
+    let base_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&market, as_of)
         .expect("base raw");
-    let stressed_raw = portfolio.positions[0]
+    let stressed_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");

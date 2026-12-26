@@ -1247,7 +1247,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
             &[(FactorId::new("credit::generic"), 2.0)],
         )
         .expect("stressed market");
-    let bond = &portfolio.positions[0].instrument;
+    let bond = &portfolio.positions()[0].instrument;
     let stressed_value = bond.value_raw(&stressed, as_of).expect("stressed value");
     let base_value = bond.value_raw(&market, as_of).expect("base value");
     // Generic +2 bp, beta 5. Independent clean par fits at 100 and 110 bp.

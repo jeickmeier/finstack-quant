@@ -71,8 +71,8 @@ fn filter_admitted_positions(
 ) -> Result<(Portfolio, Vec<FrtbUnmappedPosition>)> {
     let mut mapped = portfolio.clone();
     let mut positions_unmapped = Vec::new();
-    let mut active = Vec::with_capacity(portfolio.positions.len());
-    for position in &portfolio.positions {
+    let mut active = Vec::with_capacity(portfolio.positions().len());
+    for position in portfolio.positions() {
         let key = position.instrument.key();
         let reason = if position.quantity == 0.0 {
             Some(OrdinaryDeltaStatus::ZeroQuantity)
@@ -298,18 +298,18 @@ mod tests {
             .expect("filtered portfolio validates cleanly");
         assert_eq!(mapped.positions().len(), 1);
         assert_eq!(mapped.positions()[0].position_id.as_str(), "BOND_A");
-        assert!(mapped.books[&BookId::new("ROOT")].position_ids.is_empty());
+        assert!(mapped.books()[&BookId::new("ROOT")].position_ids.is_empty());
         assert_eq!(
-            mapped.books[&BookId::new("CHILD_A")].position_ids,
+            mapped.books()[&BookId::new("CHILD_A")].position_ids,
             vec![PositionId::new("BOND_A")]
         );
         assert!(
-            mapped.books[&BookId::new("CHILD_B")]
+            mapped.books()[&BookId::new("CHILD_B")]
                 .position_ids
                 .is_empty()
         );
         assert_eq!(
-            mapped.books[&BookId::new("ROOT")].child_book_ids,
+            mapped.books()[&BookId::new("ROOT")].child_book_ids,
             vec![BookId::new("CHILD_A"), BookId::new("CHILD_B")]
         );
         assert_eq!(unmapped.len(), 4);
@@ -364,8 +364,12 @@ mod tests {
             .validate()
             .expect("all-unmapped filtered book validates");
         assert!(mapped.positions().is_empty());
-        assert!(mapped.books[&BookId::new("ROOT")].position_ids.is_empty());
-        assert!(mapped.books[&BookId::new("CHILD")].position_ids.is_empty());
+        assert!(mapped.books()[&BookId::new("ROOT")].position_ids.is_empty());
+        assert!(
+            mapped.books()[&BookId::new("CHILD")]
+                .position_ids
+                .is_empty()
+        );
 
         let empty = PortfolioFrtbConfig {
             girr_targets: Vec::new(),

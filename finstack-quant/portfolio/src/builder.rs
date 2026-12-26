@@ -93,9 +93,9 @@ impl PortfolioBuilder {
             name: portfolio.name.clone(),
             base_currency: Some(portfolio.base_currency),
             as_of: Some(portfolio.as_of),
-            entities: portfolio.entities.clone(),
-            positions: portfolio.positions.clone(),
-            books: portfolio.books.clone(),
+            entities: portfolio.entities().clone(),
+            positions: portfolio.positions().to_vec(),
+            books: portfolio.books().clone(),
             tags: portfolio.tags.clone(),
             meta: portfolio.meta.clone(),
         }
@@ -299,22 +299,17 @@ impl PortfolioBuilder {
             }
         }
 
-        let mut portfolio = Portfolio {
+        let portfolio = Portfolio::from_parts(crate::portfolio::PortfolioParts {
             id: self.id,
             name: self.name,
             base_currency,
             as_of,
             entities: self.entities,
             positions: self.positions,
-            position_index: finstack_quant_core::FxHashMap::default(),
-            dependency_index: crate::dependencies::DependencyIndex::default(),
             books: self.books,
             tags: self.tags,
             meta: self.meta,
-            evaluation_state_id: 0,
-        };
-
-        portfolio.rebuild_index();
+        });
 
         portfolio.validate()?;
 
@@ -346,7 +341,7 @@ mod tests {
         assert_eq!(portfolio.id, "TEST_PORTFOLIO");
         assert_eq!(portfolio.name, Some("Test Portfolio".to_string()));
         assert_eq!(portfolio.base_currency, Currency::USD);
-        assert!(portfolio.entities.contains_key("ACME"));
+        assert!(portfolio.entities().contains_key("ACME"));
     }
 
     #[test]
@@ -378,8 +373,8 @@ mod tests {
             .build()
             .expect("test should succeed");
 
-        assert!(portfolio.entities.contains_key(DUMMY_ENTITY_ID));
-        assert_eq!(portfolio.positions.len(), 1);
+        assert!(portfolio.entities().contains_key(DUMMY_ENTITY_ID));
+        assert_eq!(portfolio.positions().len(), 1);
     }
 
     #[test]

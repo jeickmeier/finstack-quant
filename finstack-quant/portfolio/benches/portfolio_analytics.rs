@@ -54,7 +54,7 @@ fn booked_institutional_portfolio(num_positions: usize) -> finstack_quant_portfo
         .base_currency(source.base_currency)
         .as_of(source.as_of)
         .book(Book::new("ROOT", Some("Root".into())));
-    for entity in source.entities.values().cloned() {
+    for entity in source.entities().values().cloned() {
         builder = builder.entity(entity);
     }
 
@@ -99,7 +99,7 @@ fn rollup_controls() -> (
         &PortfolioValuationOptions::default(),
     )
     .expect("deposit controls");
-    let sums = aggregate_by_book(&marks, &controls.books, Currency::USD).expect("deposit rollup");
+    let sums = aggregate_by_book(&marks, controls.books(), Currency::USD).expect("deposit rollup");
     for (book, target) in [
         ("ROOT", 39_511_908.333_333_33),
         ("DESK_0", 989_216.666_666_67),
@@ -137,7 +137,7 @@ fn bench_book_rollup(c: &mut Criterion) {
             };
             let valuation = value_portfolio(&portfolio, market, config, &pv_only)
                 .expect("bench: booked valuation");
-            let totals = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+            let totals = aggregate_by_book(&valuation, portfolio.books(), Currency::USD)
                 .expect("bench: book rollup");
             assert_eq!(totals.len(), 13);
             // The 17 class subtotals allow one cent for quadrature error.
@@ -151,7 +151,7 @@ fn bench_book_rollup(c: &mut Criterion) {
                 (totals["ROOT"].amount() - valuation.total_base_currency.amount()).abs() < 0.005
             );
 
-            (portfolio.books, valuation, totals)
+            (portfolio.books().clone(), valuation, totals)
         });
         group.bench_function(
             BenchmarkId::from_parameter(format!("{num_positions}pos")),

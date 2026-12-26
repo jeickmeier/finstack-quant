@@ -8,13 +8,18 @@
 //! with the same helper, so both paths produce identical cells for any factor
 //! that maps directly onto market data.
 
-use super::{DEFAULT_PNL_SCENARIO_POINTS, DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
+use super::{DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
 use crate::Portfolio;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
+
+/// Default scenario count for symmetric P&L profile grids.
+///
+/// `5` produces `[-2, -1, 0, 1, 2]`.
+pub(crate) const DEFAULT_PNL_SCENARIO_POINTS: usize = 5;
 
 /// Engine rows for `portfolio`: `(position_id, instrument, scale_factor)` in
 /// portfolio position order.
@@ -25,7 +30,7 @@ use finstack_quant_valuations::instruments::Instrument;
 ///   returned instruments borrow from it.
 pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrument, f64)> {
     portfolio
-        .positions
+        .positions()
         .iter()
         .map(|position| {
             (

@@ -585,7 +585,7 @@ pub(crate) fn reduce_prepared(
             })
         };
 
-    let position_data = try_map_positions(&portfolio.positions, reduce_position)?;
+    let position_data = try_map_positions(portfolio.positions(), reduce_position)?;
 
     aggregate_position_attributions(
         portfolio,
