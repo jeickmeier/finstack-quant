@@ -9,9 +9,9 @@ surface has passed independent qualification.
 - The original draft was re-baselined against accepted decision records;
   findings that were already fixed, refuted, or contradicted by an accepted
   contract were removed from the proposed changes.
-- Exact quote replay is in place for several calibration paths. The current
-  roadmap narrows rate `TenorsBp` to an unused nearest-pillar path and
-  identifies a nominal-tenor replay gap for hazard scenarios.
+- Exact quote replay is in place for several calibration paths. Rate
+  `TenorsBp` requires one exact executed binding, and hazard replay resolves
+  nominal tenors through the CDS maturity rule (checked 2026-12-27).
 - The source checks in this page's former plan were not test runs. Treat any
   item not independently rechecked below as unverified, not completed.
 

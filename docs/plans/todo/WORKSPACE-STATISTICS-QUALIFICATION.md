@@ -7,6 +7,25 @@ record the initial consolidation and the subsequent implementation in
 and [reopened requirements](../partial/WORKSPACE-STATISTICS-REMEDIATION.md)
 as the baseline; implement only gaps confirmed on the current candidate.
 
+Checked 2026-12-27: every row below is still open, and no evidence matrix or
+benchmark comparison has been published. Since `6303cf2aa3`, later commits
+changed results or work in the scope of this plan. Cover them in the matrix
+and the benchmarks:
+
+- **Slice 20 · `fc81f9048d`.** Removed the scalar volatility and Sharpe
+  kernel. Last digits move in `volatility`, `sharpe` and `summary`; a ten-year
+  volatility takes about 20 µs instead of 2.
+- **Slice 19 · `d56c4f3afe`.** Drawdown compounds only in compensated log
+  wealth. Some loss-then-recovery episodes now stay open, and a ten-year path
+  takes about 34 µs instead of 10.
+- **Slices 12 and 47 · #255.** `cap_weights` accepts a cap that a side can
+  just fill. Pipelines validate every operation before running any.
+  Out-of-range results are validation errors. Timestamp keys are checked.
+- **Slices 23 and 24 · `717508769a` and `08c8780c3d`.** Perfect multi-factor
+  and constrained fits always refine.
+- **Not checked against slices yet:** the portfolio follow-ups in #252 and
+  #253 (slices 21, 31 and 32) and the scenarios simplification in #256.
+
 ## Reconcile the reopened slices
 
 | Slice | Remaining evidence or disposition |

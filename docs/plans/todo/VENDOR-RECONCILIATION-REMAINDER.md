@@ -6,6 +6,29 @@
 and [BHCCN design](../partial/BHCCN-BOND-RECONCILIATION.md) retain the
 full independent controls, protected comparison baselines and phase exits.
 
+Checked 2026-12-27: all four IDs are still open. Each is a warning-only
+entry in the
+[discrepancy ledger](../../../finstack-quant/valuations/tests/golden/known_benchmark_discrepancies.json)
+with these bounds: B1 USD 266.30, B2 `6.599e-05`, C1 USD 492.95 and S1
+USD 24.27. Two things changed after the comparisons were frozen:
+
+- **Frozen hashes are stale.** `fa4170f0c5` tightened companion tolerances in
+  the BHCCN fixture (OAS 3 bp to half a 0.1 bp tick, embedded-option vega USD
+  200 to 50) and dropped the cap DV01's USD 25 absolute allowance. The
+  protected B1, B2 and C1 tolerances are unchanged. The `fixture_after_sha256`
+  values in `comparisons.csv` no longer match for B1, B2 and C1, so re-record
+  the baseline before comparing against it.
+- **The ledger now holds 131 entries outside this plan.** #251 introduced the
+  ledger with display-tick tolerances. The extra entries are:
+  - 127 metrics across 20 CDX option tickets, owned by the
+    [CDX option reconciliation](../../../finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/RECONCILIATION.md);
+  - BHCCN `oas`, beside B1 and B2;
+  - the cap's `dv01`, beside C1;
+  - `npv` and `dv01` of the 5-year SOFR receive-fixed swap.
+
+  Fold the BHCCN and cap entries into the B1/B2 and C1 investigations. Track
+  the CDX options and the swap in their own plan rather than widening this one.
+
 | ID | Required next evidence and closure condition |
 | --- | --- |
 | B1 · BHCCN holder option | Establish an authorized May 1 information set, separate May 5 settlement entitlement and financing, and identify the exact screen measure and unrounded signed value. Compare both dated holder legs on one valid spread and model; distinguish holder PV from buyer dirty price. The settlement screen's 50-dollar half-tick cannot justify the USD 10 allowance. |

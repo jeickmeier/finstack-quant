@@ -8,8 +8,10 @@ remaining items in the live financial follow-up register.
 - The original plan's completed slices and removed capabilities are historical
   context; they should not be treated as open work or reimplemented.
 - The remaining capital-structure reconciliation is narrowed to dated sweep
-  principal effectiveness, PIK amendment/arrears/payoff terms, and independent
-  qualification of company-perspective, hedge, and distress-cash behavior.
+  principal effectiveness, PIK amendment/arrears/payoff terms,
+  company-perspective borrowing schedules, hedge settlement (`DerivativeSettlement`)
+  classification, distress cash in reporting totals, and independent
+  qualification of that behavior.
 
 ## Remaining work
 

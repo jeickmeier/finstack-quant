@@ -7,7 +7,10 @@ measurements, not current baselines.
 ## Landed
 
 - Shared `$defs` generation was implemented, and the workspace-owned `syn`
-  consumers were migrated. Upstream `syn 2` users remain ecosystem-gated.
+  consumers were migrated. Upstream `syn 1` (via `clarabel`) and `syn 2`
+  users remain ecosystem-gated.
+- The abi3 wheel matrix landed (`9390982eff`): one `cp312-abi3` wheel per
+  platform. Linux links with `rust-lld`, the Rust 1.90+ default.
 - The roadmap's earlier static-checker, code-generation, Rust build, WASM,
   Python, docs-site, and gate-orchestration improvements are treated as the
   delivered baseline, not reopened here.
@@ -18,8 +21,8 @@ measurements, not current baselines.
   initiative against the current schema-bundle implementation before deciding
   what remains; do not count in-progress code as delivered.
 - Move calibration-only integration tests out of the valuations dev-dependency.
-- Decide and measure whether to adopt a Linux fast linker, cross-job `sccache`,
-  an `abi3` wheel matrix, or `tsgo` for CLI-only typechecking.
+- Measure cross-job `sccache` for the check jobs, TypeScript 7 for WASM
+  typechecking (docs-site already uses it), and the abi3 release-time benefit.
 - Revisit crate splitting only with current compile profiles and dependency
   graphs; retain publishability and binding registration as acceptance gates.
 - Re-measure every proposed saving on current CI hardware before prioritizing

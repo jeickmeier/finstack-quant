@@ -14,6 +14,18 @@ substantially higher architectural complexity than the 80/20 core improvements
 waterfalls, complete cap-table reporting, and market-aware downside stress
 testing).
 
+**Checked 2026-12-27:** none of the four items has started, and the 80/20
+baseline they assume is in the code:
+- the PIK toggle and the posting/schedule rebuild (`settle_postings` in
+  `statements/src/evaluator/capital_structure_runtime.rs`);
+- the `recovery_waterfall` and downside paths in
+  `statements-analytics::analysis::credit`;
+- the amortization-aware maturity wall with `near_term_maturities_12m`/`_24m`
+  on `CapitalStructureSummary`.
+
+The `WaterfallSpec` docs still state that prepayments are at par with no
+premium or OID.
+
 ---
 
 ## 1. Automated Mid-Forecast Refinancing, Call Premiums, Make-Whole & OID Accretion
@@ -25,8 +37,9 @@ testing).
   period. Without a modeled refinancing, the waterfall exhausts available cash
   and records a permanent `PrincipalShortfall` / payment default.
 - Prepayments (sweep, mandatory, voluntary) are executed strictly at par
-  (`CapitalStructureSpec::validate()` rejects sweeping a `TermLoan` with a
-  `call_schedule`). Call premiums (e.g., 101 soft call, NC2 / 104 / 102 / par
+  (`CapitalStructureSpec` validation in
+  `statements/src/types/model/capital_structure.rs` rejects sweeping or
+  prepaying a `TermLoan` whose `call_schedule` is set). Call premiums (e.g., 101 soft call, NC2 / 104 / 102 / par
   step-downs), Treasury make-whole calculations, and OID / deferred financing
   cost (DFC) effective-interest accretion on the P&L are not modeled inside the
   statements waterfall.
@@ -55,12 +68,18 @@ testing).
     tranche(s), replacement instrument template (tenor, spread over forward
     curve, upfront fee %, amortization), and an optional incurrence gate (e.g.,
     `net_leverage <= max_refi_leverage`).
-  - Prepayment payoff pricing hook delegating to `TermLoan::call_price` /
-    `Bond::call_price` so `PrepaymentOutcome` separates `principal_retired` from
-    `prepayment_premium` (an extra cash claim in the waterfall).
+  - A prepayment payoff step that reads the instrument's own call terms so
+    `PrepaymentOutcome` separates `principal_retired` from
+    `prepayment_premium` (an extra cash claim in the waterfall). Neither
+    `TermLoan` nor `Bond` has a `call_price` method. The terms already exist
+    as data: `LoanCallSchedule` (`LoanCall { date, price_pct_of_par,
+    call_type }`) on `TermLoan`, and `CallPutSchedule` with `MakeWholeSpec` on
+    `Bond`. Reuse that data and its pricing rules; do not add a second set of
+    premium rules in statements.
   - Optional EIR/OID non-cash interest accretion component (`cs.oid_accretion`)
-    driven by `loan_terms::OidEirSpec` already present on `TermLoan` and
-    `RevolvingCredit`.
+    driven by `loan_terms::OidEirSpec`, which `TermLoan` and `RevolvingCredit`
+    already carry (`term_loan/cashflows.rs` already builds an OID/EIR schedule
+    for the instrument).
 
 ---
 
@@ -90,12 +109,13 @@ testing).
 
 ### Future Design Notes & Prerequisites
 
-- **Prerequisites:** Dynamic schedule rebuild pipeline (`settle_postings`) and
-  statement-driven covenant evaluation.
+- **Prerequisites:** Statement-driven covenant evaluation. The dynamic schedule
+  rebuild (`settle_postings`, driving `cashflow_schedule_with_adjustments`
+  with `CouponElection`/`PrincipalPosting` ledgers) has landed.
 - **Candidate shape:**
   - Extend `loan_terms` with `MarginElection { effective_date, delta_bp }`
-    accepted by `TermLoan::cashflow_schedule_with_postings` and
-    `RevolvingCredit::cashflow_schedule_with_postings`.
+    accepted by `TermLoan::cashflow_schedule_with_adjustments` and
+    `RevolvingCredit::cashflow_schedule_with_adjustments`.
   - Add `PricingGridSpec` on `WaterfallSpec` (mirroring `PikToggleSpec`, reading
     a lagged leverage/rating metric with `notice_days` and applying the tier's
     `delta_bp` at the next coupon period start to avoid same-period circularity).
@@ -162,9 +182,10 @@ testing).
 
 ### Future Design Notes & Prerequisites
 
-- **Prerequisites:** Expanded `fin.*` credit metrics (`ffo_to_debt`,
-  `fcf_to_debt`, `net_debt_to_ebitda`, `cash_interest_coverage`) and LTM
-  scoring support.
+- **Prerequisites:** `fin.fcf_to_debt`, `fin.net_debt_to_ebitda` and
+  `fin.cash_interest_coverage` exist, and scorecard formulas can use
+  `ttm(...)`. Still missing: `ffo_to_debt` (needs a defined FFO) and any
+  agency-specific adjustments.
 - **Candidate shape:**
   - If user demand emerges, ship versioned, explicitly sourced JSON scorecard
     templates as optional data examples (outside the core engine contract)

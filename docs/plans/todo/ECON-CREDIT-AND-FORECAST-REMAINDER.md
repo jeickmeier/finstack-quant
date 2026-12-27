@@ -8,6 +8,15 @@ consolidates the remaining work from the
 and [credit pilot](../partial/ECON-2026-12-14-CREDIT-80-20.md).
 Those plans retain the detailed acceptance cases and review IDs.
 
+Checked 2026-12-27: nothing below has started. Decision records 04, 19 and 25
+are still "Draft, acceptance pending". The Econ changes since then
+(`cd39be32f4` independent bvar/dcc Monte Carlo streams and `21979ab035`
+bounded SVD) do not touch the Juniper borrower replay, but they do change
+seeded bvar forecasts and quantiles and later-period dcc forecasts. Re-run
+any engineering evidence that pinned those values on the final candidate. The
+capstone to extend is
+[`10_capstone/credit_extension.ipynb`](../../../finstack-quant-py/examples/notebooks/10_capstone/credit_extension.ipynb).
+
 ## Close forecast decisions and evidence
 
 1. **Remediation 14, 21 and 22: record owner decisions.** Reconcile the

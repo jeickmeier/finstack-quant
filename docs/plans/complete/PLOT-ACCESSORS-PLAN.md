@@ -1,6 +1,29 @@
 # Charts on the objects they draw: implementation plan
 
-**27 December 2026 · Proposed work · Baseline `master` at `3802a4f1`**
+**Status:** Complete. Slices 1 to 9 landed together in #254 (`94c7f584fa`).
+Checked again on 27 December 2026:
+
+- `reporting.plots` exports 56 functions, all listed in
+  [Appendix B](#appendix-b-functions-that-stay).
+- 102 classes have a `.plot`, and `reporting.accessors` exports their helper
+  classes.
+- The `plot = "pure-python"` parity exclusion (D2) and
+  [ADR 0050](../../decisions/standards/0050-charts-on-the-objects-they-draw.md)
+  are both in place, and the ADR is accepted.
+- The doc lint and the API site treat `__call__` as public.
+- The notebook runner fails when a public chart has no example. The five
+  missing examples were added.
+- The [chart index](../../../finstack-quant-py/finstack_quant/reporting/README.md#chart-index)
+  lists charts by object.
+- `changelog/unreleased.md` maps the 137 removed functions to their new names.
+
+The open question in D4, whether the `econ` dictionaries should become classes
+that can carry a `.plot`, is reopened as D1 of
+[the pythonic refactors draft](../todo/2026-12-27-pythonic-refactors.md). That
+draft is the next step for the functions left in `plots`. Everything below is
+the original plan, kept as a record of the decisions and the old and new names.
+
+**27 December 2026 · Original plan · Baseline `master` at `3802a4f1`**
 
 Move every chart that draws one engine object from a `plots.*` function onto
 that object, and rewrite the notebooks to match:
@@ -26,8 +49,8 @@ functions are deleted, not kept as aliases.
 | Notebook chart calls on `obj.plot` | 0 | 349 of 481 |
 | Notebooks rewritten | | 104 of 144 |
 
-No slice has started. Slice 1 needs the owner's agreement on D1 to D5, and work
-stops after slice 1 for review.
+The owner agreed to D1 to D5 before slice 1. Slice 1 ended with a review stop,
+and the remaining slices followed it.
 
 ## Decisions needed
 

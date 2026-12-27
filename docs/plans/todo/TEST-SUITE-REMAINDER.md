@@ -8,6 +8,15 @@ for the exact case IDs, assertions and historical measurements, not as a
 second implementation queue. Re-baseline against the current tree before
 crediting a cleanup or dropping a test.
 
+Checked 2026-12-27: every row below is still open. Items 03 and 23 are closed.
+Items 02, 04–09, 12–14, 21 and 22 are closed only for the specific changes in
+the closeouts. The audit's file and line links are anchored to the tree at
+`78b7eb9926^` (`git show 78b7eb9926^:<path>`) and have since drifted. For
+example, A10's survivor `recovery/constant.rs` was deleted in `b41883df00`, and
+its constant-recovery check now lives in
+`models/src/correlation/recovery/tests.rs`. Resolve each case at that commit
+and then by name in the current tree; do not follow the line numbers.
+
 | Original items | Open work and exit evidence |
 | --- | --- |
 | 01, 02 · comparable inventory and runner wiring evidence | Pin build and runner identities, commands, selectors and required hook coverage. Reconcile per-runner collected IDs, tier, time and failures; confirm the delivered pydoc and CCM harnesses propagate failures on the relevant paths. Do not resurrect removed lessons. |
