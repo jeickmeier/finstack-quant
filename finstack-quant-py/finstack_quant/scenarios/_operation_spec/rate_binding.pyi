@@ -150,7 +150,8 @@ class RateBindingSpec:
         Returns
         -------
         Compounding
-            Compounding enum value, or the curve default when not specified.
+            Compounding enum value; defaults to ``Compounding.CONTINUOUS`` when
+            omitted on JSON decode or passed as ``None``.
 
         Notes
         -----
@@ -176,7 +177,7 @@ class RateBindingSpec:
 
     def to_json(self) -> str:
         """
-        Serialize this rate binding to a JSON-compatible dict.
+        Serialize this rate binding to a JSON string.
 
         Returns
         -------
@@ -203,12 +204,14 @@ class RateBindingSpec:
         Returns
         -------
         RateBindingSpec
-            Parsed rate binding specification.
+            Parsed rate binding specification. Call ``validate()`` to check
+            blank identifiers and tenor syntax; ``from_json`` performs serde
+            decoding only.
 
         Raises
         ------
         ValueError
-            If the JSON is malformed or fields are invalid.
+            If the JSON is malformed or does not match the wire schema.
 
         Examples
         --------

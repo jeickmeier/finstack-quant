@@ -19,11 +19,7 @@ fn horizon_result(value: &JsValue) -> Result<HorizonResult, JsValue> {
 /// `ScenarioSpec::requires_instruments`).
 /// @param spec - `ScenarioSpec` object or JSON; it is validated first.
 /// @returns `true` when the scenario holds an instrument-scoped shock or a `time_roll_forward`.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when `spec` is not an object or JSON string, and a
-/// `validation` error when it is not a valid `ScenarioSpec`.
+/// @throws TypeError when `spec` is not an object or JSON string, or `FinstackError` of kind `validation` when it is not a valid `ScenarioSpec`.
 #[wasm_bindgen(js_name = scenarioSpecRequiresInstruments)]
 pub fn scenario_spec_requires_instruments(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec | string")] spec: JsValue,
@@ -37,11 +33,7 @@ pub fn scenario_spec_requires_instruments(
 /// `ScenarioSpec::mutates_instruments`).
 /// @param spec - `ScenarioSpec` object or JSON; it is validated first.
 /// @returns `true` for instrument price, spread or structured-credit correlation shocks; a time roll alone is `false`.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when `spec` is not an object or JSON string, and a
-/// `validation` error when it is not a valid `ScenarioSpec`.
+/// @throws TypeError when `spec` is not an object or JSON string, or `FinstackError` of kind `validation` when it is not a valid `ScenarioSpec`.
 #[wasm_bindgen(js_name = scenarioSpecMutatesInstruments)]
 pub fn scenario_spec_mutates_instruments(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec | string")] spec: JsValue,
@@ -61,12 +53,7 @@ pub fn scenario_spec_mutates_instruments(
 /// @param spec - `ScenarioSpec` object or JSON; it is validated first.
 /// @param bindings - Object mapping an identifier used in the scenario to the identifier of the object in your market; several placeholders may map to one identifier.
 /// @returns The retargeted, validated scenario specification.
-/// @throws FinstackWasmError of kind `validation` when `spec` is invalid, `bindings` is not an object of strings, or the retargeted scenario fails validation (for example a blank target).
-///
-/// # Errors
-///
-/// Throws a `TypeError` when an argument is not an object or JSON string, and a
-/// `validation` error for an invalid scenario or binding map.
+/// @throws TypeError when an argument is not an object or JSON string, or `FinstackError` of kind `validation` when `spec` is invalid, `bindings` is not an object of strings, or the retargeted scenario fails validation (for example a blank target).
 #[wasm_bindgen(js_name = scenarioSpecRetarget, unchecked_return_type = "ScenarioSpec")]
 pub fn scenario_spec_retarget(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec | string")] spec: JsValue,
@@ -82,11 +69,7 @@ pub fn scenario_spec_retarget(
 /// Total horizon P&L divided by the initial capital base.
 /// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
-/// `FinstackError` with kind `validation` for a malformed horizon result.
+/// @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed horizon result.
 #[wasm_bindgen(js_name = horizonResultTotalReturn)]
 pub fn horizon_result_total_return(
     #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]
@@ -98,11 +81,7 @@ pub fn horizon_result_total_return(
 /// Compound the total horizon return over a 365-day year.
 /// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Annualized return as a decimal fraction, or `undefined` without a positive horizon day count, for an undefined total return, for a loss beyond 100%, or when the compounded result is nonfinite.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
-/// `FinstackError` with kind `validation` for a malformed horizon result.
+/// @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed horizon result.
 #[wasm_bindgen(js_name = horizonResultAnnualizedReturn)]
 pub fn horizon_result_annualized_return(
     #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]
@@ -120,11 +99,7 @@ pub fn horizon_result_annualized_return(
 /// cross-factor and residual), whose lines add up to the total P&L.
 /// @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Multi-line human-readable text.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when `result` is not an object or JSON string, and a
-/// `validation` error when it is not a `HorizonResult`.
+/// @throws TypeError when `result` is not an object or JSON string, or `FinstackError` with kind `validation` when it is not a `HorizonResult`.
 #[wasm_bindgen(js_name = horizonResultExplainText)]
 pub fn horizon_result_explain(
     #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]
@@ -136,11 +111,7 @@ pub fn horizon_result_explain(
 /// Count nonfatal warnings from applying a scenario.
 /// @param report - Application report returned by `applyScenario`, as an object or JSON text.
 /// @returns Number of warning entries in the report.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when the argument cannot be encoded as JSON and a
-/// `FinstackError` with kind `validation` for a malformed application report.
+/// @throws TypeError when the argument cannot be encoded as JSON, or `FinstackError` with kind `validation` for a malformed application report.
 #[wasm_bindgen(js_name = applicationReportWarningCount)]
 pub fn application_report_warning_count(
     #[wasm_bindgen(unchecked_param_type = "ApplicationReport | string")] report: JsValue,
@@ -157,11 +128,7 @@ pub fn application_report_warning_count(
 /// @param report - `ApplicationReport` returned by `applyScenario`, as an object or JSON.
 /// @param asOf - ISO-8601 valuation date the scenario was applied at, returned unchanged without a roll.
 /// @returns ISO-8601 date: the roll's new date, else `asOf`.
-///
-/// # Errors
-///
-/// Throws a `TypeError` when an argument has the wrong type, and a `validation`
-/// error when `report` is not an `ApplicationReport` or `asOf` is not an ISO date.
+/// @throws TypeError when an argument has the wrong type, or `FinstackError` with kind `validation` when `report` is not an `ApplicationReport` or `asOf` is not an ISO date.
 #[wasm_bindgen(js_name = applicationReportEffectiveAsOf)]
 pub fn application_report_effective_as_of(
     #[wasm_bindgen(unchecked_param_type = "ApplicationReport | string")] report: JsValue,
@@ -181,11 +148,7 @@ pub fn application_report_effective_as_of(
 /// @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @param factor - Attribution factor serde name: `"carry"`, `"rates_curves"`, `"credit_curves"`, `"inflation_curves"`, `"correlations"`, `"fx"`, `"volatility"`, `"market_scalars"` or `"model_parameters"`.
 /// @returns Factor P&L divided by the initial value, as a decimal fraction (`0.01` = 1%); `NaN` when the initial value is zero or negative or the currencies differ.
-///
-/// # Errors
-///
-/// Throws a `TypeError` for wrongly typed arguments, and a `validation` error
-/// when `result` is not a `HorizonResult` or `factor` is not an accepted name.
+/// @throws TypeError for wrongly typed arguments, or `FinstackError` with kind `validation` when `result` is not a `HorizonResult` or `factor` is not an accepted name.
 #[wasm_bindgen(js_name = horizonResultFactorContribution)]
 pub fn horizon_result_factor_contribution(
     #[wasm_bindgen(unchecked_param_type = "HorizonReport | HorizonResult | string")]

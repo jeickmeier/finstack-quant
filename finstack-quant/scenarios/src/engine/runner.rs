@@ -380,7 +380,8 @@ impl ScenarioEngine {
     ///
     /// Returns a validation error when `spec` contains instrument-scoped
     /// operations (instrument price or spread shocks, asset correlation
-    /// shocks) and `ctx.instruments` is `None`; this check runs
+    /// shocks, or structured-credit assumption changes) and `ctx.instruments`
+    /// is `None`; this check runs
     /// after spec validation and before any mutation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or

@@ -3418,7 +3418,7 @@
   "properties": {
     "result": {
       "$ref": "#/$defs/HorizonResult",
-      "description": "The horizon result at the breakeven move (its total P&L is zero within\nthe solver tolerance)."
+      "description": "The horizon result at the breakeven move (the shift is solved to\n`1e-6 bp` x-tolerance, not a currency P&L residual tolerance)."
     },
     "shift_bp": {
       "description": "Size of the parallel move, in basis points, at which the horizon P&L is\nzero: the carry over the horizon exactly offsets the move.",

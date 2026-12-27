@@ -116,8 +116,8 @@ pub struct HorizonBreakeven {
     /// Size of the parallel move, in basis points, at which the horizon P&L is
     /// zero: the carry over the horizon exactly offsets the move.
     pub shift_bp: f64,
-    /// The horizon result at the breakeven move (its total P&L is zero within
-    /// the solver tolerance).
+    /// The horizon result at the breakeven move (the shift is solved to
+    /// `1e-6 bp` x-tolerance, not a currency P&L residual tolerance).
     pub result: HorizonResult,
 }
 
@@ -139,6 +139,9 @@ pub struct HorizonBreakeven {
 ///   [`OperationSpec::TimeRollForward`] holding period plus any other fixed
 ///   moves. It must not already contain a parallel move of the curve `shift`
 ///   names, directly or through the hierarchy, and a roll must apply shocks.
+///   Any [`OperationSpec::CurveNodeBp`] on the same curve is permitted and
+///   stays fixed, so the solver finds the additional parallel shift on top of
+///   that node move.
 /// * `shift` - A [`OperationSpec::CurveParallelBp`] naming the curve to move.
 ///   Its `bp` is the far end of the search: the breakeven is sought between
 ///   0 bp and `bp` (for example 200 bp for a widening up to 200 bp, or
@@ -329,6 +332,8 @@ impl HorizonAnalysis {
 ///
 /// Wraps a [`PnlAttribution`] with scenario context and convenience
 /// accessors for total return percentage and annualized return.
+// Intentionally omits `#[serde(deny_unknown_fields)]`: WASM `horizonResult*`
+// deserializes `HorizonReport` (flattened `HorizonResult` + `summary`) here.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct HorizonResult {
     /// Full factor-decomposed P&L from the attribution framework.

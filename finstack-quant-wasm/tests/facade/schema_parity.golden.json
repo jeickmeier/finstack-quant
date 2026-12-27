@@ -3928,7 +3928,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_breakeven.schema.json",
             "type_name": "HorizonBreakeven",
             "kind": "output",
-            "bytes": 130746
+            "bytes": 130780
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
@@ -9903,7 +9903,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_breakeven.schema.json",
             "type_name": "HorizonBreakeven",
             "kind": "output",
-            "bytes": 130746
+            "bytes": 130780
           },
           {
             "domain": "scenarios",

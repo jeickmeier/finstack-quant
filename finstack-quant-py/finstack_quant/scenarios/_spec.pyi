@@ -695,6 +695,21 @@ class ScenarioValidationReport(_FactoryOnly):
         """
         ...
 
+    def __eq__(self, other: object) -> bool:
+        """Compare two validation reports for field-wise equality.
+
+        Parameters
+        ----------
+        other : object
+            Object to compare against.
+
+        Returns
+        -------
+        bool
+            ``True`` when ``other`` is a ``ScenarioValidationReport`` with identical fields.
+        """
+        ...
+
     def __reduce__(self) -> tuple[Callable[[str], ScenarioValidationReport], tuple[str]]:
         """Reconstruct this report through its canonical JSON representation.
 

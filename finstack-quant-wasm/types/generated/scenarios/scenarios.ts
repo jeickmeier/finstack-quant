@@ -1043,8 +1043,8 @@ export interface TagFilter {
  */
 export interface HorizonBreakeven {
   /**
-   * The horizon result at the breakeven move (its total P&L is zero within
-   * the solver tolerance).
+   * The horizon result at the breakeven move (the shift is solved to
+   * `1e-6 bp` x-tolerance, not a currency P&L residual tolerance).
    */
   result: HorizonResult;
   /**

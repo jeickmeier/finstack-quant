@@ -757,11 +757,12 @@ impl OperationSpec {
         }
     }
 
-    /// Whether this operation needs instrument access during application.
+    /// Whether this operation requires or optionally reads instruments during application.
     ///
     /// # Returns
     ///
-    /// `true` for instrument-mutating operations and time rolls.
+    /// `true` for instrument-mutating operations (inventory required) and time
+    /// rolls (inventory optional, used for carry).
     pub fn requires_instruments(&self) -> bool {
         self.mutates_instruments() || matches!(self, Self::TimeRollForward { .. })
     }

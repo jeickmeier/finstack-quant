@@ -227,7 +227,8 @@ impl RateBindingSpec {
     ///
     /// This standalone check is also used by [`OperationSpec::validate`] so
     /// callers validating a binding before embedding it receive identical
-    /// tenor and day-count diagnostics.
+    /// identifier and tenor diagnostics (`day_count` is validated at decode time
+    /// by serde).
     ///
     /// # Errors
     ///

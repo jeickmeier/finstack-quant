@@ -81,9 +81,12 @@ pub(crate) fn resolve_roll_dates(
 /// [`MarketContext::condition`](finstack_quant_core::market_data::context::MarketContext::condition)
 /// (discount, forward, parametric, and hazard curves condition onto `new_date`). It is not a frozen-knot lookup of the
 /// unrolled market at a shifted `as_of`. Before rolling curves, raw coupon
-/// observations crossed in `[t0, t1]` on advancing rolls are materialized from the canonical
-/// pre-roll schedules. Existing exact-date observations retain priority. A
-/// missing or conflicting required projection returns an error atomically.
+/// observations whose publication date is not yet published at `old_date` and
+/// becomes released by `new_date` (`publication < old_date || (publication ==
+/// old_date && published)` false on opening, true at `new_date`) are
+/// materialized from the canonical pre-roll schedules. Existing exact-date
+/// observations retain priority. A missing or conflicting required projection
+/// returns an error atomically.
 /// A nonzero roll of a calibrated hazard curve replays its calibration recipe
 /// on the rolled market through `provider`.
 /// A business-day adjustment that returns the starting date is a no-op.

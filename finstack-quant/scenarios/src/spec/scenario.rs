@@ -194,14 +194,16 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
 }
 
 impl ScenarioSpec {
-    /// Whether applying this scenario needs the portfolio's instruments.
+    /// Whether applying this scenario needs or can use the portfolio's instruments.
     ///
-    /// Instrument-mutating shocks and time rolls need instrument access.
-    /// Market-only, statement-only, and rate-binding operations do not.
+    /// Instrument-mutating shocks require an inventory (failing without one);
+    /// time rolls return `true` because they read instruments for optional
+    /// carry when supplied, but still run without an inventory.
+    /// Market-only, statement-only, and rate-binding operations return `false`.
     ///
     /// # Returns
     ///
-    /// `true` when the execution context must include instruments.
+    /// `true` when an operation requires or optionally reads instruments.
     pub fn requires_instruments(&self) -> bool {
         self.operations
             .iter()
