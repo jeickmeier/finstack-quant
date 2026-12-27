@@ -28,28 +28,32 @@ fn accumulate_optional_shock(current: Option<f64>, raw_value: f64, kind: ShockKi
     let result = match kind {
         ShockKind::Price => {
             const MAX_RELATIVE_FACTOR_ERROR: f64 = 1e-9;
+            if !current.is_finite() || current < -1.0 {
+                return Err(Error::Validation(format!(
+                    "existing scenario_price_shock_decimal ({current}) must be finite and >= -1.0"
+                )));
+            }
+            if !raw_value.is_finite() || raw_value < -100.0 {
+                return Err(Error::Validation(format!(
+                    "price shock ({raw_value}%) must be finite and >= -100.0%"
+                )));
+            }
+            let cur_factor = 1.0 + current;
             let step_factor = (100.0 + raw_value) / 100.0;
-            let (target_factor, result) = if current == 0.0 {
-                let target_factor = step_factor;
-                let result = if raw_value.to_bits() == (-100.0_f64).to_bits() {
-                    -1.0
-                } else {
-                    raw_value / 100.0
-                };
-                (target_factor, result)
+            if cur_factor == 0.0 || step_factor == 0.0 {
+                -1.0
             } else {
-                let cur_factor = 1.0 + current;
-                let target_factor = cur_factor * step_factor;
-                let result = target_factor - 1.0;
-                if cur_factor <= 0.0 || step_factor <= 0.0 {
-                    (0.0, result)
+                let (target_factor, result) = if current == 0.0 {
+                    (step_factor, raw_value / 100.0)
                 } else {
-                    (target_factor, result)
-                }
-            };
-            if target_factor > 0.0 {
+                    let target_factor = cur_factor * step_factor;
+                    (target_factor, target_factor - 1.0)
+                };
                 let reconstructed = 1.0 + result;
                 if !target_factor.is_finite()
+                    || target_factor <= 0.0
+                    || !result.is_finite()
+                    || !reconstructed.is_finite()
                     || reconstructed <= 0.0
                     || (reconstructed - target_factor).abs()
                         > MAX_RELATIVE_FACTOR_ERROR * target_factor
@@ -60,8 +64,8 @@ fn accumulate_optional_shock(current: Option<f64>, raw_value: f64, kind: ShockKi
                          scenario_price_shock_decimal"
                     )));
                 }
+                result
             }
-            result
         }
         ShockKind::Spread => current + raw_value,
     };
@@ -438,5 +442,27 @@ mod tests {
         );
         assert!(accumulate_optional_shock(Some(1e308), 1e308, ShockKind::Spread).is_err());
         assert!(accumulate_optional_shock(Some(1e307), 1e308, ShockKind::Price).is_err());
+    }
+
+    #[test]
+    fn shock_accumulation_rejects_negative_existing_factor_and_preserves_wipeout() {
+        assert!(accumulate_optional_shock(Some(-1.5), 10.0, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(Some(-1.5), -100.0, ShockKind::Price).is_err());
+        assert!(
+            accumulate_optional_shock(Some((-1.0_f64).next_down()), 10.0, ShockKind::Price)
+                .is_err()
+        );
+        assert!(accumulate_optional_shock(Some(f64::NAN), 10.0, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(None, -150.0, ShockKind::Price).is_err());
+        assert_eq!(
+            accumulate_optional_shock(Some(-1.0), 10.0, ShockKind::Price)
+                .expect("exact wipeout persists"),
+            -1.0
+        );
+        assert_eq!(
+            accumulate_optional_shock(Some(-0.5), -100.0, ShockKind::Price)
+                .expect("explicit wipeout on existing shock"),
+            -1.0
+        );
     }
 }

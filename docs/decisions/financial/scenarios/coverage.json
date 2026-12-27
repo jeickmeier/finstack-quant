@@ -136,7 +136,7 @@
         "SCENARIOS-011"
       ],
       "reason": "Matches types/attributes, compounds price and adds spread overrides, traverses composites, and chooses metadata fallback.",
-      "sha256": "7fc64c047d77acff713cf8d0f245e974389f1b63f1c3f8ea82b3da6e8ff46ee6"
+      "sha256": "3ec44572ef733a98c5139cab4a4b8e3aca1a11232e641a5e333007a69d74e9c0"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/mod.rs",
