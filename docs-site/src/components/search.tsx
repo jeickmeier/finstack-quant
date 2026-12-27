@@ -1,7 +1,6 @@
 'use client';
 
-import { useDocsSearch } from 'fumadocs-core/search/client';
-import { staticClient } from 'fumadocs-core/search/client/orama-static';
+import { useStaticSearch } from 'fumadocs-core/search/client';
 import {
   SearchDialog,
   SearchDialogClose,
@@ -16,12 +15,20 @@ import {
 import type { SharedProps } from 'fumadocs-ui/contexts/search';
 import { withBasePath } from '@/lib/paths';
 
-const searchClient = staticClient({ from: withBasePath('/api/search') });
+const searchIndexUrl = withBasePath('/api/search');
 
 export default function ProgramSearch(props: SharedProps) {
-  const { search, setSearch, query } = useDocsSearch({ client: searchClient });
+  const { search, onSearchChange, isLoading, data, error } = useStaticSearch({
+    from: searchIndexUrl,
+  });
   return (
-    <SearchDialog search={search} onSearchChange={setSearch} isLoading={query.isLoading} {...props}>
+    <SearchDialog
+      search={search}
+      onSearchChange={onSearchChange}
+      isLoading={isLoading}
+      data={data}
+      {...props}
+    >
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
@@ -29,12 +36,12 @@ export default function ProgramSearch(props: SharedProps) {
           <SearchDialogInput placeholder="Search notebooks and API symbols…" />
           <SearchDialogClose />
         </SearchDialogHeader>
-        {query.error ? (
+        {error ? (
           <p className="search-error">
             The search index could not be loaded. Please reload the page and try again.
           </p>
         ) : (
-          <SearchDialogList items={query.data !== 'empty' ? query.data : null} />
+          <SearchDialogList />
         )}
         <SearchDialogFooter>
           <span>Search the notebooks and the Rust / Python / WASM API reference</span>
