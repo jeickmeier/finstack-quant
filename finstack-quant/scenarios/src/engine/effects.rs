@@ -7,7 +7,7 @@ use super::{
 };
 use crate::adapters;
 use crate::adapters::curves::CurveApplyCtx;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::spec::{CurveKind, OperationSpec};
 use crate::warning::Warning;
 use finstack_quant_core::FxHashSet;
@@ -399,11 +399,39 @@ pub(super) fn generate_replace_curve_effects_parallel(
     ctx: &ExecutionContext,
     env: &HazardApplyEnv<'_>,
 ) -> Result<Vec<Vec<ScenarioEffect>>> {
-    let market = &*ctx.market;
+    let apply_ctx = CurveApplyCtx::new(ctx, env);
     // Several failing ops report the first failing op in op order, the same
     // error the serial path returns.
-    finstack_quant_core::parallel::try_map_ordered(ops, |op| {
-        adapters::curves::generate_replace_curve_effects(op, market, env)
+    finstack_quant_core::parallel::try_map_ordered(ops, |op| match op {
+        OperationSpec::CurveParallelBp {
+            curve_kind,
+            curve_id,
+            discount_curve_id,
+            bp,
+        } => adapters::curves::curve_parallel_effects(
+            *curve_kind,
+            curve_id,
+            discount_curve_id.as_ref(),
+            *bp,
+            &apply_ctx,
+        ),
+        OperationSpec::CurveNodeBp {
+            curve_kind,
+            curve_id,
+            discount_curve_id,
+            nodes,
+            match_mode,
+        } => adapters::curves::curve_node_effects(
+            *curve_kind,
+            curve_id,
+            discount_curve_id.as_ref(),
+            nodes,
+            *match_mode,
+            &apply_ctx,
+        ),
+        _ => Err(Error::Internal(format!(
+            "parallel replace-curve dispatch received a non-replace op: {op:?}"
+        ))),
     })
 }
 

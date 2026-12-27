@@ -916,3 +916,98 @@ fn off_grid_gfc_2008_rate_nodes_follow_the_shock_curve() {
         &["30Y"],
     );
 }
+
+#[test]
+fn curve_lookups_preserve_wrong_curve_type_error() {
+    use finstack_quant_core::InputError;
+    use finstack_quant_core::market_data::term_structures::{ForwardCurve, HazardCurve};
+
+    let as_of = date!(2025 - 01 - 01);
+    let forward = ForwardCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .index_tenor(Tenor::quarterly())
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .knots([(0.0, 1.0), (1.0, 0.96)])
+        .build()
+        .expect("forward curve should build");
+    let hazard = HazardCurve::builder("USD-CDS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.4)
+        .knots([(1.0, 0.01), (5.0, 0.02)])
+        .build()
+        .expect("hazard curve should build");
+    let mut market = MarketContext::new()
+        .insert(forward)
+        .expect("insert forward")
+        .insert(hazard)
+        .expect("insert hazard");
+    let ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of,
+    };
+    let provider = CachedRecalibrationProvider::default();
+    let env = solve_env(&provider);
+    let apply_ctx = CurveApplyCtx::new(&ctx, &env);
+
+    let par_err = curve_parallel_effects(
+        CurveKind::Discount,
+        &CurveId::from("USD-OIS"),
+        None,
+        10.0,
+        &apply_ctx,
+    )
+    .expect_err("wrong curve type must fail");
+    assert!(matches!(
+        par_err,
+        crate::Error::Core(finstack_quant_core::Error::Input(
+            InputError::WrongCurveType {
+                ref id,
+                ref expected,
+                ref actual,
+            }
+        )) if id == "USD-OIS" && expected == "Discount" && actual == "Forward"
+    ));
+
+    let node_err = curve_node_effects(
+        CurveKind::Discount,
+        &CurveId::from("USD-OIS"),
+        None,
+        &[("1Y".into(), 10.0)],
+        TenorMatchMode::Exact,
+        &apply_ctx,
+    )
+    .expect_err("wrong curve type must fail");
+    assert!(matches!(
+        node_err,
+        crate::Error::Core(finstack_quant_core::Error::Input(
+            InputError::WrongCurveType {
+                ref id,
+                ref expected,
+                ref actual,
+            }
+        )) if id == "USD-OIS" && expected == "Discount" && actual == "Forward"
+    ));
+
+    let disc_err = resolve_discount_curve_id(
+        ctx.market,
+        Some(&CurveId::from("USD-OIS")),
+        &CurveId::from("USD-CDS"),
+    )
+    .expect_err("non-discount curve must fail");
+    assert!(matches!(
+        disc_err,
+        crate::Error::Core(finstack_quant_core::Error::Input(
+            InputError::WrongCurveType {
+                ref id,
+                ref expected,
+                ref actual,
+            }
+        )) if id == "USD-OIS" && expected == "Discount" && actual == "Forward"
+    ));
+}

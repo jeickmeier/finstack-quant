@@ -8,7 +8,7 @@
 use crate::engine::ScenarioEffect;
 use crate::engine::{ExecutionContext, HazardApplyEnv};
 use crate::error::{Error, Result};
-use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
+use crate::spec::{CurveKind, TenorMatchMode};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
@@ -39,10 +39,19 @@ impl<'a> CurveApplyCtx<'a> {
     }
 }
 
-/// Construct the `MarketDataNotFound` error for a curve that failed to fetch.
-fn missing_market_err(curve_id: &str) -> Error {
-    Error::MarketDataNotFound {
-        id: curve_id.to_string(),
+/// Preserve [`finstack_quant_core::InputError::WrongCurveType`] as
+/// [`Error::Core`] and map all other curve lookup failures to
+/// [`Error::MarketDataNotFound`].
+pub(crate) fn map_curve_lookup_err(curve_id: &str, err: finstack_quant_core::Error) -> Error {
+    if matches!(
+        err,
+        finstack_quant_core::Error::Input(finstack_quant_core::InputError::WrongCurveType { .. })
+    ) {
+        Error::Core(err)
+    } else {
+        Error::MarketDataNotFound {
+            id: curve_id.to_string(),
+        }
     }
 }
 
@@ -147,15 +156,13 @@ impl NodeClock<'_> {
                 (as_of, day_count)
             }
         };
-        let years = tenor
-            .to_years_with_context(
-                as_of,
-                None,
-                BusinessDayConvention::Unadjusted,
-                day_count,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .map_err(|e| Error::Internal(e.to_string()))?;
+        let years = tenor.to_years_with_context(
+            as_of,
+            None,
+            BusinessDayConvention::Unadjusted,
+            day_count,
+            finstack_quant_core::dates::DayCountContext::default(),
+        )?;
         Ok((years, tenor.to_years_approx()))
     }
 }
@@ -235,7 +242,7 @@ fn resolve_bump_targets(
             .iter()
             .find(|(seen, _, _)| (seen - t).abs() < 1e-12)
         {
-            if (size - *bp).abs() > 0.0 {
+            if size.is_nan() || bp.is_nan() || (size - *bp).abs() > 0.0 {
                 return Err(Error::Validation(format!(
                     "Node shocks on '{curve_id}' at tenors '{first}' ({size}) and \
                      '{tenor_str}' ({bp}) resolve to the same time {t:.6}Y with \
@@ -299,7 +306,10 @@ fn resolve_bump_targets(
 fn shock_curve_value(points: &[(f64, f64, &str)], t: f64) -> f64 {
     let after = points.partition_point(|&(time, _, _)| time <= t);
     match (after.checked_sub(1).map(|i| points[i]), points.get(after)) {
-        (Some((t0, s0, _)), Some(&(t1, s1, _))) => s0 + (s1 - s0) * (t - t0) / (t1 - t0),
+        (Some((t0, s0, _)), Some(&(t1, s1, _))) => {
+            let w = (t - t0) / (t1 - t0);
+            (1.0 - w) * s0 + w * s1
+        }
         (Some((_, s0, _)), None) => s0,
         (None, Some(&(_, s1, _))) => s1,
         (None, None) => 0.0,
@@ -347,7 +357,7 @@ pub(crate) fn resolve_discount_curve_id(
     };
     market
         .get_discount(explicit.as_str())
-        .map_err(|_| missing_market_err(explicit.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(explicit.as_str(), e))?;
     Ok(explicit.clone())
 }
 
@@ -361,7 +371,7 @@ fn par_cds_effects(
 ) -> Result<Vec<ScenarioEffect>> {
     let base_curve = market
         .get_hazard(curve_id.as_str())
-        .map_err(|_| missing_market_err(curve_id.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
     let provider = env.provider;
     let discount_id = resolve_discount_curve_id(market, discount_curve_id, curve_id)?;
     let target_market = std::sync::Arc::new(market.clone());
@@ -380,50 +390,7 @@ fn par_cds_effects(
         deal_quote_override: None,
         action: HazardRecalibrationAction::SpreadBump(bump_req.clone()),
     })?;
-    let mut effects = vec![ScenarioEffect::UpdateCurve(CurveStorage::from(
-        new_curve.as_ref().clone(),
-    ))];
-    effects.extend(extra_warnings.into_iter().map(ScenarioEffect::Warning));
-    Ok(effects)
-}
-
-/// Generate ParCDS / inflation replacement effects from a shared market snapshot.
-pub(crate) fn generate_replace_curve_effects(
-    op: &OperationSpec,
-    market: &MarketContext,
-    env: &HazardApplyEnv<'_>,
-) -> Result<Vec<ScenarioEffect>> {
-    match op {
-        OperationSpec::CurveParallelBp {
-            curve_kind,
-            curve_id,
-            discount_curve_id,
-            bp,
-        } => curve_parallel_effects(
-            *curve_kind,
-            curve_id,
-            discount_curve_id.as_ref(),
-            *bp,
-            &CurveApplyCtx { market, env },
-        ),
-        OperationSpec::CurveNodeBp {
-            curve_kind,
-            curve_id,
-            discount_curve_id,
-            nodes,
-            match_mode,
-        } => curve_node_effects(
-            *curve_kind,
-            curve_id,
-            discount_curve_id.as_ref(),
-            nodes,
-            *match_mode,
-            &CurveApplyCtx { market, env },
-        ),
-        _ => Err(Error::Internal(format!(
-            "parallel replace-curve dispatch received a non-replace op: {op:?}"
-        ))),
-    }
+    Ok(update_effects(new_curve.as_ref().clone(), extra_warnings))
 }
 
 /// Generate effects for a parallel curve bump.
@@ -444,26 +411,29 @@ pub(crate) fn curve_parallel_effects(
         // inflation bumps shift the annual-compounded CPI growth rate
         // (`CPI' = CPI · ((1 + r + δ) / (1 + r))^t`).
         CurveKind::Discount | CurveKind::Forward | CurveKind::Inflation => {
-            let (exists, bump) = match curve_kind {
-                CurveKind::Discount => (
-                    market.get_discount(curve_id.as_str()).is_ok(),
+            let bump = match curve_kind {
+                CurveKind::Discount => {
+                    market
+                        .get_discount(curve_id.as_str())
+                        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
                     MarketDataTarget::DiscountCurve(curve_id.clone())
-                        .into_bump(BumpSpec::parallel_bp(bp)),
-                ),
-                CurveKind::Forward => (
-                    market.get_forward(curve_id.as_str()).is_ok(),
+                        .into_bump(BumpSpec::parallel_bp(bp))
+                }
+                CurveKind::Forward => {
+                    market
+                        .get_forward(curve_id.as_str())
+                        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
                     MarketDataTarget::ForwardCurve(curve_id.clone())
-                        .into_bump(BumpSpec::parallel_bp(bp)),
-                ),
-                _ => (
-                    market.get_inflation_curve(curve_id.as_str()).is_ok(),
+                        .into_bump(BumpSpec::parallel_bp(bp))
+                }
+                _ => {
+                    market
+                        .get_inflation_curve(curve_id.as_str())
+                        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
                     MarketDataTarget::InflationCurve(curve_id.clone())
-                        .into_bump(BumpSpec::parallel_bp(bp)),
-                ),
+                        .into_bump(BumpSpec::parallel_bp(bp))
+                }
             };
-            if !exists {
-                return Err(missing_market_err(curve_id.as_str()));
-            }
             Ok(vec![ScenarioEffect::MarketBump(bump)])
         }
         CurveKind::ParCDS => par_cds_effects(
@@ -491,61 +461,56 @@ pub(crate) fn curve_node_effects(
 ) -> Result<Vec<ScenarioEffect>> {
     let market = ctx.market;
     let env = ctx.env;
-    match curve_kind {
-        CurveKind::Discount => {
-            let base_curve = market
-                .get_discount(curve_id.as_str())
-                .map_err(|_| missing_market_err(curve_id.as_str()))?;
+    struct DirectNodeTarget {
+        knots: Vec<f64>,
+        as_of: Date,
+        day_count: DayCount,
+        pillars: PillarSet,
+        target_ctor: fn(CurveId) -> MarketDataTarget,
+    }
 
-            let knots: Vec<f64> = base_curve.knots().to_vec();
-            let result = resolve_bump_targets(
-                curve_id.as_str(),
-                nodes,
-                &knots,
-                match_mode,
-                NodeClock::Anniversary {
-                    as_of: base_curve.base_date(),
-                    day_count: base_curve.day_count(),
-                },
-                PillarSet::All,
-            )?;
-            Ok(node_market_bump_effects(
-                MarketDataTarget::DiscountCurve,
-                curve_id,
-                &knots,
-                &result.indexed_targets,
-                result.warnings,
-            ))
+    let target = match curve_kind {
+        CurveKind::Discount => {
+            let base = market
+                .get_discount(curve_id.as_str())
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+            DirectNodeTarget {
+                knots: base.knots().to_vec(),
+                as_of: base.base_date(),
+                day_count: base.day_count(),
+                pillars: PillarSet::All,
+                target_ctor: MarketDataTarget::DiscountCurve,
+            }
         }
         CurveKind::Forward => {
-            let base_curve = market
+            let base = market
                 .get_forward(curve_id.as_str())
-                .map_err(|_| missing_market_err(curve_id.as_str()))?;
-
-            let knots: Vec<f64> = base_curve.knots().to_vec();
-            let result = resolve_bump_targets(
-                curve_id.as_str(),
-                nodes,
-                &knots,
-                match_mode,
-                NodeClock::Anniversary {
-                    as_of: base_curve.base_date(),
-                    day_count: base_curve.day_count(),
-                },
-                PillarSet::All,
-            )?;
-            Ok(node_market_bump_effects(
-                MarketDataTarget::ForwardCurve,
-                curve_id,
-                &knots,
-                &result.indexed_targets,
-                result.warnings,
-            ))
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+            DirectNodeTarget {
+                knots: base.knots().to_vec(),
+                as_of: base.base_date(),
+                day_count: base.day_count(),
+                pillars: PillarSet::All,
+                target_ctor: MarketDataTarget::ForwardCurve,
+            }
+        }
+        CurveKind::Inflation => {
+            let base = market
+                .get_inflation_curve(curve_id.as_str())
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
+            DirectNodeTarget {
+                knots: base.knots().to_vec(),
+                as_of: base.base_date(),
+                day_count: base.day_count(),
+                // The base CPI at t = 0 is fixed.
+                pillars: PillarSet::Positive,
+                target_ctor: MarketDataTarget::InflationCurve,
+            }
         }
         CurveKind::ParCDS => {
             let base_curve = market
                 .get_hazard(curve_id.as_str())
-                .map_err(|_| missing_market_err(curve_id.as_str()))?;
+                .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
             let result = resolve_bump_targets(
@@ -561,46 +526,39 @@ pub(crate) fn curve_node_effects(
                 PillarSet::Positive,
             )?;
             let bump_req = QuoteBump::TenorsBp(result.targets);
-            par_cds_effects(
+            return par_cds_effects(
                 curve_id,
                 discount_curve_id,
                 &bump_req,
                 market,
                 result.warnings,
                 env,
-            )
+            );
         }
-        CurveKind::Inflation => {
-            let base_curve = market
-                .get_inflation_curve(curve_id.as_str())
-                .map_err(|_| missing_market_err(curve_id.as_str()))?;
-
-            let knots: Vec<f64> = base_curve.knots().to_vec();
-            let clock = NodeClock::Anniversary {
-                as_of: base_curve.base_date(),
-                day_count: base_curve.day_count(),
-            };
-            let result = resolve_bump_targets(
-                curve_id.as_str(),
-                nodes,
-                &knots,
-                match_mode,
-                clock,
-                // The base CPI at t = 0 is fixed.
-                PillarSet::Positive,
-            )?;
-            Ok(node_market_bump_effects(
-                MarketDataTarget::InflationCurve,
-                curve_id,
-                &knots,
-                &result.indexed_targets,
-                result.warnings,
-            ))
+        CurveKind::Commodity => {
+            return Err(Error::Validation(
+                "Commodity price curves require a percentage shock".into(),
+            ));
         }
-        CurveKind::Commodity => Err(Error::Validation(
-            "Commodity price curves require a percentage shock".into(),
-        )),
-    }
+    };
+    let result = resolve_bump_targets(
+        curve_id.as_str(),
+        nodes,
+        &target.knots,
+        match_mode,
+        NodeClock::Anniversary {
+            as_of: target.as_of,
+            day_count: target.day_count,
+        },
+        target.pillars,
+    )?;
+    Ok(node_market_bump_effects(
+        target.target_ctor,
+        curve_id,
+        &target.knots,
+        &result.indexed_targets,
+        result.warnings,
+    ))
 }
 
 pub(crate) fn commodity_curve_parallel_pct_effects(
@@ -610,7 +568,7 @@ pub(crate) fn commodity_curve_parallel_pct_effects(
 ) -> Result<Vec<ScenarioEffect>> {
     market
         .get_price_curve(curve_id.as_str())
-        .map_err(|_| missing_market_err(curve_id.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
     Ok(vec![ScenarioEffect::MarketBump(
         MarketDataTarget::PriceCurve(curve_id.clone()).into_bump(BumpSpec {
             mode: BumpMode::Multiplicative,
@@ -629,7 +587,7 @@ pub(crate) fn commodity_curve_node_pct_effects(
 ) -> Result<Vec<ScenarioEffect>> {
     let base_curve = market
         .get_price_curve(curve_id.as_str())
-        .map_err(|_| missing_market_err(curve_id.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
 
     let knots: Vec<f64> = base_curve.knots().to_vec();
     let result = resolve_bump_targets(
@@ -646,7 +604,10 @@ pub(crate) fn commodity_curve_node_pct_effects(
 
     let mut prices: Vec<f64> = base_curve.prices().to_vec();
     for &(idx, pct) in &result.indexed_targets {
-        prices[idx] = checked_commodity_level(prices[idx], pct)?;
+        let price = prices
+            .get_mut(idx)
+            .ok_or_else(|| Error::Internal(format!("curve knot index {idx} out of bounds")))?;
+        *price = checked_commodity_level(*price, pct)?;
     }
     let new_curve = rebuild_price_levels(&base_curve, prices)?;
 
@@ -662,7 +623,7 @@ pub(crate) fn vol_index_parallel_effects(
     let base_curve = ctx
         .market
         .get_vol_index_curve(curve_id.as_str())
-        .map_err(|_| missing_market_err(curve_id.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
 
     let new_curve = base_curve.apply_bump(BumpSpec {
         mode: BumpMode::Additive,
@@ -685,7 +646,7 @@ pub(crate) fn vol_index_node_effects(
     let base_curve = ctx
         .market
         .get_vol_index_curve(curve_id.as_str())
-        .map_err(|_| missing_market_err(curve_id.as_str()))?;
+        .map_err(|e| map_curve_lookup_err(curve_id.as_str(), e))?;
 
     let knots: Vec<f64> = base_curve.knots().to_vec();
     let result = resolve_bump_targets(
@@ -703,7 +664,10 @@ pub(crate) fn vol_index_node_effects(
     let mut levels: Vec<f64> = base_curve.prices().to_vec();
 
     for &(idx, pts) in &result.indexed_targets {
-        levels[idx] += pts;
+        let level = levels
+            .get_mut(idx)
+            .ok_or_else(|| Error::Internal(format!("curve knot index {idx} out of bounds")))?;
+        *level += pts;
     }
 
     let new_curve = rebuild_price_levels(&base_curve, levels)?;
@@ -718,6 +682,7 @@ mod tests;
 #[cfg(test)]
 mod shock_curve_node_tests {
     use super::*;
+    use crate::spec::OperationSpec;
     use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::Compounding;
