@@ -6985,6 +6985,44 @@ class PricingEvent(TypedDict):
     Observed value in the action's units, if present.
     """
 
+class PrimitiveAggregate(TypedDict):
+    """
+    Net and gross exposure aggregated by primitive instrument identifier.
+    """
+
+    gross_measures: dict[str, float]
+    """
+    Sum of absolute path risk by metric.
+    """
+    gross_quantity: float
+    """
+    Sum of absolute path quantities.
+    """
+    gross_value: Money
+    """
+    Sum of absolute reporting-currency path values.
+    """
+    instrument_id: Id
+    """
+    Primitive instrument identifier.
+    """
+    instrument_type: str
+    """
+    Canonical primitive instrument type discriminator.
+    """
+    net_measures: dict[str, float]
+    """
+    Algebraic additive risk by metric.
+    """
+    net_quantity: float
+    """
+    Algebraic sum of path quantities.
+    """
+    net_value: Money
+    """
+    Algebraic reporting-currency value.
+    """
+
 ProceedsSource: TypeAlias = Literal[
     "asset_disposal",
     "equity_issuance",
@@ -31957,6 +31995,7 @@ __all__ = [
     "PriceTrigger",
     "PricingCapture",
     "PricingEvent",
+    "PrimitiveAggregate",
     "PrivateMarketsFund",
     "ProceedsEvent",
     "ProceedsSource",

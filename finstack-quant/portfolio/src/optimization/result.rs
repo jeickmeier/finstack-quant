@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 /// Status of an optimization run.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OptimizationStatus {
     /// Found optimal solution.
     Optimal,

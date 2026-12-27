@@ -29,9 +29,7 @@ class FiAttributionResult(_FactoryOnly):
     ...     ReportingBasis,
     ...     campisi_attribution,
     ... )
-    >>> basis = ReportingBasis(
-    ...     "portfolio", "benchmark", "reinvested", "dirty-settlement", "USD-native", "net-of-fees"
-    ... )
+    >>> basis = ReportingBasis("portfolio", "benchmark", "reinvested", "dirty-settlement", "USD-native", "net-of-fees")
     >>> config = FiAttributionConfig("2025-01-01", "2025-03-15", "USD", basis, ["GOVT"])
     >>> snap = FiPositionSnapshot("UST.1", "GOVT", "1", 0.02, Money(80, "USD"), Money(5, "USD"))
     >>> report = campisi_attribution([snap], [snap], config)
@@ -1397,9 +1395,7 @@ def campisi_attribution(
     ...     ReportingBasis,
     ...     campisi_attribution,
     ... )
-    >>> basis = ReportingBasis(
-    ...     "portfolio", "benchmark", "reinvested", "dirty-settlement", "USD-native", "net-of-fees"
-    ... )
+    >>> basis = ReportingBasis("portfolio", "benchmark", "reinvested", "dirty-settlement", "USD-native", "net-of-fees")
     >>> config = FiAttributionConfig("2025-01-01", "2025-03-15", "USD", basis, ["GOVT"])
     >>> snap = FiPositionSnapshot("UST.1", "GOVT", "1", 0.02, Money(80, "USD"), Money(5, "USD"))
     >>> report = campisi_attribution([snap], [snap], config)

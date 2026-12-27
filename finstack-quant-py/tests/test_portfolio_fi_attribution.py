@@ -14,8 +14,8 @@ from finstack_quant.portfolio import (
     FiPositionSnapshot,
     FiQuote,
     FiQuoteLeg,
-    ReportingBasis,
     PortfolioError,
+    ReportingBasis,
     campisi_attribution,
     campisi_carino_link,
 )

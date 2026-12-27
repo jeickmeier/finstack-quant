@@ -5,6 +5,7 @@
       "type": "string"
     },
     "LevelVolContribution": {
+      "additionalProperties": false,
       "description": "Aggregated risk contribution for one hierarchy level.",
       "properties": {
         "by_bucket": {
@@ -33,6 +34,7 @@
       "type": "object"
     },
     "PositionVolContribution": {
+      "additionalProperties": false,
       "description": "Position-level credit risk breakdown.",
       "properties": {
         "factor_total": {
@@ -133,6 +135,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_vol_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Aggregated credit risk grouped by hierarchy level.",
   "examples": [
     {

@@ -266,6 +266,7 @@ fn subset_portfolio(
 
 /// Position reprices at an exact issuer credit spread vertex.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CsrQuoteRisk {
     /// Issuer spread curve that was rebuilt on the selected quote.
     pub curve_id: CurveId,
@@ -277,6 +278,7 @@ pub struct CsrQuoteRisk {
 
 /// Exact ordinary non-securitisation CDS input and its position evidence.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CsrQuoteDelta {
     /// Portfolio valuation date for the classification and pricing.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

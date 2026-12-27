@@ -1142,7 +1142,9 @@ test('portfolio.excessReturns fails closed on a duration outside the table range
 });
 
 test('portfolio.excessReturns validates hand-built duration cell tables', () => {
-  const positions = JSON.stringify([{ id: 'P', weight: '1.0', duration: 0.75, total_return: 0.03 }]);
+  const positions = JSON.stringify([
+    { id: 'P', weight: '1.0', duration: 0.75, total_return: 0.03 },
+  ]);
   const overlapping = JSON.stringify({
     base_label: 'CUSTOM',
     cells: [
@@ -1154,7 +1156,9 @@ test('portfolio.excessReturns validates hand-built duration cell tables', () => 
 });
 
 test('portfolio.excessReturns rejects empty and duplicate inbound cell labels', () => {
-  const positions = JSON.stringify([{ id: 'P', weight: '1.0', duration: 0.25, total_return: 0.03 }]);
+  const positions = JSON.stringify([
+    { id: 'P', weight: '1.0', duration: 0.25, total_return: 0.03 },
+  ]);
   const table = (labels) =>
     JSON.stringify({
       base_label: 'CUSTOM',

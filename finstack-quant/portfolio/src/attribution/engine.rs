@@ -170,6 +170,7 @@ pub struct PortfolioAttribution {
 /// [`crate::fi_attribution::FiAttributionResult::reconciliation_check`] (the
 /// five Campisi effect totals against the active return).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReconciliationReport {
     /// Closure error, total minus the sum of its effect buckets:
     /// `total_pnl - (factor buckets + residual + fx_translation_pnl)` for P&L

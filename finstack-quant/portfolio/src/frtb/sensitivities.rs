@@ -39,6 +39,7 @@ pub enum OrdinaryDeltaStatus {
 
 /// Position reported outside the admitted ordinary delta grids.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FrtbUnmappedPosition {
     /// Original position identifier in the portfolio.
     pub position_id: PositionId,
@@ -48,6 +49,7 @@ pub struct FrtbUnmappedPosition {
 
 /// Evidence and amounts for the admitted ordinary delta slice of FRTB.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioFrtbSensitivitiesResult {
     /// Ordinary GIRR and non-securitisation CSR deltas in reporting currency per percentage point.
     pub sensitivities: FrtbSensitivities,

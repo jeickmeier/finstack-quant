@@ -175,6 +175,7 @@ impl ReplayTimeline {
 
 /// Output for a single replay step.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReplayStep {
     /// Valuation date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -241,6 +242,7 @@ pub struct ReplaySummary {
 
 /// Full output of a replay run.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReplayResult {
     /// Per-step output.
     pub steps: Vec<ReplayStep>,

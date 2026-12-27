@@ -1812,6 +1812,7 @@
       ]
     },
     "ScenarioPnl": {
+      "additionalProperties": false,
       "description": "Scenario-attributable profit and loss, in the portfolio base currency.\n\nProduced by [`scenario_pnl`] as the difference between the stressed and the\nunstressed [`PortfolioValuation`](crate::valuation::PortfolioValuation).\nEvery amount is a [`Money`] in the portfolio's base currency — the\ncomputation never leaves `Money`, so the Decimal rounding contract of\n[`crate::valuation::value_portfolio`] carries through to the P&L unchanged.\n\n# Reconciliation\n\n`by_position` sums to `total` in the base currency: both sides are derived\nfrom the same per-position `value_base` amounts, so a desk-style\n\"does the drill-down foot to the headline\" check passes.\n\n# Ordering\n\n`by_position` is deterministically ordered: positions present in the\nstressed valuation come first, in stressed-valuation order, followed by any\nposition that only exists in the base valuation, in base-valuation order.",
       "properties": {
         "base_value": {
@@ -2395,6 +2396,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "One scenario's P&L with its provenance: one entry of `scenario_pnl`.",
   "examples": [
     {

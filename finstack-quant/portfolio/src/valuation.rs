@@ -19,6 +19,7 @@ use std::sync::Arc;
 /// Holds both native-currency and base-currency valuations along with
 /// the underlying [`ValuationResult`].
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PositionValue {
     /// Position identifier
     pub position_id: PositionId,
@@ -104,6 +105,7 @@ pub struct PositionValue {
 ///
 /// Provides per-position valuations, totals by entity, and the grand total.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioValuation {
     /// Valuation date carried through from the portfolio.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -234,7 +236,12 @@ pub enum RequestedMetrics {
 /// Which risk metrics a portfolio valuation requests of its positions; every
 /// listed name must be a standard metric identifier.
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+#[serde(
+    tag = "mode",
+    content = "metrics",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 enum RequestedMetricsWire {
     /// Standard portfolio metric set only: PV plus `dv01`.
     ///

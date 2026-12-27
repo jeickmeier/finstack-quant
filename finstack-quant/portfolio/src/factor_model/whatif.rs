@@ -23,6 +23,7 @@ enum PositionTarget {
 
 /// Base/after delta for a single factor contribution.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FactorContributionDelta {
     /// Factor identifier whose contribution changed.
     pub factor_id: FactorId,
@@ -34,6 +35,7 @@ pub struct FactorContributionDelta {
 
 /// Result of a position what-if scenario.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WhatIfResult {
     /// Baseline decomposition used as the comparison point.
     pub before: RiskDecomposition,
@@ -49,6 +51,7 @@ pub struct WhatIfResult {
 /// decomposition on the shocked market. Call [`FactorModel::factor_stress`]
 /// when the stressed decomposition is required.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StressPnl {
     /// Total portfolio P&L under the stressed market.
     pub total_pnl: f64,
@@ -56,12 +59,49 @@ pub struct StressPnl {
     pub position_pnl: Vec<(PositionId, f64)>,
 }
 
+/// Wire representation of [`StressResult`] with flattened P&L fields and strict
+/// unknown-field rejection.
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "StressResult")]
+struct StressResultWire {
+    /// Total portfolio P&L under the stressed market.
+    total_pnl: f64,
+    /// Per-position P&L contributions.
+    position_pnl: Vec<(PositionId, f64)>,
+    /// Risk decomposition recomputed under the stressed market.
+    stressed_decomposition: RiskDecomposition,
+}
+
+impl From<StressResult> for StressResultWire {
+    fn from(result: StressResult) -> Self {
+        Self {
+            total_pnl: result.pnl.total_pnl,
+            position_pnl: result.pnl.position_pnl,
+            stressed_decomposition: result.stressed_decomposition,
+        }
+    }
+}
+
+impl From<StressResultWire> for StressResult {
+    fn from(wire: StressResultWire) -> Self {
+        Self {
+            pnl: StressPnl {
+                total_pnl: wire.total_pnl,
+                position_pnl: wire.position_pnl,
+            },
+            stressed_decomposition: wire.stressed_decomposition,
+        }
+    }
+}
+
 /// Result of a factor-stress scenario.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(from = "StressResultWire", into = "StressResultWire")]
+#[schemars(with = "StressResultWire")]
 pub struct StressResult {
     /// Total and per-position P&L under the stressed market; its fields
     /// (`total_pnl`, `position_pnl`) are flattened into this object on the wire.
-    #[serde(flatten)]
     pub pnl: StressPnl,
     /// Risk decomposition recomputed under the stressed market.
     pub stressed_decomposition: RiskDecomposition,

@@ -3600,6 +3600,27 @@ export interface SeniorityCalibration {
   [k: string]: unknown;
 }
 /**
+ * Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
+ */
+export interface SensitivityMatrixJson {
+  /**
+   * Reporting currency of every monetary sensitivity.
+   */
+  base_currency: _common.Currency;
+  /**
+   * Sensitivities as nested rows, `data[position][factor]`.
+   */
+  data: number[][];
+  /**
+   * Ordered factor identifiers, one per column of `data`.
+   */
+  factor_ids: _common.Id[];
+  /**
+   * Ordered position identifiers, one per row of `data`.
+   */
+  position_ids: string[];
+}
+/**
  * Results from Monte Carlo path simulation.
  */
 export interface SimulatedPaths {
