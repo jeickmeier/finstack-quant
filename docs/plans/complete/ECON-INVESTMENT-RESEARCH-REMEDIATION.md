@@ -1,8 +1,17 @@
 # Econ investment research remediation
 
-**Proposed for the eight-stage Juniper expansion** · Based on the reviewed working tree at `9e8236fafb`, including uncommitted work. The IDs below belong to the investment research review. The earlier quarterly borrower remediation plan has a separate numbering system.
+**Status:** Complete for engineering — the
+[Juniper verification record](../../../finstack-quant/econ/tests/golden/INVESTMENT.md)
+documents the 31 slices, independent controls and cross-host replay delivered
+in `5f1d52f7ca`. Validation on held-out real data remains a prerequisite for
+business use.
 
-The goal is to reproduce a dated borrower forecast, reconcile borrower and facility outcomes, and test issuer selection and asset rotation across Rust, Python and WebAssembly. **Block release of the affected estimates until slices 02–04 pass.** The remaining work and the final qualification in 31 are required to close the review. Synthetic qualification alone does not authorize business use.
+The original plan covered the eight-stage Juniper expansion on the working
+tree at `9e8236fafb`. Its IDs belong to the investment research review, not
+the [earlier quarterly borrower remediation](../partial/ECON-2026-12-14-REMEDIATION.md).
+Slices 02–04 were release blockers for the affected estimates; slice 31
+qualified the linked borrower, facility, issuer selection and asset rotation
+workflows across Rust, Python and WebAssembly.
 
 ## Delivery order
 

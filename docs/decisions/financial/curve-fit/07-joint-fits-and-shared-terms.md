@@ -1,6 +1,6 @@
 # CURVE-FIT-007: Joint fits: one problem for the fitted cohorts, shared terms, and one residual scale per cohort
 
-**Decision status:** Accepted 2026-12-13 — joint fits, shared terms and one residual scale per cohort. The owner confirmed note N12 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and the rules this record adds where that note is silent: items 3, 5, 6 and 9 below. A failed constrained solve is, like a rejected pivot, the outcome of every fitted cohort ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — joint fits, shared terms and one residual scale per cohort. The owner confirmed note N12 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and the rules this record adds where that note is silent: items 3, 5, 6 and 9 below. A failed constrained solve is, like a rejected pivot, the outcome of every fitted cohort ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed for `Cohort::Joint` with `per_cohort` and `shared` terms, under squared and Huber loss. Order constraints between cohorts, the frozen scale of a constrained robust fit (note N13) and the reference mix of a constraint template (note N10) are not implemented.
 

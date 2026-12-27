@@ -1,6 +1,8 @@
 # Stage 11 · Input-output economics and production networks
 
-13 December 2026 · [Parity roadmap](ECON-2026-12-13-PARITY.md) ·
+Historical stage plan · 13 December 2026 ·
+[Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+[Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
 [Julia v2.1.0 workflow inventory](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/v2.1.0/docs/src/api/io.md)
 
 **Research outcome.** Trace a change in final demand through production,

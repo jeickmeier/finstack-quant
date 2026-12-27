@@ -1,6 +1,6 @@
 # CURVE-FIT-010: Knots chosen for each cohort by the support of its rows
 
-**Decision status:** Accepted 2026-12-13 — knots chosen for each cohort by the support of its rows. The owner stated the four points of note N1 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) (items 1 to 4), confirmed the rules marked *Added here* (items 5 to 12), and decided one change, all on that day: each cohort's summary lists the knots it kept (item 13). The production candidate list and count are not chosen: the crate has no default, and the values in its example are illustrative. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — knots chosen for each cohort by the support of its rows. The owner stated the four points of note N1 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) (items 1 to 4), confirmed the rules marked *Added here* (items 5 to 12), and decided one change, all on that day: each cohort's summary lists the knots it kept (item 13). The production candidate list and count are not chosen: the crate has no default, and the values in its example are illustrative. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. A spline term may state `support` knots, `fit` chooses each cohort's knots before the cohort enters a problem, and a cohort that keeps fewer than three is reported, in Rust, Python and WASM.
 

@@ -24,10 +24,9 @@ items are not automatic defects.
    rate `TenorsBp`, nominal-tenor hazard replay, scenario and attribution
    callers, and missing-curve admission. Remove unused paths rather than
    preserving approximate behavior.
-4. **Complete calibration API and config cleanup.** Recheck the property
-   parity backlog and the unread `allow_non_monotonic_final` wire setting.
-   Remove the setting only after all persisted fixtures and generated schemas
-   are accounted for.
+4. **Complete calibration property parity.** Recheck the property parity
+   backlog against the current Rust and generated host surfaces. The unread
+   wire setting is [already removed](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md).
 5. **Reconcile remaining Phase 1 and Phase 2 findings.** For each finding,
    record one of: fixed with a regression, not reproducible, blocked on a
    named owner decision, or still open. Do not copy the former plan's

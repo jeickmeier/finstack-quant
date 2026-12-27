@@ -1,5 +1,8 @@
 # Remediation of five vendor pricing warnings
 
+**Historical plan.** [V1 is closed](../complete/VENDOR-RECONCILIATION-V1-CLOSEOUT.md);
+the [active vendor queue](../todo/VENDOR-RECONCILIATION-REMAINDER.md) tracks B1, B2, C1 and S1.
+
 **Status** — Proposed, planning only. No change to an input, model, reference, exception or tolerance is authorized by this document.
 
 ## Objective and acceptance criteria

@@ -129,6 +129,6 @@ The same procedure on just the exports gave
 
 Matching the count leaves individual declarations, dispatched methods,
 optional integrations and complete release qualification open under the
-[stage 13.8 criteria](../../../../docs/plans/todo/ECON-2026-12-13-13-SHARED.md#138-close-the-inventory-and-repeat-the-release).
+[stage 13.8 criteria](../../../../docs/plans/partial/ECON-2026-12-13-13-SHARED.md#138-close-the-inventory-and-repeat-the-release).
 This dated check uses the existing index. Its SHA-256 digest is
 `02ce86d464c772f8c350865b0f1b06fa659c9ab83a0a1407a24639c020cb8c2a`.

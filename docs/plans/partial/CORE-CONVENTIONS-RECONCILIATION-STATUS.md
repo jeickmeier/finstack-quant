@@ -8,7 +8,8 @@ are historical evidence for that revision, not a current verification result.
 
 - Partial or blocked calendar resolver and product-default work (C2/C3).
 - Owner-blocked `from_years` removal and private validated `Period` /
-  `PeriodPlan` state.
+  `PeriodPlan` state. The constructor was
+  [subsequently removed](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md).
 - The single product-owned five-date CDS resolver and skipped ICMA long-stub
   composition work.
 - Calendar-data work H3-H5, including independent source and coverage

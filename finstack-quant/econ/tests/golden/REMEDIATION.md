@@ -1,6 +1,6 @@
 # Econ remediation evidence · 14 December 2026
 
-The [review plan](../../../../docs/plans/todo/ECON-2026-12-14-REMEDIATION.md)
+The [review plan](../../../../docs/plans/partial/ECON-2026-12-14-REMEDIATION.md)
 uses a 31-item inventory. These controls cover the uncommitted remediation
 on `b18eeb8e9d`. The review preceded the module moves in that revision.
 The original Rust baseline passed 262 regular tests. The independent

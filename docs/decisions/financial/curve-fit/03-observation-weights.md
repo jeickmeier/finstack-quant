@@ -1,6 +1,6 @@
 # CURVE-FIT-003: Observation weights: raw, and rescaled to the Kish effective sample size
 
-**Decision status:** Accepted 2026-12-13 — the two weight schemes, raw and rescaled to the Kish effective sample size. The owner confirmed note N2 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — the two weight schemes, raw and rescaled to the Kish effective sample size. The owner confirmed note N2 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed for both schemes.
 

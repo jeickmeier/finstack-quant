@@ -1,7 +1,8 @@
 # Econ stage 12 · Structural macroeconomics and policy
 
-[Parity roadmap](ECON-2026-12-13-PARITY.md) ·
-[Statistical and numerical audit](ECON-2026-12-13-NUMERICAL-AUDIT.md)
+Historical stage plan · [Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+[Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
+[Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md)
 
 Planned for `finstack-quant-econ`. The scope follows the 30
 [structural guides](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/v2.1.0/docs/src/structural)

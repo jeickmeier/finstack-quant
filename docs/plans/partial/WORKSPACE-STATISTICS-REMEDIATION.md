@@ -1,8 +1,14 @@
 # Workspace statistics consolidation remediation
 
-**Proposed plan only · reviewed tree `4c17dc0f90` · original implementation `ccbfeac671`**
+**Historical remediation requirements.** Reviewed tree `4c17dc0f90`;
+original implementation `ccbfeac671`. See the
+[delivered changes](../complete/WORKSPACE-STATISTICS-DELIVERED-CUTS.md)
+and [remaining qualification](../todo/WORKSPACE-STATISTICS-QUALIFICATION.md).
 
-This companion to the [48-slice plan](WORKSPACE-STATISTICS-CONSOLIDATION.md) reopens **09, 12, 20, 21, 30, 32, 44, 47 and 48**. Keep the original numbering and acceptance criteria. The checks below add coverage for the gaps exposed by review. No implementation, new test run or benchmark result is claimed here.
+The review reopened **09, 12, 20, 21, 30, 32, 44, 47 and 48** in the
+[48-slice plan](WORKSPACE-STATISTICS-CONSOLIDATION.md). The original
+requirements below are retained for evidence reconciliation, not as a
+second implementation queue.
 
 ## Delivery order
 

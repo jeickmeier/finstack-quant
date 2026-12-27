@@ -1,6 +1,12 @@
 # Finstack Quant Econ implementation plan
 
-13 December 2026 · Planned work against `master` at `871654f790`
+**Status:** Complete — stages 0–7 delivered. The
+[release-build evidence](../../../finstack-quant/econ/tests/golden/EVIDENCE.md#release-builds--2026-12-14)
+records independent numerical checks and local Rust, Python, Node and
+browser qualification. It does not establish
+[full Julia parity](../todo/ECON-2026-12-13-PARITY.md) or publication.
+
+13 December 2026 · Original plan against `master` at `871654f790`
 
 [Statistical and numerical audit](ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
 [Architecture](../../../ARCHITECTURE.md) · [Invariants](../../../INVARIANTS.md)
@@ -10,7 +16,7 @@
 **Econ will be a domain crate in Finstack Quant.** This document supersedes
 the standalone Finstack Econ plan of 13 December 2026. It retains the
 scientific scope and replaces the repository, package, testing and release
-design. No implementation is included in this change.
+design.
 
 Build `finstack-quant-econ` in `finstack-quant/econ/`. Ship through
 `finstack_quant::econ`, `finstack_quant.econ` and the `econ` export of

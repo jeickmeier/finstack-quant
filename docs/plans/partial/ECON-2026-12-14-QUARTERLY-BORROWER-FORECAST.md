@@ -1,5 +1,8 @@
 # Quarterly borrower forecasts in Econ
 
+**Historical design.** See the [engineering closeout](../complete/ECON-BORROWER-ENGINEERING-CLOSEOUT.md)
+and [open forecast work](../todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md).
+
 14 December 2026 · Proposed implementation · Seven increments
 
 **Decision.** At each quarterly review, what revenue, profitability and free

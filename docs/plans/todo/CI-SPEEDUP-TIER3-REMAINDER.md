@@ -4,7 +4,8 @@
 
 Open. Tier 1/2 improvements and their old measurements are historical
 baseline. Re-measure before selecting work; projections in the former roadmap
-are not acceptance criteria.
+are not acceptance criteria. The [stable-ABI implementation](../complete/CI-AND-TEST-SUITE-CLOSEOUTS.md)
+has landed; its measured benefit and workflow qualification remain separate.
 
 ## Work
 
@@ -18,9 +19,10 @@ are not acceptance criteria.
    remove the valuations dev-dependency, and verify both suites still compile
    and pass.
 3. **Measure release and CI options.** Benchmark optional Linux fast linking,
-   shared Rust compilation caching, an `abi3` wheel matrix, and `tsgo`
-   typechecking. Adopt only options whose cold and warm runs show a useful
-   improvement and whose platform/audit constraints are met.
+   shared Rust compilation caching and `tsgo` typechecking. Compare the
+   landed stable-ABI matrix with the former wheel pipeline and verify its
+   platform/audit constraints. Adopt any further options only on useful
+   matched cold and warm results.
 4. **Assess crate boundaries.** Re-evaluate model and binding crate splitting
    from the current dependency graph. Preserve single-path exports,
    crates.io publishability, PyO3 registration, and wasm-bindgen metadata.

@@ -1,7 +1,9 @@
 # Econ stage 8 · Empirical methods and causal inference
 
-13 December 2026 · [Parity roadmap](ECON-2026-12-13-PARITY.md) ·
-[Stages 0–7](ECON-2026-12-13-IMPLEMENTATION-PLAN.md)
+Historical stage plan · 13 December 2026 ·
+[Remaining parity work](../todo/ECON-2026-12-13-PARITY.md#8--empirical-methods-and-causal-inference) ·
+[Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
+[Stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md)
 
 Extend the three first-release studies to cover the v2.1.0
 [regression](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/v2.1.0/docs/src/api/regression.md)

@@ -1,6 +1,6 @@
 # CURVE-FIT-002: Weighted sum-to-zero coding of categorical effects
 
-**Decision status:** Accepted 2026-12-13 — weighted sum-to-zero coding of categorical effects and the required `unseen` policy. The owner confirmed note N8 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — weighted sum-to-zero coding of categorical effects and the required `unseen` policy. The owner confirmed note N8 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. A term of a joint fit that is shared across cohorts uses this coding on the rows of every fitted cohort together; which rows those are, and what the shares then mean, is in [CURVE-FIT-007](07-joint-fits-and-shared-terms.md).
 

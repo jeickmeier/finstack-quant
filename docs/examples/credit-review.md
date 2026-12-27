@@ -172,6 +172,6 @@ an accepted decision in each of statements, credit and allocation,
 and zero unresolved material failures. Report time savings and funded
 and committed coverage separately. The command checks the supplied
 records. Reviewers must verify sample completeness and attestations.
-The [business plan](../plans/todo/ECON-2026-12-14-CREDIT-80-20.md)
+The [credit pilot plan](../plans/todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md)
 tracks further work, including real opportunity replay, policy comparisons
 and research conditional on adequate historical outcomes.

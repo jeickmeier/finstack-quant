@@ -1,80 +1,91 @@
-# Finstack Quant Econ roadmap to Julia v2.1.0 parity
+# Econ parity with Julia v2.1.0: remaining work
 
-13 December 2026 · Proposed stages 8–13 · Quant baseline `0b903f8022`
+**Status:** Open. The [comparison closeout](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md)
+records delivered software and the specific verified comparisons. No
+grouped inventory row is certified across all applicable variants and hosts.
 
-[First release, stages 0–7](ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
-[Statistical and numerical audit](ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
+[First release, stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
+[Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
 [Coverage inventory](ECON-2026-12-13-COVERAGE.csv)
-
-**Keep the first release focused on regression, panels and causal
-inference.** Then extend the same Econ crate through 52 milestones. The
-first increment adds regression diagnostics and robust inference. Build
-the time index and long-run variance calculation alongside it so subsequent
-panel, time-series and causal methods share the same conventions.
 
 The comparison target is the [Julia v2.1.0 release](https://github.com/FriedmanJP/MacroEconometricModels.jl/releases/tag/v2.1.0)
 at [`6df1a43128650bef96b84d5391a6262bd93b30b9`](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9).
-All entries are planned. No implementation or numerical equivalence is
-asserted by these documents.
+The six original stage plans below retain detailed acceptance cases and
+cross-stage dependencies. Compare each requested variant against the current
+[Econ public surface](../../../finstack-quant/econ/src/lib.rs) and
+[evidence reconciliation](../../../finstack-quant/econ/tests/golden/INVENTORY.md).
+Reuse a landed implementation and add missing evidence; implement only
+confirmed gaps. Do not treat an unrecorded comparison as a missing API.
 
-## Delivery map
+## 8 · Empirical methods and causal inference
 
-Stage numbers group related methods. Each row yields usable increments
-through Rust, Python and WebAssembly. Start shared work in stage 13 when
-its first consumer needs it. Only final reconciliation waits for all five
-domains.
+[Original stage 8 plan](../partial/ECON-2026-12-13-08-EMPIRICAL.md) ·
+[Completed stage 8 cases](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md)
 
-| Plan | Milestones | Study that demonstrates completion | Engineer-weeks |
-| --- | ---: | --- | ---: |
-| [8 · Empirical methods](ECON-2026-12-13-08-EMPIRICAL.md) | 9 | Extend all three policy studies with sensitivity, alternative estimators, diagnostics and uncertainty. Cover systems, GMM, limited outcomes and nonparametric fits | 40–70 |
-| [9 · Time series and shocks](ECON-2026-12-13-09-TIME-SERIES.md) | 9 | Test for persistence, fit VAR and VECM, identify a shock, reconstruct history and compare local projections and forecasts | 50–85 |
-| [10 · Latent states and simulation](ECON-2026-12-13-10-LATENT.md) | 9 | Recreate an as-of nowcast and explain its revisions using filtered states, seasonal models, volatility and Bayesian forecasts | 55–95 |
-| [11 · Input-output economics](ECON-2026-12-13-11-INPUT-OUTPUT.md) | 7 | Reconcile national and multi-region accounts, then trace a shock through trade, emissions and production networks | 25–45 |
-| [12 · Structural macroeconomics](ECON-2026-12-13-12-STRUCTURAL.md) | 10 | Specify, solve and estimate an economy, then compare policy rules across heterogeneous-agent and benchmark models | 100–180 |
-| [13 · Shared capabilities and verification](ECON-2026-12-13-13-SHARED.md) | 8 | Replicate the studies from saved inputs, inspect diagnostics, publish tables and figures through consumers, and audit every gap | 35–65 |
-| **After the initial release** | **52** | **All six plans** | **305–540** |
+| Milestone | Remaining work or comparison |
+| --- | --- |
+| 8.1 · Inference and diagnostics | Qualify rank omission, model search and remaining covariance and diagnostics variants. Prioritize few-cluster inference, spatial/space-time covariance, restricted/unrestricted bootstrap and custom covariance. Retain support, tie and reference-distribution controls. |
+| 8.2 · IV and systems | Extend or qualify multiple-treatment IV, k-class/LIML/Fuller, Anderson–Rubin confidence-set inversion, SUR and 3SLS. Check rank, disconnected sets, restrictions and convergence. |
+| 8.3 · Moments | Extend the matched linear GMM controls to additional weight/pilot choices, nonlinear/iterated/CUE GMM and simulated moments. Qualify moment and callback shapes, simulation variance and rank failures. |
+| 8.4 · Static panels | Compare between, first differences, random/correlated effects, additional absorption, panel errors and dependence/diagnostic cases on unbalanced samples. Verify period gaps, overlap and transformed IV. |
+| 8.5 · Dynamic panels | Compare supported difference GMM before adding system GMM and other instrument, correction and long-run panel-ARDL variants. Qualify instrument counts, serial tests and weak adjustment. |
+| 8.6 · Limited outcomes | Start from delivered pooled logit; qualify alternative binary, ordered, multinomial, panel, censored/selection and count variants, marginal effects and supported attention models. |
+| 8.7 · Robust fits | Compare the delivered quantile, penalized and robust fits under matched loss scaling; close remaining solver, inference, regularization-path and M/S/MM variants, including convergence and fold isolation. |
+| 8.8 · Smoothing and cutoff | Reconcile cutoff uncertainty under matched conventions; extend remaining bins, kernels, bandwidths, smoothers, density screens and automatic RD selection. Check support at boundaries. |
+| 8.9 · Adoption and event projections | Reconcile aggregation and covariance differences, then qualify alternate estimators, controls, sensitivity and simultaneous bands, and LP-DiD's cohort and horizon-specific cases. |
 
-These are initial capacity estimates for planning. With the existing
-20–32 engineer-weeks, the cumulative range is **325–572 engineer-weeks**.
-It includes implementation, statistical review, references, examples and
-three public surfaces. Count reusable infrastructure once in 13 and each
-model's integration in its domain. The range assumes usable numerical
-dependencies and access to appropriate reference implementations. It
-excludes unbounded work to rebuild unavailable third-party backends,
-acquire redistribution rights or follow Julia releases beyond the pin.
+## 9–10 · Series, shocks and latent states
 
-These are judgement calls about labour, with no delivery date implied.
-The allowances average roughly 4–8 weeks per empirical milestone, 6–11
-for time-series and latent-state work and 10–18 for structural work.
-Stage 12 carries the largest uncertainty because of solver portability,
-heterogeneous-agent models and policy validation.
-Re-estimate after the first working regression
-extension, VAR, state model, sector table and linear equilibrium. Measure
-actual costs by method variant and host, including independently reviewed
-fixtures. Split estimates for any unproven backend or format at that point.
+[Original stage 9 plan](../partial/ECON-2026-12-13-09-TIME-SERIES.md) ·
+[Original stage 10 plan](../partial/ECON-2026-12-13-10-LATENT.md)
+
+| Milestones | Remaining work or comparison |
+| --- | --- |
+| 9.1–9.3 · Sample, persistence and long run | Reconcile gaps and lag conventions; qualify spectra and filters, unit-root/break/variance-ratio cases and the cointegration, distributed-lag, nonlinear and mixed-frequency variants. Use independent critical values. |
+| 9.4–9.5 · VAR and VECM | Expand the tested VAR and conditional forecasting scope. Qualify Johansen rank/restrictions, VECM and structural VECM cases, stability and matched information sets. |
+| 9.6–9.8 · Shocks and projections | Reconcile reference laws and historical reconstruction; qualify non-Cholesky, statistical and non-fundamental identification and the remaining time-series, panel and quantile projection variants. Check shock normalization, horizon axes and support. |
+| 9.9 · Forecast evaluation | Extend the dated controls to remaining losses, calibration, comparisons and combinations with matched origins, overlap-aware uncertainty and release timing. |
+| 10.1–10.3 · State space and filtering | Expand fixed-prior Kalman cases to remaining state, exact/diffuse and component variants; reconcile ARMA/ARIMA initialization and scale; qualify seasonal, fractional and X-13 workflows independently. |
+| 10.4–10.6 · Regimes, volatility and simulation | Compare the delivered switching, variance and covariance models and bound unsupported states. Qualify remaining threshold/smooth transition, volatility, posterior and stochastic volatility variants, including seeded simulation. |
+| 10.7–10.9 · Bayesian VAR, factors and news | Compare delivered Bayesian, factor and news methods, then qualify time-varying and mixed-frequency VAR, other factor families and remaining news, availability and uncertainty cases. Check all horizons where a mean or interval is supported. |
+
+## 11–12 · Economic accounts and structural models
+
+[Original stage 11 plan](../partial/ECON-2026-12-13-11-INPUT-OUTPUT.md) ·
+[Original stage 12 plan](../partial/ECON-2026-12-13-12-STRUCTURAL.md)
+
+| Milestones | Remaining work or comparison |
+| --- | --- |
+| 11.1–11.2 · Sector accounts | Reconcile distinct concentration and closure conventions. Qualify remaining Leontief, signed balancing, decomposition and linkages variants, including near-infeasible support and comparisons on each host. |
+| 11.3–11.5 · Regional and global accounts | Reconcile multi-region, environmental and value-chain tables with independently pinned data and format adapters. Confirm rights, vintages, units, labels and optional formats. |
+| 11.6–11.7 · Equilibrium and networks | Qualify nonlinear equilibrium, production-network aggregation, incidence and misallocation with independent reconstructions and resource guards. |
+| 12.1–12.2 · Specification and linear policy | Distinguish supplied linear dynamics from deriving a model's steady state, first-order policy, determinacy and shock recovery. Close the derivation and independent variant comparisons. |
+| 12.3–12.5 · Higher orders and global solutions | Qualify higher-order and recursive utility, occasionally binding transitions, and global/stochastic decision and endogenous default variants; deterministic Bellman grid cases do not cover them. |
+| 12.6–12.7 · Inference and heterogeneity | Qualify structural estimation, identification, diagnostics, counterfactuals and heterogeneous household, firm and labour-market aggregation with independent targets. |
+| 12.8–12.10 · Extensions and policy comparisons | Qualify generations/continuous time, attention and information, and comparable policy rules, perturbations and model banks only against declared model and solver choices. |
+
+## 13 · Shared workflows and final reconciliation
+
+[Original stage 13 plan](../partial/ECON-2026-12-13-13-SHARED.md)
+
+| Milestones | Remaining work or comparison |
+| --- | --- |
+| 13.1–13.2 · Samples and reporting | Extend the tested transformations and snapshots to remaining dated/sample variants, diagnostics, prediction and reports. Compare persisted and live results, axes, errors and uncertainty independently. |
+| 13.3–13.5 · Numerical qualification and sources | Bound numeric backends and optional integrations, qualify reproducible resampling and known-answer simulation, and pin source data, critical values and citations with provenance and rights. |
+| 13.6–13.7 · Archives and publication | Go beyond the verified Quant JSON/CSV and static Python exports. Compare study-bundle reproduction, JLD2 and other requested interoperability, and interactive/publication workflows through their supported consumers. |
+| 13.8 · Release reconciliation | Expand all grouped rows to callable variants, required options, failures and hosts. Reconcile optional extensions, datasets and workflows, then replay all required studies with installed Rust, Python, Node and browser packages and publish the remaining differences. |
 
 ## Sequence and dependencies
 
-1. **Finish 0–7.** Preserve the three release studies covering staggered
-   adoption, instrumental variables with fixed effects and sharp/fuzzy
-   discontinuity. Use them as regression tests for every later release.
-   Recheck Core qualification and packaging against the live branch.
-2. **Extend the first studies.** Start 8.1 and the dated sample, lag and
-   long-run covariance parts of 9.1 together. Deliver 8.2 and linear 8.3,
-   then 8.4. Begin the independent branches of 8.6–8.9. Add 13.1–13.6
-   only as required by these concrete workflows.
-3. **Build the forecast path.** Use the lag and covariance routines in 9.1
-   for 9.4 and the first 9.9 comparison while 9.2 and 9.3 proceed. Complete
-   the remaining filters when ADF and ARIMA are ready. Build 9.5 and 9.6
-   from the fitted VAR. Start 10.1 with fixed parameters independently after
-   stage 7. Use the first qualified likelihood optimizer in both 8.6 and 10.2.
-4. **Start independent economic models.** Stage 11.1 can proceed after 7.
-   Bring up 12.1 and a small linear 12.2 early enough to test ordered
-   generalized Schur decomposition in the browser. Keep these experiments
-   attached to working sector and equilibrium examples.
-5. **Connect the models.** Build the variants below as each input becomes
-   available. Finish with application studies and 13.8. A delayed variant
-   stays open while verified methods can ship in Quant releases.
+1. Keep the three delivered policy studies as regressions, not backlog.
+   Confirm which remaining variants fit existing contracts and qualify them
+   before extending the API.
+2. Start empirical inference and dated lag/covariance evidence together.
+   Reuse that work in panel, dynamic and forecast variants. Bring in only the
+   stage 13 extensions required by the next end-to-end case.
+3. Adopt new sector and structural variants incrementally. Test unproven
+   numerical backends in installed browser consumers before committing to
+   their use. Re-estimate work by unresolved variant, not old stage totals.
 
 | Deliverable | Inputs that must be available |
 | --- | --- |
@@ -88,13 +99,10 @@ fixtures. Split estimates for any unproven backend or format at that point.
 | Attention and information | 8.6 owns discrete choice and its inference. 12.9 owns dynamic and equilibrium problems using 10.1 and 12.2 |
 | Reproducible studies | 13.4 simulations and 13.5 sources accompany each method. 13.6 archives and 13.7 exhibits expand with each result type |
 
-**First work package after stage 7.** Fit an existing linear example with
-an influential observation. Expose leverage and deletion diagnostics, check
-against explicit leave-one-out refits, then compare a clustered wild
-bootstrap on fixed draws. In parallel, use a series with a missing period
-to check lag construction and long-run variance by direct sums. Publish
-both examples in the three hosts. Reuse the covariance calculation for
-the first moment estimator before adding new covariance options.
+**Next empirical work package.** Reuse the delivered leverage/deletion and
+regular-series examples. Add fixed-draw clustered wild-bootstrap and gapped
+calendar controls that isolate the remaining inference and input conventions.
+Publish the tested variants in all three hosts.
 
 ## What the inventory measures
 
@@ -114,7 +122,7 @@ overlap and must never be summed as a count of features.
 
 **Turn a row into tests before implementation.** Create a dated evidence
 record beside the milestone's fixtures in `finstack-quant/econ/tests/golden/`.
-Keep the frozen plan and scope index intact. Resolve grouped ranges to
+Keep the frozen scope index intact. Resolve grouped ranges to
 individual public operations, including dispatch by model, documented
 choices, argument forms, omitted defaults and invalid combinations. Check
 the rendered reference and live public Julia bindings for additional cases.
@@ -142,7 +150,7 @@ Each evidence record needs the following information.
 
 ## Rules for each increment
 
-1. **Independent methods.** Preserve the [first release's sourcing rules](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#independent-references).
+1. **Independent methods.** Preserve the [first release's sourcing rules](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#independent-references).
    Implement from published methods under Quant's `MIT OR Apache-2.0`
    target. Upstream is [GPL-3.0-only](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/v2.1.0/README.md#license).
    Use public declarations and manuals for scope, and a separate pinned
@@ -152,12 +160,12 @@ Each evidence record needs the following information.
 2. **One implementation.** Keep `finstack-quant-econ` in the existing
    workspace, with Core as its only Quant production dependency. Keep
    algorithms, validation, economic defaults and output ordering in Rust.
-   Reuse [audited primitives](ECON-2026-12-13-NUMERICAL-AUDIT.md#reuse-map).
+   Reuse [audited primitives](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md#reuse-map).
    Check dependency support before extending them. Avoid introducing
    parallel Python, Julia or JS implementations.
 3. **One public change across hosts.** Add typed specifications and results
    through `finstack_quant::econ`, `finstack_quant.econ` and WASM `econ`.
-   Follow the [registration checklist](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#registration-checklist-for-stage-1).
+   Follow the [registration checklist](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#registration-checklist-for-stage-1).
    Extend `.pyi` fragments, runtime docs, explicit exports, JS facade,
    generated declarations, schemas and the [host parity ledger](../../../finstack-quant-py/parity_contract.toml)
    together. Provide runnable examples. That ledger verifies binding
@@ -174,7 +182,7 @@ Each evidence record needs the following information.
    Include an oversized failure test and a realistic workload per family.
    Record dimensions and hardware with the first working case, then assign
    budgets before scaling. Test serial and parallel deterministic paths.
-   Run the [repository checks](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#repository-checks-to-run-during-implementation)
+   Run the [repository checks](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#repository-checks-to-run-during-implementation)
    for each affected surface and requalify installed releases.
 
 ## When to claim parity

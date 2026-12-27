@@ -20,10 +20,11 @@ signature review as completed implementation or validation.
 3. **Finish core prerequisites and their consumers.** Reconcile the accepted
    time-grid, quadrature, random-number, and Heston-domain contracts before
    depending on them in model or valuation paths.
-4. **Remove remaining obsolete paths.** In particular, re-evaluate the
-   converter's `map_date_to_step` use and the public
-   `AlmgrenChrissModel::from_profile` constructor against their owning
-   records; remove or replace them only as those contracts require.
+4. **Reconcile the convertible time-grid path.** Review the convertible
+   valuator's remaining `map_date_to_step` calls against its owning records.
+   The [Almgren–Chriss constructor removal](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md)
+   has landed; check its record and remaining supported construction paths
+   without reintroducing the removed API.
 5. **Complete Rust-to-host slices.** Keep Rust, Python, WASM, schemas,
    `.pyi`, facade declarations, examples, and parity ledger aligned for every
    public signature change.

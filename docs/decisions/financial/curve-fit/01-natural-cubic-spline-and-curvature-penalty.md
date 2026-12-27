@@ -1,6 +1,6 @@
 # CURVE-FIT-001: Natural cubic knot-value spline, curvature penalty and the flat range rule
 
-**Decision status:** Accepted 2026-12-13 — the natural cubic knot-value basis, its exact curvature penalty and the flat range rule. The owner confirmed note N5 of the [toolkit specification](../../../plans/todo/CURVE-FITTING-TOOLKIT-SPEC.md) as built: every evaluation holds `x` to the range of the cohort's training rows. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — the natural cubic knot-value basis, its exact curvature penalty and the flat range rule. The owner confirmed note N5 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built: every evaluation holds `x` to the range of the cohort's training rows. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
 
 **Implementation status:** Observed. The basis, the penalty and the clamp are implemented on a cohort's knots. The knots are the spec's fixed knots, or those chosen for the cohort by support ([CURVE-FIT-010](10-support-based-knots.md)), which was added after this record was written.
 

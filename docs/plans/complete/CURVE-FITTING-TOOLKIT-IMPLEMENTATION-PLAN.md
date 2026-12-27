@@ -1,20 +1,21 @@
 # Curve-fitting toolkit implementation plan
 
-**2026-12-10 · Proposed work · Implements [the spec](CURVE-FITTING-TOOLKIT-SPEC.md)**
+**Status:** Complete — implementation slices 1–9 landed. The layer gates are
+recorded in `11d261a032` and `5bcf6b394a`; `b068a04f50` added support-based
+knots and `0c47e657ef` recorded owner acceptance of the delivered design.
+The [crate README](../../../finstack-quant/curve_fit/README.md#example) has
+the runnable example; the [methodology records](../../decisions/financial/curve-fit/README.md)
+describe the remaining production decisions.
+
+**2026-12-10 · Original plan for [the spec](../partial/CURVE-FITTING-TOOLKIT-SPEC.md)**
 
 **Re-checked 2026-12-12 against `master` at `f2bea7482b`.** Every path, link,
 `mise` task and precedent cited here was read again, and the steps that had
 gone stale in two days were corrected.
 
-The spec fixes the design; this plan fixes the order, the files and the
-evidence each slice must produce. Slices 1 to 5 are planned in full, slice 6
-is gated on one open item, and slices 7 to 9 (layer 2) are outlined with their
-entry conditions. Layer 3 is not planned here: each of its items gets its own
-slice when a configuration needs it.
-
-**No slice is cleared to start.** Slice 1 needs the owner's agreement on D3
-and D7, and the open items in the "Needs" column below gate the slices that
-follow.
+The original sequence below details slices 1 to 5, gates slice 6 on a
+support-knot rule, and outlines slices 7 to 9 (layer 2). It does not cover
+layer 3.
 
 | Phase | Slices | Exit evidence |
 | --- | --- | --- |

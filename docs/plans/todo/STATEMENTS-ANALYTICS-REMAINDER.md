@@ -14,10 +14,11 @@ as the exact backlog; the old 20-slice sequence is not current.
 2. **Remove the float-only cell view.** Migrate analytics from `cell_float`
    to typed cells, preserving status, reason, and exact monetary amounts at
    each analytics boundary.
-3. **Replace the legacy credit-context route.** Migrate the corporate
-   valuation orchestrator from `compute_credit_context` to the verified
-   `evaluate_credit_context` path and qualify unknown/duplicate references,
-   missing rows, currency, collateral, and full-path coverage.
+3. **Qualify the corporate credit-context route.** The
+   [orchestrator migration](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md)
+   has landed. Qualify unknown/duplicate references, missing rows, currency,
+   collateral and full-path coverage through the current corporate and host
+   entry points.
 4. **Complete valuation and comparison contracts.** Implement and qualify
    remaining DCF, LBO, corporate analysis, comparables, scoring, goal-seek,
    forecast-error, scenario, sensitivity, variance-bridge, dependency,
@@ -34,6 +35,6 @@ as the exact backlog; the old 20-slice sequence is not current.
 
 - No analytics path silently treats missing/masked/unavailable cells as
   floating-point `NaN`.
-- The legacy credit-context path is removed from production callers.
+- The canonical credit-context path has independent corporate and host evidence.
 - Each register entry is closed or narrowed only after its stated independent
   qualification and host checks pass.

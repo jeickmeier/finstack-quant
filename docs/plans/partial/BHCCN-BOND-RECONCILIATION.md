@@ -1,5 +1,8 @@
 # BHCCN callable bond reconciliation
 
+**Historical design.** Track B1 and B2 in the
+[active vendor queue](../todo/VENDOR-RECONCILIATION-REMAINDER.md).
+
 **Proposed plan only.** Resolve B1 and B2 separately for BHCCN 10% due April 15, 2032, CUSIP 68288AAA5. Preserve every existing tolerance. This extends [the vendor plan](VENDOR-RECONCILIATION-REMEDIATION.md) and the [first reconciliation](../../vendor-reconciliation/README.md). It authorizes no implementation, methodology election, reference replacement or warning retirement.
 
 ## Decision and acceptance criteria

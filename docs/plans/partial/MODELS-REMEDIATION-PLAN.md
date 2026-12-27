@@ -12,9 +12,8 @@ families.
 - Shared solver, analytics, tree, Monte Carlo, credit, and wire work has
   progressed since the plan's 2026-11-18 source snapshot. The old slice states
   and line references are not a current implementation inventory.
-- Two concrete remnants remain visible: `map_date_to_step` is still used by
-  the convertible valuator, and `AlmgrenChrissModel::from_profile` remains
-  available in the model API.
+- `map_date_to_step` is still used by the convertible valuator.
+  [`AlmgrenChrissModel::from_profile` was removed](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md).
 
 ## Remaining work
 

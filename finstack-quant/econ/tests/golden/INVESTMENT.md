@@ -1,6 +1,6 @@
 # Verification of the Juniper investment research workflow
 
-This is an engineering record for the [31 remediation slices](../../../../docs/plans/todo/ECON-INVESTMENT-RESEARCH-REMEDIATION.md).
+This is an engineering record for the [31 remediation slices](../../../../docs/plans/complete/ECON-INVESTMENT-RESEARCH-REMEDIATION.md).
 It covers the investment expansion on the working tree based on `9e8236fafb`.
 The sample is synthetic. Keep economically meaningful estimates available
 when their uncertainty is unsupported. An unavailable estimate or test carries

@@ -1,5 +1,8 @@
 # Consolidation plan for Econ and its bindings
 
+**Historical plan.** See the [engineering closeout](../complete/ECON-BORROWER-ENGINEERING-CLOSEOUT.md)
+and [remaining remediation](../todo/ECON-CREDIT-AND-FORECAST-REMAINDER.md).
+
 **Based on** the 14 December 2026 code, quantitative and simplicity reviews of the
 working tree based on `d7dd2bd6ed`. That checkout includes uncommitted Econ work.
 **Plan date** 14 December 2026. **Status** Proposed. No runtime changes approved by this document.

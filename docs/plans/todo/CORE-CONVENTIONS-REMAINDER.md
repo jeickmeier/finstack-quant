@@ -10,9 +10,11 @@ is authoritative; accepted decisions are not reopened by this plan.
 ## Work
 
 1. **Finish implementation gaps.** Reconcile C2/C3 resolver and product
-   defaults; resolve the owner-blocked `from_years` removal; make `Period` and
-   `PeriodPlan` state private and validated; implement the product-owned
-   five-date CDS resolver; and complete the skipped ICMA long-stub composition.
+   defaults; make `Period` and `PeriodPlan` state private and validated;
+   implement the product-owned five-date CDS resolver; and complete the
+   skipped ICMA long-stub composition. The
+   [`from_years` removal has landed](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md);
+   reconcile the tenor record and finish owner review and independent evidence.
 2. **Complete calendar data work.** Finish H3-H5 only with pinned source,
    edition, retrieval date, and hash. Distinguish partial moving-holiday rows
    from full-calendar coverage and constrain each calendar to its declared

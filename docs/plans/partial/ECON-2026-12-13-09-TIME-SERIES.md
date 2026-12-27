@@ -1,7 +1,8 @@
 # Econ stage 9 · Time series and structural macroeconometrics
 
-[Parity roadmap](ECON-2026-12-13-PARITY.md) ·
-[Numerical audit](ECON-2026-12-13-NUMERICAL-AUDIT.md)
+Historical stage plan · [Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+[Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
+[Numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md)
 
 ## Objective and delivery order
 
