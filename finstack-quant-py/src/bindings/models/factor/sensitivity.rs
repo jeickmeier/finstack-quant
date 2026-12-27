@@ -2,7 +2,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, tabular_methods, wire_methods};
 use crate::errors::{core_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 
@@ -142,6 +142,12 @@ tabular_methods!(
     "SensitivityMatrix",
     module = "finstack_quant.models.factor._sensitivity",
     index = "position_id"
+);
+
+plot_accessor!(
+    PySensitivityMatrix,
+    "SensitivityMatrix",
+    module = "finstack_quant.models.factor._sensitivity"
 );
 
 wire_methods!(

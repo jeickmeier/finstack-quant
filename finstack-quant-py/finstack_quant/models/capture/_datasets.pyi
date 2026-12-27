@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import PathDatasetPlots, TreeDatasetPlots
 
 _T = TypeVar("_T")
 
@@ -320,6 +321,27 @@ class PathDataset(_FactoryOnly):
         ------
         ValueError
             If the numerical payload cannot be represented.
+        """
+        ...
+
+    @property
+    def plot(self) -> PathDatasetPlots:
+        """
+        Charts of this capture.
+
+        ``paths.plot()`` traces one state variable along each captured path. Others
+        include ``paths.plot.payoff_distribution()`` and ``paths.plot.events()``.
+        See :class:`~finstack_quant.reporting.accessors.PathDatasetPlots`.
+
+        Returns
+        -------
+        PathDatasetPlots
+            Chart helper bound to this capture.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -880,6 +902,27 @@ class TreeDataset(_FactoryOnly):
         ------
         ValueError
             If the numerical payload cannot be represented.
+        """
+        ...
+
+    @property
+    def plot(self) -> TreeDatasetPlots:
+        """
+        Charts of this lattice.
+
+        ``tree.plot()`` draws the captured lattice, and
+        ``tree.plot.exercise_values(step=...)`` the exercise decision at one step.
+        See :class:`~finstack_quant.reporting.accessors.TreeDatasetPlots`.
+
+        Returns
+        -------
+        TreeDatasetPlots
+            Chart helper bound to this lattice.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

@@ -189,11 +189,11 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     assert ids == [3079, 5666, 7553, 9433]
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="distinct"):
-        plots.revolver_utilization(paths, path_ids=[ids[0], ids[0]], ax=ax)
+        paths.plot.revolver_utilization(path_ids=[ids[0], ids[0]], ax=ax)
     with pytest.raises(ValueError, match="retained"):
-        plots.revolver_utilization(paths, path_ids=[ids[0], paths.num_paths_total], ax=ax)
+        paths.plot.revolver_utilization(path_ids=[ids[0], paths.num_paths_total], ax=ax)
     assert not ax.has_data()
-    plots.revolver_utilization(paths, path_ids=[9433, 5666], ax=ax)
+    paths.plot.revolver_utilization(path_ids=[9433, 5666], ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Path 9433", "Path 5666"]
     # Deterministic Philox4x32-10 + exact OU trajectory regression pin.
     expected_dates = np.asarray(

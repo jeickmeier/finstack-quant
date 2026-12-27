@@ -12,7 +12,6 @@ import pytest
 
 from finstack_quant.models.capture import PathDataset
 from finstack_quant.models.monte_carlo import EuropeanPricer, LsmcPricer, simulate_paths
-from finstack_quant.reporting import plots
 
 _PUT = {
     "spot": 95,
@@ -64,13 +63,13 @@ def test_phase_paths_keep_factor_order_and_boxplots_use_requested_knots() -> Non
     })
     fig = Figure()
     phase, boxes = fig.subplots(1, 2)
-    assert plots.state_phase(paths, "variance", "spot", count=2, ax=phase) is phase
+    assert paths.plot.state_phase("variance", "spot", count=2, ax=phase) is phase
     assert len(phase.lines) == 2
     states = paths.to_numpy()
     for i, line in enumerate(phase.lines):
         np.testing.assert_array_equal(line.get_xdata(), states[i, :, 1])
         np.testing.assert_array_equal(line.get_ydata(), states[i, :, 0])
-    assert plots.state_distribution(paths, factor="variance", times=[0.5, 0.125], ax=boxes) is boxes
+    assert paths.plot.state_distribution(factor="variance", times=[0.5, 0.125], ax=boxes) is boxes
     assert [tick.get_text() for tick in boxes.get_xticklabels()] == ["0.5y\nn=42", "0.125y\nn=42"]
     # Matplotlib's boxes are in the state variable's native units.
     for i, box in zip([2, 1], boxes.patches, strict=True):
@@ -83,19 +82,19 @@ def test_captured_paths_end_at_exercise_and_keep_original_ids(captured: PathData
     points = captured.points_table().to_pandas()
     fig = Figure()
     ax, boxes = fig.subplots(1, 2)
-    assert plots.simulated_paths(captured, count=30, ax=ax) is ax
+    assert captured.plot(count=30, ax=ax) is ax
     assert [int(line.get_gid()) for line in ax.lines] == points["path_id"].unique().tolist()
     assert len({len(line.get_xdata()) for line in ax.lines}) > 1
     for line in ax.lines:
         row = captured.path(int(line.get_gid()))
         np.testing.assert_array_equal(line.get_xdata(), row["times"])
         np.testing.assert_array_equal(line.get_ydata(), row["states"])
-    assert plots.path_events(captured, kind="exercise", ax=ax) is ax
+    assert captured.plot.events(kind="exercise", ax=ax) is ax
     events = captured.events_table().to_pandas()
     matched = events.loc[events["kind"] == "exercise"].merge(points, on=["path_id", "step", "time"])
     np.testing.assert_array_equal(ax.collections[0].get_offsets(), matched[["time", "spot"]].to_numpy())
     assert ax.get_legend_handles_labels()[1] == ["exercise"]
-    plots.state_distribution(captured, times=[0.0, 1.0], ax=boxes)
+    captured.plot.state_distribution(times=[0.0, 1.0], ax=boxes)
     tails = points.loc[points["time"] == 1.0, "spot"]
     assert 0 < len(tails) < len(ax.lines)
     assert boxes.get_xticklabels()[1].get_text() == f"1y\nn={len(tails)}"
@@ -104,7 +103,7 @@ def test_captured_paths_end_at_exercise_and_keep_original_ids(captured: PathData
 
 @pytest.mark.parametrize("outcome", ["pv", "settlement"])
 def test_payoffs_pair_actual_endpoints_by_physical_path(captured: PathDataset, outcome: str) -> None:
-    ax = plots.path_payoffs(captured, outcome=outcome, ax=Figure().subplots())
+    ax = captured.plot.payoffs(outcome=outcome, ax=Figure().subplots())
     assert "USD per unit" in ax.get_ylabel()
     rows = captured.outcomes_table().to_pandas()
     states = captured.terminal_values()
@@ -123,7 +122,7 @@ def test_refined_grid_uses_distinct_clock_and_states(captured: PathDataset) -> N
         row["simulation_times"] = [0.0, 0.01, 0.02]
         row["simulation_states"] = [0.02, 0.025, 0.03]
     paths = PathDataset.from_json(json.dumps(wire))
-    ax = plots.simulated_paths(paths, factor="rate", grid="simulation", count=1, ax=Figure().subplots())
+    ax = paths.plot(factor="rate", grid="simulation", count=1, ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [0.0, 0.01, 0.02])
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [0.02, 0.025, 0.03])
 
@@ -132,20 +131,20 @@ def test_unavailable_data_and_off_grid_events_never_get_a_false_state(captured: 
     ax = Figure().subplots()
     missing = EuropeanPricer(32, 1).price_gbm(_PUT, _GRID, capture={"mode": "all", "states": False}).capture.paths
     with pytest.raises(ValueError, match="states enabled"):
-        plots.simulated_paths(missing, ax=ax)
+        missing.plot(ax=ax)
     with pytest.raises(ValueError, match="matching events"):
-        plots.path_events(captured, kind="unknown", ax=ax)
+        captured.plot.events(kind="unknown", ax=ax)
     wire = json.loads(captured.to_json())
     wire["paths"][0]["events"][0]["time"] = 0.001
     off_grid = PathDataset.from_json(json.dumps(wire))
     with pytest.raises(ValueError, match="off the observed grid"):
-        plots.path_events(off_grid, ax=ax)
+        off_grid.plot.events(ax=ax)
     with pytest.raises(ValueError, match="distinct observed"):
-        plots.state_distribution(captured, times=[0.001], ax=ax)
+        captured.plot.state_distribution(times=[0.001], ax=ax)
     with pytest.raises(ValueError, match="distinct state"):
-        plots.state_phase(captured, "spot", "spot", ax=ax)
+        captured.plot.state_phase("spot", "spot", ax=ax)
     with pytest.raises(TypeError, match="integer"):
-        plots.simulated_paths(captured, count=True, ax=ax)
+        captured.plot(count=True, ax=ax)
     assert not ax.get_title()
     assert not ax.has_data()
 
@@ -158,7 +157,7 @@ def test_state_distribution_reads_decimal_states_in_percent() -> None:
         "num_paths": 20,
         "seed": "7",
     }
-    ax = plots.state_distribution(simulate_paths(spec), percent=True, ax=Figure().subplots())
+    ax = simulate_paths(spec).plot.state_distribution(percent=True, ax=Figure().subplots())
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
-    plain = plots.state_distribution(simulate_paths(spec), ax=Figure().subplots())
+    plain = simulate_paths(spec).plot.state_distribution(ax=Figure().subplots())
     assert not isinstance(plain.yaxis.get_major_formatter(), PercentFormatter)

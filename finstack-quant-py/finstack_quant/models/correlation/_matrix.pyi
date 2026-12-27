@@ -9,6 +9,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.correlation._copula import Copula, CopulaSpec
 from finstack_quant.models.correlation._recovery import RecoverySpec
+from finstack_quant.reporting.accessors import PortfolioLossResultPlots
 
 class CreditExposure:
     """
@@ -508,6 +509,27 @@ class PortfolioLossResult(_FactoryOnly):
         >>> result = PortfolioLossResult.from_losses([0.0, 1.0, 2.0, 5.0, 10.0], 0.75)
         >>> (result.var, result.expected_shortfall)
         (5.0, 9.0)
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioLossResultPlots:
+        """
+        Charts of this loss distribution.
+
+        ``result.plot()`` counts paths by loss, and ``result.plot(kind="exceedance")``
+        draws the share of paths that lose more than each level.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioLossResultPlots`.
+
+        Returns
+        -------
+        PortfolioLossResultPlots
+            Chart helper bound to this loss distribution.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

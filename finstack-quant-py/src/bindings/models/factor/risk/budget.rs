@@ -1,6 +1,8 @@
 use super::contributions::PyPositionRiskDecomposition;
 use crate::bindings::dataframe_utils::real;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{self as model_risk, PositionBudgetEntry, RiskBudgetResult};
@@ -66,6 +68,12 @@ impl PyRiskBudgetResult {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyRiskBudgetResult,
+    "RiskBudgetResult",
+    module = "finstack_quant.models.factor.risk._budget"
+);
 
 wire_methods!(
     PyRiskBudgetResult,

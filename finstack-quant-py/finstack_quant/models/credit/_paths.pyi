@@ -12,6 +12,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import HazardCurve
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant.reporting.accessors import SimulatedPathsPlots
 from collections.abc import Sequence
 from typing import Any
 
@@ -91,6 +92,26 @@ class SimulatedPaths(_FactoryOnly):
         ------
         ValueError
             If serialization fails.
+        """
+        ...
+
+    @property
+    def plot(self) -> SimulatedPathsPlots:
+        """
+        Charts of this simulation.
+
+        ``paths.plot()`` traces the simulated asset value.
+        See :class:`~finstack_quant.reporting.accessors.SimulatedPathsPlots`.
+
+        Returns
+        -------
+        SimulatedPathsPlots
+            Chart helper bound to this simulation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

@@ -1,4 +1,4 @@
-"""Explore mortgage speeds, collateral credit performance and revolving facilities.
+"""Explore mortgage speeds, default models and asset-backed facilities.
 
 Examples:
 --------
@@ -32,12 +32,11 @@ from ._style import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     from matplotlib.axes import Axes
 
     from finstack_quant.cashflows.builder import DefaultModelSpec
-    from finstack_quant.models.capture import PathDataset
     from finstack_quant.valuations import ValuationResult
     from finstack_quant.valuations.instruments import (
         FacilityProjection,
@@ -273,78 +272,3 @@ class FacilityProjectionPlots(_ObjectPlots):
             label="Net lender cash",
         )
         return _format_path(ax, percent=False)
-
-
-def revolver_utilization(paths: PathDataset, *, path_ids: Sequence[int] = (0,), ax: Axes | None = None) -> Axes:
-    """Inspect sampled revolving-credit utilization on the engine's economic dates.
-
-    Parameters
-    ----------
-    paths : PathDataset
-        Captured paths from stochastic RevolvingCredit pricing. Utilization
-        is the retained decimal state on each observation date.
-    path_ids : sequence of int
-        Distinct nonnegative physical path IDs in drawing order, default (0,).
-        For sampled or streamed captures, choose IDs present in this dataset.
-    ax : Axes or None
-        Existing panel. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        One percentage path per selected ID, labelled with its original ID.
-
-    Raises:
-    ------
-    ValueError
-        If the selection is empty, repeated or invalid, a path was not retained,
-        or utilization states and calendar dates are unavailable or misaligned.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import RevolvingCredit, price_instrument
-    >>> process = {"mean_reverting": {"theta": 0.6, "kappa": 1.0, "sigma": 0.25, "spread_sensitivity": 0.0}}
-    >>> config = {"utilization_process": process, "mc_config": {"credit_spread_process": {"constant": 0.025}}}
-    >>> facility = (
-    ...     RevolvingCredit
-    ...     .example()
-    ...     .to_builder()
-    ...     .rate(0.06)
-    ...     .draw_repay_spec({"stochastic": config})
-    ...     .instrument_pricing_overrides({"model_config": {"mc_paths": 4}})
-    ...     .build()
-    ... )
-    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", facility.issue_date, 0.04, "act_365f"))
-    >>> extras = {"capture": {"paths": {"mode": "all"}}}
-    >>> result = price_instrument(facility, market, facility.issue_date, extras=extras)
-    >>> ax = plots.revolver_utilization(result.capture.paths, path_ids=[1, 0], ax=Figure().subplots())
-    >>> ax.get_legend_handles_labels()[1]
-    ['Path 1', 'Path 0']
-    """
-    import numpy as np
-
-    names = [factor["name"] for factor in paths.factors]
-    if "utilization" not in names:
-        raise ValueError("Capture revolving credit paths with the utilization factor.")
-    if not path_ids or any(type(i) is not int or i < 0 for i in path_ids) or len(set(path_ids)) != len(path_ids):
-        raise ValueError("Select one or more distinct nonnegative path IDs.")
-    column = names.index("utilization")
-    series = []
-    for path_id in path_ids:
-        path = paths.path(path_id)
-        if path is None:
-            raise ValueError(f"Path {path_id} was not retained.")
-        dates = path["dates"]
-        values = path["states"][column :: len(names)]
-        if not dates or None in dates or len(dates) != len(values):
-            raise ValueError(f"Path {path_id} needs one dated utilization observation per step.")
-        series.append((path_id, np.asarray(dates, dtype="datetime64[D]"), values))
-    ax = _axes(ax, title="Revolver utilization", xlabel="Observation date", ylabel="Utilization")
-    for path_id, days, observations in series:
-        ax.plot(days, observations, ".-", label=f"Path {path_id}")
-    return _format_path(ax)

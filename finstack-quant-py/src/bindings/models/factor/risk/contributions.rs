@@ -1,7 +1,7 @@
 use super::functions::PyRiskMeasure;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -164,6 +164,12 @@ impl PyRiskDecomposition {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyRiskDecomposition,
+    "RiskDecomposition",
+    module = "finstack_quant.models.factor.risk._contributions"
+);
 
 wire_methods!(
     PyRiskDecomposition,
@@ -350,6 +356,12 @@ impl PyPositionRiskDecomposition {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyPositionRiskDecomposition,
+    "PositionRiskDecomposition",
+    module = "finstack_quant.models.factor.risk._contributions"
+);
 
 wire_methods!(
     PyPositionRiskDecomposition,

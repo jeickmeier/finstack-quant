@@ -9,6 +9,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import SensitivityMatrixPlots
 
 class SensitivityMatrix(_FactoryOnly):
     """
@@ -34,6 +35,26 @@ class SensitivityMatrix(_FactoryOnly):
     >>> (matrix.n_positions, matrix.n_factors)
     (0, 0)
     """
+
+    @property
+    def plot(self) -> SensitivityMatrixPlots:
+        """
+        Charts of this matrix.
+
+        ``matrix.plot()`` maps position sensitivities to each factor.
+        See :class:`~finstack_quant.reporting.accessors.SensitivityMatrixPlots`.
+
+        Returns
+        -------
+        SensitivityMatrixPlots
+            Chart helper bound to this matrix.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def base_currency(self) -> str:

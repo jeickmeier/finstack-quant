@@ -12,7 +12,6 @@ from finstack_quant.core.market_data import DiscountCurve, FxDeltaVolSurface, Ma
 from finstack_quant.models.capture import TreeDataset
 from finstack_quant.models.monte_carlo import EuropeanPricer
 from finstack_quant.models.volatility import get_fx_delta_pillar_vols
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import Bond, EquityOption, price_instrument
 
 
@@ -74,7 +73,7 @@ def _put_tree(steps: int = 3, start: int = 0, levels: int = 4) -> TreeDataset:
 def test_pricing_tree_preserves_node_keys_conditional_branches_and_native_quote() -> None:
     tree = _put_tree()
     ax = Figure().subplots()
-    assert plots.pricing_tree(tree, ax=ax) is ax
+    assert tree.plot(ax=ax) is ax
     assert "USD" in ax.get_title()
     assert "unit premium" in ax.get_title()
     nodes = tree.nodes_table().to_records()
@@ -99,7 +98,7 @@ def test_truncated_pricing_tree_uses_original_steps_and_distinguishes_decisions(
     tree = _put_tree(steps=15, start=9, levels=4)
     ax = Figure().subplots()
     ax.set_title("Retained window")
-    plots.pricing_tree(tree, ax=ax)
+    tree.plot(ax=ax)
     assert ax.get_title() == "Retained window"
     assert "15" in ax.get_xlabel()
     np.testing.assert_array_equal(ax.get_xticks(), [9, 10, 11, 12])
@@ -117,12 +116,12 @@ def test_truncated_pricing_tree_uses_original_steps_and_distinguishes_decisions(
 
 
 def test_tree_single_step_and_suppressed_annotations() -> None:
-    ax = plots.pricing_tree(_put_tree(levels=1), ax=Figure().subplots())
+    ax = _put_tree(levels=1).plot(ax=Figure().subplots())
     assert len(ax.texts) == 1
     assert ax.get_ylim()[0] < 100.0 < ax.get_ylim()[1]
-    ax = plots.pricing_tree(_put_tree(), probabilities=False, ax=Figure().subplots())
+    ax = _put_tree().plot(probabilities=False, ax=Figure().subplots())
     assert len(ax.texts) == 10
-    ax = plots.pricing_tree(_put_tree(), annotate=False, ax=Figure().subplots())
+    ax = _put_tree().plot(annotate=False, ax=Figure().subplots())
     assert not ax.texts
     assert len(ax.collections) == 4
 
@@ -130,7 +129,7 @@ def test_tree_single_step_and_suppressed_annotations() -> None:
 def test_exercise_values_display_recorded_alternatives_and_decisions() -> None:
     tree = _put_tree()
     ax = Figure().subplots()
-    assert plots.exercise_values(tree, step=2, ax=ax) is ax
+    assert tree.plot.exercise_values(step=2, ax=ax) is ax
     level = sorted((n for n in tree.nodes_table().to_records() if n["step"] == 2), key=lambda n: n["spot"])
     for field, line in zip(["continuation", "exercise_value"], ax.lines, strict=True):
         np.testing.assert_array_equal(line.get_xdata(), [node["spot"] for node in level])
@@ -138,9 +137,9 @@ def test_exercise_values_display_recorded_alternatives_and_decisions() -> None:
     exercised = [(node["spot"], node["value"]) for node in level if node["decision"] == "exercise"]
     np.testing.assert_array_equal(ax.collections[0].get_offsets(), exercised)
     with pytest.raises(ValueError, match="continuation"):
-        plots.exercise_values(tree, step=3, ax=ax)
+        tree.plot.exercise_values(step=3, ax=ax)
     with pytest.raises(ValueError, match="captured step"):
-        plots.exercise_values(tree, step=-1, ax=ax)
+        tree.plot.exercise_values(step=-1, ax=ax)
     assert len(ax.lines) == 2
 
 
@@ -159,10 +158,10 @@ def test_callable_bond_separates_redemption_from_node_value_including_coupon() -
         },
     )
     tree = result.capture.tree
-    ax = plots.pricing_tree(tree, ax=Figure().subplots())
+    ax = tree.plot(ax=Figure().subplots())
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     step = next(row["step"] for row in tree.nodes_table().to_records() if row["call_value"] is not None)
-    ax = plots.exercise_values(tree, step=step, ax=Figure().subplots())
+    ax = tree.plot.exercise_values(step=step, ax=Figure().subplots())
     rows = sorted((n for n in tree.nodes_table().to_records() if n["step"] == step), key=lambda n: n["short_rate"])
     assert isinstance(ax.xaxis.get_major_formatter(), PercentFormatter)
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [node["call_value"] for node in rows])
@@ -188,7 +187,7 @@ def test_payoff_distribution_counts_physical_paths_in_a_retained_sample() -> Non
     )
     paths = result.capture.paths
     ax = Figure().subplots()
-    assert plots.payoff_distribution(paths, bins=7, ax=ax) is ax
+    assert paths.plot.payoff_distribution(bins=7, ax=ax) is ax
     # Independent NumPy worksheet with Philox4x32-10, seed 42, eight exact
     # log-GBM steps and continuously discounted put payoffs. The lowest
     # seed-17 capture scores select these physical paths in ID order.
@@ -202,7 +201,7 @@ def test_payoff_distribution_counts_physical_paths_in_a_retained_sample() -> Non
     assert "24 of 80" in ax.get_title()
     assert "USD" in ax.get_xlabel()
     with pytest.raises(ValueError, match="positive"):
-        plots.payoff_distribution(paths, bins=0, ax=ax)
+        paths.plot.payoff_distribution(bins=0, ax=ax)
 
 
 @pytest.mark.parametrize("wings", [False, True])
@@ -239,12 +238,12 @@ def test_payoff_distribution_draws_another_outcome_column_with_the_run_estimate(
     )
     paths = result.capture.paths
     ax = Figure().subplots()
-    assert plots.payoff_distribution(paths, outcome="settlement", estimate=7.5, bins=6, ax=ax) is ax
+    assert paths.plot.payoff_distribution(outcome="settlement", estimate=7.5, bins=6, ax=ax) is ax
     assert sum(bar.get_height() for bar in ax.patches) == 24
     assert ax.get_xlabel().startswith("Settlement (USD")
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [7.5, 7.5])
     assert ax.get_legend_handles_labels()[1] == ["Run estimate"]
     with pytest.raises(ValueError, match="draw_option_cost"):
-        plots.payoff_distribution(paths, outcome="draw_option_cost", ax=ax)
+        paths.plot.payoff_distribution(outcome="draw_option_cost", ax=ax)
     with pytest.raises(ValueError, match="outcome column"):
-        plots.payoff_distribution(paths, outcome="carry", ax=ax)
+        paths.plot.payoff_distribution(outcome="carry", ax=ax)

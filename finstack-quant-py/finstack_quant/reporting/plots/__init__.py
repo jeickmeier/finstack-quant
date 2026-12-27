@@ -40,10 +40,8 @@ from ._benchmark import factor_betas, rolling_greeks
 from ._capital import ecl_profile, ecl_scenarios, lbo_exit_bridge, peer_multiples, recovery_waterfall, relative_value
 from ._covenants import breach_probability, covenant_headroom, covenant_test
 from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
-from ._curves import yield_components, yield_forecast
 from ._dcf import dcf_cashflows, dcf_distribution, dcf_grid, equity_bridge
-from ._derivatives import fx_forward_curve, hedge_pnl, option_profile, price_profile
-from ._dynamics import path_events, path_payoffs, state_distribution, state_phase
+from ._derivatives import fx_forward_curve, price_profile
 from ._econometrics import (
     forecast_errors,
     forecast_path,
@@ -55,7 +53,7 @@ from ._econometrics import (
     variance_decomposition,
 )
 from ._exposure import effective_exposure, exposure_profile, im_profile, xva_breakdown, xva_buckets
-from ._factor import factor_contributions, factor_pnl, factor_sensitivities, risk_budget
+from ._factor import factor_pnl
 from ._features import signal_heatmap, signal_history
 from ._fixed_income import pik_toggle, price_spread, price_yield, spread_duration
 from ._fundamentals import (
@@ -89,12 +87,10 @@ from ._margin import (
     saccr_addons,
     vm_calls,
 )
-from ._markets import sabr_smile
 from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
-from ._option_diagnostics import exercise_values, payoff_distribution, pricing_tree
 from ._payments import projected_fixings
-from ._portfolio import correlation_heatmap, execution_cost, portfolio_loss, risk_contributions, stress_heatmap
+from ._portfolio import correlation_heatmap, execution_cost
 from ._pricing import pnl_waterfall
 from ._private_markets import fund_multiples, property_coverage
 from ._regression import coefficients, correlogram, event_study, influence, metric_tests, residuals, rolling_coefficient
@@ -115,8 +111,8 @@ from ._scenarios import (
     tornado,
     variance_bridge,
 )
-from ._securitized import prepayment_sensitivity, revolver_utilization
-from ._simulation import estimate_profile, exercise_boundary, mc_convergence, simulated_paths, terminal_distribution
+from ._securitized import prepayment_sensitivity
+from ._simulation import estimate_profile, mc_convergence
 from ._valuation import cs01
 
 __all__ = [
@@ -149,13 +145,9 @@ __all__ = [
     "estimate_profile",
     "event_study",
     "execution_cost",
-    "exercise_boundary",
-    "exercise_values",
     "exposure_profile",
     "factor_betas",
-    "factor_contributions",
     "factor_pnl",
-    "factor_sensitivities",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
@@ -167,7 +159,6 @@ __all__ = [
     "futures_curve",
     "fx_forward_curve",
     "gamma_ladder",
-    "hedge_pnl",
     "holdings",
     "horizon_returns",
     "horizon_sweep",
@@ -187,11 +178,7 @@ __all__ = [
     "metric_history",
     "metric_tests",
     "normalization_walk",
-    "option_profile",
     "output_decomposition",
-    "path_events",
-    "path_payoffs",
-    "payoff_distribution",
     "pca_loadings",
     "pca_scree",
     "peer_multiples",
@@ -200,7 +187,6 @@ __all__ = [
     "pnl_ladder",
     "pnl_waterfall",
     "portfolio_cashflows",
-    "portfolio_loss",
     "portfolio_replay",
     "portfolio_sensitivity",
     "portfolio_weights",
@@ -208,7 +194,6 @@ __all__ = [
     "price_profile",
     "price_spread",
     "price_yield",
-    "pricing_tree",
     "projected_fixings",
     "property_coverage",
     "quantile_calibration",
@@ -219,28 +204,19 @@ __all__ = [
     "relative_value",
     "residuals",
     "return_contributions",
-    "revolver_utilization",
-    "risk_budget",
-    "risk_contributions",
     "rolling_coefficient",
     "rolling_greeks",
     "rolling_metric",
-    "sabr_smile",
     "saccr_addons",
     "scenario_comparison",
     "signal_decay",
     "signal_heatmap",
     "signal_history",
-    "simulated_paths",
     "spread_duration",
     "spread_history",
     "spread_zscore",
-    "state_distribution",
-    "state_phase",
     "statement_trend",
     "statement_variance",
-    "stress_heatmap",
-    "terminal_distribution",
     "tornado",
     "tranche_losses",
     "var_backtest",
@@ -249,6 +225,4 @@ __all__ = [
     "vm_calls",
     "xva_breakdown",
     "xva_buckets",
-    "yield_components",
-    "yield_forecast",
 ]

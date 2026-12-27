@@ -192,7 +192,7 @@ def test_brinson_single_and_linked_effects_follow_sector_order() -> None:
 
 def test_budget_uses_engine_threshold_diversifiers_and_zero_targets() -> None:
     budget = evaluate_risk_budget(["A", "B", "Hedge"], [-11, -1, 2], [0.9, 0, 0.1], -10, 1.3)
-    ax = plots.risk_budget(budget, ax=Figure().subplots())
+    ax = budget.plot(ax=Figure().subplots())
     assert [label.get_text() for label in ax.get_yticklabels()] == ["A", "B (+∞) (breach)", "Hedge"]
     assert [bar.get_width() for bar in ax.patches] == [budget.positions[0].utilization, budget.positions[2].utilization]
     assert ax.patches[0].get_width() > 1
@@ -207,7 +207,7 @@ def test_budget_missing_utilization_is_distinct_from_a_zero_target() -> None:
     wire = json.loads(budget.to_json())
     wire["positions"][0]["utilization"] = "NaN"
     restored = RiskBudgetResult.from_json(json.dumps(wire))
-    ax = plots.risk_budget(restored, ax=Figure().subplots())
+    ax = restored.plot(ax=Figure().subplots())
     assert ax.get_yticklabels()[0].get_text() == "A (N/A) (breach)"
     assert [bar.get_width() for bar in ax.patches] == [budget.positions[1].utilization]
 
@@ -219,12 +219,12 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
     covariance = FactorCovarianceMatrix(["X", "Y"], [[0.04, 0.01], [0.01, 0.09]])
     risk = decompose_factors(matrix, covariance, {"var": {"confidence": 0.95}})
     matrix_ax, factors = Figure().subplots(1, 2)
-    plots.factor_sensitivities(matrix, ax=matrix_ax)
+    matrix.plot(ax=matrix_ax)
     np.testing.assert_array_equal(matrix_ax.images[0].get_array(), [[1, 2], [3, -1]])
     assert matrix_ax.images[0].get_clim() == (-3, 3)
     assert "CAD" in matrix_ax.get_title()
     assert [text.get_text() for text in matrix_ax.texts] == ["1.00", "2.00", "3.00", "-1.00"]
-    plots.factor_contributions(risk, unit="CAD", ax=factors)
+    risk.plot(unit="CAD", ax=factors)
     expected = {row.factor_id: row.absolute_risk for row in risk.factor_contributions}
     assert [bar.get_width() for bar in factors.patches] == [expected[t.get_text()] for t in factors.get_yticklabels()]
     assert "95.00%" in factors.get_title()

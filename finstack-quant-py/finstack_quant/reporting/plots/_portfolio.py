@@ -119,122 +119,132 @@ def _tail_histogram(ax: Axes, values: Sequence[float], bins: int, var: float, es
     return ax
 
 
-def portfolio_loss(
-    result: PortfolioLossResult,
-    *,
-    kind: Literal["histogram", "exceedance"] = "histogram",
-    notional: float | None = None,
-    currency: str | None = None,
-    attachments: Sequence[float] = (),
-    bins: int | Sequence[float] = 30,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Show a simulated credit portfolio's loss distribution with the engine's VaR and expected shortfall.
+class PortfolioLossResultPlots(_ObjectPlots):
+    """Charts of a ``PortfolioLossResult``, reached as ``result.plot``.
 
-    Parameters
-    ----------
-    result : PortfolioLossResult
-        Output of simulate_portfolio_loss. Losses are nonnegative amounts per
-        simulated path; VaR and ES come from the result at its confidence.
-    kind : str
-        "histogram" (default) counts paths in loss bins.
-        "exceedance" draws the share of paths that lose more than each level,
-        the tail view for comparing copulas or correlations on one panel.
-    notional : float or None
-        Positive pool notional in the loss currency. When supplied, ticks read
-        as a percentage of it; the plotted losses stay in currency units.
-        Omit to read losses as amounts.
-    currency : str or None
-        Currency code for the amount axis label, such as "USD". The result
-        carries no currency. Ignored when notional is supplied.
-    attachments : sequence of float
-        Tranche attachment or detachment points as decimal fractions of
-        notional, such as [0.03, 0.15]. Drawn as dotted reference lines.
-        Requires notional.
-    bins : int or sequence of float
-        Histogram bins: a positive count of equal-width bins over this
-        result's range (default 30), or bin edges in loss currency units.
-        Give the same edges to overlays so their counts compare.
-    label : str or None
-        Legend name for this distribution, used to tell overlays apart.
-    ax : Axes or None
-        Existing axes. Omit for a new figure. Overlay results from the same
-        pool on one axes to compare them.
-
-    Returns:
-    -------
-    Axes
-        Path counts or exceedance shares on a log scale, so the tail stays
-        visible, with vertical VaR and ES markers labelled at the result's
-        confidence. The exceedance legend sits to the right of the panel,
-        clear of the curves. Amount ticks carry thousands separators and read in
-        millions or billions from one million, as the axis label states.
-
-    Raises:
-    ------
-    ValueError
-        If the result has no losses, kind is unknown, notional is not
-        positive, or attachments are given without a notional or outside [0, 1].
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``result.plot()`` counts paths by loss, and ``result.plot(kind="exceedance")``
+    shows the share of paths that lose more than each level.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.correlation import PortfolioLossResult
-    >>> from finstack_quant.reporting import plots
     >>> result = PortfolioLossResult.from_losses([0.0, 0.0, 60.0, 60.0, 120.0], 0.8)
-    >>> ax = plots.portfolio_loss(result, notional=200.0, attachments=[0.3], ax=Figure().subplots())
+    >>> ax = result.plot(notional=200.0, attachments=[0.3], ax=Figure().subplots())
     >>> ax.get_xlabel(), ax.get_yscale()
     ('Pool loss (% of notional)', 'log')
-    >>> ax = plots.portfolio_loss(result, kind="exceedance", currency="USD", ax=Figure().subplots())
+    >>> ax = result.plot(kind="exceedance", currency="USD", ax=Figure().subplots())
     >>> ax.get_xlabel()
     'Loss (USD)'
     """
-    from matplotlib.ticker import PercentFormatter
 
-    losses = result.losses
-    if not losses:
-        raise ValueError("The result contains no simulated losses.")
-    if kind not in ("histogram", "exceedance"):
-        raise ValueError("Choose histogram or exceedance.")
-    if notional is not None and not notional > 0:
-        raise ValueError("notional must be positive.")
-    if attachments and (notional is None or any(not 0 <= point <= 1 for point in attachments)):
-        raise ValueError("attachments need a notional and must be decimal fractions in [0, 1].")
-    if notional is not None:
-        xlabel, factor = "Pool loss (% of notional)", 1.0
-    else:
-        factor, suffix = _scale(losses)
-        unit = f"{currency}{suffix}" if currency else suffix.strip()
-        xlabel = f"Loss ({unit})" if unit else "Loss"
-    ylabel = "Paths" if kind == "histogram" else "Share of paths losing more"
-    ax = _axes(ax, title="Portfolio loss", xlabel=xlabel, ylabel=ylabel, grid="y")
-    if notional is not None:
-        ax.xaxis.set_major_formatter(PercentFormatter(xmax=notional))
-    else:
-        _money_axis(ax, factor, axis="x")
-    if kind == "histogram":
-        ax.hist(losses, bins=bins, histtype="stepfilled", alpha=0.45, label=label)
-        color = ax.patches[-1].get_facecolor()[:3]
-    else:
-        color = ax.ecdf(losses, complementary=True, label=label).get_color()
-    ax.set_yscale("log")
-    prefix = f"{label} · " if label else ""
-    ax.axvline(
-        result.var, color=color, linestyle="--", linewidth=1.2, label=f"{prefix}VaR {result.confidence * 100:g}%"
-    )
-    ax.axvline(result.expected_shortfall, color=color, linestyle="-.", linewidth=1.2, label=f"{prefix}ES")
-    if notional is not None:
-        for point in attachments:
-            ax.axvline(point * notional, color=_MUTED, linestyle=":", linewidth=1)
-    _legend(ax)
-    if kind == "exceedance" and (legend := ax.get_legend()) is not None:
-        # Exceedance curves fill the panel from the top left, so the legend sits beside it.
-        legend.set_loc("upper left")
-        legend.set_bbox_to_anchor((1.02, 1.0))
-    return ax
+    __slots__ = ()
+    _obj: PortfolioLossResult
+
+    def __call__(
+        self,
+        *,
+        kind: Literal["histogram", "exceedance"] = "histogram",
+        notional: float | None = None,
+        currency: str | None = None,
+        attachments: Sequence[float] = (),
+        bins: int | Sequence[float] = 30,
+        label: str | None = None,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Show a simulated credit portfolio's loss distribution with the engine's VaR and expected shortfall.
+
+        Losses are nonnegative amounts per simulated path. VaR and expected shortfall
+        come from the result at its confidence level.
+
+        Parameters
+        ----------
+        kind : str
+            "histogram" (default) counts paths in loss bins.
+            "exceedance" draws the share of paths that lose more than each level,
+            the tail view for comparing copulas or correlations on one panel.
+        notional : float or None
+            Positive pool notional in the loss currency. When supplied, ticks read
+            as a percentage of it; the plotted losses stay in currency units.
+            Omit to read losses as amounts.
+        currency : str or None
+            Currency code for the amount axis label, such as "USD". The result
+            carries no currency. Ignored when notional is supplied.
+        attachments : sequence of float
+            Tranche attachment or detachment points as decimal fractions of
+            notional, such as [0.03, 0.15]. Drawn as dotted reference lines.
+            Requires notional.
+        bins : int or sequence of float
+            Histogram bins: a positive count of equal-width bins over this
+            result's range (default 30), or bin edges in loss currency units.
+            Give the same edges to overlays so their counts compare.
+        label : str or None
+            Legend name for this distribution, used to tell overlays apart.
+        ax : Axes or None
+            Existing axes. Omit for a new figure. Overlay results from the same
+            pool on one axes to compare them.
+
+        Returns:
+        -------
+        Axes
+            Path counts or exceedance shares on a log scale, so the tail stays
+            visible, with vertical VaR and ES markers labelled at the result's
+            confidence. The exceedance legend sits to the right of the panel,
+            clear of the curves. Amount ticks carry thousands separators and read in
+            millions or billions from one million, as the axis label states.
+
+        Raises:
+        ------
+        ValueError
+            If the result has no losses, kind is unknown, notional is not
+            positive, or attachments are given without a notional or outside [0, 1].
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        from matplotlib.ticker import PercentFormatter
+
+        losses = result.losses
+        if not losses:
+            raise ValueError("The result contains no simulated losses.")
+        if kind not in ("histogram", "exceedance"):
+            raise ValueError("Choose histogram or exceedance.")
+        if notional is not None and not notional > 0:
+            raise ValueError("notional must be positive.")
+        if attachments and (notional is None or any(not 0 <= point <= 1 for point in attachments)):
+            raise ValueError("attachments need a notional and must be decimal fractions in [0, 1].")
+        if notional is not None:
+            xlabel, factor = "Pool loss (% of notional)", 1.0
+        else:
+            factor, suffix = _scale(losses)
+            unit = f"{currency}{suffix}" if currency else suffix.strip()
+            xlabel = f"Loss ({unit})" if unit else "Loss"
+        ylabel = "Paths" if kind == "histogram" else "Share of paths losing more"
+        ax = _axes(ax, title="Portfolio loss", xlabel=xlabel, ylabel=ylabel, grid="y")
+        if notional is not None:
+            ax.xaxis.set_major_formatter(PercentFormatter(xmax=notional))
+        else:
+            _money_axis(ax, factor, axis="x")
+        if kind == "histogram":
+            ax.hist(losses, bins=bins, histtype="stepfilled", alpha=0.45, label=label)
+            color = ax.patches[-1].get_facecolor()[:3]
+        else:
+            color = ax.ecdf(losses, complementary=True, label=label).get_color()
+        ax.set_yscale("log")
+        prefix = f"{label} · " if label else ""
+        ax.axvline(
+            result.var, color=color, linestyle="--", linewidth=1.2, label=f"{prefix}VaR {result.confidence * 100:g}%"
+        )
+        ax.axvline(result.expected_shortfall, color=color, linestyle="-.", linewidth=1.2, label=f"{prefix}ES")
+        if notional is not None:
+            for point in attachments:
+                ax.axvline(point * notional, color=_MUTED, linestyle=":", linewidth=1)
+        _legend(ax)
+        if kind == "exceedance" and (legend := ax.get_legend()) is not None:
+            # Exceedance curves fill the panel from the top left, so the legend sits beside it.
+            legend.set_loc("upper left")
+            legend.set_bbox_to_anchor((1.02, 1.0))
+        return ax
 
 
 def execution_cost(
@@ -340,128 +350,147 @@ def correlation_heatmap(result: CorrelationResult, *, ax: Axes | None = None) ->
     return _heatmap(ax, result.matrix, labels, labels, limit=1.0)
 
 
-def risk_contributions(decomposition: PositionRiskDecomposition, *, unit: str = "P&L", ax: Axes | None = None) -> Axes:
-    """Compare signed component VaR and expected shortfall by position.
+class PositionRiskDecompositionPlots(_ObjectPlots):
+    """Charts of a ``PositionRiskDecomposition``, reached as ``decomposition.plot``.
 
-    Parameters
-    ----------
-    decomposition : PositionRiskDecomposition
-        The ``decomposition`` of a position risk report. Losses are negative.
-        Positions are ordered by ascending component VaR. Available ES rows
-        are matched by position identifier.
-    unit : str, default "P&L"
-        Label for the native P&L scale, for example "USD" or "USD millions".
-        No currency conversion or rescaling is applied.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Horizontal bars with the portfolio estimates in the legend.
-
-    Raises:
-    ------
-    ValueError
-        The decomposition contains no positions.
-    ImportError
-        Matplotlib is unavailable.
+    ``decomposition.plot()`` compares component VaR and expected shortfall by
+    position.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
-    >>> from finstack_quant.reporting import plots
     >>> request = PositionRiskRequest(["Fund"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
-    >>> ax = plots.risk_contributions(position_risk_report(request).decomposition, unit="USD", ax=Figure().subplots())
+    >>> ax = position_risk_report(request).decomposition.plot(unit="USD", ax=Figure().subplots())
     >>> len(ax.containers)
     2
     """
-    rows = sorted(decomposition.var_contributions, key=lambda row: row.component_var)
-    if not rows:
-        raise ValueError("Risk decomposition has no positions")
-    es = {row.position_id: row.component_es for row in decomposition.es_contributions}
-    ax = _axes(
-        ax,
-        title=f"Risk contributions · {decomposition.method} · {decomposition.confidence:.2%}",
-        xlabel=f"{unit} (losses negative)",
-        ylabel="Position",
-        grid="x",
-    )
-    labels = [row.position_id for row in rows]
-    offset = 0.19 if es else 0.0
-    ax.barh(
-        [i - offset for i in range(len(rows))],
-        [row.component_var for row in rows],
-        height=0.36 if es else 0.66,
-        label=f"VaR · portfolio {_amount(decomposition.portfolio_var)}",
-    )
-    if es:
-        ax.barh(
-            [i + offset for i, name in enumerate(labels) if name in es],
-            [es[name] for name in labels if name in es],
-            height=0.36,
-            label=f"ES · portfolio {_amount(decomposition.portfolio_es)}",
+
+    __slots__ = ()
+    _obj: PositionRiskDecomposition
+
+    def __call__(self, *, unit: str = "P&L", ax: Axes | None = None) -> Axes:
+        """Compare signed component VaR and expected shortfall by position.
+
+        Losses are negative. Positions are ordered by ascending component VaR.
+        Available expected shortfall rows are matched by position identifier.
+
+        Parameters
+        ----------
+        unit : str, default "P&L"
+            Label for the native P&L scale, for example "USD" or "USD millions".
+            No currency conversion or rescaling is applied.
+        ax : matplotlib.axes.Axes, optional
+            Existing axes to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        matplotlib.axes.Axes
+            Horizontal bars with the portfolio estimates in the legend.
+
+        Raises:
+        ------
+        ValueError
+            The decomposition contains no positions.
+        ImportError
+            Matplotlib is unavailable.
+        """
+        decomposition = self._obj
+        rows = sorted(decomposition.var_contributions, key=lambda row: row.component_var)
+        if not rows:
+            raise ValueError("Risk decomposition has no positions")
+        es = {row.position_id: row.component_es for row in decomposition.es_contributions}
+        ax = _axes(
+            ax,
+            title=f"Risk contributions · {decomposition.method} · {decomposition.confidence:.2%}",
+            xlabel=f"{unit} (losses negative)",
+            ylabel="Position",
+            grid="x",
         )
-    ax.set_yticks(range(len(rows)), labels)
-    ax.yaxis.set_inverted(True)
-    ax.axvline(0, color=_MUTED, linewidth=0.8)
-    _legend(ax)
-    return ax
+        labels = [row.position_id for row in rows]
+        offset = 0.19 if es else 0.0
+        ax.barh(
+            [i - offset for i in range(len(rows))],
+            [row.component_var for row in rows],
+            height=0.36 if es else 0.66,
+            label=f"VaR · portfolio {_amount(decomposition.portfolio_var)}",
+        )
+        if es:
+            ax.barh(
+                [i + offset for i, name in enumerate(labels) if name in es],
+                [es[name] for name in labels if name in es],
+                height=0.36,
+                label=f"ES · portfolio {_amount(decomposition.portfolio_es)}",
+            )
+        ax.set_yticks(range(len(rows)), labels)
+        ax.yaxis.set_inverted(True)
+        ax.axvline(0, color=_MUTED, linewidth=0.8)
+        _legend(ax)
+        return ax
 
 
-def stress_heatmap(stress: StressAttribution, *, unit: str = "P&L", ax: Axes | None = None) -> Axes:
-    """Locate losses and hedges within the portfolio's historical tail scenarios.
+class StressAttributionPlots(_ObjectPlots):
+    """Charts of a ``StressAttribution``, reached as ``stress.plot``.
 
-    Parameters
-    ----------
-    stress : StressAttribution
-        Engine-selected tail scenarios in reported order. Cells show unweighted
-        signed position P&L. Each row reads the tail scenario's ``scenario_id``
-        (such as its date, when the historical source carried ``scenario_ids``)
-        or else its original zero-based index, with the engine's weight in
-        observation equivalents, including ties.
-    unit : str, default "P&L"
-        Native units to label the signed cells, for example "USD". Values are
-        displayed without conversion.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Scenario-by-position matrix with a symmetric scale around zero.
-
-    Raises:
-    ------
-    ValueError
-        There are no positions or no tail scenarios.
-    ImportError
-        Matplotlib is unavailable.
+    ``stress.plot()`` maps position P&L in each tail scenario.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.factor.risk import build_stress_attribution
-    >>> from finstack_quant.reporting import plots
     >>> stress = build_stress_attribution(["A"], [[-5.0, -4.0] + [1.0] * 6], confidence=0.75)
-    >>> ax = plots.stress_heatmap(stress, unit="USD", ax=Figure().subplots())
+    >>> ax = stress.plot(unit="USD", ax=Figure().subplots())
     >>> ax.images[0].get_array().shape
     (2, 1)
     """
-    scenarios = stress.tail_scenarios
-    positions = stress.position_ids
-    if not scenarios or not positions:
-        raise ValueError("Stress attribution requires positions and tail scenarios")
-    values = [row.position_pnls for row in scenarios]
-    rows = [
-        f"{row.scenario_index if row.scenario_id is None else row.scenario_id}  ({row.weight:.3g})" for row in scenarios
-    ]
-    limit = max(abs(v) for row in values for v in row)
-    ax = _axes(
-        ax,
-        title=f"Tail scenarios · {unit} · portfolio threshold {_amount(stress.var_threshold)}",
-        xlabel="Position",
-        ylabel="Scenario (weight)",
-    )
-    return _heatmap(ax, values, positions, rows, limit=limit, fmt=".3g")
+
+    __slots__ = ()
+    _obj: StressAttribution
+
+    def __call__(self, *, unit: str = "P&L", ax: Axes | None = None) -> Axes:
+        """Locate losses and hedges within the portfolio's historical tail scenarios.
+
+        The engine selects the tail scenarios and sets their order. Cells show
+        unweighted signed position P&L. Each row reads the scenario's ``scenario_id``
+        (such as its date, when the historical source carried ``scenario_ids``) or else
+        its original zero-based index, with the engine's weight in observation
+        equivalents, including ties.
+
+        Parameters
+        ----------
+        unit : str, default "P&L"
+            Native units to label the signed cells, for example "USD". Values are
+            displayed without conversion.
+        ax : matplotlib.axes.Axes, optional
+            Existing axes to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        matplotlib.axes.Axes
+            Scenario-by-position matrix with a symmetric scale around zero.
+
+        Raises:
+        ------
+        ValueError
+            There are no positions or no tail scenarios.
+        ImportError
+            Matplotlib is unavailable.
+        """
+        stress = self._obj
+        scenarios = stress.tail_scenarios
+        positions = stress.position_ids
+        if not scenarios or not positions:
+            raise ValueError("Stress attribution requires positions and tail scenarios")
+        values = [row.position_pnls for row in scenarios]
+        rows = [
+            f"{row.scenario_index if row.scenario_id is None else row.scenario_id}  ({row.weight:.3g})"
+            for row in scenarios
+        ]
+        limit = max(abs(v) for row in values for v in row)
+        ax = _axes(
+            ax,
+            title=f"Tail scenarios · {unit} · portfolio threshold {_amount(stress.var_threshold)}",
+            xlabel="Position",
+            ylabel="Scenario (weight)",
+        )
+        return _heatmap(ax, values, positions, rows, limit=limit, fmt=".3g")

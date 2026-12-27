@@ -120,7 +120,7 @@ def test_pnl_waterfall_omits_buckets_below_the_currency_minor_unit() -> None:
 def test_portfolio_loss_draws_paths_engine_tail_measures_and_attachments() -> None:
     # Five equally likely losses; at 80% confidence the engine reports VaR 60 and ES 120.
     result = PortfolioLossResult.from_losses([0.0, 0.0, 60.0, 60.0, 120.0], 0.8)
-    ax = plots.portfolio_loss(result, notional=200.0, attachments=[0.3], label="Pool", ax=Figure().subplots())
+    ax = result.plot(notional=200.0, attachments=[0.3], label="Pool", ax=Figure().subplots())
     assert ax.get_xlabel() == "Pool loss (% of notional)"
     assert ax.get_yscale() == "log"
     assert len(ax.patches) == 1  # one filled step outline of the 30 bins
@@ -128,13 +128,13 @@ def test_portfolio_loss_draws_paths_engine_tail_measures_and_attachments() -> No
     assert verticals == [result.var, result.expected_shortfall, 60.0]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["Pool", "Pool · VaR 80%", "Pool · ES"]
     assert "30%" in _ticks(ax, "x")
-    tail = plots.portfolio_loss(result, kind="exceedance", currency="USD", ax=Figure().subplots())
+    tail = result.plot(kind="exceedance", currency="USD", ax=Figure().subplots())
     assert tail.get_xlabel() == "Loss (USD)"
     assert tail.get_ylabel() == "Share of paths losing more"
     with pytest.raises(ValueError, match="notional"):
-        plots.portfolio_loss(result, attachments=[0.03], ax=Figure().subplots())
+        result.plot(attachments=[0.03], ax=Figure().subplots())
     with pytest.raises(ValueError, match="histogram or exceedance"):
-        plots.portfolio_loss(result, kind="density", ax=Figure().subplots())  # type: ignore[arg-type]
+        result.plot(kind="density", ax=Figure().subplots())  # type: ignore[arg-type]
 
 
 def test_frtb_sensitivities_order_vertices_by_maturity_and_state_the_convention() -> None:
@@ -156,7 +156,7 @@ def test_frtb_sensitivities_order_vertices_by_maturity_and_state_the_convention(
 
 def test_simulated_paths_draws_merton_asset_paths() -> None:
     paths = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(6, 10, 1.0, seed=42, antithetic=False)
-    ax = plots.simulated_paths(paths, count=4, ax=Figure().subplots())
+    ax = paths.plot(count=4, ax=Figure().subplots())
     assert ax.get_ylabel() == "Asset value"
     assert len(ax.lines) == 4
     assert list(ax.lines[1].get_ydata()) == paths.path(1)

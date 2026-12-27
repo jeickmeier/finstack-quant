@@ -114,9 +114,7 @@ def test_var_and_es_join_by_position_preserving_hedge_signs() -> None:
     decomp = position_risk_report(request).decomposition
     payload = json.loads(decomp.to_json())
     payload["es_contributions"].reverse()
-    ax = plots.risk_contributions(
-        PositionRiskDecomposition.from_json(json.dumps(payload)), unit="USD", ax=Figure().subplots()
-    )
+    ax = PositionRiskDecomposition.from_json(json.dumps(payload)).plot(unit="USD", ax=Figure().subplots())
     assert "USD" in ax.get_xlabel()
     assert [tick.get_text() for tick in ax.get_yticklabels()] == ["Equity", "Hedge"]
     var, es = ax.containers
@@ -124,14 +122,14 @@ def test_var_and_es_join_by_position_preserving_hedge_signs() -> None:
     assert [bar.get_width() for bar in es] == [r.component_es for r in decomp.es_contributions]
     assert var[0].get_width() < 0 < var[1].get_width()
     payload["es_contributions"] = []
-    ax = plots.risk_contributions(PositionRiskDecomposition.from_json(json.dumps(payload)), ax=Figure().subplots())
+    ax = PositionRiskDecomposition.from_json(json.dumps(payload)).plot(ax=Figure().subplots())
     assert len(ax.containers) == 1
 
 
 def test_stress_heatmap_retains_raw_pnl_and_fractional_tail_weights() -> None:
     pnl = [[-4.0, -8.0, 0.0, -2.0] + [1.0] * 6, [-6.0, 0.0, -2.0, 0.0] + [1.0] * 6]
     stress = build_stress_attribution(["Equity", "Bond"], pnl, confidence=0.75)
-    ax = plots.stress_heatmap(stress, unit="EUR", ax=Figure().subplots())
+    ax = stress.plot(unit="EUR", ax=Figure().subplots())
     np.testing.assert_array_equal(ax.images[0].get_array(), [row.position_pnls for row in stress.tail_scenarios])
     assert ax.images[0].get_clim() == (-8, 8)
     assert "EUR" in ax.get_title()
@@ -145,7 +143,7 @@ def test_stress_heatmap_names_rows_from_the_source_scenario_ids() -> None:
     days = [f"2024-09-{day:02d}" for day in range(1, 11)]
     source = PositionRiskSource.historical(pnl, scenario_ids=days)
     stress = position_risk_report(PositionRiskRequest(["Equity", "Bond"], source, confidence=0.75)).stress
-    ax = plots.stress_heatmap(stress, unit="EUR", ax=Figure().subplots())
+    ax = stress.plot(unit="EUR", ax=Figure().subplots())
     # Tail scenarios 0 and 1 carry full weight; the tied scenarios 2 and 3 share the remaining 0.5.
     rows = [tick.get_text() for tick in ax.get_yticklabels()]
     assert rows == ["2024-09-01  (1)", "2024-09-02  (1)", "2024-09-03  (0.25)", "2024-09-04  (0.25)"]
@@ -153,7 +151,7 @@ def test_stress_heatmap_names_rows_from_the_source_scenario_ids() -> None:
 
 def test_exceedance_legend_sits_beside_the_panel() -> None:
     result = PortfolioLossResult.from_losses([0.0, 0.0, 60.0, 60.0, 120.0], 0.8)
-    ax = plots.portfolio_loss(result, kind="exceedance", currency="USD", label="Gaussian", ax=Figure().subplots())
+    ax = result.plot(kind="exceedance", currency="USD", label="Gaussian", ax=Figure().subplots())
     FigureCanvasAgg(ax.figure).draw()
     legend = ax.get_legend().get_window_extent()
     assert legend.x0 > ax.get_window_extent().x1

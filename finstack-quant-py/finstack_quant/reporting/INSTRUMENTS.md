@@ -37,7 +37,8 @@ history or override can produce a different set of results.
 - [Bond OAS](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb).
   Solve for the spread, reprice on the same tree with that spread fixed
   and reconcile the root to the dirty settlement value. Inspect the
-  call decision with `pricing_tree` and `exercise_values`.
+  call decision with `tree.plot()` and `tree.plot.exercise_values(step=...)`,
+  where `tree` is `result.capture.tree`.
 
 ## Metric coverage
 

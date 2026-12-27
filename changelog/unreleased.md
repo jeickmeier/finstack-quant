@@ -872,7 +872,7 @@ was derived outside the engine, unless it is marked as measured.
   `deltaHedgeTable`) returns the dated ledger of a financed delta hedge of a
   long or short option: spot, option value, delta, shares, cash, interest,
   dividends, P&L, gamma-theta estimate and cumulative P&L.
-  `plots.hedge_pnl(ledger)` draws the daily P&L.
+  `ledger.plot()` draws the daily P&L.
 - **`LsmcSettings`** requires only `time_grid`, `exercise_at_start` and
   `currency`. Path counts (20,000 each), seed (42), antithetic pairing (on),
   parallel execution (on, off on WASM), polynomial degree (3), rank tolerance
@@ -1104,7 +1104,7 @@ was derived outside the engine, unless it is marked as measured.
   placeholder identifiers to a market's. `HorizonResult.explain()` and
   `plots.horizon_returns` show every bucket, cross-factor included, and add up
   to the total.
-- **Plots.** `ScenarioTable.plot()` and `plots.factor_sensitivities` label
+- **Plots.** `ScenarioTable.plot()` and `SensitivityMatrix.plot()` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next
   business day**, on the bond's calendar. Accrued interest runs to the
@@ -1345,11 +1345,11 @@ Use the native check results and findings, the plain-text renderer, or
 ### Charts on the objects they draw (breaking)
 
 Market curves, volatility surfaces, calibration reports, fitted curves, cashflow
-schedules, instrument results, `Performance` and `ValuationResult` draw
-themselves in Python. `curve.plot()`
-draws the main chart and `curve.plot.discount_factors()` another one, so tab
-completion lists the charts an object has. Reading `plot` does not import
-Matplotlib.
+schedules, instrument results, simulated paths, pricing trees, factor-risk
+results, `Performance` and `ValuationResult` draw themselves in Python.
+`curve.plot()` draws the main chart and `curve.plot.discount_factors()` another
+one, so tab completion lists the charts an object has. Reading `plot` does not
+import Matplotlib.
 
 These functions left `reporting.plots`:
 
@@ -1385,11 +1385,28 @@ These functions left `reporting.plots`:
 | `pool_balances`, `pool_factor`, `pool_credit_flows`, `excess_spread`, `coverage_cushion`, `credit_enhancement`, `payment_waterfall` | `diagnostics.plot.<same name>()` |
 | `pool_concentration(report)` | `report.plot()` |
 | `tranche_cashflows(flows)`, `tranche_scenarios(table)` | `flows.plot()`, `table.plot()` |
+| `simulated_paths(paths)` | `paths.plot()` |
+| `terminal_distribution`, `state_distribution`, `state_phase`, `payoff_distribution`, `revolver_utilization` | `paths.plot.<same name>()` |
+| `path_payoffs(paths)`, `path_events(paths)` | `paths.plot.payoffs()`, `paths.plot.events()` |
+| `pricing_tree(tree)`, `exercise_values(tree, step=...)` | `tree.plot()`, `tree.plot.exercise_values(step=...)` |
+| `exercise_boundary(result)` | `result.plot()` |
+| `option_profile(option, spots)` | `option.plot.profile(spots)` |
+| `hedge_pnl(ledger)` | `ledger.plot()` |
+| `sabr_smile(smile, strikes)` | `smile.plot(strikes)` |
+| `yield_forecast(forecast)`, `yield_components(pca)` | `forecast.plot()`, `pca.plot()` |
+| `portfolio_loss(result)` | `result.plot()` |
+| `risk_budget(budget)`, `risk_contributions(decomposition)`, `stress_heatmap(stress)` | `budget.plot()`, `decomposition.plot()`, `stress.plot()` |
+| `factor_contributions(risk)`, `factor_sensitivities(matrix)` | `risk.plot()`, `matrix.plot()` |
 
 `plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
 
 `CashFlowSchedule.plot.buckets` has no `pv` option, because a contractual schedule
 has no present values. Use it on the result of `instrument_cashflows`.
+
+`option_profile` also took a plain mapping. Build an `OptionMarketParams` from it
+first. `grid` is an option of `PathDataset.plot()` only, because only a pricing
+capture has a second time grid. The `SimulatedPaths` of a `MertonModel` hold one
+state, so their `plot()` has no `factor`.
 
 ### Instrument risk diagnostics
 
@@ -4630,10 +4647,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   (for example "Position").
 - **reporting (Python plots):** `pnl_waterfall` omits factors that round to zero at the
   currency's minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
-- **reporting (Python plots):** `simulated_paths` draws Merton `SimulatedPaths` (state
-  "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
+- **reporting (Python plots):** `SimulatedPaths.plot()` draws the asset paths of a
+  `MertonModel` (state "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
   (`case` omitted, `currency=` for the label).
-- **reporting (Python plots):** new `portfolio_loss` (a `PortfolioLossResult` as a path
+- **reporting (Python plots):** new `PortfolioLossResult.plot()` (the losses as a path
   histogram or exceedance curve on a log scale with the engine's VaR and ES, optionally
   as a percentage of pool notional with tranche attachment lines), `frtb_sensitivities`
   (one risk class of an `FrtbSensitivities` set by risk factor and vertex, tenors in
@@ -4743,14 +4760,14 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.
 - **reporting (Python):** `plots.ecl_profile` and `plots.ecl_scenarios` label amounts with
   the result's `currency` instead of "base currency".
-- **reporting (Python):** `plots.payoff_distribution(paths, outcome=..., estimate=...)`
+- **reporting (Python):** `PathDataset.plot.payoff_distribution(outcome=..., estimate=...)`
   draws any per-path outcome column (such as `draw_option_cost`) with the run's estimate,
   and reads amounts in millions or billions from one million.
 - **reporting (Python):** `ForwardCurve.plot()` and `HazardCurve.plot.survival()` take `label=`
-  for overlays; `plots.state_distribution(percent=True)` labels decimal states in percent;
-  `plots.stress_heatmap` names tail rows by their `scenario_id` (such as a date) when the
-  source carried one;
-  the `plots.portfolio_loss` exceedance legend sits beside the panel.
+  for overlays; `paths.plot.state_distribution(percent=True)` labels decimal states in
+  percent; `StressAttribution.plot()` names tail rows by their `scenario_id` (such as a
+  date) when the source carried one;
+  the `PortfolioLossResult.plot()` exceedance legend sits beside the panel.
 - **reporting (Python):** new `plots.pik_toggle` (PIK share and default rate across a sweep
   of `Bond.price_merton_mc` results), `plots.horizon_sweep` (total return across a sweep of
   `compute_horizon_return` results, to read a breakeven) and `plots.quantile_fan`
@@ -4901,10 +4918,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   a thin dashed effective EPE line so both stay visible.
 - **reporting plots:** `plots.portfolio_replay(series="daily_mtm_pnl")` draws one bar per
   snapshot instead of a line across non-business days; P&L series carry a zero line.
-- **reporting plots:** `plots.risk_budget` draws the breach line at the result's
+- **reporting plots:** `RiskBudgetResult.plot()` draws the breach line at the result's
   `utilization_threshold` instead of 100%.
 - **reporting plots:** `plots.dcf_grid` writes each WACC and terminal level in full
-  (10.76875%, not 10.7688%); `plots.pricing_tree` writes node spot and value in currency
+  (10.76875%, not 10.7688%); `TreeDataset.plot()` writes node spot and value in currency
   units with thousands separators, and in marker mode enlarges action markers (exercise,
   call, put) with a dotted guide at each step where one occurs.
 - **reporting plots:** `InstrumentCashflowEnvelope.plot.outstanding_balance()`
@@ -4917,16 +4934,16 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   and `plots.price_profile(references=)` mark labelled levels.
 - **reporting plots:** `logx=` on `plots.mc_convergence` and `plots.price_profile`;
   `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the
-  spread of seeded runs; `plots.simulated_paths` takes `color=` and `alpha=`.
+  spread of seeded runs; `paths.plot()` on simulated paths takes `color=` and `alpha=`.
 - **reporting plots:** `plots.scenario_comparison` takes `currency=` to scale plain amounts
   to millions or billions, and a single `ScenarioPnl` to draw its P&L by position.
 - **reporting plots:** `plots.coefficients` compares one coefficient across a mapping of
   labelled fits (`term=`, `reference=`, `xlabel=`).
 - **reporting plots:** new `plots.estimate_profile` (Monte Carlo estimates with their 95%
   intervals against an input level), `plots.metric_tests` (forest plot of
-  `econ.metric_test` results), `plots.sabr_smile` (fitted SABR smile with its quotes),
-  `plots.yield_forecast` (Diebold-Li forecast with its band and the last observed curve)
-  and `plots.yield_components` (`YieldPca` moves along each leading component in bp).
+  `econ.metric_test` results), `SabrSmile.plot(strikes)` (fitted SABR smile with its
+  quotes), `YieldForecast.plot()` (Diebold-Li forecast with its band and the last observed
+  curve) and `YieldPca.plot()` (moves along each leading component in bp).
 - **factor (breaking wire):** `RiskBudgetResult.utilization_threshold` (Python property,
   WASM field `utilization_threshold`) keeps the breach threshold the budget was evaluated
   with, so a chart draws its breach line there.

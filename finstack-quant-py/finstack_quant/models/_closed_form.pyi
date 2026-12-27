@@ -10,6 +10,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant.reporting.accessors import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
 from finstack_quant._wire.models import AsianPriceParams, IvControls, OptionCalculation, OptionModel
 
 class OptionMarketParams:
@@ -135,6 +136,28 @@ class OptionMarketParams:
         ValueError
             If a number is non-finite, spot or strike is nonpositive,
             volatility or expiry is negative, or the option type is unknown.
+        """
+        ...
+
+    @property
+    def plot(self) -> OptionMarketParamsPlots:
+        """
+        Charts of this option.
+
+        ``option.plot.profile(spots)`` draws the Black-Scholes price or one Greek
+        against spot. There is no main chart, so ``option.plot()`` raises
+        ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.OptionMarketParamsPlots`.
+
+        Returns
+        -------
+        OptionMarketParamsPlots
+            Chart helper bound to this option.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -1059,6 +1082,26 @@ class DeltaHedgeLedger(_FactoryOnly):
     >>> list(ledger.to_pandas().columns)[:4]
     ['date', 'spot', 'option_value', 'delta']
     """
+
+    @property
+    def plot(self) -> DeltaHedgeLedgerPlots:
+        """
+        Charts of this ledger.
+
+        ``ledger.plot()`` compares each day's P&L with its gamma-theta estimate.
+        See :class:`~finstack_quant.reporting.accessors.DeltaHedgeLedgerPlots`.
+
+        Returns
+        -------
+        DeltaHedgeLedgerPlots
+            Chart helper bound to this ledger.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def quantity(self) -> float:
