@@ -62,6 +62,7 @@
       "type": "object"
     },
     "CsrQuoteRisk": {
+      "additionalProperties": false,
       "description": "Position reprices at an exact issuer credit spread vertex.",
       "properties": {
         "curve_id": {
@@ -1699,6 +1700,7 @@
       "type": "object"
     },
     "RegulatoryQuoteReprice": {
+      "additionalProperties": false,
       "description": "One signed position-level repricing difference for an exact regulatory quote vertex.",
       "properties": {
         "center_native": {
@@ -1810,6 +1812,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/csr_quote_delta.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Ordinary non-securitisation CSR sensitivities and signed issuer CDS quote reprices.",
   "examples": [
     {

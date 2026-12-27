@@ -228,9 +228,59 @@ fn attribute_portfolio_pnl(
     Ok(PyPortfolioAttribution::from_inner(result))
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReportingBasis")]
+#[pyclass(name = "ReportingBasis", module = "finstack_quant.portfolio", frozen)]
+pub(crate) struct PyReportingBasis {
+    pub(crate) inner: finstack_quant_portfolio::attribution::ReportingBasis,
+}
+
+serde_repr!(PyReportingBasis, "ReportingBasis");
+
+wire_methods!(
+    PyReportingBasis,
+    finstack_quant_portfolio::attribution::ReportingBasis,
+    "ReportingBasis",
+    module = "finstack_quant.portfolio._attribution"
+);
+
+py_getters!(PyReportingBasis("ReportingBasis", module = "finstack_quant.portfolio._attribution") |s| {
+    portfolio_series_id -> String = s.inner.portfolio_series_id.clone();
+    benchmark_series_id -> String = s.inner.benchmark_series_id.clone();
+    return_policy -> String = s.inner.return_policy.clone();
+    valuation -> String = s.inner.valuation.clone();
+    fx -> String = s.inner.fx.clone();
+    fees -> String = s.inner.fees.clone();
+});
+
+#[pymethods]
+impl PyReportingBasis {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._attribution", "ReportingBasis.__init__")]
+    #[new]
+    fn new(
+        portfolio_series_id: String,
+        benchmark_series_id: String,
+        return_policy: String,
+        valuation: String,
+        fx: String,
+        fees: String,
+    ) -> Self {
+        Self {
+            inner: finstack_quant_portfolio::attribution::ReportingBasis {
+                portfolio_series_id,
+                benchmark_series_id,
+                return_policy,
+                valuation,
+                fx,
+                fees,
+            },
+        }
+    }
+}
+
 pub fn register(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyPortfolioAttribution>()?;
     module.add_class::<PyReconciliationReport>()?;
+    module.add_class::<PyReportingBasis>()?;
     module.add_function(pyo3::wrap_pyfunction!(attribute_portfolio_pnl, module)?)?;
     Ok(())
 }

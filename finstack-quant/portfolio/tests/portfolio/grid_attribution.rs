@@ -1,16 +1,15 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::wire::DecimalWire;
-use finstack_quant_portfolio::fi_attribution::FiReportingBasis;
+use finstack_quant_portfolio::attribution::{AttributionPeriodConfig, ReportingBasis};
 use finstack_quant_portfolio::grid_attribution::{
-    GridAttributionConfig, GridAttributionResult, GridCarinoLinkedResult, GridPosition,
-    grid_attribution, grid_carino_link,
+    GridAttributionResult, GridCarinoLinkedResult, GridPosition, grid_attribution, grid_carino_link,
 };
 use rust_decimal::Decimal;
 use time::macros::date;
 
-fn basis() -> FiReportingBasis {
-    FiReportingBasis {
+fn basis() -> ReportingBasis {
+    ReportingBasis {
         portfolio_series_id: "PORT".into(),
         benchmark_series_id: "BENCH".into(),
         return_policy: "total_return".into(),
@@ -20,8 +19,8 @@ fn basis() -> FiReportingBasis {
     }
 }
 
-fn cfg(start: Date, end: Date) -> GridAttributionConfig {
-    GridAttributionConfig {
+fn cfg(start: Date, end: Date) -> AttributionPeriodConfig {
+    AttributionPeriodConfig {
         start,
         end,
         currency: Currency::USD,

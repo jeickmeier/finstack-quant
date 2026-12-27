@@ -11,13 +11,13 @@ use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{InputError, Result};
 use finstack_quant_factor::{
-    BumpSizeConfig, FactorCovarianceMatrix, FactorDefinition, FactorId, FactorModelConfig,
-    FactorType, MarketMapping, RiskMeasure, UnmatchedPolicy,
+    FactorCovarianceMatrix, FactorDefinition, FactorId, FactorModelConfig, FactorType,
+    MarketMapping, RiskMeasure, UnmatchedPolicy,
 };
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
 use finstack_quant_portfolio::position::{Position, PositionUnit};
-use finstack_quant_portfolio::sensitivity::{DeltaBasedEngine, FullRepricingEngine};
+use finstack_quant_portfolio::sensitivity::{compute_factor_sensitivities, compute_pnl_profiles};
 use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -86,6 +86,28 @@ fn check_grid(
     }
 }
 
+fn single_pos_portfolio(
+    as_of: Date,
+    pos_id: &str,
+    instrument: Arc<dyn Instrument>,
+    qty: f64,
+) -> Result<Portfolio> {
+    let inst_id = instrument.id().to_owned();
+    let pos = Position::new(
+        pos_id,
+        DUMMY_ENTITY_ID,
+        inst_id,
+        instrument,
+        qty,
+        PositionUnit::Units,
+    )?;
+    Ok(Portfolio::builder("factor-model-test")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .position(pos)
+        .build()?)
+}
+
 #[test]
 fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
     let bond = create_test_bond()?;
@@ -104,15 +126,9 @@ fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
         metric_result.measures
     );
 
-    let positions = vec![("bond-pos".to_string(), &bond as &dyn Instrument, 1.0)];
+    let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
     let factors = vec![rates_factor()];
-    let matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
+    let matrix = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)?;
 
     let actual_dv01 = matrix.delta(0, 0).expect("in range");
     assert!(
@@ -136,15 +152,9 @@ fn full_repricing_engine_matches_bond_dv01_metric() -> Result<()> {
     )?;
     assert!((metric_result.measures[MetricId::Dv01.as_str()] + 469.39863573917).abs() < 1e-8);
 
-    let positions = vec![("bond-pos".to_string(), &bond as &dyn Instrument, 1.0)];
+    let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
     let factors = vec![rates_factor()];
-    let profiles = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?.compute_pnl_profiles(
-        &positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
+    let profiles = compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
 
     check_grid(
         &profiles[0],
@@ -200,23 +210,13 @@ fn delta_based_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
     let eur_bond = create_eur_bond()?;
     let as_of = make_date(2025, Month::January, 15)?;
     let market = create_two_currency_market_with_fx(as_of)?;
-    let positions = vec![("eur-pos".to_string(), &eur_bond as &dyn Instrument, 2.0)];
+    let bond_arc: Arc<dyn Instrument> = Arc::new(eur_bond);
+    let two_lot_book = single_pos_portfolio(as_of, "eur-pos", Arc::clone(&bond_arc), 2.0)?;
+    let one_lot_book = single_pos_portfolio(as_of, "eur-pos", bond_arc, 1.0)?;
     let factors = vec![fx_factor()];
 
-    let matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
-    let one_lot = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &[("eur-pos".to_string(), &eur_bond as &dyn Instrument, 1.0)],
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
+    let matrix = compute_factor_sensitivities(&two_lot_book, &factors, &market, as_of, None)?;
+    let one_lot = compute_factor_sensitivities(&one_lot_book, &factors, &market, as_of, None)?;
 
     assert!(
         (matrix.delta(0, 0).unwrap() - 22989.2475067966).abs() < 1e-8,
@@ -231,16 +231,10 @@ fn full_repricing_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
     let eur_bond = create_eur_bond()?;
     let as_of = make_date(2025, Month::January, 15)?;
     let market = create_two_currency_market_with_fx(as_of)?;
-    let positions = vec![("eur-pos".to_string(), &eur_bond as &dyn Instrument, 1.0)];
+    let portfolio = single_pos_portfolio(as_of, "eur-pos", Arc::new(eur_bond), 1.0)?;
     let factors = vec![fx_factor()];
 
-    let profiles = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?.compute_pnl_profiles(
-        &positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
+    let profiles = compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
 
     check_grid(
         &profiles[0],
@@ -260,11 +254,10 @@ fn delta_based_engine_fails_closed_when_cross_currency_fx_is_missing() -> Result
     let eur_bond = create_eur_bond()?;
     let as_of = make_date(2025, Month::January, 15)?;
     let market = create_two_currency_market(as_of)?;
-    let positions = vec![("eur-pos".to_string(), &eur_bond as &dyn Instrument, 1.0)];
+    let portfolio = single_pos_portfolio(as_of, "eur-pos", Arc::new(eur_bond), 1.0)?;
     let factors = vec![fx_factor()];
 
-    let error = DeltaBasedEngine::new(BumpSizeConfig::default())
-        .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
+    let error = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
         .expect_err("missing FX must fail closed");
     let message = error.to_string();
     assert!(
@@ -440,17 +433,11 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     // Independent normal CDF worksheet for 100 options, USD per vol point.
     assert!((vega - 27.67846791755).abs() < 1e-6, "{vega}");
 
-    let positions = vec![("opt-pos".to_string(), &option as &dyn Instrument, 1.0)];
+    let portfolio = single_pos_portfolio(as_of, "opt-pos", Arc::new(option), 1.0)?;
     let factors = vec![equity_vol_factor()];
-    let delta_matrix = DeltaBasedEngine::new(BumpSizeConfig::default()).compute_sensitivities(
-        &positions,
-        &factors,
-        &market,
-        as_of,
-        Currency::USD,
-    )?;
-    let repricing_profiles = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?
-        .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)?;
+    let delta_matrix = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)?;
+    let repricing_profiles =
+        compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
 
     assert!((delta_matrix.delta(0, 0).unwrap() - 27.67823872778).abs() < 1e-8);
     check_grid(

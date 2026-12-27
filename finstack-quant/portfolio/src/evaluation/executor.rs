@@ -210,7 +210,7 @@ fn refresh_conversion(input: &EvaluationInput<'_>, value: &mut PositionValue) ->
 pub(crate) fn evaluate_raw_portfolio(
     input: RawEvaluationInput<'_>,
 ) -> Result<RawPortfolioEvaluation> {
-    let position_count = input.portfolio.positions.len();
+    let position_count = input.portfolio.positions().len();
     let work = input
         .seed
         .map_or(position_count, |seed| seed.reprice_indices.len());
@@ -226,7 +226,7 @@ pub(crate) fn evaluate_raw_portfolio(
     };
 
     let endpoints = map_positions(
-        &input.portfolio.positions,
+        input.portfolio.positions(),
         input.seed.map(|seed| seed.reprice_indices),
         execution,
         |position| raw_position_endpoint(&input, position),

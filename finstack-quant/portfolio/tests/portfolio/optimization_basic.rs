@@ -568,7 +568,10 @@ fn pv_base_objective_with_candidate_in_scope_is_rejected() {
 fn credit_ticket_matches_rebalanced_linear_program() {
     use finstack_quant_portfolio::optimization::{Inequality, MissingMetricPolicy, rebalance};
     use finstack_quant_portfolio::scenarios::scenario_pnl;
-    use finstack_quant_portfolio::{CreditAllocationSpec, credit_allocation, schema::ARTIFACTS};
+    use finstack_quant_portfolio::{
+        credit_decision::{CreditAllocationSpec, credit_allocation},
+        schema::ARTIFACTS,
+    };
     use finstack_quant_scenarios::{CurveKind, OperationSpec, ScenarioSpec};
 
     let schema = ARTIFACTS

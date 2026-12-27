@@ -132,27 +132,30 @@ fn test_book_hierarchy_three_levels() {
         .expect("portfolio should build");
 
     // Verify book hierarchy
-    assert_eq!(portfolio.books.len(), 3);
-    assert!(portfolio.books.contains_key("americas"));
-    assert!(portfolio.books.contains_key("credit"));
-    assert!(portfolio.books.contains_key("ig"));
+    assert_eq!(portfolio.books().len(), 3);
+    assert!(portfolio.books().contains_key("americas"));
+    assert!(portfolio.books().contains_key("credit"));
+    assert!(portfolio.books().contains_key("ig"));
 
     // Verify parent-child relationships
     let americas_book = portfolio
-        .books
+        .books()
         .get("americas")
         .expect("americas should exist");
     assert!(americas_book.parent_id.is_none());
     assert_eq!(americas_book.child_book_ids.len(), 1);
     assert_eq!(americas_book.child_book_ids[0], BookId::new("credit"));
 
-    let credit_book = portfolio.books.get("credit").expect("credit should exist");
+    let credit_book = portfolio
+        .books()
+        .get("credit")
+        .expect("credit should exist");
     assert!(credit_book.parent_id.is_some());
     assert_eq!(credit_book.parent_id, Some(BookId::new("americas")));
     assert_eq!(credit_book.child_book_ids.len(), 1);
     assert_eq!(credit_book.child_book_ids[0], BookId::new("ig"));
 
-    let ig_book = portfolio.books.get("ig").expect("ig should exist");
+    let ig_book = portfolio.books().get("ig").expect("ig should exist");
     assert!(ig_book.parent_id.is_some());
     assert_eq!(ig_book.parent_id, Some(BookId::new("credit")));
     assert_eq!(ig_book.child_book_ids.len(), 0);
@@ -169,7 +172,7 @@ fn test_book_hierarchy_three_levels() {
         .expect("valuation should succeed");
 
     // Aggregate by book with recursive rollup
-    let by_book = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+    let by_book = aggregate_by_book(&valuation, portfolio.books(), Currency::USD)
         .expect("aggregation should succeed");
 
     // Verify aggregation
@@ -259,15 +262,15 @@ fn test_book_hierarchy_multiple_root_books() {
         .expect("portfolio should build");
 
     // Verify both root books
-    assert_eq!(portfolio.books.len(), 2);
+    assert_eq!(portfolio.books().len(), 2);
 
     let americas_book = portfolio
-        .books
+        .books()
         .get("americas")
         .expect("americas should exist");
     assert!(americas_book.parent_id.is_none());
 
-    let asia_book = portfolio.books.get("asia").expect("asia should exist");
+    let asia_book = portfolio.books().get("asia").expect("asia should exist");
     assert!(asia_book.parent_id.is_none());
 
     // Value and aggregate
@@ -276,7 +279,7 @@ fn test_book_hierarchy_multiple_root_books() {
     let valuation = value_portfolio(&portfolio, &market, &config, &Default::default())
         .expect("valuation should succeed");
 
-    let by_book = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+    let by_book = aggregate_by_book(&valuation, portfolio.books(), Currency::USD)
         .expect("aggregation should succeed");
 
     // Each root book should have independent totals
@@ -323,7 +326,7 @@ fn test_position_without_book() {
 
     // Verify position has no book
     assert_eq!(portfolio.positions()[0].book_id, None);
-    assert_eq!(portfolio.books.len(), 0);
+    assert_eq!(portfolio.books().len(), 0);
 }
 
 #[test]
@@ -369,10 +372,13 @@ fn test_book_hierarchy_is_order_independent() {
         .expect("portfolio should build");
 
     let americas_book = portfolio
-        .books
+        .books()
         .get("americas")
         .expect("americas should exist");
-    let credit_book = portfolio.books.get("credit").expect("credit should exist");
+    let credit_book = portfolio
+        .books()
+        .get("credit")
+        .expect("credit should exist");
 
     assert_eq!(
         americas_book.child_book_ids.as_slice(),

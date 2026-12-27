@@ -73,11 +73,11 @@ impl NettingSetMargin {
         variation_margin: Money,
         position_count: usize,
         im_methodology: ImMethodology,
-    ) -> finstack_quant_core::Result<Self> {
+    ) -> crate::Result<Self> {
         let currency = initial_margin.currency();
         if variation_margin.currency() != currency {
-            return Err(finstack_quant_core::Error::Validation(
-                "initial and variation margin currencies must match".to_string(),
+            return Err(crate::Error::invalid_input(
+                "initial and variation margin currencies must match",
             ));
         }
         let positive_vm = if variation_margin.amount_decimal() > Decimal::ZERO {

@@ -23,6 +23,7 @@ enum PositionTarget {
 
 /// Base/after delta for a single factor contribution.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FactorContributionDelta {
     /// Factor identifier whose contribution changed.
     pub factor_id: FactorId,
@@ -34,6 +35,7 @@ pub struct FactorContributionDelta {
 
 /// Result of a position what-if scenario.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WhatIfResult {
     /// Baseline decomposition used as the comparison point.
     pub before: RiskDecomposition,
@@ -49,6 +51,7 @@ pub struct WhatIfResult {
 /// decomposition on the shocked market. Call [`FactorModel::factor_stress`]
 /// when the stressed decomposition is required.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StressPnl {
     /// Total portfolio P&L under the stressed market.
     pub total_pnl: f64,
@@ -56,12 +59,49 @@ pub struct StressPnl {
     pub position_pnl: Vec<(PositionId, f64)>,
 }
 
+/// Wire representation of [`StressResult`] with flattened P&L fields and strict
+/// unknown-field rejection.
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "StressResult")]
+struct StressResultWire {
+    /// Total portfolio P&L under the stressed market.
+    total_pnl: f64,
+    /// Per-position P&L contributions.
+    position_pnl: Vec<(PositionId, f64)>,
+    /// Risk decomposition recomputed under the stressed market.
+    stressed_decomposition: RiskDecomposition,
+}
+
+impl From<StressResult> for StressResultWire {
+    fn from(result: StressResult) -> Self {
+        Self {
+            total_pnl: result.pnl.total_pnl,
+            position_pnl: result.pnl.position_pnl,
+            stressed_decomposition: result.stressed_decomposition,
+        }
+    }
+}
+
+impl From<StressResultWire> for StressResult {
+    fn from(wire: StressResultWire) -> Self {
+        Self {
+            pnl: StressPnl {
+                total_pnl: wire.total_pnl,
+                position_pnl: wire.position_pnl,
+            },
+            stressed_decomposition: wire.stressed_decomposition,
+        }
+    }
+}
+
 /// Result of a factor-stress scenario.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(from = "StressResultWire", into = "StressResultWire")]
+#[schemars(with = "StressResultWire")]
 pub struct StressResult {
     /// Total and per-position P&L under the stressed market; its fields
     /// (`total_pnl`, `position_pnl`) are flattened into this object on the wire.
-    #[serde(flatten)]
     pub pnl: StressPnl,
     /// Risk decomposition recomputed under the stressed market.
     pub stressed_decomposition: RiskDecomposition,
@@ -167,12 +207,12 @@ impl FactorModel {
         let (before, sensitivities, position_deps, mut credit_exposures) =
             self.analyze_for_what_if(portfolio, market, as_of)?;
         let position_index: finstack_quant_core::FxHashMap<&str, usize> = portfolio
-            .positions
+            .positions()
             .iter()
             .enumerate()
             .map(|(idx, position)| (position.position_id.as_str(), idx))
             .collect();
-        let mut targets = vec![PositionTarget::Unchanged; portfolio.positions.len()];
+        let mut targets = vec![PositionTarget::Unchanged; portfolio.positions().len()];
         let mut changed = FxHashSet::default();
         let mut removed = FxHashSet::default();
 
@@ -208,7 +248,7 @@ impl FactorModel {
                             position_id
                         )));
                     };
-                    let position = &portfolio.positions[position_idx];
+                    let position = &portfolio.positions()[position_idx];
                     crate::position::validate_position_quantity(*new_quantity, position.unit)
                         .map_err(|err| match err {
                             Error::InvalidInput(msg) => Error::invalid_input(format!(
@@ -228,12 +268,12 @@ impl FactorModel {
         }
 
         let n_factors = sensitivities.n_factors();
-        let mut after_position_ids = Vec::with_capacity(portfolio.positions.len());
-        let mut after_rows = Vec::with_capacity(portfolio.positions.len());
-        let mut surviving = Vec::with_capacity(portfolio.positions.len());
+        let mut after_position_ids = Vec::with_capacity(portfolio.positions().len());
+        let mut after_rows = Vec::with_capacity(portfolio.positions().len());
+        let mut surviving = Vec::with_capacity(portfolio.positions().len());
 
         for (orig_idx, (position, target)) in
-            portfolio.positions.iter().zip(targets.iter()).enumerate()
+            portfolio.positions().iter().zip(targets.iter()).enumerate()
         {
             match *target {
                 PositionTarget::Removed => {}
@@ -371,8 +411,8 @@ impl FactorModel {
                 }),
         })?;
 
-        let mut position_pnl = Vec::with_capacity(portfolio.positions.len());
-        for (position_index, position) in portfolio.positions.iter().enumerate() {
+        let mut position_pnl = Vec::with_capacity(portfolio.positions().len());
+        for (position_index, position) in portfolio.positions().iter().enumerate() {
             let base_endpoint = base_valuation.endpoint(position_index).ok_or_else(|| {
                 Error::invalid_input(format!(
                     "Factor stress base endpoint is missing position '{}'",

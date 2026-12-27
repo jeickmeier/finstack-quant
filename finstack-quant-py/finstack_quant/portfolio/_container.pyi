@@ -856,7 +856,7 @@ class Portfolio(_FactoryOnly):
         """
         ...
 
-    def positions_table(self) -> ArrowTable:
+    def to_positions_table(self) -> ArrowTable:
         """
         Export the portfolio positions as an :class:`~finstack_quant.core.table.ArrowTable`.
 

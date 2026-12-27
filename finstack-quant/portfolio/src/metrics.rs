@@ -35,6 +35,7 @@ use std::sync::Arc;
 /// retain their original units. Incompatible risk experiments and horizons
 /// are reported separately in [`PortfolioMetrics::subtotals`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AggregatedMetric {
     /// Metric identifier
     pub metric_id: String,
@@ -65,6 +66,7 @@ pub struct AggregatedMetric {
 /// horizons and incomplete groups. A position with no applicable measure
 /// does not contribute a zero or prevent a complete total.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioMetrics {
     /// Aggregated metrics (summable only)
     pub aggregated: IndexMap<MetricId, AggregatedMetric>,
@@ -121,6 +123,7 @@ pub struct PortfolioMetrics {
 
 /// Position-level metrics with explicit native currency context.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PositionMetrics {
     /// Native currency for this position's valuation and non-summable metrics.
     pub currency: Currency,
@@ -267,6 +270,7 @@ impl PortfolioMetrics {
 ///
 /// Preserves the unit, horizon and coverage of its aggregate.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MetricSeriesEntry<'a> {
     /// Decoded key components after the base metric, e.g. `["USD-OIS", "10y"]`
     /// for `bucketed_dv01::USD-OIS::10y`.
@@ -291,6 +295,7 @@ pub struct MetricSeriesEntry<'a> {
 /// A metric value that was excluded from portfolio aggregation because it was
 /// non-finite (NaN or ±Inf).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SkippedMetric {
     /// Position that produced the non-finite value.
     pub position_id: PositionId,
@@ -582,10 +587,13 @@ pub(crate) fn checked_contribution(value: f64, scale: f64, fx: f64) -> Result<f6
     let amount = if native.is_normal() || value == 0.0 || scale == 0.0 {
         native * fx
     } else {
-        let (v, ev) = libm::frexp(value);
-        let (s, es) = libm::frexp(scale);
-        let (r, er) = libm::frexp(fx);
-        libm::scalbn(v * s * r, ev + es + er)
+        finstack_quant_core::math::scaled::ScaledFloat::new(value)
+            .mul_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(scale))
+            .mul_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(fx))
+            .to_f64()
+            .map_err(|_| {
+                crate::Error::invalid_input("scaled metric contribution outside binary64 range")
+            })?
     };
     if !amount.is_finite() || (amount == 0.0 && value != 0.0 && scale != 0.0) {
         return Err(crate::Error::invalid_input(

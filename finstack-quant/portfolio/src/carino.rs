@@ -1,27 +1,14 @@
 //! Exact Carino (1999) multi-period linking, rational arithmetic helpers,
 //! and shared attribution metadata checks.
 
+use crate::attribution::ReportingBasis;
 use crate::error::{Error, Result};
-use crate::fi_attribution::FiReportingBasis;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::stats::exact::rational_to_f64;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
-
-/// Tolerance for legacy float weight-sum checks in excess_return and factor_brinson.
-pub(crate) const WEIGHT_TOLERANCE: f64 = 1e-6;
-
-/// Require one side's float weights to sum to 1.0 within [`WEIGHT_TOLERANCE`].
-pub(crate) fn check_weights_sum(side_name: &str, total: f64) -> Result<()> {
-    if !total.is_finite() || (total - 1.0).abs() > WEIGHT_TOLERANCE {
-        return Err(Error::invalid_input(format!(
-            "{side_name} weights must sum to 1.0 (got {total})"
-        )));
-    }
-    Ok(())
-}
 
 /// Relative tolerance on `|net weight| / gross weight` below which a bucket's
 /// per-unit rate is rejected as undefined or numerically explosive.
@@ -64,7 +51,7 @@ pub(crate) fn validate_period_config(
     label: &str,
     start: Date,
     end: Date,
-    basis: &FiReportingBasis,
+    basis: &ReportingBasis,
 ) -> Result<()> {
     if start >= end {
         return Err(Error::invalid_input(format!(
@@ -93,7 +80,7 @@ pub(crate) fn validate_period_config(
 /// reporting currency, and reporting basis.
 pub(crate) fn validate_contiguous_periods<'a>(
     label: &str,
-    periods: impl IntoIterator<Item = (Date, Date, Currency, &'a FiReportingBasis)>,
+    periods: impl IntoIterator<Item = (Date, Date, Currency, &'a ReportingBasis)>,
 ) -> Result<()> {
     let mut iter = periods.into_iter();
     let Some((first_start, first_end, first_currency, first_basis)) = iter.next() else {

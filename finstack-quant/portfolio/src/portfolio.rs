@@ -43,7 +43,7 @@ pub struct Portfolio {
     pub as_of: Date,
 
     /// Entities that own positions
-    pub entities: IndexMap<EntityId, Entity>,
+    entities: IndexMap<EntityId, Entity>,
 
     /// Flat list of positions (not serialized directly due to Instrument trait).
     ///
@@ -51,7 +51,7 @@ pub struct Portfolio {
     /// portfolio assumes no interior mutability: concurrent reads are safe, but
     /// mutating an instrument after adding it to a portfolio is undefined at
     /// the application level.
-    pub(crate) positions: Vec<Position>,
+    positions: Vec<Position>,
 
     /// Index mapping position ID → index in `positions` for O(1) lookup.
     ///
@@ -66,7 +66,7 @@ pub struct Portfolio {
     pub(crate) dependency_index: DependencyIndex,
 
     /// Optional hierarchical book organization
-    pub books: IndexMap<BookId, Book>,
+    books: IndexMap<BookId, Book>,
 
     /// Portfolio-level tags
     pub tags: IndexMap<String, String>,
@@ -113,6 +113,20 @@ pub struct PortfolioSpec {
     /// Additional metadata
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub meta: IndexMap<String, serde_json::Value>,
+}
+
+/// Validated parts passed to [`Portfolio::from_parts`] and
+/// [`Portfolio::from_parts_with_dependency_index`].
+pub(crate) struct PortfolioParts {
+    pub(crate) id: String,
+    pub(crate) name: Option<String>,
+    pub(crate) base_currency: Currency,
+    pub(crate) as_of: Date,
+    pub(crate) entities: IndexMap<EntityId, Entity>,
+    pub(crate) positions: Vec<Position>,
+    pub(crate) books: IndexMap<BookId, Book>,
+    pub(crate) tags: IndexMap<String, String>,
+    pub(crate) meta: IndexMap<String, serde_json::Value>,
 }
 
 impl Portfolio {
@@ -182,6 +196,146 @@ impl Portfolio {
     /// All stored positions in insertion order.
     pub fn positions(&self) -> &[Position] {
         &self.positions
+    }
+
+    /// Borrow all registered entities keyed by entity identifier.
+    ///
+    /// # Returns
+    ///
+    /// Registered entities in insertion order.
+    pub fn entities(&self) -> &IndexMap<EntityId, Entity> {
+        &self.entities
+    }
+
+    /// Borrow all registered books keyed by book identifier.
+    ///
+    /// # Returns
+    ///
+    /// Registered books in insertion order.
+    pub fn books(&self) -> &IndexMap<BookId, Book> {
+        &self.books
+    }
+
+    /// Look up a registered entity by identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity_id` - Exact entity identifier to locate.
+    ///
+    /// # Returns
+    ///
+    /// The matching entity, if present.
+    pub fn get_entity(&self, entity_id: &str) -> Option<&Entity> {
+        self.entities.get(entity_id)
+    }
+
+    /// Look up a registered book by identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `book_id` - Exact book identifier to locate.
+    ///
+    /// # Returns
+    ///
+    /// The matching book, if present.
+    pub fn get_book(&self, book_id: &str) -> Option<&Book> {
+        self.books.get(book_id)
+    }
+
+    /// Insert or replace an entity keyed by its embedded [`Entity::id`].
+    ///
+    /// # Arguments
+    ///
+    /// * `entity` - Entity metadata record to store under `entity.id`.
+    pub fn add_entity(&mut self, entity: Entity) {
+        self.entities.insert(entity.id.clone(), entity);
+    }
+
+    /// Return the entity registered under `entity_id`, creating a default
+    /// [`Entity`] if it is not yet present.
+    ///
+    /// # Arguments
+    ///
+    /// * `entity_id` - Identifier of the entity to look up or insert.
+    ///
+    /// # Returns
+    ///
+    /// Immutable reference to the stored or newly created entity.
+    pub fn ensure_entity(&mut self, entity_id: EntityId) -> &Entity {
+        self.entities
+            .entry(entity_id.clone())
+            .or_insert_with(|| Entity::new(entity_id))
+    }
+
+    /// Construct a portfolio from validated parts and rebuild derived indices.
+    pub(crate) fn from_parts(parts: PortfolioParts) -> Self {
+        let mut portfolio = Self {
+            id: parts.id,
+            name: parts.name,
+            base_currency: parts.base_currency,
+            as_of: parts.as_of,
+            entities: parts.entities,
+            positions: parts.positions,
+            position_index: FxHashMap::default(),
+            dependency_index: DependencyIndex::default(),
+            books: parts.books,
+            tags: parts.tags,
+            meta: parts.meta,
+            evaluation_state_id: 0,
+        };
+        portfolio.rebuild_index();
+        portfolio
+    }
+
+    /// Construct a portfolio from parts with a pre-built [`DependencyIndex`].
+    pub(crate) fn from_parts_with_dependency_index(
+        parts: PortfolioParts,
+        dependency_index: DependencyIndex,
+    ) -> Self {
+        let mut portfolio = Self {
+            id: parts.id,
+            name: parts.name,
+            base_currency: parts.base_currency,
+            as_of: parts.as_of,
+            entities: parts.entities,
+            positions: parts.positions,
+            position_index: FxHashMap::default(),
+            dependency_index: DependencyIndex::default(),
+            books: parts.books,
+            tags: parts.tags,
+            meta: parts.meta,
+            evaluation_state_id: 0,
+        };
+        portfolio.install_indices(dependency_index);
+        portfolio
+    }
+
+    /// Replace every position's instrument in order and refresh derived indices.
+    pub(crate) fn replace_instruments(
+        &mut self,
+        instruments: Vec<Box<dyn finstack_quant_valuations::instruments::Instrument>>,
+    ) -> Result<()> {
+        let position_count = self.positions.len();
+        let instrument_count = instruments.len();
+        if position_count != instrument_count {
+            return Err(Error::scenario(
+                finstack_quant_core::ErrorKind::Validation,
+                format!(
+                    "scenario engine returned {instrument_count} instruments for {position_count} portfolio positions"
+                ),
+            ));
+        }
+        for (position, modified_inst) in self.positions.iter_mut().zip(instruments) {
+            position.instrument = std::sync::Arc::from(modified_inst);
+        }
+        self.rebuild_index();
+        Ok(())
+    }
+
+    /// Mutable access to `books` for unit tests constructing invalid states.
+    #[cfg(test)]
+    pub(crate) fn books_mut(&mut self) -> &mut IndexMap<BookId, Book> {
+        &mut self.books
     }
 
     /// Iterate over entity identifiers in registration order.

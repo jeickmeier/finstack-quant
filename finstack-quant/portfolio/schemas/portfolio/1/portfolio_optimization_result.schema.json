@@ -61,6 +61,7 @@
           "description": "Solver error.",
           "properties": {
             "error": {
+              "additionalProperties": false,
               "properties": {
                 "message": {
                   "description": "Error message describing what went wrong.",

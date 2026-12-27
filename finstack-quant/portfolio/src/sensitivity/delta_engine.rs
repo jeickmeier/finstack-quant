@@ -4,6 +4,8 @@ use super::credit::shift_credit_curves;
 use super::routing::{
     FactorRepricingPlan, factor_bump, mapping_bumps_fx, reject_factors_without_exposure,
 };
+use crate::{Error, Result};
+use finstack_quant_core::InputError;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
@@ -11,13 +13,12 @@ use finstack_quant_core::market_data::bumps::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
 
 /// Finite-difference sensitivity engine using central bumps around the base market.
 #[derive(Debug, Clone)]
-pub struct DeltaBasedEngine {
+pub(crate) struct DeltaBasedEngine {
     bump_config: BumpSizeConfig,
 }
 
@@ -65,14 +66,14 @@ impl DeltaBasedEngine {
                 let pv_up = crate::fx::raw_pv_in_base(*instrument, &up_market, as_of, base_currency)?;
                 let pv_down = crate::fx::raw_pv_in_base(*instrument, &down_market, as_of, base_currency)?;
                 if !pv_up.is_finite() || !pv_down.is_finite() {
-                    return Err(Error::Validation(format!(
+                    return Err(Error::invalid_input(format!(
                         "non-finite bumped PV for position '{position_id}' on factor '{}' (up = {pv_up}, down = {pv_down})",
                         factor.id.as_str()
                     )));
                 }
                 let delta = (pv_up - pv_down) / (2.0 * bump_size) * *weight;
                 if !delta.is_finite() {
-                    return Err(Error::Validation(format!(
+                    return Err(Error::invalid_input(format!(
                         "non-finite weighted sensitivity for position '{position_id}' on factor '{}' ({delta}); check the position weight and bumped PV difference",
                         factor.id.as_str()
                     )));
@@ -178,9 +179,9 @@ pub(crate) fn bump_factor_market(
     as_of: Date,
 ) -> Result<MarketContext> {
     let MarketMapping::CurveParallel { curve_ids, units } = mapping else {
-        return market.bump(mapping_to_market_bumps(
+        return Ok(market.bump(mapping_to_market_bumps(
             market, mapping, bump_size, bump_units, as_of,
-        )?);
+        )?)?);
     };
     let mut hazard = Vec::new();
     let mut other = Vec::new();
@@ -192,12 +193,12 @@ pub(crate) fn bump_factor_market(
         }
     }
     if hazard.is_empty() {
-        return market.bump(mapping_to_market_bumps(
+        return Ok(market.bump(mapping_to_market_bumps(
             market, mapping, bump_size, bump_units, as_of,
-        )?);
+        )?)?);
     }
     if *units != BumpUnits::RateBp || bump_units != BumpUnits::RateBp {
-        return Err(Error::Validation(format!(
+        return Err(Error::invalid_input(format!(
             "hazard curves move by CDS par-spread basis points; the mapping declares \
              {units:?} and the factor bumps in {bump_units:?}"
         )));
@@ -210,16 +211,16 @@ pub(crate) fn bump_factor_market(
         curve_ids: other,
         units: *units,
     };
-    shifted.bump(mapping_to_market_bumps(
+    Ok(shifted.bump(mapping_to_market_bumps(
         &shifted, &rest, bump_size, bump_units, as_of,
-    )?)
+    )?)?)
 }
 
 /// Hazard curves move by par spread through [`bump_factor_market`]; a raw
 /// intensity bump would be a second, undocumented "credit bp".
 fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
     match target {
-        MarketDataTarget::HazardCurve(id) => Err(Error::Validation(format!(
+        MarketDataTarget::HazardCurve(id) => Err(Error::invalid_input(format!(
             "hazard curve '{id}' takes parallel par-spread bumps only \
              (MarketMapping::CurveParallel); a bucketed or intensity bump has no \
              par-spread meaning"
@@ -245,7 +246,7 @@ fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
 /// Branches that carry their own `BumpUnits` (`CurveParallel`, `VolShift`)
 /// require `bump_units` to equal the mapping's declared units, and
 /// `CurveBucketed` requires `RateBp`; mismatches are rejected with
-/// [`Error::Validation`] so the disagreement surfaces at bump construction
+/// [`Error::InvalidInput`] so the disagreement surfaces at bump construction
 /// rather than propagating a silently mis-scaled shock.
 ///
 /// Price curves use a multiplicative percent shock (`5` moves `80` to `84`).
@@ -258,7 +259,7 @@ fn reject_hazard_target(target: &MarketDataTarget) -> Result<()> {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] if `bump_units` conflicts with a curve/vol
+/// Returns [`Error::InvalidInput`] if `bump_units` conflicts with a curve/vol
 /// mapping's declared units, if a bucketed curve is not bumped in basis
 /// points, or if `Factor` units reach a spot/FX mapping. Invalid bump
 /// specifications produced by the underlying market types are also propagated.
@@ -282,7 +283,7 @@ pub(crate) fn mapping_to_market_bumps(
         if bump_units == mapping_units {
             Ok(())
         } else {
-            Err(Error::Validation(format!(
+            Err(Error::invalid_input(format!(
                 "factor bump units {bump_units:?} incompatible with MarketMapping units {mapping_units:?}"
             )))
         }
@@ -297,7 +298,7 @@ pub(crate) fn mapping_to_market_bumps(
         .resolve_standard_values()
         .map(|(fraction, _)| fraction)
         .ok_or_else(|| {
-            Error::Validation(format!(
+            Error::invalid_input(format!(
                 "factor bump units {bump_units:?} cannot express an additive fractional shift"
             ))
         })
@@ -305,7 +306,7 @@ pub(crate) fn mapping_to_market_bumps(
     let positive_multiplier = |fraction: f64, target_label: &str| -> Result<f64> {
         let multiplier = 1.0 + fraction;
         if !fraction.is_finite() || !multiplier.is_finite() || multiplier <= 0.0 {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "{target_label} multiplicative bump must satisfy 1.0 + fraction > 0.0 \
                  (got {bump_size} {bump_units:?}, multiplier {multiplier})"
             )));
@@ -339,9 +340,7 @@ pub(crate) fn mapping_to_market_bumps(
                     } else if matches!(target, MarketDataTarget::BaseCorrelation(_)) {
                         let fraction = additive_fraction()?;
                         if bump_size != 0.0 && fraction == 0.0 {
-                            return Err(Error::Validation(
-                                "correlation factor bump underflow".into(),
-                            ));
+                            return Err(Error::invalid_input("correlation factor bump underflow"));
                         }
                         BumpSpec {
                             units: BumpUnits::Fraction,
@@ -362,7 +361,7 @@ pub(crate) fn mapping_to_market_bumps(
             // Bucketed bumps are always bp-scaled per
             // `BumpSpec::triangular_key_rate_bucket_bp`.
             if bump_units != BumpUnits::RateBp {
-                return Err(Error::Validation(format!(
+                return Err(Error::invalid_input(format!(
                     "MarketMapping::CurveBucketed requires RateBp bump units, got {bump_units:?}"
                 )));
             }
@@ -408,7 +407,10 @@ pub(crate) fn mapping_to_market_bumps(
                     } else if market.get_series(ticker.as_str()).is_ok() {
                         Ok(MarketDataTarget::Series(CurveId::new(ticker)).into_bump(spec))
                     } else {
-                        Err(Error::Input(InputError::NotFound { id: ticker.clone() }))
+                        Err(finstack_quant_core::Error::Input(InputError::NotFound {
+                            id: ticker.clone(),
+                        })
+                        .into())
                     }
                 })
                 .collect()
@@ -420,7 +422,7 @@ pub(crate) fn mapping_to_market_bumps(
             positive_multiplier(fraction, &format!("FX rate {}/{}", pair.0, pair.1))?;
             let pct = fraction * 100.0;
             if !pct.is_finite() {
-                return Err(Error::Validation(format!(
+                return Err(Error::invalid_input(format!(
                     "FX rate {}/{} bump percent overflowed ({bump_size} {bump_units:?})",
                     pair.0, pair.1
                 )));
@@ -469,7 +471,7 @@ pub(super) fn validate_position_weights(
 ) -> Result<()> {
     for (position_id, _, weight) in positions {
         if !weight.is_finite() {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "position '{position_id}' weight must be finite, got {weight}"
             )));
         }

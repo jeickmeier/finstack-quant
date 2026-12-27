@@ -810,75 +810,94 @@
         }
       ]
     },
-    "Id": {
-      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
       "type": "string"
+    },
+    "ReportingBasis": {
+      "additionalProperties": false,
+      "description": "The common return, valuation, FX and fee conventions for both sides of an\nattribution comparison.",
+      "properties": {
+        "benchmark_series_id": {
+          "description": "Identifier of the benchmark realized return series.",
+          "type": "string"
+        },
+        "fees": {
+          "description": "Identifier of the common fee treatment.",
+          "type": "string"
+        },
+        "fx": {
+          "description": "Identifier of the common FX conversion policy.",
+          "type": "string"
+        },
+        "portfolio_series_id": {
+          "description": "Identifier of the portfolio realized return series.",
+          "type": "string"
+        },
+        "return_policy": {
+          "description": "Identifier of the common total-return policy, including reinvestment.",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Identifier of the common valuation clock, settlement and price basis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "portfolio_series_id",
+        "benchmark_series_id",
+        "return_policy",
+        "valuation",
+        "fx",
+        "fees"
+      ],
+      "type": "object"
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/portfolio/1/sensitivity_matrix_json.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/portfolio/1/attribution_period_config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Canonical wire form of a factor-sensitivity matrix, shared by both hosts.",
+  "description": "Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution.",
   "examples": [
     {
-      "base_currency": "USD",
-      "data": [
-        [
-          -4600.0,
-          0.0
-        ],
-        [
-          -7400.0,
-          -6900.0
-        ]
-      ],
-      "factor_ids": [
-        "USD-RATES",
-        "IG-CREDIT"
-      ],
-      "position_ids": [
-        "POS_001",
-        "POS_002"
-      ]
+      "basis": {
+        "benchmark_series_id": "BENCH",
+        "fees": "gross",
+        "fx": "USD",
+        "portfolio_series_id": "PORT",
+        "return_policy": "reinvested_total_return",
+        "valuation": "USD-eod"
+      },
+      "currency": "USD",
+      "end": "2025-04-01",
+      "start": "2025-01-01"
     }
   ],
   "properties": {
-    "base_currency": {
+    "basis": {
+      "$ref": "#/$defs/ReportingBasis",
+      "description": "Declared common observation, valuation, FX, and fee basis."
+    },
+    "currency": {
       "$ref": "#/$defs/Currency",
-      "description": "Reporting currency of every monetary sensitivity."
+      "description": "Reporting currency for returns and weights."
     },
-    "data": {
-      "description": "Sensitivities as nested rows, `data[position][factor]`.",
-      "items": {
-        "items": {
-          "format": "double",
-          "type": "number"
-        },
-        "type": "array"
-      },
-      "type": "array"
+    "end": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Closing valuation date strictly after [`start`](Self::start)."
     },
-    "factor_ids": {
-      "description": "Ordered factor identifiers, one per column of `data`.",
-      "items": {
-        "$ref": "#/$defs/Id"
-      },
-      "type": "array"
-    },
-    "position_ids": {
-      "description": "Ordered position identifiers, one per row of `data`.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
+    "start": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Opening valuation date of the period."
     }
   },
   "required": [
-    "base_currency",
-    "position_ids",
-    "factor_ids",
-    "data"
+    "start",
+    "end",
+    "currency",
+    "basis"
   ],
-  "title": "SensitivityMatrixJson",
+  "title": "AttributionPeriodConfig",
   "type": "object"
 }

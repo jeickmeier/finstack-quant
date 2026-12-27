@@ -556,7 +556,7 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     # excess_returns with typed DurationCellTable & Polars/Arrow positions
     ref = [{"duration": 1.0, "total_return": 0.02}]
     tbl = cell_returns_from_reference(ref, "UST", {"width": 2.0})
-    pos = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
+    pos = [{"id": "B1", "weight": "1.0", "duration": 1.0, "total_return": 0.03}]
     er_base = excess_returns(pos, tbl).portfolio_excess_return
     assert excess_returns(pl.DataFrame(pos), tbl).portfolio_excess_return == pytest.approx(er_base)
     assert excess_returns(pa.Table.from_pylist(pos), tbl).portfolio_excess_return == pytest.approx(er_base)
@@ -567,8 +567,8 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
         "asset_returns": [0.02],
         "exposures": [1.0],
         "factor_names": ["Market"],
-        "portfolio_weights": [1.0],
-        "benchmark_weights": [1.0],
+        "portfolio_weights": ["1.0"],
+        "benchmark_weights": ["1.0"],
     }
     assert factor_brinson_attribution(fb_in, pl.Series("fr", [0.02])).active_return == pytest.approx(0.0)
 

@@ -1,33 +1,11 @@
 {
   "$defs": {
-    "BrinsonAttributionSource": {
+    "AttributionPeriodConfig": {
       "additionalProperties": false,
-      "description": "Source inputs retained alongside a checked [`BrinsonPeriodResult`].",
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/BrinsonPeriodConfig",
-          "description": "Reporting window, currency, and methodology basis."
-        },
-        "sectors": {
-          "description": "Ordered sector partition inputs.",
-          "items": {
-            "$ref": "#/$defs/SectorPeriod"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "config",
-        "sectors"
-      ],
-      "type": "object"
-    },
-    "BrinsonPeriodConfig": {
-      "additionalProperties": false,
-      "description": "Opening valuation dates, reporting currency, and basis for one Brinson period.",
+      "description": "Opening and closing dates, reporting currency, and basis for one\nsingle-period Brinson-Fachler or curve-by-sector grid attribution run.",
       "properties": {
         "basis": {
-          "$ref": "#/$defs/FiReportingBasis",
+          "$ref": "#/$defs/ReportingBasis",
           "description": "Declared common observation, valuation, FX, and fee basis."
         },
         "currency": {
@@ -48,6 +26,28 @@
         "end",
         "currency",
         "basis"
+      ],
+      "type": "object"
+    },
+    "BrinsonAttributionSource": {
+      "additionalProperties": false,
+      "description": "Source inputs retained alongside a checked [`BrinsonPeriodResult`].",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/AttributionPeriodConfig",
+          "description": "Reporting window, currency, and methodology basis."
+        },
+        "sectors": {
+          "description": "Ordered sector partition inputs.",
+          "items": {
+            "$ref": "#/$defs/SectorPeriod"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "config",
+        "sectors"
       ],
       "type": "object"
     },
@@ -929,9 +929,9 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
-    "FiReportingBasis": {
+    "ReportingBasis": {
       "additionalProperties": false,
-      "description": "The common return, valuation, FX and fee conventions for the two sides.",
+      "description": "The common return, valuation, FX and fee conventions for both sides of an\nattribution comparison.",
       "properties": {
         "benchmark_series_id": {
           "description": "Identifier of the benchmark realized return series.",

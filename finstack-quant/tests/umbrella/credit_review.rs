@@ -7,7 +7,7 @@ use finstack_quant::{
         ForecastEvaluationSpec, ForecastOutcome, FrozenProjection, InitialMoments, MonthlyRelease,
         NowcastSpec, ProjectionPath, Release, ReleasePolicy, SampleSpec, Scenario,
     },
-    portfolio::{CreditAction, CreditAllocationSpec, credit_allocation},
+    portfolio::credit_decision::{CreditAction, CreditAllocationSpec, credit_allocation},
     statements_analytics::analysis::{
         CreditDownsideSpec, FinancialReviewSpec, credit_downside, financial_review,
     },

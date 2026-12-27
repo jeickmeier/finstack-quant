@@ -103,9 +103,9 @@ pub fn girr_quote_delta(
     pricing: &crate::api::core::config::JsFinstackConfig,
     #[wasm_bindgen(unchecked_param_type = "GirrQuoteTarget[]")] targets: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let targets: Vec<finstack_quant_portfolio::margin::GirrQuoteTarget> =
+    let targets: Vec<finstack_quant_portfolio::frtb::GirrQuoteTarget> =
         from_js_json(&targets, "targets")?;
-    let result = finstack_quant_portfolio::margin::girr_quote_delta(
+    let result = finstack_quant_portfolio::frtb::girr_quote_delta(
         &portfolio.inner,
         market.inner(),
         &pricing.inner,
@@ -141,9 +141,9 @@ pub fn csr_quote_delta(
     pricing: &crate::api::core::config::JsFinstackConfig,
     #[wasm_bindgen(unchecked_param_type = "generated.portfolio.CsrQuoteSource[]")] sources: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let sources: Vec<finstack_quant_portfolio::margin::CsrQuoteSource> =
+    let sources: Vec<finstack_quant_portfolio::frtb::CsrQuoteSource> =
         from_js_json(&sources, "sources")?;
-    let result = finstack_quant_portfolio::margin::csr_quote_delta(
+    let result = finstack_quant_portfolio::frtb::csr_quote_delta(
         &portfolio.inner,
         market.inner(),
         &pricing.inner,
@@ -184,7 +184,7 @@ pub fn portfolio_frtb_sensitivities(
     config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let config = from_js_json(&config, "config")?;
-    let result = finstack_quant_portfolio::margin::portfolio_frtb_sensitivities(
+    let result = finstack_quant_portfolio::frtb::portfolio_frtb_sensitivities(
         &portfolio.inner,
         market.inner(),
         &pricing.inner,

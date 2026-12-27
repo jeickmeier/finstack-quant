@@ -287,8 +287,12 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
         RebalanceRule::Manual,
     );
     let composite = spec.initialize_fixed(as_of_t0)?.instrument;
+    let (reporting_currency, primitives) = composite
+        .composite_primitives()
+        .map_err(Error::Core)?
+        .expect("composite exposes primitives");
     let composite_attribution = attribute_composite_primitives(
-        &composite,
+        (composite.id(), reporting_currency, primitives),
         (&market_t0, &market_t1),
         (as_of_t0, as_of_t1),
         &config,

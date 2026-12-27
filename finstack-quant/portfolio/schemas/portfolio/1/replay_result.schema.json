@@ -1691,6 +1691,7 @@
       "type": "object"
     },
     "PortfolioValuation": {
+      "additionalProperties": false,
       "description": "Complete portfolio valuation results.\n\nProvides per-position valuations, totals by entity, and the grand total.",
       "properties": {
         "as_of": {
@@ -1737,6 +1738,7 @@
       "type": "object"
     },
     "PositionValue": {
+      "additionalProperties": false,
       "description": "Result of valuing a single position.\n\nHolds both native-currency and base-currency valuations along with\nthe underlying [`ValuationResult`].",
       "properties": {
         "entity_id": {
@@ -1829,6 +1831,7 @@
       "type": "number"
     },
     "ReplayStep": {
+      "additionalProperties": false,
       "description": "Output for a single replay step.",
       "properties": {
         "attribution": {
@@ -2347,6 +2350,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Full output of a replay run.",
   "examples": [
     {

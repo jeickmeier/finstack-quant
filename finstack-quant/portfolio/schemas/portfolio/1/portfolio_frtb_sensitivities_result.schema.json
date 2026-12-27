@@ -62,6 +62,7 @@
       "type": "object"
     },
     "CsrQuoteDelta": {
+      "additionalProperties": false,
       "description": "Exact ordinary non-securitisation CDS input and its position evidence.",
       "properties": {
         "as_of": {
@@ -111,6 +112,7 @@
       "type": "object"
     },
     "CsrQuoteRisk": {
+      "additionalProperties": false,
       "description": "Position reprices at an exact issuer credit spread vertex.",
       "properties": {
         "curve_id": {
@@ -1725,6 +1727,7 @@
       "type": "object"
     },
     "FrtbUnmappedPosition": {
+      "additionalProperties": false,
       "description": "Position reported outside the admitted ordinary delta grids.",
       "properties": {
         "position_id": {
@@ -1743,6 +1746,7 @@
       "type": "object"
     },
     "GirrQuoteDelta": {
+      "additionalProperties": false,
       "description": "Exact quote yield-delta input and auditable position evidence.",
       "properties": {
         "as_of": {
@@ -1784,6 +1788,7 @@
       "type": "object"
     },
     "GirrQuoteRisk": {
+      "additionalProperties": false,
       "description": "Signed FRTB GIRR contributions for one qualified quote and their position reprices.",
       "properties": {
         "positions": {
@@ -1949,6 +1954,7 @@
       ]
     },
     "RegulatoryQuoteReprice": {
+      "additionalProperties": false,
       "description": "One signed position-level repricing difference for an exact regulatory quote vertex.",
       "properties": {
         "center_native": {
@@ -2060,6 +2066,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_frtb_sensitivities_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Qualified ordinary portfolio delta grids, evidence and position coverage.",
   "examples": [
     {

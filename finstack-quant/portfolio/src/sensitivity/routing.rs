@@ -1,10 +1,10 @@
 //! Factor-to-market routing, dependency planning, and shared bump helpers.
 //!
 use crate::dependencies::{MarketFactorKey, resolved_dependencies, with_overnight_aliases};
+use crate::{Error, Result};
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::types::CurveId;
-use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping};
 use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
 
@@ -208,7 +208,7 @@ pub(crate) fn factor_bump(
 ) -> Result<(f64, BumpUnits)> {
     let bump_size = bump_config.bump_size_for_factor(&factor.id, &factor.factor_type);
     if !bump_size.is_finite() || bump_size.abs() < f64::EPSILON {
-        return Err(finstack_quant_core::Error::Validation(format!(
+        return Err(Error::invalid_input(format!(
             "factor {:?} has invalid bump size {bump_size}; bump size must be finite and non-zero",
             factor.id.as_str()
         )));
@@ -222,7 +222,7 @@ pub(crate) fn factor_bump(
 pub(super) fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
     for factor in factors {
         if factor.is_assignment_driven() {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "credit factor '{}' maps to no curve (a credit hierarchy factor); its exposure \
                  comes from the factor assignment, so compute it with \
                  FactorModel::compute_sensitivities",

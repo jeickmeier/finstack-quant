@@ -113,15 +113,15 @@ pub fn cell_returns_from_curves(
 /// from the general level/shape move of the base curve. Returns a structured
 /// `ExcessReturnResult` object with per-position and portfolio-level totals.
 ///
-/// @param positions - Canonical JSON array of `ExcessReturnPosition` objects (`id`, `weight`, `duration`, `total_return`); weights must sum to 1.
+/// @param positions - Canonical JSON array of `ExcessReturnPosition` objects (`id`, `weight`, `duration`, `total_return`); `weight` is an exact decimal string and weights must sum exactly to `"1"`.
 /// @param table - Canonical JSON `DurationCellTable`; `JSON.stringify` the structured table returned by `cellReturnsFromReference` or `cellReturnsFromCurves`.
 ///
 /// # Errors
 ///
 /// Throws a JavaScript exception if either JSON input is malformed, the cell
 /// table is invalid, a position is invalid or falls in no cell, position
-/// weights do not sum to one, or the result cannot be converted to a JavaScript
-/// value.
+/// weights do not sum exactly to `"1"`, or the result cannot be converted to a
+/// JavaScript value.
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = excessReturns, unchecked_return_type = "ExcessReturnResult")]
 pub fn excess_returns(

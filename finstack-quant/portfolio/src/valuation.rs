@@ -19,6 +19,7 @@ use std::sync::Arc;
 /// Holds both native-currency and base-currency valuations along with
 /// the underlying [`ValuationResult`].
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PositionValue {
     /// Position identifier
     pub position_id: PositionId,
@@ -104,6 +105,7 @@ pub struct PositionValue {
 ///
 /// Provides per-position valuations, totals by entity, and the grand total.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioValuation {
     /// Valuation date carried through from the portfolio.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -234,7 +236,12 @@ pub enum RequestedMetrics {
 /// Which risk metrics a portfolio valuation requests of its positions; every
 /// listed name must be a standard metric identifier.
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(tag = "mode", content = "metrics", rename_all = "snake_case")]
+#[serde(
+    tag = "mode",
+    content = "metrics",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 enum RequestedMetricsWire {
     /// Standard portfolio metric set only: PV plus `dv01`.
     ///
@@ -293,12 +300,11 @@ impl RequestedMetrics {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::UnknownMetric`] when a name is
-    /// neither a standard metric identifier nor registered in the standard
-    /// metric registry; the error lists the closest standard ids.
-    pub fn try_from_metric_names(
-        metrics: Option<Vec<String>>,
-    ) -> finstack_quant_core::Result<Self> {
+    /// Returns [`crate::Error::Core`] wrapping
+    /// [`finstack_quant_core::Error::UnknownMetric`] when a name is neither a
+    /// standard metric identifier nor registered in the standard metric
+    /// registry; the error lists the closest standard ids.
+    pub fn try_from_metric_names(metrics: Option<Vec<String>>) -> crate::Result<Self> {
         match metrics {
             None => Ok(Self::Standard),
             Some(names) => Ok(Self::Only(
@@ -525,7 +531,7 @@ pub fn revalue_affected(
         return value_portfolio(portfolio, market, config, options);
     };
     let index = portfolio.dependency_index();
-    if index.indexed_position_count() != portfolio.positions.len() {
+    if index.indexed_position_count() != portfolio.positions().len() {
         return value_portfolio(portfolio, market, config, options);
     }
     let refresh_base_currency = opening.fx_changed(market)

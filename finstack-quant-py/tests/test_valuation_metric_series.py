@@ -76,7 +76,7 @@ def test_portfolio_metrics_series_preserves_aggregated_metric_payloads() -> None
     ]
     assert list(series[0]["by_entity"]) == ["FUND_Z", "FUND_A"]
 
-    buckets = metrics.bucketed_table("bucketed_dv01")
+    buckets = metrics.to_bucketed_table("bucketed_dv01")
     assert buckets.column_names() == [
         "component_1",
         "component_2",
@@ -97,11 +97,13 @@ def test_portfolio_metrics_series_preserves_aggregated_metric_payloads() -> None
     assert row == {key: value for key, value in series[0].items() if key not in ("components", "basis")}
     assert list(json.loads(buckets.to_dict()["by_entity"][0])) == ["FUND_Z", "FUND_A"]
 
-    empty = metrics.bucketed_table("dv01")
+    empty = metrics.to_bucketed_table("dv01")
     assert empty.num_rows == 0
     assert empty.column_names() == ["component_1", *buckets.column_names()[2:]]
     with pytest.raises(ValueError, match="noncanonical"):
-        metrics.bucketed_table("custom_xray")
+        metrics.to_bucketed_table("custom_xray")
+    with pytest.raises(ValueError, match="orient"):
+        metrics.to_bucketed_table("bucketed_dv01", orient="bad")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("location", ["aggregated", "by_position"])

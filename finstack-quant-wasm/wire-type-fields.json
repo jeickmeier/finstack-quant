@@ -422,6 +422,7 @@
     "tolerance_abs",
     "tolerance_pct"
   ],
+  "AttributionPeriodConfig": ["basis", "currency", "end", "start"],
   "AttributionResult": ["attribution", "results_meta"],
   "AttributionResultEnvelope": ["result", "schema"],
   "AttributionSchema": [],
@@ -839,7 +840,6 @@
     "revision"
   ],
   "BrinsonAttributionSource": ["config", "sectors"],
-  "BrinsonPeriodConfig": ["basis", "currency", "end", "start"],
   "BrinsonPeriodResult": [
     "benchmark_return",
     "portfolio_return",
@@ -3861,14 +3861,6 @@
   ],
   "FiQuote": ["basis", "rate"],
   "FiQuoteLeg": ["closing", "duration", "opening", "sensitivity_basis"],
-  "FiReportingBasis": [
-    "benchmark_series_id",
-    "fees",
-    "fx",
-    "portfolio_series_id",
-    "return_policy",
-    "valuation"
-  ],
   "FiSectorEffect": [
     "active_carry",
     "active_spread",
@@ -4855,7 +4847,6 @@
   "GrangerTest": ["cause", "df_den", "df_num", "p_value", "response", "statistic"],
   "GreeksResult": ["adjusted_r_squared", "alpha", "beta", "n_obs", "r_squared"],
   "Grid": ["column", "pairing", "points"],
-  "GridAttributionConfig": ["basis", "currency", "end", "start"],
   "GridAttributionResult": [
     "active_return",
     "benchmark_return",
@@ -7013,16 +7004,6 @@
     "trade_universe",
     "weighting"
   ],
-  "PortfolioPrimitiveAggregate": [
-    "gross_measures",
-    "gross_quantity",
-    "gross_value",
-    "instrument_id",
-    "instrument_type",
-    "net_measures",
-    "net_quantity",
-    "net_value"
-  ],
   "PortfolioPrimitiveExposureReport": ["aggregates", "base_currency", "paths"],
   "PortfolioPrimitivePath": [
     "instrument_id",
@@ -7772,7 +7753,15 @@
     "start_date"
   ],
   "RepoDayCountWire": [],
-  "RequestedMetrics": ["metrics", "mode"],
+  "ReportingBasis": [
+    "benchmark_series_id",
+    "fees",
+    "fx",
+    "portfolio_series_id",
+    "return_policy",
+    "valuation"
+  ],
+  "RequestedMetrics": ["mode"],
   "ReserveAccountSpec": ["covers_principal_at_final", "release_excess", "replenish", "target"],
   "ReserveInterestDestination": ["kind"],
   "ReserveSpec": [

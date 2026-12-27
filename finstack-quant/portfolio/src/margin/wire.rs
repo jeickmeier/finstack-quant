@@ -45,6 +45,7 @@ fn im_transfer_tolerance(required: Decimal, current: Decimal) -> Decimal {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 #[schemars(rename = "NettingSetMargin")]
 pub(super) struct NettingSetMarginWire {
     netting_set_id: NettingSetId,
@@ -138,6 +139,7 @@ impl<'de> serde::Deserialize<'de> for NettingSetMargin {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 #[schemars(rename = "DegradedPosition")]
 pub(super) struct DegradedPositionWire {
     position_id: String,
@@ -145,6 +147,7 @@ pub(super) struct DegradedPositionWire {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 #[schemars(rename = "PortfolioMarginResult")]
 pub(super) struct PortfolioMarginResultWire {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

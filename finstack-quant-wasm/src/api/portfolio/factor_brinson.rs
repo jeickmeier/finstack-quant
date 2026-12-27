@@ -14,7 +14,7 @@ use wasm_bindgen::prelude::*;
 /// caller-supplied benchmark factor-return vector. Returns a structured
 /// `FactorBrinsonResult` object with `allocation`, `selection`, and their
 /// per-factor / per-asset breakdowns.
-/// @param input - Canonical JSON `FactorBrinsonInput` with `asset_ids`, `asset_returns`, `exposures` (row-major n_assets x n_factors), `factor_names`, `portfolio_weights` and `benchmark_weights`; each weight vector must sum to 1.
+/// @param input - Canonical JSON `FactorBrinsonInput` with `asset_ids`, `asset_returns`, `exposures` (row-major n_assets x n_factors), `factor_names`, `portfolio_weights` and `benchmark_weights`; each weight vector holds exact decimal strings summing to `"1"`.
 /// @param factorReturns - Caller-supplied benchmark factor returns `f_b` as a `number[]` or `Float64Array`, length `input.factor_names`; the `Float64Array` returned by `analytics.constrainedLeastSquares` can be passed directly.
 ///
 /// # Errors
@@ -22,8 +22,9 @@ use wasm_bindgen::prelude::*;
 /// Throws a `FinstackError` (kind `validation`) if `input` is malformed, the
 /// asset or factor sets are empty, `asset_ids` or `factor_names` contain blank
 /// or duplicate labels, dimensions disagree or `n_assets * n_factors`
-/// overflows, any value is non-finite, either weight vector does not sum to
-/// one, or benchmark factor completeness is outside tolerance; a
+/// overflows, any return or exposure is non-finite, either decimal weight
+/// vector does not sum exactly to `"1"`, or benchmark factor completeness is
+/// outside tolerance; a
 /// `FinstackError` (kind `computation`) if finite inputs overflow intermediate
 /// or output quantities or benchmark/active-return closure exceeds tolerance;
 /// or a JavaScript exception if the result cannot be converted to a JavaScript

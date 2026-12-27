@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import GridAttributionConfig
+from finstack_quant._wire.portfolio import AttributionPeriodConfig
 from finstack_quant.core.table import ArrowTable
 
 class GridAttributionResult(_FactoryOnly):
@@ -643,7 +643,7 @@ class GridCarinoLinkedResult(_FactoryOnly):
 def grid_attribution(
     portfolio: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
     benchmark: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
-    config: GridAttributionConfig,
+    config: AttributionPeriodConfig,
 ) -> GridAttributionResult:
     """
     Compute a single-period hierarchical duration-cell x sector grid attribution.
@@ -663,8 +663,8 @@ def grid_attribution(
     benchmark : dict | list | pandas.DataFrame | polars.DataFrame | Any
         Sequence of ``GridPosition`` records or DataFrame/Arrow table for the
         benchmark side; same exact weight-sum requirement.
-    config : GridAttributionConfig
-        ``GridAttributionConfig`` dictionary with ``start``, ``end``,
+    config : AttributionPeriodConfig
+        ``AttributionPeriodConfig`` dictionary with ``start``, ``end``,
         ``currency``, and nonblank ``basis`` fields.
 
     Returns

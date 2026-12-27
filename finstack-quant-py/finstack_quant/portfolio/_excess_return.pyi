@@ -197,7 +197,7 @@ class ExcessReturnResult(_FactoryOnly):
     >>> from finstack_quant.portfolio import cell_returns_from_reference, excess_returns
     >>> reference = [{"duration": 1.0, "total_return": 0.02}]
     >>> table = cell_returns_from_reference(reference, "UST", {"width": 2.0})
-    >>> positions = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
+    >>> positions = [{"id": "B1", "weight": "1.0", "duration": 1.0, "total_return": 0.03}]
     >>> result = excess_returns(positions, table)
     >>> abs(result.portfolio_excess_return - 0.01) < 1e-12
     True
@@ -572,7 +572,8 @@ def excess_returns(
     positions : dict | list | pandas.DataFrame | polars.DataFrame | Any
         Record list, pandas/Polars DataFrame, or Arrow table of
         ``ExcessReturnPosition`` objects (``id``, ``weight``, ``duration``,
-        ``total_return``); weights must sum to ``1.0`` within ``1e-6``.
+        ``total_return``); weights are exact decimal strings (or
+        ``decimal.Decimal``) that must sum exactly to ``"1"``.
     table : DurationCellTable | dict | list | pandas.DataFrame | polars.DataFrame | Any
         Typed ``DurationCellTable`` as returned by
         :func:`cell_returns_from_reference` or
@@ -593,9 +594,9 @@ def excess_returns(
         label, non-finite bounds or base return, a negative lower bound, a
         non-positive width, non-ascending lower bounds, or overlaps its
         predecessor; a position has a non-finite
-        weight/duration/total_return; a position's duration falls outside
+        duration/total_return; a position's duration falls outside
         every cell, including a valid gap (the error names the position); or
-        the position weights do not sum to ``1.0`` within tolerance.
+        the position weights do not sum exactly to ``"1"``.
     ValueError
         If ``positions`` or ``table`` is malformed.
 
@@ -608,7 +609,7 @@ def excess_returns(
     >>> from finstack_quant.portfolio import cell_returns_from_reference, excess_returns
     >>> reference = [{"duration": 1.0, "total_return": 0.02}]
     >>> table = cell_returns_from_reference(reference, "UST", {"width": 2.0})
-    >>> positions = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
+    >>> positions = [{"id": "B1", "weight": "1.0", "duration": 1.0, "total_return": 0.03}]
     >>> result = excess_returns(positions, table)
     >>> abs(result.portfolio_excess_return - 0.01) < 1e-12
     True

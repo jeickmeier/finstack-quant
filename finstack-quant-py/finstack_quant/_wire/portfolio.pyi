@@ -28,7 +28,6 @@ from finstack_quant.portfolio import FiCarinoLinkedResult as _host_FiCarinoLinke
 from finstack_quant.portfolio import FiPositionSnapshot as _host_FiPositionSnapshot
 from finstack_quant.portfolio import FiQuote as _host_FiQuote
 from finstack_quant.portfolio import FiQuoteLeg as _host_FiQuoteLeg
-from finstack_quant.portfolio import FiReportingBasis as _host_FiReportingBasis
 from finstack_quant.portfolio import GirrQuoteDelta as _host_GirrQuoteDelta
 from finstack_quant.portfolio import GirrQuoteTarget as _host_GirrQuoteTarget
 from finstack_quant.portfolio import GridAttributionResult as _host_GridAttributionResult
@@ -63,6 +62,7 @@ from finstack_quant.portfolio import ReplayConfig as _host_ReplayConfig
 from finstack_quant.portfolio import ReplayResult as _host_ReplayResult
 from finstack_quant.portfolio import ReplayStep as _host_ReplayStep
 from finstack_quant.portfolio import ReplaySummary as _host_ReplaySummary
+from finstack_quant.portfolio import ReportingBasis as _host_ReportingBasis
 from finstack_quant.portfolio import ScenarioAttributionView as _host_ScenarioAttributionView
 from finstack_quant.portfolio import ScenarioPnl as _host_ScenarioPnl
 from finstack_quant.portfolio import ScenarioPnlBatchItem as _host_ScenarioPnlBatchItem
@@ -162,6 +162,7 @@ from finstack_quant._wire._common import (
     PositionFactorContribution as PositionFactorContribution,
     PositionResidualContribution as PositionResidualContribution,
     PositiveF64Wire as PositiveF64Wire,
+    PrimitiveAggregate as PrimitiveAggregate,
     ProcessSpec as ProcessSpec,
     ResidualContributionSource as ResidualContributionSource,
     ResultsMeta as ResultsMeta,
@@ -927,11 +928,11 @@ class ExcessReturnPosition(TypedDict):
     Realized period total return (decimal, e.g. `0.0225` = 2.25%). Must
     be finite.
     """
-    weight: float
+    weight: DecimalWire
     """
-    Portfolio weight (decimal, e.g. `0.2` = 20%). Across all positions
-    passed to [`excess_returns`] these must sum to `1.0` within
-    `WEIGHT_TOLERANCE`. Must be finite.
+    Exact portfolio weight (decimal string on the wire, e.g. `"0.2"` = 20%).
+    Across all positions passed to [`excess_returns`] these must sum
+    exactly to `1`.
     """
 
 class ExposureCashVmDict(TypedDict):
@@ -1128,9 +1129,10 @@ class FactorBrinsonInput(TypedDict):
     """
     Realized asset returns (decimal, e.g. `0.02` = 2%), length `n_assets`.
     """
-    benchmark_weights: list[float]
+    benchmark_weights: list[DecimalWire]
     """
-    Benchmark weight per asset, length `n_assets`. Must sum to `1.0`.
+    Exact benchmark weight per asset (decimal string on the wire), length
+    `n_assets`. Must sum to `1`.
     """
     exposures: list[float]
     """
@@ -1141,9 +1143,10 @@ class FactorBrinsonInput(TypedDict):
     """
     Factor names, length `n_factors` (defines `n_factors`).
     """
-    portfolio_weights: list[float]
+    portfolio_weights: list[DecimalWire]
     """
-    Portfolio weight per asset, length `n_assets`. Must sum to `1.0`.
+    Exact portfolio weight per asset (decimal string on the wire), length
+    `n_assets`. Must sum to `1`.
     """
 
 class FactorBrinsonResultDict(TypedDict):
@@ -1335,36 +1338,6 @@ class FiQuoteLegDict(TypedDict):
     Stable matching basis of the shock used to measure opening duration.
     """
 
-class FiReportingBasisDict(TypedDict):
-    """
-    The common return, valuation, FX and fee conventions for the two sides.
-    """
-
-    benchmark_series_id: str
-    """
-    Identifier of the benchmark realized return series.
-    """
-    fees: str
-    """
-    Identifier of the common fee treatment.
-    """
-    fx: str
-    """
-    Identifier of the common FX conversion policy.
-    """
-    portfolio_series_id: str
-    """
-    Identifier of the portfolio realized return series.
-    """
-    return_policy: str
-    """
-    Identifier of the common total-return policy, including reinvestment.
-    """
-    valuation: str
-    """
-    Identifier of the common valuation clock, settlement and price basis.
-    """
-
 class FiSectorEffect(TypedDict):
     """
     Per-sector benchmark-relative effects.
@@ -1485,28 +1458,6 @@ class GirrQuoteTargetDict(TypedDict):
     vertex: str
     """
     Qualified regulatory vertex, matching an admitted ordinary GIRR label.
-    """
-
-class GridAttributionConfig(TypedDict):
-    """
-    Period dates, reporting currency, and basis for hierarchical grid attribution.
-    """
-
-    basis: FiReportingBasis
-    """
-    Declared common observation, valuation, FX, and fee basis.
-    """
-    currency: Currency
-    """
-    Reporting currency for returns and weights.
-    """
-    end: DateWire
-    """
-    Closing valuation date strictly after [`start`](Self::start).
-    """
-    start: DateWire
-    """
-    Opening valuation date of the period.
     """
 
 class GridCellEffect(TypedDict):
@@ -2295,44 +2246,6 @@ PortfolioMaterializationSchema: TypeAlias = Literal["finstack_quant.portfolio_ma
 Sole supported portfolio-materialization contract marker.
 """
 
-class PortfolioPrimitiveAggregate(TypedDict):
-    """
-    Net and gross portfolio exposure for one primitive instrument identifier.
-    """
-
-    gross_measures: dict[str, float]
-    """
-    Sum of absolute additive risk by metric.
-    """
-    gross_quantity: float
-    """
-    Sum of absolute primitive path quantities.
-    """
-    gross_value: Money
-    """
-    Sum of absolute primitive path values in portfolio base currency.
-    """
-    instrument_id: Id
-    """
-    Primitive instrument identifier.
-    """
-    instrument_type: str
-    """
-    Canonical primitive instrument type discriminator.
-    """
-    net_measures: dict[str, float]
-    """
-    Algebraic additive risk by metric.
-    """
-    net_quantity: float
-    """
-    Algebraic primitive quantity across all positions and paths.
-    """
-    net_value: Money
-    """
-    Algebraic primitive value in portfolio base currency.
-    """
-
 class PortfolioPrimitivePath(TypedDict):
     """
     One primitive exposure path traced back to its owning portfolio position.
@@ -2818,6 +2731,37 @@ class ReplaySummaryDict(TypedDict):
     Total mark-to-market P&L (end PV minus start PV), excluding paid cashflows.
     """
 
+class ReportingBasisDict(TypedDict):
+    """
+    The common return, valuation, FX and fee conventions for both sides of an
+    attribution comparison.
+    """
+
+    benchmark_series_id: str
+    """
+    Identifier of the benchmark realized return series.
+    """
+    fees: str
+    """
+    Identifier of the common fee treatment.
+    """
+    fx: str
+    """
+    Identifier of the common FX conversion policy.
+    """
+    portfolio_series_id: str
+    """
+    Identifier of the portfolio realized return series.
+    """
+    return_policy: str
+    """
+    Identifier of the common total-return policy, including reinvestment.
+    """
+    valuation: str
+    """
+    Identifier of the common valuation clock, settlement and price basis.
+    """
+
 class RequestedMetricsStandard(TypedDict):
     """
     Standard portfolio metric set only: PV plus `dv01`.
@@ -3056,28 +3000,6 @@ class SectorPeriod(TypedDict):
     sector: str
     """
     Unique, nonblank sector identifier (text and order preserved).
-    """
-
-class SensitivityMatrixJson(TypedDict):
-    """
-    Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
-    """
-
-    base_currency: Currency
-    """
-    Reporting currency of every monetary sensitivity.
-    """
-    data: list[list[float]]
-    """
-    Sensitivities as nested rows, `data[position][factor]`.
-    """
-    factor_ids: list[Id]
-    """
-    Ordered factor identifiers, one per column of `data`.
-    """
-    position_ids: list[str]
-    """
-    Ordered position identifiers, one per row of `data`.
     """
 
 class SkippedMetric(TypedDict):
@@ -3382,12 +3304,12 @@ class AttributeTest(TypedDict):
     Value to compare against.
     """
 
-class BrinsonPeriodConfig(TypedDict):
+class AttributionPeriodConfig(TypedDict):
     """
-    Opening valuation dates, reporting currency, and basis for one Brinson period.
+    Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution.
     """
 
-    basis: FiReportingBasis
+    basis: ReportingBasis
     """
     Declared common observation, valuation, FX, and fee basis.
     """
@@ -3402,6 +3324,61 @@ class BrinsonPeriodConfig(TypedDict):
     start: DateWire
     """
     Opening valuation date of the period.
+    """
+
+class BrinsonAttributionSource(TypedDict):
+    """
+    Period config and sector weights/returns for Brinson-Fachler attribution.
+    """
+
+    config: AttributionPeriodConfig
+    """
+    Reporting window, currency, and methodology basis.
+    """
+    sectors: list[SectorPeriod]
+    """
+    Ordered sector partition inputs.
+    """
+
+class BrinsonPeriodResultDict(TypedDict):
+    """
+    Single-period Brinson-Fachler result.
+
+    Replays [`source`](Self::source) during deserialization and rejects tampered
+    or inconsistent results.
+    """
+
+    benchmark_return: float
+    """
+    Benchmark total return for the period, `Σ_i w_b,i · r_b,i`.
+    """
+    portfolio_return: float
+    """
+    Portfolio total return for the period, `Σ_i w_p,i · r_p,i`.
+    """
+    sectors: list[SectorEffect]
+    """
+    Per-sector effects, in the order supplied.
+    """
+    source: BrinsonAttributionSource
+    """
+    Validated configuration and raw sector observations for replay checks.
+    """
+    total_allocation: float
+    """
+    Sum of allocation effects across sectors.
+    """
+    total_excess_return: float
+    """
+    Active return, `portfolio_return − benchmark_return`.
+    """
+    total_interaction: float
+    """
+    Sum of interaction effects across sectors.
+    """
+    total_selection: float
+    """
+    Sum of selection effects across sectors.
     """
 
 class CandidatePosition(TypedDict):
@@ -3419,6 +3396,44 @@ class CandidatePosition(TypedDict):
     max_weight: float
     min_weight: float
     unit: PositionUnit
+
+class CarinoLinkedAttributionDict(TypedDict):
+    """
+    Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.
+    """
+
+    active_return_compounded: float
+    """
+    Independently compounded active return `G_p − G_b`.
+    """
+    benchmark_return_compounded: float
+    """
+    Geometrically compounded benchmark return `∏_t (1 + r_b,t) − 1`.
+    """
+    linked_allocation: float
+    """
+    Sum of per-sector linked allocation effects.
+    """
+    linked_interaction: float
+    """
+    Sum of per-sector linked interaction effects.
+    """
+    linked_sectors: list[SectorEffect]
+    """
+    Per-sector Carino-smoothed effects summed across periods.
+    """
+    linked_selection: float
+    """
+    Sum of per-sector linked selection effects.
+    """
+    periods: list[BrinsonPeriodResult]
+    """
+    Per-period decompositions in chronological order.
+    """
+    portfolio_return_compounded: float
+    """
+    Geometrically compounded portfolio return `∏_t (1 + r_p,t) − 1`.
+    """
 
 class CreditAllocationSpec(TypedDict):
     """
@@ -3616,7 +3631,7 @@ class FiAttributionConfigDict(TypedDict):
     Configuration for `campisi_attribution`.
     """
 
-    basis: FiReportingBasis
+    basis: ReportingBasis
     """
     Declared common observation, price, FX and fee basis.
     """
@@ -3712,7 +3727,7 @@ class GridAttributionSource(TypedDict):
     """
     Benchmark positions/buckets.
     """
-    config: GridAttributionConfig
+    config: AttributionPeriodConfig
     """
     Reporting window, currency, and methodology basis.
     """
@@ -3913,7 +3928,7 @@ class PortfolioPrimitiveExposureReportDict(TypedDict):
     Portfolio primitive decomposition retaining both path and concentration views.
     """
 
-    aggregates: list[PortfolioPrimitiveAggregate]
+    aggregates: list[PrimitiveAggregate]
     """
     Net and gross aggregates ordered by primitive identifier.
     """
@@ -4174,99 +4189,6 @@ class WeightAllocationResultDict(TypedDict):
     source: WeightAllocationSpec
     """
     Admitted specification, including histories or ordered covariance, for checked replay.
-    """
-
-class BrinsonAttributionSource(TypedDict):
-    """
-    Period config and sector weights/returns for Brinson-Fachler attribution.
-    """
-
-    config: BrinsonPeriodConfig
-    """
-    Reporting window, currency, and methodology basis.
-    """
-    sectors: list[SectorPeriod]
-    """
-    Ordered sector partition inputs.
-    """
-
-class BrinsonPeriodResultDict(TypedDict):
-    """
-    Single-period Brinson-Fachler result.
-
-    Replays [`source`](Self::source) during deserialization and rejects tampered
-    or inconsistent results.
-    """
-
-    benchmark_return: float
-    """
-    Benchmark total return for the period, `Σ_i w_b,i · r_b,i`.
-    """
-    portfolio_return: float
-    """
-    Portfolio total return for the period, `Σ_i w_p,i · r_p,i`.
-    """
-    sectors: list[SectorEffect]
-    """
-    Per-sector effects, in the order supplied.
-    """
-    source: BrinsonAttributionSource
-    """
-    Validated configuration and raw sector observations for replay checks.
-    """
-    total_allocation: float
-    """
-    Sum of allocation effects across sectors.
-    """
-    total_excess_return: float
-    """
-    Active return, `portfolio_return − benchmark_return`.
-    """
-    total_interaction: float
-    """
-    Sum of interaction effects across sectors.
-    """
-    total_selection: float
-    """
-    Sum of selection effects across sectors.
-    """
-
-class CarinoLinkedAttributionDict(TypedDict):
-    """
-    Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.
-    """
-
-    active_return_compounded: float
-    """
-    Independently compounded active return `G_p − G_b`.
-    """
-    benchmark_return_compounded: float
-    """
-    Geometrically compounded benchmark return `∏_t (1 + r_b,t) − 1`.
-    """
-    linked_allocation: float
-    """
-    Sum of per-sector linked allocation effects.
-    """
-    linked_interaction: float
-    """
-    Sum of per-sector linked interaction effects.
-    """
-    linked_sectors: list[SectorEffect]
-    """
-    Per-sector Carino-smoothed effects summed across periods.
-    """
-    linked_selection: float
-    """
-    Sum of per-sector linked selection effects.
-    """
-    periods: list[BrinsonPeriodResult]
-    """
-    Per-period decompositions in chronological order.
-    """
-    portfolio_return_compounded: float
-    """
-    Geometrically compounded portfolio return `∏_t (1 + r_p,t) − 1`.
     """
 
 class CreditAllocationDict(TypedDict):
@@ -5168,8 +5090,6 @@ FiQuote: TypeAlias = _host_FiQuote | FiQuoteDict
 
 FiQuoteLeg: TypeAlias = _host_FiQuoteLeg | FiQuoteLegDict
 
-FiReportingBasis: TypeAlias = _host_FiReportingBasis | FiReportingBasisDict
-
 GirrQuoteDelta: TypeAlias = _host_GirrQuoteDelta | GirrQuoteDeltaDict
 
 GirrQuoteTarget: TypeAlias = _host_GirrQuoteTarget | GirrQuoteTargetDict
@@ -5230,6 +5150,8 @@ ReplayStep: TypeAlias = _host_ReplayStep | ReplayStepDict
 
 ReplaySummary: TypeAlias = _host_ReplaySummary | ReplaySummaryDict
 
+ReportingBasis: TypeAlias = _host_ReportingBasis | ReportingBasisDict
+
 ScenarioAttributionView: TypeAlias = _host_ScenarioAttributionView | ScenarioAttributionViewDict
 
 ScenarioPnl: TypeAlias = _host_ScenarioPnl | ScenarioPnlDict
@@ -5272,10 +5194,10 @@ __all__ = [
     "AttributionFactor",
     "AttributionMeta",
     "AttributionMethod",
+    "AttributionPeriodConfig",
     "BaseVolatility",
     "Book",
     "BrinsonAttributionSource",
-    "BrinsonPeriodConfig",
     "BrinsonPeriodResult",
     "BumpUnits",
     "CFKind",
@@ -5354,7 +5276,6 @@ __all__ = [
     "FiPositionSnapshot",
     "FiQuote",
     "FiQuoteLeg",
-    "FiReportingBasis",
     "FiSectorEffect",
     "ForwardVarianceCurve",
     "FrtbSensitivities",
@@ -5367,7 +5288,6 @@ __all__ = [
     "GirrQuoteRisk",
     "GirrQuoteSource",
     "GirrQuoteTarget",
-    "GridAttributionConfig",
     "GridAttributionResult",
     "GridAttributionSource",
     "GridCarinoLinkedResult",
@@ -5443,7 +5363,6 @@ __all__ = [
     "PortfolioMetrics",
     "PortfolioOptimizationResult",
     "PortfolioOptimizationSpec",
-    "PortfolioPrimitiveAggregate",
     "PortfolioPrimitiveExposureReport",
     "PortfolioPrimitivePath",
     "PortfolioResult",
@@ -5462,6 +5381,7 @@ __all__ = [
     "PositionValue",
     "PositionVolContribution",
     "PositiveF64Wire",
+    "PrimitiveAggregate",
     "ProcessSpec",
     "RatesCurveKind",
     "ReconciliationReport",
@@ -5473,6 +5393,7 @@ __all__ = [
     "ReplayResult",
     "ReplayStep",
     "ReplaySummary",
+    "ReportingBasis",
     "RequestedMetrics",
     "ResidualContributionSource",
     "ResultsMeta",
@@ -5497,7 +5418,6 @@ __all__ = [
     "SeedWire",
     "Seniority",
     "SensitivityBucket",
-    "SensitivityMatrixJson",
     "SensitivityStep",
     "Severity",
     "ShockBasis",

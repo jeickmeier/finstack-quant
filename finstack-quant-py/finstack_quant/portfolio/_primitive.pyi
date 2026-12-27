@@ -6,7 +6,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import PortfolioPrimitiveAggregate, PortfolioPrimitivePath
+from finstack_quant._wire.portfolio import PrimitiveAggregate, PortfolioPrimitivePath
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
@@ -142,13 +142,13 @@ class PortfolioPrimitiveExposureReport(_FactoryOnly):
         ...
 
     @property
-    def aggregates(self) -> list[PortfolioPrimitiveAggregate]:
+    def aggregates(self) -> list[PrimitiveAggregate]:
         """
         Net and gross primitive exposure aggregates ordered by instrument id.
 
         Returns
         -------
-        list[PortfolioPrimitiveAggregate]
+        list[PrimitiveAggregate]
             One wire-shaped dictionary per distinct primitive instrument id across all
             positions, carrying net/gross quantities, base-currency values, and measures.
 

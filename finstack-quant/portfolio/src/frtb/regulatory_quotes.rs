@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// One signed position-level repricing difference for an exact regulatory quote vertex.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RegulatoryQuoteReprice {
     /// Position whose risk is represented, after applying its signed quantity.
     pub position_id: PositionId,

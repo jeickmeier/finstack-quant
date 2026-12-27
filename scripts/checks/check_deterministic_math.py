@@ -71,7 +71,7 @@ OWNERS = {
     ),
     "features": ("timeseries/advanced.rs", "timeseries/ops.rs"),
     "models": ("credit/lgd/workout.rs", "credit/pool/smm.rs", "credit/pool/default/intensity_process.rs"),
-    "portfolio": ("allocation.rs", "carino.rs"),
+    "portfolio": ("allocation/engine.rs", "carino.rs"),
     "scenarios": ("adapters/statements.rs", "horizon.rs"),
     "statements": ("evaluator/formula_dispatch.rs", "forecast/fade.rs", "forecast/statistical.rs"),
     "statements-analytics": (

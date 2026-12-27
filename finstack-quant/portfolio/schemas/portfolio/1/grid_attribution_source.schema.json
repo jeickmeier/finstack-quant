@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "AttributionPeriodConfig": {
+      "additionalProperties": false,
+      "description": "Opening and closing dates, reporting currency, and basis for one\nsingle-period Brinson-Fachler or curve-by-sector grid attribution run.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/ReportingBasis",
+          "description": "Declared common observation, valuation, FX, and fee basis."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "Reporting currency for returns and weights."
+        },
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Closing valuation date strictly after [`start`](Self::start)."
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Opening valuation date of the period."
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "currency",
+        "basis"
+      ],
+      "type": "object"
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -820,9 +849,39 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
-    "FiReportingBasis": {
+    "GridPosition": {
       "additionalProperties": false,
-      "description": "The common return, valuation, FX and fee conventions for the two sides.",
+      "description": "One position (or pre-aggregated bucket) in a duration-cell x sector grid,\nfor one period and one side (portfolio or benchmark).\n\nExact opening decimal weights must sum to `1` across all positions on each\nside. Returns are decimals (`0.02` = 2%).",
+      "properties": {
+        "cell": {
+          "description": "Duration-cell label, such as `\"5.0-5.5\"` for a duration bucket.\nAny string key is accepted independently of how cells were built.",
+          "type": "string"
+        },
+        "sector": {
+          "description": "Sector bucket label within the cell.",
+          "type": "string"
+        },
+        "total_return": {
+          "description": "Realized total return for the period (decimal).",
+          "format": "double",
+          "type": "number"
+        },
+        "weight": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact opening weight as a fraction of the whole side at period start."
+        }
+      },
+      "required": [
+        "cell",
+        "sector",
+        "weight",
+        "total_return"
+      ],
+      "type": "object"
+    },
+    "ReportingBasis": {
+      "additionalProperties": false,
+      "description": "The common return, valuation, FX and fee conventions for both sides of an\nattribution comparison.",
       "properties": {
         "benchmark_series_id": {
           "description": "Identifier of the benchmark realized return series.",
@@ -856,65 +915,6 @@
         "valuation",
         "fx",
         "fees"
-      ],
-      "type": "object"
-    },
-    "GridAttributionConfig": {
-      "additionalProperties": false,
-      "description": "Opening valuation dates, reporting currency, and basis for one grid period.",
-      "properties": {
-        "basis": {
-          "$ref": "#/$defs/FiReportingBasis",
-          "description": "Declared common observation, valuation, FX, and fee basis."
-        },
-        "currency": {
-          "$ref": "#/$defs/Currency",
-          "description": "Reporting currency for returns and weights."
-        },
-        "end": {
-          "$ref": "#/$defs/DateWire",
-          "description": "Closing valuation date strictly after [`start`](Self::start)."
-        },
-        "start": {
-          "$ref": "#/$defs/DateWire",
-          "description": "Opening valuation date of the period."
-        }
-      },
-      "required": [
-        "start",
-        "end",
-        "currency",
-        "basis"
-      ],
-      "type": "object"
-    },
-    "GridPosition": {
-      "additionalProperties": false,
-      "description": "One position (or pre-aggregated bucket) in a duration-cell x sector grid,\nfor one period and one side (portfolio or benchmark).\n\nExact opening decimal weights must sum to `1` across all positions on each\nside. Returns are decimals (`0.02` = 2%).",
-      "properties": {
-        "cell": {
-          "description": "Duration-cell label, such as `\"5.0-5.5\"` for a duration bucket.\nAny string key is accepted independently of how cells were built.",
-          "type": "string"
-        },
-        "sector": {
-          "description": "Sector bucket label within the cell.",
-          "type": "string"
-        },
-        "total_return": {
-          "description": "Realized total return for the period (decimal).",
-          "format": "double",
-          "type": "number"
-        },
-        "weight": {
-          "$ref": "#/$defs/DecimalWire",
-          "description": "Exact opening weight as a fraction of the whole side at period start."
-        }
-      },
-      "required": [
-        "cell",
-        "sector",
-        "weight",
-        "total_return"
       ],
       "type": "object"
     }
@@ -989,7 +989,7 @@
       "type": "array"
     },
     "config": {
-      "$ref": "#/$defs/GridAttributionConfig",
+      "$ref": "#/$defs/AttributionPeriodConfig",
       "description": "Reporting window, currency, and methodology basis."
     },
     "portfolio": {

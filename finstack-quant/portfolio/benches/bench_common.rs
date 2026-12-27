@@ -1364,7 +1364,7 @@ fn attribution_book(portfolio: Portfolio, num_positions: usize) -> Portfolio {
         .base_currency(portfolio.base_currency)
         .as_of(portfolio.as_of);
 
-    for entity in portfolio.entities.values().cloned() {
+    for entity in portfolio.entities().values().cloned() {
         builder = builder.entity(entity);
     }
 

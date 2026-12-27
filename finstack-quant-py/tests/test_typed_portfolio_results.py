@@ -61,7 +61,7 @@ def _brinson_sectors() -> list[dict[str, Any]]:
 
 
 def _campisi_period(start: str = "2025-01-01", end: str = "2025-03-15") -> pf.FiAttributionResult:
-    basis = pf.FiReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "native USD", "net of fees")
+    basis = pf.ReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "native USD", "net of fees")
     config = pf.FiAttributionConfig(start, end, "USD", basis, ["CORP", "GOVT"])
     mark = Money(80, "USD")
     coupon = Money(5, "USD")
@@ -99,8 +99,8 @@ _FACTOR_BRINSON_INPUT = {
     "asset_returns": [0.02],
     "exposures": [1.0],
     "factor_names": ["Market"],
-    "portfolio_weights": [1.0],
-    "benchmark_weights": [1.0],
+    "portfolio_weights": ["1.0"],
+    "benchmark_weights": ["1.0"],
 }
 
 
@@ -356,8 +356,8 @@ def test_cell_returns_from_curves_returns_typed_table() -> None:
 def test_excess_returns_returns_typed_result() -> None:
     table = _reference_table()
     positions = [
-        {"id": "B1", "weight": 0.5, "duration": 0.5, "total_return": 0.03},
-        {"id": "B2", "weight": 0.5, "duration": 1.5, "total_return": 0.025},
+        {"id": "B1", "weight": "0.5", "duration": 0.5, "total_return": 0.03},
+        {"id": "B2", "weight": "0.5", "duration": 1.5, "total_return": 0.025},
     ]
 
     result = pf.excess_returns(positions, table)

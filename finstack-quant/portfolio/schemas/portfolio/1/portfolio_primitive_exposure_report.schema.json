@@ -838,65 +838,6 @@
       ],
       "type": "object"
     },
-    "PortfolioPrimitiveAggregate": {
-      "additionalProperties": false,
-      "description": "Net and gross portfolio exposure for one primitive instrument identifier.",
-      "properties": {
-        "gross_measures": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "description": "Sum of absolute additive risk by metric.",
-          "type": "object"
-        },
-        "gross_quantity": {
-          "description": "Sum of absolute primitive path quantities.",
-          "format": "double",
-          "type": "number"
-        },
-        "gross_value": {
-          "$ref": "#/$defs/Money",
-          "description": "Sum of absolute primitive path values in portfolio base currency."
-        },
-        "instrument_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Primitive instrument identifier."
-        },
-        "instrument_type": {
-          "description": "Canonical primitive instrument type discriminator.",
-          "type": "string"
-        },
-        "net_measures": {
-          "additionalProperties": {
-            "format": "double",
-            "type": "number"
-          },
-          "description": "Algebraic additive risk by metric.",
-          "type": "object"
-        },
-        "net_quantity": {
-          "description": "Algebraic primitive quantity across all positions and paths.",
-          "format": "double",
-          "type": "number"
-        },
-        "net_value": {
-          "$ref": "#/$defs/Money",
-          "description": "Algebraic primitive value in portfolio base currency."
-        }
-      },
-      "required": [
-        "instrument_id",
-        "instrument_type",
-        "net_quantity",
-        "gross_quantity",
-        "net_value",
-        "gross_value",
-        "net_measures",
-        "gross_measures"
-      ],
-      "type": "object"
-    },
     "PortfolioPrimitivePath": {
       "additionalProperties": false,
       "description": "One primitive exposure path traced back to its owning portfolio position.",
@@ -946,6 +887,65 @@
         "quantity",
         "value",
         "measures"
+      ],
+      "type": "object"
+    },
+    "PrimitiveAggregate": {
+      "additionalProperties": false,
+      "description": "Net and gross exposure aggregated by primitive instrument identifier.",
+      "properties": {
+        "gross_measures": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Sum of absolute path risk by metric.",
+          "type": "object"
+        },
+        "gross_quantity": {
+          "description": "Sum of absolute path quantities.",
+          "format": "double",
+          "type": "number"
+        },
+        "gross_value": {
+          "$ref": "#/$defs/Money",
+          "description": "Sum of absolute reporting-currency path values."
+        },
+        "instrument_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Primitive instrument identifier."
+        },
+        "instrument_type": {
+          "description": "Canonical primitive instrument type discriminator.",
+          "type": "string"
+        },
+        "net_measures": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Algebraic additive risk by metric.",
+          "type": "object"
+        },
+        "net_quantity": {
+          "description": "Algebraic sum of path quantities.",
+          "format": "double",
+          "type": "number"
+        },
+        "net_value": {
+          "$ref": "#/$defs/Money",
+          "description": "Algebraic reporting-currency value."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "instrument_type",
+        "net_quantity",
+        "gross_quantity",
+        "net_value",
+        "gross_value",
+        "net_measures",
+        "gross_measures"
       ],
       "type": "object"
     }
@@ -1003,7 +1003,7 @@
     "aggregates": {
       "description": "Net and gross aggregates ordered by primitive identifier.",
       "items": {
-        "$ref": "#/$defs/PortfolioPrimitiveAggregate"
+        "$ref": "#/$defs/PrimitiveAggregate"
       },
       "type": "array"
     },

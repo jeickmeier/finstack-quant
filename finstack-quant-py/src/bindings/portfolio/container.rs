@@ -242,10 +242,10 @@ impl PyPortfolio {
         self.inner.positions().len()
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.positions_table")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio.to_positions_table")]
     #[pyo3(text_signature = "($self)")]
-    fn positions_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.positions_table().map_err(core_to_py)?)
+    fn to_positions_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_positions_table().map_err(core_to_py)?)
     }
 
     fn __repr__(&self) -> String {

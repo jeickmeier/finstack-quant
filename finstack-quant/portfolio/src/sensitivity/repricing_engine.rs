@@ -4,13 +4,13 @@ use super::delta_engine::{bump_factor_market, validate_position_weights};
 use super::routing::{
     FactorRepricingPlan, factor_bump, mapping_bumps_fx, reject_factors_without_exposure,
 };
+use crate::{Error, Result};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, FactorId, MarketMapping};
 use finstack_quant_valuations::instruments::Instrument;
 
@@ -66,7 +66,7 @@ impl FactorPnlProfile {
                 row.len() != self.position_ids.len() || row.iter().any(|value| !value.is_finite())
             })
         {
-            return Err(Error::Validation(
+            return Err(Error::invalid_input(
                 "factor P&L profile requires unique position IDs, finite values, a finite nonzero bump size, and matching axes"
                     .to_string(),
             ));
@@ -134,19 +134,19 @@ impl ScenarioGrid {
     ///   must be in `3..=1001`.
     pub fn new(n_points: usize) -> Result<Self> {
         if n_points > Self::MAX_POINTS {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "ScenarioGrid accepts at most {} points, got {n_points}",
                 Self::MAX_POINTS,
             )));
         }
         if n_points < Self::MIN_POINTS {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "ScenarioGrid requires at least {} points for central-difference delta extraction, got {n_points}",
                 Self::MIN_POINTS,
             )));
         }
         if n_points.is_multiple_of(2) {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "ScenarioGrid requires an odd number of points for a symmetric grid, got {n_points}"
             )));
         }
@@ -167,7 +167,7 @@ impl ScenarioGrid {
 /// [`Self::compute_pnl_profiles`] evaluates each configured shift; first-order
 /// sensitivity extraction belongs to [`super::DeltaBasedEngine`].
 #[derive(Debug, Clone)]
-pub struct FullRepricingEngine {
+pub(crate) struct FullRepricingEngine {
     bump_config: BumpSizeConfig,
     scenario_grid: ScenarioGrid,
 }
@@ -230,7 +230,7 @@ impl FullRepricingEngine {
             .fold(0.0_f64, |max, shift| max.max(shift.abs()));
         let largest_move = (unit_fraction * max_shift).abs();
         if !largest_move.is_finite() || largest_move >= 1.0 {
-            return Err(Error::Validation(format!(
+            return Err(Error::invalid_input(format!(
                 "factor '{}': the P&L-profile grid reaches a {:.0}% move (shift {max_shift} × \
                  bump {bump_size} {bump_units:?}); a multiplicative spot, price-curve, or FX move \
                  of 100% or more leaves no positive price. Use fewer grid points or a smaller bump.",
@@ -257,7 +257,7 @@ impl FullRepricingEngine {
             .map(|(position_id, instrument, _)| {
                 let pv = crate::fx::raw_pv_in_base(*instrument, market, as_of, base_currency)?;
                 if !pv.is_finite() {
-                    return Err(Error::Validation(format!(
+                    return Err(Error::invalid_input(format!(
                         "non-finite base PV for position '{position_id}' ({pv})"
                     )));
                 }
@@ -336,7 +336,7 @@ impl FullRepricingEngine {
                             let pv = crate::fx::raw_pv_in_base(*instrument, &bumped_market, as_of, base_currency)?;
                             if !pv.is_finite() {
                                 let position_id = &positions[position_idx].0;
-                                return Err(Error::Validation(format!(
+                                return Err(Error::invalid_input(format!(
                                     "non-finite bumped PV for position '{position_id}' on factor '{}' at shift {shift} ({pv})",
                                     factor.id.as_str()
                                 )));
@@ -344,7 +344,7 @@ impl FullRepricingEngine {
                             let pnl = (pv - base_pvs[position_idx]) * *weight;
                             if !pnl.is_finite() {
                                 let position_id = &positions[position_idx].0;
-                                return Err(Error::Validation(format!(
+                                return Err(Error::invalid_input(format!(
                                     "non-finite weighted P&L for position '{position_id}' on factor '{}' at shift {shift} ({pnl}); check the position weight and bumped PV difference",
                                     factor.id.as_str()
                                 )));

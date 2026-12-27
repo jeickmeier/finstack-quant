@@ -2760,6 +2760,28 @@ Recovery rates vary significantly by position in the capital structure.
 These classes align with rating agency (Moody's, S&P) reporting categories.
 """
 
+class SensitivityMatrixJson(TypedDict):
+    """
+    Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
+    """
+
+    base_currency: Currency
+    """
+    Reporting currency of every monetary sensitivity.
+    """
+    data: list[list[float]]
+    """
+    Sensitivities as nested rows, `data[position][factor]`.
+    """
+    factor_ids: list[Id]
+    """
+    Ordered factor identifiers, one per column of `data`.
+    """
+    position_ids: list[str]
+    """
+    Ordered position identifiers, one per row of `data`.
+    """
+
 class SimulatedPathsDict(TypedDict):
     """
     Results from Monte Carlo path simulation.
@@ -4637,6 +4659,7 @@ __all__ = [
     "SeedWire",
     "SeniorityCalibration",
     "SeniorityClass",
+    "SensitivityMatrixJson",
     "SeriesAuthority",
     "SettlementSource",
     "SimulatedPaths",

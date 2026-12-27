@@ -12,6 +12,7 @@ use finstack_quant_factor::risk::RiskDecomposition;
 
 /// Aggregated credit risk grouped by hierarchy level.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreditVolReport {
     /// Total risk under the selected measure.
     pub total: f64,
@@ -29,6 +30,7 @@ pub struct CreditVolReport {
 
 /// Aggregated risk contribution for one hierarchy level.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LevelVolContribution {
     /// Hierarchy level name: the level's dimension key (`"rating"`,
     /// `"region"`, `"sector"` or a custom dimension's own key), matching
@@ -42,6 +44,7 @@ pub struct LevelVolContribution {
 
 /// Position-level credit risk breakdown.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PositionVolContribution {
     /// Portfolio position identifier.
     pub position_id: PositionId,

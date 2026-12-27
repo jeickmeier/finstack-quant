@@ -12949,10 +12949,10 @@ export interface PortfolioNamespace {
   /**
    * Compute a single-period Brinson-Fachler attribution from sector JSON.
    *
-   * Accepts an array of `SectorPeriod` objects and a `BrinsonPeriodConfig`
+   * Accepts an array of `SectorPeriod` objects and an `AttributionPeriodConfig`
    * reporting window/basis, and returns a structured `BrinsonPeriodResult`.
    * @param sectors - Array (or JSON text) of `SectorPeriod` objects with decimal-string weights summing exactly to `"1"` on each side.
-   * @param config - `BrinsonPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
+   * @param config - `AttributionPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
    *
    * # Errors
    *
@@ -13104,15 +13104,15 @@ export interface PortfolioNamespace {
    * from the general level/shape move of the base curve. Returns a structured
    * `ExcessReturnResult` object with per-position and portfolio-level totals.
    *
-   * @param positions - Canonical JSON array of `ExcessReturnPosition` objects (`id`, `weight`, `duration`, `total_return`); weights must sum to 1.
+   * @param positions - Canonical JSON array of `ExcessReturnPosition` objects (`id`, `weight`, `duration`, `total_return`); `weight` is an exact decimal string and weights must sum exactly to `"1"`.
    * @param table - Canonical JSON `DurationCellTable`; `JSON.stringify` the structured table returned by `cellReturnsFromReference` or `cellReturnsFromCurves`.
    *
    * # Errors
    *
    * Throws a JavaScript exception if either JSON input is malformed, the cell
    * table is invalid, a position is invalid or falls in no cell, position
-   * weights do not sum to one, or the result cannot be converted to a JavaScript
-   * value.
+   * weights do not sum exactly to `"1"`, or the result cannot be converted to a
+   * JavaScript value.
    * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
    */
   readonly excessReturns: typeof wasm.excessReturns;
@@ -13125,7 +13125,7 @@ export interface PortfolioNamespace {
    * per (cell, sector) in widened rational arithmetic.
    * @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) with decimal-string weights summing exactly to `"1"`.
    * @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same exact weight-sum requirement.
-   * @param config - `GridAttributionConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
+   * @param config - `AttributionPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
    *
    * # Errors
    *
@@ -13164,7 +13164,7 @@ export interface PortfolioNamespace {
    * caller-supplied benchmark factor-return vector. Returns a structured
    * `FactorBrinsonResult` object with `allocation`, `selection`, and their
    * per-factor / per-asset breakdowns.
-   * @param input - Canonical JSON `FactorBrinsonInput` with `asset_ids`, `asset_returns`, `exposures` (row-major n_assets x n_factors), `factor_names`, `portfolio_weights` and `benchmark_weights`; each weight vector must sum to 1.
+   * @param input - Canonical JSON `FactorBrinsonInput` with `asset_ids`, `asset_returns`, `exposures` (row-major n_assets x n_factors), `factor_names`, `portfolio_weights` and `benchmark_weights`; each weight vector holds exact decimal strings summing to `"1"`.
    * @param factorReturns - Caller-supplied benchmark factor returns `f_b` as a `number[]` or `Float64Array`, length `input.factor_names`; the `Float64Array` returned by `analytics.constrainedLeastSquares` can be passed directly.
    *
    * # Errors
@@ -13172,8 +13172,9 @@ export interface PortfolioNamespace {
    * Throws a `FinstackError` (kind `validation`) if `input` is malformed, the
    * asset or factor sets are empty, `asset_ids` or `factor_names` contain blank
    * or duplicate labels, dimensions disagree or `n_assets * n_factors`
-   * overflows, any value is non-finite, either weight vector does not sum to
-   * one, or benchmark factor completeness is outside tolerance; a
+   * overflows, any return or exposure is non-finite, either decimal weight
+   * vector does not sum exactly to `"1"`, or benchmark factor completeness is
+   * outside tolerance; a
    * `FinstackError` (kind `computation`) if finite inputs overflow intermediate
    * or output quantities or benchmark/active-return closure exceeds tolerance;
    * or a JavaScript exception if the result cannot be converted to a JavaScript

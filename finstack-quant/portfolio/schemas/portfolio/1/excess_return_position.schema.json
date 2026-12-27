@@ -1,4 +1,11 @@
 {
+  "$defs": {
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/excess_return_position.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -8,7 +15,7 @@
       "duration": 4.6,
       "id": "ACME 4.25 2030",
       "total_return": 0.0112,
-      "weight": 0.6
+      "weight": "0.6"
     }
   ],
   "properties": {
@@ -27,9 +34,8 @@
       "type": "number"
     },
     "weight": {
-      "description": "Portfolio weight (decimal, e.g. `0.2` = 20%). Across all positions\npassed to [`excess_returns`] these must sum to `1.0` within\n`WEIGHT_TOLERANCE`. Must be finite.",
-      "format": "double",
-      "type": "number"
+      "$ref": "#/$defs/DecimalWire",
+      "description": "Exact portfolio weight (decimal string on the wire, e.g. `\"0.2\"` = 20%).\nAcross all positions passed to [`excess_returns`] these must sum\nexactly to `1`."
     }
   },
   "required": [

@@ -8,7 +8,7 @@ use crate::bindings::macros::{
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, portfolio_to_py};
-use finstack_quant_portfolio::{CreditAllocation, CreditAllocationSpec};
+use finstack_quant_portfolio::credit_decision::{CreditAllocation, CreditAllocationSpec};
 use pyo3::prelude::*;
 use pyo3::types::PyAny;
 
@@ -93,7 +93,7 @@ fn credit_allocation<'py>(
     }
     let normalized = super::parse::materialize_mappings(py, spec, "CreditAllocationSpec")?;
     let spec: CreditAllocationSpec = py_to_serde(py, &normalized, "CreditAllocationSpec")?;
-    py.detach(|| finstack_quant_portfolio::credit_allocation(&spec))
+    py.detach(|| finstack_quant_portfolio::credit_decision::credit_allocation(&spec))
         .map(|inner| PyCreditAllocation { inner })
         .map_err(portfolio_to_py)
 }

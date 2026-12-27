@@ -384,16 +384,20 @@ impl Position {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn scale_value(&self, value: Money) -> finstack_quant_core::Result<Money> {
+    pub fn scale_value(&self, value: Money) -> crate::Result<Money> {
         if let PositionUnit::Notional(Some(notional_currency)) = self.unit
             && notional_currency != value.currency()
         {
             return Err(finstack_quant_core::Error::CurrencyMismatch {
                 expected: notional_currency,
                 actual: value.currency(),
-            });
+            }
+            .into());
         }
-        Money::from_model_value(value.amount() * self.scale_factor(), value.currency())
+        Ok(Money::from_model_value(
+            value.amount() * self.scale_factor(),
+            value.currency(),
+        )?)
     }
 
     /// Unit-aware scale factor applied to instrument P&L or PV.
@@ -712,10 +716,10 @@ mod tests {
             .expect_err("Notional(Some(EUR)) must reject USD value");
         assert!(matches!(
             mismatch,
-            finstack_quant_core::Error::CurrencyMismatch {
+            crate::Error::Core(finstack_quant_core::Error::CurrencyMismatch {
                 expected: Currency::EUR,
                 actual: Currency::USD
-            }
+            })
         ));
 
         let matched = eur_notional

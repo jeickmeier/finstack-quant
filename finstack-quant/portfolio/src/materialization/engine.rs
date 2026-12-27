@@ -266,21 +266,20 @@ impl Portfolio {
                 !artifact.dependencies.credit_index_ids.is_empty(),
             );
         }
-        let mut portfolio = Portfolio {
-            id: bundle.portfolio.id,
-            name: bundle.portfolio.name,
-            base_currency: bundle.portfolio.base_currency,
-            as_of: bundle.portfolio.as_of,
-            entities: bundle.portfolio.entities,
-            positions,
-            position_index: FxHashMap::default(),
-            dependency_index: DependencyIndex::default(),
-            books: bundle.portfolio.books,
-            tags: bundle.portfolio.tags,
-            meta: bundle.portfolio.meta,
-            evaluation_state_id: 0,
-        };
-        portfolio.install_indices(dependency_index);
+        let portfolio = Portfolio::from_parts_with_dependency_index(
+            crate::portfolio::PortfolioParts {
+                id: bundle.portfolio.id,
+                name: bundle.portfolio.name,
+                base_currency: bundle.portfolio.base_currency,
+                as_of: bundle.portfolio.as_of,
+                entities: bundle.portfolio.entities,
+                positions,
+                books: bundle.portfolio.books,
+                tags: bundle.portfolio.tags,
+                meta: bundle.portfolio.meta,
+            },
+            dependency_index,
+        );
         if let Err(error) = portfolio.validate() {
             diagnostics.push_bounded(
                 limits,
@@ -422,10 +421,10 @@ impl Portfolio {
 
         let mut instruments = Vec::new();
         let mut artifact_id_by_hash: FxHashMap<String, String> = FxHashMap::default();
-        let mut positions = Vec::with_capacity(self.positions.len());
-        let books = self.books.clone();
+        let mut positions = Vec::with_capacity(self.positions().len());
+        let books = self.books().clone();
 
-        for position in &self.positions {
+        for position in self.positions() {
             let instrument_json = instrument_json_of(position.instrument.as_ref()).ok_or_else(|| {
                 Error::invalid_input(format!(
                     "instrument '{}' on position '{}' does not support materialization serialization",
@@ -471,7 +470,7 @@ impl Portfolio {
                 name: self.name.clone(),
                 base_currency: self.base_currency,
                 as_of: self.as_of,
-                entities: self.entities.clone(),
+                entities: self.entities().clone(),
                 books,
                 tags: self.tags.clone(),
                 meta: self.meta.clone(),

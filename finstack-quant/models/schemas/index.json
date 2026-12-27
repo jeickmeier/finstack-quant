@@ -37,6 +37,15 @@
       "type_name": "FactorModelConfigEnvelope"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
+      "bytes": 22483,
+      "kind": "output",
+      "path": "schemas/factor_model/1/sensitivity_matrix_json.schema.json",
+      "summary": "Canonical wire form of a factor-sensitivity matrix, shared by both hosts.",
+      "title": "SensitivityMatrixJson",
+      "type_name": "SensitivityMatrixJson"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/almgren_chriss_model.schema.json",
       "bytes": 1021,
       "kind": "input",

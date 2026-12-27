@@ -37,6 +37,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Report from reconciling an attribution's effect buckets against its total.",
   "examples": [
     {
