@@ -14,14 +14,15 @@ Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTUR
 ## Position in the stack
 
 A bindings-facing leaf. Depends on `finstack-quant-core` (plus `serde` / `serde_json` /
-`schemars` for the JSON entry points); no other domain crate depends on it. Its only consumers are the umbrella crate, which re-exports it
+`schemars` for the JSON entry points and `time` for timestamp keys); no other domain crate depends on it. Its only consumers are the umbrella crate, which re-exports it
 as `finstack_quant::features`, and the two binding crates
 `finstack-quant-py` and `finstack-quant-wasm`.
 
-There is no financial-domain type here: no `Money`, no `Date`, no currency or
-day-count handling. Keys are opaque `String`s sorted lexicographically, so
-callers pass ISO-8601 dates (or any other lexicographically ordered key) as
-strings. Errors are `finstack_quant_core::Error`; the crate defines no error
+There is no financial-domain type here: no `Money`, no currency or day-count
+handling. Keys are opaque `String`s sorted lexicographically, so callers pass
+ISO-8601 dates (or any other lexicographically ordered key) as strings.
+`datetime_order_key` and `naive_datetime_order_key` format native timestamps
+in years 0001 through 9999 as such keys. Errors are `finstack_quant_core::Error`; the crate defines no error
 type of its own.
 
 ## Public API
@@ -72,7 +73,7 @@ tie-break), and applies `op` within the group.
 | `exponential_decay_weights` | `window` (1), `half_life` (required) | Current row's normalized exponential-decay weight |
 | `ewma_mean` | `span` (required) | Pandas-span EWMA mean of a **return** series (`alpha = 2 / (span + 1)`) |
 | `ewma_vol` | `span` (required) | Centered pandas-span EWMA volatility of a **return** series; first finite observation is `None` |
-| `ewma_zscore` | `span` (required) | `(x - ewma_mean) / ewma_vol` on the same shared state; `0.0` when vol is missing |
+| `ewma_zscore` | `span` (required) | `(x - ewma_mean) / ewma_vol` on the same shared state; `None` on the first finite observation, `0.0` for constant data |
 
 Notes:
 
@@ -83,7 +84,9 @@ Notes:
   minimum: `rolling_std`, `rolling_zscore`, `rolling_slope`, and
   `rolling_sharpe` require at least 2 finite points; `rolling_skew` requires
   at least 3 (Fisher G1); `rolling_kurtosis` requires at least 4 (Fisher G2).
-  Zero-variance windows emit `0.0`.
+  Constant windows emit `0.0` for `rolling_std`, `rolling_zscore` and
+  `rolling_slope`, and `None` for `rolling_sharpe`, `rolling_skew` and
+  `rolling_kurtosis`, which have no value without dispersion.
 - `drawdown` expects a positive level series (e.g. cumulative value); it reports
   `value / running_peak - 1` and yields `None` for non-positive inputs.
 - `rolling_sharpe` is a period feature `(mean - risk_free) / sample_std` on a
@@ -94,9 +97,9 @@ Notes:
   (span + 1)`), not a RiskMetrics `lambda`. Pass **returns**, not prices.
   `ewma_mean`, `ewma_vol`, and `ewma_zscore` share one `adjust=False`
   centered, biased variance recursion (`ignore_na=True`, `bias=True` for
-  pandas variance comparisons); missing rows skip without decaying. The first finite observation has mean `x`, variance `0` (vol is
-  `None`, z-score is `0.0`). After two finite observations, a constant series
-  has volatility `0.0`; z-scores are zero when volatility is zero.
+  pandas variance comparisons); missing rows skip without decaying. The first
+  finite observation has mean `x`; volatility and z-score are `None`. From the
+  second finite observation, a constant series has volatility and z-score `0.0`.
 
 ## Cross-sectional operations
 
@@ -327,14 +330,14 @@ operation names to those selectors and call the same canonical functions.
 
 ## Tests
 
-[`tests/features/transforms.rs`](tests/features/transforms.rs) is the single integration suite; it
-covers every op in the tables above plus the validation errors. Criterion
-targets live under [`benches/`](benches).
+The integration suite is one test binary with its modules in
+[`tests/features/`](tests/features); shared reference values are in
+[`tests/data/`](tests/data). Criterion targets live under [`benches/`](benches).
 
 ## Verification
 
 ```bash
-mise run rust-lint-crate -- finstack-quant-features --all-features
+mise run rust-lint-crate -- finstack-quant-features
 mise run rust-test-crate -- finstack-quant-features
 ```
 

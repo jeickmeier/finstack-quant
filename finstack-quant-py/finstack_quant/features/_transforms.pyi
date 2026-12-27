@@ -82,8 +82,8 @@ def transform_timeseries(
     two finite observations. ``ewma_mean``, ``ewma_vol``, and
     ``ewma_zscore`` expect a **return** series and share one pandas
     ``adjust=False`` centered-variance recursion. The first finite
-    observation has vol ``None`` and z-score ``0.0``. After two finite rows,
-    constant series have volatility ``0.0``. Variance is biased, equivalent
+    observation has vol and z-score ``None``. After two finite rows,
+    constant series have volatility and z-score ``0.0``. Variance is biased, equivalent
     to ``adjust=False, ignore_na=True, bias=True`` on observed rows. Missing
     rows skip without decaying. Rolling slope is measured per row position,
     retaining missing-row gaps. ``rolling_sharpe`` is a period feature
