@@ -8,6 +8,7 @@ mod effects;
 mod hierarchy;
 mod instrument_shocks;
 pub(crate) mod runner;
+mod tables;
 pub(crate) mod types;
 
 #[cfg(test)]
