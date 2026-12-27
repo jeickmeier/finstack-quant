@@ -31,4 +31,4 @@ and then by name in the current tree; do not follow the line numbers.
 
 Follow [ADR 0039](../../decisions/standards/0039-behavior-and-invariant-tests.md)
 for every test and fixture. Keep CI infrastructure measurements in the
-[Tier 3 remainder](CI-SPEEDUP-TIER3-REMAINDER.md).
+[Tier 3 closeout](../complete/CI-SPEEDUP-TIER3-REMAINDER.md).

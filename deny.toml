@@ -68,6 +68,9 @@ deny = []
 # Skip duplicate version check for transitive dependencies we don't control.
 # Each entry below is a duplicate that exists only inside upstream crates;
 # no workspace crate selects either version directly:
+# - syn 1.0: pulled by clarabel 0.11.1 through derive_builder 0.11 and
+#   darling 0.14, used by curve_fit and econ. Unifying needs clarabel to
+#   remove derive_builder 0.11 upstream.
 # - syn 2.0: the legacy proc-macro ecosystem (pyo3 0.29, wasm-bindgen,
 #   strum_macros, tracing-attributes, icu derives). syn 3.0 is used by the
 #   migrated crates (serde_derive, schemars_derive, thiserror-impl,
@@ -78,6 +81,7 @@ deny = []
 # Skip the older copy of each pair; a duplicate of any other crate, or a
 # third version of these, still warns.
 skip = [
+    { name = "syn", version = "1.0" },
     { name = "syn", version = "2.0" },
     { name = "web-time", version = "0.2" },
 ]

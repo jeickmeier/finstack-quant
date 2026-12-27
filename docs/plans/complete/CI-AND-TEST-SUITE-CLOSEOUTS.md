@@ -2,8 +2,9 @@
 
 **Status:** Complete for the specific changes below. Performance,
 coverage and release policy that still need evidence are tracked in the
-[CI remainder](../todo/CI-SPEEDUP-TIER3-REMAINDER.md) and
-[test-suite remainder](../todo/TEST-SUITE-REMAINDER.md).
+[test-suite remainder](../todo/TEST-SUITE-REMAINDER.md). The
+[Tier 3 CI closeout](CI-SPEEDUP-TIER3-REMAINDER.md) records the final CI
+dispositions and measurement limits.
 
 | Original work | Delivered outcome | Evidence |
 | --- | --- | --- |
