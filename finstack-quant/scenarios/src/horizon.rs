@@ -187,6 +187,13 @@ pub fn horizon_breakeven(
                 .into(),
         ));
     }
+    scenario.validate()?;
+    let mut analyzer =
+        HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
+    if let Some(calendar_id) = calendar_id {
+        analyzer = analyzer.with_calendar_id(calendar_id);
+    }
+    analyzer.resolve_calendar()?;
     let expanded =
         expand_hierarchy_operations(&scenario.operations, market, scenario.resolution_mode)?;
     for operation in expanded.operations.iter() {
@@ -215,11 +222,6 @@ pub fn horizon_breakeven(
             }
             _ => {}
         }
-    }
-    let mut analyzer =
-        HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
-    if let Some(calendar_id) = calendar_id {
-        analyzer = analyzer.with_calendar_id(calendar_id);
     }
     let at = |shift_bp: f64| -> crate::Result<HorizonResult> {
         let mut trial = scenario.clone();
@@ -391,6 +393,7 @@ impl HorizonAnalysis {
         as_of_t0: Date,
         scenario: &ScenarioSpec,
     ) -> crate::Result<HorizonResult> {
+        scenario.validate()?;
         if let Some(op) = scenario
             .operations
             .iter()
@@ -406,24 +409,6 @@ impl HorizonAnalysis {
 
         let calendar = self.resolve_calendar()?;
         let mut market_t1 = market_t0.clone();
-        if let Some((period, mode)) = scenario.operations.iter().find_map(|op| match op {
-            OperationSpec::TimeRollForward {
-                period, roll_mode, ..
-            } => Some((period, *roll_mode)),
-            _ => None,
-        }) {
-            let (horizon_date, _) =
-                crate::adapters::time_roll::resolve_roll_dates(as_of_t0, period, mode, calendar)?;
-            if horizon_date > as_of_t0 {
-                let observations = instrument.projected_fixing_observations(market_t0, as_of_t0)?;
-                market_t1 = finstack_quant_cashflows::fixings::materialize_fixings(
-                    market_t0,
-                    &observations,
-                    as_of_t0,
-                    horizon_date,
-                )?;
-            }
-        }
         let mut ctx = ExecutionContext {
             market: &mut market_t1,
             model: None,
@@ -432,7 +417,9 @@ impl HorizonAnalysis {
             as_of: as_of_t0,
         };
 
-        let scenario_report = self.engine.apply(scenario, &mut ctx)?;
+        let scenario_report =
+            self.engine
+                .apply_with_fixing_instrument(scenario, &mut ctx, instrument.as_ref())?;
         let as_of_t1 = ctx.as_of;
 
         let diff_days = (as_of_t1 - as_of_t0).whole_days();

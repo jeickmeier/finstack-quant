@@ -256,104 +256,126 @@ pub(crate) fn update_rate_from_binding(
         BusinessDayConvention::Unadjusted
     };
 
-    if let Ok(curve) = market.get_discount(curve_id) {
-        let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
-        let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-        let tenor_years = tenor
-            .to_years_with_context(
+    let disc_err = match market.get_discount(curve_id) {
+        Ok(curve) => {
+            let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
+            let (tenor, tenor_years) = resolve_binding_tenor(
+                binding,
+                "discount",
+                curve.base_date(),
+                curve.day_count(),
+                curve.knots().last().copied(),
+                calendar,
+                roll,
+            )?;
+            let zero = curve.zero_rate(
+                tenor_years,
+                finstack_quant_core::math::Compounding::Continuous,
+            )?;
+            let output_years = tenor.to_years_with_context(
                 curve.base_date(),
                 calendar,
                 roll,
-                curve.day_count(),
+                effective_day_count,
                 finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .map_err(|e| Error::Internal(e.to_string()))?;
-
-        if let Some(&max_t) = curve.knots().last()
-            && tenor_years > max_t + 1e-8
-        {
-            return Err(Error::Validation(format!(
-                "Tenor {} ({tenor_years:.4}y) is out of range for discount curve {curve_id} (max {max_t:.4}y)",
-                binding.tenor
-            )));
+            )?;
+            if !output_years.is_finite() || output_years <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "Discount curve '{curve_id}' has non-positive accrual period \
+                     ({output_years:.6}y); cannot convert zero rate"
+                )));
+            }
+            let converted = convert_continuous_rate(
+                zero * tenor_years / output_years,
+                binding.compounding,
+                output_years,
+            )?;
+            return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
+        Err(err) => err,
+    };
 
-        let zero = curve.zero_rate(
-            tenor_years,
-            finstack_quant_core::math::Compounding::Continuous,
-        )?;
-        let output_years = tenor.to_years_with_context(
-            curve.base_date(),
-            calendar,
-            roll,
-            effective_day_count,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        let converted = convert_continuous_rate(
-            zero * tenor_years / output_years,
-            binding.compounding,
-            output_years,
-        )?;
-        return apply_forecast_assign(model, binding.node_id.as_str(), converted);
-    }
-
-    if let Ok(curve) = market.get_forward(curve_id) {
-        let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
-        let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-        let start_years = tenor
-            .to_years_with_context(
+    let fwd_err = match market.get_forward(curve_id) {
+        Ok(curve) => {
+            let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
+            let (tenor, _) = resolve_binding_tenor(
+                binding,
+                "forward",
                 curve.base_date(),
+                curve.day_count(),
+                curve.knots().last().copied(),
                 calendar,
                 roll,
-                curve.day_count(),
+            )?;
+            let index_tenor = curve.index_tenor().ok_or_else(|| {
+                Error::Validation(format!(
+                    "Forward curve '{curve_id}' requires index_tenor metadata for rate binding"
+                ))
+            })?;
+            let forward_start = tenor.add_to_date(curve.base_date(), calendar, roll)?;
+            let forward_end = index_tenor.add_to_date(forward_start, calendar, roll)?;
+            let output_accrual = index_tenor.to_years_with_context(
+                forward_start,
+                calendar,
+                roll,
+                effective_day_count,
                 finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .map_err(|e| Error::Internal(e.to_string()))?;
+            )?;
+            if !output_accrual.is_finite() || output_accrual <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "Forward curve '{curve_id}' has non-positive accrual period \
+                     ({output_accrual:.6}y); cannot convert projected forward rate"
+                )));
+            }
 
-        if let Some(&max_t) = curve.knots().last()
-            && start_years > max_t + 1e-8
-        {
-            return Err(Error::Validation(format!(
-                "Tenor {} ({start_years:.4}y) is out of range for forward curve {curve_id} (max {max_t:.4}y)",
-                binding.tenor
-            )));
+            // The projection-factor growth over the index period is the
+            // convention-free accumulation; only the output quote basis annualizes it.
+            let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
+            let converted = convert_continuous_rate(
+                log_growth / output_accrual,
+                binding.compounding,
+                output_accrual,
+            )?;
+            return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
+        Err(err) => err,
+    };
 
-        let index_tenor = curve.index_tenor().ok_or_else(|| {
-            Error::Validation(format!(
-                "Forward curve '{curve_id}' requires index_tenor metadata for rate binding"
-            ))
-        })?;
-        let forward_start = tenor.add_to_date(curve.base_date(), calendar, roll)?;
-        let forward_end = index_tenor.add_to_date(forward_start, calendar, roll)?;
-        let output_accrual = index_tenor.to_years_with_context(
-            forward_start,
-            calendar,
-            roll,
-            effective_day_count,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        if !output_accrual.is_finite() || output_accrual <= 0.0 {
-            return Err(Error::Validation(format!(
-                "Forward curve '{curve_id}' has non-positive accrual period ({output_accrual:.6}y); \
-                 cannot convert projected forward rate"
-            )));
-        }
-
-        // The projection-factor growth over the index period is the
-        // convention-free accumulation; only the output quote basis annualizes it.
-        let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
-        let converted = convert_continuous_rate(
-            log_growth / output_accrual,
-            binding.compounding,
-            output_accrual,
-        )?;
-        return apply_forecast_assign(model, binding.node_id.as_str(), converted);
+    let mapped = crate::adapters::curves::map_curve_lookup_err(curve_id, disc_err);
+    if matches!(mapped, Error::Core(_)) {
+        return Err(mapped);
     }
+    Err(crate::adapters::curves::map_curve_lookup_err(
+        curve_id, fwd_err,
+    ))
+}
 
-    Err(Error::MarketDataNotFound {
-        id: curve_id.to_string(),
-    })
+fn resolve_binding_tenor(
+    binding: &RateBindingSpec,
+    curve_kind: &str,
+    base_date: Date,
+    day_count: finstack_quant_core::dates::DayCount,
+    max_t: Option<f64>,
+    calendar: Option<&dyn HolidayCalendar>,
+    roll: BusinessDayConvention,
+) -> Result<(Tenor, f64)> {
+    let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
+    let years = tenor.to_years_with_context(
+        base_date,
+        calendar,
+        roll,
+        day_count,
+        finstack_quant_core::dates::DayCountContext::default(),
+    )?;
+    if let Some(max_t) = max_t
+        && years > max_t + 1e-8
+    {
+        return Err(Error::Validation(format!(
+            "Tenor {} ({years:.4}y) is out of range for {curve_kind} curve {} (max {max_t:.4}y)",
+            binding.tenor, binding.curve_id
+        )));
+    }
+    Ok((tenor, years))
 }
 
 fn convert_continuous_rate(
@@ -501,5 +523,56 @@ mod tests {
             assert!((values(&model)[1] - expected).abs() < 1e-12);
             assert_eq!(values(&model)[0], 100.0);
         }
+    }
+
+    #[test]
+    fn rate_binding_preserves_wrong_curve_type_for_hazard_curve() {
+        use finstack_quant_core::InputError;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        use time::macros::date;
+
+        let base = date!(2025 - 01 - 01);
+        let periods = build_periods("2025Q1..Q2", None)
+            .expect("periods")
+            .into_periods();
+        let mut model = FinancialModelSpec::new(
+            "test",
+            finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                periods,
+            )
+            .expect("valid period plan"),
+        );
+        model
+            .nodes
+            .insert("rate".into(), NodeSpec::new("rate", NodeType::Value));
+        let hazard = HazardCurve::builder("HZD")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.01), (5.0, 0.02)])
+            .build()
+            .expect("hazard");
+        let market = MarketContext::new().insert(hazard).expect("insert hazard");
+        let binding = RateBindingSpec {
+            node_id: "rate".into(),
+            curve_id: "HZD".into(),
+            tenor: "1Y".into(),
+            compounding: Compounding::Continuous,
+            day_count: None,
+        };
+        let err = update_rate_from_binding(&binding, &mut model, &market, None)
+            .expect_err("hazard curve cannot serve a rate binding");
+        assert!(matches!(
+            err,
+            Error::Core(finstack_quant_core::Error::Input(
+                InputError::WrongCurveType {
+                    ref id,
+                    ref expected,
+                    ref actual,
+                }
+            )) if id == "HZD" && expected == "Discount" && actual == "Hazard"
+        ));
     }
 }

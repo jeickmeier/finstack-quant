@@ -159,10 +159,17 @@ fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Resul
     }
     for binding in bindings {
         let curve_id = binding.curve_id.as_str();
-        if ctx.market.get_discount(curve_id).is_err() && ctx.market.get_forward(curve_id).is_err() {
-            return Err(crate::error::Error::MarketDataNotFound {
-                id: curve_id.to_string(),
-            });
+        if let (Err(disc_err), Err(fwd_err)) = (
+            ctx.market.get_discount(curve_id),
+            ctx.market.get_forward(curve_id),
+        ) {
+            let mapped = crate::adapters::curves::map_curve_lookup_err(curve_id, disc_err);
+            if matches!(mapped, crate::error::Error::Core(_)) {
+                return Err(mapped);
+            }
+            return Err(crate::adapters::curves::map_curve_lookup_err(
+                curve_id, fwd_err,
+            ));
         }
     }
     Ok(())
@@ -408,6 +415,28 @@ impl ScenarioEngine {
         spec: &ScenarioSpec,
         ctx: &mut ExecutionContext,
     ) -> Result<ApplicationReport> {
+        self.apply_inner(spec, ctx, None)
+    }
+
+    /// Apply a scenario while projecting pre-roll fixing observations for an
+    /// external held instrument (used by horizon analysis without duplicating
+    /// `time_roll`'s date resolution, materialization, or error mapping).
+    #[tracing::instrument(skip_all, fields(scenario_id = %spec.id))]
+    pub(crate) fn apply_with_fixing_instrument(
+        &self,
+        spec: &ScenarioSpec,
+        ctx: &mut ExecutionContext,
+        fixing_instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+    ) -> Result<ApplicationReport> {
+        self.apply_inner(spec, ctx, Some(fixing_instrument))
+    }
+
+    fn apply_inner(
+        &self,
+        spec: &ScenarioSpec,
+        ctx: &mut ExecutionContext,
+        extra_fixing_instrument: Option<&dyn finstack_quant_valuations::instruments::Instrument>,
+    ) -> Result<ApplicationReport> {
         spec.validate()?;
         if spec.mutates_instruments() && ctx.instruments.is_none() {
             return Err(crate::error::Error::Validation(
@@ -471,6 +500,7 @@ impl ScenarioEngine {
                     &hazard_rolls,
                     &*self.recalibration_provider,
                     &pricing_options,
+                    extra_fixing_instrument,
                 )?;
                 applied += 1;
                 for (instrument_id, reason) in &roll_report.failed_instruments {

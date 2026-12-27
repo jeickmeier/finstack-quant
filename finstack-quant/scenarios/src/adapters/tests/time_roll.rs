@@ -4,7 +4,7 @@ fn roll(ctx: &mut ExecutionContext, period: &str, mode: TimeRollMode) -> Result<
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
     let options = finstack_quant_valuations::instruments::PricingOptions::default();
-    apply_time_roll_forward(ctx, period, mode, &[], &provider, &options)
+    apply_time_roll_forward(ctx, period, mode, &[], &provider, &options, None)
 }
 use crate::TimeRollMode;
 use crate::engine::ExecutionContext;

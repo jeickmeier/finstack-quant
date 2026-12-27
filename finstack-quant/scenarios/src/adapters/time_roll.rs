@@ -128,6 +128,7 @@ pub(crate) fn apply_time_roll_forward(
     )],
     provider: &dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
     pricing_options: &PricingOptions,
+    extra_fixing_instrument: Option<&dyn Instrument>,
 ) -> Result<RollForwardReport> {
     use crate::error::Error;
 
@@ -167,17 +168,24 @@ pub(crate) fn apply_time_roll_forward(
     // (holding opening vol coordinates); dated volatility clocks anchored on `old_date`
     // re-anchor onto `new_date` when committing `ctx.market`. FX spot and fixings stay static.
     let mut pre_roll_observations = Vec::new();
+    let project_into = |instrument: &dyn Instrument, out: &mut Vec<_>| -> Result<()> {
+        let obs = instrument
+            .projected_fixing_observations(ctx.market, old_date)
+            .map_err(|error| {
+                Error::Validation(format!(
+                    "pre-roll fixing projection for '{}' failed: {error}",
+                    instrument.id()
+                ))
+            })?;
+        out.extend(obs);
+        Ok(())
+    };
+    if let Some(instrument) = extra_fixing_instrument {
+        project_into(instrument, &mut pre_roll_observations)?;
+    }
     if let Some(instruments) = ctx.instruments.as_ref() {
         for instrument in instruments.iter() {
-            let obs = instrument
-                .projected_fixing_observations(ctx.market, old_date)
-                .map_err(|error| {
-                    Error::Validation(format!(
-                        "pre-roll fixing projection for '{}' failed: {error}",
-                        instrument.id()
-                    ))
-                })?;
-            pre_roll_observations.extend(obs);
+            project_into(instrument.as_ref(), &mut pre_roll_observations)?;
         }
     }
     let projected_market = finstack_quant_cashflows::fixings::materialize_fixings(
