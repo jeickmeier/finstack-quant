@@ -10,6 +10,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.statements import MonteCarloBreachSpec
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import MonteCarloBreachResultPlots, MonteCarloResultsPlots
 
 class MonteCarloConfig:
     """
@@ -395,6 +396,27 @@ class MonteCarloBreachResult(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     @property
+    def plot(self) -> MonteCarloBreachResultPlots:
+        """
+        Charts of this result.
+
+        ``breach.plot()`` shows the chance of a breach in each period and over the
+        whole horizon.
+        See :class:`~finstack_quant.reporting.accessors.MonteCarloBreachResultPlots`.
+
+        Returns
+        -------
+        MonteCarloBreachResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def metric(self) -> str:
         """
         Metric node identifier tested for breaches.
@@ -558,6 +580,26 @@ class MonteCarloResults(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> MonteCarloResultsPlots:
+        """
+        Charts of this simulation.
+
+        ``results.plot(metric)`` shows the median forecast with a percentile band.
+        See :class:`~finstack_quant.reporting.accessors.MonteCarloResultsPlots`.
+
+        Returns
+        -------
+        MonteCarloResultsPlots
+            Chart helper bound to this simulation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

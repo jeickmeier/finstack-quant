@@ -53,8 +53,8 @@ def test_bridge_and_discounted_flows_share_currency_and_use_reported_totals(plan
     result = sa.evaluate_dcf_from_results(*plan)
     fig = Figure()
     left, right = fig.subplots(1, 2)
-    assert plots.equity_bridge(result, ax=left) is left
-    assert plots.dcf_cashflows(result, ax=right) is right
+    assert result.plot(ax=left) is left
+    assert result.plot.cashflows(ax=right) is right
     FigureCanvasAgg(fig).draw()
     # Offline PCG64 stream v1 and Box–Muller. Discount year-end cash flows at 10% (ACT/365.25),
     # grow the final cash flow at 2% in perpetuity, then apply 10% illiquidity.
@@ -76,12 +76,12 @@ def test_bridge_and_discounted_flows_share_currency_and_use_reported_totals(plan
         "valuation_discount": {"amount": "0", "currency": "USD"},
     }
     with pytest.raises(ValueError, match="currency"):
-        plots.equity_bridge(sa.CorporateValuationResult.from_json(json.dumps(data)), ax=left)
+        sa.CorporateValuationResult.from_json(json.dumps(data)).plot(ax=left)
 
 
 def test_dcf_grid_masks_unavailable_combinations_without_sorting_axes(plan: _Plan) -> None:
     grid = sa.dcf_sensitivity_grid(*plan, sa.DcfSensitivityGridSpec([0.10, 0.09], [0.02, 0.095]))
-    ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
+    ax = grid.plot(terminal="growth", ax=Figure().subplots())
     values = ax.images[0].get_array()
     assert values[0, 0] == pytest.approx(1355.345573234316, abs=1e-9)
     assert values[0, 1] == pytest.approx(20129.10166374986, abs=1e-8)
@@ -90,7 +90,7 @@ def test_dcf_grid_masks_unavailable_combinations_without_sorting_axes(plan: _Pla
     assert [t.get_text() for t in ax.get_xticklabels()] == ["2%", "9.5%"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["10%", "9%"]
     with pytest.raises(ValueError, match="growth or multiple"):
-        plots.dcf_grid(grid, terminal="unknown", ax=ax)
+        grid.plot(terminal="unknown", ax=ax)
 
 
 def test_dcf_grid_labels_cells_in_millions_from_one_million() -> None:
@@ -102,7 +102,7 @@ def test_dcf_grid_labels_cells_in_millions_from_one_million() -> None:
         '{"status":"priced","level":0.03,"enterprise_value":{"amount":"1234.6","currency":"USD"},'
         '"change":{"amount":"-210298765.4","currency":"USD"}}]]}'
     )
-    ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
+    ax = grid.plot(terminal="growth", ax=Figure().subplots())
     assert ax.get_title() == "Enterprise value (USD m)"
     assert [t.get_text() for t in ax.texts] == ["210.3", "0.0"]
 
@@ -115,7 +115,7 @@ def test_tornado_preserves_low_high_direction_unavailable_endpoints_and_rank(pla
             "terminal": {"parameter": "stable_growth", "shocks": {"low": "0.005", "high": "0.005"}},
         },
     )
-    ax = plots.tornado(report, ax=Figure().subplots())
+    ax = report.plot(ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_yticklabels()] == ["terminal_growth", "wacc"]
     # WACC of 1% is inadmissible with 2% terminal growth. The remaining
     # shocks give growth of 1.5% and 2.5% or a discount rate of 11%.
@@ -137,7 +137,7 @@ def test_fan_and_distribution_read_configured_quantiles(plan: _Plan) -> None:
     distribution = sa.evaluate_dcf_monte_carlo(model, results, samples, request)
     fig = Figure()
     fan, histogram = fig.subplots(1, 2)
-    plots.forecast_fan(samples, "ufcf", bounds=(0.1, 0.9), ax=fan)
+    samples.plot("ufcf", bounds=(0.1, 0.9), ax=fan)
     # Same independent worksheet for v1 streams 0..59, linear sample quantiles
     # and ten equal-width bins between the lowest and highest equity value.
     np.testing.assert_allclose(fan.lines[0].get_ydata(), [105.78994184566967, 108.57892592447426], rtol=0, atol=1e-10)
@@ -145,7 +145,7 @@ def test_fan_and_distribution_read_configured_quantiles(plan: _Plan) -> None:
     band = fan.collections[0].get_paths()[0].vertices[:, 1]
     for value in [90.89702450690129, 90.2601052890762, 115.3529759047243, 122.05091245075789]:
         assert any(v == pytest.approx(value, abs=1e-10) for v in band)
-    plots.dcf_distribution(distribution, metric="equity_value", bins=10, ax=histogram)
+    distribution.plot(metric="equity_value", bins=10, ax=histogram)
     assert len(histogram.patches) == 10
     assert [p.get_height() for p in histogram.patches] == [1, 7, 6, 7, 7, 10, 11, 5, 5, 1]
     assert [line.get_xdata()[0] for line in histogram.lines] == pytest.approx(
@@ -154,11 +154,11 @@ def test_fan_and_distribution_read_configured_quantiles(plan: _Plan) -> None:
     FigureCanvasAgg(fig).draw()
     empty = Figure().subplots()
     with pytest.raises(ValueError, match="percentile"):
-        plots.forecast_fan(samples, "ufcf", ax=empty)
+        samples.plot("ufcf", ax=empty)
     with pytest.raises(ValueError, match="bracketing"):
-        plots.forecast_fan(samples, "ufcf", bounds=(0.5, 0.9), ax=empty)
+        samples.plot("ufcf", bounds=(0.5, 0.9), ax=empty)
     with pytest.raises(ValueError, match="bins"):
-        plots.dcf_distribution(distribution, bins=0, ax=empty)
+        distribution.plot(bins=0, ax=empty)
     assert not empty.has_data()
 
 
@@ -168,7 +168,7 @@ def test_variance_bridge_preserves_explicit_unexplained_step() -> None:
         return st.Evaluator().evaluate(model.compute("profit", "sales * 0.4").build())
 
     bridge = sa.variance_bridge(case(100), case(120), "profit", "2025", ["sales"], "Budget", "Revision")
-    ax = plots.variance_bridge(bridge, ax=Figure().subplots())
+    ax = bridge.plot(ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches] == [40, 20, -12, 48]
     assert [t.get_text() for t in ax.get_xticklabels()] == ["Budget", "sales", "Unexplained", "Revision"]
 
@@ -472,7 +472,7 @@ def test_dcf_distribution_marks_labelled_reference_values() -> None:
         for i, ev in enumerate(["100", "130"])
     ]
     sample = sa.DcfDistributionResult.from_json(json.dumps({"provenance": p, "paths": paths, "quantiles": []}))
-    ax = plots.dcf_distribution(sample, bins=2, references={"Base case": 115.0}, ax=Figure().subplots())
+    ax = sample.plot(bins=2, references={"Base case": 115.0}, ax=Figure().subplots())
     assert list(ax.lines[0].get_xdata()) == [115.0, 115.0]
     assert ax.get_legend_handles_labels()[1] == ["Base case"]
 
@@ -494,6 +494,6 @@ def test_dcf_grid_labels_levels_in_full() -> None:
             ],
         })
     )
-    ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
+    ax = grid.plot(terminal="growth", ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_yticklabels()] == ["10.76875%"]
     assert [t.get_text() for t in ax.get_xticklabels()] == ["2.5%"]

@@ -12,6 +12,7 @@ from finstack_quant.core.dates import Period
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant.reporting.accessors import StatementResultPlots
 from finstack_quant.statements._capital_structure import CapitalStructureCashflows
 from finstack_quant.statements._checks import CheckReport, CheckSuiteSpec
 from finstack_quant.statements._monte_carlo import MonteCarloConfig, MonteCarloResults
@@ -252,6 +253,26 @@ class StatementResult(_FactoryOnly):
         >>> _ = builder.value("revenue", [("2025Q1", 100.0)])
         >>> Evaluator().evaluate(builder.build()).all_periods("revenue")
         [('2025Q1', 100.0)]
+        """
+        ...
+
+    @property
+    def plot(self) -> StatementResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot(nodes)`` compares statement lines across the fiscal periods.
+        See :class:`~finstack_quant.reporting.accessors.StatementResultPlots`.
+
+        Returns
+        -------
+        StatementResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

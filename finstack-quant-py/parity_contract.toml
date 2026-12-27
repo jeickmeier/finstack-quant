@@ -2089,13 +2089,24 @@ public = [
     "BasketPlots",
     "BondBreakevenLadderPlots",
     "BondWorkoutLadderPlots",
+    "BridgeChartPlots",
     "BrinsonPeriodResultPlots",
     "CalibrationReportPlots",
+    "CapitalStructureCashflowsPlots",
+    "CapitalStructureSummaryPlots",
     "CarinoLinkedAttributionPlots",
     "CashFlowSchedulePlots",
+    "CheckReportPlots",
     "ConvertibleSpotLadderPlots",
+    "CorporateValuationResultPlots",
     "CorrelationResultPlots",
+    "CovenantForecastPlots",
+    "CreditAssessmentPlots",
+    "CreditContextReportPlots",
     "DatedSeriesPlots",
+    "DcfDistributionResultPlots",
+    "DcfSensitivityGridResultPlots",
+    "DcfShockReportPlots",
     "DefaultModelSpecPlots",
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
@@ -2117,9 +2128,13 @@ public = [
     "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "LboResultPlots",
     "LookbackReturnsPlots",
     "LsmcResultPlots",
+    "MonteCarloBreachResultPlots",
+    "MonteCarloResultsPlots",
     "MultiFactorResultPlots",
+    "NormalizationResultPlots",
     "OptionMarketParamsPlots",
     "PanelTransformResultPlots",
     "PathDatasetPlots",
@@ -2139,6 +2154,10 @@ public = [
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
+    "RecoveryWaterfallReportPlots",
+    "RecoveryWaterfallResultPlots",
+    "RelativeValueDimensionPlots",
+    "RelativeValueReportPlots",
     "ReplayResultPlots",
     "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
@@ -2151,15 +2170,19 @@ public = [
     "SensitivityMatrixPlots",
     "SimulatedPathsPlots",
     "SimulationDiagnosticsPlots",
+    "StatementCovenantAssessmentPlots",
+    "StatementResultPlots",
     "StressAttributionPlots",
     "TrancheCashflowsPlots",
     "TreeDatasetPlots",
     "ValuationResultPlots",
     "VarResultPlots",
+    "VarianceReportPlots",
     "VolCubePlots",
     "VolCubeExpirySlicePlots",
     "VolSurfacePlots",
     "WeightAllocationResultPlots",
+    "WeightedEclResultPlots",
     "XvaResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
@@ -2167,33 +2190,19 @@ public = [
 
 [crates.reporting.module_symbols.plots]
 public = [
-    "borrowing_coverage",
-    "breach_probability",
-    "capital_structure_cashflows",
     "cds_legs",
     "cds_option_smile",
     "cds_spread_curve",
-    "check_summary",
     "coefficients",
     "conditional_variance",
     "correlogram",
-    "covenant_headroom",
-    "covenant_test",
-    "credit_ratios",
     "credit_scores",
     "cs01",
-    "dcf_cashflows",
-    "dcf_distribution",
-    "dcf_grid",
     "delta_ladder",
-    "ecl_profile",
-    "ecl_scenarios",
-    "equity_bridge",
     "estimate_profile",
     "event_study",
     "execution_cost",
     "forecast_errors",
-    "forecast_fan",
     "forecast_path",
     "forecast_revision",
     "fund_multiples",
@@ -2205,18 +2214,14 @@ public = [
     "influence",
     "information_coefficient",
     "kalman_state",
-    "lbo_exit_bridge",
-    "maturity_wall",
     "mc_convergence",
     "metric_comparison",
     "metric_grid",
     "metric_history",
     "metric_tests",
-    "normalization_walk",
     "output_decomposition",
     "pca_loadings",
     "pca_scree",
-    "peer_multiples",
     "pik_toggle",
     "pnl_ladder",
     "prepayment_sensitivity",
@@ -2228,9 +2233,7 @@ public = [
     "quantile_calibration",
     "quantile_fan",
     "quantile_returns",
-    "recovery_waterfall",
     "regime_probability",
-    "relative_value",
     "residuals",
     "rolling_coefficient",
     "scenario_comparison",
@@ -2238,12 +2241,9 @@ public = [
     "spread_duration",
     "spread_history",
     "spread_zscore",
-    "statement_trend",
-    "statement_variance",
     "tornado",
     "tranche_losses",
     "var_backtest",
-    "variance_bridge",
     "variance_decomposition",
     "vm_calls",
 ]
@@ -2797,13 +2797,24 @@ BaseCorrelationCurvePlots = "pure-python"
 BasketPlots = "pure-python"
 BondBreakevenLadderPlots = "pure-python"
 BondWorkoutLadderPlots = "pure-python"
+BridgeChartPlots = "pure-python"
 BrinsonPeriodResultPlots = "pure-python"
 CalibrationReportPlots = "pure-python"
+CapitalStructureCashflowsPlots = "pure-python"
+CapitalStructureSummaryPlots = "pure-python"
 CarinoLinkedAttributionPlots = "pure-python"
 CashFlowSchedulePlots = "pure-python"
+CheckReportPlots = "pure-python"
 ConvertibleSpotLadderPlots = "pure-python"
+CorporateValuationResultPlots = "pure-python"
 CorrelationResultPlots = "pure-python"
+CovenantForecastPlots = "pure-python"
+CreditAssessmentPlots = "pure-python"
+CreditContextReportPlots = "pure-python"
 DatedSeriesPlots = "pure-python"
+DcfDistributionResultPlots = "pure-python"
+DcfSensitivityGridResultPlots = "pure-python"
+DcfShockReportPlots = "pure-python"
 DefaultModelSpecPlots = "pure-python"
 DeltaHedgeLedgerPlots = "pure-python"
 DiagnosticsPlots = "pure-python"
@@ -2825,9 +2836,13 @@ ImProfilePlots = "pure-python"
 ImResultPlots = "pure-python"
 InflationCurvePlots = "pure-python"
 InstrumentCashflowEnvelopePlots = "pure-python"
+LboResultPlots = "pure-python"
 LookbackReturnsPlots = "pure-python"
 LsmcResultPlots = "pure-python"
+MonteCarloBreachResultPlots = "pure-python"
+MonteCarloResultsPlots = "pure-python"
 MultiFactorResultPlots = "pure-python"
+NormalizationResultPlots = "pure-python"
 OptionMarketParamsPlots = "pure-python"
 PanelTransformResultPlots = "pure-python"
 PathDatasetPlots = "pure-python"
@@ -2847,6 +2862,10 @@ PriceCurvePlots = "pure-python"
 PrivateMarketsFundPlots = "pure-python"
 PublishedCurvePlots = "pure-python"
 RealEstateAssetPlots = "pure-python"
+RecoveryWaterfallReportPlots = "pure-python"
+RecoveryWaterfallResultPlots = "pure-python"
+RelativeValueDimensionPlots = "pure-python"
+RelativeValueReportPlots = "pure-python"
 ReplayResultPlots = "pure-python"
 ReturnContributionResultPlots = "pure-python"
 RiskBudgetResultPlots = "pure-python"
@@ -2859,47 +2878,37 @@ SculptedDebtResultPlots = "pure-python"
 SensitivityMatrixPlots = "pure-python"
 SimulatedPathsPlots = "pure-python"
 SimulationDiagnosticsPlots = "pure-python"
+StatementCovenantAssessmentPlots = "pure-python"
+StatementResultPlots = "pure-python"
 StressAttributionPlots = "pure-python"
 TrancheCashflowsPlots = "pure-python"
 TreeDatasetPlots = "pure-python"
 ValuationResultPlots = "pure-python"
 VarResultPlots = "pure-python"
+VarianceReportPlots = "pure-python"
 VolCubePlots = "pure-python"
 VolCubeExpirySlicePlots = "pure-python"
 VolSurfacePlots = "pure-python"
 WeightAllocationResultPlots = "pure-python"
+WeightedEclResultPlots = "pure-python"
 XvaResultPlots = "pure-python"
 YieldForecastPlots = "pure-python"
 YieldPcaPlots = "pure-python"
 
 [parity.modules."finstack_quant.reporting.plots".excluded]
-borrowing_coverage = "pure-python"
-breach_probability = "pure-python"
-capital_structure_cashflows = "pure-python"
 cds_legs = "pure-python"
 cds_option_smile = "pure-python"
 cds_spread_curve = "pure-python"
-check_summary = "pure-python"
 coefficients = "pure-python"
 conditional_variance = "pure-python"
 correlogram = "pure-python"
-covenant_headroom = "pure-python"
-covenant_test = "pure-python"
-credit_ratios = "pure-python"
 credit_scores = "pure-python"
 cs01 = "pure-python"
-dcf_cashflows = "pure-python"
-dcf_distribution = "pure-python"
-dcf_grid = "pure-python"
 delta_ladder = "pure-python"
-ecl_profile = "pure-python"
-ecl_scenarios = "pure-python"
-equity_bridge = "pure-python"
 estimate_profile = "pure-python"
 event_study = "pure-python"
 execution_cost = "pure-python"
 forecast_errors = "pure-python"
-forecast_fan = "pure-python"
 forecast_path = "pure-python"
 forecast_revision = "pure-python"
 fund_multiples = "pure-python"
@@ -2911,18 +2920,14 @@ impulse_response = "pure-python"
 influence = "pure-python"
 information_coefficient = "pure-python"
 kalman_state = "pure-python"
-lbo_exit_bridge = "pure-python"
-maturity_wall = "pure-python"
 mc_convergence = "pure-python"
 metric_comparison = "pure-python"
 metric_grid = "pure-python"
 metric_history = "pure-python"
 metric_tests = "pure-python"
-normalization_walk = "pure-python"
 output_decomposition = "pure-python"
 pca_loadings = "pure-python"
 pca_scree = "pure-python"
-peer_multiples = "pure-python"
 pik_toggle = "pure-python"
 pnl_ladder = "pure-python"
 prepayment_sensitivity = "pure-python"
@@ -2934,9 +2939,7 @@ property_coverage = "pure-python"
 quantile_calibration = "pure-python"
 quantile_fan = "pure-python"
 quantile_returns = "pure-python"
-recovery_waterfall = "pure-python"
 regime_probability = "pure-python"
-relative_value = "pure-python"
 residuals = "pure-python"
 rolling_coefficient = "pure-python"
 scenario_comparison = "pure-python"
@@ -2944,12 +2947,9 @@ signal_decay = "pure-python"
 spread_duration = "pure-python"
 spread_history = "pure-python"
 spread_zscore = "pure-python"
-statement_trend = "pure-python"
-statement_variance = "pure-python"
 tornado = "pure-python"
 tranche_losses = "pure-python"
 var_backtest = "pure-python"
-variance_bridge = "pure-python"
 variance_decomposition = "pure-python"
 vm_calls = "pure-python"
 

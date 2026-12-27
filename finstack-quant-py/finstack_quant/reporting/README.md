@@ -6,12 +6,9 @@ and the compiled extension unloaded until they are needed.
 
 **One object draws itself.** `curve.plot()` draws the main chart of a curve and
 `curve.plot.discount_factors()` another one. Press Tab after `curve.plot.` to
-list them. Market curves and volatility surfaces, calibration reports, fitted
-curves, cashflow schedules, instrument results, simulated paths, pricing trees,
-factor-risk results, `Performance` and its rolling, lookback and benchmark
-results, signal panels, P&L and return attribution, portfolio and scenario
-results, margin, capital and XVA results and `ValuationResult` have a `plot` so
-far, and the other classes follow.
+list them. Market data, cashflows, pricing and risk results, `Performance`,
+portfolio, margin and XVA results, financial statements, covenants and company
+valuations all have a `plot`.
 
 **Several objects, a plain dictionary or a generic table use a function** in
 `finstack_quant.reporting.plots`, such as `plots.cs01(marks)`.
@@ -121,7 +118,7 @@ Decimal returns stay in decimal coordinates. A line at −0.05 appears at −5%.
 For a large matrix, use `fig.colorbar(ax.images[-1], ax=ax)` to show the scale.
 For publication, use the figure’s `savefig` method. For further analysis, use the
 underlying result’s table exports. For example, use `report.to_findings_table().to_pandas()`
-beside `plots.check_summary(report)` for a statement check suite.
+beside `report.plot()` for a statement check suite.
 
 ## Chart index
 
@@ -164,7 +161,7 @@ conventions, arguments and an independent example.
 | [Read commodity forward curves and value linear contracts](../../examples/notebooks/02_pricing/fx_commodity/commodity_curves.ipynb) | `InstrumentCashflowEnvelope.plot()`, `PriceCurve.plot()` |
 | [Price commodity options: vanilla, average and spread](../../examples/notebooks/02_pricing/fx_commodity/commodity_options.ipynb) | `price_profile` |
 | [Price a credit default swap and hedge a bond with it](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | `ValuationResult.plot.bucketed_cs01`, `cds_legs`, `cds_spread_curve`, `cs01`, `metric_comparison` |
-| [Split a distressed company's value and judge an exchange offer](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) | `recovery_waterfall` |
+| [Split a distressed company's value and judge an exchange offer](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) | `RecoveryWaterfallResult.plot()` |
 | [Price a credit index, its options and tranches, and hedge a CLO note with them](../../examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb) | `ValuationResult.plot.theta_bridge`, `cds_option_smile`, `price_profile`, `tranche_losses` |
 | [Price a leveraged term loan, its quotes, covenant events and delayed draws](../../examples/notebooks/02_pricing/credit/term_loans.ipynb) | `InstrumentCashflowEnvelope.plot.coupon_rates`, `InstrumentCashflowEnvelope.plot.outstanding_balance`, `price_spread` |
 | [Price a revolving credit facility and its undrawn exposure](../../examples/notebooks/02_pricing/credit/revolvers.ipynb) | `InstrumentCashflowEnvelope.plot.buckets`, `InstrumentCashflowEnvelope.plot.outstanding_balance`, `PathDataset.plot.payoff_distribution`, `PathDataset.plot.revolver_utilization` |
@@ -190,20 +187,20 @@ conventions, arguments and an independent example.
 | [Find the rate risk a DV01-flat book still carries](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) | `FactorPnlProfile.plot()`, `RiskDecomposition.plot()`, `SensitivityMatrix.plot()` |
 | [Turn a panel of credit spreads into comparable signals](../../examples/notebooks/03_analytics/feature_transforms.ipynb) | `PanelTransformResult.plot()`, `PanelTransformResult.plot.heatmap` |
 | [Fit a spread curve for each rating from a table of bonds](../../examples/notebooks/03_analytics/curve_fitting.ipynb) | `Diagnostics.plot()`, `PublishedCurve.plot()` |
-| [Build a quarterly P&L you can audit line by line](../../examples/notebooks/04_statement_modeling/statement_modeling.ipynb) | `statement_trend` |
-| [Model a borrower's three statements and prove they tie](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) | `check_summary`, `statement_trend` |
-| [Turn a borrower's annual report into standard line items](../../examples/notebooks/04_statement_modeling/source_to_standard.ipynb) | `credit_ratios` |
-| [Stress, test and check a forecast](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `check_summary`, `forecast_fan`, `statement_variance`, `tornado` |
-| [Link the income statement, balance sheet and cash flow](../../examples/notebooks/04_statement_modeling/models/three_statement_model.ipynb) | `statement_trend` |
-| [Walk from reported to adjusted EBITDA](../../examples/notebooks/04_statement_modeling/models/normalization_and_adjustments.ipynb) | `normalization_walk` |
-| [Build a property's cash flow from its leases](../../examples/notebooks/04_statement_modeling/models/real_estate_and_roll_forward_templates.ipynb) | `statement_trend` |
-| [Value a borrower from its free cash flow](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) | `dcf_cashflows`, `dcf_distribution`, `dcf_grid`, `equity_bridge`, `tornado` |
-| [Judge whether a bond is rich or cheap against its peers](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) | `peer_multiples`, `relative_value` |
-| [Size a buyout's equity and read the sponsor's return](../../examples/notebooks/04_statement_modeling/models/lbo_analysis.ipynb) | `lbo_exit_bridge` |
-| [Read a borrower's credit ratios and test its covenants](../../examples/notebooks/04_statement_modeling/models/credit_analysis.ipynb) | `credit_ratios` |
-| [Test a borrower's covenants on reported and forecast quarters](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb) | `covenant_headroom` |
-| [Pay a borrower's debt in order, and split its value in a default](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) | `capital_structure_cashflows`, `recovery_waterfall` |
-| [Measure a loan-loss allowance under IFRS 9 and CECL](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | `ecl_profile`, `ecl_scenarios` |
+| [Build a quarterly P&L you can audit line by line](../../examples/notebooks/04_statement_modeling/statement_modeling.ipynb) | `StatementResult.plot()` |
+| [Model a borrower's three statements and prove they tie](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) | `CheckReport.plot()`, `StatementResult.plot()` |
+| [Turn a borrower's annual report into standard line items](../../examples/notebooks/04_statement_modeling/source_to_standard.ipynb) | `CreditAssessment.plot()` |
+| [Stress, test and check a forecast](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `CheckReport.plot()`, `MonteCarloResults.plot()`, `VarianceReport.plot()`, `tornado` |
+| [Link the income statement, balance sheet and cash flow](../../examples/notebooks/04_statement_modeling/models/three_statement_model.ipynb) | `StatementResult.plot()` |
+| [Walk from reported to adjusted EBITDA](../../examples/notebooks/04_statement_modeling/models/normalization_and_adjustments.ipynb) | `NormalizationResult.plot()` |
+| [Build a property's cash flow from its leases](../../examples/notebooks/04_statement_modeling/models/real_estate_and_roll_forward_templates.ipynb) | `StatementResult.plot()` |
+| [Value a borrower from its free cash flow](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) | `CorporateValuationResult.plot()`, `CorporateValuationResult.plot.cashflows`, `DcfDistributionResult.plot()`, `DcfSensitivityGridResult.plot()`, `DcfShockReport.plot()` |
+| [Judge whether a bond is rich or cheap against its peers](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) | `RelativeValueDimension.plot()`, `RelativeValueReport.plot()` |
+| [Size a buyout's equity and read the sponsor's return](../../examples/notebooks/04_statement_modeling/models/lbo_analysis.ipynb) | `LboResult.plot()` |
+| [Read a borrower's credit ratios and test its covenants](../../examples/notebooks/04_statement_modeling/models/credit_analysis.ipynb) | `CreditAssessment.plot()` |
+| [Test a borrower's covenants on reported and forecast quarters](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb) | `CovenantForecast.plot.headroom`, `StatementCovenantAssessment.plot()` |
+| [Pay a borrower's debt in order, and split its value in a default](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) | `CapitalStructureCashflows.plot()`, `RecoveryWaterfallReport.plot()` |
+| [Measure a loan-loss allowance under IFRS 9 and CECL](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | `WeightedEclResult.plot()`, `WeightedEclResult.plot.profile` |
 | [Build a book and roll it up to USD](../../examples/notebooks/05_portfolio/portfolio_construction_and_valuation.ipynb) | `PortfolioValuation.plot()` |
 | [Add up a book's risk and its cashflows](../../examples/notebooks/05_portfolio/portfolio_risk_and_cashflows.ipynb) | `PortfolioCashflows.plot()`, `PortfolioMetrics.plot()` |
 | [Split a book's VaR by position and check its risk budget](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) | `PositionRiskDecomposition.plot()`, `RiskBudgetResult.plot()`, `WeightAllocationResult.plot()` |
@@ -252,9 +249,9 @@ conventions, arguments and an independent example.
 | [Report a fund's performance against its benchmark](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) | `DatedSeries.plot()`, `LookbackReturns.plot()`, `MultiFactorResult.plot()`, `Performance.plot()`, `Performance.plot.capture_ratios`, `Performance.plot.drawdown`, `Performance.plot.monthly_returns`, `Performance.plot.period_returns`, `Performance.plot.relative_performance`, `Performance.plot.return_distribution`, `Performance.plot.risk_return`, `RollingGreeks.plot()` |
 | [Report where a book's value and rate risk sit](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) | `FactorPnlProfile.plot()`, `PortfolioCashflows.plot()`, `PortfolioMetrics.plot()`, `PortfolioValuation.plot()`, `PositionRiskDecomposition.plot()`, `ReplayResult.plot()`, `RiskBudgetResult.plot()`, `RiskDecomposition.plot()`, `SensitivityMatrix.plot()`, `StressAttribution.plot()` |
 | [Review three notes' rate risk and explain a month's P&L](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | `CashFlowSchedule.plot()`, `CashFlowSchedule.plot.outstanding_balance`, `InstrumentCashflowEnvelope.plot()`, `InstrumentCashflowEnvelope.plot.ladder`, `PnlAttribution.plot()`, `PnlAttribution.plot.detail`, `SculptedDebtResult.plot()`, `ValuationResult.plot.key_rate_dv01`, `VarResult.plot()`, `metric_comparison` |
-| [Report a borrower's earnings, debt service and covenant room](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | `borrowing_coverage`, `breach_probability`, `covenant_headroom`, `covenant_test`, `credit_ratios`, `credit_scores`, `maturity_wall`, `statement_trend`, `statement_variance` |
-| [Value a company by DCF, stress its plan and shock a bond](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) | `HorizonResult.plot()`, `breach_probability`, `dcf_cashflows`, `dcf_distribution`, `dcf_grid`, `equity_bridge`, `forecast_fan`, `scenario_comparison`, `statement_variance`, `tornado`, `variance_bridge` |
-| [Write a one-page risk brief for the PM](../../examples/notebooks/09_reporting/pm_decisions.ipynb) | `Performance.plot()`, `PortfolioValuation.plot()`, `PositionRiskDecomposition.plot()`, `covenant_test`, `scenario_comparison` |
+| [Report a borrower's earnings, debt service and covenant room](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | `CapitalStructureSummary.plot()`, `CovenantForecast.plot()`, `CovenantForecast.plot.breach_probability`, `CreditAssessment.plot()`, `CreditContextReport.plot()`, `StatementCovenantAssessment.plot()`, `StatementResult.plot()`, `VarianceReport.plot()`, `credit_scores` |
+| [Value a company by DCF, stress its plan and shock a bond](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) | `BridgeChart.plot()`, `CorporateValuationResult.plot()`, `CorporateValuationResult.plot.cashflows`, `DcfDistributionResult.plot()`, `DcfSensitivityGridResult.plot()`, `DcfShockReport.plot()`, `HorizonResult.plot()`, `MonteCarloBreachResult.plot()`, `MonteCarloResults.plot()`, `VarianceReport.plot()`, `scenario_comparison`, `tornado` |
+| [Write a one-page risk brief for the PM](../../examples/notebooks/09_reporting/pm_decisions.ipynb) | `CovenantForecast.plot()`, `Performance.plot()`, `PortfolioValuation.plot()`, `PositionRiskDecomposition.plot()`, `scenario_comparison` |
 | [Take a book from market inputs to a PM recommendation](../../examples/notebooks/10_capstone/portfolio_workflow.ipynb) | `PortfolioValuation.plot()`, `VarResult.plot()`, `scenario_comparison` |
 | [Stress a credit sleeve: a CLO note, a revolver and a convertible](../../examples/notebooks/10_capstone/credit_extension.ipynb) | `ScenarioTable.plot()`, `scenario_comparison` |
 | [Stress a volatility book: a variance swap, Treasury futures and an oil spread](../../examples/notebooks/10_capstone/volatility_extension.ipynb) | `VolSurface.plot.smile`, `metric_history`, `scenario_comparison` |

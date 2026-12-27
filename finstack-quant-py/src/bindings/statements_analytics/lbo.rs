@@ -4,7 +4,8 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::statements_to_py;
@@ -318,6 +319,12 @@ serde_getters!(
         | {
             run = &s.inner.run;
         }
+);
+
+plot_accessor!(
+    PyLboResult,
+    "LboResult",
+    module = "finstack_quant.statements_analytics._lbo"
 );
 
 wire_methods!(

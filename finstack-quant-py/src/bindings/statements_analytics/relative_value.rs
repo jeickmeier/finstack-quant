@@ -9,7 +9,8 @@ use super::comps::{
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::label;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -117,6 +118,12 @@ pub struct PyRelativeValueDimension {
     pub(crate) inner: RelativeValueDimension,
 }
 
+plot_accessor!(
+    PyRelativeValueDimension,
+    "RelativeValueDimension",
+    module = "finstack_quant.statements_analytics._relative_value"
+);
+
 wire_methods!(
     PyRelativeValueDimension,
     RelativeValueDimension,
@@ -174,6 +181,12 @@ pub struct PyRelativeValueReport {
     /// Inner canonical Rust value.
     pub(crate) inner: RelativeValueReport,
 }
+
+plot_accessor!(
+    PyRelativeValueReport,
+    "RelativeValueReport",
+    module = "finstack_quant.statements_analytics._relative_value"
+);
 
 wire_methods!(
     PyRelativeValueReport,

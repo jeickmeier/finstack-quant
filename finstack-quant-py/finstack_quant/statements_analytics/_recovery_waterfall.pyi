@@ -11,6 +11,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.statements_analytics import RecoveryWaterfallSpec
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import RecoveryWaterfallReportPlots
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 
 class RecoveryWaterfallReport(_FactoryOnly):
@@ -200,6 +201,27 @@ class RecoveryWaterfallReport(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> RecoveryWaterfallReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot(case)`` compares recoveries and shortfalls by tranche in one
+        valuation case.
+        See :class:`~finstack_quant.reporting.accessors.RecoveryWaterfallReportPlots`.
+
+        Returns
+        -------
+        RecoveryWaterfallReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def as_of(self) -> str:
         """

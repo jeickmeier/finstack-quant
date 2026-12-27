@@ -4,7 +4,7 @@ use super::inputs::{PyCorporateDcfRequest, PyEquityBridge};
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::types::PyFinancialModelSpec;
@@ -71,6 +71,12 @@ pub(super) struct PyDcfSensitivityGridResult {
 }
 
 serde_repr!(PyDcfSensitivityGridResult, "DcfSensitivityGridResult");
+plot_accessor!(
+    PyDcfSensitivityGridResult,
+    "DcfSensitivityGridResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
+
 wire_methods!(
     PyDcfSensitivityGridResult,
     DcfSensitivityGridResult,
@@ -169,6 +175,12 @@ pub(super) struct PyDcfDistributionResult {
 }
 
 crate::bindings::macros::serde_repr!(PyDcfDistributionResult, "DcfDistributionResult");
+plot_accessor!(
+    PyDcfDistributionResult,
+    "DcfDistributionResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
+
 crate::bindings::macros::wire_methods!(
     PyDcfDistributionResult,
     DcfDistributionResult,
@@ -280,6 +292,12 @@ serde_getters!(
         | {
             periods = &s.inner.periods;
         }
+);
+
+plot_accessor!(
+    PyCorporateValuationResult,
+    "CorporateValuationResult",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
 );
 
 wire_methods!(
@@ -400,6 +418,12 @@ py_getters!(PyDcfShockReport("DcfShockReport", module = "finstack_quant.statemen
         .map(|inner| PyDcfSensitivityPair { inner })
         .collect();
 });
+
+plot_accessor!(
+    PyDcfShockReport,
+    "DcfShockReport",
+    module = "finstack_quant.statements_analytics._valuation.sensitivity"
+);
 
 wire_methods!(
     PyDcfShockReport,

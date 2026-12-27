@@ -219,7 +219,7 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
         "from finstack_quant.reporting import plots\n"
         "curve = DiscountCurve.flat('USD', '2025-01-15', 0.03, 'act_365f')\n"
         "ax = curve.plot()\n"
-        "plots.normalization_walk, curve.plot.discount_factors",
+        "plots.quantile_fan, curve.plot.discount_factors",
     )
     chart_log = tmp_path / "charts.log"
 
@@ -229,7 +229,7 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
     charts = module._public_charts()
     started = set(chart_log.read_text(encoding="utf-8").splitlines())
     assert {charts[code] for code in started & set(charts)} == {"DiscountCurve.plot"}
-    assert {"plots.normalization_walk", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
+    assert {"plots.quantile_fan", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
 
 
 def test_chart_example_check_accepts_only_the_known_gaps(

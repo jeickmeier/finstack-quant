@@ -14,6 +14,7 @@ import polars as pl
 from finstack_quant.statements_analytics._ecl.impaired import compute_impaired_ecl
 from finstack_quant.statements_analytics._ecl.staging import QualitativeFlags, Stage, StagingConfig, classify_stage
 from finstack_quant.models.credit.lgd import DownturnLgd
+from finstack_quant.reporting.accessors import WeightedEclResultPlots
 
 class Exposure:
     """
@@ -1124,6 +1125,27 @@ class WeightedEclResult(_FactoryOnly):
     >>> list(result.to_pandas().columns)[:2]
     ['scenario', 'weight']
     """
+    @property
+    def plot(self) -> WeightedEclResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares each scenario's loss with its weighted allowance,
+        and ``result.plot.profile()`` shows one scenario's loss by time bucket.
+        See :class:`~finstack_quant.reporting.accessors.WeightedEclResultPlots`.
+
+        Returns
+        -------
+        WeightedEclResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def exposure_id(self) -> str:
         """

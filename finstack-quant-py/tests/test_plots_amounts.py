@@ -51,7 +51,7 @@ def _valuation(enterprise: str, debt: str, equity: str) -> CorporateValuationRes
 
 
 def test_amounts_from_one_million_read_in_millions_with_the_scale_in_the_label() -> None:
-    ax = plots.equity_bridge(_valuation("210000000", "40000000", "170000000"), ax=Figure().subplots())
+    ax = _valuation("210000000", "40000000", "170000000").plot(ax=Figure().subplots())
     assert ax.get_ylabel() == "Value (USD m)"
     # The bars keep currency units, so an overlay at the reported value lands on the total bar.
     assert ax.patches[-1].get_height() == 170_000_000
@@ -60,7 +60,7 @@ def test_amounts_from_one_million_read_in_millions_with_the_scale_in_the_label()
 
 
 def test_amounts_below_one_million_keep_whole_units_with_thousands_separators() -> None:
-    ax = plots.equity_bridge(_valuation("250000", "50000", "200000"), ax=Figure().subplots())
+    ax = _valuation("250000", "50000", "200000").plot(ax=Figure().subplots())
     assert ax.get_ylabel() == "Value (USD)"
     assert "200,000" in _ticks(ax)
 
@@ -68,7 +68,7 @@ def test_amounts_below_one_million_keep_whole_units_with_thousands_separators() 
 def test_amounts_from_one_billion_read_in_billions() -> None:
     builder = ModelBuilder("issuer").periods("2025..2026", "2025")
     builder.value_money("revenue", [("2025", Money(1_200_000_000.0, "USD")), ("2026", Money(1_400_000_000.0, "USD"))])
-    ax = plots.statement_trend(Evaluator().evaluate(builder.build()), ["revenue"], ax=Figure().subplots())
+    ax = Evaluator().evaluate(builder.build()).plot(["revenue"], ax=Figure().subplots())
     assert ax.get_ylabel() == "USD bn"
     assert ax.patches[0].get_height() == 1_200_000_000.0
     # Steps of 0.2 bn need one decimal: no repeated or rounded-away ticks.
@@ -78,7 +78,7 @@ def test_amounts_from_one_billion_read_in_billions() -> None:
 
 
 def test_small_amount_ticks_keep_the_decimals_their_step_needs() -> None:
-    ax = plots.equity_bridge(_valuation("2.5", "0.5", "2"), ax=Figure().subplots())
+    ax = _valuation("2.5", "0.5", "2").plot(ax=Figure().subplots())
     ticks = _ticks(ax)
     assert len(set(ticks)) == len(ticks)
     assert "0.5" in ticks
@@ -89,10 +89,10 @@ def test_a_supplied_unit_names_the_values_and_keeps_them_unscaled() -> None:
     builder = ModelBuilder("issuer").periods("2025..2026", "2025")
     builder.value("revenue", [("2025", 1_250.0), ("2026", 1_400.0)])
     result = Evaluator().evaluate(builder.build())
-    ax = plots.statement_trend(result, ["revenue"], unit="USD millions", ax=Figure().subplots())
+    ax = result.plot(["revenue"], unit="USD millions", ax=Figure().subplots())
     assert ax.get_ylabel() == "USD millions"
     assert "1,400" in _ticks(ax)
-    bridge = plots.equity_bridge(_valuation("2400", "400", "2000"), unit="USD m", ax=Figure().subplots())
+    bridge = _valuation("2400", "400", "2000").plot(unit="USD m", ax=Figure().subplots())
     assert bridge.get_ylabel() == "Value (USD m)"
     assert "2,000" in _ticks(bridge)
 
@@ -178,12 +178,12 @@ def test_recovery_waterfall_reads_an_estate_allocation() -> None:
         for name, rank, priority in (("senior", "senior_unsecured", 1), ("junior", "subordinated", 2))
     ]
     # Absolute priority: an estate of 100 pays the senior 60 in full and the junior 40 of its 60.
-    ax = plots.recovery_waterfall(allocate_recovery(100.0, claims), currency="USD", ax=Figure().subplots())
+    ax = allocate_recovery(100.0, claims).plot(currency="USD", ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_yticklabels()] == ["senior · 100.0%", "junior · 66.7%"]
     assert [p.get_width() for p in ax.patches] == [60.0, 40.0, 0.0, 20.0]
     assert ax.get_xlabel() == "Claim (USD)"
-    with pytest.raises(ValueError, match="omit case"):
-        plots.recovery_waterfall(allocate_recovery(100.0, claims), "Stress", ax=Figure().subplots())
+    with pytest.raises(ValueError, match="no claims"):
+        allocate_recovery(0.0, []).plot(ax=Figure().subplots())
 
 
 def test_normalization_walk_uses_capped_add_backs_and_the_engine_total() -> None:
@@ -192,7 +192,7 @@ def test_normalization_walk_uses_capped_add_backs_and_the_engine_total() -> None
         '"final_value":146000000.0,"adjustments":[{"adjustment_id":"r","name":"Restructuring","raw_amount":30000000.0,'
         '"capped_amount":26000000.0,"is_capped":true,"adjusted_value":146000000.0}]}'
     )
-    ax = plots.normalization_walk(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches] == [120_000_000.0, 26_000_000.0, 146_000_000.0]
     assert ax.get_ylabel() == "Value (USD m)"
 
@@ -207,8 +207,8 @@ def _trend(amount: float) -> StatementResult:
     ("first", "second", "label"), [(400_000.0, 2_000_000.0, "USD"), (2_000_000.0, 400_000.0, "USD m")]
 )
 def test_overlays_keep_the_first_charts_scale_and_label(first: float, second: float, label: str) -> None:
-    ax = plots.statement_trend(_trend(first), ["debt"], ax=Figure().subplots())
-    plots.statement_trend(_trend(second), ["debt"], ax=ax)
+    ax = _trend(first).plot(["debt"], ax=Figure().subplots())
+    _trend(second).plot(["debt"], ax=ax)
     assert ax.get_ylabel() == label
     ticks = _ticks(ax)
     # Ticks read 2,000,000 under "USD", or 2 under "USD m": never a mix.
@@ -217,8 +217,8 @@ def test_overlays_keep_the_first_charts_scale_and_label(first: float, second: fl
 
 def test_shared_axes_restate_each_panels_label_at_the_shared_scale() -> None:
     left, right = Figure().subplots(1, 2, sharey=True)
-    plots.statement_trend(_trend(2_000_000.0), ["debt"], ax=left)
-    plots.statement_trend(_trend(400_000.0), ["debt"], ax=right)
+    _trend(2_000_000.0).plot(["debt"], ax=left)
+    _trend(400_000.0).plot(["debt"], ax=right)
     assert (left.get_ylabel(), right.get_ylabel()) == ("USD m", "USD m")
     assert "2.00" in _ticks(left)
 
@@ -226,7 +226,7 @@ def test_shared_axes_restate_each_panels_label_at_the_shared_scale() -> None:
 def test_a_callers_own_label_keeps_whole_units() -> None:
     ax = Figure().subplots()
     ax.set_ylabel("Debt outstanding")
-    plots.statement_trend(_trend(2_000_000.0), ["debt"], ax=ax)
+    _trend(2_000_000.0).plot(["debt"], ax=ax)
     assert ax.get_ylabel() == "Debt outstanding"
     assert "2,000,000" in _ticks(ax)
 
@@ -251,7 +251,7 @@ def test_capital_structure_cashflows_stack_the_engine_totals() -> None:
         priority_of_payments=["fees", "interest", "amortization", "equity"], available_cash_node="cash"
     )
     flows = Evaluator().evaluate(builder.add_debt("A", bond).waterfall(spec).build()).cs_cashflows
-    ax = plots.capital_structure_cashflows(flows, ax=Figure().subplots())
+    ax = flows.plot(ax=Figure().subplots())
     interest = [patch.get_height() for patch in ax.patches[:4]]
     principal = [patch.get_height() for patch in ax.patches[4:8]]
     assert interest == [flows.get_component("interest_expense_cash", "total", p) for p in flows.periods]

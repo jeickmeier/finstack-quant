@@ -1340,14 +1340,13 @@ themes, SVG helpers and document classes. The
 combine individual charts with result tables for each workflow.
 The HTML statement-check renderer was removed from Rust, Python and WASM.
 Use the native check results and findings, the plain-text renderer, or
-`plots.check_summary` in Python.
+`CheckReport.plot()` in Python.
 
 ### Charts on the objects they draw (breaking)
 
-Market curves, volatility surfaces, calibration reports, fitted curves, cashflow
-schedules, instrument results, simulated paths, pricing trees, factor-risk
-results, signal panels, attribution, portfolio, scenario, margin and XVA results,
-`Performance` and `ValuationResult` draw themselves in Python.
+Market data, cashflows, pricing and risk results, `Performance`, portfolio, margin
+and XVA results, financial statements, covenants and company valuations draw
+themselves in Python.
 `curve.plot()` draws the main chart and `curve.plot.discount_factors()` another
 one, so tab completion lists the charts an object has. Reading `plot` does not
 import Matplotlib.
@@ -1415,11 +1414,30 @@ These functions left `reporting.plots`:
 | `frtb_charges(result, unit=...)`, `frtb_scenarios(result, unit=...)` | `result.plot(unit=...)`, `result.plot.scenarios(unit=...)` |
 | `frtb_sensitivities(sensitivities, risk_class)` | `sensitivities.plot(risk_class)` |
 | `saccr_addons(result, unit=...)` | `result.plot(unit=...)` |
+| `statement_trend(result, nodes)`, `forecast_fan(result, metric)`, `statement_variance(report, metric)` | `result.plot(nodes)`, `result.plot(metric)`, `report.plot(metric)` |
+| `check_summary(report)`, `normalization_walk(result)`, `capital_structure_cashflows(flows)`, `variance_bridge(bridge)` | `<result>.plot()` |
+| `credit_ratios(assessment)`, `maturity_wall(summary)`, `lbo_exit_bridge(result)` | `<result>.plot()` |
+| `borrowing_coverage(report, measure)` | `report.plot(measure)` |
+| `covenant_test(forecast)`, `covenant_headroom(forecast)` | `forecast.plot()`, `forecast.plot.headroom()` |
+| `covenant_headroom(assessment, covenant_id=...)` | `assessment.plot(covenant_id=...)` |
+| `breach_probability(forecast)` | `forecast.plot.breach_probability()` |
+| `breach_probability(breach)` for a `MonteCarloBreachResult` | `breach.plot()` |
+| `ecl_scenarios(result)`, `ecl_profile(result)` | `result.plot()`, `result.plot.profile()` |
+| `recovery_waterfall(report, case)`, `recovery_waterfall(result, currency=...)` | `report.plot(case)`, `result.plot(currency=...)` |
+| `equity_bridge(valuation)`, `dcf_cashflows(valuation)` | `valuation.plot()`, `valuation.plot.cashflows()` |
+| `dcf_grid(grid, terminal=...)`, `dcf_distribution(result)` | `grid.plot(terminal=...)`, `result.plot()` |
+| `tornado(report)` for one `DcfShockReport` | `report.plot()` |
+| `relative_value(dimension)`, `peer_multiples(report, multiple)` | `dimension.plot()`, `report.plot(multiple)` |
 
 `plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
 `plots.scenario_comparison` takes a mapping or a `scenario_pnl` batch only, and its
 `ylabel` is a string, "Scenario" by default. `ScenarioPnl.plot()` has no `currency`
 option, because the result carries its own.
+
+`plots.tornado` takes a sequence of `TornadoEntry` only, and its first parameter is
+`entries`. `CovenantForecast.plot.headroom()` has no `covenant_id` option, because a
+forecast covers one covenant. `RecoveryWaterfallReport.plot(case)` requires the case
+and has no `currency` option, and `RecoveryWaterfallResult.plot()` has no `case`.
 
 `CashFlowSchedule.plot.buckets` has no `pv` option, because a contractual schedule
 has no present values. Use it on the result of `instrument_cashflows`.
@@ -4662,28 +4680,29 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   offset or exponent; amounts from one million read in millions ("USD m") and from one
   billion in billions ("USD bn"), with the scale in the axis label (ticks only; plotted
   data stay in currency units). Bar and cell labels follow the same scale.
-- **reporting (Python plots):** `statement_trend`, `equity_bridge`, `dcf_cashflows`,
-  `dcf_grid` and `dcf_distribution` take `unit=` to name values entered in another
+- **reporting (Python plots):** `StatementResult.plot()`, `CorporateValuationResult.plot()`
+  and its `cashflows()`, `DcfSensitivityGridResult.plot()` and `DcfDistributionResult.plot()`
+  take `unit=` to name values entered in another
   unit (for example "USD m") without scaling; `scenario_comparison` takes `ylabel=`
   (for example "Position").
 - **reporting (Python plots):** the P&L waterfall (`PnlAttribution.plot()` and
   `PortfolioAttribution.plot()`) omits factors that round to zero at the currency's
   minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
 - **reporting (Python plots):** `SimulatedPaths.plot()` draws the asset paths of a
-  `MertonModel` (state "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
-  (`case` omitted, `currency=` for the label).
+  `MertonModel` (state "Asset value"); `RecoveryWaterfallResult.plot()` draws an
+  `allocate_recovery` estate allocation (`currency=` for the label).
 - **reporting (Python plots):** new `PortfolioLossResult.plot()` (the losses as a path
   histogram or exceedance curve on a log scale with the engine's VaR and ES, optionally
   as a percentage of pool notional with tranche attachment lines),
   `FrtbSensitivities.plot(risk_class)` (one risk class by risk factor and vertex, tenors
-  in maturity order), `normalization_walk` (a `NormalizationResult` from reported to
-  adjusted value) and `capital_structure_cashflows` (cash interest, principal, equity
+  in maturity order), `NormalizationResult.plot()` (from reported to adjusted value)
+  and `CapitalStructureCashflows.plot()` (cash interest, principal, equity
   distribution and unpaid principal by period).
 - **reporting (Python plots):** `curve.plot(smooth=True, label=...)` draws a discount
   curve's forwards on a 200-step grid from `DiscountCurve.rate_table`, so interpolation
   shapes between pillars show without a Python forward loop; new `execution_cost`
   (Almgren-Chriss `ImpactEstimate`s by liquidation horizon: expected cost, permanent
-  impact, execution risk) and `pool_balances` (a `SimulationDiagnostics` collateral
+  impact, execution risk) and `SimulationDiagnostics.plot.pool_balances()` (a collateral
   balance with the reserve, spread and funding accounts that hold cash).
 - **Margin presets take their collateral curve (breaking):**
   `CsaSpec::usd_regulatory(collateral_curve_id)`,
@@ -4780,7 +4799,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **econ:** `EvaluateSignalsFit::to_table` (Python `econ.signals_table`, WASM
   `signalsTable`) and `NowcastFit::to_table` (Python `econ.nowcast_table`, WASM
   `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.
-- **reporting (Python):** `plots.ecl_profile` and `plots.ecl_scenarios` label amounts with
+- **reporting (Python):** `WeightedEclResult.plot()` and its `profile()` label amounts with
   the result's `currency` instead of "base currency".
 - **reporting (Python):** `PathDataset.plot.payoff_distribution(outcome=..., estimate=...)`
   draws any per-path outcome column (such as `draw_option_cost`) with the run's estimate,
@@ -4942,7 +4961,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   snapshot instead of a line across non-business days; P&L series carry a zero line.
 - **reporting plots:** `RiskBudgetResult.plot()` draws the breach line at the result's
   `utilization_threshold` instead of 100%.
-- **reporting plots:** `plots.dcf_grid` writes each WACC and terminal level in full
+- **reporting plots:** `DcfSensitivityGridResult.plot()` writes each WACC and terminal level in full
   (10.76875%, not 10.7688%); `TreeDataset.plot()` writes node spot and value in currency
   units with thousands separators, and in marker mode enlarges action markers (exercise,
   call, put) with a dotted guide at each step where one occurs.
@@ -4952,7 +4971,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **reporting tables:** `tables.show` writes `na_rep` (default an em dash) for `pd.NA` in
   nullable columns in the plain-text view too, not `<NA>`.
 - **reporting plots:** `plots.quantile_fan(references=)` accepts a `(period, level)` pair
-  to mark a level on one period, and `legend_loc=`; `plots.dcf_distribution(references=)`
+  to mark a level on one period, and `legend_loc=`; `DcfDistributionResult.plot(references=)`
   and `plots.price_profile(references=)` mark labelled levels.
 - **reporting plots:** `logx=` on `plots.mc_convergence` and `plots.price_profile`;
   `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the

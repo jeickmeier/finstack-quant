@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CheckReportPlots
 from finstack_quant.statements._types.model import FinancialModelSpec
 
 def taxonomy_checks(model: FinancialModelSpec) -> CheckSuiteSpec:
@@ -436,6 +437,26 @@ class CheckReport(_FactoryOnly):
         ------
         ValueError
             If serialization fails.
+        """
+        ...
+
+    @property
+    def plot(self) -> CheckReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot()`` counts the checks by outcome.
+        See :class:`~finstack_quant.reporting.accessors.CheckReportPlots`.
+
+        Returns
+        -------
+        CheckReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

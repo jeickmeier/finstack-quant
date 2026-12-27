@@ -13,6 +13,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, FutureBreach
+from finstack_quant.reporting.accessors import StatementCovenantAssessmentPlots
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant._wire.statements_analytics import CovenantObservationBinding
 
@@ -217,6 +218,26 @@ class StatementCovenantAssessment(_FactoryOnly):
     >>> assessment.to_pandas()["passed"].tolist()
     [True, False]
     """
+
+    @property
+    def plot(self) -> StatementCovenantAssessmentPlots:
+        """
+        Charts of this assessment.
+
+        ``assessment.plot(covenant_id=...)`` tracks one covenant's headroom.
+        See :class:`~finstack_quant.reporting.accessors.StatementCovenantAssessmentPlots`.
+
+        Returns
+        -------
+        StatementCovenantAssessmentPlots
+            Chart helper bound to this assessment.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def scope(self) -> Literal["maintenance", "incurrence"]:

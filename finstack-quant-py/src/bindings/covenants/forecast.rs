@@ -12,7 +12,7 @@ use super::spec::PyCovenantSpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dates_to_pylist};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_covenants::{
@@ -124,6 +124,12 @@ impl PyCovenantForecast {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyCovenantForecast,
+    "CovenantForecast",
+    module = "finstack_quant.covenants._forecast"
+);
 
 wire_methods!(
     PyCovenantForecast,

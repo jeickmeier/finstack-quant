@@ -24,7 +24,16 @@ True
 from .plots._analytics import DatedSeriesPlots, LookbackReturnsPlots
 from .plots._attribution import PnlAttributionPlots, PortfolioAttributionPlots, ReturnContributionResultPlots
 from .plots._benchmark import MultiFactorResultPlots, RollingGreeksPlots
+from .plots._capital import (
+    LboResultPlots,
+    RecoveryWaterfallReportPlots,
+    RecoveryWaterfallResultPlots,
+    RelativeValueDimensionPlots,
+    RelativeValueReportPlots,
+    WeightedEclResultPlots,
+)
 from .plots._cashflows import CashFlowSchedulePlots, InstrumentCashflowEnvelopePlots
+from .plots._covenants import CovenantForecastPlots, MonteCarloBreachResultPlots, StatementCovenantAssessmentPlots
 from .plots._curves import (
     DiagnosticsPlots,
     ForwardCurvePlots,
@@ -34,12 +43,23 @@ from .plots._curves import (
     YieldForecastPlots,
     YieldPcaPlots,
 )
+from .plots._dcf import CorporateValuationResultPlots, DcfDistributionResultPlots, DcfSensitivityGridResultPlots
 from .plots._derivatives import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
 from .plots._dynamics import PathDatasetPlots, PathSummaryPlots, SimulatedPathsPlots
 from .plots._exposure import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
 from .plots._features import PanelTransformResultPlots
 from .plots._fixed_income import BondBreakevenLadderPlots, BondWorkoutLadderPlots, ConvertibleSpotLadderPlots
+from .plots._fundamentals import (
+    CapitalStructureCashflowsPlots,
+    CapitalStructureSummaryPlots,
+    CheckReportPlots,
+    CreditAssessmentPlots,
+    CreditContextReportPlots,
+    NormalizationResultPlots,
+    StatementResultPlots,
+    VarianceReportPlots,
+)
 from .plots._holdings import (
     BrinsonPeriodResultPlots,
     CarinoLinkedAttributionPlots,
@@ -74,7 +94,13 @@ from .plots._portfolio import (
 from .plots._pricing import EquityOptionPlots
 from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
-from .plots._scenarios import HorizonResultPlots, ScenarioPnlPlots
+from .plots._scenarios import (
+    BridgeChartPlots,
+    DcfShockReportPlots,
+    HorizonResultPlots,
+    MonteCarloResultsPlots,
+    ScenarioPnlPlots,
+)
 from .plots._securitized import DefaultModelSpecPlots, FacilityProjectionPlots
 from .plots._simulation import LsmcResultPlots
 from .plots._structured import PoolReportPlots, ScenarioTablePlots, SimulationDiagnosticsPlots, TrancheCashflowsPlots
@@ -86,13 +112,24 @@ __all__ = [
     "BasketPlots",
     "BondBreakevenLadderPlots",
     "BondWorkoutLadderPlots",
+    "BridgeChartPlots",
     "BrinsonPeriodResultPlots",
     "CalibrationReportPlots",
+    "CapitalStructureCashflowsPlots",
+    "CapitalStructureSummaryPlots",
     "CarinoLinkedAttributionPlots",
     "CashFlowSchedulePlots",
+    "CheckReportPlots",
     "ConvertibleSpotLadderPlots",
+    "CorporateValuationResultPlots",
     "CorrelationResultPlots",
+    "CovenantForecastPlots",
+    "CreditAssessmentPlots",
+    "CreditContextReportPlots",
     "DatedSeriesPlots",
+    "DcfDistributionResultPlots",
+    "DcfSensitivityGridResultPlots",
+    "DcfShockReportPlots",
     "DefaultModelSpecPlots",
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
@@ -114,9 +151,13 @@ __all__ = [
     "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "LboResultPlots",
     "LookbackReturnsPlots",
     "LsmcResultPlots",
+    "MonteCarloBreachResultPlots",
+    "MonteCarloResultsPlots",
     "MultiFactorResultPlots",
+    "NormalizationResultPlots",
     "OptionMarketParamsPlots",
     "PanelTransformResultPlots",
     "PathDatasetPlots",
@@ -136,6 +177,10 @@ __all__ = [
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
+    "RecoveryWaterfallReportPlots",
+    "RecoveryWaterfallResultPlots",
+    "RelativeValueDimensionPlots",
+    "RelativeValueReportPlots",
     "ReplayResultPlots",
     "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
@@ -148,15 +193,19 @@ __all__ = [
     "SensitivityMatrixPlots",
     "SimulatedPathsPlots",
     "SimulationDiagnosticsPlots",
+    "StatementCovenantAssessmentPlots",
+    "StatementResultPlots",
     "StressAttributionPlots",
     "TrancheCashflowsPlots",
     "TreeDatasetPlots",
     "ValuationResultPlots",
     "VarResultPlots",
+    "VarianceReportPlots",
     "VolCubeExpirySlicePlots",
     "VolCubePlots",
     "VolSurfacePlots",
     "WeightAllocationResultPlots",
+    "WeightedEclResultPlots",
     "XvaResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
