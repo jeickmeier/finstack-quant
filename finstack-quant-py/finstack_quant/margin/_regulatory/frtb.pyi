@@ -11,6 +11,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import NettingSetId
+from finstack_quant.reporting.accessors import FrtbSbaResultPlots, FrtbSensitivitiesPlots
 
 class _DrcPositionFields(TypedDict):
     """Input fields for an issuer's non-securitisation default exposure."""
@@ -961,6 +962,27 @@ class FrtbSensitivities:
         ...
 
     @property
+    def plot(self) -> FrtbSensitivitiesPlots:
+        """
+        Charts of this sensitivity set.
+
+        ``sensitivities.plot(risk_class)`` shows one risk class's sensitivities by
+        risk factor and vertex.
+        See :class:`~finstack_quant.reporting.accessors.FrtbSensitivitiesPlots`.
+
+        Returns
+        -------
+        FrtbSensitivitiesPlots
+            Chart helper bound to this sensitivity set.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def base_currency(self) -> str:
         """
         Base / reporting currency code.
@@ -1279,6 +1301,28 @@ class FrtbSbaResult(_FactoryOnly):
         Notes
         -----
         This method does not raise; it derives the value from stored state.
+        """
+        ...
+
+    @property
+    def plot(self) -> FrtbSbaResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot(unit=...)`` compares the charges by risk class, and
+        ``result.plot.scenarios(unit=...)`` the correlation scenarios with the all-in
+        charge.
+        See :class:`~finstack_quant.reporting.accessors.FrtbSbaResultPlots`.
+
+        Returns
+        -------
+        FrtbSbaResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

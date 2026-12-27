@@ -18,9 +18,9 @@ def test_theme_is_local_to_the_chart_and_overlays_advance_the_cycle() -> None:
     with rc_context({"axes.prop_cycle": plt.cycler(color=["tomato"]), "axes.grid": True}):
         # Read the values so Matplotlib resolves its lazy backend before the first figure.
         before = dict(rcParams)
-        ax = plots.yield_curve(curve, forwards=False)
+        ax = curve.plot(forwards=False)
         try:
-            plots.yield_curve(DiscountCurve.flat("CAD", "2025-01-15", 0.03, "act_365f"), forwards=False, ax=ax)
+            DiscountCurve.flat("CAD", "2025-01-15", 0.03, "act_365f").plot(forwards=False, ax=ax)
             assert [to_hex(line.get_color()) for line in ax.lines] == ["#145bec", "#007c9c"]
             assert ax.title.get_ha() == "left"
             assert to_hex(ax.title.get_color()) == "#051c32"
@@ -41,7 +41,7 @@ def test_populated_axes_keep_the_callers_labels_artists_and_colors() -> None:
     ax.set_title("Desk view", loc="left")
     ax.set_xlabel("Tenor")
     (reference,) = ax.plot([0, 1], [0.04, 0.04], label="Target")
-    plots.yield_curve(DiscountCurve.flat("USD", "2025-01-15", 0.03, "act_365f"), forwards=False, ax=ax)
+    DiscountCurve.flat("USD", "2025-01-15", 0.03, "act_365f").plot(forwards=False, ax=ax)
     FigureCanvasAgg(fig).draw()
     assert ax.lines[0] is reference
     assert [line.get_color() for line in ax.lines] == ["purple", "teal"]
@@ -70,7 +70,7 @@ def test_gold_distinguishes_downside_from_negative_exposure() -> None:
     left, right = fig.subplots(1, 2)
     plots.scenario_comparison({"Up": 3, "Down": -2}, unit="P&L (USD)", ax=left)
     result = multi_factor_greeks([0.03, 0.02, 0.01], [[0.0, 0.01, 0.02]], 12.0, "excess")
-    plots.factor_betas(result, ax=right)
+    result.plot(ax=right)
     FigureCanvasAgg(fig).draw()
     assert [to_hex(p.get_facecolor()) for p in left.patches] == ["#145bec", "#b7822b"]
     assert right.patches[0].get_width() < 0
@@ -86,7 +86,7 @@ def test_signed_and_level_heatmaps_use_distinct_scales_and_contrasting_text() ->
     perf = Performance.from_returns(frame, initial_date="2024-12-31")
     fig = Figure()
     signed, levels = fig.subplots(1, 2)
-    plots.correlation_heatmap(perf.correlation_matrix(), ax=signed)
+    perf.correlation_matrix().plot(ax=signed)
     surface = VolSurface(
         "EQ",
         [0.1, 1.0],
@@ -96,7 +96,7 @@ def test_signed_and_level_heatmaps_use_distinct_scales_and_contrasting_text() ->
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    plots.volatility_surface(surface, ax=levels)
+    surface.plot(ax=levels)
     FigureCanvasAgg(fig).draw()
     assert [to_hex(signed.images[0].to_rgba(v)) for v in (-1.0, 0.0, 1.0)] == ["#86551e", "#fafaf9", "#00295d"]
     assert [to_hex(levels.images[0].to_rgba(v)) for v in (0.2, 0.3)] == ["#edf6ff", "#00295d"]

@@ -69,7 +69,7 @@ OWNERS = {
         "series/var.rs",
         "structural_change/breaks.rs",
     ),
-    "features": ("timeseries/advanced.rs", "timeseries/ops.rs"),
+    "features": ("timeseries.rs",),
     "models": ("credit/lgd/workout.rs", "credit/pool/smm.rs", "credit/pool/default/intensity_process.rs"),
     "portfolio": ("allocation/engine.rs", "carino.rs"),
     "scenarios": ("adapters/statements.rs", "horizon.rs"),

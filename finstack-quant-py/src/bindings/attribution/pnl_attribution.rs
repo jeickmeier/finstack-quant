@@ -4,7 +4,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_attribution::PnlAttribution;
@@ -169,6 +169,12 @@ impl PyPnlAttribution {
         )
     }
 }
+
+plot_accessor!(
+    PyPnlAttribution,
+    "PnlAttribution",
+    module = "finstack_quant.attribution._pnl_attribution"
+);
 
 wire_methods!(
     PyPnlAttribution,

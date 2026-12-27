@@ -32,28 +32,14 @@ fn extract_instruments(
 /// input order. The Rust engine rejects instrument-scoped operations without
 /// an inventory. No holiday calendar is supplied; business-day rolls adjust
 /// without holiday information.
-///
-/// # Errors
-///
-/// Rejects a malformed or invalid scenario (checked before the market is
-/// parsed), malformed market, model, instrument, or configuration JSON,
-/// instrument-scoped operations without `instruments_json`, a model that fails
-/// semantic validation (the same `FinancialModelSpec::from_json` check the
-/// statements exports and Python `apply_scenario` apply), an invalid ISO
-/// `as_of` date, an invalid scenario operation, missing market objects or
-/// hierarchy context, a statement operation or rate binding without a model
-/// or naming a missing node or curve, a forecast shock with no forecast
-/// period to change, failure to encode the mutated contexts, or failure to
-/// serialize the application envelope to JavaScript. An equity id or
-/// instrument filter that resolves to nothing is an `unresolved_target`
-/// warning, not an error.
-/// @param scenarioJson - JSON-serialized ScenarioSpec to validate and apply.
-/// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
-/// @param modelJson - Optional FinancialModelSpec object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
+/// @param scenarioJson - `ScenarioSpec` object or JSON text to validate and apply.
+/// @param marketJson - Canonical market context object or JSON text supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @param instrumentsJson - Optional JSON array of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
-/// @param configJson - Optional FinstackConfig JSON; its rounding policy is stamped into `meta`. Omit for the library default.
+/// @param modelJson - Optional `FinancialModelSpec` object or JSON text. A forecast seed is a decimal string. Omit for market-only scenarios.
+/// @param instrumentsJson - Optional array (or JSON text array) of canonical instrument envelopes; required for instrument shocks and returned as shocked copies in input order.
+/// @param configJson - Optional `FinstackConfig` object or JSON text; its rounding policy is stamped into `meta`. Omit for the library default.
 /// @returns Mutated market and optional model after applying the scenario. Model nodes retain their declaration order.
+/// @throws FinstackError for a malformed or invalid scenario (checked before the market is parsed), malformed market, model, instrument, or configuration JSON, instrument-scoped operations without `instrumentsJson`, a model that fails semantic validation (`FinancialModelSpec::from_json`), an invalid ISO `asOf` date, an invalid scenario operation, missing market objects or hierarchy context, a statement operation or rate binding without a model or naming a missing node or curve, a forecast shock with no forecast period to change, or serialization failure. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
 #[wasm_bindgen(js_name = applyScenario, unchecked_return_type = "ApplicationEnvelope")]
 pub fn apply_scenario(
     #[wasm_bindgen(js_name = "scenarioJson", unchecked_param_type = "JsonInput")]
@@ -101,24 +87,12 @@ pub fn apply_scenario(
 }
 
 /// Apply a scenario and return the shocked pricing inputs for one instrument.
-///
-/// # Arguments
-/// * `scenario_json` - Scenario operations to validate and apply in Rust.
-/// * `market_json` - Opening v1 market state with curves, quotes and FX data.
-/// * `as_of` - ISO-8601 opening valuation date used for pricing and time rolls.
-/// * `instrument_json` - Canonical v1 instrument envelope. Rust reads it only
-///   when the scenario needs an inventory for time roll or instrument shocks.
-///
-/// # Errors
-/// Returns a structured error when the scenario, market, or date is invalid,
-/// a required instrument cannot be loaded, scenario application fails, or the
-/// shocked contexts cannot be serialized.
-/// @param scenarioJson - ScenarioSpec object or JSON text to validate and apply.
+/// @param scenarioJson - `ScenarioSpec` object or JSON text to validate and apply.
 /// @param marketJson - Opening v1 market state as an object or canonical JSON text.
 /// @param asOf - ISO-8601 opening valuation date used for pricing and time rolls.
 /// @param instrumentJson - Canonical v1 instrument JSON. Rust loads it only when the scenario needs instruments.
 /// @returns The application report, canonical shocked market JSON, effective date and instrument JSON. Market and time-roll-only applications preserve the supplied instrument text.
-/// @throws Error when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
+/// @throws FinstackError when the scenario, market, date or required instrument is invalid, an operation fails, a statement node or rate-binding curve is missing, or shocked contexts cannot be serialized. An equity id or instrument filter that resolves to nothing is an `unresolved_target` warning, not an error.
 #[wasm_bindgen(
     js_name = applyMarketScenario,
     unchecked_return_type = "{ report: ApplicationReport; marketJson: string; asOf: string; instrumentJson: string }"
@@ -184,61 +158,58 @@ pub fn apply_market_scenario(
     })
 }
 
+struct ParsedHorizonInputs {
+    instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument>,
+    market: finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    scenario: finstack_quant_scenarios::ScenarioSpec,
+    config: Option<finstack_quant_core::config::FinstackConfig>,
+    calendar_id: Option<String>,
+}
+
+fn parse_horizon_inputs(
+    instrument_json: &JsValue,
+    market_json: &JsValue,
+    as_of: &JsValue,
+    scenario_json: &JsValue,
+    config_json: Option<&JsValue>,
+    calendar_id: Option<&JsValue>,
+) -> Result<ParsedHorizonInputs, JsValue> {
+    let instrument_json = json_text(instrument_json, "instrumentJson")?;
+    let market_json = json_text(market_json, "marketJson")?;
+    let as_of = js_string(as_of, "asOf")?;
+    let scenario = scenario_spec(scenario_json, "scenarioJson")?;
+    let config = parse_config(config_json)?;
+    let calendar_id = js_opt_string(calendar_id, "calendarId")?;
+    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+        &instrument_json,
+        None,
+        None,
+    )
+    .map_err(to_js_err)?;
+    Ok(ParsedHorizonInputs {
+        instrument: std::sync::Arc::from(boxed.into_boxed()),
+        market: load_market_text(&market_json)?,
+        as_of: parse_iso_date(&as_of)?,
+        scenario,
+        config,
+        calendar_id,
+    })
+}
+
 /// Compute horizon total return under a scenario.
 ///
 /// Applies a scenario specification to project an instrument forward, then
 /// decomposes the resulting P&L using factor-based attribution.
-///
-/// # Arguments
-///
-/// * `instrument_json` - Canonical `finstack_quant.instrument/1` envelope.
-/// * `market_json` - JSON-serialized `MarketContext`.
-/// * `as_of` - Valuation date (ISO 8601).
-/// * `scenario_json` - JSON-serialized `ScenarioSpec`.
-/// * `method` - `AttributionMethod` wire value: a unit variant name such as
-///   `"parallel"` or `"metrics_based"`, an object such as
-///   `{ waterfall: ["carry", "rates_curves"] }` or `{ taylor: {} }`, or the
-///   same value as JSON text. Omit for the Rust default
-///   (`AttributionMethod::default()`, currently "parallel"). "metrics_based"
-///   calculates the canonical registry's
-///   applicable subset of default attribution metrics at the opening snapshot;
-///   metrics unsupported by the instrument type are omitted, and when a
-///   hazard curve of the instrument has no calibration recipe and that menu
-///   fails, the quote-space credit metrics are dropped with a note and
-///   credit-curve P&L flows to residual; any other failure calculating
-///   selected metrics throws.
-/// * `config_json` - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.
-/// * `calendar_id` - Optional built-in holiday calendar (e.g. "nyse", "target") used to
-///   business-day adjust `time_roll_forward` targets under `business_days` mode.
-///   Omit for a weekends-only calendar; unknown identifiers throw.
-///
-/// # Returns
-///
-/// The serde `HorizonResult` (`attribution`, `initial_value` and
-/// `terminal_value` as exact-decimal Money objects, `horizon_days`, null
-/// without a time roll, and `scenario_report`) plus `summary`: the Rust-computed
-/// `total_return`, `annualized_return`, `currency` and `factor_contributions`
-/// that Python exposes as `HorizonResult` accessors. The report also includes
-/// `explain`, the Rust display text, and `attributionBuckets`, the native P&L
-/// buckets in result order with their signed percentage-point shares of total
-/// P&L. Undefined returns and shares are null.
-///
-/// # Errors
-///
-/// Rejects a malformed or invalid scenario; malformed instrument, market, or
-/// configuration JSON; an
-/// invalid ISO `as_of` date; an unsupported attribution `method`; an unknown
-/// `calendar_id`; invalid, unsupported, or unresolved scenario operations;
-/// missing market data; pricing or attribution failures; or failure to
-/// serialize the horizon result to JavaScript.
-/// @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope.
-/// @param marketJson - JSON-serialized `MarketContext`.
+/// @param instrumentJson - Canonical `finstack_quant.instrument/1` envelope object or JSON text.
+/// @param marketJson - Market context object or JSON text.
 /// @param asOf - Valuation date (ISO 8601).
-/// @param scenarioJson - JSON-serialized `ScenarioSpec`.
+/// @param scenarioJson - `ScenarioSpec` object or JSON text.
 /// @param method - `AttributionMethod` wire value: a unit variant name such as `"parallel"` or `"metrics_based"`, an object such as `{ waterfall: ["carry", "rates_curves"] }` or `{ taylor: {} }`, or the same value as JSON text. Omit for the Rust default (`AttributionMethod::default()`, currently "parallel"). "metrics_based" calculates the canonical registry's applicable subset of default attribution metrics at the opening snapshot; metrics unsupported by the instrument type are omitted, and when a hazard curve of the instrument has no calibration recipe and that menu fails, the quote-space credit metrics are dropped with a note and credit-curve P&L flows to residual; any other failure calculating selected metrics throws.
-/// @param configJson - Optional FinstackConfig JSON for horizon analysis; omit to use defaults.
+/// @param configJson - Optional `FinstackConfig` object or JSON text for horizon analysis; omit to use defaults.
 /// @param calendarId - Optional built-in holiday calendar (e.g. "nyse", "target") used to business-day adjust `time_roll_forward` targets under `business_days` mode. Omit for a weekends-only calendar; unknown identifiers throw.
 /// @returns The `HorizonReport` with exact-decimal Money objects and Rust's summary of total, annualized and factor returns. `explain` is the Rust display text, and `attributionBuckets` lists the money buckets in result order with signed percentage-point shares of total P&L. Undefined returns and shares are null. Total return and factor contributions require positive initial value and matching P&L currency; annualization also requires a positive horizon and total return at or above -100%.
+/// @throws FinstackError for a malformed or invalid scenario, malformed instrument, market, or configuration JSON, an invalid ISO `asOf` date, an unsupported attribution `method`, an unknown `calendarId`, invalid, unsupported, or unresolved scenario operations, missing market data, pricing or attribution failures, or serialization failure.
 #[wasm_bindgen(
     js_name = computeHorizonReturn,
     unchecked_return_type = "HorizonReport & { explain: string; attributionBuckets: PnlBucketShare[] }"
@@ -256,6 +227,8 @@ pub fn compute_horizon_return(
     #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
     calendar_id: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
+    // Intentional camelCase wrapper (`attributionBuckets`) matching
+    // `attribution::PnlReportDetails` and `portfolio::PortfolioPnlReport`.
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
     struct ReportProjection<'a> {
@@ -265,36 +238,24 @@ pub fn compute_horizon_return(
         attribution_buckets: Vec<PnlBucketShare>,
     }
 
-    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
-    let market_json: &str = &json_text(&market_json, "marketJson")?;
-    let as_of: &str = &js_string(&as_of, "asOf")?;
-    let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
+    let inputs = parse_horizon_inputs(
+        &instrument_json,
+        &market_json,
+        &as_of,
+        &scenario_json,
+        config_json.as_ref(),
+        calendar_id.as_ref(),
+    )?;
     let attribution_method = crate::utils::wire::js_opt_wire(method.as_ref(), "method")?;
-    let config = parse_config(config_json.as_ref())?;
-    let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
-    use std::sync::Arc;
-
-    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-        instrument_json,
-        None,
-        None,
-    )
-    .map_err(to_js_err)?;
-    let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        Arc::from(boxed.into_boxed());
-
-    let market = load_market_text(market_json)?;
-
-    let date = parse_iso_date(as_of)?;
 
     let result = finstack_quant_scenarios::compute_horizon_return(
-        &instrument,
-        &market,
-        date,
-        &scenario,
+        &inputs.instrument,
+        &inputs.market,
+        inputs.as_of,
+        &inputs.scenario,
         attribution_method,
-        config,
-        calendar_id.as_deref(),
+        inputs.config,
+        inputs.calendar_id.as_deref(),
     )
     .map_err(to_js_err)?;
 
@@ -339,32 +300,24 @@ pub fn horizon_breakeven(
     #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
     calendar_id: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
-    let market_json: &str = &json_text(&market_json, "marketJson")?;
-    let as_of: &str = &js_string(&as_of, "asOf")?;
-    let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
+    let inputs = parse_horizon_inputs(
+        &instrument_json,
+        &market_json,
+        &as_of,
+        &scenario_json,
+        config_json.as_ref(),
+        calendar_id.as_ref(),
+    )?;
     let shift: finstack_quant_scenarios::OperationSpec =
         crate::utils::input::from_js_json(&shift_json, "shiftJson")?;
-    let config = parse_config(config_json.as_ref())?;
-    let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
-    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-        instrument_json,
-        None,
-        None,
-    )
-    .map_err(to_js_err)?;
-    let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        std::sync::Arc::from(boxed.into_boxed());
-    let market = load_market_text(market_json)?;
-    let date = parse_iso_date(as_of)?;
     let breakeven = finstack_quant_scenarios::horizon_breakeven(
-        &instrument,
-        &market,
-        date,
-        &scenario,
+        &inputs.instrument,
+        &inputs.market,
+        inputs.as_of,
+        &inputs.scenario,
         &shift,
-        config,
-        calendar_id.as_deref(),
+        inputs.config,
+        inputs.calendar_id.as_deref(),
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&breakeven)

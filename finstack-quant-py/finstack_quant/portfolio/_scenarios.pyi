@@ -15,6 +15,7 @@ from finstack_quant.portfolio._valuation import PortfolioValuation
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio._attribution import PortfolioAttribution
 from finstack_quant.models.factor.risk import PositionRiskSource
+from finstack_quant.reporting.accessors import ScenarioPnlPlots
 from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ScenarioAttributionView(_FactoryOnly):
@@ -233,6 +234,26 @@ class ScenarioPnl(_FactoryOnly):
     >>> (pnl.total, pnl.currency, pnl.base_value, pnl.total_return())
     (-25.0, 'USD', 1000.0, -0.025)
     """
+
+    @property
+    def plot(self) -> ScenarioPnlPlots:
+        """
+        Charts of this scenario.
+
+        ``pnl.plot()`` splits the scenario's P&L by position.
+        See :class:`~finstack_quant.reporting.accessors.ScenarioPnlPlots`.
+
+        Returns
+        -------
+        ScenarioPnlPlots
+            Chart helper bound to this scenario.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def total(self) -> float:

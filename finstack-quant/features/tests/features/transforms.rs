@@ -1,5 +1,9 @@
 //! Vectorized panel transform API tests.
 
+use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
+use std::slice::from_ref;
+
+use finstack_quant_core::ErrorKind;
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_features::{
     CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
@@ -674,6 +678,67 @@ fn neutralize_fails_on_singular_cross_sectional_ols() {
         message.contains("singular or underdetermined"),
         "error must describe the OLS failure, got {message}"
     );
+}
+
+#[test]
+fn neutralize_returns_missing_for_a_date_without_complete_rows() {
+    // Day 1 has no exposure yet, as at the start of a rolling window. Day 3 has
+    // no signal.
+    let time_key = ["d1", "d1", "d1", "d2", "d2", "d2", "d3", "d3", "d3"].map(str::to_string);
+    let values = [
+        Some(5.0),
+        Some(6.0),
+        Some(8.0),
+        Some(1.0),
+        Some(0.0),
+        Some(0.0),
+        None,
+        Some(f64::NAN),
+        None,
+    ];
+    let exposure = vec![
+        None,
+        Some(f64::NAN),
+        None,
+        Some(1.0),
+        Some(2.0),
+        Some(3.0),
+        Some(1.0),
+        Some(2.0),
+        Some(3.0),
+    ];
+    let with_day_2 = |day_2: [f64; 3]| {
+        let mut expected = vec![None; 9];
+        for (cell, value) in expected[3..6].iter_mut().zip(day_2) {
+            *cell = Some(value);
+        }
+        expected
+    };
+
+    let residual = neutralize(&values, &time_key, from_ref(&exposure), None).expect("residuals");
+    let sixth = 0.166_666_666_666_666_67;
+    assert_close_options(
+        &residual,
+        &with_day_2([sixth, -0.333_333_333_333_333_3, sixth]),
+    );
+
+    let zscore = json!({"output": "zscore"});
+    let scores = neutralize(&values, &time_key, &[exposure], Some(&zscore)).expect("z-scores");
+    assert_close_options(
+        &scores,
+        &with_day_2([FRAC_1_SQRT_2, -SQRT_2, FRAC_1_SQRT_2]),
+    );
+}
+
+#[test]
+fn neutralize_fails_on_a_date_with_too_few_complete_rows() {
+    let time_key = ["d1", "d1", "d1", "d2", "d2", "d2"].map(str::to_string);
+    let values = [1.0, 0.0, 0.0, 5.0, 6.0, 8.0].map(Some);
+    let exposure = vec![Some(1.0), Some(2.0), Some(3.0), None, None, Some(1.0)];
+    let err = neutralize(&values, &time_key, &[exposure], None)
+        .expect_err("one complete row cannot fit an intercept and a slope");
+    assert_eq!(err.kind(), ErrorKind::Validation);
+    assert!(err.to_string().contains("'d2'"), "must name d2, got {err}");
 }
 
 #[test]

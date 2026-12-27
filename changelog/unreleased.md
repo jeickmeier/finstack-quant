@@ -17,6 +17,35 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Feature transforms: exact caps, checked requests and one error kind
+
+Successful results are unchanged to the last bit, checked on 11,799 calls.
+
+- **`neutralize` leaves a date with no complete rows missing.** It used to fail
+  the whole call, so an exposure from a rolling feature always failed on its
+  first dates. A date with some complete rows, but too few to fit, still fails.
+- **`cap_weights` accepts a cap that a side can just fill.** With 49 equal
+  longs and shorts and `max_abs = 0.5 / 49`, rounding made the capacity look
+  short and the call failed. A cap below capacity still fails.
+- **A pipeline is checked in full before any operation runs.** `transform_panel`
+  used to report an unknown `input` or a bad parameter only when it reached that
+  operation, after computing the earlier ones. An error of an earlier operation
+  could hide it.
+- **A result outside the finite range is a validation error** that names a row.
+  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and
+  `rolling_regression_residual` reported it as an internal error, which Python
+  raised as `RuntimeError`. It is now `ValueError`, as for the other operations.
+  A solver that does not converge is still a `RuntimeError`.
+- **Timestamp keys (breaking, Rust):** `datetime_order_key` and
+  `naive_datetime_order_key` return a `Result`. They reject years outside 0001
+  through 9999 after conversion to UTC. `9999-12-31T23:30-01:00` used to panic,
+  and years before 0001 gave keys that do not sort in time order.
+- **Timestamp keys (Python):** those timestamps raise `ValueError`. So does a UTC
+  offset with a fraction of a second. The fraction was dropped, so two different
+  instants could share a key.
+- **core (Rust):** `math::stats::NORMAL_MAD` is the median absolute deviation of
+  a standard normal variable.
+
 ### P&L attribution counts every payment inside the window
 
 - **Option and cap settlements** were missing from total P&L in all four
@@ -872,7 +901,7 @@ was derived outside the engine, unless it is marked as measured.
   `deltaHedgeTable`) returns the dated ledger of a financed delta hedge of a
   long or short option: spot, option value, delta, shares, cash, interest,
   dividends, P&L, gamma-theta estimate and cumulative P&L.
-  `plots.hedge_pnl(ledger)` draws the daily P&L.
+  `ledger.plot()` draws the daily P&L.
 - **`LsmcSettings`** requires only `time_grid`, `exercise_at_start` and
   `currency`. Path counts (20,000 each), seed (42), antithetic pairing (on),
   parallel execution (on, off on WASM), polynomial degree (3), rank tolerance
@@ -1036,7 +1065,7 @@ was derived outside the engine, unless it is marked as measured.
   and that the calibrator's tolerance can be raised.
 - **`InflationIndex`** is accepted directly in a Python `CalibrationEnvelope`'s
   market data, in place of a dictionary tagged `inflation_fixings`.
-- **`plots.forward_curve(..., until=...)`** draws a projection curve past its
+- **`ForwardCurve.plot(until=...)`** draws a projection curve past its
   last knot to show its extrapolation.
 - **Bootstrap failures** name the quote that could not be fitted by its ID
   (`quote ACME-CDS-5Y`) instead of printing its internal structure.
@@ -1102,9 +1131,9 @@ was derived outside the engine, unless it is marked as measured.
 - **Scenario templates** carry their discount curve on credit shocks, and
   `ScenarioSpec.retarget` (WASM `scenarioSpecRetarget`) maps a template's
   placeholder identifiers to a market's. `HorizonResult.explain()` and
-  `plots.horizon_returns` show every bucket, cross-factor included, and add up
+  `HorizonResult.plot()` show every bucket, cross-factor included, and add up
   to the total.
-- **Plots.** `plots.tranche_scenarios` and `plots.factor_sensitivities` label
+- **Plots.** `ScenarioTable.plot()` and `SensitivityMatrix.plot()` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next
   business day**, on the bond's calendar. Accrued interest runs to the
@@ -1311,7 +1340,7 @@ These production changes came in with the test rewrite and were accepted on
 ### Direct instrument metrics
 
 Request time decay and its components independently for caps, floors,
-CDS options, TBAs and composites. Use `plots.theta_bridge` to reconcile
+CDS options, TBAs and composites. Use `result.plot.theta_bridge()` to reconcile
 the split over its actual horizon. Bond futures and TBAs report their
 pre-delivery mark roll. Composites reprice the combined holdings for
 historical VaR and expected shortfall. Range accruals use the last
@@ -1340,7 +1369,116 @@ themes, SVG helpers and document classes. The
 combine individual charts with result tables for each workflow.
 The HTML statement-check renderer was removed from Rust, Python and WASM.
 Use the native check results and findings, the plain-text renderer, or
-`plots.check_summary` in Python.
+`CheckReport.plot()` in Python.
+
+### Charts on the objects they draw (breaking)
+
+Market data, cashflows, pricing and risk results, `Performance`, portfolio, margin
+and XVA results, financial statements, covenants and company valuations draw
+themselves in Python.
+`curve.plot()` draws the main chart and `curve.plot.discount_factors()` another
+one, so tab completion lists the charts an object has. Reading `plot` does not
+import Matplotlib.
+
+The 56 functions left in `reporting.plots` draw several objects, a plain dictionary
+or a table. The [chart index](../finstack-quant-py/finstack_quant/reporting/README.md#chart-index)
+lists every chart by object and links an example notebook.
+
+These 137 functions left `reporting.plots`:
+
+| Before | Now |
+| --- | --- |
+| `yield_curve(curve)` | `curve.plot()` |
+| `discount_factors(curve)` | `curve.plot.discount_factors()` |
+| `forward_curve(curve)`, `hazard_rates(curve)`, `inflation_curve(curve)`, `price_curve(curve)`, `base_correlation(curve)` | `curve.plot()` |
+| `survival_curve(curve)` | `curve.plot.survival()` |
+| `volatility_surface(surface)`, `fx_delta_smile(surface)` | `surface.plot()` |
+| `volatility_smile(surface)` | `surface.plot.smile()` |
+| `sabr_grid(cube, field)` | `cube.plot(field)` |
+| `swaption_smile(grid)` | `grid.plot()` |
+| `calibration_residuals(report)` | `report.plot()` |
+| `calibration_jacobian(report)` | `report.plot.jacobian()` |
+| `fitted_curves(curve, xlabel=..., ylabel=...)` | `curve.plot(xlabel=..., ylabel=...)` |
+| `cohort_support(diagnostics)` | `diagnostics.plot()` |
+| `cumulative_returns(perf)` | `perf.plot()` |
+| `drawdown`, `monthly_returns`, `period_returns`, `return_distribution`, `risk_return`, `relative_performance`, `capture_ratios` | `perf.plot.<same name>()` |
+| `key_rate_dv01`, `bucketed_cs01`, `vega_heatmap`, `metric_buckets`, `theta_bridge`, `carry_bridge` | `result.plot.<same name>()` |
+| `cashflow_profile(flows)` | `flows.plot()` |
+| `cashflow_buckets(flows, periods)` | `flows.plot.buckets(periods)` |
+| `outstanding_balance`, `coupon_rates`, `leg_pv`, `inflation_index_ratio`, `prepayment_speed` | `flows.plot.<same name>()` |
+| `cashflow_ladder(flows)`, `cashflow_pv_bridge(flows)` | `flows.plot.ladder()`, `flows.plot.pv_bridge()` |
+| `accrued_interest(index, dates)` | `index.plot(dates)` |
+| `debt_service(debt)`, `facility_cashflows(projection)` | `debt.plot()`, `projection.plot()` |
+| `default_curve(model, months)` | `model.plot(months)` |
+| `pnl_distribution(risk, currency=...)` | `risk.plot(currency=...)` |
+| `workout_ladder(ladder)`, `breakeven_ladder(ladder)`, `convertible_ladder(ladder)` | `ladder.plot()` |
+| `expiry_payoff(option)` | `option.plot.expiry_payoff()` |
+| `fund_cashflows(fund)`, `property_cashflows(asset)` | `fund.plot.cashflows()`, `asset.plot.cashflows()` |
+| `basket_weights(basket)` | `basket.plot.weights()` |
+| `pool_balances`, `pool_factor`, `pool_credit_flows`, `excess_spread`, `coverage_cushion`, `credit_enhancement`, `payment_waterfall` | `diagnostics.plot.<same name>()` |
+| `pool_concentration(report)` | `report.plot()` |
+| `tranche_cashflows(flows)`, `tranche_scenarios(table)` | `flows.plot()`, `table.plot()` |
+| `simulated_paths(paths)` | `paths.plot()` |
+| `terminal_distribution`, `state_distribution`, `state_phase`, `payoff_distribution`, `revolver_utilization` | `paths.plot.<same name>()` |
+| `path_payoffs(paths)`, `path_events(paths)` | `paths.plot.payoffs()`, `paths.plot.events()` |
+| `pricing_tree(tree)`, `exercise_values(tree, step=...)` | `tree.plot()`, `tree.plot.exercise_values(step=...)` |
+| `exercise_boundary(result)` | `result.plot()` |
+| `option_profile(option, spots)` | `option.plot.profile(spots)` |
+| `hedge_pnl(ledger)` | `ledger.plot()` |
+| `sabr_smile(smile, strikes)` | `smile.plot(strikes)` |
+| `yield_forecast(forecast)`, `yield_components(pca)` | `forecast.plot()`, `pca.plot()` |
+| `portfolio_loss(result)` | `result.plot()` |
+| `risk_budget(budget)`, `risk_contributions(decomposition)`, `stress_heatmap(stress)` | `budget.plot()`, `decomposition.plot()`, `stress.plot()` |
+| `factor_contributions(risk)`, `factor_sensitivities(matrix)` | `risk.plot()`, `matrix.plot()` |
+| `lookback_returns(result)`, `rolling_metric(series)`, `rolling_greeks(greeks)`, `factor_betas(fit)`, `correlation_heatmap(correlation)` | `<result>.plot()` |
+| `signal_history(panel, column)`, `signal_heatmap(panel, column)` | `panel.plot(column)`, `panel.plot.heatmap(column)` |
+| `pnl_waterfall(attribution)`, `pnl_detail(attribution)` | `attribution.plot()`, `attribution.plot.detail()` |
+| `return_contributions(result)`, `brinson_attribution(result)`, `campisi_attribution(report)` | `<result>.plot()` |
+| `holdings(valuation)` | `valuation.plot()` |
+| `portfolio_sensitivity(metrics, metric)` | `metrics.plot(metric)` |
+| `portfolio_cashflows(flows, currency)` | `flows.plot(currency)` |
+| `portfolio_replay(replay)`, `portfolio_weights(result)`, `factor_pnl(profile)` | `<result>.plot()` |
+| `scenario_comparison(pnl)` for one `ScenarioPnl` | `pnl.plot()` |
+| `horizon_returns(result)` | `result.plot()` |
+| `exposure_profile(profile)`, `im_profile(profile)` | `profile.plot()` |
+| `xva_breakdown(result, unit=...)`, `xva_buckets(result, unit=...)` | `result.plot(unit=...)`, `result.plot.buckets(unit=...)` |
+| `effective_exposure(result, unit=...)` | `result.plot.effective_exposure(unit=...)` |
+| `im_breakdown(result)`, `margin_by_netting_set(result)` | `result.plot()` |
+| `frtb_charges(result, unit=...)`, `frtb_scenarios(result, unit=...)` | `result.plot(unit=...)`, `result.plot.scenarios(unit=...)` |
+| `frtb_sensitivities(sensitivities, risk_class)` | `sensitivities.plot(risk_class)` |
+| `saccr_addons(result, unit=...)` | `result.plot(unit=...)` |
+| `statement_trend(result, nodes)`, `forecast_fan(result, metric)`, `statement_variance(report, metric)` | `result.plot(nodes)`, `result.plot(metric)`, `report.plot(metric)` |
+| `check_summary(report)`, `normalization_walk(result)`, `capital_structure_cashflows(flows)`, `variance_bridge(bridge)` | `<result>.plot()` |
+| `credit_ratios(assessment)`, `maturity_wall(summary)`, `lbo_exit_bridge(result)` | `<result>.plot()` |
+| `borrowing_coverage(report, measure)` | `report.plot(measure)` |
+| `covenant_test(forecast)`, `covenant_headroom(forecast)` | `forecast.plot()`, `forecast.plot.headroom()` |
+| `covenant_headroom(assessment, covenant_id=...)` | `assessment.plot(covenant_id=...)` |
+| `breach_probability(forecast)` | `forecast.plot.breach_probability()` |
+| `breach_probability(breach)` for a `MonteCarloBreachResult` | `breach.plot()` |
+| `ecl_scenarios(result)`, `ecl_profile(result)` | `result.plot()`, `result.plot.profile()` |
+| `recovery_waterfall(report, case)`, `recovery_waterfall(result, currency=...)` | `report.plot(case)`, `result.plot(currency=...)` |
+| `equity_bridge(valuation)`, `dcf_cashflows(valuation)` | `valuation.plot()`, `valuation.plot.cashflows()` |
+| `dcf_grid(grid, terminal=...)`, `dcf_distribution(result)` | `grid.plot(terminal=...)`, `result.plot()` |
+| `tornado(report)` for one `DcfShockReport` | `report.plot()` |
+| `relative_value(dimension)`, `peer_multiples(report, multiple)` | `dimension.plot()`, `report.plot(multiple)` |
+
+`plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
+`plots.scenario_comparison` takes a mapping or a `scenario_pnl` batch only, and its
+`ylabel` is a string, "Scenario" by default. `ScenarioPnl.plot()` has no `currency`
+option, because the result carries its own.
+
+`plots.tornado` takes a sequence of `TornadoEntry` only, and its first parameter is
+`entries`. `CovenantForecast.plot.headroom()` has no `covenant_id` option, because a
+forecast covers one covenant. `RecoveryWaterfallReport.plot(case)` requires the case
+and has no `currency` option, and `RecoveryWaterfallResult.plot()` has no `case`.
+
+`CashFlowSchedule.plot.buckets` has no `pv` option, because a contractual schedule
+has no present values. Use it on the result of `instrument_cashflows`.
+
+`option_profile` also took a plain mapping. Build an `OptionMarketParams` from it
+first. `grid` is an option of `PathDataset.plot()` only, because only a pricing
+capture has a second time grid. The `SimulatedPaths` of a `MertonModel` hold one
+state, so their `plot()` has no `factor`.
 
 ### Instrument risk diagnostics
 
@@ -4563,7 +4701,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **portfolio:** `FactorPnlProfile` carries `bump_size` and `bump_units` (wire
   fields, required), and its table adds a `move` column, `shift * bump_size` in
   those units; Python `FactorPnlProfile.to_pandas` is indexed by `move`, and
-  `plots.factor_pnl` draws P&L against the market move (`F move (bp)`) instead of
+  `FactorPnlProfile.plot()` draws P&L against the market move (`F move (bp)`) instead of
   bump multiples.
 - **econ:** `splice_drivers` (Python `econ.splice_drivers`, WASM `econ.spliceDrivers`)
   appends one `conditional_var` path's mean driver rows to the released rows, in a
@@ -4575,27 +4713,29 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   offset or exponent; amounts from one million read in millions ("USD m") and from one
   billion in billions ("USD bn"), with the scale in the axis label (ticks only; plotted
   data stay in currency units). Bar and cell labels follow the same scale.
-- **reporting (Python plots):** `statement_trend`, `equity_bridge`, `dcf_cashflows`,
-  `dcf_grid` and `dcf_distribution` take `unit=` to name values entered in another
+- **reporting (Python plots):** `StatementResult.plot()`, `CorporateValuationResult.plot()`
+  and its `cashflows()`, `DcfSensitivityGridResult.plot()` and `DcfDistributionResult.plot()`
+  take `unit=` to name values entered in another
   unit (for example "USD m") without scaling; `scenario_comparison` takes `ylabel=`
   (for example "Position").
-- **reporting (Python plots):** `pnl_waterfall` omits factors that round to zero at the
-  currency's minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
-- **reporting (Python plots):** `simulated_paths` draws Merton `SimulatedPaths` (state
-  "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
-  (`case` omitted, `currency=` for the label).
-- **reporting (Python plots):** new `portfolio_loss` (a `PortfolioLossResult` as a path
+- **reporting (Python plots):** the P&L waterfall (`PnlAttribution.plot()` and
+  `PortfolioAttribution.plot()`) omits factors that round to zero at the currency's
+  minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
+- **reporting (Python plots):** `SimulatedPaths.plot()` draws the asset paths of a
+  `MertonModel` (state "Asset value"); `RecoveryWaterfallResult.plot()` draws an
+  `allocate_recovery` estate allocation (`currency=` for the label).
+- **reporting (Python plots):** new `PortfolioLossResult.plot()` (the losses as a path
   histogram or exceedance curve on a log scale with the engine's VaR and ES, optionally
-  as a percentage of pool notional with tranche attachment lines), `frtb_sensitivities`
-  (one risk class of an `FrtbSensitivities` set by risk factor and vertex, tenors in
-  maturity order), `normalization_walk` (a `NormalizationResult` from reported to
-  adjusted value) and `capital_structure_cashflows` (cash interest, principal, equity
+  as a percentage of pool notional with tranche attachment lines),
+  `FrtbSensitivities.plot(risk_class)` (one risk class by risk factor and vertex, tenors
+  in maturity order), `NormalizationResult.plot()` (from reported to adjusted value)
+  and `CapitalStructureCashflows.plot()` (cash interest, principal, equity
   distribution and unpaid principal by period).
-- **reporting (Python plots):** `yield_curve(smooth=True, label=...)` draws a discount
+- **reporting (Python plots):** `curve.plot(smooth=True, label=...)` draws a discount
   curve's forwards on a 200-step grid from `DiscountCurve.rate_table`, so interpolation
   shapes between pillars show without a Python forward loop; new `execution_cost`
   (Almgren-Chriss `ImpactEstimate`s by liquidation horizon: expected cost, permanent
-  impact, execution risk) and `pool_balances` (a `SimulationDiagnostics` collateral
+  impact, execution risk) and `SimulationDiagnostics.plot.pool_balances()` (a collateral
   balance with the reserve, spread and funding accounts that hold cash).
 - **Margin presets take their collateral curve (breaking):**
   `CsaSpec::usd_regulatory(collateral_curve_id)`,
@@ -4692,16 +4832,16 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **econ:** `EvaluateSignalsFit::to_table` (Python `econ.signals_table`, WASM
   `signalsTable`) and `NowcastFit::to_table` (Python `econ.nowcast_table`, WASM
   `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.
-- **reporting (Python):** `plots.ecl_profile` and `plots.ecl_scenarios` label amounts with
+- **reporting (Python):** `WeightedEclResult.plot()` and its `profile()` label amounts with
   the result's `currency` instead of "base currency".
-- **reporting (Python):** `plots.payoff_distribution(paths, outcome=..., estimate=...)`
+- **reporting (Python):** `PathDataset.plot.payoff_distribution(outcome=..., estimate=...)`
   draws any per-path outcome column (such as `draw_option_cost`) with the run's estimate,
   and reads amounts in millions or billions from one million.
-- **reporting (Python):** `plots.forward_curve` and `plots.survival_curve` take `label=`
-  for overlays; `plots.state_distribution(percent=True)` labels decimal states in percent;
-  `plots.stress_heatmap` names tail rows by their `scenario_id` (such as a date) when the
-  source carried one;
-  the `plots.portfolio_loss` exceedance legend sits beside the panel.
+- **reporting (Python):** `ForwardCurve.plot()` and `HazardCurve.plot.survival()` take `label=`
+  for overlays; `paths.plot.state_distribution(percent=True)` labels decimal states in
+  percent; `StressAttribution.plot()` names tail rows by their `scenario_id` (such as a
+  date) when the source carried one;
+  the `PortfolioLossResult.plot()` exceedance legend sits beside the panel.
 - **reporting (Python):** new `plots.pik_toggle` (PIK share and default rate across a sweep
   of `Bond.price_merton_mc` results), `plots.horizon_sweep` (total return across a sweep of
   `compute_horizon_return` results, to read a breakeven) and `plots.quantile_fan`
@@ -4846,38 +4986,38 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   result with its periods: `period`, `model`, `score`, `zone`, `implied_pd`.
 - **statements analytics:** `DcfShockReport::to_table` reports `enterprise_value` and
   `change` as floats in the baseline currency, like the DCF grid, instead of decimal text.
-- **reporting plots:** `plots.exposure_profile` and `plots.effective_exposure` take
-  `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=` (default
-  `"outside"`, to the right of the data); the running maximum is drawn as a wide band under
-  a thin dashed effective EPE line so both stay visible.
-- **reporting plots:** `plots.portfolio_replay(series="daily_mtm_pnl")` draws one bar per
+- **reporting plots:** `ExposureProfile.plot()` and `XvaResult.plot.effective_exposure()`
+  take `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=`
+  (default `"outside"`, to the right of the data); the running maximum is drawn as a wide
+  band under a thin dashed effective EPE line so both stay visible.
+- **reporting plots:** `ReplayResult.plot(series="daily_mtm_pnl")` draws one bar per
   snapshot instead of a line across non-business days; P&L series carry a zero line.
-- **reporting plots:** `plots.risk_budget` draws the breach line at the result's
+- **reporting plots:** `RiskBudgetResult.plot()` draws the breach line at the result's
   `utilization_threshold` instead of 100%.
-- **reporting plots:** `plots.dcf_grid` writes each WACC and terminal level in full
-  (10.76875%, not 10.7688%); `plots.pricing_tree` writes node spot and value in currency
+- **reporting plots:** `DcfSensitivityGridResult.plot()` writes each WACC and terminal level in full
+  (10.76875%, not 10.7688%); `TreeDataset.plot()` writes node spot and value in currency
   units with thousands separators, and in marker mode enlarges action markers (exercise,
   call, put) with a dotted guide at each step where one occurs.
-- **reporting plots:** `plots.outstanding_balance` on an `InstrumentCashflowEnvelope`
+- **reporting plots:** `InstrumentCashflowEnvelope.plot.outstanding_balance()`
   starts from the balance outstanding before the first principal event (the event's
   `beginning_balance`, from the earliest accrual start), such as a revolver's opening draw.
 - **reporting tables:** `tables.show` writes `na_rep` (default an em dash) for `pd.NA` in
   nullable columns in the plain-text view too, not `<NA>`.
 - **reporting plots:** `plots.quantile_fan(references=)` accepts a `(period, level)` pair
-  to mark a level on one period, and `legend_loc=`; `plots.dcf_distribution(references=)`
+  to mark a level on one period, and `legend_loc=`; `DcfDistributionResult.plot(references=)`
   and `plots.price_profile(references=)` mark labelled levels.
 - **reporting plots:** `logx=` on `plots.mc_convergence` and `plots.price_profile`;
   `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the
-  spread of seeded runs; `plots.simulated_paths` takes `color=` and `alpha=`.
+  spread of seeded runs; `paths.plot()` on simulated paths takes `color=` and `alpha=`.
 - **reporting plots:** `plots.scenario_comparison` takes `currency=` to scale plain amounts
-  to millions or billions, and a single `ScenarioPnl` to draw its P&L by position.
+  to millions or billions; `ScenarioPnl.plot()` draws one scenario's P&L by position.
 - **reporting plots:** `plots.coefficients` compares one coefficient across a mapping of
   labelled fits (`term=`, `reference=`, `xlabel=`).
 - **reporting plots:** new `plots.estimate_profile` (Monte Carlo estimates with their 95%
   intervals against an input level), `plots.metric_tests` (forest plot of
-  `econ.metric_test` results), `plots.sabr_smile` (fitted SABR smile with its quotes),
-  `plots.yield_forecast` (Diebold-Li forecast with its band and the last observed curve)
-  and `plots.yield_components` (`YieldPca` moves along each leading component in bp).
+  `econ.metric_test` results), `SabrSmile.plot(strikes)` (fitted SABR smile with its
+  quotes), `YieldForecast.plot()` (Diebold-Li forecast with its band and the last observed
+  curve) and `YieldPca.plot()` (moves along each leading component in bp).
 - **factor (breaking wire):** `RiskBudgetResult.utilization_threshold` (Python property,
   WASM field `utilization_threshold`) keeps the breach threshold the budget was evaluated
   with, so a chart draws its breach line there.

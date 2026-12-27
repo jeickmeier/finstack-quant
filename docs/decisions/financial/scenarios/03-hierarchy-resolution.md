@@ -87,7 +87,7 @@ Alternatives include rejecting equal-depth conflicts, explicit precedence betwee
 
 ## Evidence
 
-Owning source: [engine/hierarchy.rs](../../../../finstack-quant/scenarios/src/engine/hierarchy.rs), [spec.rs](../../../../finstack-quant/scenarios/src/spec.rs). The shared path/tag resolver is recorded in [market hierarchy selection](../core-market/hierarchy-selection.md). [Hierarchy tests](../../../../finstack-quant/scenarios/tests/hierarchy_targeting/mod.rs) locate assertions for parent/child tag deduplication, cumulative stacking, deepest matched-node precedence and namespace-qualified overlap. These establish targeted selection behavior rather than market stress severity.
+Owning source: [engine/hierarchy.rs](../../../../finstack-quant/scenarios/src/engine/hierarchy.rs), [spec/mod.rs](../../../../finstack-quant/scenarios/src/spec/mod.rs). The shared path/tag resolver is recorded in [market hierarchy selection](../core-market/hierarchy-selection.md). [Hierarchy tests](../../../../finstack-quant/scenarios/tests/hierarchy_targeting/mod.rs) locate assertions for parent/child tag deduplication, cumulative stacking, deepest matched-node precedence and namespace-qualified overlap. These establish targeted selection behavior rather than market stress severity.
 
 ## Relationship to the accepted typed hierarchy package
 

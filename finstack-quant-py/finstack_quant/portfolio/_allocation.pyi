@@ -15,6 +15,7 @@ from finstack_quant._wire.portfolio import (
     WeightAllocationSpecDict,
 )
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import WeightAllocationResultPlots
 
 class StrategyAllocationInput:
     """One strategy's inputs to the selected allocation scheme.
@@ -450,6 +451,26 @@ class WeightAllocationResult(_FactoryOnly):
     >>> [row["weight"] for row in result.allocations]
     [0.5, 0.5]
     """
+
+    @property
+    def plot(self) -> WeightAllocationResultPlots:
+        """
+        Charts of this allocation.
+
+        ``allocation.plot()`` compares the capital weight of each strategy.
+        See :class:`~finstack_quant.reporting.accessors.WeightAllocationResultPlots`.
+
+        Returns
+        -------
+        WeightAllocationResultPlots
+            Chart helper bound to this allocation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def source(self) -> WeightAllocationSpec:

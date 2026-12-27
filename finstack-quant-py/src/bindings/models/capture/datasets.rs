@@ -4,7 +4,9 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::extract::require_synchronous;
 use crate::bindings::json_bridge::serde_to_py;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, py_py_getters, serde_getters, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, index_error, key_error, runtime_error, type_error};
 use finstack_quant_models::capture::{PathDataset, PricingCapture, TreeDataset};
@@ -149,6 +151,12 @@ serde_getters!(
 pub(crate) struct PyPathDataset {
     inner: View<PathDataset>,
 }
+
+plot_accessor!(
+    PyPathDataset,
+    "PathDataset",
+    module = "finstack_quant.models.capture._datasets"
+);
 
 wire_methods!(
     PyPathDataset,
@@ -313,6 +321,12 @@ impl PyPathDataset {
 pub(crate) struct PyTreeDataset {
     inner: View<TreeDataset>,
 }
+
+plot_accessor!(
+    PyTreeDataset,
+    "TreeDataset",
+    module = "finstack_quant.models.capture._datasets"
+);
 
 wire_methods!(
     PyTreeDataset,

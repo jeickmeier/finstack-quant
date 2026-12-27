@@ -88,14 +88,6 @@ pub enum Warning {
     /// note in the instrument inventory.
     StructuredCreditAssumptionsNoMatch,
 
-    /// Correlation bump clamped one or more correlation parameters.
-    CorrelationClamped {
-        /// Instrument identifier.
-        instrument_id: String,
-        /// Detail string describing what was clamped.
-        detail: String,
-    },
-
     /// A node shock names a tenor outside the curve's pillar range. Pillars
     /// beyond the nearest requested tenor take its size flat; the change
     /// delivered at the requested tenor itself depends on the curve's
@@ -171,7 +163,6 @@ impl Warning {
             Warning::InstrumentShockNotApplied { .. } => "instrument_shock_not_applied",
             Warning::CorrelationShockNoMatch => "correlation_shock_no_match",
             Warning::StructuredCreditAssumptionsNoMatch => "structured_credit_assumptions_no_match",
-            Warning::CorrelationClamped { .. } => "correlation_clamped",
             Warning::TenorExtrapolated { .. } => "tenor_extrapolated",
             Warning::VolSurfaceCalendarArbitrage { .. } => "vol_surface_calendar_arbitrage",
             Warning::VolSurfaceBucketEmptySelection { .. } => "vol_surface_bucket_empty_selection",
@@ -191,7 +182,6 @@ impl Warning {
             | Warning::RateBindingFailed { node_id, .. }
             | Warning::StatementOpFailed { node_id, .. } => Some(node_id),
             Warning::InstrumentShockNotApplied { instrument_id, .. }
-            | Warning::CorrelationClamped { instrument_id, .. }
             | Warning::TimeRollInstrumentFailed { instrument_id, .. } => Some(instrument_id),
             Warning::TenorExtrapolated { curve_id, .. } => Some(curve_id),
             Warning::VolSurfaceCalendarArbitrage { vol_surface_id, .. }
@@ -252,10 +242,6 @@ impl fmt::Display for Warning {
             Warning::StructuredCreditAssumptionsNoMatch => f.write_str(
                 "Structured-credit assumption change: no structured-credit deal or note found",
             ),
-            Warning::CorrelationClamped {
-                instrument_id,
-                detail,
-            } => write!(f, "Correlation bump for '{instrument_id}': {detail}"),
             Warning::VolSurfaceCalendarArbitrage {
                 vol_surface_id,
                 secondary_value,
@@ -333,10 +319,6 @@ mod tests {
             },
             Warning::CorrelationShockNoMatch,
             Warning::StructuredCreditAssumptionsNoMatch,
-            Warning::CorrelationClamped {
-                instrument_id: "CLO-1".to_string(),
-                detail: "clamped".to_string(),
-            },
             Warning::TenorExtrapolated {
                 curve_id: "USD-OIS".to_string(),
                 detail: "30Y".to_string(),

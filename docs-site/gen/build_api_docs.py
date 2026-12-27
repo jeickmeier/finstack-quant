@@ -42,20 +42,21 @@ _HIR_DOC_HIDDEN_RE = re.compile(r"\bDocHidden\b|\bDoc\s*\([^)]*\bHidden\b")
 _QUOTED_STR_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])([A-Z])")
 _RUST_HEADING_RE = re.compile(r"(?m)^#\s+([A-Za-z][A-Za-z0-9 ]*)\s*$")
-_NUMPY_SECTION_RE = re.compile(r"(?m)^(Parameters|Returns|Raises|Notes|Examples|Example)\s*\n-{3,}\s*$")
+_NUMPY_SECTION_RE = re.compile(r"(?m)^(Parameters|Returns|Raises|Notes|Examples|Example):?\s*\n-{3,}\s*$")
 _ANCHOR_SANITIZE_RE = re.compile(r"[^A-Za-z0-9_-]+")
 _LANG_ORDER = ("rust", "python", "wasm")
-_RUSTDOC_CODE_LINK_RE = re.compile(r"\[`([^`]+)`\](?:\([^)]*\)|\[[^\]]*\])?")
+_RUSTDOC_CODE_LINK_RE = re.compile(r"(`?)\[`([^`]+)`\](?:\([^)]*\)|\[[^\]]*\])?(`?)")
 _RUSTDOC_REF_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\[[^\]]*\]")
 _RUSTDOC_PATH_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((?!https?://|mailto:|/)[^)]*\)")
-_SPHINX_ROLE_RE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|exc|obj|data|const|ref):`(~?)([^`]+)`")
+_SPHINX_ROLE_RE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|exc|obj|data|const|ref|math):`(~?)([^`]+)`")
 
 
 def _strip_inline_markup(text: str) -> str:
     """Strip Rustdoc intra-doc links and Sphinx cross-reference roles from prose."""
     if not text:
         return ""
-    text = _RUSTDOC_CODE_LINK_RE.sub(r"`\1`", text)
+    # A link that touches a code span, as in [`f`]`(x)`, joins it: `f(x)`.
+    text = _RUSTDOC_CODE_LINK_RE.sub(lambda m: f"{'' if m[1] else '`'}{m[2]}{'' if m[3] else '`'}", text)
     text = _RUSTDOC_REF_LINK_RE.sub(r"\1", text)
     text = _RUSTDOC_PATH_LINK_RE.sub(r"\1", text)
 
@@ -394,15 +395,18 @@ def _extract_py_class_members(cls_node: ast.ClassDef) -> list[dict[str, Any]]:
     for child in cls_node.body:
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
             decs = _decorator_names(child)
-            if "overload" in decs or (child.name.startswith("_") and child.name != "__init__") or child.name in seen:
+            # Users reach the call of a chart helper as `obj.plot(...)`, so it is published as `plot`.
+            name = "plot" if child.name == "__call__" else child.name
+            if "overload" in decs or (name.startswith("_") and name != "__init__") or name in seen:
                 continue
-            seen.add(child.name)
-            m_kind = _py_method_kind(child.name, decs)
+            seen.add(name)
+            m_kind = _py_method_kind(name, decs)
             m_doc = _parse_numpy_docstring(ast.get_docstring(child))
+            signature = _format_py_signature(child, is_method=m_kind != "staticmethod")
             entry: dict[str, Any] = {
-                "name": child.name,
+                "name": name,
                 "kind": m_kind,
-                "signature": _format_py_signature(child, is_method=m_kind != "staticmethod"),
+                "signature": signature.replace(f"def {child.name}(", f"def {name}(", 1),
                 "summary": m_doc["summary"],
             }
             _attach_doc_fields(entry, m_doc)

@@ -13,6 +13,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.csa import CsaSpec
 from finstack_quant.margin._types.enums import ImMethodology
+from finstack_quant.reporting.accessors import ImResultPlots
 
 class VmResult(_FactoryOnly):
     """
@@ -788,6 +789,26 @@ class ImResult(_FactoryOnly):
 
     def __reduce__(self) -> tuple[Any, tuple[str]]:
         """Support ``pickle`` via the ``to_json`` / ``from_json`` round-trip."""
+        ...
+
+    @property
+    def plot(self) -> ImResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` ranks the initial margin components.
+        See :class:`~finstack_quant.reporting.accessors.ImResultPlots`.
+
+        Returns
+        -------
+        ImResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
         ...
 
     @property

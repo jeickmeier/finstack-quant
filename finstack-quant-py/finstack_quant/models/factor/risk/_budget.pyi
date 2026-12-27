@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.risk._contributions import PositionRiskDecomposition
+from finstack_quant.reporting.accessors import RiskBudgetResultPlots
 
 def evaluate_risk_budget_from_decomposition(
     decomp: PositionRiskDecomposition,
@@ -459,6 +460,26 @@ class RiskBudgetResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> RiskBudgetResultPlots:
+        """
+        Charts of this budget.
+
+        ``budget.plot()`` compares each position's VaR use with its budget.
+        See :class:`~finstack_quant.reporting.accessors.RiskBudgetResultPlots`.
+
+        Returns
+        -------
+        RiskBudgetResultPlots
+            Chart helper bound to this budget.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

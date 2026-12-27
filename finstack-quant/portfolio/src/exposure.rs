@@ -1566,7 +1566,7 @@ mod tests {
             Equity::new("equity", "STOCK", Currency::USD, "USD").with_spot_id("STOCK-SPOT");
         let market = MarketContext::new().insert_price(
             "STOCK-SPOT",
-            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+            MarketScalar::price(Money::new(1_000.0, Currency::USD).expect("spot")),
         );
         // Short 10-day first step + long 171-day second step at sigma = 18.0:
         // path 0 survives 2025-01-12 and underflows Decimal to zero on
@@ -1587,7 +1587,7 @@ mod tests {
             simulation: ExposurePathSpec {
                 process: ProcessSpec::Gbm(GbmParams::new(0.0, 0.0, 18.0).expect("extreme vol")),
                 scheme: SchemeSpec::Default,
-                initial_state: vec![100.0],
+                initial_state: vec![1_000.0],
                 num_paths: 32,
                 seed: 99,
                 antithetic: true,

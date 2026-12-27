@@ -9,6 +9,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.portfolio import AggregatedMetric, MetricSeriesEntry, PositionMetrics, SkippedMetric
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._valuation import PortfolioValuation
+from finstack_quant.reporting.accessors import PortfolioMetricsPlots
 
 class PortfolioMetrics(_FactoryOnly):
     """
@@ -64,6 +65,26 @@ class PortfolioMetrics(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioMetricsPlots:
+        """
+        Charts of this result.
+
+        ``metrics.plot(metric)`` compares one sensitivity by entity or risk bucket.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioMetricsPlots`.
+
+        Returns
+        -------
+        PortfolioMetricsPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

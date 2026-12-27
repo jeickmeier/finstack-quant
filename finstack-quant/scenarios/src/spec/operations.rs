@@ -503,16 +503,21 @@ pub enum OperationSpec {
     // Structured Credit Correlation Operations
     /// Shock asset correlation for structured credit instruments.
     ///
-    /// Applies a parallel shift to asset correlation parameters. For flat
-    /// correlation structures, this bumps the single asset correlation. For
-    /// sectored structures, it bumps both intra-sector and inter-sector
-    /// correlations (inter-sector at half the rate).
+    /// Applies a parallel shift to asset correlation parameters without
+    /// clamping. For flat correlation structures, shifts `asset_correlation`
+    /// within `[0, 0.99]`. For sectored structures, shifts both `intra_sector`
+    /// and `inter_sector` by the full `delta_pts` (preserving their spread and
+    /// enforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix
+    /// structures, shifts all off-diagonal entries by `delta_pts` within
+    /// `[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`
+    /// of `0.0` validates the existing structure and leaves it unchanged.
     ///
     /// # Arguments
-    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
+    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).
     ///
-    /// # Clamping
-    /// Asset correlation is clamped to [0, 0.99] after the shock.
+    /// # Errors
+    /// Out-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),
+    /// or non-PSD results are rejected with a validation error rather than clamped.
     ///
     /// # Example
     /// ```rust
@@ -628,13 +633,13 @@ pub enum OperationSpec {
     ///
     /// `period` uses tenor-style strings such as `"1D"`, `"1W"`, `"1M"`, and
     /// `"1Y"`. [`TimeRollMode`] controls whether the roll uses business-day-aware
-    /// date arithmetic, pure calendar arithmetic, or fixed approximate day counts.
+    /// date arithmetic or pure calendar arithmetic.
     ///
     /// This operation is handled in phase 0 of
     /// [`crate::ScenarioEngine::apply`], before market or statement
-    /// shocks. If `apply_shocks` is `false`, the engine stops after the time roll
-    /// and returns an [`crate::engine::ApplicationReport`] without applying the
-    /// remaining operations in the scenario.
+    /// shocks. If `apply_shocks` is `false`, this must be the sole operation in
+    /// the scenario; the engine returns an [`crate::engine::ApplicationReport`]
+    /// immediately after the time roll.
     ///
     /// # Example
     /// ```rust
@@ -649,10 +654,11 @@ pub enum OperationSpec {
     TimeRollForward {
         /// Period to roll forward (e.g., "1D", "1W", "1M", "1Y")
         period: String,
-        /// Whether to continue applying the remaining scenario operations after the roll.
+        /// Whether to continue applying scenario shocks after the roll.
         ///
-        /// When `false`, [`crate::ScenarioEngine::apply`] returns
-        /// immediately after the roll-forward step.
+        /// When `false`, this operation must be the sole operation in the
+        /// scenario and [`crate::ScenarioEngine::apply`] returns immediately
+        /// after the roll-forward step.
         #[serde(default = "finstack_quant_core::wire::default_true")]
         apply_shocks: bool,
         /// Roll mode controlling calendar vs business-day behaviour.
@@ -757,11 +763,12 @@ impl OperationSpec {
         }
     }
 
-    /// Whether this operation needs instrument access during application.
+    /// Whether this operation requires or optionally reads instruments during application.
     ///
     /// # Returns
     ///
-    /// `true` for instrument-mutating operations and time rolls.
+    /// `true` for instrument-mutating operations (inventory required) and time
+    /// rolls (inventory optional, used for carry).
     pub fn requires_instruments(&self) -> bool {
         self.mutates_instruments() || matches!(self, Self::TimeRollForward { .. })
     }

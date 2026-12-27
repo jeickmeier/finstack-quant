@@ -5,7 +5,8 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dates_from_py, dates_to_pylist, py_to_date};
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_margin::xva::types as xva;
@@ -132,6 +133,12 @@ impl PyExposureProfile {
 }
 
 serde_repr!(PyExposureProfile, "ExposureProfile");
+plot_accessor!(
+    PyExposureProfile,
+    "ExposureProfile",
+    module = "finstack_quant.margin._xva"
+);
+
 wire_methods!(
     PyExposureProfile,
     xva::ExposureProfile,
@@ -345,6 +352,12 @@ pub struct PyXvaResult {
 }
 
 serde_repr!(PyXvaResult, "XvaResult");
+plot_accessor!(
+    PyXvaResult,
+    "XvaResult",
+    module = "finstack_quant.margin._xva"
+);
+
 wire_methods!(
     PyXvaResult,
     xva::XvaResult,
@@ -529,6 +542,12 @@ pub struct PyImProfile {
 }
 
 serde_repr!(PyImProfile, "ImProfile");
+plot_accessor!(
+    PyImProfile,
+    "ImProfile",
+    module = "finstack_quant.margin._xva"
+);
+
 wire_methods!(
     PyImProfile,
     mva::ImProfile,

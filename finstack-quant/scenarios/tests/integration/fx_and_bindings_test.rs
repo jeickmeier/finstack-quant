@@ -28,14 +28,6 @@ fn test_fx_shock() {
     let mut market = MarketContext::new().insert_fx(fx_matrix);
 
     // Setup empty model
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Create FX shock scenario
     let scenario = ScenarioSpec {
@@ -56,7 +48,7 @@ fn test_fx_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -77,10 +69,8 @@ fn test_fx_shock() {
 
     let expected = 1.21; // 10% increase
     assert!(
-        (rate - expected).abs() < 1e-6,
-        "Expected {}, got {}",
-        expected,
-        rate
+        (rate - expected).abs() < 1e-12,
+        "Expected {expected}, got {rate}"
     );
 }
 
@@ -96,14 +86,6 @@ fn test_fx_shock_preserves_other_quotes() {
 
     let fx_matrix = FxMatrix::new(fx_provider, None);
     let mut market = MarketContext::new().insert_fx(fx_matrix);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "fx_shock".into(),
@@ -122,7 +104,7 @@ fn test_fx_shock_preserves_other_quotes() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -131,6 +113,17 @@ fn test_fx_shock_preserves_other_quotes() {
     engine.apply(&scenario, &mut ctx).unwrap();
 
     let fx = market.fx().unwrap();
+    let eur_query = finstack_quant_core::money::fx::FxQuery::new(
+        Currency::EUR,
+        Currency::USD,
+        base_date,
+        finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+    );
+    let eur_rate = fx.rate(eur_query).unwrap().rate;
+    assert!(
+        (eur_rate - 1.155).abs() < 1e-12,
+        "Expected shocked EUR/USD quote 1.155, got {eur_rate}"
+    );
     let gbp_query = finstack_quant_core::money::fx::FxQuery::new(
         Currency::GBP,
         Currency::USD,
@@ -139,8 +132,8 @@ fn test_fx_shock_preserves_other_quotes() {
     );
     let gbp_rate = fx.rate(gbp_query).unwrap().rate;
     assert!(
-        (gbp_rate - 1.25).abs() < 1e-6,
-        "Expected unchanged GBP/USD quote"
+        (gbp_rate - 1.25).abs() < 1e-12,
+        "Expected unchanged GBP/USD quote 1.25, got {gbp_rate}"
     );
 }
 
@@ -225,24 +218,25 @@ fn test_rate_binding() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 2);
 
-    // Verify rate was updated from curve
-    let updated_rate = model
+    // Verify rate was updated from curve across every forecast period.
+    for (pid, updated_rate) in model
         .get_node("InterestRate")
         .unwrap()
         .values
         .as_ref()
         .unwrap()
-        .values()
-        .next()
-        .unwrap();
-
-    match updated_rate {
-        AmountOrScalar::Scalar(s) => {
-            // Original curve had DF(1Y) = 0.98 → rate ≈ -ln(0.98)/1 ≈ 0.0202
-            // After +100bp shock: rate ≈ 0.0302
-            assert!((s - 0.030202707317519466).abs() < 1e-12, "bound rate {s}");
+    {
+        match updated_rate {
+            AmountOrScalar::Scalar(s) => {
+                // Original curve had DF(1Y) = 0.98 → rate ≈ -ln(0.98)/1 ≈ 0.0202
+                // After +100bp shock: rate ≈ 0.0302
+                assert!(
+                    (s - 0.030202707317519466).abs() < 1e-12,
+                    "bound rate {pid}: {s}"
+                );
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar value"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar value"),
     }
 }
 

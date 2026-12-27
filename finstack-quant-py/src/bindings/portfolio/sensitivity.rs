@@ -6,7 +6,9 @@
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::models::factor::sensitivity::PySensitivityMatrix;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -18,6 +20,12 @@ use pyo3::prelude::*;
 struct PyFactorPnlProfile {
     inner: finstack_quant_portfolio::sensitivity::FactorPnlProfile,
 }
+
+plot_accessor!(
+    PyFactorPnlProfile,
+    "FactorPnlProfile",
+    module = "finstack_quant.portfolio._sensitivity"
+);
 
 wire_methods!(
     PyFactorPnlProfile,

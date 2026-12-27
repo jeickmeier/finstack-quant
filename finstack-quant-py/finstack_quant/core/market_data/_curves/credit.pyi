@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant.core.market_data._curves.hazard import HazardCurve
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import BaseCorrelationCurvePlots
 
 class BaseCorrelationCurve:
     """
@@ -193,6 +194,26 @@ class BaseCorrelationCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> BaseCorrelationCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws base correlation by tranche detachment.
+        See :class:`~finstack_quant.reporting.accessors.BaseCorrelationCurvePlots`.
+
+        Returns
+        -------
+        BaseCorrelationCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

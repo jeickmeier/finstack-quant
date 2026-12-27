@@ -95,6 +95,13 @@ def test_template_helpers_return_typed_values() -> None:
             assert component.id == component_id
 
 
+def test_missing_template_and_component_raise_key_error() -> None:
+    with pytest.raises(KeyError, match="no-such-template"):
+        build_from_template("no-such-template")
+    with pytest.raises(KeyError, match="no-such-component"):
+        build_template_component("gfc_2008", "no-such-component")
+
+
 def test_compose_scenarios_rejects_duplicate_time_rolls() -> None:
     specs = [
         _time_roll_scenario("roll_1m", "1M", 0),

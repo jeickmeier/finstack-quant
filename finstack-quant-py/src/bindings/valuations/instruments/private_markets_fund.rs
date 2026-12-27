@@ -23,6 +23,12 @@ py_typed_instrument!(
     example,
 );
 
+crate::bindings::macros::plot_accessor!(
+    PyPrivateMarketsFund,
+    "PrivateMarketsFund",
+    module = "finstack_quant.valuations.instruments._private_markets_fund"
+);
+
 py_getters!(PyPrivateMarketsFund("PrivateMarketsFund", module = "finstack_quant.valuations.instruments._private_markets_fund") |s| {
     currency -> String = s.inner.currency.to_string();
 

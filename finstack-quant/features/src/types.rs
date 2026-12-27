@@ -88,12 +88,6 @@ pub(crate) fn reject_unknown_params(
     Ok(())
 }
 
-/// Φ⁻¹(0.75). Reciprocal of [`MAD_NORMAL_CONSISTENCY`].
-pub(crate) const PHI_INV_075: f64 = 0.674_489_750_196_081_7;
-
-/// 1 / Φ⁻¹(0.75) — MAD-to-σ consistency factor under normality.
-pub(crate) const MAD_NORMAL_CONSISTENCY: f64 = 1.482_602_218_505_602;
-
 pub(crate) fn finite(value: Option<f64>) -> Option<f64> {
     // Signed zeros are numerically equal, including for total-ordered ranks.
     value
@@ -209,34 +203,13 @@ pub(crate) fn validate_output(values: &[Option<f64>]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn map_numeric_error(idx: usize, err: Error) -> Error {
-    match err {
+/// Report a core numerical failure as a validation error that names the row it
+/// belongs to. A partition-wide failure names the partition's first eligible row.
+pub(crate) fn at_row<T>(row: usize, result: Result<T>) -> Result<T> {
+    result.map_err(|err| match err {
         Error::Internal(msg) => {
-            Error::Validation(format!("non-finite feature result at row {idx}: {msg}"))
+            Error::Validation(format!("non-finite feature result at row {row}: {msg}"))
         }
         other => other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{MAD_NORMAL_CONSISTENCY, PHI_INV_075};
-
-    #[test]
-    fn normal_consistency_constants_are_exact_reciprocals() {
-        let product = PHI_INV_075 * MAD_NORMAL_CONSISTENCY;
-        assert!(
-            (product - 1.0).abs() < 1e-15,
-            "PHI_INV_075 * MAD_NORMAL_CONSISTENCY must be 1.0, got {product}"
-        );
-    }
-
-    #[test]
-    fn phi_inv_075_matches_the_standard_normal_third_quartile() {
-        // scipy.stats.norm.ppf(0.75) / Python statistics.NormalDist().inv_cdf(0.75)
-        assert!(
-            (PHI_INV_075 - 0.674_489_750_196_081_7).abs() < 1e-16,
-            "PHI_INV_075 drifted from the published Φ⁻¹(0.75)"
-        );
-    }
+    })
 }

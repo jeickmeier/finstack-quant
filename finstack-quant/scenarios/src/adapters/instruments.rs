@@ -23,13 +23,59 @@ pub(crate) struct InstrumentShockOutcome {
     pub(crate) warnings: Vec<Warning>,
 }
 
-fn accumulate_optional_shock(current: Option<f64>, delta: f64, kind: ShockKind) -> f64 {
+fn accumulate_optional_shock(current: Option<f64>, raw_value: f64, kind: ShockKind) -> Result<f64> {
     let current = current.unwrap_or(0.0);
-    match kind {
-        ShockKind::Price if current == 0.0 => delta,
-        ShockKind::Price => (1.0 + current) * (1.0 + delta) - 1.0,
-        ShockKind::Spread => current + delta,
+    let result = match kind {
+        ShockKind::Price => {
+            const MAX_RELATIVE_FACTOR_ERROR: f64 = 1e-9;
+            if !current.is_finite() || current < -1.0 {
+                return Err(Error::Validation(format!(
+                    "existing scenario_price_shock_decimal ({current}) must be finite and >= -1.0"
+                )));
+            }
+            if !raw_value.is_finite() || raw_value < -100.0 {
+                return Err(Error::Validation(format!(
+                    "price shock ({raw_value}%) must be finite and >= -100.0%"
+                )));
+            }
+            let cur_factor = 1.0 + current;
+            let step_factor = (100.0 + raw_value) / 100.0;
+            if cur_factor == 0.0 || step_factor == 0.0 {
+                -1.0
+            } else {
+                let (target_factor, result) = if current == 0.0 {
+                    (step_factor, raw_value / 100.0)
+                } else {
+                    let target_factor = cur_factor * step_factor;
+                    (target_factor, target_factor - 1.0)
+                };
+                let reconstructed = 1.0 + result;
+                if !target_factor.is_finite()
+                    || target_factor <= 0.0
+                    || !result.is_finite()
+                    || !reconstructed.is_finite()
+                    || reconstructed <= 0.0
+                    || (reconstructed - target_factor).abs()
+                        > MAX_RELATIVE_FACTOR_ERROR * target_factor
+                {
+                    return Err(Error::Validation(format!(
+                        "price shock {raw_value}% onto {current} yields a residual price factor \
+                         ({target_factor:.17e}) that cannot be accurately represented in \
+                         scenario_price_shock_decimal"
+                    )));
+                }
+                result
+            }
+        }
+        ShockKind::Spread => current + raw_value,
+    };
+    if !result.is_finite() {
+        return Err(Error::Validation(format!(
+            "accumulated {} shock is non-finite ({result})",
+            kind.label()
+        )));
     }
+    Ok(result)
 }
 
 /// Kind of instrument shock: price (percent) or spread (bp).
@@ -48,13 +94,6 @@ impl ShockKind {
             ShockKind::Spread => "spread",
         }
     }
-
-    fn internal_value(self, raw: f64) -> f64 {
-        match self {
-            ShockKind::Price => raw / 100.0,
-            ShockKind::Spread => raw,
-        }
-    }
 }
 
 /// Apply a shock to every instrument matching `matcher`.
@@ -67,12 +106,12 @@ fn apply_shock<M>(
 where
     M: Fn(&dyn Instrument) -> bool,
 {
-    let delta = kind.internal_value(raw_value);
     let mut changed_indices = Vec::new();
     let mut warnings = Vec::new();
 
     for (index, instrument) in instruments.iter_mut().enumerate() {
-        let changed = apply_shock_to_instrument(instrument, &matcher, kind, delta, &mut warnings)?;
+        let changed =
+            apply_shock_to_instrument(instrument, &matcher, kind, raw_value, &mut warnings)?;
         if changed > 0 {
             changed_indices.push(index);
         }
@@ -95,7 +134,7 @@ fn apply_shock_to_instrument<M>(
     instrument: &mut Box<dyn Instrument>,
     matcher: &M,
     kind: ShockKind,
-    delta: f64,
+    raw_value: f64,
     warnings: &mut Vec<Warning>,
 ) -> Result<usize>
 where
@@ -105,9 +144,9 @@ where
         return Ok(usize::from(apply_shock_to_matching_instrument(
             instrument.as_mut(),
             kind,
-            delta,
+            raw_value,
             warnings,
-        )));
+        )?));
     }
 
     let Some(composite) = instrument
@@ -137,7 +176,8 @@ where
             .clone()
             .into_boxed()
             .map_err(|error| leg_error(&format!("does not build: {error}")))?;
-        let child_changed = apply_shock_to_instrument(&mut child, matcher, kind, delta, warnings)?;
+        let child_changed =
+            apply_shock_to_instrument(&mut child, matcher, kind, raw_value, warnings)?;
         if child_changed == 0 {
             continue;
         }
@@ -158,9 +198,9 @@ where
 fn apply_shock_to_matching_instrument(
     instrument: &mut dyn Instrument,
     kind: ShockKind,
-    delta: f64,
+    raw_value: f64,
     warnings: &mut Vec<Warning>,
-) -> bool {
+) -> Result<bool> {
     let supported = match kind {
         ShockKind::Price => true,
         ShockKind::Spread => instrument.scenario_spread_shock_supported(),
@@ -175,15 +215,15 @@ fn apply_shock_to_matching_instrument(
             ShockKind::Price => &mut overrides.scenario_price_shock_decimal,
             ShockKind::Spread => &mut overrides.scenario_spread_shock_bp,
         };
-        *slot = Some(accumulate_optional_shock(*slot, delta, kind));
-        return true;
+        *slot = Some(accumulate_optional_shock(*slot, raw_value, kind)?);
+        return Ok(true);
     }
     warnings.push(Warning::InstrumentShockNotApplied {
         shock_kind: kind.label().to_string(),
         inst_type: instrument.key(),
         instrument_id: instrument.id().to_string(),
     });
-    false
+    Ok(false)
 }
 
 /// Which instruments an instrument shock targets.
@@ -385,5 +425,44 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn shock_accumulation_rejects_wipeout_collapse_and_overflow() {
+        let near_wipeout = (-100.0_f64).next_up();
+        assert!(accumulate_optional_shock(None, near_wipeout, ShockKind::Price).is_err());
+        let first = accumulate_optional_shock(None, -99.9999, ShockKind::Price)
+            .expect("representable near-wipeout succeeds");
+        assert!(1.0 + first > 0.0);
+        assert!(accumulate_optional_shock(Some(first), -99.9999, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(Some(-0.65), near_wipeout, ShockKind::Price).is_err());
+        assert_eq!(
+            accumulate_optional_shock(None, -100.0, ShockKind::Price).expect("explicit wipeout"),
+            -1.0
+        );
+        assert!(accumulate_optional_shock(Some(1e308), 1e308, ShockKind::Spread).is_err());
+        assert!(accumulate_optional_shock(Some(1e307), 1e308, ShockKind::Price).is_err());
+    }
+
+    #[test]
+    fn shock_accumulation_rejects_negative_existing_factor_and_preserves_wipeout() {
+        assert!(accumulate_optional_shock(Some(-1.5), 10.0, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(Some(-1.5), -100.0, ShockKind::Price).is_err());
+        assert!(
+            accumulate_optional_shock(Some((-1.0_f64).next_down()), 10.0, ShockKind::Price)
+                .is_err()
+        );
+        assert!(accumulate_optional_shock(Some(f64::NAN), 10.0, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(None, -150.0, ShockKind::Price).is_err());
+        assert_eq!(
+            accumulate_optional_shock(Some(-1.0), 10.0, ShockKind::Price)
+                .expect("exact wipeout persists"),
+            -1.0
+        );
+        assert_eq!(
+            accumulate_optional_shock(Some(-0.5), -100.0, ShockKind::Price)
+                .expect("explicit wipeout on existing shock"),
+            -1.0
+        );
     }
 }

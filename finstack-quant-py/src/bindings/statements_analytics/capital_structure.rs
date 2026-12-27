@@ -7,7 +7,8 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::extract::label;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -106,6 +107,12 @@ pub struct PyCapitalStructureSummary {
     /// Inner canonical Rust value.
     pub(crate) inner: CapitalStructureSummary,
 }
+
+plot_accessor!(
+    PyCapitalStructureSummary,
+    "CapitalStructureSummary",
+    module = "finstack_quant.statements_analytics._capital_structure"
+);
 
 wire_methods!(
     PyCapitalStructureSummary,

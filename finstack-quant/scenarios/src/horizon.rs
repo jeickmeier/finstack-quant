@@ -116,9 +116,28 @@ pub struct HorizonBreakeven {
     /// Size of the parallel move, in basis points, at which the horizon P&L is
     /// zero: the carry over the horizon exactly offsets the move.
     pub shift_bp: f64,
-    /// The horizon result at the breakeven move (its total P&L is zero within
-    /// the solver tolerance).
+    /// The horizon result at the breakeven move (the shift is solved to
+    /// `1e-6 bp` x-tolerance, not a currency P&L residual tolerance).
     pub result: HorizonResult,
+}
+
+impl HorizonBreakeven {
+    /// Project the breakeven shift and its horizon result into one table row.
+    ///
+    /// Prepends `shift_bp` (basis points at which horizon P&L is zero) before
+    /// the columns of [`HorizonResult::to_table`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the columns cannot form an envelope.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut columns = vec![TableColumn::new(
+            "shift_bp",
+            TableColumnData::Float64(vec![self.shift_bp]),
+        )];
+        columns.extend(self.result.to_table()?.columns);
+        TableEnvelope::new(columns, Default::default())
+    }
 }
 
 /// Find the parallel curve move that makes an instrument's horizon P&L zero.
@@ -139,6 +158,9 @@ pub struct HorizonBreakeven {
 ///   [`OperationSpec::TimeRollForward`] holding period plus any other fixed
 ///   moves. It must not already contain a parallel move of the curve `shift`
 ///   names, directly or through the hierarchy, and a roll must apply shocks.
+///   Any [`OperationSpec::CurveNodeBp`] on the same curve is permitted and
+///   stays fixed, so the solver finds the additional parallel shift on top of
+///   that node move.
 /// * `shift` - A [`OperationSpec::CurveParallelBp`] naming the curve to move.
 ///   Its `bp` is the far end of the search: the breakeven is sought between
 ///   0 bp and `bp` (for example 200 bp for a widening up to 200 bp, or
@@ -184,6 +206,13 @@ pub fn horizon_breakeven(
                 .into(),
         ));
     }
+    scenario.validate()?;
+    let mut analyzer =
+        HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
+    if let Some(calendar_id) = calendar_id {
+        analyzer = analyzer.with_calendar_id(calendar_id);
+    }
+    analyzer.resolve_calendar()?;
     let expanded =
         expand_hierarchy_operations(&scenario.operations, market, scenario.resolution_mode)?;
     for operation in expanded.operations.iter() {
@@ -212,11 +241,6 @@ pub fn horizon_breakeven(
             }
             _ => {}
         }
-    }
-    let mut analyzer =
-        HorizonAnalysis::new(AttributionMethod::default(), config.unwrap_or_default());
-    if let Some(calendar_id) = calendar_id {
-        analyzer = analyzer.with_calendar_id(calendar_id);
     }
     let at = |shift_bp: f64| -> crate::Result<HorizonResult> {
         let mut trial = scenario.clone();
@@ -252,7 +276,7 @@ pub fn horizon_breakeven(
 ///
 /// [`compute`]: HorizonAnalysis::compute
 #[derive(Debug, Clone)]
-pub(crate) struct HorizonAnalysis {
+struct HorizonAnalysis {
     /// Attribution methodology for decomposing the horizon P&L.
     attribution_method: AttributionMethod,
     /// Scenario engine instance.
@@ -306,9 +330,7 @@ impl HorizonAnalysis {
     /// Pricing options carrying this analyzer's configuration and the
     /// engine's recalibration provider.
     fn pricing_options(&self) -> PricingOptions {
-        PricingOptions::default()
-            .with_config(self.engine.get_config())
-            .with_recalibration_provider(Arc::clone(self.engine.get_recalibration_provider()))
+        self.engine.pricing_options()
     }
 
     /// Resolve the configured calendar identifier against core's built-in calendar registry.
@@ -329,6 +351,8 @@ impl HorizonAnalysis {
 ///
 /// Wraps a [`PnlAttribution`] with scenario context and convenience
 /// accessors for total return percentage and annualized return.
+// Intentionally omits `#[serde(deny_unknown_fields)]`: WASM `horizonResult*`
+// deserializes `HorizonReport` (flattened `HorizonResult` + `summary`) here.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct HorizonResult {
     /// Full factor-decomposed P&L from the attribution framework.
@@ -388,6 +412,7 @@ impl HorizonAnalysis {
         as_of_t0: Date,
         scenario: &ScenarioSpec,
     ) -> crate::Result<HorizonResult> {
+        scenario.validate()?;
         if let Some(op) = scenario
             .operations
             .iter()
@@ -403,24 +428,6 @@ impl HorizonAnalysis {
 
         let calendar = self.resolve_calendar()?;
         let mut market_t1 = market_t0.clone();
-        if let Some((period, mode)) = scenario.operations.iter().find_map(|op| match op {
-            OperationSpec::TimeRollForward {
-                period, roll_mode, ..
-            } => Some((period, *roll_mode)),
-            _ => None,
-        }) {
-            let (horizon_date, _) =
-                crate::adapters::time_roll::resolve_roll_dates(as_of_t0, period, mode, calendar)?;
-            if horizon_date > as_of_t0 {
-                let observations = instrument.projected_fixing_observations(market_t0, as_of_t0)?;
-                market_t1 = finstack_quant_cashflows::fixings::materialize_fixings(
-                    market_t0,
-                    &observations,
-                    as_of_t0,
-                    horizon_date,
-                )?;
-            }
-        }
         let mut ctx = ExecutionContext {
             market: &mut market_t1,
             model: None,
@@ -429,7 +436,9 @@ impl HorizonAnalysis {
             as_of: as_of_t0,
         };
 
-        let scenario_report = self.engine.apply(scenario, &mut ctx)?;
+        let scenario_report =
+            self.engine
+                .apply_with_fixing_instrument(scenario, &mut ctx, instrument.as_ref())?;
         let as_of_t1 = ctx.as_of;
 
         let diff_days = (as_of_t1 - as_of_t0).whole_days();
@@ -459,7 +468,6 @@ impl HorizonAnalysis {
         let pricing_options = self.pricing_options();
         let request = AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
-            strict_validation: false,
             pricing_options: Some(&pricing_options),
             // A roll publishes no closing prices: observed levels stay held.
             simulated_closing: true,
@@ -486,6 +494,17 @@ impl HorizonAnalysis {
 }
 
 impl HorizonResult {
+    fn ratio_to_initial(&self, money: Money) -> f64 {
+        if self.initial_value.currency() != money.currency() {
+            return f64::NAN;
+        }
+        let iv = self.initial_value.amount();
+        if iv <= 0.0 {
+            return f64::NAN;
+        }
+        money.amount() / iv
+    }
+
     /// Total return as a decimal fraction (e.g. `0.05` = 5%).
     ///
     /// Computed as `total_pnl / initial_value`. Returns:
@@ -499,14 +518,7 @@ impl HorizonResult {
     ///   sign, so a profitable horizon would report as a loss. Compute a return
     ///   on notional or on an explicit capital base instead.
     pub fn total_return(&self) -> f64 {
-        if self.initial_value.currency() != self.attribution.total_pnl.currency() {
-            return f64::NAN;
-        }
-        let iv = self.initial_value.amount();
-        if iv <= 0.0 {
-            return f64::NAN;
-        }
-        self.attribution.total_pnl.amount() / iv
+        self.ratio_to_initial(self.attribution.total_pnl)
     }
 
     /// Annualized total return.
@@ -569,15 +581,7 @@ impl HorizonResult {
     /// # Arguments
     /// * `factor` - Attribution component whose P&L is divided by positive initial value.
     pub fn factor_contribution(&self, factor: &AttributionFactor) -> f64 {
-        let factor_money = self.attribution.get_factor_pnl(factor);
-        if self.initial_value.currency() != factor_money.currency() {
-            return f64::NAN;
-        }
-        let iv = self.initial_value.amount();
-        if iv <= 0.0 {
-            return f64::NAN;
-        }
-        factor_money.amount() / iv
+        self.ratio_to_initial(self.attribution.get_factor_pnl(factor))
     }
 
     /// Project the horizon result and its scenario counters into one table row.

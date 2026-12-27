@@ -16,6 +16,7 @@ from finstack_quant.statements_analytics._valuation.inputs import StatementValua
 from finstack_quant._wire.statements_analytics import LboAcquisition, LboQualification
 
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import LboResultPlots
 
 class LboEarnings:
     """Named, period-matched earnings and the corresponding valuation multiple.
@@ -1061,6 +1062,26 @@ class LboResult(_FactoryOnly):
     >>> hasattr(LboResult, "funding")
     True
     """
+
+    @property
+    def plot(self) -> LboResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` bridges exit enterprise value to the common-equity residual.
+        See :class:`~finstack_quant.reporting.accessors.LboResultPlots`.
+
+        Returns
+        -------
+        LboResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def entry_date(self) -> datetime.date:

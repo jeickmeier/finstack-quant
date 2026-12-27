@@ -108,11 +108,12 @@ pub struct ScenarioSpec {
 /// when any input fails [`ScenarioSpec::validate`] (blank id, invalid or
 /// non-finite operation fields, more than one time roll), and a validation
 /// error when `scenarios` contain conflicting `resolution_mode` values or
-/// together contain more than one time-roll operation.
+/// together contain more than one time-roll operation or combine a roll-only
+/// operation (`apply_shocks = false`) with any other operation.
 pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<ScenarioSpec> {
     for scenario in &scenarios {
         scenario.validate().map_err(|error| {
-            crate::error::Error::validation(format!(
+            crate::error::Error::Validation(format!(
                 "Cannot compose scenario '{}': {error}",
                 scenario.id
             ))
@@ -124,7 +125,7 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
             .skip(1)
             .find(|scenario| scenario.resolution_mode != first.resolution_mode)
     {
-        return Err(crate::error::Error::validation(format!(
+        return Err(crate::error::Error::Validation(format!(
             "Cannot compose scenarios '{}' (resolution_mode '{}') and '{}' \
                  (resolution_mode '{}'): all scenarios must use the same resolution_mode.",
             first.id,
@@ -176,10 +177,27 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
         .filter(|op| matches!(op, OperationSpec::TimeRollForward { .. }))
         .count();
     if time_roll_count > 1 {
-        return Err(crate::error::Error::validation(format!(
+        return Err(crate::error::Error::Validation(format!(
             "Compose would produce {time_roll_count} TimeRollForward operations; only \
              one is allowed per composed scenario. Merge the roll periods into a single \
              `TimeRollForward` (preferred) or remove the duplicates before calling compose."
+        )));
+    }
+    if all_operations.len() > 1
+        && all_operations.iter().any(|op| {
+            matches!(
+                op,
+                OperationSpec::TimeRollForward {
+                    apply_shocks: false,
+                    ..
+                }
+            )
+        })
+    {
+        return Err(crate::error::Error::Validation(format!(
+            "Compose would combine a TimeRollForward (apply_shocks = false) with {} total \
+             operations; a roll-only scenario must be the sole operation.",
+            all_operations.len()
         )));
     }
 
@@ -194,14 +212,16 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
 }
 
 impl ScenarioSpec {
-    /// Whether applying this scenario needs the portfolio's instruments.
+    /// Whether applying this scenario needs or can use the portfolio's instruments.
     ///
-    /// Instrument-mutating shocks and time rolls need instrument access.
-    /// Market-only, statement-only, and rate-binding operations do not.
+    /// Instrument-mutating shocks require an inventory (failing without one);
+    /// time rolls return `true` because they read instruments for optional
+    /// carry when supplied, but still run without an inventory.
+    /// Market-only, statement-only, and rate-binding operations return `false`.
     ///
     /// # Returns
     ///
-    /// `true` when the execution context must include instruments.
+    /// `true` when an operation requires or optionally reads instruments.
     pub fn requires_instruments(&self) -> bool {
         self.operations
             .iter()
@@ -309,90 +329,226 @@ impl ScenarioSpec {
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
         use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-        use serde_json::Value;
+        use finstack_quant_core::wire::serde_label;
 
-        let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
-        let joined = |value: Option<&Value>, separator: &str| {
-            value.and_then(Value::as_array).map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(separator)
-            })
-        };
         let mut step = Vec::new();
         let mut kind = Vec::new();
         let mut target = Vec::new();
-        let mut curve_kind = Vec::new();
-        let mut discount_curve_id = Vec::new();
+        let mut curve_kind_col = Vec::new();
+        let mut discount_curve_id_col = Vec::new();
         let mut tenor = Vec::new();
         let mut value = Vec::new();
         let mut unit = Vec::new();
+        let single = |val: Option<f64>, u: Option<&'static str>| vec![(None, val, u)];
+        let node_rows = |nodes: &[(String, f64)], u: &'static str| {
+            nodes
+                .iter()
+                .map(|(t, v)| (Some(t.clone()), Some(*v), Some(u)))
+                .collect::<Vec<_>>()
+        };
+
         for (index, operation) in self.operations.iter().enumerate() {
-            let wire = serde_json::to_value(operation)
-                .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
-            let field = |name: &str| wire.get(name);
-            let op_target = text(field("curve_id"))
-                .or_else(|| text(field("vol_surface_id")))
-                .or_else(|| text(field("surface_id")))
-                .or_else(|| text(field("node_id")))
-                .or_else(|| joined(field("ids"), ", "))
-                .or_else(|| joined(field("instrument_types"), ", "))
-                .or_else(|| {
-                    field("attrs").and_then(Value::as_object).map(|attrs| {
+            let (op_target, op_curve_kind, op_discount_curve_id, rows) = match operation {
+                OperationSpec::MarketFxPct { base, quote, pct } => (
+                    Some(format!("{base}/{quote}")),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::EquityPricePct { ids, pct } => (
+                    Some(ids.join(", ")),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::InstrumentPricePctByAttr { attrs, pct } => (
+                    Some(
                         attrs
                             .iter()
-                            .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or("")))
+                            .map(|(k, v)| format!("{k}={v}"))
                             .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                })
-                .or_else(|| match (text(field("base")), text(field("quote"))) {
-                    (Some(base), Some(quote)) => Some(format!("{base}/{quote}")),
-                    _ => None,
-                })
-                .or_else(|| joined(field("target").and_then(|t| t.get("path")), "/"))
-                .or_else(|| text(field("binding").and_then(|b| b.get("curve_id"))))
-                .or_else(|| text(field("period")));
-            let (size, size_unit) = [
-                ("bp", "bp"),
-                ("pct", "percent"),
-                ("points", "absolute"),
-                ("delta_pts", "absolute"),
-                ("value", "absolute"),
-            ]
-            .iter()
-            .find_map(|(key, label)| field(key).and_then(Value::as_f64).map(|v| (v, *label)))
-            .map_or((None, None), |(v, label)| (Some(v), Some(label)));
-            let node_unit = match wire.get("kind").and_then(Value::as_str) {
-                Some("commodity_curve_node_pct") => "percent",
-                Some("vol_index_node_pts") => "absolute",
-                _ => "bp",
-            };
-            let rows: Vec<(Option<String>, Option<f64>, Option<&str>)> =
-                match field("nodes").and_then(Value::as_array) {
-                    Some(nodes) => nodes
+                            .join(", "),
+                    ),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::CurveParallelBp {
+                    curve_kind,
+                    curve_id,
+                    discount_curve_id,
+                    bp,
+                } => (
+                    Some(curve_id.as_str().to_owned()),
+                    Some(serde_label(curve_kind)?),
+                    discount_curve_id.as_ref().map(|id| id.as_str().to_owned()),
+                    single(Some(*bp), Some("bp")),
+                ),
+                OperationSpec::CurveNodeBp {
+                    curve_kind,
+                    curve_id,
+                    discount_curve_id,
+                    nodes,
+                    ..
+                } => (
+                    Some(curve_id.as_str().to_owned()),
+                    Some(serde_label(curve_kind)?),
+                    discount_curve_id.as_ref().map(|id| id.as_str().to_owned()),
+                    node_rows(nodes, "bp"),
+                ),
+                OperationSpec::CommodityCurveParallelPct { curve_id, pct } => (
+                    Some(curve_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::CommodityCurveNodePct {
+                    curve_id, nodes, ..
+                } => (
+                    Some(curve_id.as_str().to_owned()),
+                    None,
+                    None,
+                    node_rows(nodes, "percent"),
+                ),
+                OperationSpec::VolIndexParallelPts { curve_id, points } => (
+                    Some(curve_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*points), Some("absolute")),
+                ),
+                OperationSpec::VolIndexNodePts {
+                    curve_id, nodes, ..
+                } => (
+                    Some(curve_id.as_str().to_owned()),
+                    None,
+                    None,
+                    node_rows(nodes, "absolute"),
+                ),
+                OperationSpec::BaseCorrParallelPts { surface_id, points }
+                | OperationSpec::BaseCorrBucketPts {
+                    surface_id, points, ..
+                } => (
+                    Some(surface_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*points), Some("absolute")),
+                ),
+                OperationSpec::VolSurfaceParallelPct {
+                    vol_surface_id,
+                    pct,
+                }
+                | OperationSpec::VolSurfaceBucketPct {
+                    vol_surface_id,
+                    pct,
+                    ..
+                } => (
+                    Some(vol_surface_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::StmtForecastPercent { node_id, pct } => (
+                    Some(node_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::StmtForecastAssign { node_id, value } => (
+                    Some(node_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(Some(*value), Some("absolute")),
+                ),
+                OperationSpec::RateBinding { binding } => (
+                    Some(binding.curve_id.as_str().to_owned()),
+                    None,
+                    None,
+                    single(None, None),
+                ),
+                OperationSpec::InstrumentSpreadBpByAttr { attrs, bp } => (
+                    Some(
+                        attrs
+                            .iter()
+                            .map(|(k, v)| format!("{k}={v}"))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                    None,
+                    None,
+                    single(Some(*bp), Some("bp")),
+                ),
+                OperationSpec::InstrumentPricePctByType {
+                    instrument_types,
+                    pct,
+                } => {
+                    let labels = instrument_types
                         .iter()
-                        .map(|node| {
-                            (
-                                node.get(0).and_then(Value::as_str).map(str::to_owned),
-                                node.get(1).and_then(Value::as_f64),
-                                Some(node_unit),
-                            )
-                        })
-                        .collect(),
-                    None => vec![(None, size, size_unit)],
-                };
+                        .map(serde_label)
+                        .collect::<finstack_quant_core::Result<Vec<_>>>()?
+                        .join(", ");
+                    (
+                        Some(labels),
+                        None,
+                        None,
+                        single(Some(*pct), Some("percent")),
+                    )
+                }
+                OperationSpec::InstrumentSpreadBpByType {
+                    instrument_types,
+                    bp,
+                } => {
+                    let labels = instrument_types
+                        .iter()
+                        .map(serde_label)
+                        .collect::<finstack_quant_core::Result<Vec<_>>>()?
+                        .join(", ");
+                    (Some(labels), None, None, single(Some(*bp), Some("bp")))
+                }
+                OperationSpec::AssetCorrelationPts { delta_pts } => {
+                    (None, None, None, single(Some(*delta_pts), Some("absolute")))
+                }
+                OperationSpec::StructuredCreditAssumptions { .. } => {
+                    (None, None, None, single(None, None))
+                }
+                OperationSpec::HierarchyCurveParallelBp {
+                    curve_kind,
+                    target,
+                    bp,
+                    discount_curve_id,
+                } => (
+                    Some(target.path.join("/")),
+                    Some(serde_label(curve_kind)?),
+                    discount_curve_id.as_ref().map(|id| id.as_str().to_owned()),
+                    single(Some(*bp), Some("bp")),
+                ),
+                OperationSpec::HierarchyCommodityCurveParallelPct { target: ht, pct }
+                | OperationSpec::HierarchyVolSurfaceParallelPct { target: ht, pct }
+                | OperationSpec::HierarchyEquityPricePct { target: ht, pct } => (
+                    Some(ht.path.join("/")),
+                    None,
+                    None,
+                    single(Some(*pct), Some("percent")),
+                ),
+                OperationSpec::HierarchyBaseCorrParallelPts { target: ht, points } => (
+                    Some(ht.path.join("/")),
+                    None,
+                    None,
+                    single(Some(*points), Some("absolute")),
+                ),
+                OperationSpec::TimeRollForward { period, .. } => {
+                    (Some(period.clone()), None, None, single(None, None))
+                }
+            };
             let step_number = u32::try_from(index + 1).map_err(|_| {
                 finstack_quant_core::Error::Validation("operation count exceeds u32::MAX".into())
             })?;
+            let op_kind = operation.kind();
             for (node_tenor, row_value, row_unit) in rows {
                 step.push(step_number);
-                kind.push(text(field("kind")).unwrap_or_default());
+                kind.push(op_kind.to_owned());
                 target.push(op_target.clone());
-                curve_kind.push(text(field("curve_kind")));
-                discount_curve_id.push(text(field("discount_curve_id")));
+                curve_kind_col.push(op_curve_kind.clone());
+                discount_curve_id_col.push(op_discount_curve_id.clone());
                 tenor.push(node_tenor);
                 value.push(row_value);
                 unit.push(row_unit.map(str::to_owned));
@@ -403,10 +559,13 @@ impl ScenarioSpec {
                 TableColumn::new("step", TableColumnData::UInt32(step)),
                 TableColumn::new("kind", TableColumnData::String(kind)),
                 TableColumn::new("target", TableColumnData::NullableString(target)),
-                TableColumn::new("curve_kind", TableColumnData::NullableString(curve_kind)),
+                TableColumn::new(
+                    "curve_kind",
+                    TableColumnData::NullableString(curve_kind_col),
+                ),
                 TableColumn::new(
                     "discount_curve_id",
-                    TableColumnData::NullableString(discount_curve_id),
+                    TableColumnData::NullableString(discount_curve_id_col),
                 ),
                 TableColumn::new("tenor", TableColumnData::NullableString(tenor)),
                 TableColumn::new("value", TableColumnData::NullableFloat64(value)),

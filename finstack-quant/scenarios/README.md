@@ -8,6 +8,9 @@ phase-ordered engine.
 ## Where it sits
 
 Depends on `finstack-quant-core` (market data, dates, hierarchy),
+`finstack-quant-cashflows` (fixing materialization),
+`finstack-quant-calibration` (hazard curve recalibration),
+`finstack-quant-models` (structured-credit correlation),
 `finstack-quant-statements` (forecast nodes), `finstack-quant-valuations`
 (pricing-aware time rolls, instrument shocks), and `finstack-quant-attribution`
 (horizon P&L decomposition). `finstack-quant-portfolio` consumes it for
@@ -22,19 +25,19 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | Item | Role |
 |------|------|
 | `ScenarioSpec` | `id`, optional `name`/`description`, ordered `operations`, `priority`, `resolution_mode` |
-| `OperationSpec` | One shock or roll; 24 variants across market, instrument, statement, and time families |
+| `OperationSpec` | One shock or roll; 27 variants across market, instrument, statement, and time families |
 | `ScenarioEngine` | `default` / `with_config`, `apply` |
 | `ExecutionContext<'a>` | `&mut MarketContext`, optional `&mut FinancialModelSpec`, optional instruments, optional calendar, `as_of` |
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
-| `compute_horizon_return` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
+| `compute_horizon_return` / `HorizonResult` / `horizon_breakeven` / `HorizonBreakeven` | Scenario + attribution for one instrument's decomposed total return and parallel-shift breakeven |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
 `ParCDS`, `Inflation`, `Commodity`), `TimeRollMode` (`BusinessDays`,
-`CalendarDays`, `Approximate`) and `TenorMatchMode` (`Exact`, `Interpolate`).
+`CalendarDays`) and `TenorMatchMode` (`Exact`, `Interpolate`).
 Operation fields also use types this crate does not re-export; import them from
 their owning crate: `Compounding` from `finstack_quant_core::math`,
 `HierarchyTarget` from `finstack_quant_core::market_data::hierarchy`,
@@ -46,17 +49,19 @@ their owning crate: `Compounding` from `finstack_quant_core::math`,
 (`MostSpecificWins` by default, `Cumulative` the other variant). It is *not*
 re-exported here — import it from `finstack-quant-core`.
 
-The `adapters` and `utils` modules are `pub(crate)`; scenario application goes
-through `ScenarioEngine::apply`.
+The `adapters`, `engine`, `spec`, `horizon`, and `templates` modules are
+private; public items are re-exported at the crate root, and scenario
+application goes through `ScenarioEngine::apply` (or `apply_scenario`).
 
 ## Operation families
 
 + **Market data.** `MarketFxPct`, `EquityPricePct`, `CurveParallelBp`,
-  `CurveNodeBp`, `VolIndexParallelPts`, `VolIndexNodePts`,
-  `VolSurfaceParallelPct`, `VolSurfaceBucketPct`, `BaseCorrParallelPts`,
-  `BaseCorrBucketPts`, `AssetCorrelationPts`.
-+ **Instruments.** `InstrumentPricePctByType` / `ByAttr` and
-  `InstrumentSpreadBpByType` / `ByAttr`. The `ByAttr` variants match against the
+  `CurveNodeBp`, `CommodityCurveParallelPct`, `CommodityCurveNodePct`,
+  `VolIndexParallelPts`, `VolIndexNodePts`, `VolSurfaceParallelPct`,
+  `VolSurfaceBucketPct`, `BaseCorrParallelPts`, `BaseCorrBucketPts`.
++ **Instruments.** `InstrumentPricePctByType` / `ByAttr`,
+  `InstrumentSpreadBpByType` / `ByAttr`, `AssetCorrelationPts`, and
+  `StructuredCreditAssumptions`. The `ByAttr` variants match against the
   instrument's own metadata map (`Attributes::meta`; tag sets are ignored) with
   AND semantics over case-insensitive key/value pairs. There is no glob or
   pattern syntax, and an empty attribute map is rejected at validation — use the
@@ -86,22 +91,23 @@ through `ScenarioEngine::apply`.
 | Phase | Work |
 |-------|------|
 | −1 | Expand hierarchy-targeted operations into exact typed market identifiers using the opening hierarchy snapshot. Missing paths, zero matching targets, and missing or wrong-kind active targets return `Err` without partial market mutation. |
-| 0 | `TimeRollForward`, if present. With `apply_shocks = false` the engine returns immediately after this phase. |
-| 1 | Market data. `MarketBump` effects are batched within one operation, then flushed. |
+| 0 | `TimeRollForward`, if present. With `apply_shocks = false` (must be the sole operation in the scenario), the engine returns immediately after this phase. |
+| 1 | Market data. `MarketBump` effects are queued in a `Vec<MarketBump>` per operation and flushed before the next operation. |
 | 2 | Statement operations in operation order: forecast adjustments and `RateBinding` updates. The engine does not re-evaluate the statement model. |
 
-Phase 1 batches bumps per operation, not per scenario. Bumps queued by one
-operation are flushed before the next operation's effects are generated, so
-every adapter reads a fully-applied prior state — which is what sequential
-cross-curve calibration depends on. A bump that would land on the same target
-as an already-queued one also forces an early flush, so the two compose
-(`pre × (1+a) × (1+b)`) instead of overwriting each other in the batch map.
-Each flush rebuilds `MarketContext` through `bump`, so a scenario with N market
-operations performs up to N rebuilds, not one.
+Phase 1 queues bumps in a `Vec<MarketBump>` (`pending_bumps`) and flushes them
+unconditionally before every Phase 1 operation's effects are generated and once
+more at the end of Phase 1, so every adapter reads a fully applied prior state
+— which is what sequential cross-curve calibration and compounding
+(`pre × (1+a) × (1+b)`) depend on. Each flush rebuilds `MarketContext` through
+`bump`, so a scenario with N market operations performs up to N rebuilds, not
+one.
 
-`validate()` enforces a non-empty `id`, at most one `TimeRollForward`, and each
-operation's own invariants. Statement operations against a `None` model return a
-typed error rather than silently no-op'ing.
+`validate()` enforces a non-empty `id`, at most one `TimeRollForward`, the
+sole-operation rule for `apply_shocks = false`, and each operation's own
+invariants (including unique `instrument_types` and equity IDs). Statement
+operations against a `None` model return a typed error rather than silently
+no-op'ing.
 
 **A failed application changes nothing.** Phases −1 to 1 run on private copies
 of the market, the date and, when an operation shocks instruments, the
@@ -115,13 +121,14 @@ fails leaves its node unchanged and is reported as a warning.
 `compose_scenarios` merges specs with a stable sort on `priority`
 (lower runs first), concatenates their operations, joins ids with `+`, and
 returns a validation error if the merge would produce more than one
-`TimeRollForward`. `resolution_mode` is preserved when all inputs agree and
-falls back to `ResolutionMode::Cumulative` when they disagree.
+`TimeRollForward` or combine `apply_shocks = false` with any other operation.
+`resolution_mode` is preserved when all inputs agree and returns
+`Err(Error::Validation(...))` when they disagree.
 
 ## Change manifest and invalidation
 
-`ApplicationReport::changes` is a `ScenarioChangeManifest` (in
-`finstack_quant_scenarios::engine`) recording exactly what moved:
+`ApplicationReport::changes` is a `ScenarioChangeManifest` (re-exported at the
+crate root) recording exactly what moved:
 
 + `market_targets` — resolved `ScenarioMarketTarget` values (curve, vol index,
   base correlation, vol surface, equity price, FX pair). These are post-expansion
@@ -228,7 +235,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Bindings
 
 + **Python:** `finstack_quant.scenarios` — `ScenarioSpec`, `TemplateMetadata`,
-  `OperationSpec`, `CurveKind`, `TimeRollMode`, `TenorMatchMode`, `Compounding`, `RateBindingSpec`,
+  `OperationSpec`, `CurveKind`, `TimeRollMode`, `TenorMatchMode`, `RateBindingSpec`,
   `apply_scenario`, `parallel_bp_many`, `compose_scenarios`,
   `validate_scenario_spec_json` (build a spec with `ScenarioSpec(...)` or
   `ScenarioSpec.from_json(...)`),
@@ -276,18 +283,21 @@ mise run gen-check
 
 ```bash
 mise run rust-test                                    # whole workspace, cargo-nextest
-cargo nextest run -p finstack-quant-scenarios         # this crate only
-cargo nextest run -p finstack-quant-scenarios --test scenarios spec_validation_test
-mise run rust-lint
+mise run rust-test-crate -- finstack-quant-scenarios  # this crate only
+mise run rust-test-integration -- finstack-quant-scenarios scenarios
+mise run rust-lint-crate -- finstack-quant-scenarios
 ```
 
 Do not invoke `cargo test` directly in this workspace — it pulls in doc tests.
-Integration suites live under [`tests/`](tests). `mod.rs` aggregates `engine/`,
-`hierarchy_targeting/`, `integration/`, and `shocks/`; `templates_integration.rs`
-aggregates `templates/`. Contract tests `canonical_contract.rs` and
-`schema_contract.rs` run against [`tests/data/canonical/`](tests/data/canonical).
-Two suites stand alone: `par_cds_bump.rs` (par-CDS curve bump behaviour) and
-`report_serialization.rs` (`RollForwardReport` wire stability).
+Integration suites live under [`tests/`](tests) and compile as one `scenarios`
+integration binary rooted at `tests/scenarios/main.rs` (which includes
+`canonical_contract`, `horizon_theta_parity`, `par_cds_bump`,
+`production_historical_roll_audit`, `report_serialization`,
+`schema_contract`, `senior_review_market_regressions`, `spec_validation_test`,
+`templates`, and `scenario_modules.rs` covering `engine/`,
+`hierarchy_targeting/`, `integration/`, and `shocks/`). Contract tests
+`canonical_contract.rs` and `schema_contract.rs` run against
+[`tests/data/canonical/`](tests/data/canonical).
 Benchmarks are documented in [`benches/README.md`](benches/README.md).
 
 ## References
@@ -309,9 +319,12 @@ dependency market. Valuations does not parse calibration-owned recipe schemas.
 hand-built hazard curve without a calibration recipe is rejected rather than
 shifted by a spread-to-intensity approximation.
 
-Time rolls materialize index observations crossed in `(old_date, new_date]`
-from the pre-roll canonical cashflow schedules before moving curve dates. Rate
-fixings exclude coupon spread, gearing, caps and floors; overnight coupons retain
-each raw daily observation, and FX resets retain their contractual orientation.
-Existing exact-date observations take precedence. Missing or conflicting required
+Time rolls materialize index observations whose publication date is not yet
+published at `old_date` and becomes released by `new_date`
+(`publication < old_date || (publication == old_date && published)` false on
+opening, true at `new_date`; see `cashflows/src/fixings.rs`) from the pre-roll
+canonical cashflow schedules before moving curve dates. Rate fixings exclude
+coupon spread, gearing, caps and floors; overnight coupons retain each raw daily
+observation, and FX resets retain their contractual orientation. Existing
+exact-date observations take precedence. Missing or conflicting required
 projections fail before market/date mutation. Repeated rolls preserve fixings.

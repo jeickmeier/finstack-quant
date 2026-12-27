@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CapitalStructureSummaryPlots
 from finstack_quant.statements import FinancialModelSpec, StatementResult
 from finstack_quant._wire.statements_analytics import CapitalStructureSummaryConfig
 
@@ -783,6 +784,27 @@ class CapitalStructureSummary(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> CapitalStructureSummaryPlots:
+        """
+        Charts of this summary.
+
+        ``summary.plot()`` shows debt outstanding by maturity year, and
+        ``summary.plot(scheduled=True)`` the scheduled principal payments.
+        See :class:`~finstack_quant.reporting.accessors.CapitalStructureSummaryPlots`.
+
+        Returns
+        -------
+        CapitalStructureSummaryPlots
+            Chart helper bound to this summary.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def as_of(self) -> str:
         """

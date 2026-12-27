@@ -73,6 +73,12 @@ impl PyEquityOption {
     }
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyEquityOption,
+    "EquityOption",
+    module = "finstack_quant.valuations.instruments._equity"
+);
+
 py_getters!(PyEquityOption("EquityOption", module = "finstack_quant.valuations.instruments._equity") |s| {
     underlying_ticker -> String = s.inner.underlying_ticker.clone();
 

@@ -11,6 +11,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import StressAttributionPlots
 
 class StressPositionEntry(_FactoryOnly):
     """
@@ -616,6 +617,26 @@ class StressAttribution(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> StressAttributionPlots:
+        """
+        Charts of this attribution.
+
+        ``stress.plot()`` maps position P&L in each tail scenario.
+        See :class:`~finstack_quant.reporting.accessors.StressAttributionPlots`.
+
+        Returns
+        -------
+        StressAttributionPlots
+            Chart helper bound to this attribution.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

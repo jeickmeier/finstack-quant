@@ -10,6 +10,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import PnlAttributionPlots
 
 class PnlAttribution(_FactoryOnly):
     """
@@ -77,6 +78,27 @@ class PnlAttribution(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> PnlAttributionPlots:
+        """
+        Charts of this attribution.
+
+        ``attribution.plot()`` bridges the P&L factor by factor to the total, and
+        ``attribution.plot.detail()`` splits one factor into its lines.
+        See :class:`~finstack_quant.reporting.accessors.PnlAttributionPlots`.
+
+        Returns
+        -------
+        PnlAttributionPlots
+            Chart helper bound to this attribution.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

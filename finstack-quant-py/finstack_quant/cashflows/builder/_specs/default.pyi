@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.reporting.accessors import DefaultModelSpecPlots
 
 class DefaultModelSpec(_FactoryOnly):
     """
@@ -19,6 +20,26 @@ class DefaultModelSpec(_FactoryOnly):
     >>> json.loads(DefaultModelSpec.constant_cdr(0.02).to_json())["cdr"]
     0.02
     """
+
+    @property
+    def plot(self) -> DefaultModelSpecPlots:
+        """
+        Charts of this default model.
+
+        ``model.plot(months)`` draws monthly default rates by seasoning.
+        See :class:`~finstack_quant.reporting.accessors.DefaultModelSpecPlots`.
+
+        Returns
+        -------
+        DefaultModelSpecPlots
+            Chart helper bound to this default model.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @staticmethod
     def constant_cdr(cdr: float) -> DefaultModelSpec:

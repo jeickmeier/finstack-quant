@@ -13,7 +13,7 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
@@ -426,6 +426,12 @@ tabular_methods!(
     module = "finstack_quant.models.rates.dtsm",
     table = to_table
 );
+plot_accessor!(
+    PyYieldForecast,
+    "YieldForecast",
+    module = "finstack_quant.models.rates.dtsm"
+);
+
 wire_methods!(
     PyYieldForecast,
     YieldForecast,
@@ -548,6 +554,12 @@ tabular_methods!(
     table = to_table,
     unnamed_index = "tenor"
 );
+plot_accessor!(
+    PyYieldPca,
+    "YieldPca",
+    module = "finstack_quant.models.rates.dtsm"
+);
+
 wire_methods!(
     PyYieldPca,
     YieldPca,

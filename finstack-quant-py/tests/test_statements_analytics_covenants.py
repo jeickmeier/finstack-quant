@@ -8,7 +8,6 @@ import pytest
 
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig
-from finstack_quant.reporting import plots
 from finstack_quant.statements import (
     Evaluator,
     FinancialModelSpec,
@@ -119,7 +118,7 @@ def test_headroom_preserves_dated_covenant_evidence() -> None:
     frame = report.to_pandas()
     leverage, coverage = Figure().subplots(2)
     for ax, covenant in [(leverage, "max_debt_to_ebitda"), (coverage, "min_interest_coverage")]:
-        plots.covenant_headroom(report, covenant_id=covenant, ax=ax)
+        report.plot(covenant_id=covenant, ax=ax)
         rows = frame.loc[frame["covenant_id"] == covenant]
         np.testing.assert_array_equal(ax.lines[0].get_xdata(), rows["date"].to_numpy(dtype="datetime64[D]"))
         np.testing.assert_allclose(ax.lines[0].get_ydata(), rows["headroom_raw"].to_numpy(dtype=float, na_value=np.nan))

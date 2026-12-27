@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import SimulationDiagnosticsPlots
 
 class SimulationDiagnostics(_FactoryOnly):
     """
@@ -141,6 +142,27 @@ class SimulationDiagnostics(_FactoryOnly):
             If serialization fails.
         """
         ...
+    @property
+    def plot(self) -> SimulationDiagnosticsPlots:
+        """
+        Charts of this simulation.
+
+        Choose a chart by name, such as ``diagnostics.plot.pool_balances()``. There
+        is no main chart, so ``diagnostics.plot()`` raises ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.SimulationDiagnosticsPlots`.
+
+        Returns
+        -------
+        SimulationDiagnosticsPlots
+            Chart helper bound to this simulation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def first_breaches(self) -> list[dict[str, Any]]:
         """

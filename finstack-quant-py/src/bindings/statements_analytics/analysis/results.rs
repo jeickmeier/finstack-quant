@@ -2,7 +2,9 @@
 
 use super::config::PySensitivityConfig;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::errors::statements_to_py;
@@ -195,6 +197,12 @@ py_getters!(PyVarianceReport("VarianceReport", module = "finstack_quant.statemen
         .collect();
 });
 
+plot_accessor!(
+    PyVarianceReport,
+    "VarianceReport",
+    module = "finstack_quant.statements_analytics._analysis.results"
+);
+
 wire_methods!(
     PyVarianceReport,
     RustVarianceReport,
@@ -371,6 +379,12 @@ py_getters!(PyBridgeChart("BridgeChart", module = "finstack_quant.statements_ana
         .collect();
     unexplained -> f64 = s.inner.unexplained;
 });
+
+plot_accessor!(
+    PyBridgeChart,
+    "BridgeChart",
+    module = "finstack_quant.statements_analytics._analysis.results"
+);
 
 wire_methods!(
     PyBridgeChart,

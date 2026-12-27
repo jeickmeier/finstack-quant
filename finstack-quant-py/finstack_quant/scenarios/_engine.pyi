@@ -23,7 +23,7 @@ class ApplicationReport(_FactoryOnly):
 
     Exposed as the :attr:`ApplicationResult.report` attribute of the result
     returned by :func:`apply_scenario`,
-    as the second element of the tuple returned by
+    as the ``report`` attribute of the ``ScenarioRevalueView`` returned by
     :func:`finstack_quant.portfolio.apply_scenario_and_revalue`, and as the
     ``report`` of each ``ScenarioPnlBatchItem`` returned by
     :func:`finstack_quant.portfolio.scenario_pnl`.
@@ -568,7 +568,8 @@ class ApplicationResult(_FactoryOnly):
         Returns
         -------
         FinancialModelSpec or None
-            Always ``None`` for :func:`apply_scenario`.
+            The mutated financial model when supplied to :func:`apply_scenario`,
+            or ``None`` when no model was passed.
 
         Notes
         -----
@@ -774,10 +775,10 @@ def apply_scenario(
     market : MarketContext
         ``MarketContext``. Never
         mutated; the result carries a modified copy.
-    model : FinancialModelSpec | None, default None
-        Copied financial model; omit for market-only scenarios.
     as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
         Valuation date (ISO 8601 accepted).
+    model : FinancialModelSpec | None, default None
+        Copied financial model; omit for market-only scenarios.
     instruments : Sequence[_InstrumentInput] | None, default None
         Typed instruments (``Bond``, ``CreditDefaultSwap``, ...) or canonical
         instrument-envelope dicts. Required when the scenario contains

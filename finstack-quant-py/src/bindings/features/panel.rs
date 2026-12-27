@@ -158,6 +158,12 @@ crate::bindings::macros::tabular_methods!(
     module = "finstack_quant.features._panel",
     custom_pandas
 );
+crate::bindings::macros::plot_accessor!(
+    PyPanelTransformResult,
+    "PanelTransformResult",
+    module = "finstack_quant.features._panel"
+);
+
 wire_methods!(
     PyPanelTransformResult,
     PanelTransformResult,

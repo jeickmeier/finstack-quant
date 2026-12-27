@@ -35,7 +35,25 @@ def test_python_stub_and_reporting_extraction() -> None:
     assert any(item["name"] == "price_instrument" for item in instruments["items"])
 
     plots = py_domains["reporting"]["modules"]["plots"]
-    assert any(item["name"] == "yield_curve" for item in plots["items"])
+    assert any(item["name"] == "price_profile" for item in plots["items"])
+
+
+def test_python_extraction_shows_the_main_chart_as_plot() -> None:
+    """A chart helper's ``__call__`` is published under the name users call, ``obj.plot(...)``."""
+    py_domains = api_docs.extract_python_api(REPO_ROOT / "finstack-quant-py" / "finstack_quant")
+
+    accessors = {item["name"]: item for item in py_domains["reporting"]["modules"]["accessors"]["items"]}
+    members = {member["name"]: member for member in accessors["DiscountCurvePlots"]["members"]}
+    assert set(members) == {"plot", "discount_factors"}
+    assert members["plot"]["signature"].startswith("def plot(*, forwards: bool = True")
+    assert members["plot"]["summary"]
+    assert {param["name"] for param in members["plot"]["params"]} == {"forwards", "smooth", "label", "ax"}
+    assert "plot" not in {member["name"] for member in accessors["ValuationResultPlots"]["members"]}
+
+    market_data = {item["name"]: item for item in py_domains["core"]["modules"]["market_data"]["items"]}
+    curve_plot = next(member for member in market_data["DiscountCurve"]["members"] if member["name"] == "plot")
+    assert curve_plot["kind"] == "property"
+    assert curve_plot["signature"] == "def plot() -> DiscountCurvePlots"
 
 
 def test_wasm_extractor_handles_facade_and_pkg_dts(tmp_path: Path) -> None:
@@ -404,6 +422,9 @@ def test_strip_inline_markup_cleans_rustdoc_and_sphinx() -> None:
     assert api_docs._strip_inline_markup("See [`Money::format_with`] and [helper][crate::helper].") == (
         "See `Money::format_with` and helper."
     )
+    assert api_docs._strip_inline_markup("Call [`Grid::uniform`]`(t, n)` when `kind == `[`Kind::Flat`].") == (
+        "Call `Grid::uniform(t, n)` when `kind == Kind::Flat`."
+    )
     assert api_docs._strip_inline_markup("Uses [curve](crate::curves::DiscountCurve) directly.") == (
         "Uses curve directly."
     )
@@ -413,6 +434,43 @@ def test_strip_inline_markup_cleans_rustdoc_and_sphinx() -> None:
     assert api_docs._strip_inline_markup("See :class:`Currency` and [docs](https://example.com/docs).") == (
         "See `Currency` and [docs](https://example.com/docs)."
     )
+
+
+def test_docstring_code_is_split_from_prose() -> None:
+    """Literals, roles and Markdown code become code spans; fences and stray backticks stay text."""
+    doc = api_docs._parse_numpy_docstring(
+        "Charts of a ``DiscountCurve``, reached as :attr:`~finstack_quant.DiscountCurve.plot`.\n\n"
+        "Wrapped ``key=\nvalue`` and :math:`\\Phi(x)`.\n\n"
+        "Returns\n-------\nAxes\n    Empty samples return ``None`.\n\n"
+        "Raises\n------\nValueError\n    ``expected `bond`, got `loan` ``\n"
+    )
+    texts = [doc["summary"], doc["description"], doc["returns"], doc["errors"], "Uses `a` in\n```text\nx\n```"]
+    script = (
+        "const { splitDocText, plainDocText } = await import(process.argv[1]);"
+        "const texts = JSON.parse(process.argv[2]);"
+        "const code = texts.map((t) => splitDocText(t).filter((p) => p.code).map((p) => p.text));"
+        "console.log(JSON.stringify({ code, plain: texts.map(plainDocText) }));"
+    )
+    module = (SITE_ROOT / "src/lib/doc-text.ts").as_uri()
+    node = shutil.which("node")
+    assert node is not None
+    result = subprocess.run(  # noqa: S603 -- resolved node executable with fixed local module
+        [node, "--input-type=module", "-e", script, module, json.dumps(texts)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    split = json.loads(result.stdout)
+    assert split["code"] == [
+        ["DiscountCurve", "plot"],
+        ["key= value", "\\Phi(x)"],
+        [],
+        ["expected `bond`, got `loan`"],
+        ["a"],
+    ]
+    assert split["plain"][0] == "Charts of a DiscountCurve, reached as plot."
+    assert split["plain"][2] == "Axes Empty samples return ``None`."
+    assert split["plain"][4] == "Uses a in\n```text\nx\n```"
 
 
 def test_flattened_wasm_submodule_projection_does_not_double_count() -> None:

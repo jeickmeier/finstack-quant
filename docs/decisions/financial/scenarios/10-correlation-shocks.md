@@ -80,30 +80,28 @@
   change has row sum and eigenvalue `−.20`. Every coefficient
   lies in range and the matrix fails exact PSD admission.
 
-## Observed choice and rationale at the audit revision
+## Current bounds and base-correlation contract
 
-Observed choice: apply additive decimal correlation changes, with bounds enforced by clipping rather than rejection. Surface base correlations and portfolio-model correlations are separate targets with different clipping intervals and semantics. A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in [-2,2].
+Additive decimal correlation changes are applied strictly without silent clipping. Surface base correlations and structured-credit model correlations are separate targets with distinct valid domains (`[0.0, 1.0]` for base correlations; `[0.0, 0.99]` for flat/sectored model correlations and `[-0.99, 0.99]` for nonzero matrix off-diagonal bumps, with zero-delta validation leaving valid structures unchanged). A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in `[-2, 2]`.
 
-## Base-correlation algorithm and confirmed unit discrepancy
+## Base-correlation algorithm
 
-`BaseCorrParallelPts` passes no detachment filter; bucket operations convert each integer `detachment_bp` to `f64/10,000`, then emit a typed base-correlation bucket bump. Core selects exact detachment knots within absolute `1e-10`, adds points and clamps correlations to [0,1]. The adapter previews matching knots to warn on clipping, and warns when a **nonempty** requested filter matches nothing. Empty filters silently select nothing. A missing surface is ultimately an application error, not a price-scalar fallback.
-
-**Confirmed static unit mismatch:** core `BaseCorrelationCurve` documents detachment coordinates as **percent of pool notional**, supports [0,100], and tranche pricing queries `attach_pct`/`detach_pct`. A 7% tranche therefore queries 7.0. The scenario adapter maps 700 basis points to 0.07 rather than 7.0. Scenario bucket tests construct knots at 0.03/0.07/0.10 and label them 3%/7%/10%, so they demonstrate internally consistent fractional fixtures while missing the production convention. A bucket request can therefore warn/no-op against conventionally scaled curves. This is a reconciliation defect, not a new optional model convention; runtime impact has not been executed here.
+`BaseCorrParallelPts` passes no detachment filter; `BaseCorrBucketPts` converts each integer `detachment_bp` via `TrancheStrike::from_bp` to percentage of pool notional (`700 bp -> 7.0`), matching core `BaseCorrelationCurve`'s `[0, 100]` detachment coordinate and tranche pricing queries. Core `BaseCorrelationCurve::apply_bucket_bump` rejects unknown detachments, duplicate detachments, non-finite deltas, and resulting correlations outside `[0, 1]`, and `MarketContext` rebinds dependent credit indices atomically. Empty filters select no knots (no-op). Missing surfaces fail with a not-found error rather than falling back to a price scalar.
 
 ## Instrument correlation algorithm
 
 Scan the supplied top-level inventory and downcast to `StructuredCredit`; ignore other instruments and structures absent from `credit_model.correlation_structure`. Unlike generic price/spread shocks, this path does not descend into composites. Delegate to the model's structure bump:
 
-- Flat asset correlation adds delta and clamps [0,0.99].
-- Sectored asset correlation adds delta to intra-sector and **half delta** to inter-sector, each clamped [0,0.99].
-- Matrix asset correlation adds delta to every off-diagonal entry and clamps [-0.99,0.99], retaining diagonal/labels. The adapter performs no post-bump PSD test or projection.
-- Prepay/default correlation adds delta and clamps [-0.99,0.99] for flat/sectored structures. A matrix has no such field: the model returns it unchanged with a no-op message.
+- Flat asset correlation adds `delta` and rejects results outside `[0.0, 0.99]`.
+- Sectored asset correlation adds the same parallel `delta` to both `intra_sector` and `inter_sector` (preserving their spread), rejects clamping, and enforces `0.0 <= inter_sector <= intra_sector <= 0.99`.
+- Matrix asset correlation adds `delta` to every off-diagonal entry, retains diagonal and labels, rejects out-of-range entries, and validates positive semi-definiteness via `validate_correlation_matrix`.
+- All asset correlation shocks reject non-finite `delta` and do not silently clamp.
 
-Every matching instrument is assigned the returned structure and counted as changed, including zero shocks and matrix prepay/default no-ops. All returned messages are wrapped as `CorrelationClamped`, even the matrix no-op explanation. If no matching instruments exist, emit `CorrelationShockNoMatch`. Applied-shock reports retain requested points, not effective clipped changes.
+`apply_asset_correlation_shock` is fallible, tracks matched instruments separately from changed indices, and skips updating or counting an instrument when `new_corr == *corr` (zero-delta skip). If no matching instruments exist, emit `CorrelationShockNoMatch`. Applied-shock reports retain requested points.
 
 ## Alternatives and evidence
 
-Owning source: [adapters/basecorr.rs](../../../../finstack-quant/scenarios/src/adapters/basecorr.rs), [engine/instrument_shocks.rs](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inspected dependencies: [core base correlation](../../../../finstack-quant/core/src/market_data/term_structures/base_correlation.rs), [model correlation structure](../../../../finstack-quant/models/src/credit/pool/correlation.rs), [tranche query](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/expected_loss.rs). [Core methodology](../core-market/base-correlation.md) states the percentage coordinate. Inspected [bucket fixture](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs) shows the conflicting fractional convention; inspected [engine tests](../../../../finstack-quant/scenarios/src/engine/tests.rs) assert flat clamping and report units. No independent tranche-price or matrix-validity benchmark was executed.
+Owning source: [adapters/basecorr.rs](../../../../finstack-quant/scenarios/src/adapters/basecorr.rs), [engine/instrument_shocks.rs](../../../../finstack-quant/scenarios/src/engine/instrument_shocks.rs). Inspected dependencies: [core base correlation](../../../../finstack-quant/core/src/market_data/term_structures/base_correlation.rs), [model correlation structure](../../../../finstack-quant/models/src/credit/pool/correlation.rs), [tranche query](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/expected_loss.rs). [Core methodology](../core-market/base-correlation.md) states the percentage coordinate. Inspected [bucket fixture](../../../../finstack-quant/scenarios/tests/shocks/bucket_filtering_test.rs) verifies the percentage coordinate; inspected [engine tests](../../../../finstack-quant/scenarios/src/engine/tests.rs) assert strict bounds, PSD rejection, zero-delta skip, and report units.
 
 Loss-space/no-arbitrage recalibration and nearest-correlation projection are alternatives, not behavior implemented by these adapters.
 

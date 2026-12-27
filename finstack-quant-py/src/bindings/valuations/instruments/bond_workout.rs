@@ -72,6 +72,12 @@ pub struct PyBondWorkoutLadder {
     pub(crate) inner: BondWorkoutLadder,
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyBondWorkoutLadder,
+    "BondWorkoutLadder",
+    module = "finstack_quant.valuations.instruments._bond_workout"
+);
+
 crate::bindings::macros::wire_methods!(
     PyBondWorkoutLadder,
     BondWorkoutLadder,

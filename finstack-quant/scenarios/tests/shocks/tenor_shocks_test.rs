@@ -6,7 +6,6 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TenorMatchMode,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
 use time::Month;
 
 #[test]
@@ -30,14 +29,6 @@ fn test_tenor_exact_match() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Create scenario with exact tenor matching at 5Y
     let scenario = ScenarioSpec {
@@ -59,7 +50,7 @@ fn test_tenor_exact_match() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -84,72 +75,17 @@ fn test_tenor_exact_match() {
 }
 
 #[test]
-fn test_tenor_exact_not_found() {
-    // Setup market with discount curve
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
-    let mut market = MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-
-    // Try to shock at 3Y which doesn't exist
-    let scenario = ScenarioSpec {
-        id: "tenor_not_found".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::CurveNodeBp {
-            curve_kind: CurveKind::Discount,
-            curve_id: "USD-OIS".into(),
-            discount_curve_id: None,
-            nodes: vec![("3Y".into(), 25.0)], // 3Y doesn't exist
-            match_mode: TenorMatchMode::Exact,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    // Apply scenario - should fail
-    let engine = ScenarioEngine::default();
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: None,
-        calendar: None,
-        as_of: base_date,
-    };
-
-    let result = engine.apply(&scenario, &mut ctx);
-    assert!(result.is_err(), "Expected error for non-existent tenor");
-}
-
-#[test]
 fn test_tenor_interpolate_mode() {
-    // Setup market with discount curve
-    // Include knots at 2Y and 4Y so the triangular bump centered at 3Y (region 1.5Y-4.5Y) affects them
+    // Setup market with discount curve.
+    // The linear shock curve for a single 3Y node applies a flat shift across pillars.
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
         .knots(vec![
             (0.0, 1.0),
             (1.0, 0.98),
-            (2.0, 0.96), // 2Y pillar - inside triangular region
-            (4.0, 0.92), // 4Y pillar - inside triangular region
+            (2.0, 0.96),
+            (4.0, 0.92),
             (5.0, 0.90),
             (10.0, 0.80),
         ])
@@ -162,14 +98,6 @@ fn test_tenor_interpolate_mode() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Store original DF at 3Y for comparison
     let original_df_3y = market.get_discount("USD-OIS").unwrap().df(3.0).unwrap();
@@ -194,7 +122,7 @@ fn test_tenor_interpolate_mode() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -238,14 +166,6 @@ fn single_interpolated_forward_node_is_a_parallel_shift() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // ACT/365F to 2027-07-01 is 911 days. The 30M log-linear
     // projection interpolates the 2Y and 3Y log discounts.
@@ -277,7 +197,7 @@ fn single_interpolated_forward_node_is_a_parallel_shift() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -315,14 +235,6 @@ fn tenor_not_found_error_names_curve() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "bad_tenor".into(),
@@ -342,7 +254,7 @@ fn tenor_not_found_error_names_curve() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -379,14 +291,6 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "above_range".into(),
@@ -407,7 +311,7 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

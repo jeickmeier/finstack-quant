@@ -455,3 +455,52 @@ fn products_and_quotients_round_half_even_and_reject_underflow() {
         Err(Error::Input(InputError::ConversionOverflow))
     ));
 }
+
+#[test]
+fn repr_scale_pct_rounds_once_and_preserves_tiny_shocks() {
+    // 5e-28 * 1.30 = 6.5e-28 rounds half-even once to 6e-28 (not 7e-28).
+    assert_eq!(
+        repr_scale_pct(Decimal::from_str("5e-28").expect("decimal"), 30.0).ok(),
+        Some(Decimal::from_str("6e-28").expect("decimal"))
+    );
+    // 1e-28 * 1.10 = 1.1e-28 rounds to 1e-28 without delta underflow.
+    assert_eq!(
+        repr_scale_pct(Decimal::from_str("1e-28").expect("decimal"), 10.0).ok(),
+        Some(Decimal::from_str("1e-28").expect("decimal"))
+    );
+    // Tiny shock on a large amount stays exact.
+    assert_eq!(
+        repr_scale_pct(
+            Decimal::from_str("100000000000000000000").expect("decimal"),
+            1e-15
+        )
+        .ok(),
+        Some(Decimal::from_str("100000000000000001000").expect("decimal"))
+    );
+    // True nonzero underflow still fails.
+    assert!(matches!(
+        repr_scale_pct(Decimal::from_str("1e-28").expect("decimal"), -99.0),
+        Err(Error::Input(InputError::DecimalUnderflow))
+    ));
+    // Exact -100% wipeout returns zero.
+    assert_eq!(
+        repr_scale_pct(Decimal::from(100), -100.0).ok(),
+        Some(Decimal::ZERO)
+    );
+    // Overflow and non-finite inputs fail with canonical error kinds.
+    assert!(matches!(
+        repr_scale_pct(Decimal::MAX, 100.0),
+        Err(Error::Input(InputError::ConversionOverflow))
+    ));
+    assert!(matches!(
+        repr_scale_pct(Decimal::ONE, f64::NAN),
+        Err(Error::Input(InputError::NonFiniteValue { .. }))
+    ));
+    assert!(matches!(
+        repr_scale_pct(Decimal::ONE, f64::INFINITY),
+        Err(Error::Input(InputError::NonFiniteValue { .. }))
+    ));
+    // Tiny shock beyond 1e-75% leaves a valid Decimal unchanged.
+    let one = Decimal::ONE;
+    assert_eq!(repr_scale_pct(one, 1e-80).ok(), Some(one));
+}

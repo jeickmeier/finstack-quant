@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CreditContextReportPlots
 from finstack_quant.statements import StatementResult
 
 from finstack_quant._wire.statements_analytics import CreditReferenceValue
@@ -289,6 +290,27 @@ class CreditContextReport(_FactoryOnly):
     >>> hasattr(CreditContextReport, "rows")
     True
     """
+
+    @property
+    def plot(self) -> CreditContextReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot()`` follows the borrowing's cash debt service coverage, and
+        ``report.plot(measure)`` another reported ratio.
+        See :class:`~finstack_quant.reporting.accessors.CreditContextReportPlots`.
+
+        Returns
+        -------
+        CreditContextReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def borrowing_id(self) -> str:

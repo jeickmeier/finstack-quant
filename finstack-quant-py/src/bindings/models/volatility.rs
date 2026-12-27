@@ -5,7 +5,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use std::sync::Arc;
 
@@ -261,6 +261,12 @@ tabular_methods!(
     module = "finstack_quant.models.volatility",
     builder = sabr_smile_table,
     required_arg = (strikes: Vec<f64>)
+);
+
+plot_accessor!(
+    PySabrSmile,
+    "SabrSmile",
+    module = "finstack_quant.models.volatility"
 );
 
 py_getters!(PySabrSmile("SabrSmile", module = "finstack_quant.models.volatility") |s| {

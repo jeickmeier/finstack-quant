@@ -260,8 +260,6 @@ class TimeRollMode(_FactoryOnly):
     """Advance by business days using the configured calendar."""
     CALENDAR_DAYS: TimeRollMode
     """Advance by calendar days."""
-    APPROXIMATE: TimeRollMode
-    """Advance using approximate time-roll scaling."""
 
     @classmethod
     def from_name(cls, name: str) -> TimeRollMode:
@@ -271,7 +269,7 @@ class TimeRollMode(_FactoryOnly):
         Parameters
         ----------
         name : str
-            One of ``"business_days"``, ``"calendar_days"``, or ``"approximate"``.
+            One of ``"business_days"`` or ``"calendar_days"``.
 
         Returns
         -------
@@ -335,7 +333,7 @@ class TimeRollMode(_FactoryOnly):
         Returns
         -------
         str
-            ``"business_days"``, ``"calendar_days"``, or ``"approximate"``.
+            ``"business_days"`` or ``"calendar_days"``.
         """
         ...
 

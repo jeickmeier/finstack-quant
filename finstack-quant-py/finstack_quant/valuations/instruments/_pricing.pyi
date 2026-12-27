@@ -17,6 +17,7 @@ from finstack_quant.core.dates import Period, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import InstrumentCashflowEnvelopePlots
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.valuations.instruments._market_history import MarketScenario
@@ -1384,6 +1385,27 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
     >>> (envelope.instrument_id, envelope.currency, len(envelope.to_pandas()))
     ('B', 'USD', 0)
     """
+
+    @property
+    def plot(self) -> InstrumentCashflowEnvelopePlots:
+        """
+        Charts of this priced schedule.
+
+        ``flows.plot()`` draws each payment by date and kind. Others include
+        ``flows.plot.outstanding_balance()`` and ``flows.plot.leg_pv()``.
+        See :class:`~finstack_quant.reporting.accessors.InstrumentCashflowEnvelopePlots`.
+
+        Returns
+        -------
+        InstrumentCashflowEnvelopePlots
+            Chart helper bound to this priced schedule.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def instrument_id(self) -> str:

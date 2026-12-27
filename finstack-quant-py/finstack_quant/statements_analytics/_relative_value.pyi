@@ -8,6 +8,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import RelativeValueDimensionPlots, RelativeValueReportPlots
 from finstack_quant.statements_analytics._comps.peers import CompanyMetrics
 from finstack_quant.statements_analytics._comps.scoring import (
     PeerStats,
@@ -570,6 +571,26 @@ class RelativeValueDimension(_FactoryOnly):
         ...
 
     @property
+    def plot(self) -> RelativeValueDimensionPlots:
+        """
+        Charts of this dimension.
+
+        ``dimension.plot()`` places the subject against its peers and the fitted line.
+        See :class:`~finstack_quant.reporting.accessors.RelativeValueDimensionPlots`.
+
+        Returns
+        -------
+        RelativeValueDimensionPlots
+            Chart helper bound to this dimension.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def label(self) -> str:
         """
         Dimension label.
@@ -972,6 +993,26 @@ class RelativeValueReport(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> RelativeValueReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot(multiple)`` compares one valuation multiple across companies.
+        See :class:`~finstack_quant.reporting.accessors.RelativeValueReportPlots`.
+
+        Returns
+        -------
+        RelativeValueReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def subject_id(self) -> str:
         """

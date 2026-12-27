@@ -7,7 +7,9 @@ use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use pyo3::prelude::*;
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.cube_expiry_slice", "VolCubeExpirySlice")]
@@ -83,6 +85,11 @@ impl PyVolCubeExpirySlice {
 }
 
 tabular_methods!(
+    PyVolCubeExpirySlice,
+    "VolCubeExpirySlice",
+    module = "finstack_quant.core.market_data._curves.cube_expiry_slice"
+);
+plot_accessor!(
     PyVolCubeExpirySlice,
     "VolCubeExpirySlice",
     module = "finstack_quant.core.market_data._curves.cube_expiry_slice"

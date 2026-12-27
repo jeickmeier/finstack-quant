@@ -81,6 +81,12 @@ pub struct PyConvertibleSpotLadder {
     pub(crate) inner: ConvertibleSpotLadder,
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyConvertibleSpotLadder,
+    "ConvertibleSpotLadder",
+    module = "finstack_quant.valuations.instruments._convertible_spot_ladder"
+);
+
 crate::bindings::macros::wire_methods!(
     PyConvertibleSpotLadder,
     ConvertibleSpotLadder,

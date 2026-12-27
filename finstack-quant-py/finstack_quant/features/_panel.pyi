@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.features import KeyColumn, ValueColumn
+from finstack_quant.reporting.accessors import PanelTransformResultPlots
 from finstack_quant._wire.features import PanelOperation
 
 class PanelTransformSpec:
@@ -174,6 +175,28 @@ class PanelTransformResult(_FactoryOnly):
     >>> res.columns
     ['r']
     """
+
+    @property
+    def plot(self) -> PanelTransformResultPlots:
+        """
+        Charts of this panel.
+
+        ``panel.plot(column)`` traces one signal over time, and
+        ``panel.plot.heatmap(column)`` maps it by entity and period. Both need the
+        ``entity`` and ``time`` of each input row.
+        See :class:`~finstack_quant.reporting.accessors.PanelTransformResultPlots`.
+
+        Returns
+        -------
+        PanelTransformResultPlots
+            Chart helper bound to this panel.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def columns(self) -> list[str]:

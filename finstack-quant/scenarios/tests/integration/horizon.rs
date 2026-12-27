@@ -1031,7 +1031,8 @@ fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
     assert_eq!(near_wipe.annualized_return(), None);
 
     near_wipe.horizon_days = Some(7300);
-    let expected = 1e-18_f64.powf(0.05) - 1.0;
+    // Independently computed offline: (1e-18)^(365/7300) - 1 = (1e-18)^0.05 - 1.
+    let expected = -0.8741074588205833_f64;
     let near_ann = near_wipe
         .annualized_return()
         .expect("20-year annualized near-wipeout is representable");
@@ -1208,5 +1209,46 @@ fn horizon_breakeven_refuses_a_scenario_that_fixes_or_skips_the_move() -> Result
     );
     let roll_only = message(vec![roll(false)]);
     assert!(roll_only.contains("apply_shocks"), "{roll_only}");
+    Ok(())
+}
+
+#[test]
+fn horizon_breakeven_to_table_prepends_shift_bp() -> Result<()> {
+    use finstack_quant_core::table::TableColumnData;
+
+    let as_of = date!(2025 - 01 - 15);
+    let instrument = test_bond(as_of)?;
+    let market = test_market(as_of)?;
+    let scenario = ScenarioSpec {
+        id: "hold".into(),
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "3M".into(),
+            apply_shocks: true,
+            roll_mode: TimeRollMode::BusinessDays,
+        }],
+        ..Default::default()
+    };
+    let shift = OperationSpec::CurveParallelBp {
+        curve_kind: CurveKind::Discount,
+        curve_id: "USD-OIS".into(),
+        discount_curve_id: None,
+        bp: 200.0,
+    };
+    let breakeven = horizon_breakeven(&instrument, &market, as_of, &scenario, &shift, None, None)?;
+    let table = breakeven.to_table()?;
+    let result_table = breakeven.result.to_table()?;
+    assert_eq!(table.row_count, 1);
+    assert_eq!(table.columns[0].name, "shift_bp");
+    assert!(matches!(
+        &table.columns[0].data,
+        TableColumnData::Float64(values) if values.len() == 1 && (values[0] - breakeven.shift_bp).abs() == 0.0
+    ));
+    let tail_names: Vec<&str> = table.columns[1..].iter().map(|c| c.name.as_str()).collect();
+    let result_names: Vec<&str> = result_table
+        .columns
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(tail_names, result_names);
     Ok(())
 }

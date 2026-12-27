@@ -14,11 +14,10 @@ struct RegisteredTemplate {
 
 impl RegisteredTemplate {
     /// Assemble the composite scenario from a template document with
-    /// [`compose_scenarios`](crate::compose_scenarios): operations in metadata
-    /// component order (component priorities do not reorder a template), the
-    /// components' shared resolution mode, at most one time roll. Id and name
-    /// come from the metadata, description and priority from the composite
-    /// fields.
+    /// [`compose_scenarios`](crate::compose_scenarios): operations sorted by
+    /// component priority (preserving metadata order on ties), the components'
+    /// shared resolution mode, and at most one time roll. Id and name come
+    /// from the metadata, description and priority from the composite fields.
     fn from_document(document: JsonTemplateDocument) -> Result<Self> {
         document.validate()?;
 
@@ -34,17 +33,7 @@ impl RegisteredTemplate {
             name: Some(metadata.name.clone()),
             description: composite.description,
             priority: composite.priority,
-            // Component priorities do not reorder a template: the composite
-            // runs components in metadata order, so they compose at one priority.
-            ..crate::compose_scenarios(
-                components
-                    .iter()
-                    .map(|spec| ScenarioSpec {
-                        priority: 0,
-                        ..spec.clone()
-                    })
-                    .collect(),
-            )?
+            ..crate::compose_scenarios(components.clone())?
         };
         let components: IndexMap<String, ScenarioSpec> = components
             .into_iter()
@@ -103,7 +92,9 @@ impl TemplateRegistry {
     fn entry(&self, template_id: &str) -> Result<&RegisteredTemplate> {
         self.entries
             .get(template_id)
-            .ok_or_else(|| Error::validation(format!("Unknown template: '{template_id}'")))
+            .ok_or_else(|| Error::TemplateNotFound {
+                template_id: template_id.to_string(),
+            })
     }
 
     /// Build a registered scenario template by identifier.
@@ -118,7 +109,7 @@ impl TemplateRegistry {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when `template_id` is unknown.
+    /// Returns [`Error::TemplateNotFound`] when `template_id` is unknown.
     fn build(&self, template_id: &str) -> Result<ScenarioSpec> {
         Ok(self.entry(template_id)?.composite.clone())
     }
@@ -138,16 +129,16 @@ impl TemplateRegistry {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when either identifier is unknown.
+    /// Returns [`Error::TemplateNotFound`] when `template_id` is unknown or
+    /// [`Error::TemplateComponentNotFound`] when `component_id` is unknown.
     fn build_component(&self, template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
         self.entry(template_id)?
             .components
             .get(component_id)
             .cloned()
-            .ok_or_else(|| {
-                Error::validation(format!(
-                    "Unknown component '{component_id}' in template '{template_id}'"
-                ))
+            .ok_or_else(|| Error::TemplateComponentNotFound {
+                template_id: template_id.to_string(),
+                component_id: component_id.to_string(),
             })
     }
 
@@ -170,8 +161,8 @@ impl TemplateRegistry {
 ///
 /// # Errors
 ///
-/// Returns an error when the embedded templates fail to load or the identifier
-/// is unknown.
+/// Returns [`Error::TemplateNotFound`] when `template_id` is unknown, or a
+/// parse/validation error when the embedded templates fail to load.
 pub fn build_from_template(template_id: &str) -> Result<ScenarioSpec> {
     TemplateRegistry::embedded_builtins()?.build(template_id)
 }
@@ -185,8 +176,9 @@ pub fn build_from_template(template_id: &str) -> Result<ScenarioSpec> {
 ///
 /// # Errors
 ///
-/// Returns an error when the embedded templates fail to load or either identifier
-/// is unknown.
+/// Returns [`Error::TemplateNotFound`] when `template_id` is unknown,
+/// [`Error::TemplateComponentNotFound`] when `component_id` is unknown, or a
+/// parse/validation error when the embedded templates fail to load.
 pub fn build_template_component(template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
     TemplateRegistry::embedded_builtins()?.build_component(template_id, component_id)
 }
@@ -257,8 +249,6 @@ pub fn builtin_template_table() -> Result<finstack_quant_core::table::TableEnvel
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::TemplateRegistry;
     use crate::templates::json::{
         JsonCompositeTemplate, JsonTemplateDocument, ScenarioTemplateSchema,
@@ -541,10 +531,32 @@ mod tests {
 
     #[test]
     fn registry_build_operations_reject_unknown_ids() {
+        use crate::Error;
+        use finstack_quant_core::ErrorKind;
+
         let registry = registry_with_templates();
 
-        assert!(registry.build("missing").is_err());
-        assert!(registry.build_component("hybrid_shock", "missing").is_err());
+        let Err(template_err) = registry.build("missing") else {
+            panic!("missing template must fail");
+        };
+        assert!(
+            matches!(&template_err, Error::TemplateNotFound { template_id } if template_id == "missing"),
+            "{template_err}"
+        );
+        assert_eq!(template_err.kind(), ErrorKind::NotFound);
+
+        let Err(component_err) = registry.build_component("hybrid_shock", "missing") else {
+            panic!("missing component must fail");
+        };
+        assert!(
+            matches!(
+                &component_err,
+                Error::TemplateComponentNotFound { template_id, component_id }
+                if template_id == "hybrid_shock" && component_id == "missing"
+            ),
+            "{component_err}"
+        );
+        assert_eq!(component_err.kind(), ErrorKind::NotFound);
     }
 
     #[test]
@@ -582,13 +594,13 @@ mod tests {
     }
 
     #[test]
-    fn composite_order_follows_metadata_not_component_priority() {
+    fn composite_order_follows_component_priority() {
         let registry = registry_with(json_document_with_priority_order_conflict());
         let scenario = registry
             .build("priority_order_conflict")
             .expect("json template should build");
 
-        assert_eq!(curve_ids(&scenario), vec!["LATE-CURVE", "EARLY-CURVE"]);
+        assert_eq!(curve_ids(&scenario), vec!["EARLY-CURVE", "LATE-CURVE"]);
     }
 
     #[test]

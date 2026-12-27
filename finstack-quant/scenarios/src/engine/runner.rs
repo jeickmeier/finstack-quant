@@ -86,7 +86,9 @@ pub(super) fn statement_model<'m>(
 ) -> Result<&'m mut FinancialModelSpec> {
     model
         .as_deref_mut()
-        .ok_or_else(|| crate::error::Error::missing_statement_model(operation))
+        .ok_or_else(|| crate::error::Error::MissingStatementModel {
+            operation: operation.to_string(),
+        })
 }
 
 pub(super) fn record_forecast_result(
@@ -120,53 +122,54 @@ pub(super) fn record_forecast_result(
 /// spec is a validation error. Scenario operations never add curves or remove
 /// forecast periods, so the opening market and model decide.
 fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
-    let bindings: Vec<&RateBindingSpec> = spec
-        .operations
-        .iter()
-        .filter_map(|op| match op {
-            OperationSpec::RateBinding { binding } => Some(binding),
-            _ => None,
-        })
-        .collect();
-    let nodes = spec.operations.iter().filter_map(|op| match op {
-        OperationSpec::StmtForecastPercent { node_id, .. }
-        | OperationSpec::StmtForecastAssign { node_id, .. } => Some(node_id),
-        _ => None,
-    });
-    let has_statement_ops = spec.operations.iter().any(|op| {
-        matches!(
-            op,
-            OperationSpec::StmtForecastPercent { .. } | OperationSpec::StmtForecastAssign { .. }
-        )
-    });
-    if ctx.model.is_none() && (has_statement_ops || !bindings.is_empty()) {
-        return Err(crate::error::Error::missing_statement_model(
-            "statement operation or rate binding",
-        ));
-    }
-    if let Some(model) = ctx.model.as_deref() {
-        for node_id in nodes {
-            if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
-                return Err(crate::error::Error::Validation(format!(
-                    "Statement node '{node_id}' has no forecast period to shock: it holds no \
-                     explicit forecast value and has no forecast spec"
-                )));
+    let mut bindings = Vec::new();
+    for op in &spec.operations {
+        match op {
+            OperationSpec::RateBinding { binding } => {
+                if ctx.model.is_none() {
+                    return Err(crate::error::Error::MissingStatementModel {
+                        operation: "statement operation or rate binding".to_string(),
+                    });
+                }
+                if let Some(model) = ctx.model.as_deref()
+                    && model.get_node(binding.node_id.as_str()).is_none()
+                {
+                    return Err(crate::error::Error::NodeNotFound {
+                        node_id: binding.node_id.as_str().to_string(),
+                    });
+                }
+                bindings.push(binding);
             }
-        }
-        for binding in &bindings {
-            if model.get_node(binding.node_id.as_str()).is_none() {
-                return Err(crate::error::Error::NodeNotFound {
-                    node_id: binding.node_id.as_str().to_string(),
-                });
+            OperationSpec::StmtForecastPercent { node_id, .. }
+            | OperationSpec::StmtForecastAssign { node_id, .. } => {
+                let Some(model) = ctx.model.as_deref() else {
+                    return Err(crate::error::Error::MissingStatementModel {
+                        operation: "statement operation or rate binding".to_string(),
+                    });
+                };
+                if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
+                    return Err(crate::error::Error::Validation(format!(
+                        "Statement node '{node_id}' has no forecast period to shock: it holds no \
+                         explicit forecast value and has no forecast spec"
+                    )));
+                }
             }
+            _ => {}
         }
     }
     for binding in bindings {
         let curve_id = binding.curve_id.as_str();
-        if ctx.market.get_discount(curve_id).is_err() && ctx.market.get_forward(curve_id).is_err() {
-            return Err(crate::error::Error::MarketDataNotFound {
-                id: curve_id.to_string(),
-            });
+        if let (Err(disc_err), Err(fwd_err)) = (
+            ctx.market.get_discount(curve_id),
+            ctx.market.get_forward(curve_id),
+        ) {
+            let mapped = crate::adapters::curves::map_curve_lookup_err(curve_id, disc_err);
+            if matches!(mapped, crate::error::Error::Core(_)) {
+                return Err(mapped);
+            }
+            return Err(crate::adapters::curves::map_curve_lookup_err(
+                curve_id, fwd_err,
+            ));
         }
     }
     Ok(())
@@ -343,6 +346,13 @@ impl ScenarioEngine {
         &self.config
     }
 
+    /// Pricing options carrying this engine's configuration and recalibration provider.
+    pub(crate) fn pricing_options(&self) -> finstack_quant_valuations::instruments::PricingOptions {
+        finstack_quant_valuations::instruments::PricingOptions::default()
+            .with_config(&self.config)
+            .with_recalibration_provider(Arc::clone(&self.recalibration_provider))
+    }
+
     /// Apply a scenario specification to the execution context.
     ///
     /// Operations are applied in this order:
@@ -380,7 +390,8 @@ impl ScenarioEngine {
     ///
     /// Returns a validation error when `spec` contains instrument-scoped
     /// operations (instrument price or spread shocks, asset correlation
-    /// shocks) and `ctx.instruments` is `None`; this check runs
+    /// shocks, or structured-credit assumption changes) and `ctx.instruments`
+    /// is `None`; this check runs
     /// after spec validation and before any mutation. Returns validation
     /// errors for an invalid spec, unsupported operation data, hierarchy
     /// expansion failures, missing or wrong-kind active market objects, or
@@ -404,9 +415,33 @@ impl ScenarioEngine {
         spec: &ScenarioSpec,
         ctx: &mut ExecutionContext,
     ) -> Result<ApplicationReport> {
+        self.apply_inner(spec, ctx, None)
+    }
+
+    /// Apply a scenario while projecting pre-roll fixing observations for an
+    /// external held instrument (used by horizon analysis without duplicating
+    /// `time_roll`'s date resolution, materialization, or error mapping).
+    #[tracing::instrument(skip_all, fields(scenario_id = %spec.id))]
+    pub(crate) fn apply_with_fixing_instrument(
+        &self,
+        spec: &ScenarioSpec,
+        ctx: &mut ExecutionContext,
+        fixing_instrument: &dyn finstack_quant_valuations::instruments::Instrument,
+    ) -> Result<ApplicationReport> {
+        self.apply_inner(spec, ctx, Some(fixing_instrument))
+    }
+
+    fn apply_inner(
+        &self,
+        spec: &ScenarioSpec,
+        ctx: &mut ExecutionContext,
+        extra_fixing_instrument: Option<&dyn finstack_quant_valuations::instruments::Instrument>,
+    ) -> Result<ApplicationReport> {
         spec.validate()?;
         if spec.mutates_instruments() && ctx.instruments.is_none() {
-            return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
+            return Err(crate::error::Error::Validation(
+                MISSING_INSTRUMENTS.to_string(),
+            ));
         }
         check_statement_targets(spec, ctx)?;
 
@@ -457,12 +492,15 @@ impl ScenarioEngine {
                     &[]
                 };
                 let hazard_rolls = par_cds_hazard_rolls(credit_ops, staged.market)?;
+                let pricing_options = self.pricing_options();
                 let roll_report = crate::adapters::time_roll::apply_time_roll_forward(
                     &mut staged,
                     period,
                     roll_mode,
                     &hazard_rolls,
                     &*self.recalibration_provider,
+                    &pricing_options,
+                    extra_fixing_instrument,
                 )?;
                 applied += 1;
                 for (instrument_id, reason) in &roll_report.failed_instruments {
@@ -496,19 +534,25 @@ impl ScenarioEngine {
             let mut pending_bumps: Vec<MarketBump> = Vec::new();
             let mut applied_shocks: Vec<AppliedShock> = Vec::new();
 
-            // Retain each hazard's calibration market until that curve is rebuilt.
-            let initial_market = Arc::new(staged.market.clone());
-            let mut hazard_sources: indexmap::IndexMap<_, _> = staged
-                .market
-                .iter_curves()
-                .filter(|(_, curve)| {
-                    matches!(
-                        curve,
-                        finstack_quant_core::market_data::context::CurveStorage::Hazard(_)
-                    )
-                })
-                .map(|(id, _)| (id.clone(), Arc::clone(&initial_market)))
-                .collect();
+            // Retain each hazard's calibration market lazily only when the scenario
+            // actually contains a ParCDS rebuild operation.
+            let mut hazard_sources = if expanded_ops.iter().any(|op| par_cds_ids(op).is_some()) {
+                let initial_market = Arc::new(staged.market.clone());
+                let sources: indexmap::IndexMap<_, _> = staged
+                    .market
+                    .iter_curves()
+                    .filter(|(_, curve)| {
+                        matches!(
+                            curve,
+                            finstack_quant_core::market_data::context::CurveStorage::Hazard(_)
+                        )
+                    })
+                    .map(|(id, _)| (id.clone(), Arc::clone(&initial_market)))
+                    .collect();
+                Some(sources)
+            } else {
+                None
+            };
 
             {
                 let _span =
@@ -535,7 +579,7 @@ impl ScenarioEngine {
 
                     let env = HazardApplyEnv {
                         provider: &*self.recalibration_provider,
-                        source_markets: Some(&hazard_sources),
+                        source_markets: hazard_sources.as_ref(),
                     };
                     let run_len = independent_replace_curve_run_len(&expanded_ops[idx..]);
                     let run = &expanded_ops[idx..idx + run_len];
@@ -559,10 +603,11 @@ impl ScenarioEngine {
                         process_effects(&expanded_ops[idx], &mut staged, &env, &mut sink)?;
                         1
                     };
-                    for op in &expanded_ops[idx..idx + processed] {
-                        if let Some((curve_id, _)) = par_cds_ids(op) {
-                            hazard_sources
-                                .insert(curve_id.clone(), Arc::new(staged.market.clone()));
+                    if let Some(sources) = hazard_sources.as_mut() {
+                        for op in &expanded_ops[idx..idx + processed] {
+                            if let Some((curve_id, _)) = par_cds_ids(op) {
+                                sources.insert(curve_id.clone(), Arc::new(staged.market.clone()));
+                            }
                         }
                     }
                     idx += processed;
@@ -588,12 +633,12 @@ impl ScenarioEngine {
             .filter_map(StatementOp::from_operation)
             .collect();
 
-        {
+        if !deferred_stmts.is_empty() {
             let _span = tracing::info_span!("phase_2_statements").entered();
+            let model = statement_model(&mut ctx.model, "statement operation or rate binding")?;
             for statement_op in deferred_stmts {
                 match statement_op {
                     StatementOp::RateBinding(binding) => {
-                        let model = statement_model(&mut ctx.model, "rate binding")?;
                         if apply_rate_binding(
                             binding,
                             model,
@@ -605,7 +650,6 @@ impl ScenarioEngine {
                         }
                     }
                     StatementOp::ForecastPercent { node_id, pct } => {
-                        let model = statement_model(&mut ctx.model, "statement forecast percent")?;
                         record_forecast_result(
                             crate::adapters::statements::apply_forecast_percent(
                                 model,
@@ -621,7 +665,6 @@ impl ScenarioEngine {
                         );
                     }
                     StatementOp::ForecastAssign { node_id, value } => {
-                        let model = statement_model(&mut ctx.model, "statement forecast assign")?;
                         record_forecast_result(
                             crate::adapters::statements::apply_forecast_assign(
                                 model,

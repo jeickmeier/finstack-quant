@@ -3,7 +3,7 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
 use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::pydoc::pydoc;
@@ -26,6 +26,12 @@ impl PyValuationResult {
 }
 
 tabular_methods!(
+    PyValuationResult,
+    "ValuationResult",
+    module = "finstack_quant.valuations._result"
+);
+
+plot_accessor!(
     PyValuationResult,
     "ValuationResult",
     module = "finstack_quant.valuations._result"

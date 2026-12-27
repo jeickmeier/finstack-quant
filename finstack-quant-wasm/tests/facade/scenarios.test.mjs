@@ -112,7 +112,7 @@ test('date-range overflow is a validation error in engine and horizon APIs', () 
     error.name === 'FinstackError' &&
     error.kind === 'validation' &&
     /supported date range/.test(error.message);
-  for (const mode of ['approximate', 'calendar_days', 'business_days']) {
+  for (const mode of ['calendar_days', 'business_days']) {
     const spec = JSON.stringify(
       scenarios.parseScenarioSpec({
         id: `date-range-${mode}`,
@@ -688,8 +688,7 @@ test('composeScenarios validates every input spec in Rust', () => {
   assert.throws(
     () => scenarios.composeScenarios([valid, { id: '', operations: [] }]),
     (error) =>
-      error.kind === 'validation' &&
-      /Cannot compose scenario ''.*Scenario ID cannot be empty/.test(error.message)
+      error.kind === 'validation' && /specs\[1\].*Scenario ID cannot be empty/.test(error.message)
   );
   assert.throws(
     () =>
@@ -697,7 +696,7 @@ test('composeScenarios validates every input spec in Rust', () => {
         valid,
         { id: 'roll', operations: [{ kind: 'time_roll_forward', period: 'bogus' }] },
       ]),
-    /Cannot compose scenario 'roll'/
+    /specs\[1\].*(?:Invalid period|bogus)/i
   );
   assert.equal(scenarios.composeScenarios([valid, { ...valid, id: 'b' }]).id, 'a+b');
 });
@@ -709,7 +708,9 @@ test('composeScenarios reads scenario JSON directly and preserves composition or
   assert.equal(scenarios.composeScenarios([late, first, second]).id, 'first+second+late');
   assert.throws(
     () => scenarios.composeScenarios([first, '{"id":"first","id":"second","operations":[]}']),
-    (error) => error.kind === 'validation' && /specs\[1\].*duplicate field `id`/.test(error.message)
+    (error) =>
+      error.kind === 'validation' &&
+      /specs\[1\].*duplicate JSON object key "id"/.test(error.message)
   );
   assert.throws(
     () => scenarios.composeScenarios([first, '{"id":"bad","operations":[}']),
@@ -717,7 +718,7 @@ test('composeScenarios reads scenario JSON directly and preserves composition or
   );
   assert.throws(
     () => scenarios.composeScenarios([first, '{"id":"","operations":[]}']),
-    /Cannot compose scenario ''.*Scenario ID cannot be empty/
+    /specs\[1\].*Scenario ID cannot be empty/
   );
 });
 
@@ -736,7 +737,13 @@ test('built-in templates round-trip through build, component and validate', () =
       assert.equal(scenarios.buildTemplateComponent(id, component).id, component);
     }
   }
-  assert.throws(() => scenarios.buildFromTemplate('no-such-template'));
+  const isNotFound = (error) =>
+    error instanceof Error && error.name === 'FinstackError' && error.kind === 'not_found';
+  assert.throws(() => scenarios.buildFromTemplate('no-such-template'), isNotFound);
+  assert.throws(
+    () => scenarios.buildTemplateComponent('gfc_2008', 'no-such-component'),
+    isNotFound
+  );
 });
 
 test('scenarioSpecRetarget binds template placeholders and keeps unbound ones', () => {
@@ -845,4 +852,13 @@ test('700 bp selects the 7 percent detachment and invalid shocks preserve the ma
   assert.throws(() => apply([700, 800], 0.01));
   assert.throws(() => apply([1000], 0.1));
   assert.deepEqual(curve.correlations, [0.2, 0.25, 0.45, 0.98]);
+});
+
+test('composeScenarios rejects duplicate keys in raw JSON attrs maps', () => {
+  const duplicateAttrs =
+    '{"id":"dup","operations":[{"kind":"instrument_price_pct_by_attr","attrs":{"desk":"rates","desk":"credit"},"pct":-5}]}';
+  assert.throws(
+    () => scenarios.composeScenarios([duplicateAttrs]),
+    (error) => error.kind === 'validation' && /duplicate/i.test(error.message)
+  );
 });

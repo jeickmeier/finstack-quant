@@ -14,6 +14,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.models import Sampling
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import LsmcResultPlots, PathSummaryPlots
 
 class ExerciseBoundaryPoint(_FactoryOnly):
     """Interior Longstaff–Schwartz exercise diagnostics for one date.
@@ -360,6 +361,26 @@ class LsmcResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized.
+        """
+        ...
+
+    @property
+    def plot(self) -> LsmcResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` draws the fitted exercise boundary.
+        See :class:`~finstack_quant.reporting.accessors.LsmcResultPlots`.
+
+        Returns
+        -------
+        LsmcResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -1429,6 +1450,27 @@ class PathSummary(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> PathSummaryPlots:
+        """
+        Charts of this simulation.
+
+        ``paths.plot()`` traces one state variable along each path. Others include
+        ``paths.plot.state_distribution()`` and ``paths.plot.state_phase(x, y)``.
+        See :class:`~finstack_quant.reporting.accessors.PathSummaryPlots`.
+
+        Returns
+        -------
+        PathSummaryPlots
+            Chart helper bound to this simulation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

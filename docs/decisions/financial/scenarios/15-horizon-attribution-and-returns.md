@@ -55,7 +55,7 @@
    reporting FX translation bucket. Mark translation inactive on the
    native reporting basis and distinguish it from pricing FX exposure.
    Divide applicable buckets by the same opening mark.
-   [Canonical attribution buckets](../../../../finstack-quant/attribution/src/result.rs).
+   [Canonical attribution buckets](../../../../finstack-quant/attribution/src/result/mod.rs).
 
 5. **Normalize cash-aware P&L by the positive opening mark.** Use
    the checked Money ratio on the same-currency opening holder mark.
@@ -102,9 +102,9 @@ Observed choice: construct a future shocked market through the scenario engine a
 
 ## Ordered calculation and selection
 
-Resolve an optional named calendar strictly; unknown IDs error. Clone the t0 market. If a time-roll operation advances the date, resolve that horizon with the same roll-date adapter, obtain this instrument's canonical schedule and materialize crossed fixings into the clone. Invoke `ScenarioEngine::apply` with no statement model, no instrument inventory and no rate bindings. This avoids a separate roll carry valuation and uses the projected fixings for endpoint pricing. Statement operations therefore remain unsupported through the missing-model path.
+Resolve an optional named calendar strictly and validate the scenario up front; unknown IDs or invalid specs error before running. Clone the t0 market and invoke `ScenarioEngine::apply_with_fixing_instrument` with no statement model, no instrument inventory, and the target instrument as `extra_fixing_instrument` so crossed fixings are projected through the exact same time-roll pipeline without running carry valuations. Statement operations therefore remain unsupported through the missing-model path.
 
-Build `AttributionRequest` from the original t0 market/date and completed t1 market/date. Use engine configuration and recalibration provider through `PricingOptions`, **`ExecutionPolicy::Parallel` and `strict_validation=false`**. `AttributionMethod` is caller-selected and defaults to `Parallel`; Waterfall, MetricsBased and Taylor variants are delegated. Execution parallelism and the economic Parallel attribution method are separate choices. The returned attribution must stamp `pv_t0` and `pv_t1`; these become initial/terminal values without duplicate endpoint valuations. The attribution kernels, residual allocation and approximation controls belong to [attribution methodologies](../attribution/README.md).
+Build `AttributionRequest` from the original t0 market/date and completed t1 market/date. Use engine configuration and recalibration provider through `PricingOptions`, `ExecutionPolicy::Parallel`, and `DEFAULT_STRICT_VALIDATION` (`true`). `AttributionMethod` is caller-selected and defaults to `Parallel`; Waterfall, MetricsBased and Taylor variants are delegated. Execution parallelism and the economic Parallel attribution method are separate choices. The returned attribution must stamp `pv_t0` and `pv_t1`; these become initial/terminal values without duplicate endpoint valuations. The attribution kernels, residual allocation and approximation controls belong to [attribution methodologies](../attribution/README.md).
 
 ## Return formulas and units
 
@@ -112,13 +112,13 @@ Build `AttributionRequest` from the original t0 market/date and completed t1 mar
 
 A positive actual calendar-day horizon yields `annualized_return=(1+R)^(365/days)-1`. Missing/nonpositive horizon, nonfinite return, `R<-1`, or nonfinite exponentiation yields `None`. Exactly `R=-1` yields `Some(-1)`. No business-day annualization, explicit fee/funding adjustment or external-flow time weighting is added. Total return uses attribution's cashflow-aware total P&L, not a freshly inferred `PV1/PV0-1` identity.
 
-`summary()` converts nonfinite ratios to `None` for JSON/null and returns factor contributions for the nine factors in `default_waterfall_order`. Cross-factor P&L and residual are present in the underlying attribution result but are not separate entries in that summary map. Consequently the summary factor map alone need not sum to total return. Currency is the initial-value currency.
+`summary()` converts nonfinite ratios to `None` for JSON/null and returns factor contributions for the nine factors in `default_waterfall_order`. Cross-factor P&L and residual are present in the underlying attribution result but are not separate entries in that summary map. Consequently the summary factor map alone need not sum to total return. Currency is the initial-value currency. `HorizonBreakeven::to_table` prepends `shift_bp` before the columns of `HorizonResult::to_table`.
 
 ## Evidence, limitations and alternatives
 
-Owning source: [horizon.rs](../../../../finstack-quant/scenarios/src/horizon.rs); shared method declarations [attribution result](../../../../finstack-quant/attribution/src/result.rs), [factor order](../../../../finstack-quant/attribution/src/waterfall.rs). Inspected horizon unit tests assert no-op P&L, factor-plus-residual reconciliation, formula ratio, invalid/negative/zero-denominator handling, total-loss annualization, named-calendar shifts, and one endpoint pricing each. A floating horizon test compares terminal value across all four attribution methods to the same engine-generated market: cross-method plumbing evidence, not independent pricing accuracy.
+Owning source: [horizon.rs](../../../../finstack-quant/scenarios/src/horizon.rs); shared method declarations [attribution result](../../../../finstack-quant/attribution/src/result/mod.rs), [factor order](../../../../finstack-quant/attribution/src/waterfall.rs). Inspected horizon unit tests assert no-op P&L, factor-plus-residual reconciliation, formula ratio, invalid/negative/zero-denominator handling, total-loss annualization, named-calendar shifts, one endpoint pricing each, and `HorizonBreakeven::to_table` column ordering. A floating horizon test compares terminal value across all four attribution methods to the same engine-generated market: cross-method plumbing evidence, not independent pricing accuracy.
 
-Non-strict attribution may return warning-qualified decompositions; the horizon wrapper does not promote these to failure. Approximation methods can leave material residual on large shocks. A full factor-plus-residual summary, liability/exposure-normalized returns, or money/time-weighted portfolio returns are distinct alternatives. No alternate return convention is adopted.
+Approximation methods can leave material residual on large shocks. A full factor-plus-residual summary, liability/exposure-normalized returns, or money/time-weighted portfolio returns are distinct alternatives. No alternate return convention is adopted.
 
 ## Follow-up tracking
 

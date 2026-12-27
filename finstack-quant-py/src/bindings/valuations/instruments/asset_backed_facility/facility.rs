@@ -190,6 +190,12 @@ impl PyFacilityProjection {
     }
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyFacilityProjection,
+    "FacilityProjection",
+    module = "finstack_quant.valuations.instruments._asset_backed_facility.facility"
+);
+
 crate::bindings::macros::wire_methods!(
     PyFacilityProjection,
     FacilityProjection,

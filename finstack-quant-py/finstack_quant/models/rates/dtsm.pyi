@@ -34,6 +34,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import YieldForecastPlots, YieldPcaPlots
 
 __all__ = [
     "DieboldLi",
@@ -1111,6 +1112,26 @@ class YieldForecast(_FactoryOnly):
     """
 
     @property
+    def plot(self) -> YieldForecastPlots:
+        """
+        Charts of this forecast.
+
+        ``forecast.plot()`` draws the forecast yields with their 95% band.
+        See :class:`~finstack_quant.reporting.accessors.YieldForecastPlots`.
+
+        Returns
+        -------
+        YieldForecastPlots
+            Chart helper bound to this forecast.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def horizon(self) -> int:
         """
         How far ahead this forecast was projected.
@@ -1441,6 +1462,26 @@ class YieldPca(_FactoryOnly):
         >>> from finstack_quant.models.rates.dtsm import YieldPca
         >>> YieldPca.fit_yield_changes([[0.001, 0.002], [0.002, 0.001], [-0.001, 0.0]], [1.0, 5.0]).tenors
         [1.0, 5.0]
+        """
+        ...
+
+    @property
+    def plot(self) -> YieldPcaPlots:
+        """
+        Charts of this decomposition.
+
+        ``pca.plot()`` draws the yield change along each leading component.
+        See :class:`~finstack_quant.reporting.accessors.YieldPcaPlots`.
+
+        Returns
+        -------
+        YieldPcaPlots
+            Chart helper bound to this decomposition.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

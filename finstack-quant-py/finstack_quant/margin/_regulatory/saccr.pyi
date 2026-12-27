@@ -10,6 +10,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._types.enums import NettingSetId
+from finstack_quant.reporting.accessors import EadResultPlots
 
 class SaCcrTrade:
     """
@@ -1357,6 +1358,26 @@ class EadResult(_FactoryOnly):
         Notes
         -----
         This method does not raise; it derives the value from stored state.
+        """
+        ...
+
+    @property
+    def plot(self) -> EadResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot(unit=...)`` ranks the SA-CCR add-ons by asset class.
+        See :class:`~finstack_quant.reporting.accessors.EadResultPlots`.
+
+        Returns
+        -------
+        EadResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

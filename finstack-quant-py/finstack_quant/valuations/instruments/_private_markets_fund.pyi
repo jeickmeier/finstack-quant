@@ -8,6 +8,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
+from finstack_quant.reporting.accessors import PrivateMarketsFundPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     FundEvent,
@@ -163,6 +164,27 @@ class PrivateMarketsFund(_FactoryOnly):
         ------
         ValueError
             If the instrument cannot enumerate its dependencies.
+        """
+        ...
+
+    @property
+    def plot(self) -> PrivateMarketsFundPlots:
+        """
+        Charts of this fund.
+
+        ``fund.plot.cashflows()`` draws capital calls, proceeds and distributions.
+        There is no main chart, so ``fund.plot()`` raises ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.PrivateMarketsFundPlots`.
+
+        Returns
+        -------
+        PrivateMarketsFundPlots
+            Chart helper bound to this fund.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

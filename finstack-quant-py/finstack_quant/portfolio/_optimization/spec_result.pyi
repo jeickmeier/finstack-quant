@@ -12,6 +12,7 @@ from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._optimization.enums import MissingMetricPolicy, WeightingScheme
 from finstack_quant.portfolio._optimization.expressions import Constraint, Objective, PositionFilter
 from finstack_quant.portfolio._optimization.status_trade import OptimizationStatus, TradeSpec
+from finstack_quant.reporting.accessors import PortfolioOptimizationResultPlots
 
 class CandidatePosition:
     """
@@ -866,6 +867,26 @@ class PortfolioOptimizationResult(_FactoryOnly):
     ...     print(exc)
     cannot create 'finstack_quant.portfolio.PortfolioOptimizationResult' instances
     """
+
+    @property
+    def plot(self) -> PortfolioOptimizationResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares current and optimized position weights.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioOptimizationResultPlots`.
+
+        Returns
+        -------
+        PortfolioOptimizationResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def meta(self) -> dict[str, Any]:

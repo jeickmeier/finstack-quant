@@ -8,6 +8,7 @@ import polars as pl
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import VolSurfacePlots
 
 class VolSurface:
     """
@@ -298,6 +299,27 @@ class VolSurface:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> VolSurfacePlots:
+        """
+        Charts of this surface.
+
+        ``surface.plot()`` maps implied volatility on the quoted grid, and
+        ``surface.plot.smile()`` compares strikes across expiries.
+        See :class:`~finstack_quant.reporting.accessors.VolSurfacePlots`.
+
+        Returns
+        -------
+        VolSurfacePlots
+            Chart helper bound to this surface.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, cast
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
+from ._accessor import _ObjectPlots
 from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _date_ticks, _legend, _money_axis, _percent, _scale
 
 if TYPE_CHECKING:
@@ -342,223 +343,250 @@ def spread_duration(
     return ax
 
 
-def workout_ladder(ladder: BondWorkoutLadder, *, measure: str = "yield_rate", ax: Axes | None = None) -> Axes:
-    """Show each exit's yield or I-spread and flag the engine's worst yield.
+class BondWorkoutLadderPlots(_ObjectPlots):
+    """Charts of a ``BondWorkoutLadder``, reached as ``ladder.plot``.
 
-    Parameters
-    ----------
-    ladder : BondWorkoutLadder
-        Result of bond_workout_ladder for one quoted bond. Row labels show
-        the exit date, type and clean redemption in percent of outstanding par.
-    measure : str
-        "yield_rate" (default) for street yield from the quote date, or
-        "i_spread" for the spread to the corresponding swap par rate.
-        The highlighted row always follows the engine's yield-to-worst flag.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        One row per exit in engine order, with decimal yields formatted
-        as percentages or I-spreads in basis points. Unavailable exits
-        retain their labels and have no marker.
-
-    Raises:
-    ------
-    ValueError
-        If the measure is unsupported or no exit has a finite value.
-    ImportError
-        If Matplotlib is unavailable.
+    ``ladder.plot()`` shows each exit's yield and flags the worst.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations.instruments import Bond, bond_workout_ladder
     >>> day = "2025-01-15"
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", day, 0.04, "act_365f"))
     >>> overrides = {"market_quotes": {"quoted_clean_price_pct": 108.0}}
     >>> bond = Bond.example_callable().to_builder().instrument_pricing_overrides(overrides).build()
     >>> ladder = bond_workout_ladder(bond, market, day)
-    >>> ax = plots.workout_ladder(ladder, ax=Figure().subplots())
+    >>> ax = ladder.plot(ax=Figure().subplots())
     >>> len(ax.get_yticklabels()) == len(ladder.rows)
     True
     """
-    if measure not in {"yield_rate", "i_spread"}:
-        raise ValueError("Choose yield_rate or i_spread.")
-    is_yield = measure == "yield_rate"
-    rows = ladder.rows
-    values = [row.yield_rate if is_yield else row.i_spread for row in rows]
-    if not any(value is not None and isfinite(value) for value in values):
-        raise ValueError(f"No exits have a finite {measure}.")
-    ax = _axes(
-        ax,
-        title=f"{ladder.instrument_id} · Clean {ladder.clean_price_pct:g} · {ladder.quote_date}",
-        xlabel="Yield to exit" if is_yield else "I-spread (bp)",
-        ylabel="",
-        grid="x",
-    )
-    if is_yield:
-        from matplotlib.ticker import PercentFormatter
 
-        ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
-    labels = []
-    for i, (row, value) in enumerate(zip(rows, values, strict=True)):
-        kind = "Make-whole call" if row.make_whole else row.kind.capitalize()
-        labels.append(f"{row.date}  {kind} {row.redemption_price_pct:g}" + (" · YTW" if row.is_worst else ""))
-        color = _ADVERSE_TEXT if row.is_worst else _COBALT
-        if value is None or not isfinite(value):
-            ax.text(0.02, i, "Unavailable", transform=ax.get_yaxis_transform(), va="center", color=color)
-            continue
-        x = value if is_yield else value * 10_000
-        ax.scatter(x, i, color=_ADVERSE if row.is_worst else _COBALT, marker="D" if row.is_worst else "o", zorder=3)
-        display = f"{value:.3%}" if is_yield else f"{x:.1f}"
-        ax.annotate(display, (x, i), xytext=(8, 0), textcoords="offset points", va="center", color=color)
-    ax.set_yticks(range(len(rows)), labels, fontsize="small")
-    ax.set_ylim(len(rows) - 0.5, -0.5)
-    ax.margins(x=0.22)
-    return ax
+    __slots__ = ()
+    _obj: BondWorkoutLadder
+
+    def __call__(self, *, measure: str = "yield_rate", ax: Axes | None = None) -> Axes:
+        """Show each exit's yield or I-spread and flag the engine's worst yield.
+
+        Row labels show the exit date, type and clean redemption in percent of
+        outstanding par.
+
+        Parameters
+        ----------
+        measure : str
+            "yield_rate" (default) for street yield from the quote date, or
+            "i_spread" for the spread to the corresponding swap par rate.
+            The highlighted row always follows the engine's yield-to-worst flag.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            One row per exit in engine order, with decimal yields formatted
+            as percentages or I-spreads in basis points. Unavailable exits
+            retain their labels and have no marker.
+
+        Raises:
+        ------
+        ValueError
+            If the measure is unsupported or no exit has a finite value.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        ladder = self._obj
+        if measure not in {"yield_rate", "i_spread"}:
+            raise ValueError("Choose yield_rate or i_spread.")
+        is_yield = measure == "yield_rate"
+        rows = ladder.rows
+        values = [row.yield_rate if is_yield else row.i_spread for row in rows]
+        if not any(value is not None and isfinite(value) for value in values):
+            raise ValueError(f"No exits have a finite {measure}.")
+        ax = _axes(
+            ax,
+            title=f"{ladder.instrument_id} · Clean {ladder.clean_price_pct:g} · {ladder.quote_date}",
+            xlabel="Yield to exit" if is_yield else "I-spread (bp)",
+            ylabel="",
+            grid="x",
+        )
+        if is_yield:
+            from matplotlib.ticker import PercentFormatter
+
+            ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+        labels = []
+        for i, (row, value) in enumerate(zip(rows, values, strict=True)):
+            kind = "Make-whole call" if row.make_whole else row.kind.capitalize()
+            labels.append(f"{row.date}  {kind} {row.redemption_price_pct:g}" + (" · YTW" if row.is_worst else ""))
+            color = _ADVERSE_TEXT if row.is_worst else _COBALT
+            if value is None or not isfinite(value):
+                ax.text(0.02, i, "Unavailable", transform=ax.get_yaxis_transform(), va="center", color=color)
+                continue
+            x = value if is_yield else value * 10_000
+            ax.scatter(x, i, color=_ADVERSE if row.is_worst else _COBALT, marker="D" if row.is_worst else "o", zorder=3)
+            display = f"{value:.3%}" if is_yield else f"{x:.1f}"
+            ax.annotate(display, (x, i), xytext=(8, 0), textcoords="offset points", va="center", color=color)
+        ax.set_yticks(range(len(rows)), labels, fontsize="small")
+        ax.set_ylim(len(rows) - 0.5, -0.5)
+        ax.margins(x=0.22)
+        return ax
 
 
-def breakeven_ladder(ladder: BondBreakevenLadder, *, measure: str = "breakeven_bp", ax: Axes | None = None) -> Axes:
-    """Plot the yield or spread move that offsets carry across holding periods.
+class BondBreakevenLadderPlots(_ObjectPlots):
+    """Charts of a ``BondBreakevenLadder``, reached as ``ladder.plot``.
 
-    Parameters
-    ----------
-    ladder : BondBreakevenLadder
-        Output of bond_breakeven_ladder for one bond, target and solve mode.
-        Horizons are placed at unadjusted calendar dates from the valuation date.
-    measure : str
-        "breakeven_bp" (default) for the signed move in basis points or
-        "carry" for carry and roll-down in the bond's currency.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Native observations ordered by calendar horizon. The legend identifies
-        the target and solve convention for breakeven comparisons.
-
-    Raises:
-    ------
-    ValueError
-        If the measure is unsupported or the ladder is empty.
-    ImportError
-        If Matplotlib is unavailable.
+    ``ladder.plot()`` shows the yield or spread move that offsets carry at each
+    horizon.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations.instruments import Bond, bond_breakeven_ladder
     >>> bond = Bond.example()
     >>> day = "2025-03-17"
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> config = {"target": "z_spread", "mode": "linear"}
     >>> ladder = bond_breakeven_ladder(bond, market, day, ["1M", "3M", "6M"], config)
-    >>> ax = plots.breakeven_ladder(ladder, ax=Figure().subplots())
+    >>> ax = ladder.plot(ax=Figure().subplots())
     >>> ax.get_ylabel()
     'Breakeven move (bp)'
     """
-    if measure not in {"breakeven_bp", "carry"}:
-        raise ValueError("Choose breakeven_bp or carry.")
-    rows = ladder.rows
-    if not rows:
-        raise ValueError("Supply at least one breakeven horizon.")
-    dates = [r.horizon.add_to_date(ladder.as_of, business_day_convention="unadjusted") for r in rows]
-    carry = measure == "carry"
-    values = [r.carry if carry else r.breakeven_bp for r in rows]
-    points = sorted(zip(dates, values, strict=True))
-    ax = _axes(
-        ax,
-        title=f"{ladder.instrument_id} · {ladder.as_of}",
-        xlabel="Horizon date",
-        ylabel=f"Carry and roll-down ({ladder.currency})" if carry else "Breakeven move (bp)",
-    )
-    target = {"z_spread": "Z-spread", "ytm": "YTM", "oas": "OAS"}[ladder.config["target"]]
-    label = None if carry else f"{target} · {ladder.config['mode']}"
-    ax.plot([d for d, _ in points], [value for _, value in points], marker="o", markersize=4, label=label)
-    _date_ticks(ax)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: BondBreakevenLadder
+
+    def __call__(self, *, measure: str = "breakeven_bp", ax: Axes | None = None) -> Axes:
+        """Plot the yield or spread move that offsets carry across holding periods.
+
+        Horizons are placed at unadjusted calendar dates from the valuation date.
+
+        Parameters
+        ----------
+        measure : str
+            "breakeven_bp" (default) for the signed move in basis points or
+            "carry" for carry and roll-down in the bond's currency.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Native observations ordered by calendar horizon. The legend identifies
+            the target and solve convention for breakeven comparisons.
+
+        Raises:
+        ------
+        ValueError
+            If the measure is unsupported or the ladder is empty.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        ladder = self._obj
+        if measure not in {"breakeven_bp", "carry"}:
+            raise ValueError("Choose breakeven_bp or carry.")
+        rows = ladder.rows
+        if not rows:
+            raise ValueError("Supply at least one breakeven horizon.")
+        dates = [r.horizon.add_to_date(ladder.as_of, business_day_convention="unadjusted") for r in rows]
+        carry = measure == "carry"
+        values = [r.carry if carry else r.breakeven_bp for r in rows]
+        points = sorted(zip(dates, values, strict=True))
+        ax = _axes(
+            ax,
+            title=f"{ladder.instrument_id} · {ladder.as_of}",
+            xlabel="Horizon date",
+            ylabel=f"Carry and roll-down ({ladder.currency})" if carry else "Breakeven move (bp)",
+        )
+        target = {"z_spread": "Z-spread", "ytm": "YTM", "oas": "OAS"}[ladder.config["target"]]
+        label = None if carry else f"{target} · {ladder.config['mode']}"
+        ax.plot([d for d, _ in points], [value for _, value in points], marker="o", markersize=4, label=label)
+        _date_ticks(ax)
+        _legend(ax)
+        return ax
 
 
-def convertible_ladder(ladder: ConvertibleSpotLadder, *, measure: str = "price", ax: Axes | None = None) -> Axes:
-    """Compare a convertible's price, conversion value and bond floor across stock prices.
+class ConvertibleSpotLadderPlots(_ObjectPlots):
+    """Charts of a ``ConvertibleSpotLadder``, reached as ``ladder.plot``.
 
-    Parameters
-    ----------
-    ladder : ConvertibleSpotLadder
-        Native convertible_spot_ladder observations for one instrument and
-        model. A vertical rule marks the market spot when inside the grid.
-    measure : str
-        "price" (default) for all three position values, "hedge_ratio" for
-        delta relative to the conversion ratio, or "conversion_premium" for
-        the premium over immediate conversion value.
-    ax : Axes or None
-        Destination axes. Omit to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Position values in native currency or decimal ratios formatted as
-        percentages. Missing ratios leave gaps between observations.
-
-    Raises:
-    ------
-    ValueError
-        If the measure is unsupported, the grid is empty or the selected
-        ratio is unavailable throughout.
-    ImportError
-        If Matplotlib is unavailable.
+    ``ladder.plot()`` compares price, conversion value and bond floor across stock
+    prices.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations.instruments import ConvertibleBond, convertible_spot_ladder
     >>> day = "2025-03-17"
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-IG", day, 0.04, "act_365f"))
     >>> market = market.insert(HazardCurve.flat("USD-CREDIT-BBB", day, 0.025, 0.0, "act_365f"))
     >>> market = market.insert_price("TECH", 100.0, "USD").insert_price("TECH-VOL", 0.3)
     >>> ladder = convertible_spot_ladder(ConvertibleBond.example(), market, day, [80.0, 100.0, 120.0])
-    >>> ax = plots.convertible_ladder(ladder, ax=Figure().subplots())
+    >>> ax = ladder.plot(ax=Figure().subplots())
     >>> ax.get_ylabel()
     'Position value (USD)'
     """
-    labels = {
-        "price": f"Position value ({ladder.currency})",
-        "hedge_ratio": "Hedge ratio",
-        "conversion_premium": "Conversion premium",
-    }
-    if measure not in labels:
-        raise ValueError(f"Choose a measure from {list(labels)}.")
-    rows = sorted(ladder.rows, key=lambda row: row.spot)
-    if not rows:
-        raise ValueError("Supply at least one convertible observation.")
-    spots = [row.spot for row in rows]
-    ratios = []
-    if measure != "price":
-        ratios = [row.hedge_ratio if measure == "hedge_ratio" else row.conversion_premium for row in rows]
-        if all(value is None for value in ratios):
-            raise ValueError(f"No observations provide {measure}.")
-    ax = _axes(ax, title=f"{ladder.instrument_id} · {ladder.as_of}", xlabel="Share price", ylabel=labels[measure])
-    if measure == "price":
-        ax.plot(spots, [row.price for row in rows], marker="o", markersize=3, label="Convertible")
-        ax.plot(spots, [row.conversion_value for row in rows], linestyle="--", label="Conversion value")
-        ax.plot(spots, [row.bond_floor for row in rows], linestyle="-.", label="Bond floor")
-    else:
-        ax.plot(spots, [float("nan") if value is None else value for value in ratios], marker="o", markersize=3)
-        _percent(ax)
-    if spots[0] <= ladder.market_spot <= spots[-1]:
-        ax.axvline(ladder.market_spot, color=_MUTED, linestyle=":", label="Market spot")
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: ConvertibleSpotLadder
+
+    def __call__(self, *, measure: str = "price", ax: Axes | None = None) -> Axes:
+        """Compare a convertible's price, conversion value and bond floor across stock prices.
+
+        A vertical rule marks the market spot when it is inside the grid.
+
+        Parameters
+        ----------
+        measure : str
+            "price" (default) for all three position values, "hedge_ratio" for
+            delta relative to the conversion ratio, or "conversion_premium" for
+            the premium over immediate conversion value.
+        ax : Axes or None
+            Destination axes. Omit to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Position values in native currency or decimal ratios formatted as
+            percentages. Missing ratios leave gaps between observations.
+
+        Raises:
+        ------
+        ValueError
+            If the measure is unsupported, the grid is empty or the selected
+            ratio is unavailable throughout.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        ladder = self._obj
+        labels = {
+            "price": f"Position value ({ladder.currency})",
+            "hedge_ratio": "Hedge ratio",
+            "conversion_premium": "Conversion premium",
+        }
+        if measure not in labels:
+            raise ValueError(f"Choose a measure from {list(labels)}.")
+        rows = sorted(ladder.rows, key=lambda row: row.spot)
+        if not rows:
+            raise ValueError("Supply at least one convertible observation.")
+        spots = [row.spot for row in rows]
+        ratios = []
+        if measure != "price":
+            ratios = [row.hedge_ratio if measure == "hedge_ratio" else row.conversion_premium for row in rows]
+            if all(value is None for value in ratios):
+                raise ValueError(f"No observations provide {measure}.")
+        ax = _axes(ax, title=f"{ladder.instrument_id} · {ladder.as_of}", xlabel="Share price", ylabel=labels[measure])
+        if measure == "price":
+            ax.plot(spots, [row.price for row in rows], marker="o", markersize=3, label="Convertible")
+            ax.plot(spots, [row.conversion_value for row in rows], linestyle="--", label="Conversion value")
+            ax.plot(spots, [row.bond_floor for row in rows], linestyle="-.", label="Bond floor")
+        else:
+            ax.plot(spots, [float("nan") if value is None else value for value in ratios], marker="o", markersize=3)
+            _percent(ax)
+        if spots[0] <= ladder.market_spot <= spots[-1]:
+            ax.axvline(ladder.market_spot, color=_MUTED, linestyle=":", label="Market spot")
+        _legend(ax)
+        return ax
 
 
 def pik_toggle(

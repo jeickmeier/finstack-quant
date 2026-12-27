@@ -1093,18 +1093,6 @@ export type Warning =
     }
   | {
       /**
-       * Detail string describing what was clamped.
-       */
-      detail: string;
-      /**
-       * Instrument identifier.
-       */
-      instrument_id: string;
-      kind: "correlation_clamped";
-      [k: string]: unknown;
-    }
-  | {
-      /**
        * Curve identifier.
        */
       curve_id: string;
@@ -8478,7 +8466,6 @@ export interface RollForwardReport {
   total_carry: {
     [k: string]: Money;
   };
-  [k: string]: unknown;
 }
 /**
  * Asian option instrument.

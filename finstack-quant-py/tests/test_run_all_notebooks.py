@@ -210,6 +210,68 @@ def test_execution_tags_cannot_hide_failures(module: ModuleType, tmp_path: Path,
     assert not ok
 
 
+def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_path: Path) -> None:
+    """The kernel logs functions and `.plot` methods that ran, not charts that were only looked up."""
+    notebook = tmp_path / "charts.ipynb"
+    _write_notebook(
+        notebook,
+        "from finstack_quant.core.market_data import DiscountCurve\n"
+        "from finstack_quant.reporting import plots\n"
+        "curve = DiscountCurve.flat('USD', '2025-01-15', 0.03, 'act_365f')\n"
+        "ax = curve.plot()\n"
+        "plots.quantile_fan, curve.plot.discount_factors",
+    )
+    chart_log = tmp_path / "charts.log"
+
+    ok, message, _elapsed = module.run_notebook(notebook, timeout=30, chart_log=chart_log)
+
+    assert ok is True, message
+    charts = module._public_charts()
+    started = set(chart_log.read_text(encoding="utf-8").splitlines())
+    assert {charts[code] for code in started & set(charts)} == {"DiscountCurve.plot"}
+    assert {"plots.quantile_fan", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
+
+
+def test_chart_example_check_needs_every_chart_in_its_linked_notebook(
+    module: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The check names a chart nobody drew, and a guide link to a notebook that did not draw it."""
+    codes = {name: code for code, name in module._public_charts().items()}
+    linked = dict(module._chart_index())
+    other = linked["DiscountCurve.plot"]
+    assert linked["SabrSmile.plot"] != other
+
+    def check(name: str, notebooks: dict[str, Path]) -> tuple[bool, str]:
+        for chart, notebook in notebooks.items():
+            log = (tmp_path / name / notebook).with_suffix(".log")
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as lines:
+                lines.write(f"{codes[chart]}\n")
+        return module._check_chart_examples(tmp_path / name), capsys.readouterr().out
+
+    ok, report = check("complete", linked)
+    assert ok
+    assert "without a notebook example: none\n" in report
+    assert "does not draw the chart: none\n" in report
+
+    ok, report = check("undrawn", {chart: path for chart, path in linked.items() if chart != "plots.tornado"})
+    assert not ok
+    assert "without a notebook example: plots.tornado\n" in report
+
+    ok, report = check("elsewhere", {**linked, "SabrSmile.plot": other})
+    assert not ok
+    assert "without a notebook example: none\n" in report
+    assert f"does not draw the chart: SabrSmile.plot ({linked['SabrSmile.plot']})\n" in report
+
+
+def test_chart_guide_lists_every_public_chart_once(module: ModuleType) -> None:
+    """The guide's index has each public chart once and links notebooks that exist."""
+    index = module._chart_index()
+
+    assert sorted(chart for chart, _ in index) == sorted(module._public_charts().values())
+    assert [str(notebook) for _, notebook in index if not (NOTEBOOKS_DIR / notebook).is_file()] == []
+
+
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:
     """The volatility surfaces notebook should execute end-to-end."""
     notebook = NOTEBOOKS_DIR / "01_foundations" / "market_data" / "vol_surfaces.ipynb"
@@ -284,8 +346,10 @@ def test_main_hashes_extension_once_for_multiple_notebooks(
         timeout: int,
         save_outputs: bool = False,
         expected_extension_sha256: str | None = None,
+        chart_log: Path | None = None,
     ) -> tuple[bool, str, float]:
         del notebook_path, timeout, save_outputs
+        assert chart_log is None
         received_digests.append(expected_extension_sha256)
         return True, "Executed 1 code cells", 0.01
 

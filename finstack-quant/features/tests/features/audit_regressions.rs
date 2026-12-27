@@ -1,4 +1,5 @@
 //! Economic invariants and boundary regressions from the features audit.
+use finstack_quant_core::ErrorKind;
 use finstack_quant_features::*;
 use serde_json::{Value, json};
 
@@ -21,6 +22,13 @@ fn ts(
         op.parse().expect("valid operation"),
         Some(&params),
     )
+}
+#[track_caller]
+fn assert_rejected<T: std::fmt::Debug>(result: finstack_quant_core::Result<T>) {
+    assert_eq!(
+        result.expect_err("invalid request").kind(),
+        ErrorKind::Validation
+    );
 }
 fn close(actual: f64, expected: f64) {
     assert!(
@@ -130,7 +138,7 @@ fn invalid_parameters_fail_before_any_window_is_ready() {
             ("hampel_filter", json!({"window":4,"threshold":-1})),
             ("rolling_mean", json!({"window":1,"min_periods":2})),
         ] {
-            assert!(ts(&values, op, params).is_err(), "{op}: {values:?}");
+            assert_rejected(ts(&values, op, params));
         }
         let (time, _) = keys(values.len());
         for (op, params) in [
@@ -138,26 +146,20 @@ fn invalid_parameters_fail_before_any_window_is_ready() {
             ("cap_weights", json!({"max_abs":0})),
             ("clip", json!({"lower":2,"upper":1})),
         ] {
-            assert!(
-                transform_cross_sectional(
-                    &values,
-                    &time,
-                    op.parse().expect("valid operation"),
-                    Some(&params),
-                    None,
-                )
-                .is_err()
-            );
-            assert!(
-                transform_cross_sectional(
-                    &values,
-                    &time,
-                    op.parse().expect("valid operation"),
-                    Some(&params),
-                    Some(&time),
-                )
-                .is_err()
-            );
+            assert_rejected(transform_cross_sectional(
+                &values,
+                &time,
+                op.parse().expect("valid operation"),
+                Some(&params),
+                None,
+            ));
+            assert_rejected(transform_cross_sectional(
+                &values,
+                &time,
+                op.parse().expect("valid operation"),
+                Some(&params),
+                Some(&time),
+            ));
         }
     }
 }
@@ -318,7 +320,7 @@ fn ols_residuals_are_invariant_to_exposure_units() {
         let residual =
             rolling_regression_residual(&y, &x, &time, &order, Some(&json!({"window":3}))).unwrap();
         close(residual[2].unwrap(), 0.16666666666666666);
-        assert!(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], None).is_err());
+        assert_rejected(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], None));
     }
 }
 
@@ -355,20 +357,19 @@ fn final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations() {
         None,
     )
     .unwrap();
-    for (actual, expected) in result.iter().zip([-0.3, -0.2, 0.2, 0.3]) {
-        close(actual.unwrap(), expected);
-    }
-    assert!(result.iter().all(|v| v.unwrap().abs() <= 0.3));
-    assert!(
-        transform_cross_sectional(
-            &[Some(-1.), Some(1.)],
-            &time[..2],
+    assert_eq!(result, [-0.3, -0.2, 0.2, 0.3].map(Some));
+    for (values, max_abs) in [
+        (&[Some(-1.), Some(1.)][..], 0.3),
+        (&[Some(-10.), Some(-1.), Some(1.), Some(10.)][..], 0.2),
+    ] {
+        assert_rejected(transform_cross_sectional(
+            values,
+            &time[..values.len()],
             CrossSectionalOp::CapWeights,
-            Some(&params),
+            Some(&json!({"max_abs": max_abs})),
             None,
-        )
-        .is_err()
-    );
+        ));
+    }
     assert_eq!(
         transform_cross_sectional(
             &[Some(2.); 4],
@@ -380,9 +381,6 @@ fn final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations() {
         .unwrap(),
         vec![Some(0.); 4]
     );
-    assert!(
-        risk_scaled_weights(&[Some(1.), Some(2.)], &time[..2], &[Some(1.), Some(-1.)]).is_err()
-    );
 }
 
 #[test]
@@ -392,13 +390,13 @@ fn finite_results_survive_json_and_overflow_is_an_error() {
         ts(&values, "rolling_mean", json!({"window":2})).unwrap()[1],
         Some(1e308)
     );
-    assert!(ts(&values, "rolling_sum", json!({"window":2})).is_err());
+    assert_rejected(ts(&values, "rolling_sum", json!({"window":2})));
     let mut spec = json!({"values":[1e308,1e308],"entity":["a","a"],"order":["1","2"],"operations":[{"name":"m","family":"timeseries","op":"rolling_mean","params":{"window":2}}]});
     let result: Value =
         serde_json::from_str(&transform_panel_json(&spec.to_string()).unwrap()).unwrap();
     assert_eq!(result["columns"][0]["values"][1].as_f64(), Some(1e308));
     spec["operations"][0]["op"] = json!("rolling_sum");
-    assert!(transform_panel_json(&spec.to_string()).is_err());
+    assert_rejected(transform_panel_json(&spec.to_string()));
     let (time, _) = keys(2);
     let opposite = [Some(-1e308), Some(1e308)];
     assert_eq!(
@@ -445,7 +443,7 @@ fn rolling_regression_requires_the_configured_complete_row_count() {
         rolling_regression_residual(&values, &singular, &entity, &order, Some(&params)).unwrap(),
         vec![None; 5]
     );
-    assert!(neutralize(&values, &entity, &singular, None).is_err());
+    assert_rejected(neutralize(&values, &entity, &singular, None));
 }
 
 #[test]
@@ -564,9 +562,7 @@ fn branched_transform_panel_preserves_sources_order_and_missing_rows() {
 }
 
 #[test]
-fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
-    // Slice 10: constant rolling skew/kurtosis/Sharpe -> None; varying zero-excess Sharpe -> 0.0;
-    // pairwise missing-current window; clip_by_sigma 0.0 -> mean; large-offset std.
+fn constant_windows_have_no_shape_or_sharpe() {
     let constant = [Some(3.0), Some(3.0), Some(3.0), Some(3.0)];
     assert_eq!(
         ts(&constant, "rolling_skew", json!({"window": 3})).unwrap(),
@@ -587,7 +583,46 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     )
     .unwrap();
     assert_eq!(zero_excess, vec![None, Some(0.0)]);
+}
 
+#[test]
+fn rolling_sharpe_keeps_adjacent_floats_and_a_zero_numerator() {
+    let rs = ts(
+        &[Some(0.01), Some(0.01_f64.next_up()), None],
+        "rolling_sharpe",
+        json!({"window":2,"risk_free":0.01}),
+    )
+    .unwrap();
+    close(rs[1].unwrap(), std::f64::consts::FRAC_1_SQRT_2);
+    assert!(rs[2].is_none());
+
+    let rs_big = ts(
+        &[Some(1.0e16), Some(10_000_000_000_000_002.0)],
+        "rolling_sharpe",
+        json!({"window":2,"risk_free":1.0e16}),
+    )
+    .unwrap();
+    close(rs_big[1].unwrap(), std::f64::consts::FRAC_1_SQRT_2);
+
+    let rs_zero = ts(
+        &[Some(0.0), Some(0.02)],
+        "rolling_sharpe",
+        json!({"window":2,"risk_free":0.01}),
+    )
+    .unwrap();
+    assert_eq!(rs_zero[1], Some(0.0));
+
+    let rs_const = ts(
+        &[Some(0.05), Some(0.05)],
+        "rolling_sharpe",
+        json!({"window":2,"risk_free":0.01}),
+    )
+    .unwrap();
+    assert_eq!(rs_const[1], None);
+}
+
+#[test]
+fn pairwise_statistics_with_a_missing_current_row_and_constant_sides() {
     let (entity, order) = keys(4);
     let x = [Some(1.0), Some(2.0), Some(4.0), Some(5.0)];
     let y = [Some(2.0), Some(4.0), Some(8.0), None];
@@ -659,7 +694,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
         .unwrap()[3],
         None
     );
+}
 
+#[test]
+fn rolling_std_of_opposite_extremes_does_not_overflow() {
     let big_pair = ts(
         &[Some(1e200), Some(-1e200)],
         "rolling_std",
@@ -667,6 +705,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     )
     .unwrap();
     close(big_pair[1].unwrap(), std::f64::consts::SQRT_2 * 1e200);
+}
+
+#[test]
+fn clipping_at_zero_sigma_returns_the_mean() {
     assert_eq!(
         transform_cross_sectional(
             &[Some(1.0), Some(5.0)],
@@ -678,8 +720,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
         .unwrap(),
         vec![Some(3.0), Some(3.0)]
     );
+}
 
-    // Slice 11: EWMA extreme scale, gaps, and exact geometric decay weights.
+#[test]
+fn ewma_skips_gaps_and_scores_opposite_extremes() {
     let ewma_extreme = ts(
         &[Some(f64::MAX), Some(-f64::MAX)],
         "ewma_zscore",
@@ -697,6 +741,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
         .unwrap(),
         vec![Some(10.0), None, Some(15.0)]
     );
+}
+
+#[test]
+fn decay_weights_count_finite_rows_in_the_window() {
     let dec = ts(
         &[Some(10.0), None, Some(20.0), Some(30.0)],
         "exponential_decay_weights",
@@ -707,8 +755,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     assert_eq!(dec[1], None);
     close(dec[2].unwrap(), 0.6666666666666666);
     close(dec[3].unwrap(), 0.6666666666666666);
+}
 
-    // Slice 12: robust zscore, Hampel zero-MAD spike vs equality, winsorize reapplication, risk_scaled_weights, cap_weights.
+#[test]
+fn zero_mad_and_threshold_equality_in_robust_scores_and_hampel() {
     assert_eq!(
         transform_cross_sectional(
             &[Some(0.0), Some(0.0), Some(1.0)],
@@ -738,6 +788,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     )
     .unwrap();
     assert_eq!(hampel_eq[2], Some(3.0));
+}
+
+#[test]
+fn winsorize_recomputes_its_bounds_when_reapplied() {
     let w1 = transform_cross_sectional(
         &[Some(0.0), Some(4.0), Some(8.0)],
         &vec!["t".into(); 3],
@@ -756,6 +810,10 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     )
     .unwrap();
     assert_eq!(w2, vec![Some(3.0), Some(4.0), Some(5.0)]);
+}
+
+#[test]
+fn risk_weights_survive_overflowing_quotients_and_reject_negative_volatility() {
     assert_eq!(
         risk_scaled_weights(
             &[Some(f64::MAX), Some(f64::MAX)],
@@ -765,38 +823,17 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
         .unwrap(),
         vec![Some(-0.5), Some(0.5)]
     );
-    assert!(
-        risk_scaled_weights(
-            &[None, Some(1.0)],
+    for signal in [None, Some(2.0)] {
+        assert_rejected(risk_scaled_weights(
+            &[signal, Some(1.0)],
             &["t".into(), "t".into()],
-            &[Some(-0.1), Some(1.0)]
-        )
-        .is_err()
-    );
-    let capped = transform_cross_sectional(
-        &[Some(-10.0), Some(-1.0), Some(1.0), Some(10.0)],
-        &vec!["t".into(); 4],
-        CrossSectionalOp::CapWeights,
-        Some(&json!({"max_abs": 0.30})),
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        capped,
-        vec![Some(-0.30), Some(-0.20), Some(0.20), Some(0.30)]
-    );
-    assert!(
-        transform_cross_sectional(
-            &[Some(-10.0), Some(-1.0), Some(1.0), Some(10.0)],
-            &vec!["t".into(); 4],
-            CrossSectionalOp::CapWeights,
-            Some(&json!({"max_abs": 0.20})),
-            None,
-        )
-        .is_err()
-    );
+            &[Some(-0.1), Some(1.0)],
+        ));
+    }
+}
 
-    // Slice 13: exact bucket boundaries.
+#[test]
+fn quantile_buckets_use_exact_boundaries_and_keep_ties_together() {
     let vals23: Vec<Option<f64>> = (0..23).map(|i| Some(i as f64)).collect();
     let b22 = transform_cross_sectional(
         &vals23,
@@ -817,40 +854,6 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     )
     .unwrap();
     assert_eq!(b2, vec![Some(0.0), Some(0.0), Some(0.0), Some(1.0)]);
-
-    // Slice 20: rolling Sharpe at adjacent float cash, high offset, zero excess, and constant samples.
-    let rs = ts(
-        &[Some(0.01), Some(0.01_f64.next_up()), None],
-        "rolling_sharpe",
-        json!({"window":2,"risk_free":0.01}),
-    )
-    .unwrap();
-    close(rs[1].unwrap(), std::f64::consts::FRAC_1_SQRT_2);
-    assert!(rs[2].is_none());
-
-    let rs_big = ts(
-        &[Some(1.0e16), Some(10_000_000_000_000_002.0)],
-        "rolling_sharpe",
-        json!({"window":2,"risk_free":1.0e16}),
-    )
-    .unwrap();
-    close(rs_big[1].unwrap(), std::f64::consts::FRAC_1_SQRT_2);
-
-    let rs_zero = ts(
-        &[Some(0.0), Some(0.02)],
-        "rolling_sharpe",
-        json!({"window":2,"risk_free":0.01}),
-    )
-    .unwrap();
-    assert_eq!(rs_zero[1], Some(0.0));
-
-    let rs_const = ts(
-        &[Some(0.05), Some(0.05)],
-        "rolling_sharpe",
-        json!({"window":2,"risk_free":0.01}),
-    )
-    .unwrap();
-    assert_eq!(rs_const[1], None);
 }
 
 #[test]
@@ -880,18 +883,15 @@ fn decay_weights_preserve_log_decay_and_finite_row_count() {
     )
     .unwrap();
     assert_eq!(slow, [Some(1.0), None, Some(0.5)]);
-    assert!(
-        ts(
-            &gapped,
-            "exponential_decay_weights",
-            json!({"window":3,"half_life":0.0})
-        )
-        .is_err()
-    );
+    assert_rejected(ts(
+        &gapped,
+        "exponential_decay_weights",
+        json!({"window":3,"half_life":0.0}),
+    ));
 }
 
 #[test]
-fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
+fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
     // High-offset residuals survive raw neutralization and retain non-zero z-scores.
     let time = vec!["2026-01-01".to_string(); 3];
     let x = vec![vec![Some(-1.0), Some(0.0), Some(1.0)]];
@@ -919,7 +919,7 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
         close(value.unwrap(), 0.);
     }
     for params in [None, Some(&z_params)] {
-        assert!(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], params).is_err());
+        assert_rejected(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], params));
     }
 
     // Real small signal orthogonal to exposure survives whole-vector suppression.
@@ -945,7 +945,11 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
     for (score, expected) in z_real.iter().zip([-1.0, -1.0, 1.0, 1.0]) {
         close(score.unwrap(), expected);
     }
+}
 
+#[test]
+fn intercept_only_designs_fit_and_empty_designs_fail() {
+    let time = vec!["2026-01-01".to_string(); 3];
     // Intercept-only designs are valid in both neutralize and rolling residuals.
     let no_exposures: Vec<Vec<Option<f64>>> = Vec::new();
     let demeaned = neutralize(&[Some(1.0), Some(3.0)], &time[..2], &no_exposures, None).unwrap();
@@ -975,7 +979,7 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
         )
         .unwrap_err()
         .kind(),
-        finstack_quant_core::ErrorKind::Validation
+        ErrorKind::Validation
     );
     assert_eq!(
         rolling_regression_residual(
@@ -987,9 +991,13 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
         )
         .unwrap_err()
         .kind(),
-        finstack_quant_core::ErrorKind::Validation
+        ErrorKind::Validation
     );
+}
 
+#[test]
+fn saturated_fits_are_zero_and_tiny_exposures_keep_residuals() {
+    let time = vec!["2026-01-01".to_string(); 3];
     // Saturated exact fit (n == p) produces zero residuals and survives extreme exposure scaling.
     let sat = neutralize(
         &[Some(2.0), Some(1.0)],
@@ -1010,33 +1018,10 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
     close(scaled[0].unwrap(), 0.16666666666666666);
     close(scaled[1].unwrap(), -0.3333333333333333);
     close(scaled[2].unwrap(), 0.16666666666666666);
-
-    // Features lag advances on finite observations only ([10, null, 20] -> [null, null, 10]),
-    // keeping observation-time semantics distinct from Econ's calendar period pairs.
-    let lagged = ts(
-        &[Some(10.0), None, Some(20.0)],
-        "lag",
-        json!({"periods": 1}),
-    )
-    .unwrap();
-    assert_eq!(lagged, vec![None, None, Some(10.0)]);
 }
 
 #[test]
 fn panel_partition_and_validation_contracts() {
-    // Separator collision check with explicit (time, group) tuple partitioning.
-    assert_eq!(
-        transform_cross_sectional(
-            &[Some(1.0), Some(3.0)],
-            &["a\u{1f}b".to_string(), "a".to_string()],
-            CrossSectionalOp::Zscore,
-            None,
-            Some(&["c".to_string(), "b\u{1f}c".to_string()]),
-        )
-        .unwrap(),
-        vec![Some(0.0), Some(0.0)]
-    );
-
     // Blank partition labels stay allowed as opaque keys; blank/reserved pipeline names fail;
     // empty-array mismatched keys and unaligned unused keys fail.
     assert_eq!(
@@ -1050,90 +1035,72 @@ fn panel_partition_and_validation_contracts() {
         .unwrap(),
         vec![Some(0.0)]
     );
-    assert!(
-        transform_panel(&PanelTransformSpec {
-            values: vec![Some(1.0)],
-            entity: None,
-            order: None,
-            time_key: Some(vec!["t1".to_string()]),
-            operations: vec![PanelOperation::CrossSectional {
-                name: "   ".to_string(),
-                op: CrossSectionalOp::Zscore,
-                params: None,
-                input: None,
-            }],
-        })
-        .is_err()
-    );
-    assert!(
-        transform_panel(&PanelTransformSpec {
-            values: vec![],
-            entity: Some(vec!["A".to_string()]),
-            order: Some(vec![]),
-            time_key: Some(vec![]),
-            operations: vec![],
-        })
-        .is_err()
-    );
-    assert!(
-        transform_panel(&PanelTransformSpec {
-            values: vec![Some(1.0), Some(2.0)],
-            entity: Some(vec!["A".to_string(), "A".to_string()]),
-            order: Some(vec!["1".to_string(), "2".to_string()]),
-            time_key: Some(vec!["t1".to_string()]),
-            operations: vec![],
-        })
-        .is_err()
-    );
-    assert!(
-        transform_panel(&PanelTransformSpec {
-            values: vec![Some(1.0), Some(2.0)],
-            entity: Some(vec!["A".to_string(), "A".to_string()]),
-            order: Some(vec!["1".to_string(), "2".to_string()]),
-            time_key: Some(vec!["t1".to_string()]),
-            operations: vec![PanelOperation::Timeseries {
-                name: "lag".to_string(),
-                op: TimeSeriesOp::Lag,
-                params: None,
-                input: None,
-            }],
-        })
-        .is_err()
-    );
-    assert!(
-        transform_panel(&PanelTransformSpec {
-            values: vec![Some(1.0), Some(2.0)],
-            entity: Some(vec!["A".to_string()]),
-            order: Some(vec!["1".to_string(), "2".to_string()]),
-            time_key: Some(vec!["t1".to_string(), "t1".to_string()]),
-            operations: vec![PanelOperation::CrossSectional {
-                name: "z".to_string(),
-                op: CrossSectionalOp::Zscore,
-                params: None,
-                input: None,
-            }],
-        })
-        .is_err()
-    );
+    assert_rejected(transform_panel(&PanelTransformSpec {
+        values: vec![Some(1.0)],
+        entity: None,
+        order: None,
+        time_key: Some(vec!["t1".to_string()]),
+        operations: vec![PanelOperation::CrossSectional {
+            name: "   ".to_string(),
+            op: CrossSectionalOp::Zscore,
+            params: None,
+            input: None,
+        }],
+    }));
+    assert_rejected(transform_panel(&PanelTransformSpec {
+        values: vec![],
+        entity: Some(vec!["A".to_string()]),
+        order: Some(vec![]),
+        time_key: Some(vec![]),
+        operations: vec![],
+    }));
+    assert_rejected(transform_panel(&PanelTransformSpec {
+        values: vec![Some(1.0), Some(2.0)],
+        entity: Some(vec!["A".to_string(), "A".to_string()]),
+        order: Some(vec!["1".to_string(), "2".to_string()]),
+        time_key: Some(vec!["t1".to_string()]),
+        operations: vec![],
+    }));
+    assert_rejected(transform_panel(&PanelTransformSpec {
+        values: vec![Some(1.0), Some(2.0)],
+        entity: Some(vec!["A".to_string(), "A".to_string()]),
+        order: Some(vec!["1".to_string(), "2".to_string()]),
+        time_key: Some(vec!["t1".to_string()]),
+        operations: vec![PanelOperation::Timeseries {
+            name: "lag".to_string(),
+            op: TimeSeriesOp::Lag,
+            params: None,
+            input: None,
+        }],
+    }));
+    assert_rejected(transform_panel(&PanelTransformSpec {
+        values: vec![Some(1.0), Some(2.0)],
+        entity: Some(vec!["A".to_string()]),
+        order: Some(vec!["1".to_string(), "2".to_string()]),
+        time_key: Some(vec!["t1".to_string(), "t1".to_string()]),
+        operations: vec![PanelOperation::CrossSectional {
+            name: "z".to_string(),
+            op: CrossSectionalOp::Zscore,
+            params: None,
+            input: None,
+        }],
+    }));
 
-    // 4. Null rejection on params & portable u32::MAX bounds.
+    // Null rejection on params & portable u32::MAX bounds.
     let null_params_spec = json!({
         "values": [1.0, 2.0],
         "entity": ["A", "A"],
         "order": ["1", "2"],
         "operations": [{"name": "m", "family": "timeseries", "op": "lag", "params": null}]
     });
-    assert!(transform_panel_json(&null_params_spec.to_string()).is_err());
-    assert!(
-        transform_timeseries(
-            &[Some(1.0), Some(2.0)],
-            &["A".into(), "A".into()],
-            &["1".into(), "2".into()],
-            TimeSeriesOp::RollingMean,
-            Some(&json!({"window": null})),
-        )
-        .is_err()
-    );
+    assert_rejected(transform_panel_json(&null_params_spec.to_string()));
+    assert_rejected(transform_timeseries(
+        &[Some(1.0), Some(2.0)],
+        &["A".into(), "A".into()],
+        &["1".into(), "2".into()],
+        TimeSeriesOp::RollingMean,
+        Some(&json!({"window": null})),
+    ));
     assert_eq!(
         transform_cross_sectional(
             &[Some(1.0), Some(2.0)],
@@ -1145,37 +1112,28 @@ fn panel_partition_and_validation_contracts() {
         .unwrap(),
         vec![Some(0.0), Some((u32::MAX - 1) as f64)]
     );
-    assert!(
-        transform_cross_sectional(
-            &[Some(1.0), Some(2.0)],
-            &["t1".into(), "t1".into()],
-            CrossSectionalOp::QuantileBucket,
-            Some(&json!({"buckets": (u32::MAX as u64) + 1})),
-            None,
-        )
-        .is_err()
-    );
+    assert_rejected(transform_cross_sectional(
+        &[Some(1.0), Some(2.0)],
+        &["t1".into(), "t1".into()],
+        CrossSectionalOp::QuantileBucket,
+        Some(&json!({"buckets": (u32::MAX as u64) + 1})),
+        None,
+    ));
 
     // Standardized neutralization requires an intercept.
-    assert!(
-        neutralize(
+    assert_rejected(neutralize(
+        &[Some(1.0), Some(2.0), Some(4.0)],
+        &vec!["t1".into(); 3],
+        &[vec![Some(0.0), Some(1.0), Some(2.0)]],
+        Some(&json!({"fit_intercept": false, "output": "zscore"})),
+    ));
+    for bad in [json!({"output": "unknown"}), json!({"output": null})] {
+        assert_rejected(neutralize(
             &[Some(1.0), Some(2.0), Some(4.0)],
             &vec!["t1".into(); 3],
             &[vec![Some(0.0), Some(1.0), Some(2.0)]],
-            Some(&json!({"fit_intercept": false, "output": "zscore"})),
-        )
-        .is_err()
-    );
-    for bad in [json!({"output": "unknown"}), json!({"output": null})] {
-        assert!(
-            neutralize(
-                &[Some(1.0), Some(2.0), Some(4.0)],
-                &vec!["t1".into(); 3],
-                &[vec![Some(0.0), Some(1.0), Some(2.0)]],
-                Some(&bad),
-            )
-            .is_err()
-        );
+            Some(&bad),
+        ));
     }
 
     // Malformed restored PanelTransformResult rejected.

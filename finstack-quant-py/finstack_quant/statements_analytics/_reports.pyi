@@ -8,6 +8,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CreditAssessmentPlots
 from finstack_quant.statements import StatementResult
 
 class CreditAssessment(_FactoryOnly):
@@ -30,6 +31,27 @@ class CreditAssessment(_FactoryOnly):
     >>> a.period, a.leverage_ratio
     ('2025Q4', 3.0)
     """
+    @property
+    def plot(self) -> CreditAssessmentPlots:
+        """
+        Charts of this assessment.
+
+        ``assessment.plot()`` compares trailing leverage and interest coverage over
+        time.
+        See :class:`~finstack_quant.reporting.accessors.CreditAssessmentPlots`.
+
+        Returns
+        -------
+        CreditAssessmentPlots
+            Chart helper bound to this assessment.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def period(self) -> str:
         """

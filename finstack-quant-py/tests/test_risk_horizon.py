@@ -1,12 +1,14 @@
 """Independent scenario return controls shared with the public WASM facade."""
 
+import datetime
 import json
 from pathlib import Path
 
 import pytest
 
 from finstack_quant.core.dates import DayCount
-from finstack_quant.core.market_data import ForwardCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.scenarios import (
     HorizonResult,
     OperationSpec,
@@ -14,8 +16,10 @@ from finstack_quant.scenarios import (
     ScenarioSpec,
     apply_scenario,
     compute_horizon_return,
+    horizon_breakeven,
 )
 from finstack_quant.statements import ModelBuilder
+from finstack_quant.valuations.instruments import Bond
 
 _HORIZON = Path(__file__).parents[2] / "finstack-quant/scenarios/schemas/scenarios/1/horizon_result.schema.json"
 
@@ -157,3 +161,20 @@ def test_missing_index_tenor_leaves_the_forecast_unchanged() -> None:
     (warning,) = result["report"]["warnings"]
     assert warning["kind"] == "rate_binding_failed"
     assert "requires index_tenor metadata" in warning["reason"]
+
+
+def test_horizon_breakeven_tabular_exports() -> None:
+    as_of = datetime.date(2025, 1, 15)
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+    bond = Bond.fixed("NOTE", Money(1_000_000, "USD"), 0.05, as_of, datetime.date(2030, 1, 15), "none", "USD-OIS")
+    hold = ScenarioSpec("hold", [OperationSpec.time_roll_forward("3M")])
+    rise = OperationSpec.curve_parallel_bp("discount", "USD-OIS", 200.0)
+    breakeven = horizon_breakeven(bond, market, as_of, hold, rise)
+
+    arrow = breakeven.to_arrow()
+    frame = breakeven.to_pandas()
+    expected_cols = ["shift_bp", *breakeven.result.to_pandas().columns.tolist()]
+    assert list(frame.columns) == expected_cols
+    assert len(frame) == 1
+    assert frame["shift_bp"].iloc[0] == pytest.approx(breakeven.shift_bp, rel=0.0, abs=0.0)
+    assert arrow.to_pandas().columns.tolist() == expected_cols

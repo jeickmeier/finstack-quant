@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import TrancheCashflowsPlots
 
 class TrancheCashflows(_FactoryOnly):
     """
@@ -223,6 +224,26 @@ class TrancheCashflows(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> TrancheCashflowsPlots:
+        """
+        Charts of this tranche.
+
+        ``flows.plot()`` stacks interest and principal by payment date.
+        See :class:`~finstack_quant.reporting.accessors.TrancheCashflowsPlots`.
+
+        Returns
+        -------
+        TrancheCashflowsPlots
+            Chart helper bound to this tranche.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def tranche_id(self) -> str:
         """

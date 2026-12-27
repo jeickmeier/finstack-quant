@@ -2,7 +2,7 @@
 
 Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-Scope: **28 assigned production-source files**, classified as **19 algorithm-bearing, 8 support, 1 dedicated test and 0 generated**. All assigned runtime paths were inspected, including execution defaults, private adapters, feature-gated schema wiring, failure/fallback behavior, templates and report contracts. Five embedded JSON stress documents were also inspected as material inputs; they are not additional `.rs` ledger entries. [coverage.json](coverage.json) maps each assigned file exactly once with its reviewed SHA-256.
+Scope: **35 assigned production-source files**, classified as **20 algorithm-bearing, 11 support, 4 dedicated test and 0 generated**. All assigned runtime paths were inspected, including execution defaults, private adapters, feature-gated schema wiring, failure/fallback behavior, templates and report contracts. Five embedded JSON stress documents were also inspected as material inputs; they are not additional `.rs` ledger entries. [coverage.json](coverage.json) maps each assigned file exactly once with its reviewed SHA-256.
 
 **All 17 records, SCENARIOS-001 through SCENARIOS-017, are Accepted.** The accepted records include independent ordering, percentage compounding, identity, state-transition, error-order, hierarchy overlap, FX cross-rate, node delivery, hazard-basis, native-level, volatility grid, correlation, instrument override, statement, time-roll, carry, horizon return, template-asset and replay-identity checks. Production execution, rollback, restoration and host qualification remain pending. Shared curve, pricing, calibration, statement-evaluation, fixing and attribution kernels are identified at their owning boundaries.
 

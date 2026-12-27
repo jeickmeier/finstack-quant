@@ -1039,7 +1039,6 @@ dependencies = [
  "criterion",
  "finstack-quant-core",
  "finstack-quant-test-utils",
- "libm",
  "schemars",
  "serde",
  "serde_json",

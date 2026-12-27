@@ -40,6 +40,7 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.money import Money
+from finstack_quant.reporting.accessors import AccrualIndexPlots
 
 __all__ = [
     "AccrualConfig",
@@ -410,6 +411,26 @@ class AccrualIndex(_FactoryOnly):
     >>> index.accrued_at(datetime.date(2025, 4, 15))
     Money(12500, 'USD')
     """
+
+    @property
+    def plot(self) -> AccrualIndexPlots:
+        """
+        Charts of this index.
+
+        ``index.plot(dates)`` draws accrued interest across settlement dates.
+        See :class:`~finstack_quant.reporting.accessors.AccrualIndexPlots`.
+
+        Returns
+        -------
+        AccrualIndexPlots
+            Chart helper bound to this index.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @classmethod
     def build(

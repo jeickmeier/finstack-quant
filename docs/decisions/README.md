@@ -89,6 +89,7 @@ live in `standards/`.
 | [0042](standards/0042-numerical-accumulation-and-comparisons.md) | Use compensated floating-point totals and appropriate statistical primitives, validate accumulation inputs, and distinguish tolerance, exact numerical and bitwise comparisons. |
 | [0043](standards/0043-deterministic-ordering-and-monte-carlo-execution.md) | Preserve deterministic ordering and tier-scoped Monte Carlo/reduction execution, with fixed declared configuration and recorded baseline conditions. |
 | [0049](standards/0049-explicit-public-error-matching.md) | Explicitly classify error variants where meaning is assigned, allow canonical delegation, and define cross-crate non-exhaustive and third-party unknown-error boundaries. |
+| [0050](standards/0050-charts-on-the-objects-they-draw.md) | Draw one object with `obj.plot`; keep chart functions for several objects, dictionaries and tables. |
 
 ## Specific code decisions
 

@@ -15,15 +15,38 @@ use indexmap::IndexMap;
 /// How a forecast shock rewrites one forecast-period value.
 #[derive(Clone, Copy)]
 enum ForecastEdit<'a> {
-    /// Multiply by `factor` (`1.1` is +10%). A spec-driven period starts from
-    /// its value evaluated against `market` at `as_of`.
+    /// Scale by percentage `pct` (`10.0` is +10%). A spec-driven period starts
+    /// from its value evaluated against `market` at `as_of`.
     Scale {
-        factor: f64,
+        pct: f64,
         market: &'a MarketContext,
         as_of: Date,
     },
     /// Replace with this value, in the node's units.
     Assign(f64),
+}
+
+fn scale_scalar(base: f64, pct: f64) -> Result<f64> {
+    let fraction = pct / 100.0;
+    let multiplier = (100.0 + pct) / 100.0;
+    let result = if fraction.abs() < 0.5 {
+        base.mul_add(fraction, base)
+    } else {
+        base * multiplier
+    };
+    if !result.is_finite() || (result == 0.0 && base != 0.0 && multiplier != 0.0) {
+        return Err(Error::Validation(format!(
+            "Statement forecast value {base} cannot be represented after a {pct}% shock"
+        )));
+    }
+    Ok(result)
+}
+
+fn scale_money(
+    money: finstack_quant_core::money::Money,
+    pct: f64,
+) -> Result<finstack_quant_core::money::Money> {
+    Ok(money.checked_scale_pct(pct)?)
 }
 
 /// Forecast periods of `node` a forecast shock rewrites: every forecast period
@@ -110,11 +133,11 @@ fn edit_forecast_values(
                 Error::Internal(format!("forecast period {period_id} lost its value"))
             })?;
             *value = match (edit, &*value) {
-                (ForecastEdit::Scale { factor, .. }, AmountOrScalar::Scalar(s)) => {
-                    AmountOrScalar::Scalar(s * factor)
+                (ForecastEdit::Scale { pct, .. }, AmountOrScalar::Scalar(s)) => {
+                    AmountOrScalar::Scalar(scale_scalar(*s, pct)?)
                 }
-                (ForecastEdit::Scale { factor, .. }, AmountOrScalar::Amount(money)) => {
-                    AmountOrScalar::Amount(money.checked_mul_f64(factor)?)
+                (ForecastEdit::Scale { pct, .. }, AmountOrScalar::Amount(money)) => {
+                    AmountOrScalar::Amount(scale_money(*money, pct)?)
                 }
                 (ForecastEdit::Assign(v), AmountOrScalar::Scalar(_)) => AmountOrScalar::Scalar(v),
                 (ForecastEdit::Assign(v), AmountOrScalar::Amount(money)) => {
@@ -122,9 +145,10 @@ fn edit_forecast_values(
                 }
             };
         } else {
-            let level = match edit {
-                ForecastEdit::Assign(v) => v,
-                ForecastEdit::Scale { factor, .. } => {
+            let value = match (edit, currency) {
+                (ForecastEdit::Assign(v), Some(ccy)) => AmountOrScalar::amount(v, ccy)?,
+                (ForecastEdit::Assign(v), None) => AmountOrScalar::Scalar(v),
+                (ForecastEdit::Scale { pct, .. }, currency) => {
                     let base = evaluated
                         .as_ref()
                         .and_then(|results| results.get(node_id, &period_id))
@@ -134,12 +158,14 @@ fn edit_forecast_values(
                                  period {period_id} to shock"
                             ))
                         })?;
-                    base * factor
+                    match currency {
+                        Some(ccy) => AmountOrScalar::Amount(scale_money(
+                            finstack_quant_core::money::Money::new(base, ccy)?,
+                            pct,
+                        )?),
+                        None => AmountOrScalar::Scalar(scale_scalar(base, pct)?),
+                    }
                 }
-            };
-            let value = match currency {
-                Some(currency) => AmountOrScalar::amount(level, currency)?,
-                None => AmountOrScalar::Scalar(level),
             };
             values.insert(period_id, value);
         }
@@ -164,22 +190,14 @@ fn edit_forecast_values(
 /// * `market` - Market the model is evaluated against for spec-driven periods
 ///   (capital-structure pricing).
 /// * `as_of` - Valuation date of that evaluation.
-pub fn apply_forecast_percent(
+pub(crate) fn apply_forecast_percent(
     model: &mut FinancialModelSpec,
     node_id: &str,
     pct: f64,
     market: &MarketContext,
     as_of: Date,
 ) -> Result<usize> {
-    edit_forecast_values(
-        model,
-        node_id,
-        ForecastEdit::Scale {
-            factor: 1.0 + pct / 100.0,
-            market,
-            as_of,
-        },
-    )
+    edit_forecast_values(model, node_id, ForecastEdit::Scale { pct, market, as_of })
 }
 
 /// Assign a value to every forecast period of a node and return how many
@@ -192,7 +210,7 @@ pub fn apply_forecast_percent(
 /// * `node_id` - Exact node identifier; missing nodes return `NodeNotFound`.
 /// * `value` - Finite numeric value replacing the forecasts, in the node's
 ///   existing units; monetary values retain their currency and use major units.
-pub fn apply_forecast_assign(
+pub(crate) fn apply_forecast_assign(
     model: &mut FinancialModelSpec,
     node_id: &str,
     value: f64,
@@ -222,7 +240,7 @@ pub fn apply_forecast_assign(
 ///   projection-factor growth and must carry `index_tenor` metadata.
 /// * `calendar` - Optional calendar for Modified Following tenor date adjustments;
 ///   without one, tenor dates are unadjusted.
-pub fn update_rate_from_binding(
+pub(crate) fn update_rate_from_binding(
     binding: &RateBindingSpec,
     model: &mut FinancialModelSpec,
     market: &MarketContext,
@@ -256,104 +274,126 @@ pub fn update_rate_from_binding(
         BusinessDayConvention::Unadjusted
     };
 
-    if let Ok(curve) = market.get_discount(curve_id) {
-        let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
-        let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-        let tenor_years = tenor
-            .to_years_with_context(
+    let disc_err = match market.get_discount(curve_id) {
+        Ok(curve) => {
+            let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
+            let (tenor, tenor_years) = resolve_binding_tenor(
+                binding,
+                "discount",
+                curve.base_date(),
+                curve.day_count(),
+                curve.knots().last().copied(),
+                calendar,
+                roll,
+            )?;
+            let zero = curve.zero_rate(
+                tenor_years,
+                finstack_quant_core::math::Compounding::Continuous,
+            )?;
+            let output_years = tenor.to_years_with_context(
                 curve.base_date(),
                 calendar,
                 roll,
-                curve.day_count(),
+                effective_day_count,
                 finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .map_err(|e| Error::Internal(e.to_string()))?;
-
-        if let Some(&max_t) = curve.knots().last()
-            && tenor_years > max_t + 1e-8
-        {
-            return Err(Error::Validation(format!(
-                "Tenor {} ({tenor_years:.4}y) is out of range for discount curve {curve_id} (max {max_t:.4}y)",
-                binding.tenor
-            )));
+            )?;
+            if !output_years.is_finite() || output_years <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "Discount curve '{curve_id}' has non-positive accrual period \
+                     ({output_years:.6}y); cannot convert zero rate"
+                )));
+            }
+            let converted = convert_continuous_rate(
+                zero * tenor_years / output_years,
+                binding.compounding,
+                output_years,
+            )?;
+            return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
+        Err(err) => err,
+    };
 
-        let zero = curve.zero_rate(
-            tenor_years,
-            finstack_quant_core::math::Compounding::Continuous,
-        )?;
-        let output_years = tenor.to_years_with_context(
-            curve.base_date(),
-            calendar,
-            roll,
-            effective_day_count,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        let converted = convert_continuous_rate(
-            zero * tenor_years / output_years,
-            binding.compounding,
-            output_years,
-        )?;
-        return apply_forecast_assign(model, binding.node_id.as_str(), converted);
-    }
-
-    if let Ok(curve) = market.get_forward(curve_id) {
-        let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
-        let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-        let start_years = tenor
-            .to_years_with_context(
+    let fwd_err = match market.get_forward(curve_id) {
+        Ok(curve) => {
+            let effective_day_count = binding.day_count.unwrap_or(curve.day_count());
+            let (tenor, _) = resolve_binding_tenor(
+                binding,
+                "forward",
                 curve.base_date(),
+                curve.day_count(),
+                curve.knots().last().copied(),
                 calendar,
                 roll,
-                curve.day_count(),
+            )?;
+            let index_tenor = curve.index_tenor().ok_or_else(|| {
+                Error::Validation(format!(
+                    "Forward curve '{curve_id}' requires index_tenor metadata for rate binding"
+                ))
+            })?;
+            let forward_start = tenor.add_to_date(curve.base_date(), calendar, roll)?;
+            let forward_end = index_tenor.add_to_date(forward_start, calendar, roll)?;
+            let output_accrual = index_tenor.to_years_with_context(
+                forward_start,
+                calendar,
+                roll,
+                effective_day_count,
                 finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .map_err(|e| Error::Internal(e.to_string()))?;
+            )?;
+            if !output_accrual.is_finite() || output_accrual <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "Forward curve '{curve_id}' has non-positive accrual period \
+                     ({output_accrual:.6}y); cannot convert projected forward rate"
+                )));
+            }
 
-        if let Some(&max_t) = curve.knots().last()
-            && start_years > max_t + 1e-8
-        {
-            return Err(Error::Validation(format!(
-                "Tenor {} ({start_years:.4}y) is out of range for forward curve {curve_id} (max {max_t:.4}y)",
-                binding.tenor
-            )));
+            // The projection-factor growth over the index period is the
+            // convention-free accumulation; only the output quote basis annualizes it.
+            let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
+            let converted = convert_continuous_rate(
+                log_growth / output_accrual,
+                binding.compounding,
+                output_accrual,
+            )?;
+            return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
+        Err(err) => err,
+    };
 
-        let index_tenor = curve.index_tenor().ok_or_else(|| {
-            Error::Validation(format!(
-                "Forward curve '{curve_id}' requires index_tenor metadata for rate binding"
-            ))
-        })?;
-        let forward_start = tenor.add_to_date(curve.base_date(), calendar, roll)?;
-        let forward_end = index_tenor.add_to_date(forward_start, calendar, roll)?;
-        let output_accrual = index_tenor.to_years_with_context(
-            forward_start,
-            calendar,
-            roll,
-            effective_day_count,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        if !output_accrual.is_finite() || output_accrual <= 0.0 {
-            return Err(Error::Validation(format!(
-                "Forward curve '{curve_id}' has non-positive accrual period ({output_accrual:.6}y); \
-                 cannot convert projected forward rate"
-            )));
-        }
-
-        // The projection-factor growth over the index period is the
-        // convention-free accumulation; only the output quote basis annualizes it.
-        let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
-        let converted = convert_continuous_rate(
-            log_growth / output_accrual,
-            binding.compounding,
-            output_accrual,
-        )?;
-        return apply_forecast_assign(model, binding.node_id.as_str(), converted);
+    let mapped = crate::adapters::curves::map_curve_lookup_err(curve_id, disc_err);
+    if matches!(mapped, Error::Core(_)) {
+        return Err(mapped);
     }
+    Err(crate::adapters::curves::map_curve_lookup_err(
+        curve_id, fwd_err,
+    ))
+}
 
-    Err(Error::MarketDataNotFound {
-        id: curve_id.to_string(),
-    })
+fn resolve_binding_tenor(
+    binding: &RateBindingSpec,
+    curve_kind: &str,
+    base_date: Date,
+    day_count: finstack_quant_core::dates::DayCount,
+    max_t: Option<f64>,
+    calendar: Option<&dyn HolidayCalendar>,
+    roll: BusinessDayConvention,
+) -> Result<(Tenor, f64)> {
+    let tenor = Tenor::parse(&binding.tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
+    let years = tenor.to_years_with_context(
+        base_date,
+        calendar,
+        roll,
+        day_count,
+        finstack_quant_core::dates::DayCountContext::default(),
+    )?;
+    if let Some(max_t) = max_t
+        && years > max_t + 1e-8
+    {
+        return Err(Error::Validation(format!(
+            "Tenor {} ({years:.4}y) is out of range for {curve_kind} curve {} (max {max_t:.4}y)",
+            binding.tenor, binding.curve_id
+        )));
+    }
+    Ok((tenor, years))
 }
 
 fn convert_continuous_rate(
@@ -500,6 +540,157 @@ mod tests {
             update_rate_from_binding(&binding, &mut model, &market, None).expect("forward binding");
             assert!((values(&model)[1] - expected).abs() < 1e-12);
             assert_eq!(values(&model)[0], 100.0);
+        }
+    }
+
+    #[test]
+    fn rate_binding_preserves_wrong_curve_type_for_hazard_curve() {
+        use finstack_quant_core::InputError;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        use time::macros::date;
+
+        let base = date!(2025 - 01 - 01);
+        let periods = build_periods("2025Q1..Q2", None)
+            .expect("periods")
+            .into_periods();
+        let mut model = FinancialModelSpec::new(
+            "test",
+            finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                periods,
+            )
+            .expect("valid period plan"),
+        );
+        model
+            .nodes
+            .insert("rate".into(), NodeSpec::new("rate", NodeType::Value));
+        let hazard = HazardCurve::builder("HZD")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.01), (5.0, 0.02)])
+            .build()
+            .expect("hazard");
+        let market = MarketContext::new().insert(hazard).expect("insert hazard");
+        let binding = RateBindingSpec {
+            node_id: "rate".into(),
+            curve_id: "HZD".into(),
+            tenor: "1Y".into(),
+            compounding: Compounding::Continuous,
+            day_count: None,
+        };
+        let err = update_rate_from_binding(&binding, &mut model, &market, None)
+            .expect_err("hazard curve cannot serve a rate binding");
+        assert!(matches!(
+            err,
+            Error::Core(finstack_quant_core::Error::Input(
+                InputError::WrongCurveType {
+                    ref id,
+                    ref expected,
+                    ref actual,
+                }
+            )) if id == "HZD" && expected == "Discount" && actual == "Hazard"
+        ));
+    }
+
+    #[test]
+    fn forecast_percent_rejects_scalar_overflow_and_scales_money_in_decimal() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::money::Money;
+        use time::macros::date;
+
+        let periods = build_periods("2025Q1..Q2", None)
+            .expect("periods")
+            .into_periods();
+        let mut model = FinancialModelSpec::new(
+            "test",
+            finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                periods.clone(),
+            )
+            .expect("valid period plan"),
+        );
+        model.nodes.insert(
+            "huge_scalar".into(),
+            NodeSpec::new("huge_scalar", NodeType::Value).with_values(IndexMap::from([(
+                periods[0].id,
+                AmountOrScalar::Scalar(1e308),
+            )])),
+        );
+        let err = apply_forecast_percent(
+            &mut model,
+            "huge_scalar",
+            100.0,
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+        )
+        .expect_err("scalar overflow must fail");
+        assert!(matches!(err, Error::Validation(_)));
+
+        let base_money =
+            Money::from_decimal_str("100000000000000000000", Currency::USD).expect("base money");
+        let expected_money = Money::from_decimal_str("100000000000000001000", Currency::USD)
+            .expect("expected money");
+        model.nodes.insert(
+            "big_money".into(),
+            NodeSpec::new("big_money", NodeType::Value).with_values(IndexMap::from([(
+                periods[0].id,
+                AmountOrScalar::Amount(base_money),
+            )])),
+        );
+        apply_forecast_percent(
+            &mut model,
+            "big_money",
+            1e-15,
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+        )
+        .expect("tiny shock on large Money succeeds");
+        let updated = model
+            .get_node("big_money")
+            .expect("node")
+            .values
+            .as_ref()
+            .expect("values")[&periods[0].id];
+        assert_eq!(updated, AmountOrScalar::Amount(expected_money));
+
+        for (base_str, pct, expected_str) in [
+            (
+                "0.0000000000000000000000000005",
+                30.0,
+                "0.0000000000000000000000000006",
+            ),
+            (
+                "0.0000000000000000000000000001",
+                10.0,
+                "0.0000000000000000000000000001",
+            ),
+        ] {
+            let base = Money::from_decimal_str(base_str, Currency::USD).expect("base");
+            let expected = Money::from_decimal_str(expected_str, Currency::USD).expect("expected");
+            model.nodes.insert(
+                "tiny_money".into(),
+                NodeSpec::new("tiny_money", NodeType::Value).with_values(IndexMap::from([(
+                    periods[0].id,
+                    AmountOrScalar::Amount(base),
+                )])),
+            );
+            apply_forecast_percent(
+                &mut model,
+                "tiny_money",
+                pct,
+                &MarketContext::new(),
+                date!(2025 - 01 - 01),
+            )
+            .expect("single-rounding scale succeeds");
+            let got = model
+                .get_node("tiny_money")
+                .expect("node")
+                .values
+                .as_ref()
+                .expect("values")[&periods[0].id];
+            assert_eq!(got, AmountOrScalar::Amount(expected));
         }
     }
 }

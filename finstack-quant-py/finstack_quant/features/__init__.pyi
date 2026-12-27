@@ -11,7 +11,9 @@ operation selectors
 Key columns (``entity``, ``order``, ``time_key``, ``groups``) accept strings
 and date-like objects. Datetimes are formatted by the Rust key policy
 (``datetime_order_key``: aware values normalize to UTC, naive values keep
-wall time, fixed nanosecond precision); dates use ``isoformat()``. Ints,
+wall time, fixed nanosecond precision); dates use ``isoformat()``. A datetime
+outside years 0001 through 9999 in UTC, or with a UTC offset that is not a
+whole number of seconds, raises ``ValueError``. Ints,
 floats, bools, durations (``pd.Timedelta``), times and other objects raise
 ``TypeError``, matching the WASM
 string-only key columns; convert integer period keys to zero-padded strings.

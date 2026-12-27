@@ -100,8 +100,6 @@ pub struct TemplateMetadata {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::*;
     use std::collections::HashSet;
     use time::macros::date;

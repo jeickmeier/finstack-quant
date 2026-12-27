@@ -28,8 +28,8 @@ use crate::{Error, InputError};
 use core::fmt;
 
 use super::rounding::{
-    repr_add, repr_div, repr_div_f64, repr_mul, repr_mul_f64, repr_sub, round_decimal,
-    validate_rounding_scale,
+    repr_add, repr_div, repr_div_f64, repr_mul, repr_mul_f64, repr_scale_pct, repr_sub,
+    round_decimal, validate_rounding_scale,
 };
 
 /// Stream an integer digit string (optionally prefixed by `-`) with thousands
@@ -784,6 +784,49 @@ impl Money {
     pub fn checked_mul_f64(self, rhs: f64) -> Result<Self, Error> {
         Ok(Self::from_decimal(
             repr_mul_f64(self.amount, rhs)?,
+            self.currency,
+        ))
+    }
+
+    /// Scale this amount by a percentage change `pct` (`1 + pct / 100`) with a
+    /// single half-even `Decimal` rounding.
+    ///
+    /// Evaluates `self * (1 + pct / 100)` using `pct`'s shortest round-trip
+    /// decimal text in arbitrary precision before rounding once at the greatest
+    /// fitting scale in `0..=28`. This avoids intermediate delta rounding and
+    /// spurious underflow on small amounts while preserving tiny shocks on
+    /// large amounts.
+    ///
+    /// # Arguments
+    ///
+    /// * `pct` - Finite percentage change in percentage points (`10.0` is
+    ///   `+10%`, `-100.0` scales to zero).
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NonFiniteValue` for NaN or infinite `pct`,
+    /// `InputError::ConversionOverflow` when the scaled magnitude exceeds the
+    /// `Decimal` range, or `InputError::DecimalUnderflow` when a nonzero
+    /// scaled result rounds to zero at 28 decimal places.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use finstack_quant_core::money::Money;
+    /// use finstack_quant_core::currency::Currency;
+    /// # fn main() -> finstack_quant_core::Result<()> {
+    ///
+    /// let m = Money::from_decimal_str("0.0000000000000000000000000005", Currency::USD)?;
+    /// let scaled = m.checked_scale_pct(30.0)?;
+    /// assert_eq!(scaled.decimal().to_string(), "0.0000000000000000000000000006");
+    /// assert!(Money::from((100_i64, Currency::USD)).checked_scale_pct(-100.0)?.is_zero());
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use = "returns new Money on success"]
+    #[inline]
+    pub fn checked_scale_pct(self, pct: f64) -> Result<Self, Error> {
+        Ok(Self::from_decimal(
+            repr_scale_pct(self.amount, pct)?,
             self.currency,
         ))
     }

@@ -4,7 +4,9 @@ use super::spec::PyModelSpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::json_bridge::extract_typed_or_serde;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, py_py_getters, serde_getters, wire_methods,
+};
 use crate::errors::{contract_to_py, core_to_py};
 use finstack_quant_core::contract::LoadLimits;
 use finstack_quant_curve_fit::{CurveQuery, Outcome, PublishedCurve};
@@ -142,6 +144,11 @@ serde_getters!(
             shared_degrees_of_freedom = &s.inner.shared_degrees_of_freedom;
             constraints = &s.inner.constraints;
         }
+);
+plot_accessor!(
+    PyPublishedCurve,
+    "PublishedCurve",
+    module = "finstack_quant.curve_fit._publish"
 );
 wire_methods!(
     PyPublishedCurve,

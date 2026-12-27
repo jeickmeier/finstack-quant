@@ -1,4 +1,5 @@
 import { Info } from 'lucide-react';
+import { DocText } from '@/components/doc-text';
 import type {
   ApiIndex,
   ApiItem,
@@ -6,6 +7,7 @@ import type {
   ApiMember,
   ApiModuleLanguageData,
 } from '@/lib/api-docs';
+import { plainDocText } from '@/lib/doc-text';
 
 const LANG_LABELS: Record<ApiLanguage, string> = {
   rust: 'Rust',
@@ -52,26 +54,33 @@ function MemberRow({ member, parentId }: { member: ApiMember; parentId: string }
         <span className="api-kind">{member.kind}</span>
         <code>{member.signature}</code>
       </div>
-      {member.summary && <p className="api-member-summary">{member.summary}</p>}
+      {member.summary && (
+        <p className="api-member-summary">
+          <DocText text={member.summary} />
+        </p>
+      )}
       {member.params && member.params.length > 0 && (
         <ul className="api-member-params">
           {member.params.map((param) => (
             <li key={param.name}>
-              <code>{param.name}</code>
+              <code>{plainDocText(param.name)}</code>
               {param.type ? <span className="api-param-type">{param.type}</span> : null}
-              <span> — {param.description}</span>
+              <span>
+                {' — '}
+                <DocText text={param.description} />
+              </span>
             </li>
           ))}
         </ul>
       )}
       {member.returns && (
         <p className="api-member-meta">
-          <strong>Returns:</strong> {member.returns}
+          <strong>Returns:</strong> <DocText text={member.returns} />
         </p>
       )}
       {member.errors && (
         <p className="api-member-meta">
-          <strong>Errors:</strong> {member.errors}
+          <strong>Errors:</strong> <DocText text={member.errors} />
         </p>
       )}
     </div>
@@ -89,7 +98,8 @@ export function ApiSymbolCard({
 }) {
   const twins = item.twins ? Object.entries(item.twins) : [];
   const memberNames = item.members?.map((m) => m.name).join(' ') ?? '';
-  const filterText = `${item.name} ${item.summary} ${item.signature} ${memberNames} ${language}`.toLowerCase();
+  const filterText =
+    `${item.name} ${plainDocText(item.summary)} ${item.signature} ${memberNames} ${language}`.toLowerCase();
 
   return (
     <article
@@ -116,8 +126,16 @@ export function ApiSymbolCard({
       <pre className="api-signature">
         <code className={`language-${codeLang}`}>{item.signature}</code>
       </pre>
-      {item.summary && <p className="api-summary">{item.summary}</p>}
-      {item.description && <p className="api-description">{item.description}</p>}
+      {item.summary && (
+        <p className="api-summary">
+          <DocText text={item.summary} />
+        </p>
+      )}
+      {item.description && (
+        <p className="api-description">
+          <DocText text={item.description} />
+        </p>
+      )}
 
       {item.params && item.params.length > 0 && (
         <div className="api-subsection">
@@ -134,10 +152,12 @@ export function ApiSymbolCard({
               {item.params.map((param) => (
                 <tr key={param.name}>
                   <td>
-                    <code>{param.name}</code>
+                    <code>{plainDocText(param.name)}</code>
                   </td>
                   <td>{param.type ? <code>{param.type}</code> : '—'}</td>
-                  <td>{param.description}</td>
+                  <td>
+                    <DocText text={param.description} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -148,14 +168,18 @@ export function ApiSymbolCard({
       {item.returns && (
         <div className="api-subsection">
           <h4>Returns</h4>
-          <p>{item.returns}</p>
+          <p>
+            <DocText text={item.returns} />
+          </p>
         </div>
       )}
 
       {item.errors && (
         <div className="api-subsection">
           <h4>{language === 'python' ? 'Raises' : language === 'wasm' ? 'Throws' : 'Errors'}</h4>
-          <p>{item.errors}</p>
+          <p>
+            <DocText text={item.errors} />
+          </p>
         </div>
       )}
 
@@ -218,7 +242,11 @@ export function ApiLanguageSection({
           {data.items.length} {data.items.length === 1 ? 'symbol' : 'symbols'}
         </span>
       </div>
-      {data.summary && <p className="api-section-summary">{data.summary}</p>}
+      {data.summary && (
+        <p className="api-section-summary">
+          <DocText text={data.summary} />
+        </p>
+      )}
       {data.items.length === 0 ? (
         hasSubmodules ? null : (
           <p className="api-empty-note">

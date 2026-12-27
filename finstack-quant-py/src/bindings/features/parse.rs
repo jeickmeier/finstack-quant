@@ -69,7 +69,9 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
                     .map_err(display_to_py)?;
                 let wall = time::PrimitiveDateTime::new(instant.date(), instant.time());
                 check_timezone_awareness(&mut aware_kind, false, role)?;
-                keys.push(finstack_quant_features::naive_datetime_order_key(wall));
+                keys.push(
+                    finstack_quant_features::naive_datetime_order_key(wall).map_err(core_to_py)?,
+                );
                 continue;
             }
             item = scalar;
@@ -80,16 +82,20 @@ pub(super) fn extract_keys(obj: &Bound<'_, PyAny>, role: &str) -> PyResult<Vec<S
             let aware = !offset.is_none();
             check_timezone_awareness(&mut aware_kind, aware, role)?;
             let wall = wall_datetime(&item)?;
-            keys.push(if aware {
-                let seconds: i32 = offset
-                    .call_method0("total_seconds")?
-                    .call_method0("__int__")?
-                    .extract()?;
+            let key = if aware {
+                let part = |name: &str| offset.getattr(name)?.extract::<i32>();
+                if part("microseconds")? != 0 {
+                    return Err(value_error(format!(
+                        "{role} UTC offsets must be whole seconds"
+                    )));
+                }
+                let seconds = part("days")? * 86_400 + part("seconds")?;
                 let offset = time::UtcOffset::from_whole_seconds(seconds).map_err(display_to_py)?;
                 finstack_quant_features::datetime_order_key(wall.assume_offset(offset))
             } else {
                 finstack_quant_features::naive_datetime_order_key(wall)
-            });
+            };
+            keys.push(key.map_err(core_to_py)?);
         } else if item.is_instance(&date_type)? {
             // A plain date: ISO `YYYY-MM-DD` sorts chronologically. Other
             // objects with an `isoformat` (durations such as `pd.Timedelta`,

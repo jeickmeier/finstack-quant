@@ -8,12 +8,14 @@ import {
   ApiLanguageSection,
   LanguagePills,
 } from '@/components/api-reference';
+import { DocText } from '@/components/doc-text';
 import {
   getAllApiModuleParams,
   getApiDomain,
   getApiIndex,
   getApiModule,
 } from '@/lib/api-docs';
+import { plainDocText } from '@/lib/doc-text';
 
 export function generateStaticParams() {
   return getAllApiModuleParams();
@@ -30,7 +32,7 @@ export async function generateMetadata({
   const mod = getApiModule(domain, module.join('/'));
   return {
     title: domainData && mod ? `${domainData.title}.${mod.title} API` : 'API Module',
-    description: mod?.summary,
+    description: mod && plainDocText(mod.summary),
   };
 }
 
@@ -82,7 +84,11 @@ export default async function ModuleReferencePage({
           <DocsTitle>{mod.title}</DocsTitle>
           <LanguagePills languages={mod.languages} />
         </div>
-        {mod.summary && <p className="page-intro">{mod.summary}</p>}
+        {mod.summary && (
+          <p className="page-intro">
+            <DocText text={mod.summary} />
+          </p>
+        )}
         <ApiCompletenessBanner index={index} />
         <div className="api-toolbar">
           <ApiLanguageToolbar available={mod.languages} />
@@ -131,7 +137,11 @@ export default async function ModuleReferencePage({
                   <code>{child.title}</code>
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </div>
-                {child.summary && <p>{child.summary}</p>}
+                {child.summary && (
+                  <p>
+                    <DocText text={child.summary} />
+                  </p>
+                )}
                 <LanguagePills languages={child.languages} />
               </Link>
             ))}

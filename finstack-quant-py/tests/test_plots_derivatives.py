@@ -31,7 +31,7 @@ def test_option_profile_uses_native_batched_prices_and_greeks() -> None:
     market = OptionMarketParams(**_CALL)
     spots = np.array([90.0, 100.0, 115.0])
     ax = Figure().subplots()
-    assert plots.option_profile(market, spots, ax=ax) is ax
+    assert market.plot.profile(spots, ax=ax) is ax
     # Black–Scholes call, independently evaluated using the normal CDF and density.
     # Daily decay uses ACT/365, vega and both rhos are per percentage point.
     np.testing.assert_allclose(
@@ -46,16 +46,16 @@ def test_option_profile_uses_native_batched_prices_and_greeks() -> None:
         "rho_q": [-0.3868485587005888, -0.636830651175619, -0.9807972186432147],
     }
     for metric, values in controls.items():
-        axis = plots.option_profile(_CALL, spots, metric=metric, ax=Figure().subplots())
+        axis = market.plot.profile(spots, metric=metric, ax=Figure().subplots())
         np.testing.assert_array_equal(axis.lines[0].get_xdata(), spots)
         np.testing.assert_allclose(axis.lines[0].get_ydata(), values, rtol=0, atol=1e-13)
 
     with pytest.raises(ValueError, match="unavailable"):
-        plots.option_profile({**_CALL, "volatility": 0.0}, spots, metric="gamma", ax=ax)
+        OptionMarketParams(**{**_CALL, "volatility": 0.0}).plot.profile(spots, metric="gamma", ax=ax)
     with pytest.raises(ValueError, match="increasing"):
-        plots.option_profile(market, [100.0, 98.0], ax=ax)
+        market.plot.profile([100.0, 98.0], ax=ax)
     with pytest.raises(ValueError, match="metric"):
-        plots.option_profile(_CALL, spots, metric="missing", ax=ax)
+        market.plot.profile(spots, metric="missing", ax=ax)
     assert len(ax.lines) == 1
 
 
@@ -118,7 +118,7 @@ def test_estimate_profile_draws_engine_intervals_by_level() -> None:
 
 def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None:
     mark = _equity_mark(100)
-    ax = plots.vega_heatmap(mark, ax=Figure().subplots())
+    ax = mark.plot.vega_heatmap(ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_xticklabels()] == ["50", "100", "150"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["0.5y", "1y", "2y"]
     # Independent BSM reprices for ±1 point at each pillar. The option sits on
@@ -127,11 +127,11 @@ def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None
     np.testing.assert_allclose(ax.images[0].get_array(), grid, rtol=0, atol=1e-12)
     sparse = _sparse_report()
     with pytest.raises(ValueError, match="surface"):
-        plots.vega_heatmap(sparse, ax=ax)
-    signed = plots.vega_heatmap(sparse, surface_id="SECOND", ax=Figure().subplots()).images[0]
+        sparse.plot.vega_heatmap(ax=ax)
+    signed = sparse.plot.vega_heatmap(surface_id="SECOND", ax=Figure().subplots()).images[0]
     assert signed.get_clim() == (-4.5, 4.5)
     assert signed.get_array()[0, 0] == -4.5
-    source = plots.vega_heatmap(sparse, surface_id="VOL", ax=Figure().subplots()).images[0]
+    source = sparse.plot.vega_heatmap(surface_id="VOL", ax=Figure().subplots()).images[0]
     assert source.get_array().mask[1, 0]
 
 
@@ -141,7 +141,7 @@ def test_vega_heatmap_does_not_locate_flat_vol_vega_at_a_fictitious_strike() -> 
     assert coords == ["VOL", "1y", "1"]
     ax = Figure().subplots()
     ax.set_title("Custom title")
-    plots.vega_heatmap(result, ax=ax)
+    result.plot.vega_heatmap(ax=ax)
     assert ax.get_title() == "Custom title"
     # A single strike gets the full 19%/21% central difference.
     assert amount == pytest.approx(0.31398952703678873, abs=1e-12)
@@ -156,7 +156,7 @@ def test_vega_heatmap_does_not_locate_flat_vol_vega_at_a_fictitious_strike() -> 
 
 def test_vega_heatmap_reports_unallocated_scalar_override_without_inventing_a_grid() -> None:
     result = _equity_mark(100, override=True)
-    ax = plots.vega_heatmap(result, ax=Figure().subplots())
+    ax = result.plot.vega_heatmap(ax=Figure().subplots())
     # A scalar quote has no nodes. The full analytic BSM vega is unallocated.
     assert result.get_metric("bucketed_vega_residual") == pytest.approx(0.31417630708745364, abs=1e-12)
     assert not ax.images
@@ -197,9 +197,9 @@ def test_paths_select_factor_and_keep_irregular_times() -> None:
         "num_paths": 18,
         "seed": "21",
     })
-    ax = plots.simulated_paths(paths, factor="variance", count=3, ax=Figure().subplots())
+    ax = paths.plot(factor="variance", count=3, ax=Figure().subplots())
     assert len(ax.lines) == 3
-    grey = plots.simulated_paths(paths, factor="variance", count=3, color="0.45", alpha=0.35, ax=Figure().subplots())
+    grey = paths.plot(factor="variance", count=3, color="0.45", alpha=0.35, ax=Figure().subplots())
     assert {(line.get_color(), line.get_alpha()) for line in grey.lines} == {("0.45", 0.35)}
     # NumPy worksheet using Random123 Philox4x32-10 and Box-Muller draws.
     # Andersen QE uses the quadratic branch at all three dates. Allow for
@@ -212,19 +212,19 @@ def test_paths_select_factor_and_keep_irregular_times() -> None:
     for line, expected in zip(ax.lines, variance, strict=True):
         np.testing.assert_array_equal(line.get_xdata(), [0.0, 0.125, 0.5, 1.0])
         np.testing.assert_allclose(line.get_ydata(), expected, atol=1e-14, rtol=0)
-    hist = plots.terminal_distribution(paths, factor="variance", bins=4, ax=Figure().subplots())
+    hist = paths.plot.terminal_distribution(factor="variance", bins=4, ax=Figure().subplots())
     # Four equal-width bins over all 18 paths, from 0.01154522 to 0.13756599.
     np.testing.assert_array_equal([bar.get_height() for bar in hist.patches], [11, 3, 2, 2])
     with pytest.raises(ValueError, match="positive"):
-        plots.simulated_paths(paths, count=0, ax=ax)
+        paths.plot(count=0, ax=ax)
     with pytest.raises(KeyError):
-        plots.terminal_distribution(paths, factor="unknown", ax=hist)
+        paths.plot.terminal_distribution(factor="unknown", ax=hist)
 
 
 def test_terminal_distribution_labels_sampled_capture() -> None:
     sample = {"mode": "sample", "count": 4, "seed": "17"}
     run = EuropeanPricer(32, 17).price_gbm(_CALL, _GRID, capture=sample)
-    ax = plots.terminal_distribution(run.capture.paths, bins=3, ax=Figure().subplots())
+    ax = run.capture.paths.plot.terminal_distribution(bins=3, ax=Figure().subplots())
     assert "4 retained" in ax.get_title()
     # Rank the unsigned capture scores at seed 17. Independent Philox
     # log-GBM increments on the three unequal steps give these terminal spots.
@@ -284,7 +284,7 @@ def test_exercise_boundary_marks_missing_crossings_without_filling_zero() -> Non
         "max_iterations": 100,
         "currency": "USD",
     }).price_american({**_CALL, "option_type": "put"})
-    ax = plots.exercise_boundary(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     rows = result.exercise_boundary
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [p.time for p in rows])
     np.testing.assert_allclose(ax.lines[0].get_ydata(), np.asarray([p.critical_spot for p in rows], dtype=float))
@@ -295,7 +295,7 @@ def test_exercise_boundary_marks_missing_crossings_without_filling_zero() -> Non
 def test_hedge_pnl_draws_each_close_after_the_opening_trade() -> None:
     ledger = delta_hedge(_CALL, -1.0, "2025-01-15", [("2025-01-16", 101.0), ("2025-01-17", 99.0)])
     ax = Figure().subplots()
-    assert plots.hedge_pnl(ledger, ax=ax) is ax
+    assert ledger.plot(ax=ax) is ax
     closes = ledger.rows[1:]
     bars = [bar.get_height() for bar in ax.patches]
     assert bars == [row.pnl for row in closes] + [row.gamma_theta_pnl for row in closes]

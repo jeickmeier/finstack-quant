@@ -2,7 +2,9 @@
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::models::capture::PyPricingCapture;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_models::monte_carlo::greeks::lrm::LrmGreeks;
@@ -133,6 +135,12 @@ tabular_methods!(
     table = to_table,
     index = ["path", "time"]
 );
+plot_accessor!(
+    PyPathSummary,
+    "PathSummary",
+    module = "finstack_quant.models.monte_carlo._results"
+);
+
 wire_methods!(
     PyPathSummary,
     PathSummary,
@@ -375,6 +383,12 @@ pub(super) struct PyLsmcResult {
 }
 
 crate::bindings::macros::serde_repr!(PyLsmcResult, "LsmcResult");
+plot_accessor!(
+    PyLsmcResult,
+    "LsmcResult",
+    module = "finstack_quant.models.monte_carlo._results"
+);
+
 wire_methods!(
     PyLsmcResult,
     LsmcResult,

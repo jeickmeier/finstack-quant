@@ -11,6 +11,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import DateLike
 from finstack_quant.covenants._engine import CovenantEngine
 from finstack_quant.covenants._spec import CovenantSpec
+from finstack_quant.reporting.accessors import CovenantForecastPlots
 
 class CovenantForecastConfig:
     """
@@ -407,6 +408,28 @@ class CovenantForecast(_FactoryOnly):
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> CovenantForecastPlots:
+        """
+        Charts of this forecast.
+
+        ``forecast.plot()`` compares the projected metric with its limit,
+        ``forecast.plot.headroom()`` shows the cushion, and
+        ``forecast.plot.breach_probability()`` the chance of a breach at each test.
+        See :class:`~finstack_quant.reporting.accessors.CovenantForecastPlots`.
+
+        Returns
+        -------
+        CovenantForecastPlots
+            Chart helper bound to this forecast.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def covenant_id(self) -> str:
         """

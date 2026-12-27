@@ -347,6 +347,12 @@ crate::bindings::macros::serde_getters!(
         }
 );
 
+crate::bindings::macros::plot_accessor!(
+    PyScenarioTable,
+    "ScenarioTable",
+    module = "finstack_quant.valuations.instruments._structured_credit.tranche_analytics"
+);
+
 crate::bindings::macros::wire_methods!(
     PyScenarioTable,
     ScenarioTable,

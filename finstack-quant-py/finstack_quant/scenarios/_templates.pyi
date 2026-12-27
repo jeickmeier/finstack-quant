@@ -4,13 +4,9 @@ from __future__ import annotations
 
 from finstack_quant.core.table import ArrowTable
 
-from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
-from finstack_quant.scenarios._engine import ApplicationReport, ApplicationResult, apply_scenario
-from finstack_quant.scenarios._horizon import HorizonResult, compute_horizon_return
-from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
-from finstack_quant.scenarios._operation_spec.rate_binding import RateBindingSpec
-from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
+from finstack_quant.scenarios._operation_spec.kinds import CurveKind
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
+from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
 
 def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
     """
@@ -21,7 +17,8 @@ def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:
     must use the same ``resolution_mode``.
 
     The composed spec takes its ``id`` and ``name`` from the inputs joined
-    with ``+`` / ``" + "``, its ``description`` from the present input
+    with ``+`` / ``" + "`` (or ``"composed"`` / ``"Composed Scenario"`` for an
+    empty input list), its ``description`` from the present input
     descriptions joined with ``" + "`` (``None`` when no input has one), and
     the lowest input ``priority`` (``0`` for an empty list), all in
     execution order.
@@ -90,7 +87,7 @@ def list_builtin_template_metadata() -> list[TemplateMetadata]:
     Raises
     ------
     ValueError
-        If the example or catalog cannot be produced.
+        If the built-in template catalog cannot be loaded or validated.
 
     Examples
     --------
@@ -143,8 +140,10 @@ def build_from_template(template_id: str) -> ScenarioSpec:
 
     Raises
     ------
-    ValueError
+    KeyError
         If ``template_id`` is not found in the registry.
+    ValueError
+        If the built-in template catalog cannot be loaded or validated.
 
     Examples
     --------
@@ -172,8 +171,10 @@ def build_template_component(template_id: str, component_id: str) -> ScenarioSpe
 
     Raises
     ------
-    ValueError
+    KeyError
         If ``template_id`` or ``component_id`` is not found.
+    ValueError
+        If the built-in template catalog cannot be loaded or validated.
 
     Examples
     --------

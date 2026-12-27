@@ -1,7 +1,9 @@
 //! Python wrappers for EBITDA normalization and adjustments.
 
 use super::evaluator::PyStatementResult;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::adjustments::{
@@ -127,6 +129,12 @@ serde_repr!(PyAppliedAdjustment, "AppliedAdjustment");
 pub struct PyNormalizationResult {
     inner: NormalizationResult,
 }
+
+plot_accessor!(
+    PyNormalizationResult,
+    "NormalizationResult",
+    module = "finstack_quant.statements._adjustments"
+);
 
 wire_methods!(
     PyNormalizationResult,

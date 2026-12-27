@@ -2225,6 +2225,7 @@
       "type": "object"
     },
     "RollForwardReport": {
+      "additionalProperties": false,
       "description": "Report from time roll-forward operation.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::RollForwardReport;\nuse indexmap::IndexMap;\nuse time::macros::date;\n\nlet report = RollForwardReport {\n    old_date: date!(2025 - 01 - 01),\n    new_date: date!(2025 - 02 - 01),\n    days: 31,\n    instrument_carry: vec![],\n    total_carry: IndexMap::new(),\n    failed_instruments: vec![],\n};\nassert_eq!(report.days, 31);\n```",
       "properties": {
         "days": {
@@ -3131,29 +3132,6 @@
           "type": "object"
         },
         {
-          "description": "Correlation bump clamped one or more correlation parameters.",
-          "properties": {
-            "detail": {
-              "description": "Detail string describing what was clamped.",
-              "type": "string"
-            },
-            "instrument_id": {
-              "description": "Instrument identifier.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "correlation_clamped",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "instrument_id",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
           "description": "A node shock names a tenor outside the curve's pillar range. Pillars\nbeyond the nearest requested tenor take its size flat; the change\ndelivered at the requested tenor itself depends on the curve's\nextrapolation.",
           "properties": {
             "curve_id": {
@@ -3418,7 +3396,7 @@
   "properties": {
     "result": {
       "$ref": "#/$defs/HorizonResult",
-      "description": "The horizon result at the breakeven move (its total P&L is zero within\nthe solver tolerance)."
+      "description": "The horizon result at the breakeven move (the shift is solved to\n`1e-6 bp` x-tolerance, not a currency P&L residual tolerance)."
     },
     "shift_bp": {
       "description": "Size of the parallel move, in basis points, at which the horizon P&L is\nzero: the carry over the horizon exactly offsets the move.",

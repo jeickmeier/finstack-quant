@@ -3,7 +3,8 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::label;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -178,6 +179,11 @@ impl PyCalibrationReport {
 }
 
 tabular_methods!(
+    PyCalibrationReport,
+    "CalibrationReport",
+    module = "finstack_quant.calibration._report"
+);
+plot_accessor!(
     PyCalibrationReport,
     "CalibrationReport",
     module = "finstack_quant.calibration._report"

@@ -49,14 +49,23 @@ pub(crate) fn load_embedded_documents() -> Result<Vec<JsonTemplateDocument>> {
 }
 
 fn parse_embedded_document(file: &str, json: &str) -> Result<JsonTemplateDocument> {
-    let document: JsonTemplateDocument = serde_json::from_str(json).map_err(|error| {
-        Error::validation(format!(
+    let value = finstack_quant_core::contract::parse_json_value(
+        json.as_bytes(),
+        &finstack_quant_core::contract::LoadLimits::default(),
+    )
+    .map_err(|error| {
+        Error::Validation(format!(
+            "failed to parse embedded template '{file}': {error}"
+        ))
+    })?;
+    let document: JsonTemplateDocument = serde_json::from_value(value).map_err(|error| {
+        Error::Validation(format!(
             "failed to parse embedded template '{file}': {error}"
         ))
     })?;
 
     document.validate().map_err(|error| match error {
-        Error::Validation(message) => Error::validation(format!(
+        Error::Validation(message) => Error::Validation(format!(
             "embedded template '{file}' failed validation: {message}"
         )),
         other => other,
@@ -89,10 +98,12 @@ impl JsonTemplateDocument {
     pub(crate) fn validate(&self) -> Result<()> {
         let id = &self.metadata.id;
         if id.trim().is_empty() {
-            return Err(Error::validation("template metadata.id cannot be empty"));
+            return Err(Error::Validation(
+                "template metadata.id cannot be empty".to_string(),
+            ));
         }
         if self.components.is_empty() {
-            return Err(Error::validation(format!(
+            return Err(Error::Validation(format!(
                 "template '{id}' has no components"
             )));
         }
@@ -103,7 +114,7 @@ impl JsonTemplateDocument {
             .map(|spec| spec.id.as_str())
             .collect();
         if component_ids != self.metadata.components {
-            return Err(Error::validation(format!(
+            return Err(Error::Validation(format!(
                 "template '{id}' components {component_ids:?} must match metadata.components \
                  {:?} in order",
                 self.metadata.components
@@ -113,13 +124,13 @@ impl JsonTemplateDocument {
         let mut seen = FxHashSet::default();
         for spec in &self.components {
             if !seen.insert(spec.id.as_str()) {
-                return Err(Error::validation(format!(
+                return Err(Error::Validation(format!(
                     "template '{id}' has duplicate component '{}'",
                     spec.id
                 )));
             }
             spec.validate().map_err(|error| {
-                Error::validation(format!(
+                Error::Validation(format!(
                     "component '{}' failed validation: {error}",
                     spec.id
                 ))
@@ -144,8 +155,6 @@ pub(crate) struct JsonCompositeTemplate {
 
 #[cfg(test)]
 mod loader_tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::{EMBEDDED_TEMPLATE_JSONS, JsonTemplateDocument, load_embedded_documents};
     use crate::{OperationSpec, ScenarioSpec};
     use finstack_quant_core::currency::Currency;
@@ -253,8 +262,6 @@ mod loader_tests {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::{JsonCompositeTemplate, JsonTemplateDocument, ScenarioTemplateSchema};
     use crate::{CurveKind, OperationSpec, ScenarioSpec, TemplateMetadata};
     use time::macros::date;

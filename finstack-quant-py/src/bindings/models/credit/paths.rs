@@ -1,7 +1,7 @@
 //! Simulated structural Monte Carlo path Python wrapper.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::SimulatedPaths;
@@ -76,6 +76,12 @@ tabular_methods!(
     module = "finstack_quant.models.credit._paths",
     table = to_table
 );
+plot_accessor!(
+    PySimulatedPaths,
+    "SimulatedPaths",
+    module = "finstack_quant.models.credit._paths"
+);
+
 wire_methods!(
     PySimulatedPaths,
     SimulatedPaths,

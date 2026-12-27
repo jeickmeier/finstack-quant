@@ -26,6 +26,7 @@ from finstack_quant.models.volatility._volatility_arbitrage import (
     ArbitrageReport as ArbitrageReport,
     check_surface as check_surface,
 )
+from finstack_quant.reporting.accessors import SabrSmilePlots
 
 __all__ = [
     "ArbitrageReport",
@@ -855,6 +856,26 @@ class SabrSmile:
         ValueError
             If any strike or the stored forward / expiry is outside the model
             domain.
+        """
+        ...
+
+    @property
+    def plot(self) -> SabrSmilePlots:
+        """
+        Charts of this smile.
+
+        ``smile.plot(strikes)`` draws implied volatility across a strike grid.
+        See :class:`~finstack_quant.reporting.accessors.SabrSmilePlots`.
+
+        Returns
+        -------
+        SabrSmilePlots
+            Chart helper bound to this smile.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

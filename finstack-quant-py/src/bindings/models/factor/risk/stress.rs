@@ -1,6 +1,8 @@
 use super::functions::extract_pnl_input;
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_factor::risk::{
@@ -114,6 +116,12 @@ impl PyStressAttribution {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyStressAttribution,
+    "StressAttribution",
+    module = "finstack_quant.models.factor.risk._stress"
+);
 
 wire_methods!(
     PyStressAttribution,

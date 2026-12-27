@@ -1,6 +1,6 @@
 //! Python bindings for `finstack_quant_models::credit::recovery_waterfall`.
 
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, tabular_methods, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
 use finstack_quant_models::credit::recovery_waterfall::{
@@ -137,6 +137,12 @@ tabular_methods!(
     module = "finstack_quant.models.credit.recovery_waterfall",
     table = to_table
 );
+plot_accessor!(
+    PyRecoveryWaterfallResult,
+    "RecoveryWaterfallResult",
+    module = "finstack_quant.models.credit.recovery_waterfall"
+);
+
 wire_methods!(
     PyRecoveryWaterfallResult,
     RecoveryWaterfallResult,

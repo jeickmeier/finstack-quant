@@ -10,7 +10,7 @@ use pyo3::types::{PyAny, PyDict, PyList, PyModule};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::{core_to_py, portfolio_to_py};
 
@@ -24,6 +24,12 @@ use crate::errors::{core_to_py, portfolio_to_py};
 pub struct PyBrinsonPeriodResult {
     pub(crate) inner: finstack_quant_portfolio::brinson::BrinsonPeriodResult,
 }
+
+plot_accessor!(
+    PyBrinsonPeriodResult,
+    "BrinsonPeriodResult",
+    module = "finstack_quant.portfolio._brinson"
+);
 
 wire_methods!(
     PyBrinsonPeriodResult,
@@ -73,6 +79,12 @@ tabular_methods!(
 pub struct PyCarinoLinkedAttribution {
     pub(crate) inner: finstack_quant_portfolio::brinson::CarinoLinkedAttribution,
 }
+
+plot_accessor!(
+    PyCarinoLinkedAttribution,
+    "CarinoLinkedAttribution",
+    module = "finstack_quant.portfolio._brinson"
+);
 
 wire_methods!(
     PyCarinoLinkedAttribution,
