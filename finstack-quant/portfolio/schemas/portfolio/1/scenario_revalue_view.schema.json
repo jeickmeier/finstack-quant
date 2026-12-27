@@ -2507,29 +2507,6 @@
           "type": "object"
         },
         {
-          "description": "Correlation bump clamped one or more correlation parameters.",
-          "properties": {
-            "detail": {
-              "description": "Detail string describing what was clamped.",
-              "type": "string"
-            },
-            "instrument_id": {
-              "description": "Instrument identifier.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "correlation_clamped",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "instrument_id",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
           "description": "A node shock names a tenor outside the curve's pillar range. Pillars\nbeyond the nearest requested tenor take its size flat; the change\ndelivered at the requested tenor itself depends on the curve's\nextrapolation.",
           "properties": {
             "curve_id": {

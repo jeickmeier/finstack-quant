@@ -36,11 +36,6 @@ impl MarketContext {
         price_id: &str,
         bump_fraction: f64,
     ) -> Result<ContextScratchBump> {
-        if price_id.starts_with(FIXING_PREFIX) {
-            return Err(crate::Error::Validation(format!(
-                "Cannot bump historical fixing identifier '{price_id}' via scalar scratch bump"
-            )));
-        }
         if !bump_fraction.is_finite() {
             return Err(crate::Error::Validation(format!(
                 "price bump fraction must be finite, got {bump_fraction}"
@@ -50,6 +45,41 @@ impl MarketContext {
         if !multiplier.is_finite() || multiplier <= 0.0 {
             return Err(crate::Error::Validation(format!(
                 "price bump fraction must satisfy 1.0 + bump_fraction > 0.0, got {bump_fraction}"
+            )));
+        }
+        self.apply_price_multiplier_in_place(price_id, multiplier)
+    }
+
+    /// Apply a strictly positive multiplicative shock directly in place and
+    /// return a token that restores the original scalar.
+    ///
+    /// Prefer this entry point over [`Self::apply_price_bump_fraction_in_place`]
+    /// when the caller computes a percentage factor such as `(100.0 + pct) / 100.0`
+    /// directly without losing precision near `-100%`.
+    ///
+    /// # Arguments
+    ///
+    /// * `price_id` - Identifier of the scalar in `self.prices` to shock.
+    /// * `multiplier` - Finite strictly positive multiplicative factor applied to the scalar.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a `FIXING:*` identifier, a missing scalar, a non-finite
+    /// or non-positive `multiplier`, or a Money amount that exceeds Decimal's
+    /// representable range after the shock.
+    pub fn apply_price_multiplier_in_place(
+        &mut self,
+        price_id: &str,
+        multiplier: f64,
+    ) -> Result<ContextScratchBump> {
+        if price_id.starts_with(FIXING_PREFIX) {
+            return Err(crate::Error::Validation(format!(
+                "Cannot bump historical fixing identifier '{price_id}' via scalar scratch bump"
+            )));
+        }
+        if !multiplier.is_finite() || multiplier <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "price multiplier must be finite and strictly positive, got {multiplier}"
             )));
         }
         let key = CurveId::from(price_id);

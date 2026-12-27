@@ -64,7 +64,7 @@ pub(super) fn apply_instrument_operation(
             *bp,
         )?,
         OperationSpec::AssetCorrelationPts { delta_pts } => {
-            apply_asset_correlation_shock(*delta_pts, inventory(instruments)?)
+            apply_asset_correlation_shock(*delta_pts, inventory(instruments)?)?
         }
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec,
@@ -99,12 +99,12 @@ fn inventory<'a>(
     })
 }
 
-/// Shift the asset correlation of every structured-credit deal and note,
-/// clamped to `[0, 0.99]`.
+/// Shift the asset correlation of every structured-credit deal and note.
 fn apply_asset_correlation_shock(
     delta_pts: f64,
     instruments: &mut [Box<dyn Instrument>],
-) -> InstrumentShockOutcome {
+) -> Result<InstrumentShockOutcome> {
+    let mut matched = false;
     let mut changed_indices = Vec::new();
     let mut warnings = Vec::new();
 
@@ -112,12 +112,10 @@ fn apply_asset_correlation_shock(
         let Some(corr) = correlation_structure(inst.as_ref()) else {
             continue;
         };
-        let (new_corr, clamp_info) = corr.bump_asset(delta_pts);
-        if let Some(detail) = clamp_info {
-            warnings.push(Warning::CorrelationClamped {
-                instrument_id: inst.id().to_owned(),
-                detail,
-            });
+        matched = true;
+        let new_corr = corr.bump_asset(delta_pts)?;
+        if new_corr == *corr {
+            continue;
         }
         match inst.as_any_mut().downcast_mut::<StructuredCreditTranche>() {
             Some(note) => note.set_correlation(new_corr),
@@ -130,15 +128,15 @@ fn apply_asset_correlation_shock(
         changed_indices.push(index);
     }
 
-    if changed_indices.is_empty() {
+    if !matched {
         warnings.push(Warning::CorrelationShockNoMatch);
     }
 
-    InstrumentShockOutcome {
+    Ok(InstrumentShockOutcome {
         count: changed_indices.len(),
         changed_indices,
         warnings,
-    }
+    })
 }
 
 /// Replacement collateral assumptions carried by

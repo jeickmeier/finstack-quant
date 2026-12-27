@@ -11162,21 +11162,6 @@ class WarningStructuredCreditAssumptionsNoMatch(TypedDict):
 
     kind: Literal["structured_credit_assumptions_no_match"]
 
-class WarningCorrelationClamped(TypedDict):
-    """
-    Correlation bump clamped one or more correlation parameters.
-    """
-
-    detail: str
-    """
-    Detail string describing what was clamped.
-    """
-    instrument_id: str
-    """
-    Instrument identifier.
-    """
-    kind: Literal["correlation_clamped"]
-
 class WarningTenorExtrapolated(TypedDict):
     """
     A node shock names a tenor outside the curve's pillar range. Pillars
@@ -11267,7 +11252,6 @@ Warning: TypeAlias = (
     | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
     | WarningStructuredCreditAssumptionsNoMatch
-    | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection

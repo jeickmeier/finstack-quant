@@ -538,22 +538,24 @@ pub(super) fn apply_generated_effects(
         match effect {
             ScenarioEffect::PriceBump { id, pct } => {
                 flush_pending_bumps(sink.pending_bumps, ctx.market)?;
-                let before = ctx.market.get_price(id.as_str()).ok().map(scalar_level);
-                if (pct + 100.0).abs() <= f64::EPSILON {
+                let current = ctx.market.get_price(id.as_str())?;
+                let before = scalar_level(current);
+                if pct.to_bits() == (-100.0_f64).to_bits() {
                     // The in-place bump needs a positive multiplier; the typed
                     // scalar bump takes zero and guards fixings the same way.
                     let spec = BumpSpec::multiplier(0.0);
-                    let wipeout = if ctx.market.get_price(id.as_str())?.is_unitless() {
+                    let wipeout = if current.is_unitless() {
                         MarketDataTarget::UnitlessScalar(id.clone()).into_bump(spec)
                     } else {
                         MarketDataTarget::PriceScalar(id.clone()).into_bump(spec)
                     };
                     *ctx.market = ctx.market.bump([wipeout])?;
                 } else {
+                    let factor = (100.0 + pct) / 100.0;
                     ctx.market
-                        .apply_price_bump_fraction_in_place(id.as_str(), pct / 100.0)?;
+                        .apply_price_multiplier_in_place(id.as_str(), factor)?;
                 }
-                let after = ctx.market.get_price(id.as_str()).ok().map(scalar_level);
+                let after = scalar_level(ctx.market.get_price(id.as_str())?);
                 sink.record_market_shock(
                     ScenarioMarketTarget::EquityPrice {
                         spot_id: PriceId::new(id.as_str()),
@@ -562,9 +564,7 @@ pub(super) fn apply_generated_effects(
                         value: pct,
                         unit: ShockUnit::Percent,
                     }),
-                    before
-                        .zip(after)
-                        .map(|(before, after)| LevelChange { before, after }),
+                    Some(LevelChange { before, after }),
                 );
                 *sink.applied += 1;
             }

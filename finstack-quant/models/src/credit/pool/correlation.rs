@@ -199,82 +199,59 @@ impl CorrelationStructure {
         }
     }
 
-    /// Bump asset correlation by the given amount and report whether any
-    /// underlying field was clamped.
+    /// Bump asset correlation by the given parallel amount.
     ///
-    /// For flat structures, bumps the single asset correlation.
-    /// For sectored structures, bumps intra-sector by `delta` and inter-sector by `delta * 0.5`.
-    /// For matrix structures, bumps all off-diagonal elements.
-    ///
-    /// Scenario adapters surface the clamp report as a warning. The clamp is detected at the underlying field level
-    /// (`asset_correlation`, `intra_sector`, `inter_sector`, or each off-diagonal
-    /// matrix entry) rather than at the aggregated
-    /// [`Self::asset_correlation`] value, which for `Sectored` averages
-    /// intra/inter and would not move by the requested `delta` even without
-    /// clamping.
-    ///
-    /// # Returns
-    ///
-    /// `(new_structure, clamp_info)`. `clamp_info` is `Some` iff at least one
-    /// underlying field required clamping; the string describes which field(s)
-    /// were clamped and to what value.
+    /// For flat structures, bumps the single asset correlation by `delta`.
+    /// For sectored structures, bumps both `intra_sector` and `inter_sector` by `delta`.
+    /// For matrix structures, bumps all off-diagonal elements by `delta` and
+    /// checks positive semidefiniteness via
+    /// [`finstack_quant_core::math::linalg::validate_correlation_matrix`].
     ///
     /// # Arguments
     ///
-    /// * `delta` - Amount to add to the correlation, in correlation points
-    ///   (`0.05` moves 0.20 to 0.25); each bumped field is clamped to
-    ///   `[0, 0.99]`.
-    pub fn bump_asset(&self, delta: f64) -> (Self, Option<String>) {
+    /// * `delta` - Amount to add to each correlation parameter, in correlation
+    ///   points (`0.05` moves 0.20 to 0.25).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if `delta` is
+    /// non-finite, any bumped parameter leaves its valid range (`[0, 0.99]`
+    /// for flat/sectored, `[-0.99, 0.99]` for matrix off-diagonals), a
+    /// sectored bump yields `inter_sector > intra_sector`, or a matrix bump
+    /// fails symmetry, bounds, or positive-semidefiniteness validation.
+    pub fn bump_asset(&self, delta: f64) -> finstack_quant_core::Result<Self> {
         const LO: f64 = 0.0;
         const HI: f64 = 0.99;
+        if !delta.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Correlation bump delta must be finite, got {delta}"
+            )));
+        }
         match self {
             CorrelationStructure::Flat { asset_correlation } => {
-                let target = asset_correlation + delta;
-                let new_asset = target.clamp(LO, HI);
-                let clamp_info = if (new_asset - target).abs() > 1e-12 {
-                    Some(format!(
-                        "asset_correlation clamped to {new_asset:.4} (requested {target:.4})"
-                    ))
-                } else {
-                    None
-                };
-                (
-                    CorrelationStructure::Flat {
-                        asset_correlation: new_asset,
-                    },
-                    clamp_info,
-                )
+                let new_asset = asset_correlation + delta;
+                validate_correlation_value(new_asset, LO, HI, "asset_correlation")?;
+                Ok(CorrelationStructure::Flat {
+                    asset_correlation: new_asset,
+                })
             }
             CorrelationStructure::Sectored {
                 intra_sector,
                 inter_sector,
             } => {
-                let intra_target = intra_sector + delta;
-                let inter_target = inter_sector + delta * 0.5;
-                let new_intra = intra_target.clamp(LO, HI);
-                let new_inter = inter_target.clamp(LO, HI);
-                let intra_clamped = (new_intra - intra_target).abs() > 1e-12;
-                let inter_clamped = (new_inter - inter_target).abs() > 1e-12;
-                let clamp_info = match (intra_clamped, inter_clamped) {
-                    (false, false) => None,
-                    (true, false) => Some(format!(
-                        "intra_sector clamped to {new_intra:.4} (requested {intra_target:.4})"
-                    )),
-                    (false, true) => Some(format!(
-                        "inter_sector clamped to {new_inter:.4} (requested {inter_target:.4})"
-                    )),
-                    (true, true) => Some(format!(
-                        "intra_sector clamped to {new_intra:.4} (requested {intra_target:.4}) \
-                         and inter_sector clamped to {new_inter:.4} (requested {inter_target:.4})"
-                    )),
-                };
-                (
-                    CorrelationStructure::Sectored {
-                        intra_sector: new_intra,
-                        inter_sector: new_inter,
-                    },
-                    clamp_info,
-                )
+                let new_intra = intra_sector + delta;
+                let new_inter = inter_sector + delta;
+                validate_correlation_value(new_intra, LO, HI, "intra_sector")?;
+                validate_correlation_value(new_inter, LO, HI, "inter_sector")?;
+                if new_inter > new_intra {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Correlation inter_sector = {new_inter} cannot exceed intra_sector = {new_intra}"
+                    )));
+                }
+                Ok(CorrelationStructure::Sectored {
+                    intra_sector: new_intra,
+                    inter_sector: new_inter,
+                })
             }
             CorrelationStructure::Matrix {
                 correlations,
@@ -283,37 +260,28 @@ impl CorrelationStructure {
                 const MATRIX_LO: f64 = -0.99;
                 let n = labels.len();
                 let mut new_corrs = correlations.clone();
-                let mut clamp_count: usize = 0;
                 for i in 0..n {
                     for j in 0..n {
                         if i != j {
                             let idx = i * n + j;
                             if let Some(rho) = new_corrs.get_mut(idx) {
-                                let target = *rho + delta;
-                                let clamped = target.clamp(MATRIX_LO, HI);
-                                if (clamped - target).abs() > 1e-12 {
-                                    clamp_count += 1;
-                                }
-                                *rho = clamped;
+                                let bumped = *rho + delta;
+                                validate_correlation_value(
+                                    bumped,
+                                    MATRIX_LO,
+                                    HI,
+                                    "matrix off-diagonal",
+                                )?;
+                                *rho = bumped;
                             }
                         }
                     }
                 }
-                let clamp_info = if clamp_count > 0 {
-                    Some(format!(
-                        "{clamp_count} matrix off-diagonal entr{} clamped to [{MATRIX_LO}, {HI}]",
-                        if clamp_count == 1 { "y" } else { "ies" }
-                    ))
-                } else {
-                    None
-                };
-                (
-                    CorrelationStructure::Matrix {
-                        correlations: new_corrs,
-                        labels: labels.clone(),
-                    },
-                    clamp_info,
-                )
+                finstack_quant_core::math::linalg::validate_correlation_matrix(&new_corrs, n)?;
+                Ok(CorrelationStructure::Matrix {
+                    correlations: new_corrs,
+                    labels: labels.clone(),
+                })
             }
         }
     }
@@ -321,10 +289,11 @@ impl CorrelationStructure {
     /// Validate the correlation structure.
     ///
     /// For `Flat` and `Sectored` variants, checks that correlations are within
-    /// \[0, 0.99\]. For `Matrix`, verifies that:
+    /// \[0, 0.99\] (and `inter_sector <= intra_sector`). For `Matrix`, verifies that:
     /// - diagonal elements are 1.0
     /// - the matrix is symmetric
     /// - all entries are within \[-1, 1\]
+    /// - the matrix is positive semidefinite
     ///
     /// # Errors
     ///
@@ -339,7 +308,13 @@ impl CorrelationStructure {
                 inter_sector,
             } => {
                 validate_correlation_value(*intra_sector, 0.0, 0.99, "intra_sector")?;
-                validate_correlation_value(*inter_sector, 0.0, 0.99, "inter_sector")
+                validate_correlation_value(*inter_sector, 0.0, 0.99, "inter_sector")?;
+                if inter_sector > intra_sector {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Correlation inter_sector = {inter_sector} cannot exceed intra_sector = {intra_sector}"
+                    )));
+                }
+                Ok(())
             }
             CorrelationStructure::Matrix {
                 correlations,
@@ -426,7 +401,7 @@ mod tests {
     #[test]
     fn test_bump_asset_flat() {
         let corr = CorrelationStructure::flat(0.20).expect("valid flat correlation");
-        let bumped = corr.bump_asset(0.05).0;
+        let bumped = corr.bump_asset(0.05).expect("valid bump");
 
         assert!((bumped.asset_correlation() - 0.25).abs() < 1e-10);
     }
@@ -434,7 +409,7 @@ mod tests {
     #[test]
     fn test_bump_asset_sectored() {
         let corr = CorrelationStructure::sectored(0.30, 0.10).expect("valid sector correlation");
-        let bumped = corr.bump_asset(0.10).0;
+        let bumped = corr.bump_asset(0.10).expect("valid bump");
 
         let CorrelationStructure::Sectored {
             intra_sector,
@@ -443,18 +418,29 @@ mod tests {
         else {
             panic!("should be sectored");
         };
-        // Intra bumps by full delta
         assert!((intra_sector - 0.40).abs() < 1e-10);
-        // Inter bumps by half delta
-        assert!((inter_sector - 0.15).abs() < 1e-10);
+        assert!((inter_sector - 0.20).abs() < 1e-10);
     }
 
     #[test]
-    fn test_bump_asset_clamping() {
-        let corr = CorrelationStructure::flat(0.95).expect("valid flat correlation");
-        let bumped = corr.bump_asset(0.10).0;
+    fn test_bump_asset_rejects_out_of_range_and_non_psd() {
+        let flat = CorrelationStructure::flat(0.95).expect("valid flat correlation");
+        assert!(flat.bump_asset(0.10).is_err());
+        assert!(flat.bump_asset(f64::NAN).is_err());
 
-        assert!(bumped.asset_correlation() <= 0.99);
+        let invalid_sectored = CorrelationStructure::Sectored {
+            intra_sector: 0.20,
+            inter_sector: 0.30,
+        };
+        assert!(invalid_sectored.validate().is_err());
+        assert!(invalid_sectored.bump_asset(0.05).is_err());
+
+        let identity = CorrelationStructure::matrix(
+            vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            vec!["A".into(), "B".into(), "C".into()],
+        )
+        .expect("identity matrix");
+        assert!(identity.bump_asset(-0.60).is_err());
     }
 
     #[test]
