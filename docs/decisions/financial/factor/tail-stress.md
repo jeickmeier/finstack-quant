@@ -53,10 +53,10 @@ Shared fractional weights make the explanatory breakdown reconcile to the histor
 
 ## Implementation and evidence
 
-- [src/risk/position.rs](../../../../finstack-quant/factor/src/risk/position.rs) — inspected implementation.
+- [src/risk/position/](../../../../finstack-quant/factor/src/risk/position/mod.rs) — inspected implementation.
 - [src/risk/mod.rs](../../../../finstack-quant/factor/src/risk/mod.rs) — inspected implementation.
 
-[Stress tests](../../../../finstack-quant/factor/src/risk/position.rs) passed for current whole-scenario averages, boundary selection and underspecified tails. An exact fixture with portfolio P&Ls `−120`, `−80`, `−40`, `−40` at the accepted weights above yields raw ES `−88`; its position means `−56` and `−32` reconcile. Qualify stable tie output, raw tail closure and gain and zero tails in the accepted implementation.
+[Stress tests](../../../../finstack-quant/factor/src/risk/position/tests.rs) passed for current whole-scenario averages, boundary selection and underspecified tails. An exact fixture with portfolio P&Ls `−120`, `−80`, `−40`, `−40` at the accepted weights above yields raw ES `−88`; its position means `−56` and `−32` reconcile. Qualify stable tie output, raw tail closure and gain and zero tails in the accepted implementation.
 
 ## Follow-up tracking
 

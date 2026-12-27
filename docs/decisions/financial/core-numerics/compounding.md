@@ -257,7 +257,7 @@ All three conversions are implemented. Applying a continuously compounded additi
   finite-horizon bond helper recomputes day count with default context; ILB
   conversion uses a one-year error fallback and tiny-tenor/frequency repair.
   These observations do not adopt the product quote/clock/model convention.
-- [Scenario specification](../../../../finstack-quant/scenarios/src/spec.rs)
+- [Scenario specification](../../../../finstack-quant/scenarios/src/spec/types.rs)
   imports this same core Compounding enum and currently defaults RateBindingSpec's
   compounding. The [existing Python scenario wrapper](../../../../finstack-quant-py/src/bindings/scenarios/operation_spec/kinds.rs),
   [Python rate-binding constructor](../../../../finstack-quant-py/src/bindings/scenarios/operation_spec/rate_binding.rs)

@@ -160,7 +160,7 @@ Off-pillar requested tenors are shape points, not delivery targets. Where the sh
 
 ## Evidence
 
-Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs). Inline tests (`adapters/tests/curves.rs`) pin, on the off-grid ACT/365F curve, every pillar's key-rate size and realized zero-rate change for a bull steepener, a bear steepener, a twist, a front-zero steepener and the covid_2020 and gfc_2008 rate nodes, plus par-CDS quote pillars and the same-time collision rule. [Senior regression](../../../../finstack-quant/scenarios/tests/scenarios/senior_review_market_regressions.rs) requests +1 at 2Y and +2 at 4Y on linear, log-linear and cubic-Hermite volatility-index curves and checks the pillar levels 21, 21, 21.5 and 22. These are deterministic delivery checks, not economic-risk validation.
+Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/adapters/curves.rs). Inline tests (`adapters/tests/curves.rs`) pin, on the off-grid ACT/365F curve, every pillar's key-rate size and realized zero-rate change for a bull steepener, a bear steepener, a twist, a front-zero steepener and the covid_2020 and gfc_2008 rate nodes, plus par-CDS quote pillars and the same-time collision rule. [Pillar regression](../../../../finstack-quant/scenarios/tests/scenarios/market_shock_targets.rs) requests +1 at 2Y and +2 at 4Y on linear, log-linear and cubic-Hermite volatility-index curves and checks the pillar levels 21, 21, 21.5 and 22. These are deterministic delivery checks, not economic-risk validation.
 
 ## Relationship to the accepted inflation parameter boundary
 

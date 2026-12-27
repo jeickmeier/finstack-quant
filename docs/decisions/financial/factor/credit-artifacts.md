@@ -45,13 +45,13 @@ Stronger validated constructors/loaders could establish a fuller immutable invar
 
 ## Implementation and evidence
 
-- [src/credit/hierarchy.rs](../../../../finstack-quant/factor/src/credit/hierarchy.rs) — inspected implementation.
+- [src/credit/hierarchy/](../../../../finstack-quant/factor/src/credit/hierarchy/mod.rs) — inspected implementation.
 - [src/envelope.rs](../../../../finstack-quant/factor/src/envelope.rs) — inspected implementation.
 - [src/schema.rs](../../../../finstack-quant/factor/src/schema.rs) — inspected implementation.
 - [src/credit/calibration/assemble.rs](../../../../finstack-quant/factor/src/credit/calibration/assemble.rs) — inspected implementation.
 - [src/credit/calibration/calibrator.rs](../../../../finstack-quant/factor/src/credit/calibration/calibrator.rs) — inspected implementation.
 
-[src/credit/hierarchy.rs](../../../../finstack-quant/factor/src/credit/hierarchy.rs) tests locate strict/from_json validation, wrong-marker/unknown-root rejection during decoding, open diagnostics, factor-universe checks and BucketOnly conventions. [tests/factor/schema_contract.rs](../../../../finstack-quant/factor/tests/factor/schema_contract.rs) and [tests/factor/canonical_contract.rs](../../../../finstack-quant/factor/tests/factor/canonical_contract.rs) locate schema parity and exact-byte/hash fixtures. Generated examples and same-source golden artifacts are contract evidence; they are not independent financial validation.
+[src/credit/hierarchy/tests.rs](../../../../finstack-quant/factor/src/credit/hierarchy/tests.rs) locates strict/from_json validation, wrong-marker/unknown-root rejection during decoding, open diagnostics, factor-universe checks and BucketOnly conventions. [tests/factor/schema_contract.rs](../../../../finstack-quant/factor/tests/factor/schema_contract.rs) and [tests/factor/canonical_contract.rs](../../../../finstack-quant/factor/tests/factor/canonical_contract.rs) locate schema parity and exact-byte/hash fixtures. Generated examples and same-source golden artifacts are contract evidence; they are not independent financial validation.
 
 ## Follow-up tracking
 

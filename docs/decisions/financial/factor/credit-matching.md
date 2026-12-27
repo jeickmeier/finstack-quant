@@ -45,7 +45,8 @@ Explicit proxy selection supports controlled onboarding into the declared factor
 ## Implementation and evidence
 
 - [src/matching/credit.rs](../../../../finstack-quant/factor/src/matching/credit.rs) — inspected implementation.
-- [src/credit/hierarchy.rs](../../../../finstack-quant/factor/src/credit/hierarchy.rs) — inspected implementation.
+- [src/credit/factor_id.rs](../../../../finstack-quant/factor/src/credit/factor_id.rs) — inspected implementation.
+- [src/credit/hierarchy/spec.rs](../../../../finstack-quant/factor/src/credit/hierarchy/spec.rs) — inspected implementation.
 
 [src/matching/credit.rs](../../../../finstack-quant/factor/src/matching/credit.rs) includes known/unknown issuer, beta-shape, missing-tag, folded-level and ID-stability checks. [src/config.rs](../../../../finstack-quant/factor/src/config.rs) supplies duplicate-row/universe checks. These establish branching semantics; they do not establish held-out issuer accuracy for unit betas.
 
