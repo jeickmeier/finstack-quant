@@ -17,6 +17,21 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Scenario helpers that other crates share (Rust, breaking)
+
+- **`instrument_envelopes` moved** from `finstack_quant_scenarios` to
+  `finstack_quant_valuations::instruments::json_loader`, beside the loader that
+  reads the same envelopes.
+- **`MarketContext::roll_volatility_clocks`** (new) moves every volatility clock
+  dated on the opening date to a new date. The scenario time roll calls it.
+- **`math::units::checked_scale_pct`** (new) is the one percentage change with an
+  overflow and underflow check for plain numbers. Commodity price and statement
+  shocks share it.
+- **Statement rate bindings** convert the curve rate with core's
+  `Compounding::convert_rate` instead of a second copy of the formula. Across
+  171,678 rate, tenor and compounding combinations the converted rate moved by at
+  most 1.2e-13.
+
 ### Attach tags to an existing market from Python and JavaScript
 
 - **`MarketContext.set_hierarchy` (Python) and `setHierarchy` (WASM)** attach a

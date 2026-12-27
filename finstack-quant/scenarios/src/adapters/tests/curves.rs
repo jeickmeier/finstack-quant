@@ -535,14 +535,6 @@ fn commodity_single_interpolated_node_moves_every_level() {
     }
 }
 
-#[test]
-fn commodity_relative_shock_handles_exact_zero_and_underflow() {
-    assert_eq!(checked_commodity_level(70.0, -100.0).unwrap(), 0.0);
-    assert!(checked_commodity_level(f64::from_bits(1), -99.0).is_err());
-    assert!(checked_commodity_level(70.0, f64::from_bits(1)).is_err());
-    assert!(checked_commodity_level(f64::MAX, 100.0).is_err());
-}
-
 /// Solve-to-par quote-space pillar bumps for 30/360 pillars 1Y/3Y/5Y, with
 /// the number of `TenorExtrapolated` warnings.
 fn par_cds_pillar_bumps(nodes: &[(&str, f64)]) -> (Vec<(f64, f64)>, usize) {

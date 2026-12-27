@@ -70,8 +70,8 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::types::CalendarId;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 
-use crate::engine::{ApplicationReport, expand_hierarchy_operations};
-use crate::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
+use crate::engine::expand_hierarchy_operations;
+use crate::{ApplicationReport, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
 
 /// Project an instrument through a scenario and attribute the resulting P&L.
 ///

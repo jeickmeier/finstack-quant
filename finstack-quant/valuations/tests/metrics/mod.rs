@@ -6,6 +6,7 @@
 //!
 //! - `bump_config_routing` - Every finite-difference greek honours `bump_config`
 //! - `convergence` - Analytical vs finite difference Greek convergence
+//! - `credit_historical_var` - Credit-spread history recalibrates hazard curves from quotes
 //! - `determinism` - Deterministic results for identical inputs
 //! - `edge_cases` - Boundary conditions and degenerate cases
 //! - `invariants` - Property-based tests for metric invariants
@@ -25,6 +26,7 @@ pub(crate) use crate::instruments::test_support::equity_fx_options as option_sup
 
 mod bump_config_routing;
 mod convergence;
+mod credit_historical_var;
 mod determinism;
 mod edge_cases;
 mod invariants;

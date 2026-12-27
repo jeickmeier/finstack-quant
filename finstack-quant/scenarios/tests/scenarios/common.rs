@@ -16,7 +16,20 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve, Seniority};
 use finstack_quant_core::types::CurveId;
+use finstack_quant_scenarios::{OperationSpec, ScenarioSpec};
 use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
+
+/// Unnamed scenario applying `operations` in order.
+pub(crate) fn scenario(operations: Vec<OperationSpec>) -> ScenarioSpec {
+    ScenarioSpec {
+        id: "test-scenario".into(),
+        name: None,
+        description: None,
+        operations,
+        priority: 0,
+        resolution_mode: Default::default(),
+    }
+}
 
 /// Calibrate a USD senior hazard curve from par CDS spreads.
 ///

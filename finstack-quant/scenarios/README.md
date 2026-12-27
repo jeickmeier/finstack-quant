@@ -290,12 +290,9 @@ mise run rust-lint-crate -- finstack-quant-scenarios
 
 Do not invoke `cargo test` directly in this workspace — it pulls in doc tests.
 Integration suites live under [`tests/`](tests) and compile as one `scenarios`
-integration binary rooted at `tests/scenarios/main.rs` (which includes
-`canonical_contract`, `horizon_theta_parity`, `par_cds_bump`,
-`production_historical_roll_audit`, `report_serialization`,
-`schema_contract`, `senior_review_market_regressions`, `spec_validation_test`,
-`templates`, and `scenario_modules.rs` covering `engine/`,
-`hierarchy_targeting/`, `integration/`, and `shocks/`). Contract tests
+integration binary rooted at `tests/scenarios/main.rs`, which mounts one module
+per subject beside the `engine/`, `hierarchy_targeting/`, `integration/`,
+`shocks/` and `templates/` directories. Contract tests
 `canonical_contract.rs` and `schema_contract.rs` run against
 [`tests/data/canonical/`](tests/data/canonical).
 Benchmarks are documented in [`benches/README.md`](benches/README.md).

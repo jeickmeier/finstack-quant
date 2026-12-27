@@ -5,9 +5,11 @@
 
 pub(crate) mod basecorr;
 pub(crate) mod curves;
+pub(crate) mod effect;
 pub(crate) mod equity;
 pub(crate) mod fx;
 pub(crate) mod instruments;
 pub(crate) mod statements;
+pub(crate) mod structured_credit;
 pub(crate) mod time_roll;
 pub(crate) mod vol;

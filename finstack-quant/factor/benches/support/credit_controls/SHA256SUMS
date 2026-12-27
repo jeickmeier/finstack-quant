@@ -1,5 +1,5 @@
 6450f8fc27155fff2b53ca6f55af6e04194e24e0a2c1870e55cf8829358e1b93  ../credit_panel.json
-82f06078b2c95c3efe802cf24be43f8625088d6b171ed0029b26543d387d4a45  ../legacy_credit.json
+82f06078b2c95c3efe802cf24be43f8625088d6b171ed0029b26543d387d4a45  ../../../tests/data/legacy_credit.json
 eaf564a6cf73fc8021de6001b0caf96b4db6293448c2e5734f745cc1ebeb8255  ../credit_t1.json
 6e88d968399ae1dc73c21fb3c02f53881d14115d3a52ee2d865be20fa47a75ae  ../../../tests/data/dominant_credit.json
 19548830e1d6226bd713631317304394ff50de25e9ab6efa2b5698ecc674d310  distinct_off50.json

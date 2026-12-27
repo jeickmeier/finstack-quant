@@ -462,6 +462,57 @@ fn par_cds_bump_rejects_uncalibrated_hazard_curve() {
 }
 
 #[test]
+fn par_cds_shock_rejects_an_uncalibrated_curve_at_every_recovery() {
+    use finstack_quant_core::market_data::bumps::{BumpSpec, Bumpable};
+    let origin = date!(2025 - 01 - 02);
+    for recovery in [0.0, 0.4, 0.8] {
+        let curve = HazardCurve::builder("ACME-HZD")
+            .base_date(origin)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(recovery)
+            .knots([(1.0, 0.02), (5.0, 0.02)])
+            .build()
+            .expect("hazard");
+
+        // Direct intensity bumps shift hazard intensity directly (+10bp = +0.001)
+        // independent of recovery rate, never scaling by 1/(1-R).
+        let direct = curve
+            .apply_bump(BumpSpec::parallel_bp(10.0))
+            .expect("direct intensity bump");
+        let direct_rate = direct.hazard_rate(5.0).expect("hazard rate");
+        assert!(
+            (direct_rate - 0.021).abs() < 1e-12,
+            "R={recovery}: direct intensity bump should add 0.001, got {direct_rate}"
+        );
+
+        let mut market = MarketContext::new()
+            .insert(curve)
+            .expect("insert market curve");
+        let spec = ScenarioSpec {
+            id: "spread-units".into(),
+            operations: vec![OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "ACME-HZD".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 10.0,
+            }],
+            ..Default::default()
+        };
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of: origin,
+        };
+        assert!(
+            ScenarioEngine::default().apply(&spec, &mut ctx).is_err(),
+            "R={recovery}: ParCDS spread shock must fail closed without a calibration recipe"
+        );
+    }
+}
+
+#[test]
 fn default_engine_solves_to_par_without_explicit_provider_wiring() {
     use finstack_quant_calibration::api::{engine, schema::CalibrationEnvelope};
     let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(

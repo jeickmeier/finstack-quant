@@ -11,6 +11,7 @@ use crate::FxHashMap;
 use std::sync::Arc;
 
 use super::MarketContext;
+use crate::dates::{Date, VolatilityClock};
 
 impl MarketContext {
     /// Condition all term structures in this context to `reference_date`.
@@ -112,6 +113,66 @@ impl MarketContext {
         })
     }
 
+    /// Re-anchor every volatility clock that starts on `from_date` to `to_date`.
+    ///
+    /// Covers strike surfaces, volatility cubes and FX delta surfaces. The
+    /// quotes, expiry axes, day count and calendar context stay unchanged, so a
+    /// quoted expiry keeps its distance from the clock's reference date. A clock
+    /// anchored on any other date and an object without a clock are left alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `from_date` - Reference date a clock must hold to be re-anchored,
+    ///   normally the opening valuation date.
+    /// * `to_date` - New reference date, normally the rolled valuation date.
+    ///
+    /// # Errors
+    ///
+    /// Returns the clock's construction error when its day count and context do
+    /// not accept `to_date`; the context is then unchanged.
+    pub fn roll_volatility_clocks(&mut self, from_date: Date, to_date: Date) -> crate::Result<()> {
+        let roll = |clock: Option<&VolatilityClock>| {
+            clock
+                .filter(|clock| clock.get_reference_date() == from_date)
+                .map(|clock| {
+                    VolatilityClock::new(
+                        to_date,
+                        clock.get_day_count(),
+                        clock.get_context().clone(),
+                    )
+                })
+                .transpose()
+        };
+        let mut surfaces = Vec::new();
+        for (_, surface) in self.surfaces_iter() {
+            if let Some(clock) = roll(surface.expiry_clock())? {
+                surfaces.push(surface.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        let mut cubes = Vec::new();
+        for (_, cube) in self.vol_cubes_iter() {
+            if let Some(clock) = roll(cube.expiry_clock())? {
+                cubes.push(cube.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        let mut fx_surfaces = Vec::new();
+        for (_, surface) in self.fx_delta_vol_surfaces_iter() {
+            if let Some(clock) = roll(surface.expiry_clock())? {
+                fx_surfaces.push(surface.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        for surface in surfaces {
+            self.insert_surface_mut(surface);
+        }
+        for cube in cubes {
+            self.insert_vol_cube_mut(cube);
+        }
+        for surface in fx_surfaces {
+            self.insert_fx_delta_vol_surface_mut(surface);
+        }
+        Ok(())
+    }
+
     fn condition_with(
         &self,
         reference_date: crate::dates::Date,
@@ -154,7 +215,8 @@ impl MarketContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::DayCount;
+    use crate::dates::{DayCount, DayCountContextState};
+    use crate::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
     use crate::market_data::term_structures::DiscountCurve;
     use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
     use time::macros::date;
@@ -168,6 +230,49 @@ mod tests {
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve")
+    }
+
+    #[test]
+    fn roll_volatility_clocks_moves_only_clocks_on_the_opening_date() {
+        let opening = date!(2026 - 05 - 01);
+        let rolled = date!(2026 - 06 - 01);
+        let other = date!(2026 - 04 - 01);
+        let surface = |id: &str| {
+            VolSurface::flat(
+                id,
+                0.20,
+                VolSurfaceAxis::Strike,
+                VolQuoteType::BlackLognormal,
+            )
+            .expect("surface")
+        };
+        let clock = |reference| {
+            VolatilityClock::new(
+                reference,
+                DayCount::Act365F,
+                DayCountContextState::default(),
+            )
+            .expect("clock")
+        };
+        let mut market = MarketContext::new()
+            .insert_surface(surface("OPENING").with_expiry_clock(clock(opening)))
+            .insert_surface(surface("OTHER").with_expiry_clock(clock(other)))
+            .insert_surface(surface("UNDATED"));
+
+        market
+            .roll_volatility_clocks(opening, rolled)
+            .expect("roll clocks");
+
+        let reference = |id: &str| {
+            market
+                .get_surface(id)
+                .expect("surface")
+                .expiry_clock()
+                .map(VolatilityClock::get_reference_date)
+        };
+        assert_eq!(reference("OPENING"), Some(rolled));
+        assert_eq!(reference("OTHER"), Some(other));
+        assert_eq!(reference("UNDATED"), None);
     }
 
     #[test]

@@ -11,8 +11,8 @@
 //! still applies. A shock of exactly -100% is accepted and sets the selected
 //! vols to zero; below -100% is rejected.
 
-use crate::engine::ExecutionContext;
-use crate::engine::ScenarioEffect;
+use super::effect::ScenarioEffect;
+use crate::context::ExecutionContext;
 use crate::error::{Error, Result};
 use crate::warning::Warning;
 use finstack_quant_core::dates::{BusinessDayConvention, Tenor, calendar_by_id_strict};
@@ -136,7 +136,6 @@ pub(crate) fn vol_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::ExecutionContext;
     use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, VolatilityClock};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::surfaces::{

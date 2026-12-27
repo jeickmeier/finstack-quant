@@ -2,6 +2,8 @@
 
 pub mod calibration;
 pub mod decomposition;
+/// Canonical names of the generic and bucket credit factors.
+pub(crate) mod factor_id;
 mod forecast;
 pub mod hierarchy;
 mod peel;

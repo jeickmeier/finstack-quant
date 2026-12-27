@@ -1,36 +1,10 @@
 use super::*;
 use crate::credit::hierarchy::{
-    AdderVolSource, IssuerBetaMode, IssuerBetaRow, IssuerBetas, IssuerTags,
+    AdderVolSource, HierarchyDimension, IssuerBetaMode, IssuerBetaRow, IssuerBetas, IssuerTags,
 };
 use crate::{DependencyType, MarketDependency};
 use finstack_quant_core::types::{Attributes, CurveId, IssuerId};
 use std::collections::BTreeMap;
-
-#[test]
-fn parse_bucket_factor_id_inverts_format() {
-    let id = FactorId::new("credit::level2::Rating.Region.Sector::IG.EU.FIN");
-    assert_eq!(parse_bucket_factor_id(&id), Some((2, "IG.EU.FIN")));
-    assert_eq!(
-        three_level_spec().parse_bucket_factor_id(&id),
-        Some((2, "IG.EU.FIN"))
-    );
-    let wrong_path = FactorId::new("credit::level2::Sector.Region.Rating::IG.EU.FIN");
-    assert_eq!(three_level_spec().parse_bucket_factor_id(&wrong_path), None);
-    for bad in [
-        CREDIT_GENERIC_FACTOR_ID,
-        "credit::levelX::Rating::IG",
-        "credit::level0::Rating",
-        "rates::level0::Rating::IG",
-        "credit::level00::Rating::IG",
-        "credit::level1::Rating::IG.EU",
-        "credit::level1::Rating.Region::IG",
-        "credit::level1::Rating.Region::IG. ",
-        "credit::level0::Rating::IG::A",
-        "credit::level0::Rating:::IG",
-    ] {
-        assert_eq!(parse_bucket_factor_id(&FactorId::new(bad)), None, "{bad}");
-    }
-}
 
 fn three_level_spec() -> CreditHierarchySpec {
     CreditHierarchySpec {

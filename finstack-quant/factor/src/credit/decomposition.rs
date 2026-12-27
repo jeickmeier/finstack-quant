@@ -619,7 +619,7 @@ pub fn decompose_levels(
     }
     let axis: BTreeSet<_> = model.config.covariance.factor_ids().iter().collect();
     if !axis.contains(&crate::FactorId::new(
-        crate::matching::CREDIT_GENERIC_FACTOR_ID,
+        super::factor_id::CREDIT_GENERIC_FACTOR_ID,
     )) {
         return Err(DecompositionError::ModelInconsistent {
             reason: "undeclared generic credit factor".into(),
@@ -689,7 +689,7 @@ pub fn decompose_levels(
             })?;
         for (k, path) in paths.iter().enumerate() {
             if !resolved.folded[k]
-                && crate::matching::bucket_factor_id_from_path(&model.hierarchy, k, path)
+                && super::factor_id::bucket_factor_id_from_path(&model.hierarchy, k, path)
                     .is_none_or(|id| !axis.contains(&id))
             {
                 let reason =

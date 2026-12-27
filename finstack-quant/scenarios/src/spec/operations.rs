@@ -786,6 +786,17 @@ impl OperationSpec {
         )
     }
 
+    /// Whether this operation changes the statement model and so waits until
+    /// every market operation has applied.
+    pub(crate) fn is_statement(&self) -> bool {
+        matches!(
+            self,
+            Self::StmtForecastPercent { .. }
+                | Self::StmtForecastAssign { .. }
+                | Self::RateBinding { .. }
+        )
+    }
+
     /// Whether this operation can replace or mutate portfolio instruments.
     ///
     /// # Returns

@@ -1,7 +1,7 @@
 # Credit calibration benchmark controls
 
 These fixed arrays were prepared offline from the decimal observations in
-[credit_panel.json](../credit_panel.json), [legacy_credit.json](../legacy_credit.json),
+[credit_panel.json](../credit_panel.json), [legacy_credit.json](../../../tests/data/legacy_credit.json),
 [credit_t1.json](../credit_t1.json) and
 [dominant_credit.json](../../../tests/data/dominant_credit.json).
 [SHA256SUMS](SHA256SUMS) records the bytes of the inputs and references.
