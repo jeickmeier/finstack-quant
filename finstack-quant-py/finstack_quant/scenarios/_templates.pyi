@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from finstack_quant.core.table import ArrowTable
 
+from finstack_quant.scenarios._operation_spec.kinds import CurveKind
+from finstack_quant.scenarios._operation_spec.spec import OperationSpec
 from finstack_quant.scenarios._spec import ScenarioSpec, ScenarioValidationReport, TemplateMetadata
 
 def compose_scenarios(specs: list[ScenarioSpec]) -> ScenarioSpec:

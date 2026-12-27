@@ -275,8 +275,8 @@ impl ApplicationReport {
 
     /// Project the nonfatal warnings, one row per warning, in emission order.
     ///
-    /// Columns: `kind` (the warning's wire tag, see [`Warning::kind`]),
-    /// `target` (the identifier it is about, see [`Warning::target`]; null
+    /// Columns: `kind` (the warning's wire tag, see [`Warning::kind`](crate::Warning::kind)),
+    /// `target` (the identifier it is about, see [`Warning::target`](crate::Warning::target); null
     /// when it names no single object) and `message` (its display text).
     ///
     /// # Errors
