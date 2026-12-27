@@ -2503,7 +2503,7 @@
       "pairwiseOpValues",
       "panelTransformResultGetColumn",
       "riskScaledWeights",
-      "rollingRegressionResidual",
+      "rollingRegression",
       "timeSeriesOpParamKeys",
       "timeSeriesOpValues",
       "transformCrossSectional",
@@ -2522,7 +2522,7 @@
   "features.riskScaledWeights": {
     "kind": "function"
   },
-  "features.rollingRegressionResidual": {
+  "features.rollingRegression": {
     "kind": "function"
   },
   "features.transformTimeseries": {

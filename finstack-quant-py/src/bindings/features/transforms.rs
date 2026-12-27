@@ -1,7 +1,11 @@
 //! Row-aligned panel feature transform Python functions.
 
 use super::ops::{PyCrossSectionalOp, PyPairwiseOp, PyTimeSeriesOp};
-use super::parse::{extract_columns, extract_keys, extract_op, extract_opt_f64_vec, parse_params};
+use super::panel::PyPanelTransformResult;
+use super::parse::{
+    extract_columns, extract_keys, extract_named_columns, extract_op, extract_opt_f64_vec,
+    parse_params,
+};
 use crate::errors::core_to_py;
 use finstack_quant_features::{CrossSectionalOp, PairwiseOp, TimeSeriesOp};
 use pyo3::prelude::*;

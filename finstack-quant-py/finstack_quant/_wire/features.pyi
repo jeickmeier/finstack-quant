@@ -40,7 +40,7 @@ CrossSectionalOp: TypeAlias = (
 Supported cross-sectional transform operation.
 """
 
-PairwiseOp: TypeAlias = _host_PairwiseOp | Literal["rolling_cov", "rolling_corr", "rolling_beta"]
+PairwiseOp: TypeAlias = _host_PairwiseOp | Literal["rolling_cov", "rolling_corr", "rolling_beta", "ewma_corr"]
 """
 Supported pairwise rolling time-series transform operation.
 """
@@ -72,16 +72,16 @@ class PanelOperationCrossSectional(TypedDict):
 
 class PanelTransformColumn(TypedDict):
     """
-    A named output column from a panel transform pipeline.
+    A named column aligned to the rows of a panel.
     """
 
     name: str
     """
-    Output column name.
+    Column name.
     """
     values: list[float | None]
     """
-    Output values aligned to the input `values` column.
+    Values aligned to the input `values` column.
     """
 
 class PanelTransformResultDict(TypedDict):
@@ -104,6 +104,7 @@ TimeSeriesOp: TypeAlias = (
         "rolling_min",
         "rolling_max",
         "rolling_zscore",
+        "rolling_robust_zscore",
         "rolling_rank",
         "rolling_quantile",
         "rolling_skew",

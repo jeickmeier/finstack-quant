@@ -54,7 +54,12 @@
     },
     {
       "const": "rolling_zscore",
-      "description": "Z-score of the current value against the trailing sample mean/std.",
+      "description": "Z-score of the current value against the trailing sample mean/std.\n\nThe window holds the current value, so a score cannot pass\n`(n - 1) / sqrt(n)` for `n` values: 2.04 for 6, and 3 needs 11.",
+      "type": "string"
+    },
+    {
+      "const": "rolling_robust_zscore",
+      "description": "Distance of the current value from the trailing median, in\nnormal-consistent median absolute deviations. `None` when more than half\nof a varying window holds one value.",
       "type": "string"
     },
     {
@@ -119,7 +124,7 @@
     },
     {
       "const": "ewma_zscore",
-      "description": "Return z-score against shared EWMA mean/variance (`span` required).",
+      "description": "Return z-score against shared EWMA mean/variance (`span` required).\n\nThe mean and variance include the current return, so a score cannot pass\n`sqrt((1 - alpha) / alpha)`: 1.58 at span 6.",
       "type": "string"
     }
   ],

@@ -60,12 +60,12 @@ for (const item of reference.cases) {
       return;
     }
     const tolerance = reference.tolerance[item.function];
-    const wrap = values => [{ name: 'y', values }];
+    const wrap = (values) => [{ name: 'y', values }];
     const actual = item.result ? run(item).columns : wrap(run(item));
     const target = item.result ?? wrap(item.y);
     assert.deepEqual(
-      actual.map(column => column.name),
-      target.map(column => column.name)
+      actual.map((column) => column.name),
+      target.map((column) => column.name)
     );
     target.forEach((column, at) => compare(actual[at].values, column.values, tolerance));
   });
