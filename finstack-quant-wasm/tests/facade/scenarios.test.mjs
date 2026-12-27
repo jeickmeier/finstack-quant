@@ -736,7 +736,13 @@ test('built-in templates round-trip through build, component and validate', () =
       assert.equal(scenarios.buildTemplateComponent(id, component).id, component);
     }
   }
-  assert.throws(() => scenarios.buildFromTemplate('no-such-template'));
+  const isNotFound = (error) =>
+    error instanceof Error && error.name === 'FinstackError' && error.kind === 'not_found';
+  assert.throws(() => scenarios.buildFromTemplate('no-such-template'), isNotFound);
+  assert.throws(
+    () => scenarios.buildTemplateComponent('gfc_2008', 'no-such-component'),
+    isNotFound
+  );
 });
 
 test('scenarioSpecRetarget binds template placeholders and keeps unbound ones', () => {

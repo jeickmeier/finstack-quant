@@ -362,6 +362,7 @@ pub struct AppliedShock {
 /// assert_eq!(report.days, 31);
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RollForwardReport {
     /// Original as-of date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]

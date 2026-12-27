@@ -78,6 +78,22 @@ pub enum Error {
     /// Invalid time period.
     #[error("Invalid time period: {0}")]
     InvalidPeriod(String),
+
+    /// Unknown built-in scenario template identifier.
+    #[error("Unknown template: '{template_id}'")]
+    TemplateNotFound {
+        /// Identifier of the missing template.
+        template_id: String,
+    },
+
+    /// Unknown component identifier within a registered scenario template.
+    #[error("Unknown component '{component_id}' in template '{template_id}'")]
+    TemplateComponentNotFound {
+        /// Identifier of the parent template.
+        template_id: String,
+        /// Identifier of the missing component.
+        component_id: String,
+    },
 }
 
 impl Error {
@@ -85,8 +101,10 @@ impl Error {
     /// the `From<Error> for finstack_quant_core::Error` fold.
     ///
     /// Wrapped `Core` and `Statements` errors keep their own kind.
-    /// `MarketDataNotFound`, `NodeNotFound`, `TenorNotFound` are not-found errors, `Internal` a computation
-    /// error, and every other variant a validation error.
+    /// `MarketDataNotFound`, `NodeNotFound`, `TenorNotFound`,
+    /// `TemplateNotFound`, and `TemplateComponentNotFound` are not-found
+    /// errors, `Internal` a computation error, and every other variant a
+    /// validation error.
     #[must_use]
     pub fn kind(&self) -> finstack_quant_core::ErrorKind {
         use finstack_quant_core::ErrorKind;
@@ -95,7 +113,9 @@ impl Error {
             Error::Statements(error) => error.kind(),
             Error::MarketDataNotFound { .. }
             | Error::NodeNotFound { .. }
-            | Error::TenorNotFound { .. } => ErrorKind::NotFound,
+            | Error::TenorNotFound { .. }
+            | Error::TemplateNotFound { .. }
+            | Error::TemplateComponentNotFound { .. } => ErrorKind::NotFound,
             Error::Internal(_) => ErrorKind::Computation,
             Error::MissingStatementModel { .. }
             | Error::Validation(_)
@@ -106,9 +126,11 @@ impl Error {
 }
 
 impl From<Error> for finstack_quant_core::Error {
-    /// Lookup misses (`MarketDataNotFound`, `NodeNotFound`, `TenorNotFound`) map to core's `InputError::NotFound` so they keep
-    /// `ErrorKind::NotFound` (and therefore `KeyError` in Python); `Internal`
-    /// stays `Internal`; everything else becomes a validation error.
+    /// Lookup misses (`MarketDataNotFound`, `NodeNotFound`, `TenorNotFound`,
+    /// `TemplateNotFound`, `TemplateComponentNotFound`) map to core's
+    /// `InputError::NotFound` so they keep `ErrorKind::NotFound` (and therefore
+    /// `KeyError` in Python); `Internal` stays `Internal`; everything else
+    /// becomes a validation error.
     fn from(err: Error) -> Self {
         use finstack_quant_core::InputError;
         match err {
@@ -126,6 +148,15 @@ impl From<Error> for finstack_quant_core::Error {
                     id: format!("{tenor} in {curve_id}"),
                 })
             }
+            Error::TemplateNotFound { template_id } => {
+                finstack_quant_core::Error::Input(InputError::NotFound { id: template_id })
+            }
+            Error::TemplateComponentNotFound {
+                template_id,
+                component_id,
+            } => finstack_quant_core::Error::Input(InputError::NotFound {
+                id: format!("{template_id}/{component_id}"),
+            }),
             other => finstack_quant_core::Error::Validation(other.to_string()),
         }
     }
@@ -154,6 +185,13 @@ mod tests {
             Error::TenorNotFound {
                 tenor: "7Y".into(),
                 curve_id: "USD-OIS".into(),
+            },
+            Error::TemplateNotFound {
+                template_id: "missing".into(),
+            },
+            Error::TemplateComponentNotFound {
+                template_id: "gfc_2008".into(),
+                component_id: "missing".into(),
             },
         ] {
             let core: finstack_quant_core::Error = err.into();

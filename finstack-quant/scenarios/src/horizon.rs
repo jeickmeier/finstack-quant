@@ -121,6 +121,25 @@ pub struct HorizonBreakeven {
     pub result: HorizonResult,
 }
 
+impl HorizonBreakeven {
+    /// Project the breakeven shift and its horizon result into one table row.
+    ///
+    /// Prepends `shift_bp` (basis points at which horizon P&L is zero) before
+    /// the columns of [`HorizonResult::to_table`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the columns cannot form an envelope.
+    pub fn to_table(&self) -> finstack_quant_core::Result<TableEnvelope> {
+        let mut columns = vec![TableColumn::new(
+            "shift_bp",
+            TableColumnData::Float64(vec![self.shift_bp]),
+        )];
+        columns.extend(self.result.to_table()?.columns);
+        TableEnvelope::new(columns, Default::default())
+    }
+}
+
 /// Find the parallel curve move that makes an instrument's horizon P&L zero.
 ///
 /// Appends `shift`, with its size replaced by the trial size, to the

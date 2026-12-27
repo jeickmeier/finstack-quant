@@ -14219,7 +14219,7 @@ export interface ScenariosNamespace {
    * Returns a structured `ScenarioSpec` object.
    * @param templateId - Identifier of a built-in scenario template in the embedded registry.
    * @returns Validated scenario specification from the built-in template.
-   * @throws FinstackError for a failure to load the embedded registry, an unknown `templateId`, a template whose resolved scenario fails validation, or failure to serialize the scenario.
+   * @throws FinstackError with kind `"not_found"` for an unknown `templateId`, or for a failure to load the embedded registry, a template whose resolved scenario fails validation, or failure to serialize the scenario.
    */
   readonly buildFromTemplate: typeof wasm.buildFromTemplate;
   /**
@@ -14227,7 +14227,7 @@ export interface ScenariosNamespace {
    * @param templateId - Identifier of a built-in scenario template in the embedded registry.
    * @param componentId - Identifier of a component within the selected composite template.
    * @returns Validated structured scenario specification for the selected component.
-   * @throws FinstackError for a failure to load the embedded registry, an unknown `templateId` or `componentId`, a component scenario that fails validation, or failure to serialize the scenario.
+   * @throws FinstackError with kind `"not_found"` for an unknown `templateId` or `componentId`, or for a failure to load the embedded registry, a component scenario that fails validation, or failure to serialize the scenario.
    */
   readonly buildTemplateComponent: typeof wasm.buildTemplateComponent;
   /**

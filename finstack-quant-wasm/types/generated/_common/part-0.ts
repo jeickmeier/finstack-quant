@@ -8466,7 +8466,6 @@ export interface RollForwardReport {
   total_carry: {
     [k: string]: Money;
   };
-  [k: string]: unknown;
 }
 /**
  * Asian option instrument.

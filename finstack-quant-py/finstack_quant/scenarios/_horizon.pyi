@@ -482,6 +482,79 @@ class HorizonBreakeven(_FactoryOnly):
         """
         ...
 
+    def to_arrow(self) -> ArrowTable:
+        """
+        Export the horizon breakeven as a single-row Arrow table.
+
+        Prepends ``shift_bp`` (basis points at which horizon P&L is zero)
+        before the columns of :meth:`HorizonResult.to_arrow`.
+
+        Returns
+        -------
+        ArrowTable
+            One-row breakeven summary table.
+
+        Raises
+        ------
+        ValueError
+            If the underlying Arrow record batch cannot be built.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Export the horizon breakeven as a single-row pandas ``DataFrame``.
+
+        Prepends ``shift_bp`` (basis points at which horizon P&L is zero)
+        before the columns of :meth:`HorizonResult.to_pandas`.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One-row breakeven summary frame.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Export the horizon breakeven as a single-row ``polars.DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            One-row Polars DataFrame constructed via the Arrow PyCapsule interface.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Export the horizon breakeven as a single-row ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            Zero-copy table built through the Arrow PyCapsule interface.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
+    def __arrow_c_schema__(self) -> Any: ...
+    def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
         """Serialize the horizon breakeven to its canonical JSON wire document.
 

@@ -92,7 +92,9 @@ impl TemplateRegistry {
     fn entry(&self, template_id: &str) -> Result<&RegisteredTemplate> {
         self.entries
             .get(template_id)
-            .ok_or_else(|| Error::Validation(format!("Unknown template: '{template_id}'")))
+            .ok_or_else(|| Error::TemplateNotFound {
+                template_id: template_id.to_string(),
+            })
     }
 
     /// Build a registered scenario template by identifier.
@@ -107,7 +109,7 @@ impl TemplateRegistry {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when `template_id` is unknown.
+    /// Returns [`Error::TemplateNotFound`] when `template_id` is unknown.
     fn build(&self, template_id: &str) -> Result<ScenarioSpec> {
         Ok(self.entry(template_id)?.composite.clone())
     }
@@ -127,16 +129,16 @@ impl TemplateRegistry {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when either identifier is unknown.
+    /// Returns [`Error::TemplateNotFound`] when `template_id` is unknown or
+    /// [`Error::TemplateComponentNotFound`] when `component_id` is unknown.
     fn build_component(&self, template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
         self.entry(template_id)?
             .components
             .get(component_id)
             .cloned()
-            .ok_or_else(|| {
-                Error::Validation(format!(
-                    "Unknown component '{component_id}' in template '{template_id}'"
-                ))
+            .ok_or_else(|| Error::TemplateComponentNotFound {
+                template_id: template_id.to_string(),
+                component_id: component_id.to_string(),
             })
     }
 
@@ -159,8 +161,8 @@ impl TemplateRegistry {
 ///
 /// # Errors
 ///
-/// Returns an error when the embedded templates fail to load or the identifier
-/// is unknown.
+/// Returns [`Error::TemplateNotFound`] when `template_id` is unknown, or a
+/// parse/validation error when the embedded templates fail to load.
 pub fn build_from_template(template_id: &str) -> Result<ScenarioSpec> {
     TemplateRegistry::embedded_builtins()?.build(template_id)
 }
@@ -174,8 +176,9 @@ pub fn build_from_template(template_id: &str) -> Result<ScenarioSpec> {
 ///
 /// # Errors
 ///
-/// Returns an error when the embedded templates fail to load or either identifier
-/// is unknown.
+/// Returns [`Error::TemplateNotFound`] when `template_id` is unknown,
+/// [`Error::TemplateComponentNotFound`] when `component_id` is unknown, or a
+/// parse/validation error when the embedded templates fail to load.
 pub fn build_template_component(template_id: &str, component_id: &str) -> Result<ScenarioSpec> {
     TemplateRegistry::embedded_builtins()?.build_component(template_id, component_id)
 }
@@ -528,10 +531,32 @@ mod tests {
 
     #[test]
     fn registry_build_operations_reject_unknown_ids() {
+        use crate::Error;
+        use finstack_quant_core::ErrorKind;
+
         let registry = registry_with_templates();
 
-        assert!(registry.build("missing").is_err());
-        assert!(registry.build_component("hybrid_shock", "missing").is_err());
+        let Err(template_err) = registry.build("missing") else {
+            panic!("missing template must fail");
+        };
+        assert!(
+            matches!(&template_err, Error::TemplateNotFound { template_id } if template_id == "missing"),
+            "{template_err}"
+        );
+        assert_eq!(template_err.kind(), ErrorKind::NotFound);
+
+        let Err(component_err) = registry.build_component("hybrid_shock", "missing") else {
+            panic!("missing component must fail");
+        };
+        assert!(
+            matches!(
+                &component_err,
+                Error::TemplateComponentNotFound { template_id, component_id }
+                if template_id == "hybrid_shock" && component_id == "missing"
+            ),
+            "{component_err}"
+        );
+        assert_eq!(component_err.kind(), ErrorKind::NotFound);
     }
 
     #[test]

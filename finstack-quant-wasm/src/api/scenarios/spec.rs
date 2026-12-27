@@ -91,7 +91,7 @@ pub fn list_builtin_template_metadata() -> Result<JsValue, JsValue> {
 /// Returns a structured `ScenarioSpec` object.
 /// @param templateId - Identifier of a built-in scenario template in the embedded registry.
 /// @returns Validated scenario specification from the built-in template.
-/// @throws FinstackError for a failure to load the embedded registry, an unknown `templateId`, a template whose resolved scenario fails validation, or failure to serialize the scenario.
+/// @throws FinstackError with kind `"not_found"` for an unknown `templateId`, or for a failure to load the embedded registry, a template whose resolved scenario fails validation, or failure to serialize the scenario.
 #[wasm_bindgen(js_name = buildFromTemplate, unchecked_return_type = "ScenarioSpec")]
 pub fn build_from_template(
     #[wasm_bindgen(js_name = "templateId", unchecked_param_type = "string")] template_id: JsValue,
@@ -105,7 +105,7 @@ pub fn build_from_template(
 /// @param templateId - Identifier of a built-in scenario template in the embedded registry.
 /// @param componentId - Identifier of a component within the selected composite template.
 /// @returns Validated structured scenario specification for the selected component.
-/// @throws FinstackError for a failure to load the embedded registry, an unknown `templateId` or `componentId`, a component scenario that fails validation, or failure to serialize the scenario.
+/// @throws FinstackError with kind `"not_found"` for an unknown `templateId` or `componentId`, or for a failure to load the embedded registry, a component scenario that fails validation, or failure to serialize the scenario.
 #[wasm_bindgen(js_name = buildTemplateComponent, unchecked_return_type = "ScenarioSpec")]
 pub fn build_template_component(
     #[wasm_bindgen(js_name = "templateId", unchecked_param_type = "string")] template_id: JsValue,

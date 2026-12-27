@@ -138,8 +138,10 @@ def build_from_template(template_id: str) -> ScenarioSpec:
 
     Raises
     ------
-    ValueError
+    KeyError
         If ``template_id`` is not found in the registry.
+    ValueError
+        If the built-in template catalog cannot be loaded or validated.
 
     Examples
     --------
@@ -167,8 +169,10 @@ def build_template_component(template_id: str, component_id: str) -> ScenarioSpe
 
     Raises
     ------
-    ValueError
+    KeyError
         If ``template_id`` or ``component_id`` is not found.
+    ValueError
+        If the built-in template catalog cannot be loaded or validated.
 
     Examples
     --------

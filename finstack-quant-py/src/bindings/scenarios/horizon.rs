@@ -189,6 +189,18 @@ wire_methods!(
     module = "finstack_quant.scenarios._horizon"
 );
 
+impl PyHorizonBreakeven {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+
+tabular_methods!(
+    PyHorizonBreakeven,
+    "HorizonBreakeven",
+    module = "finstack_quant.scenarios._horizon"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "horizon_breakeven")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market, as_of, scenario, shift, config = None, calendar_id = None))]
