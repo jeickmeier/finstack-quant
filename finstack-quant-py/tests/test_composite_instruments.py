@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import FxMatrix, MarketContext
 from finstack_quant.core.money import Money
@@ -212,6 +213,12 @@ def test_portfolio_primitive_exposures_net_composite_legs_against_direct_positio
     assert sorted(paths["position_id"].tolist()) == ["P-COMPOSITE", "P-COMPOSITE", "P-DIRECT"]
     restored = PortfolioPrimitiveExposureReport.from_json(report.to_json())
     assert restored.to_json() == report.to_json()
+
+    wire = json.loads(report.to_json())
+    assert report.paths == wire["paths"]
+    assert report.aggregates == wire["aggregates"]
+    assert primitive_exposures(book, market, [], config=FinstackConfig()).to_json() == report.to_json()
+    assert primitive_exposures(book, market, [], FinstackConfig()).to_json() == report.to_json()
 
     with pytest.raises(PortfolioError, match="non-additive"):
         primitive_exposures(book, market, ["ytm"])

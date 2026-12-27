@@ -18,7 +18,8 @@
 #![doc(test(attr(allow(clippy::expect_used))))]
 
 //! Portfolio construction, valuation, metrics, attribution, scenarios, and
-//! optimization on top of `finstack-quant-core` instruments.
+//! optimization on top of `finstack-quant-core` market data and
+//! `finstack-quant-valuations` instruments.
 //!
 //! # Quick Start
 //!

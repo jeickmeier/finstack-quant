@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import array
+from collections import UserDict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+import itertools
 import json
 from pathlib import Path
 import pickle
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
+import polars as pl
+import pyarrow as pa
 import pytest
 
 from finstack_quant import portfolio
@@ -78,6 +86,12 @@ def test_credit_allocation_rejects_stale_facilities_and_invalid_records() -> Non
         portfolio.credit_allocation({**_credit_book(), "unexpected": 1})
     with pytest.raises(TypeError):
         portfolio.credit_allocation(json.dumps(spec))
+
+    readonly_spec = MappingProxyType({
+        **_credit_book(),
+        "limits": MappingProxyType(_credit_book()["limits"]),
+    })
+    assert portfolio.credit_allocation(readonly_spec).to_json() == portfolio.credit_allocation(_credit_book()).to_json()
 
 
 def test_empty_numpy_covariance_matches_empty_rows_without_aborting_python() -> None:
@@ -167,7 +181,7 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
     }
 
     wire_result = allocate_weights(spec).to_json()
-    with pytest.raises(TypeError, match="spec must be a list, a dict or a DataFrame, not a string"):
+    with pytest.raises(TypeError, match="spec must be a WeightAllocationSpec or mapping"):
         allocate_weights(json.dumps(spec))
     request = WeightAllocationSpec(
         "inverse_volatility",
@@ -473,3 +487,365 @@ def test_malformed_1d_covariance_values_raises_value_error() -> None:
     risk = _CASES["risk_initial"]["request"]
     with pytest.raises(ValueError, match=r"covariance\.values"):
         allocate_weights({**risk, "covariance": {**risk["covariance"], "values": [1.0, 2.0]}})
+
+
+class _ReadOnlyMapping(Mapping[str, Any]):
+    def __init__(self, data: Mapping[str, Any]) -> None:
+        self._data = dict(data)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._data[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+
+class _FakeList(list[Any]):
+    """List subclass advertising a huge length without allocating elements."""
+
+    def __init__(self, fake_len: int) -> None:
+        super().__init__()
+        self._fake_len = fake_len
+        self.iterated = False
+
+    def __len__(self) -> int:
+        return self._fake_len
+
+    def __iter__(self) -> Iterator[Any]:
+        self.iterated = True
+        return iter(())
+
+
+def test_allocate_weights_and_credit_allocation_accept_general_mappings_and_reject_invalid_inputs() -> None:
+    inverse = _CASES["inverse_subnormal"]["request"]
+    expected_inverse = allocate_weights(inverse).to_json()
+
+    nested_proxy = MappingProxyType({
+        **inverse,
+        "sample": MappingProxyType(inverse["sample"]),
+        "strategies": [MappingProxyType(row) for row in inverse["strategies"]],
+    })
+    assert allocate_weights(nested_proxy).to_json() == expected_inverse
+    assert allocate_weights(UserDict(inverse)).to_json() == expected_inverse
+    assert allocate_weights(_ReadOnlyMapping(inverse)).to_json() == expected_inverse
+
+    risk = _CASES["risk_initial"]["request"]
+    expected_risk = allocate_weights(risk).to_json()
+    risk_proxy = MappingProxyType({
+        **risk,
+        "covariance": MappingProxyType(risk["covariance"]),
+        "risk_budget_controls": MappingProxyType(risk["risk_budget_controls"]),
+    })
+    assert allocate_weights(risk_proxy).to_json() == expected_risk
+
+    credit_spec = _credit_book()
+    expected_credit = portfolio.credit_allocation(credit_spec).to_json()
+    assert portfolio.credit_allocation(UserDict(credit_spec)).to_json() == expected_credit
+    assert portfolio.credit_allocation(_ReadOnlyMapping(credit_spec)).to_json() == expected_credit
+
+    bad_inputs: list[Any] = [123, None, [], (), json.dumps(inverse)]
+    for bad in bad_inputs:
+        with pytest.raises(TypeError, match="spec must be a WeightAllocationSpec or mapping"):
+            allocate_weights(bad)
+
+    cyclic_dict: dict[str, Any] = {}
+    cyclic_dict["self"] = cyclic_dict
+    with pytest.raises(ValueError, match="maximum depth"):
+        allocate_weights(cyclic_dict)
+
+    backing: dict[str, Any] = {}
+    cyclic_proxy = MappingProxyType(backing)
+    backing["self"] = cyclic_proxy
+    with pytest.raises(ValueError, match="maximum depth"):
+        allocate_weights(cyclic_proxy)
+
+
+def test_allocation_pre_deserialization_guards_block_zero_copy_views_and_oversized_sequences() -> None:
+    inverse = _CASES["inverse_subnormal"]["request"]
+    risk = _CASES["risk_initial"]["request"]
+
+    huge_array = np.broadcast_to(0.01, (32_000_001,))
+    huge_series = pd.Series(huge_array, copy=False)
+    for returns in (huge_array, huge_series):
+        with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+            allocate_weights({**inverse, "strategies": [{"id": "a", "returns": returns}]})
+        with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+            StrategyAllocationInput("a", returns=returns)
+
+    split_a = np.broadcast_to(0.01, (20_000_000,))
+    split_b = np.broadcast_to(0.01, (12_000_001,))
+    with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+        allocate_weights({
+            **inverse,
+            "strategies": [
+                {"id": "a", "returns": split_a},
+                {"id": "b", "returns": split_b},
+            ],
+        })
+
+    matrix_returns = np.broadcast_to(0.01, (10_000, 10_000))
+    with pytest.raises(ValueError, match="1-D sequence"):
+        allocate_weights({**inverse, "strategies": [{"id": "a", "returns": matrix_returns}]})
+    with pytest.raises(ValueError, match="1-D sequence"):
+        StrategyAllocationInput("a", returns=matrix_returns)
+
+    fake_dates = _FakeList(32_000_001)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**inverse, "sample": {**inverse["sample"], "dates": fake_dates}})
+    assert not fake_dates.iterated
+
+    fake_dates_spec = _FakeList(32_000_001)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        WeightAllocationSpec(
+            "inverse_volatility",
+            "100",
+            [StrategyAllocationInput("a", returns=[0.01, 0.02])],
+            capital_decimal_places=2,
+            sample={**inverse["sample"], "dates": fake_dates_spec},
+        )
+    assert not fake_dates_spec.iterated
+
+    huge_dates = np.broadcast_to("2025-01-01", (32_000_001,))
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**inverse, "sample": {**inverse["sample"], "dates": huge_dates}})
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        WeightAllocationSpec(
+            "inverse_volatility",
+            "100",
+            [StrategyAllocationInput("a", returns=[0.01, 0.02])],
+            capital_decimal_places=2,
+            sample={**inverse["sample"], "dates": huge_dates},
+        )
+
+    huge_dates_over = _FakeList(32_000_002)
+    with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+        allocate_weights({**inverse, "sample": {**inverse["sample"], "dates": huge_dates_over}})
+    assert not huge_dates_over.iterated
+
+    huge_ids = np.broadcast_to("a", (10_000_000,))
+    for axis in ("strategy_ids", "column_ids"):
+        with pytest.raises(portfolio.PortfolioError, match="workspace"):
+            allocate_weights({**risk, "covariance": {**risk["covariance"], axis: huge_ids}})
+        with pytest.raises(portfolio.PortfolioError, match="workspace"):
+            WeightAllocationSpec(
+                "risk_budget",
+                "100",
+                [StrategyAllocationInput("a", risk_budget="1")],
+                capital_decimal_places=2,
+                covariance={**risk["covariance"], axis: huge_ids},
+                risk_budget_controls=risk["risk_budget_controls"],
+            )
+
+    wide_cov_row = [np.broadcast_to(0.0, (4096,))]
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**risk, "covariance": {**risk["covariance"], "values": wide_cov_row}})
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        WeightAllocationSpec(
+            "risk_budget",
+            "100",
+            [StrategyAllocationInput("a", risk_budget="1")],
+            capital_decimal_places=2,
+            covariance={**risk["covariance"], "values": wide_cov_row},
+            risk_budget_controls=risk["risk_budget_controls"],
+        )
+
+    fake_strategies = _FakeList(125_001)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({
+            "scheme": "equal",
+            "total_capital": "100",
+            "capital_decimal_places": 2,
+            "strategies": fake_strategies,
+        })
+    assert not fake_strategies.iterated
+
+    fake_strategies_spec = _FakeList(125_001)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        WeightAllocationSpec("equal", "100", fake_strategies_spec, capital_decimal_places=2)
+    assert not fake_strategies_spec.iterated
+
+    row_dict = {"id": "s", "returns": [0.01] * 100}
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**inverse, "strategies": [row_dict] * 100_000})
+
+    row_typed = StrategyAllocationInput("s", returns=[0.01] * 100)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        WeightAllocationSpec(
+            "inverse_volatility",
+            "100",
+            [row_typed] * 100_000,
+            capital_decimal_places=2,
+            sample=inverse["sample"],
+        )
+
+
+class _SpoofedLenList(list[Any]):
+    """List subclass with real C slots and a spoofed Python ``__len__``."""
+
+    def __init__(self, fake_len: int, items: Iterable[Any]) -> None:
+        super().__init__(items)
+        self._fake_len = fake_len
+
+    def __len__(self) -> int:
+        return self._fake_len
+
+
+class _SpoofedLenTuple(tuple[Any, ...]):
+    """Tuple subclass with real C slots and a spoofed Python ``__len__``."""
+
+    _fake_len: int
+
+    def __new__(cls, fake_len: int, items: Iterable[Any]) -> _SpoofedLenTuple:
+        obj = super().__new__(cls, items)
+        obj._fake_len = fake_len
+        return obj
+
+    def __len__(self) -> int:
+        return self._fake_len
+
+
+class _LyingList(list[Any]):
+    """Empty list subclass advertising ``__len__ == 1`` with an infinite ``__iter__``."""
+
+    def __init__(self, fill: Any) -> None:
+        super().__init__()
+        self._fill = fill
+
+    def __len__(self) -> int:
+        return 1
+
+    def __iter__(self) -> Iterator[Any]:
+        return itertools.repeat(self._fill)
+
+
+class _LyingSeq(Sequence[float]):
+    """Custom Sequence advertising ``__len__ == 1`` while yielding 40M floats."""
+
+    def __len__(self) -> int:
+        return 1
+
+    def __getitem__(self, index: Any) -> Any:
+        return 0.01
+
+    def __iter__(self) -> Iterator[float]:
+        return itertools.repeat(0.01, 40_000_000)
+
+
+class _LyingRealList(list[Any]):
+    """Populated list subclass whose Python ``__len__`` under-reports its C length."""
+
+    def __len__(self) -> int:
+        return 1
+
+
+def test_spoofed_len_list_and_tuple_subclasses_raise_clean_value_error() -> None:
+    risk = _CASES["risk_initial"]["request"]
+    containers: tuple[Any, ...] = (
+        _SpoofedLenList(10**12, [MappingProxyType({})]),
+        _SpoofedLenList(sys.maxsize, [MappingProxyType({})]),
+        _SpoofedLenTuple(10**12, (MappingProxyType({}),)),
+    )
+    for container in containers:
+        with pytest.raises(ValueError, match="missing field"):
+            portfolio.credit_allocation({"positions": container})
+        with pytest.raises(ValueError, match="unknown field"):
+            allocate_weights({
+                "scheme": "equal",
+                "total_capital": "1000",
+                "capital_decimal_places": 2,
+                "strategies": [{"id": "a"}],
+                "extra": container,
+            })
+        with pytest.raises(ValueError, match="unknown field"):
+            WeightAllocationSpec(
+                "equal",
+                "1000",
+                [StrategyAllocationInput("a")],
+                capital_decimal_places=2,
+                sample={"extra": container},
+            )
+        with pytest.raises(ValueError, match="unknown field"):
+            WeightAllocationSpec(
+                "risk_budget",
+                "1000",
+                [StrategyAllocationInput("a", risk_budget="1")],
+                capital_decimal_places=2,
+                covariance={**risk["covariance"], "extra": container},
+                risk_budget_controls=risk["risk_budget_controls"],
+            )
+        with pytest.raises(ValueError, match="unknown field"):
+            WeightAllocationSpec(
+                "risk_budget",
+                "1000",
+                [StrategyAllocationInput("a", risk_budget="1")],
+                capital_decimal_places=2,
+                risk_budget_controls={"extra": container},
+            )
+
+
+def test_strategy_allocation_input_bounds_lying_sequences_and_accepts_host_sequences() -> None:
+    # List subclasses are read from C slots rather than Python's overridden __iter__.
+    assert StrategyAllocationInput("a", returns=_LyingList(0.01)).returns == []
+
+    # General Sequence subclasses enforce the return history limit on every yielded element.
+    with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+        StrategyAllocationInput("a", returns=_LyingSeq())
+
+    # Unsized generators remain rejected with TypeError.
+    with pytest.raises(TypeError):
+        StrategyAllocationInput("a", returns=(0.01 for _ in range(10)))
+
+    # Standard numeric host sequences remain supported.
+    buf = array.array("d", [0.01, 0.02])
+    expected_pair = [0.01, 0.02]
+    for seq in (
+        np.array([0.01, 0.02], dtype=np.float64),
+        pd.Series([0.01, 0.02]),
+        pl.Series([0.01, 0.02]),
+        pa.array([0.01, 0.02]),
+        buf,
+        memoryview(buf),
+    ):
+        assert StrategyAllocationInput("a", returns=seq).returns == pytest.approx(expected_pair)
+    assert StrategyAllocationInput("a", returns=np.array([0.01, 0.02], dtype=np.float32)).returns == pytest.approx(
+        expected_pair, abs=1e-7
+    )
+    assert StrategyAllocationInput("a", returns=np.array([1, 2], dtype=np.int64)).returns == [1.0, 2.0]
+    assert StrategyAllocationInput("a", returns=range(2)).returns == [0.0, 1.0]
+
+
+def test_polars_series_and_lying_list_subclasses_enforce_pre_deserialization_guards() -> None:
+    inverse = _CASES["inverse_subnormal"]["request"]
+    risk = _CASES["risk_initial"]["request"]
+
+    polars_object = pl.Series(
+        "s",
+        [{"id": "a", "returns": np.broadcast_to(0.01, (32_000_001,))}],
+        dtype=pl.Object,
+    )
+    with pytest.raises(portfolio.PortfolioError, match="return history bytes"):
+        allocate_weights({**inverse, "strategies": polars_object})
+
+    polars_struct = pl.Series("s", [{"id": "s", "returns": [0.01] * 100}]).extend_constant(
+        {"id": "s", "returns": [0.01] * 100}, 99_999
+    )
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**inverse, "strategies": polars_struct})
+
+    lying_cov = _LyingRealList([[0.0]] * 3000)
+    with pytest.raises(portfolio.PortfolioError, match="workspace bytes"):
+        allocate_weights({**risk, "covariance": {**risk["covariance"], "values": lying_cov}})
+
+    # Empty list subclasses with hostile __iter__ terminate immediately via C-slot iteration.
+    with pytest.raises(portfolio.PortfolioError):
+        allocate_weights({
+            "scheme": "equal",
+            "total_capital": "1000",
+            "capital_decimal_places": 2,
+            "strategies": _LyingList({"id": "a"}),
+        })
+    with pytest.raises(portfolio.PortfolioError):
+        allocate_weights({**risk, "covariance": {**risk["covariance"], "values": _LyingList([0.0])}})

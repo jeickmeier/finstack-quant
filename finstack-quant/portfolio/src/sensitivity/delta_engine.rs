@@ -1,7 +1,9 @@
 //! Central-difference factor sensitivity engine.
 //!
 use super::credit::shift_credit_curves;
-use super::traits::{FactorRepricingPlan, factor_bump, mapping_bumps_fx};
+use super::routing::{
+    FactorRepricingPlan, factor_bump, mapping_bumps_fx, reject_factors_without_exposure,
+};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
@@ -64,7 +66,7 @@ impl DeltaBasedEngine {
                 let pv_down = crate::fx::raw_pv_in_base(*instrument, &down_market, as_of, base_currency)?;
                 if !pv_up.is_finite() || !pv_down.is_finite() {
                     return Err(Error::Validation(format!(
-                        "minor 15: non-finite bumped PV for position '{position_id}' on factor '{}' (up = {pv_up}, down = {pv_down})",
+                        "non-finite bumped PV for position '{position_id}' on factor '{}' (up = {pv_up}, down = {pv_down})",
                         factor.id.as_str()
                     )));
                 }
@@ -78,6 +80,71 @@ impl DeltaBasedEngine {
                 Ok(delta)
             })
             .collect()
+    }
+
+    /// Compute a sensitivity matrix for `positions` against `factors` using two
+    /// central endpoint prices per affected position.
+    ///
+    /// Each cell is a central difference of **base-currency** PVs:
+    /// `(PV_up_base − PV_down_base) / (2h) * weight`. Native PVs are converted
+    /// with the portfolio spot FX helper on the **bumped** market at `as_of`.
+    /// When the caller wraps a [`crate::Portfolio`], `weight` is
+    /// [`crate::position::Position::scale_factor`].
+    ///
+    /// # Arguments
+    ///
+    /// * `positions` - Ordered `(id, instrument, weight)` rows; weights are finite,
+    ///   signed instrument-unit multipliers applied to the unscaled central delta.
+    /// * `factors` - Ordered factor definitions selecting the market inputs to bump.
+    /// * `market` - Base market snapshot used to construct both endpoint markets.
+    /// * `as_of` - Valuation date for instrument pricing and spot FX lookup.
+    /// * `base_currency` - Reporting currency for all converted endpoint PVs.
+    ///
+    /// # Errors
+    ///
+    /// Rejects assignment-driven credit hierarchy factors, mappings that name
+    /// no market object, non-finite weights, endpoint PVs, and final weighted
+    /// sensitivities, invalid bump sizes, and multiplicative shocks that leave
+    /// a non-positive spot, price-curve, or FX level. Propagates pricing,
+    /// market-bump, and FX failures.
+    pub fn compute_sensitivities(
+        &self,
+        positions: &[(String, &dyn Instrument, f64)],
+        factors: &[FactorDefinition],
+        market: &MarketContext,
+        as_of: Date,
+        base_currency: Currency,
+    ) -> Result<SensitivityMatrix> {
+        validate_position_weights(positions)?;
+        reject_factors_without_exposure(factors)?;
+        let position_ids = positions.iter().map(|(id, _, _)| id.clone()).collect();
+        let factor_ids = factors.iter().map(|factor| factor.id.clone()).collect();
+        let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids);
+        let repricing_plan = FactorRepricingPlan::build(positions, factors, market);
+
+        let compute_column = |(factor_index, factor): (usize, &FactorDefinition)| {
+            DeltaBasedEngine::compute_factor_column(
+                &self.bump_config,
+                positions,
+                repricing_plan.affected(factor_index),
+                factor,
+                market,
+                as_of,
+                base_currency,
+            )
+        };
+
+        let columns = finstack_quant_core::parallel::try_map_ordered(0..factors.len(), |index| {
+            compute_column((index, &factors[index]))
+        })?;
+
+        for (factor_idx, column) in columns.iter().enumerate() {
+            for (position_idx, value) in column.iter().enumerate() {
+                matrix.set_delta(position_idx, factor_idx, *value);
+            }
+        }
+
+        Ok(matrix)
     }
 }
 
@@ -235,6 +302,16 @@ pub(crate) fn mapping_to_market_bumps(
             ))
         })
     };
+    let positive_multiplier = |fraction: f64, target_label: &str| -> Result<f64> {
+        let multiplier = 1.0 + fraction;
+        if !fraction.is_finite() || !multiplier.is_finite() || multiplier <= 0.0 {
+            return Err(Error::Validation(format!(
+                "{target_label} multiplicative bump must satisfy 1.0 + fraction > 0.0 \
+                 (got {bump_size} {bump_units:?}, multiplier {multiplier})"
+            )));
+        }
+        Ok(multiplier)
+    };
 
     match mapping {
         MarketMapping::CurveParallel { curve_ids, units } => {
@@ -254,6 +331,7 @@ pub(crate) fn mapping_to_market_bumps(
                     // sources accept changes only in their native decimal fraction.
                     let native = if matches!(target, MarketDataTarget::PriceCurve(_)) {
                         require_units(BumpUnits::Percent)?;
+                        positive_multiplier(additive_fraction()?, &format!("price curve '{id}'"))?;
                         BumpSpec {
                             mode: BumpMode::Multiplicative,
                             ..spec
@@ -313,9 +391,10 @@ pub(crate) fn mapping_to_market_bumps(
         }
         MarketMapping::EquitySpot { tickers } => {
             // Equity spot expects a *multiplicative* shock: reduce the
-            // additive magnitude to a fraction, then wrap as `1.0 + fraction`.
-            let fraction = additive_fraction()?;
-            let spec = BumpSpec::multiplier(1.0 + fraction);
+            // additive magnitude to a fraction, validate `1.0 + fraction > 0.0`,
+            // then wrap as a multiplier.
+            let multiplier = positive_multiplier(additive_fraction()?, "equity spot")?;
+            let spec = BumpSpec::multiplier(multiplier);
             tickers
                 .iter()
                 .map(|ticker| {
@@ -335,9 +414,17 @@ pub(crate) fn mapping_to_market_bumps(
                 .collect()
         }
         MarketMapping::FxRate { pair } => {
-            // `MarketBump::FxPct::pct` is a *percent* scalar, so convert
-            // the additive magnitude to percent (fraction × 100).
-            let pct = additive_fraction()? * 100.0;
+            // `MarketBump::FxPct::pct` is a *percent* scalar, so validate
+            // positivity and convert the additive magnitude to percent (fraction × 100).
+            let fraction = additive_fraction()?;
+            positive_multiplier(fraction, &format!("FX rate {}/{}", pair.0, pair.1))?;
+            let pct = fraction * 100.0;
+            if !pct.is_finite() {
+                return Err(Error::Validation(format!(
+                    "FX rate {}/{} bump percent overflowed ({bump_size} {bump_units:?})",
+                    pair.0, pair.1
+                )));
+            }
             Ok(vec![MarketBump::FxPct {
                 base: pair.0,
                 quote: pair.1,
@@ -364,69 +451,6 @@ pub(crate) fn mapping_to_market_bumps(
                 })
                 .collect())
         }
-    }
-}
-
-impl DeltaBasedEngine {
-    /// Compute a sensitivity matrix for `positions` against `factors` using two
-    /// central endpoint prices per affected position.
-    ///
-    /// Each cell is a central difference of **base-currency** PVs:
-    /// `(PV_up_base − PV_down_base) / (2h) * weight`. Native PVs are converted
-    /// with the portfolio spot FX helper on the **bumped** market at `as_of`.
-    /// When the caller wraps a [`crate::Portfolio`], `weight` is
-    /// [`crate::position::Position::scale_factor`].
-    ///
-    /// # Arguments
-    ///
-    /// * `positions` - Ordered `(id, instrument, weight)` rows; weights are finite,
-    ///   signed instrument-unit multipliers applied to the unscaled central delta.
-    /// * `factors` - Ordered factor definitions selecting the market inputs to bump.
-    /// * `market` - Base market snapshot used to construct both endpoint markets.
-    /// * `as_of` - Valuation date for instrument pricing and spot FX lookup.
-    /// * `base_currency` - Reporting currency for all converted endpoint PVs.
-    ///
-    /// # Errors
-    ///
-    /// Rejects non-finite weights, endpoint PVs, and final weighted sensitivities,
-    /// and invalid bump sizes. Propagates pricing, market-bump, and FX failures.
-    pub fn compute_sensitivities(
-        &self,
-        positions: &[(String, &dyn Instrument, f64)],
-        factors: &[FactorDefinition],
-        market: &MarketContext,
-        as_of: Date,
-        base_currency: Currency,
-    ) -> Result<SensitivityMatrix> {
-        validate_position_weights(positions)?;
-        let position_ids = positions.iter().map(|(id, _, _)| id.clone()).collect();
-        let factor_ids = factors.iter().map(|factor| factor.id.clone()).collect();
-        let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids);
-        let repricing_plan = FactorRepricingPlan::build(positions, factors, market);
-
-        let compute_column = |(factor_index, factor): (usize, &FactorDefinition)| {
-            DeltaBasedEngine::compute_factor_column(
-                &self.bump_config,
-                positions,
-                repricing_plan.affected(factor_index),
-                factor,
-                market,
-                as_of,
-                base_currency,
-            )
-        };
-
-        let columns = finstack_quant_core::parallel::try_map_ordered(0..factors.len(), |index| {
-            compute_column((index, &factors[index]))
-        })?;
-
-        for (factor_idx, column) in columns.iter().enumerate() {
-            for (position_idx, value) in column.iter().enumerate() {
-                matrix.set_delta(position_idx, factor_idx, *value);
-            }
-        }
-
-        Ok(matrix)
     }
 }
 

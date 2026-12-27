@@ -4,9 +4,10 @@ use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::date_utils::dates_from_py;
+use crate::bindings::date_utils::{dates_from_py, dates_to_pylist};
 use crate::bindings::extract::extract_instrument;
 use crate::bindings::json_bridge::py_to_serde;
+use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
 use crate::bindings::margin::PyExposureProfile;
 use crate::bindings::margin::types::{PyCsaSpec, PyNettingSetId};
 use crate::bindings::portfolio::container::PyPortfolio;
@@ -21,13 +22,19 @@ struct PyExposureCashVm {
     inner: ExposureCashVm,
 }
 
-crate::bindings::macros::serde_repr!(PyExposureCashVm, "ExposureCashVm");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyExposureCashVm, "ExposureCashVm");
+wire_methods!(
     PyExposureCashVm,
     ExposureCashVm,
     "ExposureCashVm",
     module = "finstack_quant.portfolio._exposure"
 );
+py_getters!(PyExposureCashVm("ExposureCashVm", module = "finstack_quant.portfolio._exposure") |s| {
+    terms -> PyCsaSpec = PyCsaSpec {
+        inner: s.inner.terms.clone(),
+    };
+    opening_settled -> PyMoney = PyMoney::from_inner(s.inner.opening_settled);
+});
 
 #[pymethods]
 impl PyExposureCashVm {
@@ -54,12 +61,37 @@ struct PyExposureSimulationConfig {
     inner: ExposureSimulationConfig,
 }
 
-crate::bindings::macros::serde_repr!(PyExposureSimulationConfig, "ExposureSimulationConfig");
-crate::bindings::macros::wire_methods!(
+serde_repr!(PyExposureSimulationConfig, "ExposureSimulationConfig");
+wire_methods!(
     PyExposureSimulationConfig,
     ExposureSimulationConfig,
     "ExposureSimulationConfig",
     module = "finstack_quant.portfolio._exposure"
+);
+py_getters!(PyExposureSimulationConfig("ExposureSimulationConfig", module = "finstack_quant.portfolio._exposure") |s| {
+    netting_set -> PyNettingSetId = PyNettingSetId {
+        inner: s.inner.netting_set.clone(),
+    };
+    netting_source_id -> String = s.inner.netting_source_id.clone();
+    position_ids -> Vec<String> = s.inner.position_ids.clone();
+    cash_vm -> Option<PyExposureCashVm> = s
+        .inner
+        .cash_vm
+        .clone()
+        .map(|inner| PyExposureCashVm { inner });
+});
+py_py_getters!(PyExposureSimulationConfig("ExposureSimulationConfig", module = "finstack_quant.portfolio._exposure") |s, py, 'py| {
+    dates -> PyResult<Vec<Bound<'py, PyAny>>> = dates_to_pylist(py, &s.inner.dates);
+});
+serde_getters!(
+    PyExposureSimulationConfig(
+        "ExposureSimulationConfig",
+        module = "finstack_quant.portfolio._exposure"
+    ) | s
+        | {
+            factors = &s.inner.factors;
+            simulation = &s.inner.simulation;
+        }
 );
 
 #[pymethods]

@@ -6,12 +6,14 @@ use pyo3::prelude::*;
 use finstack_quant_portfolio::primitive::PortfolioPrimitiveExposureReport;
 use finstack_quant_valuations::metrics::MetricId;
 
-use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
-use crate::errors::{core_to_py, portfolio_to_py};
-
+use crate::bindings::core::config::PyFinstackConfig;
 use crate::bindings::core::market_data::context::PyMarketContext;
+use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::portfolio::container::PyPortfolio;
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "PortfolioPrimitiveExposureReport")]
 #[pyclass(
@@ -35,6 +37,16 @@ py_getters!(PyPortfolioPrimitiveExposureReport("PortfolioPrimitiveExposureReport
     path_count -> usize = s.inner.paths.len();
     aggregate_count -> usize = s.inner.aggregates.len();
 });
+serde_getters!(
+    PyPortfolioPrimitiveExposureReport(
+        "PortfolioPrimitiveExposureReport",
+        module = "finstack_quant.portfolio._primitive"
+    ) | s
+        | {
+            paths = &s.inner.paths;
+            aggregates = &s.inner.aggregates;
+        }
+);
 serde_repr!(
     PyPortfolioPrimitiveExposureReport,
     "PortfolioPrimitiveExposureReport"
@@ -65,22 +77,33 @@ tabular_methods!(
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._primitive", "primitive_exposures")]
 #[pyfunction]
-#[pyo3(text_signature = "(portfolio, market, metrics)")]
+#[pyo3(signature = (portfolio, market, metrics, config=None))]
 fn primitive_exposures(
     py: Python<'_>,
     portfolio: PyRef<'_, PyPortfolio>,
     market: PyRef<'_, PyMarketContext>,
     metrics: Vec<String>,
+    config: Option<PyRef<'_, PyFinstackConfig>>,
 ) -> PyResult<PyPortfolioPrimitiveExposureReport> {
     let portfolio = &portfolio.inner;
     let market = &market.inner;
+    let default_config;
+    let config = match &config {
+        Some(cfg) => &cfg.inner,
+        None => {
+            default_config = finstack_quant_core::config::FinstackConfig::default();
+            &default_config
+        }
+    };
     let metrics = metrics
         .into_iter()
         .map(MetricId::try_from)
         .collect::<Result<Vec<_>, _>>()
         .map_err(core_to_py)?;
     py.detach(move || {
-        finstack_quant_portfolio::primitive::primitive_exposures(portfolio, market, &metrics)
+        finstack_quant_portfolio::primitive::primitive_exposures(
+            portfolio, market, config, &metrics,
+        )
     })
     .map(|inner| PyPortfolioPrimitiveExposureReport { inner })
     .map_err(portfolio_to_py)

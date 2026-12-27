@@ -874,3 +874,54 @@ fn book_count_is_bounded_before_typed_allocation_or_decode() {
     assert!(matches!(error, Error::ContractLimitExceeded { .. }));
     assert_eq!(cache.decode_count(), 0);
 }
+
+#[test]
+fn lru_hit_promotes_entry_and_zero_capacity_disables_retention_end_to_end() {
+    let single = |artifact_index: usize| {
+        let mut bundle = envelope(1, 1);
+        bundle.instruments[0] = artifact(artifact_index);
+        bundle.positions[0] = position(0, artifact_index);
+        bundle
+    };
+
+    let bundle_a = single(0);
+    let bundle_b = single(1);
+    let bundle_c = single(2);
+
+    let cache = InstrumentArtifactCache::with_capacity(2);
+    let (_, rep_a1) = load(&bundle_a, &cache, &LoadLimits::default()).expect("load A");
+    let (_, rep_b1) = load(&bundle_b, &cache, &LoadLimits::default()).expect("load B");
+    assert_eq!(rep_a1.cache_hits, 0);
+    assert_eq!(rep_b1.cache_hits, 0);
+    assert_eq!(cache.len(), 2);
+    assert_eq!(cache.decode_count(), 2);
+
+    // Hit A -> promotes A to MRU so B becomes LRU.
+    let (_, rep_a2) = load(&bundle_a, &cache, &LoadLimits::default()).expect("hit A");
+    assert_eq!(rep_a2.cache_hits, 1);
+    assert_eq!(cache.decode_count(), 2);
+
+    // Load C -> evicts LRU = B, retaining A and C.
+    let (_, rep_c1) = load(&bundle_c, &cache, &LoadLimits::default()).expect("load C");
+    assert_eq!(rep_c1.cache_hits, 0);
+    assert_eq!(cache.len(), 2);
+    assert_eq!(cache.decode_count(), 3);
+
+    // Reload A -> must hit; reload B -> must miss and decode again.
+    let (_, rep_a3) = load(&bundle_a, &cache, &LoadLimits::default()).expect("A hits");
+    assert_eq!(rep_a3.cache_hits, 1);
+    assert_eq!(cache.decode_count(), 3);
+
+    let (_, rep_b2) = load(&bundle_b, &cache, &LoadLimits::default()).expect("B evicted");
+    assert_eq!(rep_b2.cache_hits, 0);
+    assert_eq!(cache.decode_count(), 4);
+
+    // Capacity 0 disables retention without breaking materialization.
+    let zero = InstrumentArtifactCache::with_capacity(0);
+    let (_, z1) = load(&bundle_a, &zero, &LoadLimits::default()).expect("zero cap load 1");
+    let (_, z2) = load(&bundle_a, &zero, &LoadLimits::default()).expect("zero cap load 2");
+    assert_eq!(z1.cache_hits, 0);
+    assert_eq!(z2.cache_hits, 0);
+    assert!(zero.is_empty());
+    assert_eq!(zero.decode_count(), 2);
+}

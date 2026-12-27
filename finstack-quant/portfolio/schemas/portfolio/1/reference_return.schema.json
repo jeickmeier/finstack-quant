@@ -2,7 +2,7 @@
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/reference_return.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "One reference (e.g.",
+  "description": "One reference instrument's duration and period total return for duration-cell base-return construction.",
   "examples": [
     {
       "duration": 5.0,

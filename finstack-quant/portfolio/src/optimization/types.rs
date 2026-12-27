@@ -1,5 +1,6 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Weighting schemes, per-position metrics, objective expressions, and internal solver tolerances.
+
+use crate::error::{Error, Result};
 use crate::types::{AttributeTest, AttributeValue};
 use finstack_quant_valuations::metrics::MetricId;
 use indexmap::IndexMap;
@@ -128,23 +129,46 @@ where
     MetricId::parse_strict(&name).map_err(serde::de::Error::custom)
 }
 
+pub(super) fn validate_attribute_test(test: &AttributeTest) -> Result<()> {
+    if let AttributeValue::Number(value) = test.value
+        && !value.is_finite()
+    {
+        return Err(Error::invalid_input(format!(
+            "attribute test '{}' numeric value must be finite, got {value}",
+            test.key
+        )));
+    }
+    Ok(())
+}
+
 impl PerPositionMetric {
+    /// Validate finite scalar parameters inside this metric specification.
+    pub(super) fn validate(&self) -> Result<()> {
+        match self {
+            Self::Constant(value) if !value.is_finite() => Err(Error::invalid_input(format!(
+                "PerPositionMetric::Constant must be finite, got {value}"
+            ))),
+            Self::AttributeIndicator(test) => validate_attribute_test(test),
+            _ => Ok(()),
+        }
+    }
+
     /// Resolve a metric against one decision item's values and attributes.
     ///
     /// # Arguments
     ///
-    /// * `measures` - Instrument metric values keyed by canonical metric name.
+    /// * `measures` - Instrument metric values keyed by canonical [`MetricId`].
     /// * `attributes` - Position attributes supplying numeric values or indicator tests.
     /// * `pv_base` - Held present value in the portfolio reporting currency.
     pub(crate) fn resolve(
         &self,
-        measures: &IndexMap<String, f64>,
+        measures: &IndexMap<MetricId, f64>,
         attributes: &IndexMap<String, AttributeValue>,
         pv_base: f64,
     ) -> Option<f64> {
         match self {
-            Self::Metric(id) => measures.get(id.as_str()).copied(),
-            Self::CustomKey(key) => measures.get(key).copied(),
+            Self::Metric(id) => measures.get(id).copied(),
+            Self::CustomKey(key) => measures.get(key.as_str()).copied(),
             Self::PvBase => Some(pv_base),
             Self::Attribute(key) => attributes.get(key).and_then(AttributeValue::as_number),
             Self::AttributeIndicator(test) => {
@@ -206,6 +230,22 @@ pub enum MetricExpr {
     },
 }
 
+impl MetricExpr {
+    /// Validate finite scalar parameters inside this expression and its optional filter.
+    pub(super) fn validate(&self) -> Result<()> {
+        match self {
+            Self::WeightedSum { metric, filter }
+            | Self::ValueWeightedAverage { metric, filter } => {
+                metric.validate()?;
+                if let Some(filter) = filter {
+                    filter.validate()?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Optimization direction and target.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -214,6 +254,15 @@ pub enum Objective {
     Maximize(MetricExpr),
     /// Minimize a portfolio‑level metric.
     Minimize(MetricExpr),
+}
+
+impl Objective {
+    /// Validate finite scalar parameters inside the objective expression.
+    pub(super) fn validate(&self) -> Result<()> {
+        match self {
+            Self::Maximize(expr) | Self::Minimize(expr) => expr.validate(),
+        }
+    }
 }
 
 // ── Numerical tolerances ───────────────────────────────────────────────────
@@ -240,8 +289,14 @@ pub enum Objective {
 //   zero on hedged-flat books).
 // - **`WEIGHT_TOL`**: smallest absolute weight we treat as a real position
 //   when filtering the trade list output.
-// - **`SLACK_TOL`**: smallest absolute constraint slack at which a
-//   constraint is reported as binding in the result envelope.
+// - **`SLACK_TOL`**: absolute floor of both post-solve primal feasibility
+//   verification and binding-slack clamping in the result envelope.
+// - **`REL_FEASIBILITY_TOL`**: relative scale factor paired with `SLACK_TOL`
+//   (`SLACK_TOL + REL_FEASIBILITY_TOL * scale`) during both post-solve
+//   feasibility verification and binding-slack clamping so exact IEEE-754
+//   optimal solutions at large institutional scales (`>= 1e10`) are neither
+//   rejected on sub-ULP rounding residuals nor emitted with negative slacks or
+//   omitted binding equalities.
 //
 // These are deliberately *not* a single global tolerance. The PV scale
 // (`PV_PER_UNIT_TOL = 1e-12`) and the weight scale (`WEIGHT_TOL = 1e-9`)
@@ -252,26 +307,33 @@ pub enum Objective {
 /// Smallest absolute `pv_per_unit` we will divide by when reconstructing
 /// implied quantities. Used by both decision-space candidate filtering
 /// and LP-solver quantity reconstruction.
-pub const PV_PER_UNIT_TOL: f64 = 1e-12;
+pub(super) const PV_PER_UNIT_TOL: f64 = 1e-12;
 
 /// Smallest `|min_weight|` we treat as non-zero when classifying
 /// candidates as "long-only-eligible" vs "shortable".
-pub const MIN_WEIGHT_TOL: f64 = 1e-12;
+pub(super) const MIN_WEIGHT_TOL: f64 = 1e-12;
 
 /// Smallest absolute gross base-currency PV / notional below which the
 /// weight-normalization denominator is treated as effectively zero.
 /// Hedged-flat portfolios with cancelling longs and shorts can land here
 /// even when individual positions are far from zero.
-pub const GROSS_BASE_TOL: f64 = 1e-6;
+pub(super) const GROSS_BASE_TOL: f64 = 1e-6;
 
 /// Smallest absolute weight change we report in the post-solve trade list.
 /// Candidate additions below this target weight are omitted from the rebalanced
 /// portfolio; held existing quantities are preserved regardless of their weight.
-pub const WEIGHT_TOL: f64 = 1e-9;
+pub(super) const WEIGHT_TOL: f64 = 1e-9;
 
-/// Smallest absolute constraint slack at which a constraint is reported
-/// as binding in the result envelope.
-pub const SLACK_TOL: f64 = 1e-6;
+/// Absolute floor of constraint slack tolerance for post-solve primal
+/// feasibility verification and binding-slack clamping in the result envelope.
+pub(super) const SLACK_TOL: f64 = 1e-6;
+
+/// Relative tolerance factor paired with [`SLACK_TOL`] in both post-solve
+/// primal feasibility verification and binding-slack clamping
+/// (`SLACK_TOL + REL_FEASIBILITY_TOL * scale`), so exact IEEE-754 optimal
+/// solutions at large institutional scales (`>= 1e10`) are neither falsely
+/// rejected nor emitted with un-clamped sub-ULP residuals.
+pub(super) const REL_FEASIBILITY_TOL: f64 = 1e-10;
 
 #[cfg(test)]
 mod tests {

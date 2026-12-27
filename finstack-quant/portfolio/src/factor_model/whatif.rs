@@ -11,8 +11,15 @@ use finstack_quant_core::FxHashSet;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_factor::FactorId;
 use finstack_quant_factor::risk::{FactorContribution, RiskDecomposition};
+use finstack_quant_factor::{FactorId, SensitivityMatrix};
+
+#[derive(Clone, Copy)]
+enum PositionTarget {
+    Unchanged,
+    Removed,
+    Resized(f64),
+}
 
 /// Base/after delta for a single factor contribution.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -107,7 +114,8 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Rejects unknown factors and non-finite shocks. Propagates market-bump,
+    /// Rejects unknown factors, duplicate factor IDs, non-finite shocks, and
+    /// conflicting betas on shared hazard curves. Propagates market-bump,
     /// valuation, and currency-validation failures.
     pub fn factor_stress_pnl(
         &self,
@@ -124,8 +132,10 @@ impl FactorModel {
     ///
     /// Decomposes the portfolio's baseline risk with
     /// the same sensitivities [`Self::analyze`] uses, then applies `changes` to that
-    /// baseline: a removal zeroes the position's sensitivity row and a resize
-    /// scales it in proportion to the original nonzero quantity.
+    /// baseline: a removal drops the position from the after-state sensitivity
+    /// matrix and residual risk, while a resize retains the position and scales
+    /// its sensitivity row in proportion to the original nonzero quantity (or
+    /// sets it to zero when resized to `0.0`).
     ///
     /// # Arguments
     ///
@@ -143,8 +153,10 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Propagates factor assignment, sensitivity, decomposition and
-    /// unknown-position failures.
+    /// Rejects unknown or repeated position IDs, invalid or out-of-range
+    /// `PositionUnit::Percentage` resize quantities, proportional resize from
+    /// zero quantity to a non-zero quantity, and sensitivity scaling overflow.
+    /// Propagates factor assignment, sensitivity, and decomposition failures.
     pub fn position_what_if(
         &self,
         portfolio: &Portfolio,
@@ -152,17 +164,18 @@ impl FactorModel {
         as_of: Date,
         changes: &[PositionChange],
     ) -> Result<WhatIfResult> {
-        let (before, mut sensitivities) =
-            self.analyze_with_sensitivities(portfolio, market, as_of)?;
-        let position_ids = sensitivities.position_ids().to_vec();
-        let position_index = |position_id: &PositionId| {
-            position_ids
-                .iter()
-                .position(|current| current == position_id.as_str())
-        };
-        let mut scenario_positions = portfolio.positions().to_vec();
-
+        let (before, sensitivities, position_deps, mut credit_exposures) =
+            self.analyze_for_what_if(portfolio, market, as_of)?;
+        let position_index: finstack_quant_core::FxHashMap<&str, usize> = portfolio
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(idx, position)| (position.position_id.as_str(), idx))
+            .collect();
+        let mut targets = vec![PositionTarget::Unchanged; portfolio.positions.len()];
         let mut changed = FxHashSet::default();
+        let mut removed = FxHashSet::default();
+
         for change in changes {
             match change {
                 PositionChange::Remove { position_id } => {
@@ -171,16 +184,14 @@ impl FactorModel {
                             "Multiple what-if changes for position '{position_id}'; supply one final change per position"
                         )));
                     }
-                    let Some(position_idx) = position_index(position_id) else {
+                    let Some(&position_idx) = position_index.get(position_id.as_str()) else {
                         return Err(Error::invalid_input(format!(
                             "Unknown position '{}'",
                             position_id
                         )));
                     };
-                    for factor_idx in 0..sensitivities.n_factors() {
-                        sensitivities.set_delta(position_idx, factor_idx, 0.0);
-                    }
-                    scenario_positions.retain(|position| position.position_id != *position_id);
+                    targets[position_idx] = PositionTarget::Removed;
+                    removed.insert(position_id.as_str());
                 }
                 PositionChange::Resize {
                     position_id,
@@ -191,52 +202,94 @@ impl FactorModel {
                             "Multiple what-if changes for position '{position_id}'; supply one final change per position"
                         )));
                     }
-                    if !new_quantity.is_finite() {
-                        return Err(Error::invalid_input(format!(
-                            "PositionChange::Resize new_quantity must be finite for position '{}', got {}",
-                            position_id, new_quantity
-                        )));
-                    }
-                    let Some(position_idx) = position_index(position_id) else {
+                    let Some(&position_idx) = position_index.get(position_id.as_str()) else {
                         return Err(Error::invalid_input(format!(
                             "Unknown position '{}'",
                             position_id
                         )));
                     };
-                    let Some(position) = portfolio.get_position(position_id.as_str()) else {
-                        return Err(Error::invalid_input(format!(
-                            "Unknown position '{}'",
-                            position_id
-                        )));
-                    };
-                    if position.quantity.abs() < f64::EPSILON {
+                    let position = &portfolio.positions[position_idx];
+                    crate::position::validate_position_quantity(*new_quantity, position.unit)
+                        .map_err(|err| match err {
+                            Error::InvalidInput(msg) => Error::invalid_input(format!(
+                                "PositionChange::Resize invalid new_quantity for position '{position_id}': {msg}"
+                            )),
+                            other => other,
+                        })?;
+                    if *new_quantity != 0.0 && position.quantity == 0.0 {
                         return Err(Error::invalid_input(format!(
                             "Position '{}' has zero quantity and cannot be resized proportionally",
                             position_id
                         )));
                     }
-                    let scale = *new_quantity / position.quantity;
-                    let row = sensitivities.position_deltas(position_idx)?.to_vec();
-                    for (factor_idx, delta) in row.into_iter().enumerate() {
-                        sensitivities.set_delta(position_idx, factor_idx, delta * scale);
-                    }
-                    if let Some(scenario_position) = scenario_positions
-                        .iter_mut()
-                        .find(|current| current.position_id == *position_id)
-                    {
-                        scenario_position.quantity = *new_quantity;
-                    }
+                    targets[position_idx] = PositionTarget::Resized(*new_quantity);
                 }
             }
         }
 
+        let n_factors = sensitivities.n_factors();
+        let mut after_position_ids = Vec::with_capacity(portfolio.positions.len());
+        let mut after_rows = Vec::with_capacity(portfolio.positions.len());
+        let mut surviving = Vec::with_capacity(portfolio.positions.len());
+
+        for (orig_idx, (position, target)) in
+            portfolio.positions.iter().zip(targets.iter()).enumerate()
+        {
+            match *target {
+                PositionTarget::Removed => {}
+                PositionTarget::Unchanged => {
+                    after_position_ids.push(position.position_id.as_str().to_owned());
+                    after_rows.push(sensitivities.position_deltas(orig_idx)?.to_vec());
+                    surviving.push((orig_idx, position, position.scale_factor()));
+                }
+                PositionTarget::Resized(new_quantity) => {
+                    after_position_ids.push(position.position_id.as_str().to_owned());
+                    let scaled_row = if new_quantity == 0.0 {
+                        vec![0.0; n_factors]
+                    } else {
+                        let scale = new_quantity / position.quantity;
+                        sensitivities
+                            .position_deltas(orig_idx)?
+                            .iter()
+                            .enumerate()
+                            .map(|(factor_idx, &delta)| {
+                                let scaled = if delta == 0.0 {
+                                    0.0
+                                } else if scale.is_normal() {
+                                    delta * scale
+                                } else {
+                                    (delta / position.quantity) * new_quantity
+                                };
+                                if !scaled.is_finite() {
+                                    return Err(Error::invalid_input(format!(
+                                        "PositionChange::Resize produced non-finite sensitivity \
+                                         for position '{}' on factor '{}' (quantity {} -> {})",
+                                        position.position_id,
+                                        sensitivities.factor_ids()[factor_idx],
+                                        position.quantity,
+                                        new_quantity
+                                    )));
+                                }
+                                Ok(scaled)
+                            })
+                            .collect::<Result<Vec<f64>>>()?
+                    };
+                    after_rows.push(scaled_row);
+                    surviving.push((orig_idx, position, position.unit.scale_of(new_quantity)));
+                }
+            }
+        }
+
+        let after_sensitivities = SensitivityMatrix::from_rows(
+            after_position_ids,
+            sensitivities.factor_ids().to_vec(),
+            after_rows,
+        )?;
         let mut after = finstack_quant_factor::risk::decompose_factors(
-            &sensitivities,
+            &after_sensitivities,
             &self.covariance,
             &self.risk_measure,
         )?;
-        let mut scenario_portfolio = portfolio.clone();
-        scenario_portfolio.set_positions(scenario_positions)?;
         // Dropped dependencies and factors carry over for the positions that
         // remain; the residual pass re-checks every issuer's calibration.
         after.unmodelled_risk = before
@@ -246,13 +299,17 @@ impl FactorModel {
                 !matches!(
                     entry.reason,
                     finstack_quant_factor::risk::UnmodelledReason::UncalibratedIssuer { .. }
-                ) && scenario_portfolio
-                    .get_position(entry.position_id.as_str())
-                    .is_some()
+                ) && !removed.contains(entry.position_id.as_str())
             })
             .cloned()
             .collect();
-        self.add_credit_residual_risk(&mut after, &scenario_portfolio, market, as_of)?;
+        self.add_credit_residual_risk_with_credit_exposures(
+            &mut after,
+            &surviving,
+            &position_deps,
+            as_of,
+            &mut credit_exposures,
+        )?;
 
         Ok(WhatIfResult {
             delta: factor_deltas(&before, &after),
@@ -373,7 +430,8 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Rejects unknown factors and non-finite shocks. Propagates market-bump,
+    /// Rejects unknown factors, duplicate factor IDs, non-finite shocks, and
+    /// conflicting betas on shared hazard curves. Propagates market-bump,
     /// valuation, currency-validation, sensitivity, and decomposition failures.
     pub fn factor_stress(
         &self,

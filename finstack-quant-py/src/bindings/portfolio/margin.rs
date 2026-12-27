@@ -70,10 +70,8 @@ py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.port
 py_py_getters!(PyNettingSetMargin("NettingSetMargin", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
     as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
     im_breakdown -> PyResult<Bound<'py, PyDict>> = {
-        let mut entries: Vec<_> = s.inner.im_breakdown.iter().collect();
-        entries.sort_by(|a, b| a.0.cmp(b.0));
         let out = PyDict::new(py);
-        for (risk_class, amount) in entries {
+        for (risk_class, amount) in &s.inner.im_breakdown {
             out.set_item(risk_class, PyMoney::from_inner(*amount))?;
         }
         Ok(out)
@@ -150,10 +148,8 @@ py_getters!(PyPortfolioMarginResult("PortfolioMarginResult", module = "finstack_
 py_py_getters!(PyPortfolioMarginResult("PortfolioMarginResult", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
     as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
     by_csa -> PyResult<Bound<'py, PyDict>> = {
-        let mut entries: Vec<_> = s.inner.by_csa.iter().collect();
-        entries.sort_by(|a, b| a.0.cmp(b.0));
         let out = PyDict::new(py);
-        for (csa_id, account) in entries {
+        for (csa_id, account) in &s.inner.by_csa {
             out.set_item(
                 csa_id,
                 PyImCollateralResult {
@@ -262,12 +258,26 @@ macro_rules! quote_delta_wrapper {
         );
 
         py_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s| {
+            portfolio_id -> String = s.inner.portfolio_id.clone();
+            market_hash -> String = s.inner.market_hash.clone();
+            pricing_hash -> String = s.inner.pricing_hash.clone();
             sensitivities -> PyFrtbSensitivities = PyFrtbSensitivities::from_inner(s.inner.sensitivities.clone());
         });
 
         py_py_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s, py, 'py| {
             as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
         });
+
+        serde_getters!($py_type($name, module = "finstack_quant.portfolio._margin") |s| {
+            quote_risk = &s.inner.quote_risk;
+        });
+
+        tabular_methods!(
+            $py_type,
+            $name,
+            module = "finstack_quant.portfolio._margin",
+            table = to_table
+        );
     };
 }
 
@@ -284,6 +294,23 @@ wire_methods!(
     GirrQuoteTarget,
     "GirrQuoteTarget",
     module = "finstack_quant.portfolio._margin"
+);
+
+py_getters!(PyGirrQuoteTarget("GirrQuoteTarget", module = "finstack_quant.portfolio._margin") |s| {
+    risk_currency -> String = s.inner.risk_currency.to_string();
+    risk_curve_id -> String = s.inner.risk_curve_id.to_string();
+    vertex -> String = s.inner.vertex.clone();
+});
+
+serde_getters!(
+    PyGirrQuoteTarget(
+        "GirrQuoteTarget",
+        module = "finstack_quant.portfolio._margin"
+    ) | s
+        | {
+            source = &s.inner.source;
+            quote = &s.inner.quote;
+        }
 );
 
 #[pymethods]
@@ -353,6 +380,18 @@ wire_methods!(
     module = "finstack_quant.portfolio._margin"
 );
 
+py_getters!(PyCsrQuoteClassification("CsrQuoteClassification", module = "finstack_quant.portfolio._margin") |s| {
+    issuer -> String = s.inner.issuer.clone();
+    currency -> String = s.inner.currency.to_string();
+    seniority -> String = s.inner.seniority.to_string();
+    bucket -> u8 = s.inner.bucket;
+    source_id -> String = s.inner.source_id.clone();
+});
+
+py_py_getters!(PyCsrQuoteClassification("CsrQuoteClassification", module = "finstack_quant.portfolio._margin") |s, py, 'py| {
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of);
+});
+
 #[pymethods]
 impl PyCsrQuoteClassification {
     #[new]
@@ -394,6 +433,23 @@ wire_methods!(
     module = "finstack_quant.portfolio._margin"
 );
 
+py_getters!(PyCsrQuoteSource("CsrQuoteSource", module = "finstack_quant.portfolio._margin") |s| {
+    curve_id -> String = s.inner.curve_id.to_string();
+    classification -> PyCsrQuoteClassification = PyCsrQuoteClassification {
+        inner: s.inner.classification.clone(),
+    };
+});
+
+serde_getters!(
+    PyCsrQuoteSource(
+        "CsrQuoteSource",
+        module = "finstack_quant.portfolio._margin"
+    ) | s
+        | {
+            vertices = &s.inner.vertices;
+        }
+);
+
 #[pymethods]
 impl PyCsrQuoteSource {
     #[new]
@@ -416,6 +472,16 @@ impl PyCsrQuoteSource {
 }
 
 quote_delta_wrapper!(PyCsrQuoteDelta, CsrQuoteDelta, "CsrQuoteDelta");
+
+py_getters!(PyCsrQuoteDelta("CsrQuoteDelta", module = "finstack_quant.portfolio._margin") |s| {
+    sources -> Vec<PyCsrQuoteSource> = s
+        .inner
+        .sources
+        .iter()
+        .cloned()
+        .map(|inner| PyCsrQuoteSource { inner })
+        .collect();
+});
 
 #[pyfunction]
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._margin", "csr_quote_delta")]
@@ -456,6 +522,23 @@ wire_methods!(
     "PortfolioFrtbConfig",
     module = "finstack_quant.portfolio._margin"
 );
+
+py_getters!(PyPortfolioFrtbConfig("PortfolioFrtbConfig", module = "finstack_quant.portfolio._margin") |s| {
+    girr_targets -> Vec<PyGirrQuoteTarget> = s
+        .inner
+        .girr_targets
+        .iter()
+        .cloned()
+        .map(|inner| PyGirrQuoteTarget { inner })
+        .collect();
+    csr_sources -> Vec<PyCsrQuoteSource> = s
+        .inner
+        .csr_sources
+        .iter()
+        .cloned()
+        .map(|inner| PyCsrQuoteSource { inner })
+        .collect();
+});
 
 #[pymethods]
 impl PyPortfolioFrtbConfig {
@@ -518,6 +601,13 @@ serde_getters!(
         | {
             positions_unmapped = &s.inner.positions_unmapped;
         }
+);
+
+tabular_methods!(
+    PyPortfolioFrtbSensitivitiesResult,
+    "PortfolioFrtbSensitivitiesResult",
+    module = "finstack_quant.portfolio._margin",
+    table = to_table
 );
 
 #[pyfunction]

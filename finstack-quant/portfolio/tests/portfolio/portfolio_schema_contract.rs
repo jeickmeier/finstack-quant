@@ -209,7 +209,7 @@ fn margin_results_validate_against_their_wire_schemas() {
         total_variation_margin: margin.variation_margin,
         total_margin: margin.total_margin,
         by_netting_set,
-        by_csa: FxHashMap::default(),
+        by_csa: Default::default(),
         total_required_im_collateral: Money::from((0_i64, Currency::USD)),
         total_im_transfer: Money::from((0_i64, Currency::USD)),
         total_segregated_im: Money::from((0_i64, Currency::USD)),

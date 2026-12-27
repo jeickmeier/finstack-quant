@@ -436,7 +436,7 @@ fn foreign_currency_netting_set_carries_simm_fx_delta() {
 fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
     // The hedge is incorrectly declared in USD. The production FX delta path
     // needs its EUR mark, so both IM and VM lose that position. Only the long
-    // survives. The two informational MO-16 notes concern the missing CSA.
+    // survives. The two informational notes concern the missing CSA.
     let result = run(
         [
             position(
@@ -467,13 +467,16 @@ fn partial_netting_set_is_flagged_and_notes_are_not_degradations() {
             .1
             .contains("does not match VM currency EUR")
     );
+    assert!(!result.degraded_positions[0].1.contains("minor 18"));
     assert_eq!(result.positions_without_margin, 1);
     let notes = json["notes"].as_array().expect("notes list");
     assert_eq!(notes.len(), 2);
     assert!(notes.iter().all(|note| {
-        note["message"]
-            .as_str()
-            .is_some_and(|message| message.starts_with("MO-16:"))
+        note["message"].as_str().is_some_and(|message| {
+            message.contains("has no margin_spec")
+                && message.contains("variation margin is the negative gross MTM")
+                && !message.contains("MO-16")
+        })
     }));
     check_set(
         &result.by_netting_set[&NettingSetId::bilateral("EUR-REPO", "REPO_NETTING")],

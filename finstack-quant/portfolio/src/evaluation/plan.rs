@@ -98,6 +98,10 @@ struct RowEvidence {
     inapplicable: Box<[MetricId]>,
 }
 
+fn weak_matches_arc<T>(weak: &Weak<T>, arc: &Arc<T>) -> bool {
+    weak.upgrade().is_some_and(|live| Arc::ptr_eq(&live, arc))
+}
+
 impl RowEvidence {
     fn matches(&self, row: &PositionValue, instrument_id: &str) -> bool {
         self.native == row.value_native
@@ -105,9 +109,9 @@ impl RowEvidence {
             && self.fx_rate == row.fx_rate.map(f64::to_bits)
             && self.triangulated == row.fx_triangulated
             && self.inapplicable.as_ref() == row.inapplicable_metrics
-            && self.bases.as_ptr() == Arc::as_ptr(&row.metric_bases)
+            && weak_matches_arc(&self.bases, &row.metric_bases)
             && row.valuation_result.as_ref().is_some_and(|result| {
-                self.result.as_ptr() == Arc::as_ptr(result)
+                weak_matches_arc(&self.result, result)
                     && result.metric_failure.is_none()
                     && result.instrument_id == instrument_id
             })
@@ -517,7 +521,7 @@ impl PortfolioEvaluationOutcome {
     pub(crate) fn take_valuation(&mut self, id: EvaluationId) -> Result<PortfolioValuation> {
         let result = self
             .results
-            .shift_remove(&id)
+            .swap_remove(&id)
             .ok_or_else(|| Error::invalid_input(format!("unknown evaluation result {}", id.0)))??;
         Ok(Arc::try_unwrap(result).unwrap_or_else(|shared| shared.as_ref().clone()))
     }

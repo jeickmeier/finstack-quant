@@ -3465,7 +3465,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
             "type_name": "CarinoLinkedAttribution",
             "kind": "output",
-            "bytes": 33880
+            "bytes": 33948
           },
           {
             "path": "schemas/portfolio/1/cashflow_aggregation_options.schema.json",
@@ -3605,7 +3605,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_carino_linked_result.schema.json",
             "type_name": "FiCarinoLinkedResult",
             "kind": "output",
-            "bytes": 55340
+            "bytes": 55377
           },
           {
             "path": "schemas/portfolio/1/fi_position_snapshot.schema.json",
@@ -3682,7 +3682,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27809
+            "bytes": 27841
           },
           {
             "path": "schemas/portfolio/1/portfolio_cashflows.schema.json",
@@ -3724,14 +3724,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
             "type_name": "PortfolioOptimizationResult",
             "kind": "output",
-            "bytes": 20484
+            "bytes": 20519
           },
           {
             "path": "schemas/portfolio/1/portfolio_optimization_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
             "type_name": "PortfolioOptimizationSpec",
             "kind": "input",
-            "bytes": 60389
+            "bytes": 60418
           },
           {
             "path": "schemas/portfolio/1/portfolio_primitive_exposure_report.schema.json",
@@ -3752,13 +3752,13 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
             "type_name": "PortfolioSpec",
             "kind": "input",
-            "bytes": 33211
+            "bytes": 33240
           },
           {
             "path": "schemas/portfolio/1/position_change.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/position_change.schema.json",
             "type_name": "PositionChange",
-            "kind": "output",
+            "kind": "input",
             "bytes": 2885
           },
           {
@@ -3766,14 +3766,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2855
+            "bytes": 2878
           },
           {
             "path": "schemas/portfolio/1/reference_return.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reference_return.schema.json",
             "type_name": "ReferenceReturn",
             "kind": "input",
-            "bytes": 788
+            "bytes": 872
           },
           {
             "path": "schemas/portfolio/1/replay_config.schema.json",
@@ -3794,7 +3794,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150424
+            "bytes": 150259
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -3842,8 +3842,8 @@
             "path": "schemas/portfolio/1/twrr_period.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/twrr_period.schema.json",
             "type_name": "TwrrPeriod",
-            "kind": "output",
-            "bytes": 2754
+            "kind": "input",
+            "bytes": 2758
           },
           {
             "path": "schemas/portfolio/1/weight_allocation_result.schema.json",
@@ -9431,7 +9431,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
             "type_name": "CarinoLinkedAttribution",
             "kind": "output",
-            "bytes": 33880
+            "bytes": 33948
           },
           {
             "domain": "portfolio",
@@ -9591,7 +9591,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/fi_carino_linked_result.schema.json",
             "type_name": "FiCarinoLinkedResult",
             "kind": "output",
-            "bytes": 55340
+            "bytes": 55377
           },
           {
             "domain": "portfolio",
@@ -9679,7 +9679,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
             "type_name": "MetricSeriesEntry",
             "kind": "output",
-            "bytes": 27809
+            "bytes": 27841
           },
           {
             "domain": "portfolio",
@@ -9727,7 +9727,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_result.schema.json",
             "type_name": "PortfolioOptimizationResult",
             "kind": "output",
-            "bytes": 20484
+            "bytes": 20519
           },
           {
             "domain": "portfolio",
@@ -9735,7 +9735,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_optimization_spec.schema.json",
             "type_name": "PortfolioOptimizationSpec",
             "kind": "input",
-            "bytes": 60389
+            "bytes": 60418
           },
           {
             "domain": "portfolio",
@@ -9759,14 +9759,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_spec.schema.json",
             "type_name": "PortfolioSpec",
             "kind": "input",
-            "bytes": 33211
+            "bytes": 33240
           },
           {
             "domain": "portfolio",
             "path": "schemas/portfolio/1/position_change.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/position_change.schema.json",
             "type_name": "PositionChange",
-            "kind": "output",
+            "kind": "input",
             "bytes": 2885
           },
           {
@@ -9775,7 +9775,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2855
+            "bytes": 2878
           },
           {
             "domain": "portfolio",
@@ -9783,7 +9783,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reference_return.schema.json",
             "type_name": "ReferenceReturn",
             "kind": "input",
-            "bytes": 788
+            "bytes": 872
           },
           {
             "domain": "portfolio",
@@ -9807,7 +9807,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 150424
+            "bytes": 150259
           },
           {
             "domain": "portfolio",
@@ -9862,8 +9862,8 @@
             "path": "schemas/portfolio/1/twrr_period.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/twrr_period.schema.json",
             "type_name": "TwrrPeriod",
-            "kind": "output",
-            "bytes": 2754
+            "kind": "input",
+            "bytes": 2758
           },
           {
             "domain": "portfolio",

@@ -928,4 +928,43 @@ mod replay_tests {
             "Phase A must retain the caller's Standard metric profile"
         );
     }
+
+    #[test]
+    fn replay_best_effort_all_failed_reports_originating_errors_without_skipped_dates_hint() {
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(false);
+        let config = pv_only_replay_config(ReplayMode::PvOnly, ReplayErrorPolicy::BestEffort);
+
+        let err = finstack_quant_portfolio::replay::replay_portfolio(
+            &portfolio,
+            &replay_quotes([None, None]),
+            &config,
+            &FinstackConfig::default(),
+        )
+        .expect_err("all-failed best-effort replay must fail");
+        let msg = err.to_string();
+        assert!(
+            matches!(err, finstack_quant_portfolio::Error::InvalidInput(_)),
+            "expected InvalidInput, got {err:?}"
+        );
+        assert!(
+            !msg.contains("Inspect skipped_dates"),
+            "error must not refer to skipped_dates on a nonexistent ReplayResult: {msg}"
+        );
+        assert!(msg.contains("2 of 2"), "{msg}");
+        assert!(msg.contains("2024-01-01"), "{msg}");
+        assert!(msg.contains("2024-01-02"), "{msg}");
+        assert!(msg.contains("Missing market data: SPOT"), "{msg}");
+
+        // Verify diagnostic sample is bounded to 5 failures plus remainder count.
+        let capped_err = finstack_quant_portfolio::replay::replay_portfolio(
+            &portfolio,
+            &replay_quotes([None, None, None, None, None, None, None]),
+            &config,
+            &FinstackConfig::default(),
+        )
+        .expect_err("all-failed 7-date replay must fail");
+        let capped_msg = capped_err.to_string();
+        assert!(capped_msg.contains("7 of 7"), "{capped_msg}");
+        assert!(capped_msg.contains("... (2 more)"), "{capped_msg}");
+    }
 }

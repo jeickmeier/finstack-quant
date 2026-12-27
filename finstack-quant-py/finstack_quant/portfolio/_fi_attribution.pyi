@@ -731,6 +731,36 @@ class FiQuote:
         """
         ...
 
+    @property
+    def basis(self) -> str:
+        """Qualified quote experiment basis describing curve, tenor, and conventions.
+
+        Returns
+        -------
+        str
+            Stable quote basis string required to match across opening and closing observations.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def rate(self) -> float:
+        """Observed annual yield or spread quote in decimal units.
+
+        Returns
+        -------
+        float
+            Decimal annual rate (for example ``0.035`` for 3.5%).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def to_json(self) -> str:
         """Serialize this FiQuote to canonical JSON.
 
@@ -806,6 +836,66 @@ class FiQuoteLeg:
         TypeError
             If a term has the wrong host type. Basis and finiteness are checked
             when the report is calculated.
+        """
+        ...
+
+    @property
+    def sensitivity_basis(self) -> str:
+        """Quote experiment identifier on which opening normalized duration was measured.
+
+        Returns
+        -------
+        str
+            Basis string that must match the opening and closing quotes of this leg.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def duration(self) -> float:
+        """Opening normalized duration in years of price sensitivity per decimal rate move.
+
+        Returns
+        -------
+        float
+            Modified or spread duration at period start.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def opening(self) -> FiQuote:
+        """Opening rate observation on the declared sensitivity basis.
+
+        Returns
+        -------
+        FiQuote
+            Start-of-period quote carrying basis label and decimal annual rate.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def closing(self) -> FiQuote:
+        """Closing rate observation on the unchanged opening sensitivity basis.
+
+        Returns
+        -------
+        FiQuote
+            End-of-period quote carrying basis label and decimal annual rate.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -890,6 +980,96 @@ class FiReportingBasis:
         ------
         TypeError
             If any convention is not supplied as text.
+        """
+        ...
+
+    @property
+    def portfolio_series_id(self) -> str:
+        """Identifier of the portfolio realized return series.
+
+        Returns
+        -------
+        str
+            Nonempty series label identifying the portfolio return history.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def benchmark_series_id(self) -> str:
+        """Identifier of the benchmark realized return series.
+
+        Returns
+        -------
+        str
+            Nonempty series label identifying the benchmark return history.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def return_policy(self) -> str:
+        """Total-return calculation and cashflow reinvestment convention.
+
+        Returns
+        -------
+        str
+            Policy label describing how realized total returns are constructed.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def valuation(self) -> str:
+        """Valuation cut, settlement convention, and observed price basis.
+
+        Returns
+        -------
+        str
+            Policy label identifying how holdings are priced at period boundaries.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def fx(self) -> str:
+        """Foreign-exchange translation policy shared by both sides.
+
+        Returns
+        -------
+        str
+            FX translation convention label for multi-currency conversion.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def fees(self) -> str:
+        """Fee inclusion and treatment convention for reported returns.
+
+        Returns
+        -------
+        str
+            Policy label indicating gross-of-fees or net-of-fees reporting.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -979,6 +1159,81 @@ class FiAttributionConfig:
             If a date, currency, basis or sector axis has the wrong host type.
         ValueError
             If a date or currency cannot be parsed.
+        """
+        ...
+
+    @property
+    def start(self) -> date:
+        """Opening valuation date of the fixed-income attribution window.
+
+        Returns
+        -------
+        date
+            Start calendar date of the reporting period.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def end(self) -> date:
+        """Closing valuation date of the fixed-income attribution window.
+
+        Returns
+        -------
+        date
+            End calendar date strictly after the period start date.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def currency(self) -> str:
+        """ISO-4217 reporting currency code for marks and cash coupons.
+
+        Returns
+        -------
+        str
+            Three-letter ISO currency code shared across all holdings.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def basis(self) -> FiReportingBasis:
+        """Shared reporting basis governing portfolio and benchmark observations.
+
+        Returns
+        -------
+        FiReportingBasis
+            Series identifiers and return, valuation, FX, and fee conventions.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def sectors(self) -> list[str]:
+        """Declared ordered sector axis for Campisi attribution output.
+
+        Returns
+        -------
+        list[str]
+            Unique sector names defining the reporting order across periods.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -1073,6 +1328,127 @@ class FiPositionSnapshot:
             If fields have the wrong host types.
         ValueError
             If the exact opening weight cannot be represented.
+        """
+        ...
+
+    @property
+    def id(self) -> str:
+        """Stable position identifier unique within its side of the attribution.
+
+        Returns
+        -------
+        str
+            Holding identifier used in diagnostics and position tracking.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def sector(self) -> str:
+        """Declared sector label to which this fixed-income holding belongs.
+
+        Returns
+        -------
+        str
+            Sector name matching one entry of the attribution configuration axis.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def weight(self) -> Decimal:
+        """Exact signed fraction of opening net capital held in this position.
+
+        Returns
+        -------
+        Decimal
+            Exact opening weight; all holdings on a side sum to exact ``1``.
+
+        Raises
+        ------
+        ValueError
+            If the stored decimal weight cannot be converted to Python ``Decimal``.
+        """
+        ...
+
+    @property
+    def total_return(self) -> float:
+        """Realized decimal total return of the holding over the reporting window.
+
+        Returns
+        -------
+        float
+            Holding-period total return in decimal units (for example ``0.02`` for 2%).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def opening_market_value(self) -> Money:
+        """Opening dirty market value magnitude in the attribution currency.
+
+        Returns
+        -------
+        Money
+            Positive base-currency opening mark used to compute income carry.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def annual_coupon(self) -> Money:
+        """Annualized cash coupon income in the attribution reporting currency.
+
+        Returns
+        -------
+        Money
+            Annual opening coupon cash amount (zero for non-coupon holdings).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def treasury(self) -> FiQuoteLeg | None:
+        """Optional government yield-curve quote leg for Treasury effect attribution.
+
+        Returns
+        -------
+        FiQuoteLeg | None
+            Treasury duration and opening/closing yield quotes, or ``None`` if omitted.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def spread(self) -> FiQuoteLeg | None:
+        """Optional credit spread quote leg for spread effect attribution.
+
+        Returns
+        -------
+        FiQuoteLeg | None
+            Spread duration and opening/closing spread quotes, or ``None`` if omitted.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 

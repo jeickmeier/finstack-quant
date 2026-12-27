@@ -388,7 +388,7 @@
   ],
   "properties": {
     "binding_constraints": {
-      "description": "Names of the approximately binding constraints (slack within\n`SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),\nin slack order, including any position held at a declared weight bound\n(`position_limits[BBB].max`); empty for an infeasible solve.",
+      "description": "Names of the approximately binding constraints (slack within the row's\nscale-aware feasibility tolerance of zero, stored as canonical `0.0` in\n`constraint_slacks`), in slack order, including any position held at a\ndeclared weight bound (`position_limits[BBB].max`); empty for an\ninfeasible solve.",
       "items": {
         "type": "string"
       },

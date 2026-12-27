@@ -271,3 +271,55 @@ fn notional_two_lot_deposit_native_pv_is_twice_one_lot() {
     assert_eq!(pv_one, 1_003_750.0);
     assert_eq!(pv_two, 2_007_500.0);
 }
+
+#[test]
+fn value_portfolio_propagates_notional_currency_mismatch() {
+    let as_of = base_date();
+    let maturity = as_of + time::Duration::days(30);
+    let market = market_with_usd();
+    let config = FinstackConfig::default();
+
+    let deposit = Deposit::builder()
+        .id("DEP_USD".into())
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .start_date(as_of)
+        .maturity(maturity)
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("USD".into())
+        .fixed_rate_opt(Some(
+            rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
+        ))
+        .build()
+        .expect("deposit");
+
+    let mismatched = Position::new(
+        "POS_MISMATCH",
+        "E",
+        "DEP_USD",
+        Arc::new(deposit),
+        1.0,
+        PositionUnit::Notional(Some(Currency::EUR)),
+    )
+    .expect("position");
+
+    let portfolio = Portfolio::builder("MISMATCH")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E"))
+        .position(mismatched)
+        .build()
+        .expect("portfolio");
+
+    let err = value_portfolio(&portfolio, &market, &config, &Default::default())
+        .expect_err("Notional(Some(EUR)) on a USD deposit must fail valuation");
+    assert!(
+        matches!(
+            err,
+            Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::USD
+            })
+        ),
+        "expected CurrencyMismatch, got {err:?}"
+    );
+}

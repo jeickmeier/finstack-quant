@@ -209,24 +209,6 @@ pub fn rebalance_from_spec(
         .trade_universe
         .as_ref()
         .map_or(&[], |universe| universe.candidates.as_slice());
-    let known = |id: &crate::types::PositionId| {
-        spec.portfolio
-            .positions
-            .iter()
-            .any(|p| &p.position_id == id)
-            || candidates.iter().any(|c| &c.id == id)
-    };
-    if let Some(unknown) = result
-        .implied_quantities
-        .keys()
-        .chain(result.optimal_weights.keys())
-        .find(|id| !known(id))
-    {
-        return Err(crate::Error::invalid_input(format!(
-            "optimization result names position '{unknown}', which is neither in the spec \
-             portfolio nor a trade-universe candidate"
-        )));
-    }
     rebalance(
         Portfolio::from_spec(spec.portfolio.clone())?,
         candidates,

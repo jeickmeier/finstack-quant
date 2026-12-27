@@ -153,13 +153,25 @@ impl Portfolio {
     /// Call this after mutating `positions` directly to keep the O(1) lookup
     /// and the selective-repricing index valid.
     pub(crate) fn rebuild_index(&mut self) {
+        let dependency_index = DependencyIndex::build(&self.positions);
+        self.install_indices(dependency_index);
+    }
+
+    /// Populate `position_index`, install a pre-built `dependency_index`, and
+    /// assign a fresh `evaluation_state_id`.
+    pub(crate) fn install_indices(&mut self, dependency_index: DependencyIndex) {
+        debug_assert_eq!(
+            dependency_index.indexed_position_count(),
+            self.positions.len(),
+            "pre-built DependencyIndex position count must match portfolio.positions.len()"
+        );
         self.position_index = self
             .positions
             .iter()
             .enumerate()
             .map(|(i, p)| (p.position_id.clone(), i))
             .collect();
-        self.dependency_index = DependencyIndex::build(&self.positions);
+        self.dependency_index = dependency_index;
         self.evaluation_state_id = next_evaluation_state_id();
     }
 
@@ -195,14 +207,12 @@ impl Portfolio {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::Validation`] if a position with the same
-    /// `position_id` is already present, or the position names an unknown book.
-    /// A successful append also updates the book's position membership.
-    /// Silently appending a duplicate would leave a
-    /// duplicate row in the internal `positions` vector that all
-    /// iteration-based aggregators would double-count, while the
-    /// `position_index` map and [`Self::get_position`] would only see the
-    /// new row.
+    /// Returns [`Error::UnknownEntity`] if `position.entity_id` is not present in
+    /// [`Portfolio::entities`], or [`Error::InvalidInput`] if a position with the
+    /// same `position_id` is already present, the quantity is invalid,
+    /// `position.instrument_id` disagrees with `position.instrument.id()`, or the
+    /// position names an unknown book. A successful append also updates the book's
+    /// position membership. The portfolio is left unchanged on error.
     pub fn add_position(&mut self, position: Position) -> Result<()> {
         if self.position_index.contains_key(&position.position_id) {
             return Err(Error::invalid_input(format!(
@@ -210,13 +220,10 @@ impl Portfolio {
                 position.position_id
             )));
         }
-        if let Some(book_id) = &position.book_id {
-            let book = self.books.get_mut(book_id).ok_or_else(|| {
-                Error::invalid_input(format!(
-                    "Position '{}' references non-existent book '{}'",
-                    position.position_id, book_id
-                ))
-            })?;
+        validate_position_for_portfolio(&position, &self.entities, &self.books)?;
+        if let Some(book_id) = &position.book_id
+            && let Some(book) = self.books.get_mut(book_id)
+        {
             book.add_position(position.position_id.clone());
         }
         let idx = self.positions.len();
@@ -236,11 +243,13 @@ impl Portfolio {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::Validation`] if the replacement vector contains
-    /// duplicate position IDs or references an unknown book. Book memberships
-    /// are rebuilt from the replacement positions. The portfolio is left unchanged on error.
+    /// Returns [`Error::UnknownEntity`] if any position references an entity not
+    /// in [`Portfolio::entities`], or [`Error::InvalidInput`] if the replacement
+    /// vector contains duplicate position IDs, invalid quantities, mismatched
+    /// instrument IDs, or unknown book references. Book memberships are rebuilt
+    /// from the replacement positions. The portfolio is left unchanged on error.
     pub fn set_positions(&mut self, positions: Vec<Position>) -> Result<()> {
-        check_position_ids_and_books(&positions, &self.books)?;
+        check_positions_for_portfolio(&positions, &self.entities, &self.books)?;
         for book in self.books.values_mut() {
             book.position_ids.clear();
         }
@@ -283,9 +292,11 @@ impl Portfolio {
     /// Validate the portfolio structure.
     ///
     /// Checks that:
+    /// - Entity map keys match embedded [`Entity::id`] values
     /// - All position IDs are unique
     /// - All positions reference valid entities
-    /// - Dummy entity exists if needed
+    /// - All position quantities are finite and within unit bounds
+    /// - All position `instrument_id` values match `position.instrument.id()`
     /// - Position book references point to existing books
     /// - Book position references point to existing positions
     /// - Book memberships and parent/child references agree in both directions
@@ -298,22 +309,23 @@ impl Portfolio {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] when duplicate position IDs are found,
-    /// [`Error::UnknownEntity`] when a position references an entity
-    /// that is not present in [`Portfolio::entities`], or when a cycle is detected
-    /// in the book hierarchy.
+    /// Returns [`Error::UnknownEntity`] when a position references an entity
+    /// that is not present in [`Portfolio::entities`], or [`Error::InvalidInput`]
+    /// when entity map keys disagree, duplicate position IDs are found,
+    /// position quantities or instrument IDs are invalid, or book hierarchy
+    /// invariants fail.
     pub fn validate(&self) -> Result<()> {
-        for position in &self.positions {
-            if !self.entities.contains_key(&position.entity_id) {
-                return Err(Error::UnknownEntity {
-                    position_id: position.position_id.clone(),
-                    entity_id: position.entity_id.clone(),
-                });
+        for (entity_id, entity) in &self.entities {
+            if entity_id != &entity.id {
+                return Err(Error::invalid_input(format!(
+                    "Entity map key '{entity_id}' does not match embedded id '{}'",
+                    entity.id
+                )));
             }
         }
-        // Book references are checked before hierarchy traversal so missing
-        // books or positions fail directly instead of being treated as empty groups.
-        let seen_ids = check_position_ids_and_books(&self.positions, &self.books)?;
+        // Position and book references are checked before hierarchy traversal so
+        // missing books, invalid holdings, or missing positions fail directly.
+        let seen_ids = check_positions_for_portfolio(&self.positions, &self.entities, &self.books)?;
         let mut first_issue = None;
         let memberships = crate::book::validate_books(&self.books, &seen_ids, |issue| {
             if first_issue.is_none() {
@@ -405,29 +417,69 @@ impl Portfolio {
     }
 }
 
-/// Reject duplicate position IDs and positions that name an unknown book.
+/// Validate one position against a portfolio's entity and book maps.
+fn validate_position_for_portfolio(
+    position: &Position,
+    entities: &IndexMap<EntityId, Entity>,
+    books: &IndexMap<BookId, Book>,
+) -> Result<()> {
+    if !entities.contains_key(&position.entity_id) {
+        return Err(Error::UnknownEntity {
+            position_id: position.position_id.clone(),
+            entity_id: position.entity_id.clone(),
+        });
+    }
+    crate::position::validate_position_quantity(position.quantity, position.unit).map_err(
+        |err| match err {
+            Error::InvalidInput(message) => {
+                Error::invalid_input(format!("{message} (position_id: {})", position.position_id))
+            }
+            other => other,
+        },
+    )?;
+    if position.instrument_id != position.instrument.id() {
+        return Err(Error::invalid_input(format!(
+            "Position '{}' instrument_id '{}' does not match instrument id '{}'",
+            position.position_id,
+            position.instrument_id,
+            position.instrument.id()
+        )));
+    }
+    if let Some(book_id) = &position.book_id
+        && !books.contains_key(book_id)
+    {
+        return Err(Error::invalid_input(format!(
+            "Position '{}' references non-existent book '{}'",
+            position.position_id, book_id
+        )));
+    }
+    Ok(())
+}
+
+/// Reject unknown entities, duplicate position IDs, invalid quantities,
+/// mismatched instrument IDs, and positions that name an unknown book.
 ///
 /// Returns the set of position IDs for the book-membership checks that follow.
-fn check_position_ids_and_books<'a>(
+fn check_positions_for_portfolio<'a>(
     positions: &'a [Position],
+    entities: &IndexMap<EntityId, Entity>,
     books: &IndexMap<BookId, Book>,
 ) -> Result<finstack_quant_core::FxHashSet<&'a PositionId>> {
     let mut seen_ids = finstack_quant_core::FxHashSet::default();
     for position in positions {
+        if !entities.contains_key(&position.entity_id) {
+            return Err(Error::UnknownEntity {
+                position_id: position.position_id.clone(),
+                entity_id: position.entity_id.clone(),
+            });
+        }
         if !seen_ids.insert(&position.position_id) {
             return Err(Error::invalid_input(format!(
                 "Duplicate position ID: {}",
                 position.position_id
             )));
         }
-        if let Some(book_id) = &position.book_id
-            && !books.contains_key(book_id)
-        {
-            return Err(Error::invalid_input(format!(
-                "Position '{}' references non-existent book '{}'",
-                position.position_id, book_id
-            )));
-        }
+        validate_position_for_portfolio(position, entities, books)?;
     }
     Ok(seen_ids)
 }
@@ -660,5 +712,133 @@ mod tests {
                 .to_string()
                 .contains("does not list")
         );
+    }
+
+    #[test]
+    fn validate_checks_quantity_entity_id_and_instrument_id() {
+        for bad_quantity in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut portfolio = book_portfolio();
+            portfolio.positions[0].quantity = bad_quantity;
+            let err = portfolio
+                .validate()
+                .expect_err("non-finite quantity must fail validation");
+            assert!(
+                matches!(&err, Error::InvalidInput(msg) if msg.contains("finite")),
+                "unexpected error for {bad_quantity}: {err:?}"
+            );
+        }
+
+        for bad_pct in [100.01, -100.01] {
+            let mut portfolio = book_portfolio();
+            portfolio.positions[0].unit = PositionUnit::Percentage;
+            portfolio.positions[0].quantity = bad_pct;
+            let err = portfolio
+                .validate()
+                .expect_err("out-of-range percentage must fail validation");
+            assert!(
+                matches!(&err, Error::InvalidInput(msg) if msg.contains("Percentage quantity")),
+                "unexpected error for {bad_pct}: {err:?}"
+            );
+        }
+
+        for boundary_pct in [-100.0, 100.0] {
+            let mut portfolio = book_portfolio();
+            portfolio.positions[0].unit = PositionUnit::Percentage;
+            portfolio.positions[0].quantity = boundary_pct;
+            portfolio
+                .validate()
+                .expect("boundary percentage must pass validation");
+        }
+
+        let mut bad_entity_key = book_portfolio();
+        bad_entity_key
+            .entities
+            .insert(EntityId::new("WRONG_KEY"), Entity::new("ACTUAL_ID"));
+        let entity_err = bad_entity_key
+            .validate()
+            .expect_err("entity map key mismatch must fail validation");
+        assert!(
+            matches!(&entity_err, Error::InvalidInput(msg) if msg.contains("WRONG_KEY") && msg.contains("ACTUAL_ID")),
+            "unexpected error: {entity_err:?}"
+        );
+
+        let mut mismatched_pos = test_position_with_book("CHILD");
+        mismatched_pos.instrument_id = "WRONG_INST_ID".to_string();
+        let inst_err = Portfolio::builder("MISMATCH")
+            .base_currency(Currency::USD)
+            .as_of(date!(2024 - 01 - 01))
+            .entity(Entity::new("ACME"))
+            .book(Book::new("CHILD", None))
+            .position(mismatched_pos)
+            .build()
+            .expect_err("instrument_id mismatch must fail build/validate");
+        assert!(
+            matches!(&inst_err, Error::InvalidInput(msg) if msg.contains("WRONG_INST_ID") && msg.contains("DEP_BOOK_TEST")),
+            "unexpected error: {inst_err:?}"
+        );
+    }
+
+    #[test]
+    fn add_position_and_set_positions_enforce_invariants_atomically() {
+        let mut portfolio = Portfolio::builder("ATOMIC")
+            .base_currency(Currency::USD)
+            .as_of(date!(2024 - 01 - 01))
+            .entity(Entity::new("ACME"))
+            .book(Book::new("ROOT", None))
+            .build()
+            .expect("empty portfolio");
+
+        let mut unknown_entity = test_position_with_book("ROOT");
+        unknown_entity.entity_id = EntityId::new("GHOST");
+        let err = portfolio
+            .add_position(unknown_entity.clone())
+            .expect_err("unknown entity must fail add_position");
+        assert!(matches!(err, Error::UnknownEntity { .. }), "got {err:?}");
+        assert!(portfolio.positions().is_empty());
+        assert!(portfolio.books["ROOT"].position_ids.is_empty());
+
+        let mut mismatched_inst = test_position_with_book("ROOT");
+        mismatched_inst.instrument_id = "OTHER".to_string();
+        let err = portfolio
+            .add_position(mismatched_inst.clone())
+            .expect_err("mismatched instrument_id must fail add_position");
+        assert!(matches!(err, Error::InvalidInput(_)), "got {err:?}");
+        assert!(portfolio.positions().is_empty());
+        assert!(portfolio.books["ROOT"].position_ids.is_empty());
+
+        let mut invalid_qty = test_position_with_book("ROOT");
+        invalid_qty.unit = PositionUnit::Percentage;
+        invalid_qty.quantity = 150.0;
+        let err = portfolio
+            .add_position(invalid_qty.clone())
+            .expect_err("out-of-range quantity must fail add_position");
+        assert!(matches!(err, Error::InvalidInput(_)), "got {err:?}");
+        assert!(portfolio.positions().is_empty());
+        assert!(portfolio.books["ROOT"].position_ids.is_empty());
+
+        // Seed one valid position, then verify set_positions leaves it intact on every failure.
+        let valid = test_position_with_book("ROOT");
+        portfolio.add_position(valid.clone()).expect("valid add");
+
+        assert!(matches!(
+            portfolio.set_positions(vec![unknown_entity]),
+            Err(Error::UnknownEntity { .. })
+        ));
+        assert!(matches!(
+            portfolio.set_positions(vec![mismatched_inst]),
+            Err(Error::InvalidInput(_))
+        ));
+        assert!(matches!(
+            portfolio.set_positions(vec![invalid_qty]),
+            Err(Error::InvalidInput(_))
+        ));
+
+        assert_eq!(portfolio.positions().len(), 1);
+        assert_eq!(portfolio.positions()[0], valid);
+        assert_eq!(
+            portfolio.books["ROOT"].position_ids,
+            vec![PositionId::new("POS_BOOK_TEST")]
+        );
+        portfolio.validate().expect("portfolio remains valid");
     }
 }

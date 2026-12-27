@@ -15,11 +15,9 @@ use finstack_quant_attribution::{
 use finstack_quant_core::config::{FinstackConfig, RoundingContext, ZeroKind};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::composite::CompositeInstrument;
-use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -183,9 +181,9 @@ pub struct ReconciliationReport {
     /// that residual: a consistent attribution closes to zero here however
     /// large its residual bucket is.
     ///
-    /// `NaN` when the buckets cannot be summed (an overflowing bucket total);
-    /// non-finite values travel as the string sentinels `"nan"`, `"inf"` and
-    /// `"-inf"` so the report round-trips.
+    /// `NaN` when the buckets cannot be summed (a currency mismatch or an
+    /// overflowing bucket total); non-finite values travel as the string
+    /// sentinels `"nan"`, `"inf"` and `"-inf"` so the report round-trips.
     #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
     #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
     pub closure_error: f64,
@@ -235,13 +233,14 @@ impl PortfolioAttribution {
 
 pub(super) fn attribute_composite_primitives(
     composite: &CompositeInstrument,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
-    as_of_t0: Date,
-    as_of_t1: Date,
+    markets: (&MarketContext, &MarketContext),
+    dates: (Date, Date),
     config: &FinstackConfig,
     method: &AttributionMethod,
+    simulated_closing: bool,
 ) -> Result<PnlAttribution> {
+    let (market_t0, market_t1) = markets;
+    let (as_of_t0, as_of_t1) = dates;
     let reporting_currency = composite.spec.reporting_currency;
     let mut aggregate = PnlAttribution::new(
         Money::from((0_i64, reporting_currency)),
@@ -256,25 +255,21 @@ pub(super) fn attribute_composite_primitives(
     aggregate.residual = Money::from((0_i64, reporting_currency));
 
     for exposure in composite.flatten_primitives().map_err(Error::Core)? {
-        let definition = exposure
-            .instrument()
-            .and_then(instrument_json_of)
-            .ok_or_else(|| {
-                Error::valuation(
-                    composite.id(),
-                    finstack_quant_core::ErrorKind::Computation,
-                    format!(
-                        "primitive path '{}' lost its embedded definition",
-                        exposure.path.join("/")
-                    ),
-                )
-            })?;
-        let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-            Arc::from(definition.into_boxed().map_err(Error::Core)?);
+        let instrument = exposure.instrument.ok_or_else(|| {
+            Error::valuation(
+                composite.id(),
+                finstack_quant_core::ErrorKind::Computation,
+                format!(
+                    "primitive path '{}' lost its embedded definition",
+                    exposure.path.join("/")
+                ),
+            )
+        })?;
         let mut primitive = finstack_quant_attribution::attribute_pnl(
             method,
             &AttributionRequest {
                 strict_validation: false,
+                simulated_closing,
                 ..AttributionRequest::new(
                     &instrument,
                     market_t0,
@@ -360,13 +355,13 @@ pub(super) fn prepare_endpoints(
         market_t0_state,
         portfolio_t0,
         profile.clone(),
-        PositionExecution::Parallel,
+        PositionExecution::Auto,
     )?;
     let t1_job = plan.register_evaluation(
         market_t1_state,
         portfolio_t1,
         profile,
-        PositionExecution::Parallel,
+        PositionExecution::Auto,
     )?;
     let mut outcome = plan.execute();
     let prepared_t0 = outcome
@@ -546,7 +541,12 @@ pub(crate) fn reduce_prepared(
                 .downcast_ref::<CompositeInstrument>()
             {
                 attribute_composite_primitives(
-                    composite, market_t0, market_t1, as_of_t0, as_of_t1, config, method,
+                    composite,
+                    (market_t0, market_t1),
+                    (as_of_t0, as_of_t1),
+                    config,
+                    method,
+                    simulated_closing,
                 )?
             } else {
                 finstack_quant_attribution::attribute_pnl(
@@ -748,7 +748,42 @@ pub fn attribute_portfolio_pnl(
     )
 }
 
+fn bucket_display_label(bucket: PnlBucket) -> &'static str {
+    match bucket {
+        PnlBucket::Carry => "Carry",
+        PnlBucket::RatesCurvesPnl => "Rates Curves",
+        PnlBucket::CreditCurvesPnl => "Credit Curves",
+        PnlBucket::InflationCurvesPnl => "Inflation",
+        PnlBucket::CorrelationsPnl => "Correlations",
+        PnlBucket::FxPnl => "FX",
+        PnlBucket::FxTranslationPnl => "FX Translation",
+        PnlBucket::CrossFactorPnl => "Cross Factor",
+        PnlBucket::VolPnl => "Vol",
+        PnlBucket::ModelParamsPnl => "Model Params",
+        PnlBucket::MarketScalarsPnl => "Market Scalars",
+        PnlBucket::Residual => "Residual",
+    }
+}
+
 impl PortfolioAttribution {
+    /// All twelve base-currency P&L buckets in struct field order.
+    fn buckets(&self) -> [(PnlBucket, Money); 12] {
+        [
+            (PnlBucket::Carry, self.carry),
+            (PnlBucket::RatesCurvesPnl, self.rates_curves_pnl),
+            (PnlBucket::CreditCurvesPnl, self.credit_curves_pnl),
+            (PnlBucket::InflationCurvesPnl, self.inflation_curves_pnl),
+            (PnlBucket::CorrelationsPnl, self.correlations_pnl),
+            (PnlBucket::FxPnl, self.fx_pnl),
+            (PnlBucket::FxTranslationPnl, self.fx_translation_pnl),
+            (PnlBucket::CrossFactorPnl, self.cross_factor_pnl),
+            (PnlBucket::VolPnl, self.vol_pnl),
+            (PnlBucket::ModelParamsPnl, self.model_params_pnl),
+            (PnlBucket::MarketScalarsPnl, self.market_scalars_pnl),
+            (PnlBucket::Residual, self.residual),
+        ]
+    }
+
     /// Whether `total_pnl` is effectively zero under the default
     /// [`RoundingContext`] (half a unit of the base currency's output scale),
     /// so no bucket has a defined share of it. [`Self::explain`] and
@@ -767,59 +802,16 @@ impl PortfolioAttribution {
     /// same rule as [`Self::pct_of_total_by_bucket`], which returns `None`
     /// shares there.
     pub fn explain(&self) -> String {
-        let mut lines = Vec::new();
-        let total_is_zero = self.total_is_effectively_zero();
-
-        let fmt = |amount: &Money, total: &Money| -> String {
-            let pct = if total_is_zero {
-                0.0
-            } else {
-                (amount.amount() / total.amount()) * 100.0
-            };
-            format!("{} ({:.1}%)", amount, pct)
-        };
-
+        let shares = self.pct_of_total_by_bucket();
+        let last = shares.len().saturating_sub(1);
+        let mut lines = Vec::with_capacity(shares.len() + 1);
         lines.push(format!("Portfolio P&L: {}", self.total_pnl));
-        lines.push(format!("  ├─ Carry: {}", fmt(&self.carry, &self.total_pnl)));
-        lines.push(format!(
-            "  ├─ Rates Curves: {}",
-            fmt(&self.rates_curves_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  ├─ Credit Curves: {}",
-            fmt(&self.credit_curves_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  ├─ Inflation: {}",
-            fmt(&self.inflation_curves_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  ├─ Correlations: {}",
-            fmt(&self.correlations_pnl, &self.total_pnl)
-        ));
-        lines.push(format!("  ├─ FX: {}", fmt(&self.fx_pnl, &self.total_pnl)));
-        lines.push(format!(
-            "  ├─ FX Translation: {}",
-            fmt(&self.fx_translation_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  ├─ Cross Factor: {}",
-            fmt(&self.cross_factor_pnl, &self.total_pnl)
-        ));
-        lines.push(format!("  ├─ Vol: {}", fmt(&self.vol_pnl, &self.total_pnl)));
-        lines.push(format!(
-            "  ├─ Model Params: {}",
-            fmt(&self.model_params_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  ├─ Market Scalars: {}",
-            fmt(&self.market_scalars_pnl, &self.total_pnl)
-        ));
-        lines.push(format!(
-            "  └─ Residual: {}",
-            fmt(&self.residual, &self.total_pnl)
-        ));
-
+        for (index, share) in shares.into_iter().enumerate() {
+            let branch = if index == last { "└─" } else { "├─" };
+            let label = bucket_display_label(share.field);
+            let pct = share.pct_of_total.unwrap_or(0.0);
+            lines.push(format!("  {branch} {label}: {} ({pct:.1}%)", share.amount));
+        }
         lines.join("\n")
     }
 
@@ -877,27 +869,14 @@ impl PortfolioAttribution {
     pub fn pct_of_total_by_bucket(&self) -> Vec<PnlBucketShare> {
         let total = self.total_pnl.amount();
         let total_is_zero = self.total_is_effectively_zero();
-        [
-            (PnlBucket::Carry, &self.carry),
-            (PnlBucket::RatesCurvesPnl, &self.rates_curves_pnl),
-            (PnlBucket::CreditCurvesPnl, &self.credit_curves_pnl),
-            (PnlBucket::InflationCurvesPnl, &self.inflation_curves_pnl),
-            (PnlBucket::CorrelationsPnl, &self.correlations_pnl),
-            (PnlBucket::FxPnl, &self.fx_pnl),
-            (PnlBucket::FxTranslationPnl, &self.fx_translation_pnl),
-            (PnlBucket::CrossFactorPnl, &self.cross_factor_pnl),
-            (PnlBucket::VolPnl, &self.vol_pnl),
-            (PnlBucket::ModelParamsPnl, &self.model_params_pnl),
-            (PnlBucket::MarketScalarsPnl, &self.market_scalars_pnl),
-            (PnlBucket::Residual, &self.residual),
-        ]
-        .into_iter()
-        .map(|(field, amount)| PnlBucketShare {
-            field,
-            amount: *amount,
-            pct_of_total: (!total_is_zero).then(|| amount.amount() / total * 100.0),
-        })
-        .collect()
+        self.buckets()
+            .into_iter()
+            .map(|(field, amount)| PnlBucketShare {
+                field,
+                amount,
+                pct_of_total: (!total_is_zero).then(|| amount.amount() / total * 100.0),
+            })
+            .collect()
     }
 
     /// Signed share of `total_pnl` represented by `amount`, in percentage points (`amount / total_pnl * 100`).
@@ -916,44 +895,42 @@ impl PortfolioAttribution {
     /// Share of `total_pnl` accounted for by the sum of all twelve buckets, in percentage points.
     ///
     /// Sums the same eleven factor buckets and `residual` reconciled by
-    /// [`Self::reconciliation_check`] with Neumaier summation, returning `None`
-    /// when [`Self::result_invalid`] is set, `total_pnl` is effectively zero,
-    /// or any bucket amount is non-finite.
+    /// [`Self::reconciliation_check`] in exact checked [`Money`] arithmetic,
+    /// returning `None` when [`Self::result_invalid`] is set, `total_pnl` is
+    /// effectively zero, any bucket currency disagrees with `total_pnl`, or
+    /// the bucket sum overflows `Decimal`.
     #[must_use]
     pub fn explained_pct_of_total(&self) -> Option<f64> {
         if self.result_invalid || self.total_is_effectively_zero() {
             return None;
         }
         let explained = self.sum_buckets()?;
-        Some(explained / self.total_pnl.amount() * 100.0)
+        Some(explained.amount() / self.total_pnl.amount() * 100.0)
     }
 
-    fn sum_buckets(&self) -> Option<f64> {
-        let mut acc = NeumaierAccumulator::new();
-        for term in [
-            self.carry.amount(),
-            self.rates_curves_pnl.amount(),
-            self.credit_curves_pnl.amount(),
-            self.inflation_curves_pnl.amount(),
-            self.correlations_pnl.amount(),
-            self.fx_pnl.amount(),
-            self.cross_factor_pnl.amount(),
-            self.vol_pnl.amount(),
-            self.model_params_pnl.amount(),
-            self.market_scalars_pnl.amount(),
-            self.residual.amount(),
-            self.fx_translation_pnl.amount(),
-        ] {
-            acc.add(term).ok()?;
-        }
-        acc.get_total().ok()
+    fn sum_buckets(&self) -> Option<Money> {
+        Money::zero(self.total_pnl.currency())
+            .checked_sum(self.buckets().into_iter().map(|(_, amount)| amount))
+            .ok()
+    }
+
+    fn closure_money(&self) -> finstack_quant_core::Result<Money> {
+        self.total_pnl.checked_sum(
+            self.buckets().into_iter().map(|(_, amount)| {
+                Money::from_decimal(-amount.amount_decimal(), amount.currency())
+            }),
+        )
     }
 
     /// Check that the sum of all factor P&L buckets plus FX translation
     /// reconciles against `total_pnl` within the given tolerance.
     ///
-    /// This uses the portfolio-level (base-currency) aggregates, so no
-    /// additional FX conversion is needed.
+    /// This computes `total_pnl - sum(buckets)` in exact checked [`Money`]
+    /// arithmetic across all twelve buckets and `total_pnl`. If any bucket's
+    /// currency disagrees with `total_pnl` or the exact difference overflows
+    /// `Decimal`, `closure_error` is `f64::NAN` and `is_reconciled` is `false`.
+    /// Non-finite or negative `tolerance` values are rejected with
+    /// `is_reconciled = false`.
     ///
     /// If [`PortfolioAttribution::result_invalid`] is set, `is_reconciled` is
     /// forced to `false` regardless of the numeric residual: an aggregate built
@@ -961,16 +938,27 @@ impl PortfolioAttribution {
     ///
     /// # Arguments
     ///
-    /// * `tolerance` - Absolute tolerance in base-currency units (e.g. 0.01
-    ///   for one-cent precision).
+    /// * `tolerance` - Finite, non-negative absolute tolerance in base-currency
+    ///   units (e.g. `0.01` for one-cent precision). Non-finite or negative
+    ///   values yield `is_reconciled = false`.
     pub fn reconciliation_check(&self, tolerance: f64) -> ReconciliationReport {
-        let explained = self.sum_buckets().unwrap_or(f64::NAN);
-        let closure_error = self.total_pnl.amount() - explained;
+        let valid_tolerance = tolerance.is_finite() && tolerance >= 0.0;
+        let (closure_error, within_tolerance) = match self.closure_money() {
+            Ok(diff) => {
+                let err_f64 = diff.amount();
+                let within = valid_tolerance
+                    && match finstack_quant_core::decimal::f64_to_decimal(tolerance) {
+                        Ok(tol) => diff.amount_decimal().abs() <= tol,
+                        Err(_) => err_f64.abs() <= tolerance,
+                    };
+                (err_f64, within)
+            }
+            Err(_) => (f64::NAN, false),
+        };
         // A portfolio aggregated from an invalid constituent cannot be trusted
         // to reconcile, even if the (equally corrupted) buckets happen to net
         // to within tolerance — never report `is_reconciled` in that case.
-        let is_reconciled =
-            !self.result_invalid && closure_error.is_finite() && closure_error.abs() <= tolerance;
+        let is_reconciled = !self.result_invalid && within_tolerance;
 
         ReconciliationReport {
             closure_error,

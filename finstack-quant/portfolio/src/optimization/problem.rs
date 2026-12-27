@@ -1,5 +1,5 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Runtime optimization problem definition and fluent builders.
+
 use super::constraints::Constraint;
 use super::types::{MissingMetricPolicy, Objective, WeightingScheme};
 use super::universe::TradeUniverse;

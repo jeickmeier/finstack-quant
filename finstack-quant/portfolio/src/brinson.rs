@@ -26,7 +26,6 @@ use finstack_quant_attribution::{
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::wire::{DateWire, DecimalWire};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// Opening valuation dates, reporting currency, and basis for one Brinson period.
@@ -259,6 +258,71 @@ impl<'de> Deserialize<'de> for CarinoLinkedAttribution {
     }
 }
 
+fn exact_period_from_partition(exact: BrinsonPartitionExact) -> CarinoExactPeriod<3> {
+    CarinoExactPeriod {
+        portfolio_return: exact.portfolio_return,
+        benchmark_return: exact.benchmark_return,
+        rows: exact
+            .groups
+            .into_iter()
+            .map(|g| [g.allocation, g.selection, g.interaction])
+            .collect(),
+    }
+}
+
+fn validate_matching_sector_order(
+    first_sectors: &[&str],
+    period: &BrinsonPeriodResult,
+    index: usize,
+) -> Result<()> {
+    let labels = period.source.sectors.iter().map(|s| s.sector.as_str());
+    if !labels.eq(first_sectors.iter().copied()) {
+        return Err(Error::invalid_input(format!(
+            "Brinson Carino linking requires identical sector ordering across all periods (period {index} differs from period 0)"
+        )));
+    }
+    Ok(())
+}
+
+fn assemble_carino_linked(
+    periods: Vec<BrinsonPeriodResult>,
+    exact_periods: &[CarinoExactPeriod<3>],
+) -> Result<CarinoLinkedAttribution> {
+    let Some(first) = periods.first() else {
+        return Err(Error::invalid_input(
+            "Brinson Carino linking requires at least one period",
+        ));
+    };
+    let linked = carino_link_exact("Brinson", exact_periods)?;
+    let linked_sectors: Vec<SectorEffect> = first
+        .source
+        .sectors
+        .iter()
+        .zip(linked.rows)
+        .map(|(sector, row)| {
+            let [allocation, selection, interaction] = row.effects;
+            SectorEffect {
+                sector: sector.sector.clone(),
+                allocation,
+                selection,
+                interaction,
+                total: row.total,
+            }
+        })
+        .collect();
+
+    Ok(CarinoLinkedAttribution {
+        periods,
+        portfolio_return_compounded: linked.portfolio_return_compounded,
+        benchmark_return_compounded: linked.benchmark_return_compounded,
+        active_return_compounded: linked.active_return_compounded,
+        linked_sectors,
+        linked_allocation: linked.totals[0],
+        linked_selection: linked.totals[1],
+        linked_interaction: linked.totals[2],
+    })
+}
+
 /// Apply exact Carino (1999) smoothing to a chronological, contiguous sequence
 /// of single-period Brinson-Fachler results.
 ///
@@ -285,7 +349,12 @@ pub fn carino_link(periods: &[BrinsonPeriodResult]) -> Result<CarinoLinkedAttrib
             .map(|p| &p.source.config)
             .map(|c| (c.start, c.end, c.currency, &c.basis)),
     )?;
-    let first_sectors: Vec<&str> = periods[0]
+    let Some(first) = periods.first() else {
+        return Err(Error::invalid_input(
+            "Brinson Carino linking requires at least one period",
+        ));
+    };
+    let first_sectors: Vec<&str> = first
         .source
         .sectors
         .iter()
@@ -294,52 +363,17 @@ pub fn carino_link(periods: &[BrinsonPeriodResult]) -> Result<CarinoLinkedAttrib
     let mut exact_periods = Vec::with_capacity(periods.len());
 
     for (index, period) in periods.iter().enumerate() {
-        let labels = period.source.sectors.iter().map(|s| s.sector.as_str());
-        if !labels.eq(first_sectors.iter().copied()) {
-            return Err(Error::invalid_input(format!(
-                "Brinson Carino linking requires identical sector ordering across all periods (period {index} differs from period 0)"
-            )));
-        }
+        validate_matching_sector_order(&first_sectors, period, index)?;
         let (replayed, exact) = calculate_brinson(&period.source.sectors, &period.source.config)?;
         if &replayed != period {
             return Err(Error::invalid_input(format!(
                 "Brinson period {index} result disagrees with its source observations"
             )));
         }
-        exact_periods.push(CarinoExactPeriod {
-            portfolio_return: exact.portfolio_return,
-            benchmark_return: exact.benchmark_return,
-            rows: exact
-                .groups
-                .into_iter()
-                .map(|g| [g.allocation, g.selection, g.interaction])
-                .collect(),
-        });
+        exact_periods.push(exact_period_from_partition(exact));
     }
 
-    let linked = carino_link_exact("Brinson", &exact_periods)?;
-    let linked_sectors = first_sectors
-        .into_iter()
-        .zip(linked.rows)
-        .map(|(name, [alloc, sel, inter])| SectorEffect {
-            sector: name.to_owned(),
-            allocation: alloc,
-            selection: sel,
-            interaction: inter,
-            total: alloc + sel + inter,
-        })
-        .collect();
-
-    Ok(CarinoLinkedAttribution {
-        periods: periods.to_vec(),
-        portfolio_return_compounded: linked.portfolio_return_compounded,
-        benchmark_return_compounded: linked.benchmark_return_compounded,
-        active_return_compounded: linked.active_return_compounded,
-        linked_sectors,
-        linked_allocation: linked.totals[0],
-        linked_selection: linked.totals[1],
-        linked_interaction: linked.totals[2],
-    })
+    assemble_carino_linked(periods.to_vec(), &exact_periods)
 }
 
 /// Attribute each period source with [`brinson_fachler`] and Carino-link the results.
@@ -358,56 +392,35 @@ pub fn brinson_linked(periods: &[BrinsonAttributionSource]) -> Result<CarinoLink
             "Carino linking requires at least one period",
         ));
     }
-    let results = periods
-        .iter()
-        .enumerate()
-        .map(|(index, source)| {
-            brinson_fachler(&source.sectors, &source.config)
-                .map_err(|err| Error::invalid_input(format!("period {index}: {err}")))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    carino_link(&results)
-}
+    let mut results = Vec::with_capacity(periods.len());
+    let mut exact_periods = Vec::with_capacity(periods.len());
+    for (index, source) in periods.iter().enumerate() {
+        let (result, exact) = calculate_brinson(&source.sectors, &source.config)
+            .map_err(|err| Error::invalid_input(format!("period {index}: {err}")))?;
+        results.push(result);
+        exact_periods.push(exact_period_from_partition(exact));
+    }
 
-/// Attribute and Carino-link flat sector observations paired with each period's configuration.
-///
-/// Groups rows by `(config.start, config.end)` in order of first appearance,
-/// requiring identical `config` across rows belonging to the same window.
-///
-/// # Arguments
-///
-/// * `rows` - Sequence of `(BrinsonPeriodConfig, SectorPeriod)` pairs.
-///
-/// # Errors
-///
-/// Returns a validation error ([`Error::invalid_input`]) if `rows` is empty, rows in the same date
-/// window supply conflicting currency or basis metadata, or [`brinson_linked`] fails.
-pub fn brinson_linked_from_rows(
-    rows: Vec<(BrinsonPeriodConfig, SectorPeriod)>,
-) -> Result<CarinoLinkedAttribution> {
-    let mut grouped = IndexMap::<(Date, Date), (BrinsonPeriodConfig, Vec<SectorPeriod>)>::new();
-    for (config, sector) in rows {
-        let key = (config.start, config.end);
-        match grouped.get_mut(&key) {
-            Some((existing_cfg, sectors)) => {
-                if existing_cfg != &config {
-                    return Err(Error::invalid_input(format!(
-                        "Brinson period [{}..{}] received conflicting configs within the same period",
-                        config.start, config.end
-                    )));
-                }
-                sectors.push(sector);
-            }
-            None => {
-                grouped.insert(key, (config, vec![sector]));
-            }
+    validate_contiguous_periods(
+        "Brinson",
+        results
+            .iter()
+            .map(|p| &p.source.config)
+            .map(|c| (c.start, c.end, c.currency, &c.basis)),
+    )?;
+    if let Some(first) = results.first() {
+        let first_sectors: Vec<&str> = first
+            .source
+            .sectors
+            .iter()
+            .map(|s| s.sector.as_str())
+            .collect();
+        for (index, period) in results.iter().enumerate().skip(1) {
+            validate_matching_sector_order(&first_sectors, period, index)?;
         }
     }
-    let sources: Vec<BrinsonAttributionSource> = grouped
-        .into_values()
-        .map(|(config, sectors)| BrinsonAttributionSource { config, sectors })
-        .collect();
-    brinson_linked(&sources)
+
+    assemble_carino_linked(results, &exact_periods)
 }
 
 #[cfg(test)]
@@ -619,5 +632,147 @@ mod tests {
         let wire = serde_json::to_string(&p_ok).expect("serialize");
         let tampered = wire.replace(&format!("{}", p_ok.total_selection), "999.0");
         assert!(serde_json::from_str::<BrinsonPeriodResult>(&tampered).is_err());
+    }
+
+    #[test]
+    fn carino_linked_sector_total_projects_exact_rational_sum_under_cancellation() {
+        // Per period: R_p = 1e-20, R_b = 0, selection_A = 1, interaction_A = -1 + 1e-20.
+        // Over 2 periods: per-period Carino scale = 1 + 0.5e-20 (2 * scale = 2 + 1e-20),
+        // so linked selection_A = 2 + 1e-20 (-> 2.0) and linked interaction_A =
+        // -2 + 1e-20 + 1e-40 (-> -2.0). A post-projection f64 sum collapses to 0.0,
+        // whereas the exact BigRational sum is 2e-20 + 1e-40 (-> 2e-20).
+        let w_tiny = Decimal::from_str_exact("0.00000000000000000001").expect("1e-20");
+        let w_rest = Decimal::from_str_exact("0.99999999999999999999").expect("1 - 1e-20");
+        let sectors = vec![
+            row("A", w_tiny, Decimal::ONE, Some(1.0), Some(0.0)),
+            row("B", w_rest, Decimal::ZERO, Some(0.0), None),
+        ];
+        let s1 = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 01 - 01), date!(2025 - 02 - 01)),
+            sectors: sectors.clone(),
+        };
+        let s2 = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 02 - 01), date!(2025 - 03 - 01)),
+            sectors,
+        };
+
+        let linked = brinson_linked(&[s1, s2]).expect("exact cancellation links cleanly");
+        let sector_a = &linked.linked_sectors[0];
+        assert_eq!(sector_a.sector, "A");
+        assert_eq!(sector_a.allocation, 0.0);
+        assert_eq!(sector_a.selection, 2.0);
+        assert_eq!(sector_a.interaction, -2.0);
+        assert_eq!(sector_a.total, 2e-20);
+        assert_eq!(linked.active_return_compounded, 2e-20);
+
+        let wire = serde_json::to_string(&linked).expect("serialize linked");
+        let restored: CarinoLinkedAttribution =
+            serde_json::from_str(&wire).expect("deserialize linked");
+        assert_eq!(restored, linked);
+    }
+
+    #[test]
+    fn brinson_linked_matches_carino_link_and_preserves_error_precedence() {
+        let s1 = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 01 - 01), date!(2025 - 02 - 01)),
+            sectors: vec![
+                row(
+                    "Tech",
+                    Decimal::new(6, 1),
+                    Decimal::new(4, 1),
+                    Some(0.05),
+                    Some(0.03),
+                ),
+                row(
+                    "Energy",
+                    Decimal::new(4, 1),
+                    Decimal::new(6, 1),
+                    Some(-0.01),
+                    Some(0.02),
+                ),
+                row("Cash", Decimal::ZERO, Decimal::ZERO, None, None),
+            ],
+        };
+        let s2 = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 02 - 01), date!(2025 - 03 - 01)),
+            sectors: vec![
+                row(
+                    "Tech",
+                    Decimal::new(5, 1),
+                    Decimal::new(5, 1),
+                    Some(0.04),
+                    Some(0.02),
+                ),
+                row(
+                    "Energy",
+                    Decimal::new(3, 1),
+                    Decimal::new(5, 1),
+                    Some(0.01),
+                    Some(-0.01),
+                ),
+                row("Cash", Decimal::new(2, 1), Decimal::ZERO, Some(0.005), None),
+            ],
+        };
+
+        let direct = brinson_linked(&[s1.clone(), s2.clone()]).expect("direct linked");
+        let p1 = brinson_fachler(&s1.sectors, &s1.config).expect("p1");
+        let p2 = brinson_fachler(&s2.sectors, &s2.config).expect("p2");
+        let via_carino = carino_link(&[p1, p2]).expect("via carino_link");
+        assert_eq!(direct, via_carino);
+
+        // Empty slice error message preserved.
+        let empty_err = brinson_linked(&[]).expect_err("empty slice must fail");
+        assert!(matches!(empty_err, Error::InvalidInput(_)));
+        assert!(
+            empty_err.to_string().contains("at least one period"),
+            "{empty_err}"
+        );
+
+        // Single-period validation error (with zero-based index) takes precedence
+        // over contiguity errors on period 1.
+        let s2_bad_weights_and_gap = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 02 - 05), date!(2025 - 03 - 01)),
+            sectors: vec![row(
+                "Tech",
+                Decimal::new(5, 1),
+                Decimal::ONE,
+                Some(0.01),
+                Some(0.01),
+            )],
+        };
+        let weight_err = brinson_linked(&[s1.clone(), s2_bad_weights_and_gap])
+            .expect_err("bad period 1 weights must fail");
+        assert!(matches!(weight_err, Error::InvalidInput(_)));
+        assert!(weight_err.to_string().contains("period 1:"), "{weight_err}");
+
+        // Sector-order mismatch on valid contiguous periods fails with sector ordering error.
+        let s2_reordered = BrinsonAttributionSource {
+            config: cfg(date!(2025 - 02 - 01), date!(2025 - 03 - 01)),
+            sectors: vec![
+                row(
+                    "Energy",
+                    Decimal::new(5, 1),
+                    Decimal::new(5, 1),
+                    Some(0.01),
+                    Some(0.01),
+                ),
+                row(
+                    "Tech",
+                    Decimal::new(5, 1),
+                    Decimal::new(5, 1),
+                    Some(0.02),
+                    Some(0.02),
+                ),
+                row("Cash", Decimal::ZERO, Decimal::ZERO, None, None),
+            ],
+        };
+        let order_err =
+            brinson_linked(&[s1, s2_reordered]).expect_err("reordered sectors must fail");
+        assert!(matches!(order_err, Error::InvalidInput(_)));
+        let order_msg = order_err.to_string();
+        assert!(
+            order_msg.contains("identical sector ordering") && order_msg.contains("period 1"),
+            "{order_msg}"
+        );
     }
 }

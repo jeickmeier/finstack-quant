@@ -30,7 +30,7 @@ use finstack_quant_core::types::CurveId;
 
 use crate::error::{Error, Result};
 
-/// Discount factors at or below this magnitude are treated as missing/zero.
+/// Discount factors at or below this threshold are treated as non-positive/missing.
 const DF_NEAR_ZERO: f64 = 1e-14;
 
 /// Convert a monetary amount into `base_currency` using the market FX matrix.
@@ -49,7 +49,7 @@ const DF_NEAR_ZERO: f64 = 1e-14;
 /// * [`Error::MissingMarketData`] - The market context has no FX matrix.
 /// * [`Error::FxConversionFailed`] - The requested currency pair is not
 ///   available in the FX matrix.
-pub fn convert_to_base(
+pub(crate) fn convert_to_base(
     amount: Money,
     as_of: Date,
     market: &MarketContext,
@@ -81,7 +81,7 @@ pub fn convert_to_base(
 /// * [`Error::MissingMarketData`] - The market context has no FX matrix.
 /// * [`Error::FxConversionFailed`] - The requested currency pair is not
 ///   available in the FX matrix.
-pub fn spot_rate_to_base(
+pub(crate) fn spot_rate_to_base(
     from_currency: Currency,
     as_of: Date,
     market: &MarketContext,
@@ -137,16 +137,18 @@ pub(crate) fn spot_fx_to_base(
 /// Convert a dated cashflow into `base_currency` using spot or a CIP forward.
 ///
 /// Same-currency amounts are returned unchanged. Payments on or before `as_of`
-/// use [`convert_to_base`] at `as_of` (spot). Later payments use the covered
+/// resolve the spot rate at `as_of` via [`spot_rate_to_base`] and apply one
+/// exact checked Decimal multiplication. Later payments use the covered
 /// interest-rate parity forward
 /// `F(T) = S × DF_from(T) / DF_base(T)`, matching
-/// [`finstack_quant_valuations::instruments::fx::fx_forward::FxForward::market_forward_rate`].
-/// `from` is the cashflow currency.
+/// [`finstack_quant_valuations::instruments::fx::fx_forward::FxForward::market_forward_rate`],
+/// applied through the same single checked Decimal multiplication. `from` is
+/// the cashflow currency.
 ///
 /// Discount curves are named explicitly by `discount_curves`; a currency code
 /// is never taken as a curve id. A currency that needs a discount factor and
 /// has no entry in the map, a mapped curve missing from `market`, or a
-/// missing/zero discount factor fails closed.
+/// missing, non-positive, or near-zero discount factor fails closed.
 ///
 /// # Arguments
 ///
@@ -169,8 +171,11 @@ pub(crate) fn spot_fx_to_base(
 ///   mapped discount curve, or a usable discount factor is missing; the
 ///   message names the currency.
 /// * [`Error::FxConversionFailed`] - The spot pair is not in the FX matrix.
-/// * [`Error::Core`] - Discount-factor evaluation failed for a resolved curve.
-pub fn convert_to_base_forward(
+/// * [`Error::NumericalRange`] - The resolved spot or combined forward rate is
+///   not finite and positive.
+/// * [`Error::Core`] - Discount-factor evaluation or checked monetary scaling
+///   failed (for example, overflow or nonzero decimal underflow).
+pub(crate) fn convert_to_base_forward(
     amount: Money,
     as_of: Date,
     payment_date: Date,
@@ -182,24 +187,46 @@ pub fn convert_to_base_forward(
         return Ok(amount);
     }
 
-    if payment_date <= as_of {
-        return convert_to_base(amount, as_of, market, base_currency);
+    let spot = spot_rate_to_base(amount.currency(), as_of, market, base_currency)?;
+    let rate = if payment_date <= as_of {
+        spot
+    } else {
+        let df_from = discount_factor(
+            market,
+            amount.currency(),
+            as_of,
+            payment_date,
+            discount_curves,
+        )?;
+        let df_base = discount_factor(market, base_currency, as_of, payment_date, discount_curves)?;
+        spot * (df_from / df_base)
+    };
+    if !rate.is_finite() || rate <= 0.0 {
+        return Err(Error::numerical_range(format!(
+            "FX rate for {}/{base_currency} from {as_of} to {payment_date} is not finite and positive ({rate})",
+            amount.currency()
+        )));
     }
 
-    let spot_converted = convert_to_base(amount, as_of, market, base_currency)?;
-    let df_from = discount_factor(
-        market,
-        amount.currency(),
-        as_of,
-        payment_date,
-        discount_curves,
-    )?;
-    let df_base = discount_factor(market, base_currency, as_of, payment_date, discount_curves)?;
-
-    Ok(Money::from_model_value(
-        spot_converted.amount() * (df_from / df_base),
+    let converted = amount.checked_mul_f64(rate)?;
+    Ok(Money::from_decimal(
+        converted.amount_decimal(),
         base_currency,
-    )?)
+    ))
+}
+
+fn validate_discount_factor(
+    df: f64,
+    currency: Currency,
+    as_of: Date,
+    payment_date: Date,
+) -> Result<f64> {
+    if !df.is_finite() || df <= DF_NEAR_ZERO {
+        return Err(Error::MissingMarketData(format!(
+            "discount factor for {currency} from {as_of} to {payment_date} is missing or non-positive (df={df})"
+        )));
+    }
+    Ok(df)
 }
 
 fn discount_factor(
@@ -222,12 +249,7 @@ fn discount_factor(
     let df = curve
         .df_between_dates(as_of, payment_date)
         .map_err(Error::Core)?;
-    if !df.is_finite() || df.abs() < DF_NEAR_ZERO {
-        return Err(Error::MissingMarketData(format!(
-            "discount factor for {currency} from {as_of} to {payment_date} is missing or zero (df={df})"
-        )));
-    }
-    Ok(df)
+    validate_discount_factor(df, currency, as_of, payment_date)
 }
 
 /// Price an instrument in its native currency, then convert on `market` at `as_of`.
@@ -413,5 +435,278 @@ mod tests {
         // Covered interest parity for 100 JPY at the stated one-year discount factors.
         let expected = 0.6982105263157895;
         assert!((converted.amount() - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn discount_factor_rejects_non_positive_and_boundary_near_zero() {
+        let as_of = date!(2025 - 01 - 01);
+        let payment = date!(2026 - 01 - 01);
+
+        for invalid_df in [
+            -0.5,
+            -1e-12,
+            -DF_NEAR_ZERO,
+            0.0,
+            DF_NEAR_ZERO,
+            1e-15,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            let err = validate_discount_factor(invalid_df, Currency::EUR, as_of, payment)
+                .expect_err("non-positive, boundary, or non-finite DF must fail");
+            assert!(
+                matches!(err, Error::MissingMarketData(_)),
+                "df={invalid_df}: expected MissingMarketData, got {err:?}"
+            );
+        }
+
+        let valid = validate_discount_factor(2.0 * DF_NEAR_ZERO, Currency::EUR, as_of, payment)
+            .expect("DF strictly above DF_NEAR_ZERO should pass");
+        assert_eq!(valid, 2.0 * DF_NEAR_ZERO);
+
+        // Integration check: DiscountCurve at exactly DF_NEAR_ZERO fails closed.
+        let provider = Arc::new(SimpleFxProvider::new());
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+            .expect("valid spot quote");
+        let provider: Arc<dyn finstack_quant_core::money::fx::FxProvider> = provider;
+        let boundary_market = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, DF_NEAR_ZERO))
+            .expect("insert EUR boundary curve")
+            .insert(flat_discount("USD-OIS", as_of, 0.95))
+            .expect("insert USD curve")
+            .insert_fx(FxMatrix::new(Arc::clone(&provider), None));
+        let curves = HashMap::from([
+            (Currency::EUR, CurveId::new("EUR-OIS")),
+            (Currency::USD, CurveId::new("USD-OIS")),
+        ]);
+        let boundary_err = convert_to_base_forward(
+            Money::from((100_i64, Currency::EUR)),
+            as_of,
+            payment,
+            &boundary_market,
+            Currency::USD,
+            &curves,
+        )
+        .expect_err("DF equal to DF_NEAR_ZERO must be rejected");
+        assert!(matches!(boundary_err, Error::MissingMarketData(_)));
+
+        // Integration check: curve extrapolating to negative DF fails closed.
+        let neg_extrap_market = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, 0.4))
+            .expect("insert EUR steep curve")
+            .insert(flat_discount("USD-OIS", as_of, 0.95))
+            .expect("insert USD curve")
+            .insert_fx(FxMatrix::new(provider, None));
+        let payment_2y = date!(2027 - 01 - 01);
+        assert!(
+            convert_to_base_forward(
+                Money::from((100_i64, Currency::EUR)),
+                as_of,
+                payment_2y,
+                &neg_extrap_market,
+                Currency::USD,
+                &curves,
+            )
+            .is_err(),
+            "negative linearly extrapolated discount factor must fail closed"
+        );
+    }
+
+    #[test]
+    fn forward_fx_applies_single_combined_rate_without_intermediate_overflow_or_underflow() {
+        let as_of = date!(2025 - 01 - 01);
+        let payment = date!(2026 - 01 - 01);
+        let curves = HashMap::from([
+            (Currency::EUR, CurveId::new("EUR-OIS")),
+            (Currency::USD, CurveId::new("USD-OIS")),
+        ]);
+
+        // Case 1: Intermediate spot product (1.6e29) exceeds Decimal::MAX, but
+        // combined forward rate 16.0 * (0.125 / 1.0) = 2.0 yields exact 2e28 USD.
+        let provider_overflow = Arc::new(SimpleFxProvider::new());
+        provider_overflow
+            .set_quotes(&[(Currency::EUR, Currency::USD, 16.0)])
+            .expect("valid spot");
+        let market_overflow = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, 0.125))
+            .expect("EUR curve")
+            .insert(flat_discount("USD-OIS", as_of, 1.0))
+            .expect("USD curve")
+            .insert_fx(FxMatrix::new(provider_overflow, None));
+        let large_eur = Money::from_decimal_str("10000000000000000000000000000", Currency::EUR)
+            .expect("1e28 EUR");
+        let large_usd = convert_to_base_forward(
+            large_eur,
+            as_of,
+            payment,
+            &market_overflow,
+            Currency::USD,
+            &curves,
+        )
+        .expect("single combined forward rate must avoid intermediate overflow");
+        assert_eq!(
+            large_usd,
+            Money::from_decimal_str("20000000000000000000000000000", Currency::USD)
+                .expect("2e28 USD")
+        );
+
+        // Case 2: Intermediate spot product (1e-29) underflows Decimal scale 28,
+        // but combined forward rate 0.1 * (1.0 / 0.1) = 1.0 preserves 1e-28 USD.
+        let provider_underflow = Arc::new(SimpleFxProvider::new());
+        provider_underflow
+            .set_quotes(&[(Currency::EUR, Currency::USD, 0.1)])
+            .expect("valid spot");
+        let market_underflow = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, 1.0))
+            .expect("EUR curve")
+            .insert(flat_discount("USD-OIS", as_of, 0.1))
+            .expect("USD curve")
+            .insert_fx(FxMatrix::new(provider_underflow, None));
+        let tiny_eur = Money::from_decimal_str("0.0000000000000000000000000001", Currency::EUR)
+            .expect("1e-28 EUR");
+        let tiny_usd = convert_to_base_forward(
+            tiny_eur,
+            as_of,
+            payment,
+            &market_underflow,
+            Currency::USD,
+            &curves,
+        )
+        .expect("single combined forward rate must avoid intermediate underflow");
+        assert_eq!(
+            tiny_usd,
+            Money::from_decimal_str("0.0000000000000000000000000001", Currency::USD)
+                .expect("1e-28 USD")
+        );
+
+        // Case 3: Full 21-digit Decimal precision survives single checked_mul_f64.
+        let provider_precision = Arc::new(SimpleFxProvider::new());
+        provider_precision
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+            .expect("valid spot");
+        let market_precision = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, 0.96))
+            .expect("EUR curve")
+            .insert(flat_discount("USD-OIS", as_of, 0.80))
+            .expect("USD curve")
+            .insert_fx(FxMatrix::new(provider_precision, None));
+        let exact_eur =
+            Money::from_decimal_str("1000000000000000000.01", Currency::EUR).expect("21-digit EUR");
+        let exact_usd = convert_to_base_forward(
+            exact_eur,
+            as_of,
+            payment,
+            &market_precision,
+            Currency::USD,
+            &curves,
+        )
+        .expect("exact forward scaling");
+        assert_eq!(
+            exact_usd,
+            Money::from_decimal_str("1500000000000000000.015", Currency::USD)
+                .expect("exact 1.5x USD")
+        );
+
+        // Case 4: Combined forward rate overflowing f64 returns Error::NumericalRange.
+        let provider_huge = Arc::new(SimpleFxProvider::new());
+        provider_huge
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1e300)])
+            .expect("valid huge spot");
+        let market_huge = MarketContext::new()
+            .insert(flat_discount("EUR-OIS", as_of, 1.0))
+            .expect("EUR curve")
+            .insert(flat_discount("USD-OIS", as_of, 1e-10))
+            .expect("USD curve")
+            .insert_fx(FxMatrix::new(provider_huge, None));
+        let range_err = convert_to_base_forward(
+            Money::from((1_i64, Currency::EUR)),
+            as_of,
+            payment,
+            &market_huge,
+            Currency::USD,
+            &curves,
+        )
+        .expect_err("overflowing combined forward rate must fail with NumericalRange");
+        assert!(
+            matches!(range_err, Error::NumericalRange(_)),
+            "expected NumericalRange, got {range_err:?}"
+        );
+    }
+
+    #[test]
+    fn spot_branch_of_convert_to_base_forward_uses_exact_checked_decimal_scaling() {
+        let past = date!(2024 - 06 - 15);
+        let as_of = date!(2025 - 01 - 01);
+        let no_curves = HashMap::new();
+
+        let unit_provider = Arc::new(SimpleFxProvider::new());
+        unit_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.0)])
+            .expect("valid unit spot quote");
+        let unit_market = MarketContext::new().insert_fx(FxMatrix::new(unit_provider, None));
+
+        // Decimal amounts beyond 53-bit f64 precision must survive spot conversion
+        // intact for both past (< as_of) and same-day (== as_of) cashflows.
+        let exact_cases = [
+            ("1000000000000000.01", "1000000000000000.01"),
+            ("1000000000000000000.01", "1000000000000000000.01"),
+            (
+                "10000000000000000000000000001",
+                "10000000000000000000000000001",
+            ),
+        ];
+        for payment_date in [past, as_of] {
+            for (eur_text, usd_text) in exact_cases {
+                let eur = Money::from_decimal_str(eur_text, Currency::EUR)
+                    .expect("valid decimal EUR fixture");
+                let expected = Money::from_decimal_str(usd_text, Currency::USD)
+                    .expect("valid decimal USD target");
+                let converted = convert_to_base_forward(
+                    eur,
+                    as_of,
+                    payment_date,
+                    &unit_market,
+                    Currency::USD,
+                    &no_curves,
+                )
+                .expect("exact spot conversion must succeed");
+                assert_eq!(
+                    converted, expected,
+                    "payment_date={payment_date}, amount={eur_text}"
+                );
+            }
+        }
+
+        // Nonzero decimal underflow (1e-28 * 0.1 = 1e-29) must fail closed on
+        // payment_date <= as_of just like payment_date > as_of.
+        let tenth_provider = Arc::new(SimpleFxProvider::new());
+        tenth_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 0.1)])
+            .expect("valid 0.1 spot quote");
+        let tenth_market = MarketContext::new().insert_fx(FxMatrix::new(tenth_provider, None));
+        let tiny_eur = Money::from_decimal_str("0.0000000000000000000000000001", Currency::EUR)
+            .expect("1e-28 EUR fixture");
+        for payment_date in [past, as_of] {
+            let err = convert_to_base_forward(
+                tiny_eur,
+                as_of,
+                payment_date,
+                &tenth_market,
+                Currency::USD,
+                &no_curves,
+            )
+            .expect_err("nonzero decimal underflow must fail closed on spot branch");
+            assert!(
+                matches!(
+                    err,
+                    Error::Core(finstack_quant_core::Error::Input(
+                        finstack_quant_core::InputError::DecimalUnderflow
+                    ))
+                ),
+                "payment_date={payment_date}: expected DecimalUnderflow, got {err:?}"
+            );
+        }
     }
 }

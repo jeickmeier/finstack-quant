@@ -4,7 +4,7 @@ use super::JsPortfolio;
 use crate::utils::input::json_text;
 
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::{from_js_json, js_string_seq};
+use crate::utils::input::{from_js_json, js_string_seq, opt_from_js_json};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
@@ -31,26 +31,22 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(js_name = applyScenarioAndRevalue, unchecked_return_type = "ScenarioRevalueView")]
 pub fn apply_scenario_and_revalue(
     portfolio: &JsPortfolio,
-    #[wasm_bindgen(js_name = "scenarioJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "scenarioJson",
+        unchecked_param_type = "generated.scenarios.ScenarioSpec | string"
+    )]
     scenario_json: JsValue,
     market: &JsMarketContext,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.portfolio.PortfolioValuationOptions | JsonInput"
+        unchecked_optional_param_type = "generated.portfolio.PortfolioValuationOptions | string | null"
     )]
     options: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let scenario_json: &str = &json_text(&scenario_json, "scenarioJson")?;
     let scenario =
         finstack_quant_scenarios::ScenarioSpec::from_json(scenario_json).map_err(to_js_err)?;
-    let options = options
-        .as_ref()
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            crate::utils::input::from_js_json::<
-                finstack_quant_portfolio::valuation::PortfolioValuationOptions,
-            >(value, "options")
-        })
-        .transpose()?;
+    let options: Option<finstack_quant_portfolio::valuation::PortfolioValuationOptions> =
+        opt_from_js_json(options.as_ref(), "options")?;
     let config = finstack_quant_core::config::FinstackConfig::default();
     let out = finstack_quant_portfolio::scenarios::apply_scenario_and_revalue(
         &portfolio.inner,
@@ -129,6 +125,8 @@ pub fn scenario_pnl(
     #[wasm_bindgen(unchecked_param_type = "ScenarioSpec[] | string")] scenarios: JsValue,
     market: &JsMarketContext,
 ) -> Result<JsValue, JsValue> {
+    // Intentionally delegates `ScenarioSpec::validate()` to Rust `scenario_pnl`
+    // to preserve Rust's base-valuation-first error precedence (`portfolio_parity.test.mjs`).
     let scenarios: Vec<finstack_quant_scenarios::ScenarioSpec> =
         from_js_json(&scenarios, "scenarios")?;
     let config = finstack_quant_core::config::FinstackConfig::default();

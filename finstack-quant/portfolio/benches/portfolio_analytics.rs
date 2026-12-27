@@ -194,13 +194,14 @@ fn bench_primitive_exposure(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_primitive_exposure");
     group.sample_size(10);
     let market = create_market_context();
+    let config = FinstackConfig::default();
     let metrics: [MetricId; 0] = [];
 
     for num_positions in [64_usize, 250] {
         let inputs = LazyCell::new(|| {
             let portfolio = create_institutional_portfolio(num_positions);
-            let exposure =
-                primitive_exposures(&portfolio, &market, &metrics).expect("primitive preflight");
+            let exposure = primitive_exposures(&portfolio, &market, &config, &metrics)
+                .expect("primitive preflight");
             assert_eq!(exposure.base_currency, Currency::USD);
             let deposit = exposure
                 .aggregates
@@ -222,6 +223,7 @@ fn bench_primitive_exposure(c: &mut Criterion) {
                     primitive_exposures(
                         black_box(portfolio),
                         black_box(&market),
+                        black_box(&config),
                         black_box(metrics.as_slice()),
                     )
                     .expect("bench: primitive exposure")

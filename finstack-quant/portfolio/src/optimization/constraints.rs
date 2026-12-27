@@ -1,5 +1,5 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Declarative portfolio optimization constraints and inequality operators.
+
 use super::types::MetricExpr;
 use super::universe::PositionFilter;
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,12 @@ impl Constraint {
     ///
     /// No-op for [`Constraint::Budget`], which always reports the fixed label
     /// `"budget"` via [`Constraint::label`].
+    ///
+    /// # Arguments
+    ///
+    /// * `label` - Diagnostic name used as the key in
+    ///   [`super::PortfolioOptimizationResult::constraint_slacks`] and
+    ///   [`super::PortfolioOptimizationResult::binding_constraints`].
     #[must_use]
     pub fn with_label(mut self, label: impl Into<String>) -> Self {
         let label_str = label.into();
@@ -213,11 +219,13 @@ impl Constraint {
     /// same checks. Rules per variant:
     ///
     /// - `Budget`: `rhs` finite and non-negative.
-    /// - `WeightBounds`: `min` and `max` finite and `min <= max`.
+    /// - `WeightBounds`: `min` and `max` finite with `min <= max`, and any
+    ///   numeric attribute thresholds inside `filter` finite.
     /// - `MaxTurnover`: `max_turnover` finite and non-negative.
-    /// - `MetricBound`: `rhs` finite. The bound is generic (a duration, a yield,
-    ///   an exposure share), so no range is imposed; the `[0, 1]` share range is
-    ///   checked by [`Constraint::exposure_limit`] and
+    /// - `MetricBound`: `rhs` finite, and any `Constant` or numeric attribute
+    ///   thresholds inside `metric` and its filter finite. The bound is generic
+    ///   (a duration, a yield, an exposure share), so no range is imposed; the
+    ///   `[0, 1]` share range is checked by [`Constraint::exposure_limit`] and
     ///   [`Constraint::exposure_minimum`], which build the exposure shape.
     ///
     /// # Returns
@@ -229,19 +237,23 @@ impl Constraint {
     /// Returns [`crate::Error::InvalidInput`] naming the offending input.
     pub fn validate(&self) -> crate::Result<()> {
         match self {
-            Self::MetricBound { rhs, .. } => {
+            Self::MetricBound { metric, rhs, .. } => {
                 if !rhs.is_finite() {
                     return Err(crate::Error::invalid_input(format!(
                         "metric bound rhs must be finite, got {rhs}"
                     )));
                 }
+                metric.validate()?;
             }
-            Self::WeightBounds { min, max, .. } => {
+            Self::WeightBounds {
+                filter, min, max, ..
+            } => {
                 if !min.is_finite() || !max.is_finite() || min > max {
                     return Err(crate::Error::invalid_input(format!(
                         "weight bounds min ({min}) and max ({max}) must be finite with min <= max"
                     )));
                 }
+                filter.validate()?;
             }
             Self::MaxTurnover { max_turnover, .. } => {
                 if !max_turnover.is_finite() || *max_turnover < 0.0 {
@@ -334,5 +346,30 @@ mod tests {
             rhs: f64::INFINITY,
         };
         assert!(unbounded.validate().is_err());
+
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let bad_const = Constraint::MetricBound {
+                label: None,
+                metric: MetricExpr::WeightedSum {
+                    metric: super::super::types::PerPositionMetric::Constant(bad),
+                    filter: None,
+                },
+                op: Inequality::Le,
+                rhs: 1.0,
+            };
+            assert!(bad_const.validate().is_err());
+
+            let bad_filter = Constraint::WeightBounds {
+                label: None,
+                filter: PositionFilter::ByAttribute(crate::types::AttributeTest::new(
+                    "score",
+                    crate::types::ComparisonOp::Ge,
+                    bad,
+                )),
+                min: 0.0,
+                max: 1.0,
+            };
+            assert!(bad_filter.validate().is_err());
+        }
     }
 }

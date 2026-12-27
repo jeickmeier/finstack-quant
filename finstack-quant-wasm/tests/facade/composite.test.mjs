@@ -247,6 +247,26 @@ test('portfolio.primitiveExposures nets composite legs against direct positions'
     assert.equal(byId.A.gross_quantity, 4);
     assert.equal(Number(byId.A.gross_value.amount), 400);
     assert.equal(byId.B.net_quantity, -2);
+    const cfg = new facade.core.FinstackConfig();
+    try {
+      const withCfg = facade.portfolio.primitiveExposures(book, ctx, [], cfg);
+      assert.deepEqual(withCfg, report);
+      assert.equal(cfg.outputScale('USD'), 2);
+    } finally {
+      cfg.free();
+    }
+    assert.deepEqual(facade.portfolio.primitiveExposures(book, ctx, [], null), report);
+    assert.deepEqual(facade.portfolio.primitiveExposures(book, ctx, [], undefined), report);
+    assert.throws(
+      () => facade.portfolio.primitiveExposures(book, ctx, [], {}),
+      (error) => error instanceof TypeError && error.kind === 'invalid_type'
+    );
+    const freedCfg = new facade.core.FinstackConfig();
+    freedCfg.free();
+    assert.throws(
+      () => facade.portfolio.primitiveExposures(book, ctx, [], freedCfg),
+      (error) => error instanceof TypeError && error.kind === 'invalid_type'
+    );
     assert.throws(
       () => facade.portfolio.primitiveExposures(book, ctx, ['ytm']),
       (error) => error.name === 'FinstackError' && /non-additive/.test(error.message)

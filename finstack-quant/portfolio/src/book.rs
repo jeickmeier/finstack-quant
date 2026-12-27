@@ -275,39 +275,13 @@ impl Book {
         self
     }
 
-    /// Check if this book contains a specific position.
-    ///
-    /// # Arguments
-    ///
-    /// * `position_id` - Position identifier to check.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the position is directly assigned to this book.
-    pub fn contains_position(&self, position_id: &PositionId) -> bool {
-        self.position_ids.contains(position_id)
-    }
-
-    /// Check if this book contains a specific child book.
-    ///
-    /// # Arguments
-    ///
-    /// * `child_id` - Child book identifier to check.
-    ///
-    /// # Returns
-    ///
-    /// `true` if the child is directly listed under this book.
-    pub fn contains_child(&self, child_id: &BookId) -> bool {
-        self.child_book_ids.contains(child_id)
-    }
-
     /// Add a position to this book.
     ///
     /// # Arguments
     ///
     /// * `position_id` - Position identifier to add.
     pub fn add_position(&mut self, position_id: PositionId) {
-        if !self.contains_position(&position_id) {
+        if !self.position_ids.contains(&position_id) {
             self.position_ids.push(position_id);
         }
     }
@@ -318,7 +292,7 @@ impl Book {
     ///
     /// * `child_id` - Child book identifier to add.
     pub fn add_child(&mut self, child_id: BookId) {
-        if !self.contains_child(&child_id) {
+        if !self.child_book_ids.contains(&child_id) {
             self.child_book_ids.push(child_id);
         }
     }
@@ -367,7 +341,7 @@ mod tests {
         let pos_id = PositionId::new("pos1");
 
         book.add_position(pos_id.clone());
-        assert!(book.contains_position(&pos_id));
+        assert!(book.position_ids.contains(&pos_id));
         assert_eq!(book.position_ids.len(), 1);
 
         // Adding again should not duplicate
@@ -381,7 +355,7 @@ mod tests {
         let child_id = BookId::new("credit");
 
         book.add_child(child_id.clone());
-        assert!(book.contains_child(&child_id));
+        assert!(book.child_book_ids.contains(&child_id));
         assert_eq!(book.child_book_ids.len(), 1);
 
         // Adding again should not duplicate

@@ -392,7 +392,7 @@ fn full_repricing_reports_factor_errors_in_input_order() -> Result<()> {
 }
 
 #[test]
-fn minor15_full_repricing_rejects_non_finite_base_pv() -> Result<()> {
+fn full_repricing_rejects_non_finite_base_pv() -> Result<()> {
     let as_of = date!(2025 - 01 - 01);
     let market = sensitivity_market(as_of)?;
     let instrument = CountedDeposit::non_finite_raw("bad-inst");
@@ -409,10 +409,11 @@ fn minor15_full_repricing_rejects_non_finite_base_pv() -> Result<()> {
 
     let err = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?
         .compute_pnl_profiles(&positions, &factors, &market, as_of, Currency::USD)
-        .expect_err("minor 15: non-finite base PV must fail fast");
+        .expect_err("non-finite base PV must fail fast");
+    let msg = err.to_string();
     assert!(
-        err.to_string().contains("minor 15"),
-        "unexpected error: {err}"
+        msg.contains("non-finite base PV") && !msg.contains("minor 15"),
+        "unexpected error: {msg}"
     );
     Ok(())
 }
@@ -764,5 +765,106 @@ fn non_finite_position_weights_fail_even_with_no_factors() -> Result<()> {
                 .is_err()
         );
     }
+    Ok(())
+}
+
+#[test]
+fn full_repricing_engine_directly_rejects_factors_without_exposure() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let engine = FullRepricingEngine::new(BumpSizeConfig::default(), 5)?;
+    let market = finstack_quant_core::market_data::context::MarketContext::new();
+
+    let credit_hierarchy = vec![FactorDefinition {
+        id: FactorId::new("credit::generic"),
+        factor_type: FactorType::Credit,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![],
+            units: BumpUnits::RateBp,
+        },
+        description: None,
+    }];
+    let err = engine
+        .compute_pnl_profiles(&[], &credit_hierarchy, &market, as_of, Currency::USD)
+        .expect_err("assignment-driven credit factor must be rejected directly by engine");
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(_))
+            && err.to_string().contains("credit::generic"),
+        "{err}"
+    );
+
+    let empty_bucketed = vec![FactorDefinition {
+        id: FactorId::new("empty-bucket"),
+        factor_type: FactorType::Rates,
+        market_mapping: MarketMapping::CurveBucketed {
+            curve_id: CurveId::new("USD-OIS"),
+            tenor_weights: vec![],
+        },
+        description: None,
+    }];
+    let err = engine
+        .compute_pnl_profiles(&[], &empty_bucketed, &market, as_of, Currency::USD)
+        .expect_err("empty bucketed mapping must be rejected directly by engine");
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(_))
+            && err.to_string().contains("empty-bucket"),
+        "{err}"
+    );
+    Ok(())
+}
+
+#[test]
+fn full_repricing_engine_rejects_full_multiplicative_move_on_price_curve() -> Result<()> {
+    use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+
+    let as_of = date!(2025 - 01 - 01);
+    let wti = PriceCurve::builder("WTI")
+        .kind(PriceCurveKind::Price)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .base_date(as_of)
+        .knots([(0.0, 80.0), (1.0, 100.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .build()?;
+    let market = sensitivity_market(as_of)?.insert(wti)?;
+    let factors = vec![FactorDefinition {
+        id: FactorId::new("commodity::wti"),
+        factor_type: FactorType::Commodity,
+        market_mapping: MarketMapping::CurveParallel {
+            curve_ids: vec![CurveId::new("WTI")],
+            units: BumpUnits::Percent,
+        },
+        description: None,
+    }];
+
+    // 5-point grid with 50% bump reaches ±100% -> must fail before scenario repricing.
+    let too_wide = FullRepricingEngine::new(
+        BumpSizeConfig {
+            equity_pct: 50.0,
+            ..Default::default()
+        },
+        5,
+    )?;
+    let err = too_wide
+        .compute_pnl_profiles(&[], &factors, &market, as_of, Currency::USD)
+        .expect_err("±100% commodity price curve grid must be rejected");
+    let msg = err.to_string();
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(_))
+            && msg.contains("commodity::wti")
+            && msg.contains("100%"),
+        "{msg}"
+    );
+
+    // 5-point grid with 5% bump reaches ±10% -> valid.
+    let valid = FullRepricingEngine::new(
+        BumpSizeConfig {
+            equity_pct: 5.0,
+            ..Default::default()
+        },
+        5,
+    )?;
+    let profiles = valid.compute_pnl_profiles(&[], &factors, &market, as_of, Currency::USD)?;
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].moves(), vec![-10.0, -5.0, 0.0, 5.0, 10.0]);
     Ok(())
 }

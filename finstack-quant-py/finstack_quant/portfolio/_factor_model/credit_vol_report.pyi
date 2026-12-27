@@ -620,7 +620,11 @@ def build_credit_vol_report(
     PortfolioError
         A ``ValueError`` subclass raised when a factor contribution is neither
         the generic credit factor nor a bucket of one of ``model``'s hierarchy
-        levels, so its risk could not be reported.
+        levels, when duplicate or unreported factors appear, or when
+        ``by_position=True`` and aggregate ``residual_risk`` cannot be attributed
+        consistently to ``position_residual_contributions`` (negative residual
+        variance, missing or zero-sum position residual variance with non-zero
+        ``residual_risk``, cancelling rows, or non-finite residual totals).
 
     Examples
     --------

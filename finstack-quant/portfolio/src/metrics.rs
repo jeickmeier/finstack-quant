@@ -238,7 +238,7 @@ impl PortfolioMetrics {
     /// # Arguments
     ///
     /// * `base` - Composite metric identifier whose decoded series components
-    ///   should be collected from [`Self::aggregated`].
+    ///   should be collected from [`Self::aggregated`] and [`Self::subtotals`].
     ///
     /// # Returns
     ///
@@ -283,7 +283,8 @@ pub struct MetricSeriesEntry<'a> {
     pub missing_positions: Cow<'a, [PositionId]>,
     /// Signed portfolio sum on this series point's reported basis.
     pub total: f64,
-    /// Per-entity sums on the same financial basis, in holding order.
+    /// Per-entity sums on the same financial basis, in ascending position-id
+    /// first-appearance order.
     pub by_entity: Cow<'a, IndexMap<EntityId, f64>>,
 }
 

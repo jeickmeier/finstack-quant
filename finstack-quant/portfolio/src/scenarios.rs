@@ -25,14 +25,7 @@ use std::sync::Arc;
 
 const SCENARIO_BATCH_MAX_ACTIVE_STATES: usize = 8;
 
-/// Scenario-and-revalue view returned by binding surfaces.
-///
-/// This pre-1.0 API intentionally has no alias under its former
-/// persistence-implying name:
-///
-/// ```compile_fail
-/// use finstack_quant_portfolio::scenarios::ScenarioRevalueEnvelope;
-/// ```
+/// Stressed portfolio valuation paired with its scenario application report.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScenarioRevalueView {
     /// Stressed portfolio valuation.
@@ -213,7 +206,7 @@ fn replace_portfolio_instruments(
         return Err(Error::scenario(
             ErrorKind::Validation,
             format!(
-                "MO-16: scenario engine returned {instrument_count} instruments for {position_count} portfolio positions"
+                "scenario engine returned {instrument_count} instruments for {position_count} portfolio positions"
             ),
         ));
     }
@@ -521,7 +514,7 @@ pub fn attribute_scenario_pnl(
     config: &finstack_quant_core::config::FinstackConfig,
     method: &finstack_quant_attribution::AttributionMethod,
 ) -> Result<ScenarioAttributionView> {
-    use crate::attribution::{attribution_endpoint_profile, reduce_prepared};
+    use crate::attribution::{attribution_endpoint_profile, recorded_portfolio, reduce_prepared};
     use crate::evaluation::{PortfolioEvaluationPlan, PositionExecution};
 
     let AppliedScenarioState {
@@ -531,26 +524,32 @@ pub fn attribute_scenario_pnl(
         report,
     } = apply_scenario(portfolio, scenario, market, config, None)?;
     let mut plan = PortfolioEvaluationPlan::new(config);
-    let original = plan.register_portfolio(Cow::Borrowed(portfolio));
+    let opening_portfolio =
+        plan.register_portfolio(recorded_portfolio(portfolio, portfolio.as_of)?);
+    let closing_portfolio = if as_of == portfolio.as_of {
+        opening_portfolio
+    } else {
+        plan.register_portfolio(recorded_portfolio(portfolio, as_of)?)
+    };
     let opening_market = plan.register_market(Cow::Borrowed(market), portfolio.as_of);
     let closing_market = plan.register_market(Cow::Borrowed(&stressed_market), as_of);
     let profile = attribution_endpoint_profile(method);
     let opening_job = plan.register_evaluation(
         opening_market,
-        original,
+        opening_portfolio,
         profile.clone(),
         PositionExecution::Auto,
     )?;
     let market_only_job = plan.register_evaluation(
         closing_market,
-        original,
+        closing_portfolio,
         profile.clone(),
         PositionExecution::Auto,
     )?;
     let contract_job = match &stressed_book {
         Cow::Borrowed(_) => None,
         Cow::Owned(edited) => {
-            let edited = plan.register_portfolio(Cow::Borrowed(edited));
+            let edited = plan.register_portfolio(recorded_portfolio(edited, as_of)?);
             Some(plan.register_evaluation(
                 closing_market,
                 edited,

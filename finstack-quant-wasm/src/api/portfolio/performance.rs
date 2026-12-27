@@ -17,7 +17,10 @@ use wasm_bindgen::prelude::*;
 /// @returns Sub-period time-weighted return as a decimal.
 #[wasm_bindgen(js_name = twrrModifiedDietz)]
 pub fn twrr_modified_dietz(
-    #[wasm_bindgen(js_name = "periodJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "periodJson",
+        unchecked_param_type = "generated.portfolio.TwrrPeriod | string"
+    )]
     period_json: JsValue,
 ) -> Result<f64, JsValue> {
     let period: finstack_quant_portfolio::performance::TwrrPeriod =
@@ -40,7 +43,7 @@ pub fn twrr_modified_dietz(
 /// return of `-1` can also result from rounding positive remaining wealth.
 #[wasm_bindgen(js_name = twrrLinked, unchecked_return_type = "LinkedReturn")]
 pub fn twrr_linked(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] returns: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | string")] returns: JsValue,
     #[wasm_bindgen(js_name = "valuationDates", unchecked_param_type = "string[]")]
     valuation_dates: JsValue,
 ) -> Result<JsValue, JsValue> {
@@ -75,7 +78,10 @@ pub fn twrr_linked(
 /// @returns Annualized money-weighted return as a decimal.
 #[wasm_bindgen(js_name = mwrXirr)]
 pub fn mwr_xirr(
-    #[wasm_bindgen(js_name = "cashflowsJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "cashflowsJson",
+        unchecked_param_type = "generated.portfolio.DatedCashflow[] | string"
+    )]
     cashflows_json: JsValue,
 ) -> Result<f64, JsValue> {
     let cashflows: Vec<finstack_quant_portfolio::performance::DatedCashflow> =
@@ -104,7 +110,10 @@ pub fn mwr_xirr(
 /// ```
 #[wasm_bindgen(js_name = mwrXirrFromPeriod)]
 pub fn mwr_xirr_from_period(
-    #[wasm_bindgen(js_name = "periodJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "periodJson",
+        unchecked_param_type = "generated.portfolio.TwrrPeriod | string"
+    )]
     period_json: JsValue,
 ) -> Result<f64, JsValue> {
     let period: finstack_quant_portfolio::performance::TwrrPeriod =

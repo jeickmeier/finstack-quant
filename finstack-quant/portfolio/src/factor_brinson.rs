@@ -97,11 +97,16 @@ use crate::carino::check_weights_sum;
 use crate::error::{Error, Result};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Tolerance on the Jeet-Partani completeness residual `h_b'ε_b`, scaled by
 /// `max(1, |r_b|)`. See the module-level "Completeness tolerance" note for
 /// why this is `1e-7` and not a tighter or looser bound.
 const COMPLETENESS_TOLERANCE: f64 = 1e-7;
+
+/// Tolerance on active-return closure `allocation + selection - active_return`,
+/// scaled by `max(1, |portfolio_return|, |benchmark_return|, |active_return|)`.
+const CLOSURE_TOLERANCE: f64 = 1e-7;
 
 /// Inputs to [`factor_brinson_attribution`]: per-asset returns, a factor
 /// exposure matrix, and portfolio/benchmark weights.
@@ -198,16 +203,30 @@ pub struct FactorBrinsonResult {
 ///   not have length `n_assets = asset_ids.len()`, or `n_assets == 0`.
 /// - `factor_returns.len() != input.factor_names.len()`, or
 ///   `input.factor_names.is_empty()` (`n_factors == 0`).
-/// - `exposures.len() != n_assets * n_factors`.
+/// - `n_assets * n_factors` overflows `usize`, or
+///   `exposures.len() != n_assets * n_factors`.
+/// - any entry of `asset_ids` or `factor_names` is blank (empty or
+///   whitespace-only) or duplicated.
 /// - any input value is `NaN` or infinite.
 /// - portfolio or benchmark weights do not sum to `1.0` within
 ///   `WEIGHT_TOLERANCE`.
-/// - the completeness residual `|h_b'ε_b|` exceeds
-///   `COMPLETENESS_TOLERANCE` * `max(1, |benchmark_return|)` — the
+/// - the completeness residual (`|h_b'ε_b|` or `|benchmark_return - (h_b'X)f_b|`)
+///   exceeds `COMPLETENESS_TOLERANCE` * `max(1, |benchmark_return|)` — the
 ///   supplied `factor_returns` do not fully explain the benchmark return,
 ///   so `allocation`/`selection` would not be valid Brinson effects. The
 ///   error message directs callers to
 ///   `finstack_quant_analytics::regression::constrained_least_squares`.
+///
+/// Returns [`Error::NumericalRange`] when:
+/// - finite inputs produce a non-finite intermediate or output quantity
+///   (for example overflowing `active_return`, `active_weight`,
+///   `specific_return`, `benchmark_factor_return`, `allocation`, `selection`,
+///   or a per-factor / per-asset contribution).
+/// - independent benchmark decomposition closure
+///   `|(h_b'X)f_b + h_b'ε_b - benchmark_return|` or active-return closure
+///   `|allocation + selection - active_return|` is non-finite or exceeds
+///   `CLOSURE_TOLERANCE` times its headline return scale (for example under
+///   catastrophic cancellation).
 pub fn factor_brinson_attribution(
     input: &FactorBrinsonInput,
     factor_returns: &[f64],
@@ -242,13 +261,20 @@ pub fn factor_brinson_attribution(
             factor_returns.len()
         )));
     }
-    if input.exposures.len() != n_assets * n_factors {
+    let expected_exposures = n_assets.checked_mul(n_factors).ok_or_else(|| {
+        Error::invalid_input(format!(
+            "exposure matrix dimensions overflow usize (n_assets={n_assets}, n_factors={n_factors})"
+        ))
+    })?;
+    if input.exposures.len() != expected_exposures {
         return Err(Error::invalid_input(format!(
-            "'exposures' has length {}, expected {} (= n_assets * n_factors)",
-            input.exposures.len(),
-            n_assets * n_factors
+            "'exposures' has length {}, expected {expected_exposures} (= n_assets * n_factors)",
+            input.exposures.len()
         )));
     }
+
+    validate_unique_nonblank_labels("asset_ids", &input.asset_ids)?;
+    validate_unique_nonblank_labels("factor_names", &input.factor_names)?;
 
     for (name, values) in [
         ("asset_returns", input.asset_returns.as_slice()),
@@ -270,9 +296,18 @@ pub fn factor_brinson_attribution(
     ] {
         let mut acc = NeumaierAccumulator::new();
         for &w in weights {
-            acc.add(w)?;
+            acc.add(w).map_err(|_| {
+                Error::invalid_input(format!(
+                    "{side_name} weights sum overflowed finite f64 range"
+                ))
+            })?;
         }
-        check_weights_sum(side_name, acc.get_total()?)?;
+        let total = acc.get_total().map_err(|_| {
+            Error::invalid_input(format!(
+                "{side_name} weights sum overflowed finite f64 range"
+            ))
+        })?;
+        check_weights_sum(side_name, total)?;
     }
 
     // Portfolio / benchmark total returns: r_p = h_p'r, r_b = h_b'r.
@@ -284,17 +319,20 @@ pub fn factor_brinson_attribution(
         .zip(input.benchmark_weights.iter())
         .zip(input.asset_returns.iter())
     {
-        acc_rp.add(hp_i * r_i)?;
-        acc_rb.add(hb_i * r_i)?;
+        add_checked_term(&mut acc_rp, hp_i * r_i, "portfolio_return")?;
+        add_checked_term(&mut acc_rb, hb_i * r_i, "benchmark_return")?;
     }
-    let portfolio_return = acc_rp.get_total()?;
-    let benchmark_return = acc_rb.get_total()?;
-    let active_return = portfolio_return - benchmark_return;
+    let portfolio_return = finish_checked_sum(acc_rp, "portfolio_return")?;
+    let benchmark_return = finish_checked_sum(acc_rb, "benchmark_return")?;
+    let active_return = checked_finite(portfolio_return - benchmark_return, "active_return")?;
 
     // Active weight h_p - h_b, per asset.
-    let active_weight: Vec<f64> = (0..n_assets)
-        .map(|i| input.portfolio_weights[i] - input.benchmark_weights[i])
-        .collect();
+    let active_weight: Vec<f64> = input
+        .portfolio_weights
+        .iter()
+        .zip(input.benchmark_weights.iter())
+        .map(|(&hp_i, &hb_i)| checked_finite(hp_i - hb_i, "active_weight"))
+        .collect::<Result<_>>()?;
 
     // Active factor loadings w = X'(h_p - h_b): one Neumaier accumulator
     // per factor, summed over assets in input order.
@@ -305,50 +343,112 @@ pub fn factor_brinson_attribution(
         .zip(active_weight.iter())
     {
         for (acc, &x_ij) in acc_w.iter_mut().zip(row.iter()) {
-            acc.add(x_ij * aw_i)?;
+            add_checked_term(acc, x_ij * aw_i, "active_loading")?;
         }
     }
     let w: Vec<f64> = acc_w
         .into_iter()
-        .map(|acc| acc.get_total())
-        .collect::<finstack_quant_core::Result<_>>()?;
+        .map(|acc| finish_checked_sum(acc, "active_loading"))
+        .collect::<Result<_>>()?;
 
     // Factor (allocation) contribution FC = w'f_b.
     let mut acc_fc = NeumaierAccumulator::new();
+    let mut factor_contribs = Vec::with_capacity(n_factors);
     for (&w_j, &f_j) in w.iter().zip(factor_returns.iter()) {
-        acc_fc.add(w_j * f_j)?;
+        let contrib = checked_finite(w_j * f_j, "factor contribution")?;
+        add_checked_term(&mut acc_fc, contrib, "allocation")?;
+        factor_contribs.push(contrib);
     }
-    let allocation = acc_fc.get_total()?;
+    let allocation = finish_checked_sum(acc_fc, "allocation")?;
 
     // Per-asset specific returns implied by f_b: eps_b,i = r_i - (X f_b)_i.
-    let specific_return: Vec<f64> = (0..n_assets)
-        .map(|i| {
-            let row = &input.exposures[i * n_factors..(i + 1) * n_factors];
+    let specific_return: Vec<f64> = input
+        .exposures
+        .chunks_exact(n_factors)
+        .zip(input.asset_returns.iter())
+        .map(|(row, &r_i)| {
             let mut acc_xf = NeumaierAccumulator::new();
-            for (j, &x_ij) in row.iter().enumerate() {
-                acc_xf.add(x_ij * factor_returns[j])?;
+            for (&x_ij, &f_j) in row.iter().zip(factor_returns.iter()) {
+                add_checked_term(&mut acc_xf, x_ij * f_j, "factor-implied asset return")?;
             }
-            Ok(input.asset_returns[i] - acc_xf.get_total()?)
+            let xf_i = finish_checked_sum(acc_xf, "factor-implied asset return")?;
+            checked_finite(r_i - xf_i, "specific_return")
         })
         .collect::<Result<_>>()?;
 
-    // Completeness condition: h_b'eps_b must be ~0 for f_b to be a valid
-    // benchmark-return-explaining fit (see module docs).
+    // Completeness condition: h_b'eps_b must be ~0 AND the independently
+    // computed benchmark factor return (h_b'X)f_b must match benchmark_return
+    // (see module docs). Checking both paths prevents catastrophic cancellation
+    // in per-asset residuals eps_b = r - X f_b from masking an incomplete fit.
     let mut acc_completeness = NeumaierAccumulator::new();
     for (&hb_i, &eps_i) in input.benchmark_weights.iter().zip(specific_return.iter()) {
-        acc_completeness.add(hb_i * eps_i)?;
+        add_checked_term(&mut acc_completeness, hb_i * eps_i, "completeness residual")?;
     }
-    let completeness_residual = acc_completeness.get_total()?;
+    let completeness_residual = finish_checked_sum(acc_completeness, "completeness residual")?;
+
+    let mut acc_bm_loadings: Vec<NeumaierAccumulator> = vec![NeumaierAccumulator::new(); n_factors];
+    for (row, &hb_i) in input
+        .exposures
+        .chunks_exact(n_factors)
+        .zip(input.benchmark_weights.iter())
+    {
+        for (acc, &x_ij) in acc_bm_loadings.iter_mut().zip(row.iter()) {
+            add_checked_term(acc, hb_i * x_ij, "benchmark factor loading")?;
+        }
+    }
+    let mut acc_bm_factor_return = NeumaierAccumulator::new();
+    for (acc, &f_j) in acc_bm_loadings.into_iter().zip(factor_returns.iter()) {
+        let bm_loading_j = finish_checked_sum(acc, "benchmark factor loading")?;
+        add_checked_term(
+            &mut acc_bm_factor_return,
+            bm_loading_j * f_j,
+            "benchmark factor return",
+        )?;
+    }
+    let benchmark_factor_return =
+        finish_checked_sum(acc_bm_factor_return, "benchmark factor return")?;
+    let direct_completeness_residual = checked_finite(
+        benchmark_return - benchmark_factor_return,
+        "benchmark completeness residual",
+    )?;
+
     let completeness_bound = COMPLETENESS_TOLERANCE * benchmark_return.abs().max(1.0);
-    if completeness_residual.abs() > completeness_bound {
+    if completeness_residual.abs() > completeness_bound
+        || direct_completeness_residual.abs() > completeness_bound
+    {
+        let offending_residual = completeness_residual
+            .abs()
+            .max(direct_completeness_residual.abs());
         return Err(Error::invalid_input(format!(
             "Supplied factor_returns do not satisfy the Jeet-Partani completeness \
-             condition: |h_b'eps_b| = {} exceeds tolerance {completeness_bound} \
-             (benchmark_return = {benchmark_return}). allocation/selection would not \
-             be valid Brinson effects for these factor returns. Fit factor_returns \
-             with finstack_quant_analytics::regression::constrained_least_squares \
+             condition: completeness residual {offending_residual} \
+             (|h_b'eps_b| = {}, |benchmark_return - (h_b'X)f_b| = {}) exceeds tolerance \
+             {completeness_bound} (benchmark_return = {benchmark_return}, \
+             benchmark_factor_return = {benchmark_factor_return}). \
+             allocation/selection would not be valid Brinson effects for these \
+             factor returns. Fit factor_returns with \
+             finstack_quant_analytics::regression::constrained_least_squares \
              (using benchmark weights) to enforce this condition.",
-            completeness_residual.abs()
+            completeness_residual.abs(),
+            direct_completeness_residual.abs()
+        )));
+    }
+
+    // Independently verify benchmark decomposition closure:
+    // (h_b'X)f_b + h_b'eps_b == benchmark_return.
+    let reconstructed_benchmark = benchmark_factor_return + completeness_residual;
+    let benchmark_closure_bound = CLOSURE_TOLERANCE * benchmark_return.abs().max(1.0);
+    let benchmark_closure_error = (reconstructed_benchmark - benchmark_return).abs();
+    if !reconstructed_benchmark.is_finite()
+        || !benchmark_closure_error.is_finite()
+        || benchmark_closure_error > benchmark_closure_bound
+    {
+        return Err(Error::numerical_range(format!(
+            "benchmark return decomposition closure error {benchmark_closure_error:.3e} \
+             exceeds tolerance {benchmark_closure_bound:.3e} \
+             (factor_return={benchmark_factor_return}, \
+             completeness_residual={completeness_residual}, \
+             benchmark_return={benchmark_return})"
         )));
     }
 
@@ -358,17 +458,39 @@ pub fn factor_brinson_attribution(
     // mis-derived selection term. This is also measurably better
     // conditioned than the subtraction form (see module docs).
     let mut acc_sc = NeumaierAccumulator::new();
+    let mut asset_contribs = Vec::with_capacity(n_assets);
     for (&aw_i, &eps_i) in active_weight.iter().zip(specific_return.iter()) {
-        acc_sc.add(aw_i * eps_i)?;
+        let contrib = checked_finite(aw_i * eps_i, "asset specific contribution")?;
+        add_checked_term(&mut acc_sc, contrib, "selection")?;
+        asset_contribs.push(contrib);
     }
-    let selection = acc_sc.get_total()?;
+    let selection = finish_checked_sum(acc_sc, "selection")?;
+
+    // Independently verify active-return closure: allocation + selection == active_return.
+    // Scale strictly by the headline return magnitudes (never by |allocation| or |selection|)
+    // so catastrophic cancellation between huge offsetting allocation/selection terms fails closed.
+    let reconstructed = allocation + selection;
+    let closure_scale = portfolio_return
+        .abs()
+        .max(benchmark_return.abs())
+        .max(active_return.abs())
+        .max(1.0);
+    let closure_bound = CLOSURE_TOLERANCE * closure_scale;
+    let closure_error = (reconstructed - active_return).abs();
+    if !reconstructed.is_finite() || !closure_error.is_finite() || closure_error > closure_bound {
+        return Err(Error::numerical_range(format!(
+            "factor-Brinson active return closure failed: |allocation + selection - active_return| \
+             = {closure_error} exceeds tolerance {closure_bound} \
+             (allocation = {allocation}, selection = {selection}, active_return = {active_return})"
+        )));
+    }
 
     let factor_contributions = (0..n_factors)
         .map(|j| FactorBrinsonContribution {
             factor: input.factor_names[j].clone(),
             active_loading: w[j],
             factor_return: factor_returns[j],
-            contribution: w[j] * factor_returns[j],
+            contribution: factor_contribs[j],
         })
         .collect();
 
@@ -377,7 +499,7 @@ pub fn factor_brinson_attribution(
             asset: input.asset_ids[i].clone(),
             specific_return: specific_return[i],
             active_weight: active_weight[i],
-            contribution: active_weight[i] * specific_return[i],
+            contribution: asset_contribs[i],
         })
         .collect();
 
@@ -390,6 +512,50 @@ pub fn factor_brinson_attribution(
         factor_contributions,
         asset_contributions,
     })
+}
+
+fn validate_unique_nonblank_labels(field: &str, labels: &[String]) -> Result<()> {
+    let mut seen: HashSet<&str> = HashSet::with_capacity(labels.len());
+    for (index, label) in labels.iter().enumerate() {
+        if label.trim().is_empty() {
+            return Err(Error::invalid_input(format!(
+                "'{field}[{index}]' must not be empty or whitespace-only"
+            )));
+        }
+        if !seen.insert(label.as_str()) {
+            return Err(Error::invalid_input(format!(
+                "'{field}' contains duplicate identifier '{label}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn checked_finite(value: f64, label: &str) -> Result<f64> {
+    if !value.is_finite() {
+        return Err(Error::numerical_range(format!(
+            "factor-Brinson {label} overflowed finite f64 range (got {value})"
+        )));
+    }
+    Ok(value)
+}
+
+fn add_checked_term(acc: &mut NeumaierAccumulator, term: f64, label: &str) -> Result<()> {
+    let finite_term = checked_finite(term, label)?;
+    acc.add(finite_term).map_err(|err| {
+        Error::numerical_range(format!(
+            "factor-Brinson {label} sum overflowed finite f64 range: {err}"
+        ))
+    })
+}
+
+fn finish_checked_sum(acc: NeumaierAccumulator, label: &str) -> Result<f64> {
+    let total = acc.get_total().map_err(|err| {
+        Error::numerical_range(format!(
+            "factor-Brinson {label} sum overflowed finite f64 range: {err}"
+        ))
+    })?;
+    checked_finite(total, label)
 }
 
 #[cfg(test)]
@@ -874,5 +1040,147 @@ mod tests {
             serde_json::from_str::<FactorBrinsonInput>(bad).is_err(),
             "unknown fields must be rejected"
         );
+    }
+
+    #[test]
+    fn rejects_blank_and_duplicate_asset_ids_and_factor_names() {
+        let valid_exposures = vec![0.0, 1.0, 1.0, 0.0, 0.0, 1.0];
+        let factor_returns = [0.02, 0.31 / 7.0];
+
+        let mut blank_asset = base_input(valid_exposures.clone());
+        blank_asset.asset_ids[1] = String::new();
+        let err = factor_brinson_attribution(&blank_asset, &factor_returns)
+            .expect_err("empty asset_id must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        assert!(err.to_string().contains("asset_ids[1]"), "{err}");
+
+        let mut ws_asset = base_input(valid_exposures.clone());
+        ws_asset.asset_ids[2] = "  \t ".into();
+        let err = factor_brinson_attribution(&ws_asset, &factor_returns)
+            .expect_err("whitespace asset_id must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        assert!(err.to_string().contains("asset_ids[2]"), "{err}");
+
+        let mut dup_asset = base_input(valid_exposures.clone());
+        dup_asset.asset_ids = vec!["A".into(), "B".into(), "A".into()];
+        let err = factor_brinson_attribution(&dup_asset, &factor_returns)
+            .expect_err("duplicate asset_ids must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(msg.contains("asset_ids") && msg.contains("'A'"), "{msg}");
+
+        let mut blank_factor = base_input(valid_exposures.clone());
+        blank_factor.factor_names[0] = "   ".into();
+        let err = factor_brinson_attribution(&blank_factor, &factor_returns)
+            .expect_err("blank factor_name must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        assert!(err.to_string().contains("factor_names[0]"), "{err}");
+
+        let mut dup_factor = base_input(valid_exposures);
+        dup_factor.factor_names = vec!["Energy".into(), "Energy".into()];
+        let err = factor_brinson_attribution(&dup_factor, &factor_returns)
+            .expect_err("duplicate factor_names must fail");
+        assert!(matches!(err, Error::InvalidInput(_)), "{err:?}");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("factor_names") && msg.contains("'Energy'"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn rejects_overflowing_outputs_with_numerical_range() {
+        // (a) active_return = portfolio_return - benchmark_return = 1e308 - (-1e308) -> +inf.
+        let active_overflow = FactorBrinsonInput {
+            asset_ids: vec!["A".into(), "B".into()],
+            asset_returns: vec![1e308, -1e308],
+            exposures: vec![1.0, 1.0],
+            factor_names: vec!["F".into()],
+            portfolio_weights: vec![1.0, 0.0],
+            benchmark_weights: vec![0.0, 1.0],
+        };
+        let err = factor_brinson_attribution(&active_overflow, &[-1e308])
+            .expect_err("active_return overflow must fail");
+        assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
+
+        // (b) active_weight[0] = 1e308 - (-1e308) -> +inf despite valid weight sums of 1.0.
+        let weight_overflow = FactorBrinsonInput {
+            asset_ids: vec!["A".into(), "B".into(), "C".into()],
+            asset_returns: vec![0.0, 0.0, 0.0],
+            exposures: vec![1.0, 1.0, 1.0],
+            factor_names: vec!["F".into()],
+            portfolio_weights: vec![1e308, -1e308, 1.0],
+            benchmark_weights: vec![-1e308, 1e308, 1.0],
+        };
+        let err = factor_brinson_attribution(&weight_overflow, &[0.0])
+            .expect_err("active_weight overflow must fail");
+        assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
+
+        // (c) specific_return[0] = 1e308 - (-1e308) -> +inf.
+        let specific_overflow = FactorBrinsonInput {
+            asset_ids: vec!["A".into(), "B".into()],
+            asset_returns: vec![1e308, 0.0],
+            exposures: vec![1.0, 0.0],
+            factor_names: vec!["F".into()],
+            portfolio_weights: vec![0.5, 0.5],
+            benchmark_weights: vec![0.0, 1.0],
+        };
+        let err = factor_brinson_attribution(&specific_overflow, &[-1e308])
+            .expect_err("specific_return overflow must fail");
+        assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
+    }
+
+    #[test]
+    fn rejects_broken_active_return_closure_from_catastrophic_cancellation() {
+        // Completeness residual h_b'eps_b is exact 0.0 (benchmark holds only asset B),
+        // true active_return is 0.025, yet eps_b[0] = 0.05 - 1e18 rounds to -1e18 in binary64,
+        // making allocation = +5e17, selection = -5e17, and allocation + selection = 0.0 != 0.025.
+        let input = FactorBrinsonInput {
+            asset_ids: vec!["A".into(), "B".into()],
+            asset_returns: vec![0.05, 0.0],
+            exposures: vec![1e18, 0.0],
+            factor_names: vec!["F".into()],
+            portfolio_weights: vec![0.5, 0.5],
+            benchmark_weights: vec![0.0, 1.0],
+        };
+        let err = factor_brinson_attribution(&input, &[1.0])
+            .expect_err("catastrophic cancellation breaking closure must fail");
+        assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
+        assert!(err.to_string().contains("closure"), "{err}");
+    }
+
+    #[test]
+    fn rejects_incomplete_benchmark_fit_masked_by_specific_return_cancellation() {
+        // In each case benchmark_weights = [0.5, 0.5] and opposite exposures [E, -E]
+        // make benchmark factor exposure h_b'X = 0, so (h_b'X)f_b = 0 explains 0% of
+        // benchmark_return = r. Yet in binary64, r - E rounds to -E and r - (-E) rounds
+        // to +E, causing h_b'eps_b to cancel to 0.0 while active_return = 0.0 hides
+        // offsetting allocation/selection cancellation.
+        let cases = [
+            (0.5_f64, 1e16_f64),
+            (0.05_f64, 1e18_f64),
+            (5e-4_f64, 1e13_f64),
+        ];
+        for (r, exposure) in cases {
+            let input = FactorBrinsonInput {
+                asset_ids: vec!["A".into(), "B".into()],
+                asset_returns: vec![r, r],
+                exposures: vec![exposure, -exposure],
+                factor_names: vec!["F".into()],
+                portfolio_weights: vec![0.6, 0.4],
+                benchmark_weights: vec![0.5, 0.5],
+            };
+            let err = factor_brinson_attribution(&input, &[1.0])
+                .expect_err("zero-explanation factor return must fail completeness");
+            assert!(
+                matches!(err, Error::InvalidInput(_)),
+                "r={r}, exposure={exposure}: {err:?}"
+            );
+            let msg = err.to_string();
+            assert!(
+                msg.contains("completeness"),
+                "r={r}, exposure={exposure}: {msg}"
+            );
+        }
     }
 }

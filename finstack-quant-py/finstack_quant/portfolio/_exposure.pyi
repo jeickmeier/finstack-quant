@@ -125,6 +125,38 @@ class ExposureCashVm:
             If an argument is not the expected native wrapper.
         """
 
+    @property
+    def terms(self) -> CsaSpec:
+        """Bilateral CSA collateral terms governing recurring cash VM calls.
+
+        Returns
+        -------
+        CsaSpec
+            CSA specification carrying currency, thresholds, minimum transfer
+            amounts, settlement lag, and interest curve.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def opening_settled(self) -> Money:
+        """Signed settled cash variation-margin balance at valuation start.
+
+        Returns
+        -------
+        Money
+            Agreement-currency cash balance where positive means held and
+            negative means posted.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class ExposureSimulationConfig:
     """Authored dated paths and market-factor mappings for one named netting set.
 
@@ -263,6 +295,113 @@ class ExposureSimulationConfig:
         ValueError
             If an observation date, structured factor or simulation cannot be decoded.
         """
+
+    @property
+    def netting_set(self) -> NettingSetId:
+        """Netting set scope identifying the counterparty and agreement.
+
+        Returns
+        -------
+        NettingSetId
+            Bilateral counterparty and agreement identifier for the simulated book slice.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def netting_source_id(self) -> str:
+        """Audit evidence identifier for the admitted netting-set membership.
+
+        Returns
+        -------
+        str
+            Nonempty source identifier recording approval of the simulated trade scope.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def position_ids(self) -> list[str]:
+        """Ordered portfolio position identifiers included in the simulation.
+
+        Returns
+        -------
+        list[str]
+            Distinct position identifiers matched against the evaluated portfolio.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def dates(self) -> list[date]:
+        """Strictly ascending observation calendar dates for path simulation.
+
+        Returns
+        -------
+        list[date]
+            Simulation grid dates starting at the portfolio valuation date.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def factors(self) -> list[_RateExposureFactor | _FxExposureFactor | _EquityExposureFactor]:
+        """Market-factor mappings binding Monte Carlo states to market curves or spots.
+
+        Returns
+        -------
+        list[_RateExposureFactor | _FxExposureFactor | _EquityExposureFactor]
+            Wire dictionaries describing each simulated rate, FX, or equity factor target.
+
+        Raises
+        ------
+        ValueError
+            If the factor mapping records cannot be converted to Python objects.
+        """
+        ...
+
+    @property
+    def simulation(self) -> ExposurePathSpec:
+        """Monte Carlo process, scheme, initial state, path count, and seed settings.
+
+        Returns
+        -------
+        ExposurePathSpec
+            Wire dictionary specifying the stochastic dynamics and random stream configuration.
+
+        Raises
+        ------
+        ValueError
+            If the path specification cannot be converted to Python objects.
+        """
+        ...
+
+    @property
+    def cash_vm(self) -> ExposureCashVm | None:
+        """Optional cash variation-margin terms applied along simulated exposure paths.
+
+        Returns
+        -------
+        ExposureCashVm | None
+            Configured cash collateral terms, or ``None`` for uncollateralized exposure.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
 def portfolio_exposure_profile(
     portfolio: Portfolio,

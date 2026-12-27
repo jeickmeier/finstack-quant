@@ -312,7 +312,9 @@ def _credit_vol_decomposition() -> RiskDecomposition:
                     "risk_contribution": 0.20,
                 },
             ],
-            "position_residual_contributions": [],
+            "position_residual_contributions": [
+                {"position_id": "POS1", "residual_variance": 0.40, "source": {"kind": "other"}},
+            ],
         })
     )
 
@@ -971,6 +973,9 @@ def test_credit_vol_report_to_position_dataframe() -> None:
     assert report.by_position is not None
     assert len(df) == len(report.by_position) == 1
     assert df.iloc[0]["position_id"] == "POS1"
+    assert df.iloc[0]["factor_total"] == pytest.approx(0.30)
+    assert df.iloc[0]["idiosyncratic"] == pytest.approx(0.40)
+    assert df.iloc[0]["total"] == pytest.approx(0.70)
 
 
 def test_credit_vol_report_position_dataframe_keeps_schema_when_absent() -> None:

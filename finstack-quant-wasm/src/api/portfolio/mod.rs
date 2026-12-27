@@ -31,6 +31,7 @@
 //! interactive dashboards), reuse the `Portfolio` and `MarketContext` handles
 //! accepted by the calculation entry points.
 
+pub mod allocation;
 pub mod attribution;
 pub mod brinson;
 pub mod builder;

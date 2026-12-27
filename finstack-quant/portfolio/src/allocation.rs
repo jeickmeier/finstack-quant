@@ -124,6 +124,37 @@ fn square_cells(n: usize) -> Result<usize> {
     })
 }
 
+impl AllocationSampleProvenance {
+    /// Check total return-history element count against the shared workspace
+    /// byte budget before copying host input.
+    ///
+    /// Accounts for both the inbound wire/source buffer and the retained
+    /// replay copy (`total_returns * 2 * size_of::<f64>()`), enforcing
+    /// [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`].
+    ///
+    /// # Arguments
+    ///
+    /// * `total_returns` - Total number of return observations across all
+    ///   strategies (or within one strategy return series) to validate against
+    ///   the shared allocation workspace byte limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ContractLimitExceeded`] when the return-history byte
+    /// footprint exceeds [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`].
+    pub fn check_return_history_len(total_returns: usize) -> Result<()> {
+        let bytes = history_bytes::<f64>(total_returns);
+        if bytes > MAX_WORKSPACE_BYTES {
+            return Err(Error::contract_limit_exceeded(
+                "allocation return history bytes",
+                bytes,
+                MAX_WORKSPACE_BYTES,
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl AllocationCovarianceProvenance {
     /// Check covariance shape and workspace before copying host input.
     ///
@@ -142,7 +173,7 @@ impl AllocationCovarianceProvenance {
             ));
         }
         covariance_bytes(rows)
-            .and_then(|bytes| check_bytes(bytes.saturating_add(rows.saturating_mul(SLEEVE_BYTES))))
+            .and_then(|bytes| check_bytes(bytes.saturating_add(sleeve_bytes(rows))))
     }
 }
 
@@ -203,36 +234,47 @@ fn bounded_history<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     decode_list(d, |n, _| check_bytes(history_bytes::<T>(n)))
 }
 
+fn bounded_return_history<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<f64>, D::Error> {
+    decode_list(d, |n, _| {
+        AllocationSampleProvenance::check_return_history_len(n)
+    })
+}
+
 fn history_bytes<T>(n: usize) -> usize {
     // One wire/source copy and the retained source of the live or replayed result.
     n.saturating_mul(2 * size_of::<T>())
 }
 
-fn strategy_bytes(row: &StrategyAllocationInput) -> usize {
-    SLEEVE_BYTES
-        .saturating_add(row.id.len().saturating_mul(4))
-        .saturating_add(history_bytes::<f64>(row.returns.len()))
+fn sleeve_bytes(sleeve_count: usize) -> usize {
+    sleeve_count.saturating_mul(SLEEVE_BYTES)
+}
+
+fn workspace_bytes(sleeve_count: usize, total_returns: usize) -> usize {
+    sleeve_bytes(sleeve_count).saturating_add(history_bytes::<f64>(total_returns))
 }
 
 fn bounded_strategies<'de, D: Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Vec<StrategyAllocationInput>, D::Error> {
-    let mut bytes = 0usize;
-    decode_list(d, |_, row| {
-        bytes = bytes.saturating_add(strategy_bytes(row));
-        check_bytes(bytes)
+    let mut id_bytes = 0usize;
+    let mut total_returns = 0usize;
+    decode_list(d, |count, row: &StrategyAllocationInput| {
+        id_bytes = id_bytes.saturating_add(row.id.len().saturating_mul(4));
+        total_returns = total_returns.saturating_add(row.returns.len());
+        AllocationSampleProvenance::check_return_history_len(total_returns)?;
+        check_bytes(workspace_bytes(count, total_returns).saturating_add(id_bytes))
     })
 }
 
 fn bounded_reports<'de, D: Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Vec<StrategyAllocation>, D::Error> {
-    let mut bytes = 0usize;
-    decode_list(d, |_, row: &StrategyAllocation| {
-        bytes = bytes
-            .saturating_add(SLEEVE_BYTES)
-            .saturating_add(row.id.len());
-        check_bytes(bytes)
+    let mut id_bytes = 0usize;
+    decode_list(d, |count, row: &StrategyAllocation| {
+        id_bytes = id_bytes.saturating_add(row.id.len());
+        check_bytes(sleeve_bytes(count).saturating_add(id_bytes))
     })
 }
 
@@ -313,7 +355,7 @@ pub struct StrategyAllocationInput {
     pub fixed_weight: Option<DecimalWire>,
     /// Simple total decimal returns matching `sample.dates` intervals for `inverse_volatility`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[serde(deserialize_with = "bounded_history")]
+    #[serde(deserialize_with = "bounded_return_history")]
     pub returns: Vec<f64>,
     /// Exact nonnegative target risk-budget fraction for `risk_budget`; forbidden otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -629,6 +671,56 @@ impl WeightAllocationSpec {
         decode_json_preserving_limit(spec_json, "invalid allocation JSON")
     }
 
+    /// Check strategy or allocation row count against the shared workspace byte
+    /// budget before copying or iterating host input.
+    ///
+    /// Reserves 4,096 bytes of per-sleeve workspace capacity for each strategy
+    /// or allocation report row, enforcing
+    /// [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`] (up to 125,000 rows).
+    ///
+    /// # Arguments
+    ///
+    /// * `sleeve_count` - Number of strategy input rows or allocation report
+    ///   rows to validate against the shared allocation workspace byte limit
+    ///   before materializing host sequences.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ContractLimitExceeded`] with resource label
+    /// `"allocation workspace bytes"` when the reserved sleeve footprint
+    /// exceeds [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`].
+    pub fn check_sleeve_count(sleeve_count: usize) -> Result<()> {
+        check_bytes(sleeve_bytes(sleeve_count))
+    }
+
+    /// Check combined sleeve count and total return-history element count
+    /// against the shared workspace byte budget before copying host input.
+    ///
+    /// Validates `total_returns` via
+    /// [`AllocationSampleProvenance::check_return_history_len`] first so pure
+    /// return-history overflows report `"allocation return history bytes"`,
+    /// then checks the combined sleeve and return-history footprint against
+    /// [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`].
+    ///
+    /// # Arguments
+    ///
+    /// * `sleeve_count` - Number of strategy rows in the allocation request,
+    ///   each reserving 4,096 per-sleeve workspace bytes.
+    /// * `total_returns` - Cumulative number of return observations across
+    ///   the inspected strategy rows, accounting for wire and replay copies.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ContractLimitExceeded`] with resource label
+    /// `"allocation return history bytes"` when `total_returns` alone exceeds
+    /// [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`], or
+    /// `"allocation workspace bytes"` when the combined sleeve and return
+    /// footprint exceeds [`finstack_quant_core::math::MAX_WORKSPACE_BYTES`].
+    pub fn check_workspace_budget(sleeve_count: usize, total_returns: usize) -> Result<()> {
+        AllocationSampleProvenance::check_return_history_len(total_returns)?;
+        check_bytes(workspace_bytes(sleeve_count, total_returns))
+    }
+
     fn validate_common(&self) -> Result<()> {
         if self.strategies.is_empty() {
             return Err(Error::invalid_input(
@@ -675,10 +767,18 @@ impl WeightAllocationSpec {
                 bytes = bytes.saturating_add(label.len().saturating_mul(4));
             }
         }
+        let mut total_returns = 0usize;
+        let mut id_bytes = 0usize;
         for row in &self.strategies {
-            bytes = bytes.saturating_add(strategy_bytes(row));
+            total_returns = total_returns.saturating_add(row.returns.len());
+            id_bytes = id_bytes.saturating_add(row.id.len().saturating_mul(4));
         }
-        check_bytes(bytes)?;
+        AllocationSampleProvenance::check_return_history_len(total_returns)?;
+        check_bytes(
+            bytes
+                .saturating_add(workspace_bytes(n, total_returns))
+                .saturating_add(id_bytes),
+        )?;
         let mut ids = BTreeSet::new();
         for strategy in &self.strategies {
             if strategy.id.trim().is_empty() {
@@ -1214,6 +1314,7 @@ fn risk_budget_weights(
     let mut work = cells;
     let mut best_certified_err: Option<f64> = None;
     let mut stagnant_certifications = 0usize;
+    let mut completed_sweeps = 0usize;
     for sweep in 1..=controls.max_sweeps {
         work = charge_sweep(work, cells)?;
         let mut max_delta = 0.0_f64;
@@ -1245,6 +1346,7 @@ fn risk_budget_weights(
             max_delta = max_delta.max((y_next - y[i]).abs());
             y[i] = y_next;
         }
+        completed_sweeps = sweep;
 
         let corr_rel_err = correlation_relative_error(&r_active, &b_active, &y, &mut components)?;
         let stagnated = max_delta == 0.0;
@@ -1289,7 +1391,7 @@ fn risk_budget_weights(
     }
 
     Err(Error::solver_exhausted(
-        controls.max_sweeps,
+        completed_sweeps,
         controls.max_sweeps,
         last_rel_err,
         controls.tolerance,
@@ -1658,5 +1760,126 @@ mod tests {
         assert!(charge_sweep(999_999_999, 1).is_ok());
         assert!(charge_sweep(999_999_999, 2).is_err());
         assert!(charge_sweep(usize::MAX, 1).is_err());
+    }
+
+    #[test]
+    fn sample_provenance_check_return_history_len_enforces_workspace_boundary() {
+        assert!(AllocationSampleProvenance::check_return_history_len(0).is_ok());
+        assert!(AllocationSampleProvenance::check_return_history_len(32_000_000).is_ok());
+
+        let one_over = AllocationSampleProvenance::check_return_history_len(32_000_001)
+            .expect_err("32_000_001 returns exceed 512_000_000 bytes");
+        assert!(
+            matches!(
+                one_over,
+                Error::ContractLimitExceeded {
+                    ref what,
+                    found: 512_000_016,
+                    limit: 512_000_000,
+                } if what == "allocation return history bytes"
+            ),
+            "unexpected error: {one_over:?}"
+        );
+
+        let overflow = AllocationSampleProvenance::check_return_history_len(usize::MAX)
+            .expect_err("usize::MAX returns must saturate and fail");
+        assert!(
+            matches!(
+                overflow,
+                Error::ContractLimitExceeded {
+                    ref what,
+                    found: usize::MAX,
+                    limit: 512_000_000,
+                } if what == "allocation return history bytes"
+            ),
+            "unexpected error: {overflow:?}"
+        );
+    }
+
+    #[test]
+    fn weight_allocation_spec_sleeve_and_workspace_budget_guards_enforce_exact_boundaries() {
+        assert!(WeightAllocationSpec::check_sleeve_count(0).is_ok());
+        assert!(WeightAllocationSpec::check_sleeve_count(125_000).is_ok());
+
+        for (sleeve_count, expected_found) in [(125_001, 512_004_096), (usize::MAX, usize::MAX)] {
+            let err = WeightAllocationSpec::check_sleeve_count(sleeve_count)
+                .expect_err("sleeve count above 125_000 must fail");
+            assert!(
+                matches!(
+                    err,
+                    Error::ContractLimitExceeded {
+                        ref what,
+                        found,
+                        limit: 512_000_000,
+                    } if what == "allocation workspace bytes" && found == expected_found
+                ),
+                "unexpected error for sleeve_count={sleeve_count}: {err:?}"
+            );
+        }
+
+        for (sleeves, returns) in [(0, 32_000_000), (1, 31_999_744), (100_000, 6_400_000)] {
+            assert!(
+                WeightAllocationSpec::check_workspace_budget(sleeves, returns).is_ok(),
+                "expected ({sleeves}, {returns}) to fit within 512_000_000 bytes"
+            );
+        }
+
+        for (sleeves, returns, expected_what, expected_found) in [
+            (
+                0,
+                32_000_001,
+                "allocation return history bytes",
+                512_000_016,
+            ),
+            (1, 31_999_745, "allocation workspace bytes", 512_000_016),
+            (1, 32_000_000, "allocation workspace bytes", 512_004_096),
+            (
+                1,
+                32_000_001,
+                "allocation return history bytes",
+                512_000_016,
+            ),
+            (
+                2,
+                32_000_001,
+                "allocation return history bytes",
+                512_000_016,
+            ),
+            (
+                100_000,
+                6_400_001,
+                "allocation workspace bytes",
+                512_000_016,
+            ),
+            (
+                100_000,
+                10_000_000,
+                "allocation workspace bytes",
+                569_600_000,
+            ),
+            (125_000, 1, "allocation workspace bytes", 512_000_016),
+            (usize::MAX, 0, "allocation workspace bytes", usize::MAX),
+            (0, usize::MAX, "allocation return history bytes", usize::MAX),
+            (
+                usize::MAX,
+                usize::MAX,
+                "allocation return history bytes",
+                usize::MAX,
+            ),
+        ] {
+            let err = WeightAllocationSpec::check_workspace_budget(sleeves, returns)
+                .expect_err("over-budget workspace pair must fail");
+            assert!(
+                matches!(
+                    err,
+                    Error::ContractLimitExceeded {
+                        ref what,
+                        found,
+                        limit: 512_000_000,
+                    } if what == expected_what && found == expected_found
+                ),
+                "unexpected error for ({sleeves}, {returns}): {err:?}"
+            );
+        }
     }
 }

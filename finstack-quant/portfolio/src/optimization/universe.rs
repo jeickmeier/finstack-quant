@@ -1,5 +1,6 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Trade universe filters and candidate position specifications.
+
+use super::types::validate_attribute_test;
 use crate::position::PositionUnit;
 use crate::types::{AttributeTest, AttributeValue, EntityId, PositionId};
 use finstack_quant_valuations::instruments::Instrument;
@@ -58,6 +59,21 @@ impl PositionFilter {
             Self::Or(filters) => filters
                 .iter()
                 .any(|f| f.matches(entity_id, position_id, attributes)),
+        }
+    }
+
+    /// Validate finite numeric thresholds inside attribute predicates.
+    pub(super) fn validate(&self) -> crate::Result<()> {
+        match self {
+            Self::All | Self::ByEntityId(_) | Self::ByPositionIds(_) => Ok(()),
+            Self::ByAttribute(test) => validate_attribute_test(test),
+            Self::Not(inner) => inner.validate(),
+            Self::And(filters) | Self::Or(filters) => {
+                for filter in filters {
+                    filter.validate()?;
+                }
+                Ok(())
+            }
         }
     }
 }

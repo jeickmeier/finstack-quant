@@ -170,10 +170,10 @@ export type AttributeValue = string | number;
  * instrument with unit notional of 1 and put the dollar notional in
  * `quantity`.
  *
- * Optional `Notional(Some(ccy))` only validates currency against the
+ * Optional `Notional(Some(ccy))` validates currency against the
  * instrument's native PV currency. It does not change the scale factor.
- * A warning is emitted when it disagrees with the instrument's valuation
- * currency.
+ * [`Position::scale_value`] returns a currency-mismatch error when it
+ * disagrees with the monetary amount's currency.
  */
 export type PositionUnit =
   | "units"
@@ -1117,7 +1117,7 @@ export interface CandidatePosition {
   unit: PositionUnit;
 }
 /**
- * Compounded portfolio vs.
+ * Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.
  */
 export interface CarinoLinkedAttribution {
   /**
@@ -2563,7 +2563,6 @@ export interface FiLinkedSectorEffect {
    * Sum of the five linked effects.
    */
   total_active: number;
-  [k: string]: unknown;
 }
 /**
  * Position reported outside the admitted ordinary delta grids.
@@ -3050,7 +3049,8 @@ export interface MetricSeriesEntry {
    */
   basis: _common.MetricBasis;
   /**
-   * Per-entity sums on the same financial basis, in holding order.
+   * Per-entity sums on the same financial basis, in ascending position-id
+   * first-appearance order.
    */
   by_entity: {
     [k: string]: number;
@@ -3644,10 +3644,11 @@ export interface SkippedMetric {
  */
 export interface PortfolioOptimizationResult {
   /**
-   * Names of the approximately binding constraints (slack within
-   * `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
-   * in slack order, including any position held at a declared weight bound
-   * (`position_limits[BBB].max`); empty for an infeasible solve.
+   * Names of the approximately binding constraints (slack within the row's
+   * scale-aware feasibility tolerance of zero, stored as canonical `0.0` in
+   * `constraint_slacks`), in slack order, including any position held at a
+   * declared weight bound (`position_limits[BBB].max`); empty for an
+   * infeasible solve.
    */
   binding_constraints: string[];
   /**
@@ -4274,9 +4275,9 @@ export interface ReconciliationReport {
    * that residual: a consistent attribution closes to zero here however
    * large its residual bucket is.
    *
-   * `NaN` when the buckets cannot be summed (an overflowing bucket total);
-   * non-finite values travel as the string sentinels `"nan"`, `"inf"` and
-   * `"-inf"` so the report round-trips.
+   * `NaN` when the buckets cannot be summed (a currency mismatch or an
+   * overflowing bucket total); non-finite values travel as the string
+   * sentinels `"nan"`, `"inf"` and `"-inf"` so the report round-trips.
    */
   closure_error: _common.NonFiniteF64Wire;
   /**
@@ -4290,7 +4291,7 @@ export interface ReconciliationReport {
   [k: string]: unknown;
 }
 /**
- * One reference (e.g.
+ * One reference instrument's duration and period total return for duration-cell base-return construction.
  */
 export interface ReferenceReturn {
   /**
@@ -4521,10 +4522,7 @@ export interface ScenarioPnl {
   [k: string]: unknown;
 }
 /**
- * Scenario-and-revalue view returned by binding surfaces.
- *
- * This pre-1.0 API intentionally has no alias under its former
- * persistence-implying name:
+ * Stressed portfolio valuation paired with its scenario application report.
  */
 export interface ScenarioRevalueView {
   /**
@@ -4695,7 +4693,7 @@ export interface TwrrPeriod {
    *
    * Sign convention: **positive** = contribution into the portfolio
    * (capital added by the client); **negative** = withdrawal. This
-   * matches `ReplaySummary.total_pnl` conventions already in use in
+   * matches `ReplaySummary.total_mtm_pnl` conventions already in use in
    * `portfolio::replay` and is the **opposite** of [`DatedCashflow`] /
    * [`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the
    * wire default when omitted) for a period with no external flows.

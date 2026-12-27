@@ -1,4 +1,5 @@
 use super::*;
+use crate::position::PositionUnit;
 use crate::types::{DUMMY_ENTITY_ID, Entity};
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -114,7 +115,7 @@ fn production_csa_threshold_is_applied_once_with_separate_custody() {
             )
             .unwrap();
             statement.csa_id = Some("shared-csa".into());
-            result.add_netting_set(statement).unwrap();
+            result.add_netting_sets([statement]).unwrap();
         }
         let current = FxHashMap::from_iter([(
             "shared-csa".to_owned(),
@@ -357,8 +358,17 @@ fn mo17_cross_currency_fx_delta_rebase_fails_fast() {
 
     let err = run
         .convert_sensitivities_to_base(sensitivities, &PositionId::new("pos-fx"))
-        .expect_err("MO-17: FX-delta calc-currency rebase must not silently relabel");
-    assert!(err.to_string().contains("MO-17"), "unexpected error: {err}");
+        .expect_err("FX-delta calc-currency rebase must not silently relabel");
+    assert!(
+        matches!(err, Error::InvalidInput(_)),
+        "unexpected error: {err}"
+    );
+    let msg = err.to_string();
+    assert!(
+        msg.contains("cannot rebase SIMM FX delta") && msg.contains("pos-fx"),
+        "unexpected error: {msg}"
+    );
+    assert!(!msg.contains("MO-17"), "audit tag leaked: {msg}");
 }
 
 #[test]
@@ -395,6 +405,7 @@ fn minor18_calculate_degrades_notional_currency_mismatch_for_vm() {
     assert_eq!(result.degraded_positions.len(), 1);
     assert_eq!(result.degraded_positions[0].0.as_str(), "pos-1");
     assert!(result.degraded_positions[0].1.contains("notional currency"));
+    assert!(!result.degraded_positions[0].1.contains("minor 18"));
     assert_eq!(result.total_variation_margin.amount(), 0.0);
     assert_eq!(result.total_positions, 0);
     assert_eq!(result.positions_without_margin, 1);
@@ -499,4 +510,265 @@ fn m10_portfolio_margin_charges_cleared_im_on_the_stated_ccp_exposure_base() {
         result.total_initial_margin,
         Money::from((200_000_i64, Currency::USD))
     );
+}
+
+#[test]
+fn portfolio_margin_is_invariant_across_position_and_collateral_orders() {
+    let as_of = date!(2024 - 01 - 01);
+
+    let mut csa_a = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
+    csa_a.csa.id = "CSA-A".into();
+    let params_a = csa_a.csa.im_params.as_mut().unwrap();
+    params_a.threshold = Money::from((5_000_i64, Currency::USD));
+    params_a.mta = Money::from((500_i64, Currency::USD));
+    params_a.segregated = true;
+
+    let mut csa_b = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
+    csa_b.csa.id = "CSA-B".into();
+    let params_b = csa_b.csa.im_params.as_mut().unwrap();
+    params_b.threshold = Money::from((1_000_i64, Currency::USD));
+    params_b.mta = Money::from((250_i64, Currency::USD));
+    params_b.segregated = false;
+
+    let mut t1 = stated_trade("pos-1", NettingSetId::bilateral("BANK_A", "NS-1"), 100.0, 0);
+    t1.margin_spec = Some(csa_a.clone());
+    let mut t2 = stated_trade("pos-2", NettingSetId::bilateral("BANK_A", "NS-2"), 100.0, 0);
+    t2.margin_spec = Some(csa_a);
+    let mut t3 = stated_trade("pos-3", NettingSetId::bilateral("BANK_B", "NS-3"), 50.0, 0);
+    t3.margin_spec = Some(csa_b);
+
+    let forward_positions = vec![
+        stated_position(t1.clone()),
+        stated_position(t2.clone()),
+        stated_position(t3.clone()),
+    ];
+    let reverse_positions = vec![
+        stated_position(t3),
+        stated_position(t2),
+        stated_position(t1),
+    ];
+
+    let mut forward_collateral = FxHashMap::default();
+    forward_collateral.insert("CSA-A".to_string(), Money::from((4_000_i64, Currency::USD)));
+    forward_collateral.insert("CSA-B".to_string(), Money::from((1_000_i64, Currency::USD)));
+
+    let mut reverse_collateral = FxHashMap::default();
+    reverse_collateral.insert("CSA-B".to_string(), Money::from((1_000_i64, Currency::USD)));
+    reverse_collateral.insert("CSA-A".to_string(), Money::from((4_000_i64, Currency::USD)));
+
+    let forward_portfolio = book(forward_positions);
+    let reverse_portfolio = book(reverse_positions);
+
+    let forward_result = portfolio_margin(
+        &forward_portfolio,
+        &MarketContext::new(),
+        as_of,
+        &forward_collateral,
+    )
+    .unwrap();
+    let reverse_result = portfolio_margin(
+        &reverse_portfolio,
+        &MarketContext::new(),
+        as_of,
+        &reverse_collateral,
+    )
+    .unwrap();
+
+    assert_eq!(
+        serde_json::to_vec(&forward_result).unwrap(),
+        serde_json::to_vec(&reverse_result).unwrap()
+    );
+    let csa_keys: Vec<&str> = forward_result.by_csa.keys().map(String::as_str).collect();
+    assert_eq!(csa_keys, vec!["CSA-A", "CSA-B"]);
+    // ISDA SIMM v2.6 USD 5Y weight = 60, 10d MPOR:
+    // NS-1 = 6,000, NS-2 = 6,000 => CSA-A gross = 12,000, threshold = 5,000 => required = 7,000 (segregated), current = 4,000 => transfer = 3,000.
+    // NS-3 = 3,000 => CSA-B gross = 3,000, threshold = 1,000 => required = 2,000 (not segregated), current = 1,000 => transfer = 1,000.
+    assert_eq!(
+        forward_result.total_initial_margin,
+        Money::from((15_000_i64, Currency::USD))
+    );
+    assert_eq!(
+        forward_result.total_required_im_collateral,
+        Money::from((9_000_i64, Currency::USD))
+    );
+    assert_eq!(
+        forward_result.total_im_transfer,
+        Money::from((4_000_i64, Currency::USD))
+    );
+    assert_eq!(
+        forward_result.total_segregated_im,
+        Money::from((7_000_i64, Currency::USD))
+    );
+}
+
+#[test]
+fn unknown_im_collateral_csa_error_is_deterministic_across_insertion_orders() {
+    let as_of = date!(2024 - 01 - 01);
+    let portfolio = book([]);
+
+    let mut forward = FxHashMap::default();
+    for key in ["CSA-Z", "CSA-A", "CSA-M"] {
+        forward.insert(key.to_string(), Money::from((100_i64, Currency::USD)));
+    }
+    let mut reverse = FxHashMap::default();
+    for key in ["CSA-M", "CSA-A", "CSA-Z"] {
+        reverse.insert(key.to_string(), Money::from((100_i64, Currency::USD)));
+    }
+
+    let err_fwd = portfolio_margin(&portfolio, &MarketContext::new(), as_of, &forward)
+        .expect_err("unknown CSA must fail");
+    let err_rev = portfolio_margin(&portfolio, &MarketContext::new(), as_of, &reverse)
+        .expect_err("unknown CSA must fail");
+
+    assert!(matches!(err_fwd, Error::InvalidInput(_)));
+    assert!(matches!(err_rev, Error::InvalidInput(_)));
+    assert!(
+        err_fwd.to_string().contains("CSA-A"),
+        "expected lexicographically smallest unknown CSA, got: {err_fwd}"
+    );
+    assert_eq!(err_fwd.to_string(), err_rev.to_string());
+}
+
+#[test]
+fn build_netting_sets_reports_first_conflicting_csa_in_portfolio_order() {
+    let make_trade = |id: &str, cpty: &str, ns: &str, csa_id: &str| {
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
+        spec.csa.id = csa_id.into();
+        let mut trade = stated_trade(id, NettingSetId::bilateral(cpty, ns), 0.0, 0);
+        trade.margin_spec = Some(spec);
+        stated_position(trade)
+    };
+
+    // CSA-1 has two counterparties (BANK_A, BANK_B), followed by CSA-2 with two counterparties.
+    let portfolio = book([
+        make_trade("p1", "BANK_A", "NS-1", "CSA-1"),
+        make_trade("p2", "BANK_B", "NS-2", "CSA-1"),
+        make_trade("p3", "BANK_C", "NS-3", "CSA-2"),
+        make_trade("p4", "BANK_D", "NS-4", "CSA-2"),
+    ]);
+    let err = build_netting_sets(&portfolio).expect_err("conflicting CSA counterparties must fail");
+    assert!(
+        err.to_string().contains("CSA-1"),
+        "expected first-encountered conflicting CSA 'CSA-1', got: {err}"
+    );
+}
+
+#[test]
+fn portfolio_margin_vm_preserves_sub_ulp_cancellation_and_exact_negation() {
+    let as_of = date!(2024 - 01 - 01);
+    let ns = NettingSetId::bilateral("BANK_A", "NO_CSA");
+    let make_trade = |id: &str, amount: &str| FixedTrade {
+        id: id.to_owned(),
+        netting_set: ns.clone(),
+        ir_delta_5y: 0.0,
+        mtm: Money::from_decimal_str(amount, Currency::USD).unwrap(),
+        margin_spec: None,
+        exposure_base: None,
+        expiry: date!(2025 - 01 - 01),
+        attributes: Default::default(),
+    };
+
+    let big_pos = make_trade("big-pos", "1000000000000000");
+    let cent = make_trade("cent", "0.01");
+    let big_neg = make_trade("big-neg", "-1000000000000000");
+
+    for order in [
+        [big_pos.clone(), cent.clone(), big_neg.clone()],
+        [cent, big_pos, big_neg],
+    ] {
+        let portfolio = book(order.into_iter().map(stated_position));
+        let result = portfolio_margin(
+            &portfolio,
+            &MarketContext::new(),
+            as_of,
+            &FxHashMap::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            result.total_variation_margin,
+            Money::from_decimal_str("-0.01", Currency::USD).unwrap()
+        );
+    }
+}
+
+#[test]
+fn portfolio_margin_cleared_im_preserves_sub_ulp_sum() {
+    let as_of = date!(2024 - 01 - 01);
+    let make_cleared = |id: &str, exposure: &str| FixedTrade {
+        id: id.to_owned(),
+        netting_set: NettingSetId::cleared("LCH"),
+        ir_delta_5y: 0.0,
+        mtm: Money::zero(Currency::USD),
+        margin_spec: None,
+        exposure_base: Some(Money::from_decimal_str(exposure, Currency::USD).unwrap()),
+        expiry: date!(2025 - 01 - 01),
+        attributes: Default::default(),
+    };
+
+    // LCH conservative proxy = 2%: 2% of 5e16 = 1e15, 2% of 0.50 = 0.01.
+    let portfolio = book([
+        stated_position(make_cleared("large", "50000000000000000")),
+        stated_position(make_cleared("small", "0.50")),
+    ]);
+    let result = portfolio_margin(
+        &portfolio,
+        &MarketContext::new(),
+        as_of,
+        &FxHashMap::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        result.total_initial_margin,
+        Money::from_decimal_str("1000000000000000.01", Currency::USD).unwrap()
+    );
+}
+
+#[test]
+fn apply_csa_im_terms_preserves_sub_ulp_multi_csa_totals() {
+    let market = market();
+    let run = MarginRun {
+        market: &market,
+        as_of: AS_OF,
+        base_currency: Currency::USD,
+        simm_calculator: SimmCalculator::new(finstack_quant_margin::SimmVersion::default())
+            .unwrap(),
+    };
+
+    let mut result = PortfolioMarginResult::new(AS_OF, Currency::USD);
+    let mut sets = NettingSets::default();
+    for (cpty, csa_id, im_str) in [
+        ("BANK_A", "CSA-A", "1000000000000000"),
+        ("BANK_B", "CSA-B", "0.01"),
+    ] {
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
+        spec.csa.id = csa_id.into();
+        let params = spec.csa.im_params.as_mut().unwrap();
+        params.threshold = Money::zero(Currency::USD);
+        params.mta = Money::zero(Currency::USD);
+        params.segregated = true;
+
+        let id = NettingSetId::bilateral(cpty, csa_id);
+        let mut set = NettingSet::new(id.clone());
+        set.margin_spec = Some(spec);
+        sets.insert(id.clone(), set);
+
+        let mut statement = NettingSetMargin::new(
+            id,
+            AS_OF,
+            Money::from_decimal_str(im_str, Currency::USD).unwrap(),
+            Money::zero(Currency::USD),
+            1,
+            ImMethodology::Simm,
+        )
+        .unwrap();
+        statement.csa_id = Some(csa_id.into());
+        result.add_netting_sets([statement]).unwrap();
+    }
+
+    run.apply_csa_im_terms(&sets, &mut result, &FxHashMap::default())
+        .unwrap();
+    let expected = Money::from_decimal_str("1000000000000000.01", Currency::USD).unwrap();
+    assert_eq!(result.total_required_im_collateral, expected);
+    assert_eq!(result.total_im_transfer, expected);
+    assert_eq!(result.total_segregated_im, expected);
 }

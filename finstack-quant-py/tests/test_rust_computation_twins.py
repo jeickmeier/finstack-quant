@@ -174,10 +174,11 @@ def test_portfolio_input_errors_keep_their_rust_kind() -> None:
         spec = PortfolioOptimizationSpec(portfolio, objective).with_constraint(constraint)
         with pytest.raises(PortfolioError, match=needle):
             optimize_portfolio(spec, market)
-    # UnitScaling never gets a synthesized budget (MO-9).
+    # UnitScaling never gets a synthesized budget.
     unit_spec = PortfolioOptimizationSpec(portfolio, objective).with_weighting(WeightingScheme.UNIT_SCALING)
-    with pytest.raises(PortfolioError, match="MO-9"):
+    with pytest.raises(PortfolioError, match="UnitScaling") as exc_info:
         optimize_portfolio(unit_spec, market)
+    assert "MO-9" not in str(exc_info.value)
     with pytest.raises(PortfolioError, match="max_share"):
         Constraint.exposure_limit(key="rating", value="AAA", max_share=2.0)
     with pytest.raises(PortfolioError, match="min_share"):
@@ -207,8 +208,12 @@ def test_infeasible_rebalance_raises_portfolio_error() -> None:
     )
     result = optimize_portfolio(spec, market)
     assert result.status.kind == "infeasible"
+    assert result.label is None
     with pytest.raises(PortfolioError, match="infeasible"):
         rebalance_from_spec(spec, result)
+
+    labeled = optimize_portfolio(spec.with_label("demo-opt"), market)
+    assert labeled.label == "demo-opt"
 
 
 def test_rebalanced_portfolio_is_identical_after_result_reconstruction() -> None:

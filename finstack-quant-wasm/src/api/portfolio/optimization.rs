@@ -32,8 +32,15 @@ use wasm_bindgen::prelude::*;
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = optimizePortfolio, unchecked_return_type = "PortfolioOptimizationResult")]
 pub fn optimize_portfolio(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
-    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    #[wasm_bindgen(
+        js_name = "specJson",
+        unchecked_param_type = "generated.portfolio.PortfolioOptimizationSpec | string"
+    )]
+    spec_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "marketJson",
+        unchecked_param_type = "generated.core.MarketContextState | string"
+    )]
     market_json: JsValue,
 ) -> Result<JsValue, JsValue> {
     let spec: finstack_quant_portfolio::optimization::PortfolioOptimizationSpec =
@@ -67,7 +74,11 @@ pub fn optimize_portfolio(
 /// spec), and propagates portfolio validation failures.
 #[wasm_bindgen(js_name = rebalanceFromSpec)]
 pub fn rebalance_from_spec(
-    #[wasm_bindgen(js_name = "specJson", unchecked_param_type = "JsonInput")] spec_json: JsValue,
+    #[wasm_bindgen(
+        js_name = "specJson",
+        unchecked_param_type = "generated.portfolio.PortfolioOptimizationSpec | string"
+    )]
+    spec_json: JsValue,
     #[wasm_bindgen(
         js_name = "resultJson",
         unchecked_param_type = "PortfolioOptimizationResult | string"

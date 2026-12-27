@@ -456,6 +456,9 @@ def cell_returns_from_reference(
         require more than an internal sanity bound of cells (100,000; a
         units mistake, e.g. days instead of years, rather than a legitimate
         duration grid).
+    RuntimeError
+        If the compensated sum or mean of returns in a cell overflows finite
+        ``float``.
     ValueError
         If ``reference`` or ``config`` is malformed or carries unknown fields.
 
@@ -521,14 +524,16 @@ def cell_returns_from_curves(
     PortfolioError
         If ``config.width`` or ``horizon_years`` is not finite and positive,
         ``max_duration`` does not strictly exceed ``horizon_years``,
-        ``max_duration`` divided by ``config.width`` would require more than
-        an internal sanity bound of cells (100,000; a units mistake rather
-        than a legitimate duration grid), a cell's midpoint does not exceed
-        ``horizon_years`` (unavoidable whenever ``config.width`` is not
-        strictly greater than ``2 * horizon_years``, since the first cell's
-        midpoint is ``config.width / 2``), either curve produces a
-        non-positive/non-finite discount factor at a queried time, or the
-        width produces colliding one-decimal cell labels.
+        ``start`` and ``end`` curves use different day-count conventions or
+        ``end.base_date < start.base_date``, ``max_duration`` divided by
+        ``config.width`` would require more than an internal sanity bound of
+        cells (100,000; a units mistake rather than a legitimate duration
+        grid), a cell's midpoint does not exceed ``horizon_years``
+        (unavoidable whenever ``config.width`` is not strictly greater than
+        ``2 * horizon_years``, since the first cell's midpoint is
+        ``config.width / 2``), either curve produces a non-positive/non-finite
+        discount factor at a queried time, or the width produces colliding
+        one-decimal cell labels.
     ValueError
         If ``config`` is malformed.
 

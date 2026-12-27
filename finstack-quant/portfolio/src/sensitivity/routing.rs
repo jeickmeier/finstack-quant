@@ -1,10 +1,10 @@
-//! Shared repricing and factor-bump helpers used by the sensitivity engines.
+//! Factor-to-market routing, dependency planning, and shared bump helpers.
 //!
 use crate::dependencies::{MarketFactorKey, resolved_dependencies, with_overnight_aliases};
-use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::types::CurveId;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, MarketMapping};
 use finstack_quant_valuations::instruments::{Instrument, RatesCurveKind};
 
@@ -144,6 +144,11 @@ impl FactorRepricingPlan {
         factors: &[FactorDefinition],
         market: &MarketContext,
     ) -> Self {
+        if factors.is_empty() {
+            return Self {
+                affected_by_factor: Vec::new(),
+            };
+        }
         let position_dependencies: Vec<_> = positions
             .iter()
             .map(|(_, instrument, _)| {
@@ -209,6 +214,24 @@ pub(crate) fn factor_bump(
         )));
     }
     Ok((bump_size, factor.factor_type.bump_units()))
+}
+
+/// Reject factors the standalone sensitivity engines cannot give an exposure
+/// (every cell would silently be zero): assignment-driven credit hierarchy
+/// factors, and mappings that name no market object.
+pub(super) fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
+    for factor in factors {
+        if factor.is_assignment_driven() {
+            return Err(Error::Validation(format!(
+                "credit factor '{}' maps to no curve (a credit hierarchy factor); its exposure \
+                 comes from the factor assignment, so compute it with \
+                 FactorModel::compute_sensitivities",
+                factor.id
+            )));
+        }
+        factor.validate_mapping()?;
+    }
+    Ok(())
 }
 
 /// Whether a factor bump can change the FX matrix used by [`crate::fx::raw_pv_in_base`].

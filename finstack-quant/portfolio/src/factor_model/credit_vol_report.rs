@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{Error, Result};
 use crate::types::PositionId;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_factor::CREDIT_GENERIC_FACTOR_ID;
 use finstack_quant_factor::RiskMeasure;
 use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, dimension_key};
@@ -71,11 +72,15 @@ pub struct PositionVolContribution {
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] when a factor contribution is neither the
-/// generic credit factor nor a credit bucket factor of one of `model`'s
-/// hierarchy levels (for example a non-credit factor id, or a bucket id whose
-/// level index the hierarchy does not have), since its risk could not be
-/// reported.
+/// Returns [`Error::InvalidInput`] when:
+/// - a factor contribution is duplicated, absent from a calibrated model's
+///   covariance axis, or neither the generic credit factor nor a credit bucket
+///   factor of one of `model`'s hierarchy levels;
+/// - a position factor contribution references an unreported factor;
+/// - aggregate `position_residual_contributions` variance is negative;
+/// - `position_residual_contributions` are missing (when `by_position` is
+///   `true`) or sum to `0.0` while `decomposition.residual_risk` is non-zero;
+/// - residual scaling or position totals overflow to a non-finite value.
 pub fn build_credit_vol_report(
     decomposition: &RiskDecomposition,
     model: &CreditFactorModel,
@@ -83,18 +88,13 @@ pub fn build_credit_vol_report(
 ) -> Result<CreditVolReport> {
     model.validate()?;
     decomposition.validate()?;
-    let mut by_level: Vec<LevelVolContribution> = model
-        .hierarchy
-        .levels
-        .iter()
-        .map(|level| LevelVolContribution {
-            level_name: dimension_key(level).to_owned(),
-            total: 0.0,
-            by_bucket: BTreeMap::new(),
-        })
+    let mut level_totals: Vec<NeumaierAccumulator> = (0..model.hierarchy.levels.len())
+        .map(|_| NeumaierAccumulator::new())
         .collect();
+    let mut level_buckets: Vec<BTreeMap<String, NeumaierAccumulator>> =
+        vec![BTreeMap::new(); model.hierarchy.levels.len()];
 
-    let mut generic = 0.0;
+    let mut generic_acc = NeumaierAccumulator::new();
     let mut reported = BTreeSet::new();
     for contribution in &decomposition.factor_contributions {
         let id = contribution.factor_id.as_str();
@@ -114,22 +114,45 @@ pub fn build_credit_vol_report(
             )));
         }
         if id == CREDIT_GENERIC_FACTOR_ID {
-            generic += contribution.absolute_risk;
+            generic_acc.add(contribution.absolute_risk)?;
             continue;
         }
-        let output = model
+        let Some((level, bucket)) = model
             .hierarchy
             .parse_bucket_factor_id(&contribution.factor_id)
-            .and_then(|(level, bucket)| by_level.get_mut(level).map(|output| (output, bucket)));
-        let Some((output, bucket)) = output else {
+            .filter(|(level, _)| *level < model.hierarchy.levels.len())
+        else {
             return Err(Error::invalid_input(format!(
                 "credit vol report cannot attribute factor '{id}': it is neither the generic \
                  credit factor nor a bucket of the model's {} hierarchy levels",
                 model.hierarchy.levels.len()
             )));
         };
-        output.total += contribution.absolute_risk;
-        *output.by_bucket.entry(bucket.to_owned()).or_insert(0.0) += contribution.absolute_risk;
+        level_totals[level].add(contribution.absolute_risk)?;
+        level_buckets[level]
+            .entry(bucket.to_owned())
+            .or_default()
+            .add(contribution.absolute_risk)?;
+    }
+
+    let generic = generic_acc.get_total()?;
+    let mut by_level = Vec::with_capacity(model.hierarchy.levels.len());
+    for ((level, total_acc), bucket_accs) in model
+        .hierarchy
+        .levels
+        .iter()
+        .zip(level_totals)
+        .zip(level_buckets)
+    {
+        let mut by_bucket = BTreeMap::new();
+        for (bucket, acc) in bucket_accs {
+            by_bucket.insert(bucket, acc.get_total()?);
+        }
+        by_level.push(LevelVolContribution {
+            level_name: dimension_key(level).to_owned(),
+            total: total_acc.get_total()?,
+            by_bucket,
+        });
     }
 
     for contribution in &decomposition.position_factor_contributions {
@@ -141,48 +164,101 @@ pub fn build_credit_vol_report(
         }
     }
 
-    let residual_variance: f64 = decomposition
-        .position_residual_contributions
-        .iter()
-        .map(|contribution| contribution.residual_variance)
-        .sum();
+    let mut residual_variance_acc = NeumaierAccumulator::new();
+    for contribution in &decomposition.position_residual_contributions {
+        residual_variance_acc.add(contribution.residual_variance)?;
+    }
+    let residual_variance = residual_variance_acc.get_total()?;
+    if residual_variance < 0.0 {
+        return Err(Error::invalid_input(format!(
+            "credit vol report aggregate residual variance must be non-negative, got {residual_variance}"
+        )));
+    }
+    if !decomposition.position_residual_contributions.is_empty()
+        && residual_variance == 0.0
+        && decomposition.residual_risk != 0.0
+    {
+        return Err(Error::invalid_input(format!(
+            "credit vol report position_residual_contributions sum to 0.0 while residual_risk is {}",
+            decomposition.residual_risk
+        )));
+    }
+    if by_position && decomposition.residual_risk != 0.0 && residual_variance == 0.0 {
+        return Err(Error::invalid_input(format!(
+            "credit vol report with by_position=true requires positive position_residual_contributions \
+             when residual_risk is non-zero ({})",
+            decomposition.residual_risk
+        )));
+    }
     let residual_scale = if residual_variance > 0.0 {
-        decomposition.residual_risk / residual_variance
+        let scale = decomposition.residual_risk / residual_variance;
+        if !scale.is_finite() {
+            return Err(Error::invalid_input(format!(
+                "credit vol report residual scaling overflowed (residual_risk = {}, residual_variance = {residual_variance})",
+                decomposition.residual_risk
+            )));
+        }
+        scale
     } else {
         0.0
     };
 
-    let position_rows = by_position.then(|| {
-        let mut factor_by_position: BTreeMap<String, f64> = BTreeMap::new();
+    let position_rows = if by_position {
+        let mut factor_by_position: BTreeMap<String, NeumaierAccumulator> = BTreeMap::new();
         for contribution in &decomposition.position_factor_contributions {
-            *factor_by_position
+            factor_by_position
                 .entry(contribution.position_id.clone())
-                .or_insert(0.0) += contribution.risk_contribution;
+                .or_default()
+                .add(contribution.risk_contribution)?;
         }
-        let mut residual_by_position: BTreeMap<String, f64> = BTreeMap::new();
+        let mut residual_by_position: BTreeMap<String, NeumaierAccumulator> = BTreeMap::new();
         for contribution in &decomposition.position_residual_contributions {
-            *residual_by_position
+            let allocated = contribution.residual_variance * residual_scale;
+            if !allocated.is_finite() {
+                return Err(Error::invalid_input(format!(
+                    "credit vol report non-finite position residual contribution for '{}' \
+                     (residual_variance = {}, residual_scale = {residual_scale})",
+                    contribution.position_id, contribution.residual_variance
+                )));
+            }
+            residual_by_position
                 .entry(contribution.position_id.clone())
-                .or_insert(0.0) += contribution.residual_variance * residual_scale;
+                .or_default()
+                .add(allocated)?;
         }
         let keys: BTreeSet<String> = factor_by_position
             .keys()
             .chain(residual_by_position.keys())
             .cloned()
             .collect();
-        keys.into_iter()
-            .map(|id| {
-                let factor_total = factor_by_position.get(&id).copied().unwrap_or(0.0);
-                let idiosyncratic = residual_by_position.get(&id).copied().unwrap_or(0.0);
-                PositionVolContribution {
-                    position_id: PositionId::new(id),
-                    factor_total,
-                    idiosyncratic,
-                    total: factor_total + idiosyncratic,
-                }
-            })
-            .collect()
-    });
+        let mut rows = Vec::with_capacity(keys.len());
+        for id in keys {
+            let factor_total = match factor_by_position.get(&id) {
+                Some(acc) => acc.get_total()?,
+                None => 0.0,
+            };
+            let idiosyncratic = match residual_by_position.get(&id) {
+                Some(acc) => acc.get_total()?,
+                None => 0.0,
+            };
+            let total = factor_total + idiosyncratic;
+            if !total.is_finite() {
+                return Err(Error::invalid_input(format!(
+                    "credit vol report non-finite position total for '{id}' \
+                     (factor_total = {factor_total}, idiosyncratic = {idiosyncratic})"
+                )));
+            }
+            rows.push(PositionVolContribution {
+                position_id: PositionId::new(id),
+                factor_total,
+                idiosyncratic,
+                total,
+            });
+        }
+        Some(rows)
+    } else {
+        None
+    };
 
     Ok(CreditVolReport {
         total: decomposition.total_risk,
@@ -343,5 +419,150 @@ mod tests {
         assert_eq!(json["by_position"][0]["position_id"], "POS1");
         let restored: CreditVolReport = serde_json::from_value(json).expect("deserialize");
         assert_eq!(restored, report);
+    }
+
+    #[test]
+    fn credit_vol_report_compensated_summation_preserves_small_terms() {
+        let model = two_level_model();
+        let decomposition: RiskDecomposition = serde_json::from_value(serde_json::json!({
+            "total_risk": 1.0,
+            "measure": "variance",
+            "factor_contributions": [
+                {"factor_id": "credit::level0::Rating::IG", "absolute_risk": 1e16,
+                 "relative_risk": 1e16, "marginal_risk": 0.0},
+                {"factor_id": "credit::level0::Rating::HY", "absolute_risk": 1.0,
+                 "relative_risk": 1.0, "marginal_risk": 0.0},
+                {"factor_id": "credit::level0::Rating::CCC", "absolute_risk": -1e16,
+                 "relative_risk": -1e16, "marginal_risk": 0.0}
+            ],
+            "residual_risk": 0.0,
+            "position_factor_contributions": [
+                {"position_id": "POS1", "factor_id": "credit::level0::Rating::IG", "risk_contribution": 1e16},
+                {"position_id": "POS1", "factor_id": "credit::level0::Rating::HY", "risk_contribution": 1.0},
+                {"position_id": "POS1", "factor_id": "credit::level0::Rating::CCC", "risk_contribution": -1e16}
+            ],
+            "position_residual_contributions": []
+        }))
+        .expect("decomposition");
+
+        let report = build_credit_vol_report(&decomposition, &model, true)
+            .expect("compensated credit vol report");
+        assert_eq!(report.by_level[0].total, 1.0);
+        let rows = report.by_position.expect("by_position rows");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].factor_total, 1.0);
+        assert_eq!(rows[0].total, 1.0);
+    }
+
+    #[test]
+    fn credit_vol_report_rejects_residual_variance_mismatch() {
+        let model = two_level_model();
+
+        // 1. Positive residual_risk with empty position_residual_contributions:
+        //    rejected when by_position = true, allowed when by_position = false.
+        let mut missing_rows = decomposition_with("credit::level0::Rating::IG");
+        missing_rows.total_risk = 1.4;
+        missing_rows.residual_risk = 0.4;
+        let err = build_credit_vol_report(&missing_rows, &model, true).expect_err(
+            "by_position=true must reject missing residual rows when residual_risk != 0",
+        );
+        assert!(matches!(err, Error::InvalidInput(_)), "{err}");
+        let aggregate_only = build_credit_vol_report(&missing_rows, &model, false)
+            .expect("by_position=false allows aggregate residual_risk without position rows");
+        assert_eq!(aggregate_only.idiosyncratic_total, 0.4);
+        assert!(aggregate_only.by_position.is_none());
+
+        // 2. Negative VaR residual_risk with empty position_residual_contributions:
+        //    must also be rejected when by_position = true (supports negative loss convention).
+        let var_missing: RiskDecomposition = serde_json::from_value(serde_json::json!({
+            "total_risk": -1.4,
+            "measure": {"var": {"confidence": 0.99}},
+            "factor_contributions": [
+                {"factor_id": "credit::generic", "absolute_risk": -1.0,
+                 "relative_risk": 0.7142857142857143, "marginal_risk": 0.0}
+            ],
+            "residual_risk": -0.4,
+            "position_factor_contributions": [],
+            "position_residual_contributions": []
+        }))
+        .expect("var decomposition");
+        let err = build_credit_vol_report(&var_missing, &model, true).expect_err(
+            "negative VaR residual_risk must also require residual rows when by_position=true",
+        );
+        assert!(matches!(err, Error::InvalidInput(_)), "{err}");
+
+        // 3. Negative aggregate residual_variance is rejected regardless of by_position.
+        let neg_var: RiskDecomposition = serde_json::from_value(serde_json::json!({
+            "total_risk": 1.0,
+            "measure": "variance",
+            "factor_contributions": [
+                {"factor_id": "credit::generic", "absolute_risk": 1.0,
+                 "relative_risk": 1.0, "marginal_risk": 0.0}
+            ],
+            "residual_risk": 0.0,
+            "position_factor_contributions": [],
+            "position_residual_contributions": [
+                {"position_id": "POS1", "residual_variance": -0.1, "source": {"kind": "other"}}
+            ]
+        }))
+        .expect("negative residual variance decomposition");
+        for by_pos in [false, true] {
+            let err = build_credit_vol_report(&neg_var, &model, by_pos)
+                .expect_err("negative aggregate residual variance must fail");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err}");
+        }
+
+        // 4. Non-empty cancelling residual rows (sum == 0.0) with non-zero residual_risk:
+        //    rejected regardless of by_position.
+        let cancelling: RiskDecomposition = serde_json::from_value(serde_json::json!({
+            "total_risk": 1.4,
+            "measure": "variance",
+            "factor_contributions": [
+                {"factor_id": "credit::generic", "absolute_risk": 1.0,
+                 "relative_risk": 0.7142857142857143, "marginal_risk": 0.0}
+            ],
+            "residual_risk": 0.4,
+            "position_factor_contributions": [],
+            "position_residual_contributions": [
+                {"position_id": "POS1", "residual_variance": 0.5, "source": {"kind": "other"}},
+                {"position_id": "POS2", "residual_variance": -0.5, "source": {"kind": "other"}}
+            ]
+        }))
+        .expect("cancelling residual decomposition");
+        for by_pos in [false, true] {
+            let err = build_credit_vol_report(&cancelling, &model, by_pos)
+                .expect_err("cancelling residual rows with non-zero residual_risk must fail");
+            assert!(matches!(err, Error::InvalidInput(_)), "{err}");
+        }
+
+        // 5. Hedged positive net residual rows (+1.5, -0.5 => sum 1.0) under negative VaR (-2.0):
+        //    allocated idiosyncratic risks are [-3.0, +1.0], summing exactly to -2.0.
+        let var_hedged: RiskDecomposition = serde_json::from_value(serde_json::json!({
+            "total_risk": -3.0,
+            "measure": {"var": {"confidence": 0.99}},
+            "factor_contributions": [
+                {"factor_id": "credit::generic", "absolute_risk": -1.0,
+                 "relative_risk": 0.3333333333333333, "marginal_risk": 0.0}
+            ],
+            "residual_risk": -2.0,
+            "position_factor_contributions": [],
+            "position_residual_contributions": [
+                {"position_id": "POS1", "residual_variance": 1.5, "source": {"kind": "other"}},
+                {"position_id": "POS2", "residual_variance": -0.5, "source": {"kind": "other"}}
+            ]
+        }))
+        .expect("hedged VaR decomposition");
+        let report = build_credit_vol_report(&var_hedged, &model, true)
+            .expect("hedged VaR report should succeed");
+        let rows = report.by_position.expect("by_position rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].position_id.as_str(), "POS1");
+        assert!((rows[0].idiosyncratic + 3.0).abs() < 1e-12);
+        assert_eq!(rows[1].position_id.as_str(), "POS2");
+        assert!((rows[1].idiosyncratic - 1.0).abs() < 1e-12);
+        assert!(
+            (rows[0].idiosyncratic + rows[1].idiosyncratic - report.idiosyncratic_total).abs()
+                < 1e-12
+        );
     }
 }

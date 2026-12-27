@@ -94,7 +94,7 @@ const EXTERNAL_DEFINITIONS: &[ExternalSchemaDefinition] = &[
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] if a replaced definition
 /// is not assertion-equivalent to the published artifact.
-pub fn package_materialization_schema(schema: &mut Value) -> Result<()> {
+fn package_materialization_schema(schema: &mut Value) -> Result<()> {
     externalize_schema_definitions(schema, EXTERNAL_DEFINITIONS)
 }
 
@@ -277,7 +277,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "portfolio",
         "carino_linked_attribution",
         Output,
-        "Compounded portfolio vs."
+        "Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods."
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::carino_linked_attribution),
@@ -592,7 +592,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         PositionChange,
         "portfolio",
         "position_change",
-        Output,
+        Input,
         "Position edits supported by `FactorModel::position_what_if`."
     )
     .with_packager(package_materialization_schema)
@@ -611,7 +611,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         "portfolio",
         "reference_return",
         Input,
-        "One reference (e.g."
+        "One reference instrument's duration and period total return for duration-cell base-return construction."
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::reference_return),
@@ -700,7 +700,7 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         TwrrPeriod,
         "portfolio",
         "twrr_period",
-        Output,
+        Input,
         "A single sub-period of a portfolio, with the information needed to compute a Modified-Dietz return."
     )
     .with_packager(package_materialization_schema)

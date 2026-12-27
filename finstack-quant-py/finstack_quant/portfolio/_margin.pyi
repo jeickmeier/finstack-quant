@@ -15,7 +15,12 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin import FrtbSensitivities, ImCollateralResult, ImMethodology, NettingSetId, SimmSensitivities
 from finstack_quant.portfolio._container import Portfolio
-from finstack_quant._wire.portfolio import CalibrationQuoteCoordinate, GirrQuoteSource
+from finstack_quant._wire.portfolio import (
+    CalibrationQuoteCoordinate,
+    CsrQuoteRisk,
+    GirrQuoteRisk,
+    GirrQuoteSource,
+)
 
 class NettingSetMargin(_FactoryOnly):
     """
@@ -683,10 +688,14 @@ class PortfolioMarginResult(_FactoryOnly):
         """
         Positions whose sensitivity, VM valuation or IM model failed.
 
+        Each failing position is recorded at most once (first failure wins),
+        paired with the first originating error message.
+
         Returns
         -------
         list[tuple[str, str]]
-            ``(position_id, message)`` pairs in the order the failures were recorded.
+            Deduplicated ``(position_id, message)`` pairs in the order the
+            first failures were recorded.
 
         Notes
         -----
@@ -699,7 +708,7 @@ class PortfolioMarginResult(_FactoryOnly):
         """
         Informational notes on positions whose margin is included.
 
-        For example ``MO-16``: a netting set with no margin spec reports its VM
+        For example, a netting set with no margin spec reports its VM
         as the unadjusted gross MTM. Unlike :attr:`degraded_positions`, a note
         does not mean the position is missing from the totals.
 
@@ -936,6 +945,83 @@ class GirrQuoteTarget:
             If the structured coordinates are malformed or the currency is unknown.
         """
 
+    @property
+    def risk_currency(self) -> str:
+        """ISO-4217 currency code of the targeted GIRR yield curve.
+
+        Returns
+        -------
+        str
+            Three-letter ISO currency code governing the regulatory rate risk factor.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def risk_curve_id(self) -> str:
+        """Regulatory GIRR curve grouping identifier for this vertex target.
+
+        Returns
+        -------
+        str
+            Curve identifier under which bumped GIRR sensitivities are aggregated.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def vertex(self) -> str:
+        """Basel GIRR maturity vertex label targeted by this quote binding.
+
+        Returns
+        -------
+        str
+            Case-sensitive regulatory vertex label such as ``"0.25Y"`` or ``"10Y"``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def source(self) -> GirrQuoteSource:
+        """Curve source selector identifying which curves are rebuilt on bump.
+
+        Returns
+        -------
+        GirrQuoteSource
+            Wire dictionary naming the discount, projection, or linked OIS source curves.
+
+        Raises
+        ------
+        ValueError
+            If the source selector cannot be converted to Python objects.
+        """
+        ...
+
+    @property
+    def quote(self) -> CalibrationQuoteCoordinate:
+        """Executed calibration quote identifier and contractual pillar date.
+
+        Returns
+        -------
+        CalibrationQuoteCoordinate
+            Wire dictionary carrying ``quote_id`` and ISO ``pillar_date``.
+
+        Raises
+        ------
+        ValueError
+            If the quote coordinate cannot be converted to Python objects.
+        """
+        ...
+
     def to_json(self) -> str:
         """Serialize this GirrQuoteTarget to canonical JSON.
 
@@ -1020,6 +1106,51 @@ class GirrQuoteDelta(_FactoryOnly):
         """
 
     @property
+    def portfolio_id(self) -> str:
+        """Identifier of the trading-book portfolio repriced for GIRR delta.
+
+        Returns
+        -------
+        str
+            Portfolio identifier copied from the evaluated book.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def market_hash(self) -> str:
+        """Content fingerprint of the base market context used for repricing.
+
+        Returns
+        -------
+        str
+            Deterministic digest identifying the base market snapshot.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def pricing_hash(self) -> str:
+        """Content fingerprint of the pricing configuration shared across bumps.
+
+        Returns
+        -------
+        str
+            Deterministic digest identifying the active pricing settings.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def sensitivities(self) -> FrtbSensitivities:
         """Return the ordinary GIRR yield-curve sensitivities.
 
@@ -1034,6 +1165,90 @@ class GirrQuoteDelta(_FactoryOnly):
         This accessor does not raise.
         """
 
+    @property
+    def quote_risk(self) -> list[GirrQuoteRisk]:
+        """Position-level signed quote reprice evidence per GIRR target vertex.
+
+        Returns
+        -------
+        list[GirrQuoteRisk]
+            Wire dictionaries pairing each target vertex with its signed
+            center and bumped position reprices.
+
+        Raises
+        ------
+        ValueError
+            If the quote-risk evidence records cannot be converted to Python objects.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Ordinary GIRR sensitivities in canonical sorted FRTB long format.
+
+        Columns: ``risk_class``, ``bucket``, ``tenor``, ``issuer``, ``kind``,
+        ``amount``, ``curve_id``, ``sector``, ``seniority``, ``maturity_years``,
+        ``pnl_adjustment``.
+
+        Returns
+        -------
+        ArrowTable
+            Long-format FRTB sensitivity table matching ``sensitivities.to_arrow()``.
+
+        Raises
+        ------
+        ValueError
+            If the sensitivity rows cannot be converted into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Ordinary GIRR sensitivities as a pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Ordinary GIRR sensitivities as a Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Ordinary GIRR sensitivities as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            Long-format FRTB sensitivity table in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
         """Serialize this GirrQuoteDelta to canonical JSON.
 
@@ -1184,6 +1399,96 @@ class CsrQuoteClassification:
             If the bucket cannot be represented as an unsigned byte.
         """
 
+    @property
+    def issuer(self) -> str:
+        """Nonempty issuer identifier matched against the credit hazard curve.
+
+        Returns
+        -------
+        str
+            Canonical issuer name used to group non-securitisation CSR risk.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def currency(self) -> str:
+        """ISO-4217 currency code of the classified issuer CDS reference curve.
+
+        Returns
+        -------
+        str
+            Three-letter ISO currency code of the underlying CDS quotes.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def seniority(self) -> Literal["senior_secured", "senior", "subordinated", "junior"]:
+        """Contractual debt seniority wire label for the classified issuer.
+
+        Returns
+        -------
+        Literal["senior_secured", "senior", "subordinated", "junior"]
+            Snake-case seniority label matched against the hazard curve calibration.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def bucket(self) -> int:
+        """Basel one-based non-securitisation CSR risk bucket number.
+
+        Returns
+        -------
+        int
+            Approved CSR bucket integer in the range 1 through 18.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def source_id(self) -> str:
+        """Authoritative classification record identifier for audit provenance.
+
+        Returns
+        -------
+        str
+            Nonempty source identifier recording where the bucket assignment originated.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def as_of(self) -> datetime.date:
+        """Effective information cut date of the issuer CSR classification.
+
+        Returns
+        -------
+        datetime.date
+            Calendar date on which the issuer bucket classification takes effect.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def to_json(self) -> str:
         """Serialize this CsrQuoteClassification to canonical JSON.
 
@@ -1284,6 +1589,52 @@ class CsrQuoteSource:
             If a quote coordinate cannot be parsed.
         """
 
+    @property
+    def curve_id(self) -> str:
+        """Hazard curve identifier bound to the five CSR spread vertices.
+
+        Returns
+        -------
+        str
+            Exact hazard curve identifier present in the valuation market context.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def classification(self) -> CsrQuoteClassification:
+        """Dated issuer classification metadata paired with this hazard curve.
+
+        Returns
+        -------
+        CsrQuoteClassification
+            Issuer identity, currency, seniority, and Basel CSR bucket evidence.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def vertices(self) -> dict[str, CalibrationQuoteCoordinate]:
+        """Mapping from Basel CSR spread vertices to calibration quote coordinates.
+
+        Returns
+        -------
+        dict[str, CalibrationQuoteCoordinate]
+            Vertex labels mapped to ``quote_id`` and ISO ``pillar_date`` records.
+
+        Raises
+        ------
+        ValueError
+            If the vertex coordinate mapping cannot be converted to Python objects.
+        """
+        ...
+
     def to_json(self) -> str:
         """Serialize this CsrQuoteSource to canonical JSON.
 
@@ -1369,6 +1720,66 @@ class CsrQuoteDelta(_FactoryOnly):
         """
 
     @property
+    def portfolio_id(self) -> str:
+        """Identifier of the trading-book portfolio repriced for CSR delta.
+
+        Returns
+        -------
+        str
+            Portfolio identifier copied from the evaluated credit book.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def market_hash(self) -> str:
+        """Content fingerprint of the base market context used for CSR repricing.
+
+        Returns
+        -------
+        str
+            Deterministic digest identifying the base market snapshot.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def pricing_hash(self) -> str:
+        """Content fingerprint of the pricing configuration shared across CSR bumps.
+
+        Returns
+        -------
+        str
+            Deterministic digest identifying the active pricing settings.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def sources(self) -> list[CsrQuoteSource]:
+        """Qualified issuer hazard-curve sources evaluated for this CSR delta run.
+
+        Returns
+        -------
+        list[CsrQuoteSource]
+            Ordered list of issuer curve classifications and spread vertex mappings.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def sensitivities(self) -> FrtbSensitivities:
         """Get the ordinary CSR non-securitisation FRTB inputs.
 
@@ -1382,6 +1793,90 @@ class CsrQuoteDelta(_FactoryOnly):
         This accessor does not raise.
         """
 
+    @property
+    def quote_risk(self) -> list[CsrQuoteRisk]:
+        """Position-level signed quote reprice evidence per issuer CSR vertex.
+
+        Returns
+        -------
+        list[CsrQuoteRisk]
+            Wire dictionaries pairing each curve and vertex with its signed
+            center and bumped position reprices.
+
+        Raises
+        ------
+        ValueError
+            If the quote-risk evidence records cannot be converted to Python objects.
+        """
+        ...
+
+    def to_arrow(self) -> ArrowTable:
+        """Ordinary CSR sensitivities in canonical sorted FRTB long format.
+
+        Columns: ``risk_class``, ``bucket``, ``tenor``, ``issuer``, ``kind``,
+        ``amount``, ``curve_id``, ``sector``, ``seniority``, ``maturity_years``,
+        ``pnl_adjustment``.
+
+        Returns
+        -------
+        ArrowTable
+            Long-format FRTB sensitivity table matching ``sensitivities.to_arrow()``.
+
+        Raises
+        ------
+        ValueError
+            If the sensitivity rows cannot be converted into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Ordinary CSR sensitivities as a pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Ordinary CSR sensitivities as a Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Ordinary CSR sensitivities as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            Long-format FRTB sensitivity table in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
         """Serialize this CsrQuoteDelta to canonical JSON.
 
@@ -1503,6 +1998,36 @@ class PortfolioFrtbConfig:
         TypeError
             If the sequences contain objects of the wrong native type.
         """
+
+    @property
+    def girr_targets(self) -> list[GirrQuoteTarget]:
+        """Configured GIRR yield-curve vertex targets for ordinary rate delta.
+
+        Returns
+        -------
+        list[GirrQuoteTarget]
+            Ordered list of rate quote targets supplied to the FRTB workflow.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def csr_sources(self) -> list[CsrQuoteSource]:
+        """Configured issuer hazard-curve sources for single-name CDS CSR delta.
+
+        Returns
+        -------
+        list[CsrQuoteSource]
+            Ordered list of classified issuer spread sources supplied to the FRTB workflow.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
     def to_json(self) -> str:
         """Serialize this PortfolioFrtbConfig to canonical JSON.
@@ -1646,6 +2171,73 @@ class PortfolioFrtbSensitivitiesResult(_FactoryOnly):
             If the coverage evidence cannot be converted to Python.
         """
 
+    def to_arrow(self) -> ArrowTable:
+        """Combined GIRR and CSR sensitivities in canonical sorted FRTB long format.
+
+        Columns: ``risk_class``, ``bucket``, ``tenor``, ``issuer``, ``kind``,
+        ``amount``, ``curve_id``, ``sector``, ``seniority``, ``maturity_years``,
+        ``pnl_adjustment``.
+
+        Returns
+        -------
+        ArrowTable
+            Long-format FRTB sensitivity table matching ``sensitivities.to_arrow()``.
+
+        Raises
+        ------
+        ValueError
+            If the sensitivity rows cannot be converted into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Combined GIRR and CSR sensitivities as a pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """Combined GIRR and CSR sensitivities as a Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            Long-format FRTB sensitivity frame in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """Combined GIRR and CSR sensitivities as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            Long-format FRTB sensitivity table in canonical sorted row order.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
     def to_json(self) -> str:
         """Serialize this PortfolioFrtbSensitivitiesResult to canonical JSON.
 

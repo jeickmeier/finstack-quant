@@ -24,13 +24,18 @@ use wasm_bindgen::prelude::*;
 /// Throws a JavaScript exception if either JSON input is malformed, the
 /// reference universe is empty or contains an invalid duration or return, the
 /// cell width is not finite and positive, labels collide, the grid exceeds its
-/// safety bound, or the result cannot be converted to a JavaScript value.
+/// safety bound or its upper bound overflows finite `f64` (`FinstackError`,
+/// kind `validation`), a cell's compensated sum or mean return overflows
+/// finite `f64` (`FinstackError`, kind `computation`), or the result cannot be
+/// converted to a JavaScript value.
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = cellReturnsFromReference, unchecked_return_type = "DurationCellTable")]
 pub fn cell_returns_from_reference(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] reference: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.ReferenceReturn[] | string")]
+    reference: JsValue,
     #[wasm_bindgen(js_name = "baseLabel", unchecked_param_type = "string")] base_label: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.CellConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let base_label: &str = &js_string(&base_label, "baseLabel")?;
     let reference: Vec<finstack_quant_portfolio::excess_return::ReferenceReturn> =
@@ -63,10 +68,13 @@ pub fn cell_returns_from_reference(
 /// # Errors
 ///
 /// Throws a JavaScript exception if `config` is malformed; the width,
-/// horizon, or maximum duration is invalid; a cell matures within the holding
-/// period; the grid is too large or has duplicate labels; a required discount
-/// factor is not finite and positive; or the result cannot be converted to a
-/// JavaScript value.
+/// horizon, or maximum duration is invalid; `start` and `end` use different
+/// `day_count` conventions or `end.base_date()` precedes `start.base_date()`;
+/// the grid upper bound or a cell midpoint overflows finite `f64`; a cell
+/// matures within the holding period; the grid is too large or has duplicate
+/// labels (`FinstackError`, kind `validation`); a required discount factor is
+/// not finite and positive; or the result cannot be converted to a JavaScript
+/// value.
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = cellReturnsFromCurves, unchecked_return_type = "DurationCellTable")]
 pub fn cell_returns_from_curves(
@@ -76,7 +84,8 @@ pub fn cell_returns_from_curves(
     horizon_years: JsValue,
     #[wasm_bindgen(js_name = "maxDuration", unchecked_param_type = "number")] max_duration: JsValue,
     #[wasm_bindgen(js_name = "baseLabel", unchecked_param_type = "string")] base_label: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] config: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.CellConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let horizon_years = js_f64(&horizon_years, "horizonYears")?;
     let max_duration = js_f64(&max_duration, "maxDuration")?;
@@ -116,8 +125,9 @@ pub fn cell_returns_from_curves(
 /// @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
 #[wasm_bindgen(js_name = excessReturns, unchecked_return_type = "ExcessReturnResult")]
 pub fn excess_returns(
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] positions: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "JsonInput")] table: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.ExcessReturnPosition[] | string")]
+    positions: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "DurationCellTable | string")] table: JsValue,
 ) -> Result<JsValue, JsValue> {
     let positions: Vec<finstack_quant_portfolio::excess_return::ExcessReturnPosition> =
         from_js_json(&positions, "positions")?;

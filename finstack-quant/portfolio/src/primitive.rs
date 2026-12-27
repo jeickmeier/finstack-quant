@@ -1,27 +1,30 @@
 //! Primitive exposure reporting across direct and composite positions.
 
-use crate::Portfolio;
-use crate::error::{Error, Result};
-use crate::evaluation::try_map_positions;
-use crate::fx::spot_rate_to_base;
-use crate::metrics::checked_contribution;
-use crate::position::Position;
-use crate::types::PositionId;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::sync::Arc;
+
+use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::composite::CompositeInstrument;
-use finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope;
-use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, instrument_json_of};
 use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, MetricId};
 use finstack_quant_valuations::results::ValuationDetails;
-use finstack_quant_valuations::results::composite::{PrimitiveAggregate, PrimitiveExposure};
+use finstack_quant_valuations::results::composite::PrimitiveAggregate;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, btree_map::Entry};
-use std::sync::Arc;
+
+use crate::Portfolio;
+use crate::error::{Error, Result};
+use crate::evaluation::{EvaluationProfile, PortfolioEvaluationPlan, PositionExecution};
+use crate::metrics::{checked_contribution, fx_rate_for_position};
+use crate::position::Position;
+use crate::types::PositionId;
+use crate::valuation::PositionValue;
 
 /// One primitive exposure path traced back to its owning portfolio position.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -89,6 +92,7 @@ pub struct PortfolioPrimitiveExposureReport {
 ///
 /// * `portfolio` - Portfolio whose direct and composite positions are decomposed.
 /// * `market` - Complete market context used for primitive valuation and FX.
+/// * `config` - Pricing and sensitivity configuration (for example DV01 bucket tenors and rounding).
 /// * `metrics` - Additive risk metrics to report; non-additive metrics are rejected.
 ///
 /// # Errors
@@ -98,21 +102,107 @@ pub struct PortfolioPrimitiveExposureReport {
 pub fn primitive_exposures(
     portfolio: &Portfolio,
     market: &MarketContext,
+    config: &FinstackConfig,
     metrics: &[MetricId],
 ) -> Result<PortfolioPrimitiveExposureReport> {
-    // One provider for the whole decomposition, as portfolio valuation does,
-    // so quote-recalibrated metrics (cs01, bucketed DV01) are available.
-    let options = finstack_quant_calibration::recalibration::pricing_options();
-    let rows = try_map_positions(portfolio.positions(), |position| {
-        position_primitive_report(portfolio, position, market, metrics, &options)
-    })?;
-    let paths: Vec<_> = rows.into_iter().flatten().collect();
+    validate_additive_metrics(portfolio, metrics)?;
+
+    let mut plan = PortfolioEvaluationPlan::new(config);
+    let market_state = plan.register_market(Cow::Borrowed(market), portfolio.as_of);
+    let portfolio_state = plan.register_portfolio(Cow::Borrowed(portfolio));
+    let profile = EvaluationProfile::strict_metrics(metrics);
+    let evaluation = plan.register_evaluation(
+        market_state,
+        portfolio_state,
+        profile,
+        PositionExecution::Auto,
+    )?;
+    let valuation = plan.execute().take_valuation(evaluation)?;
+
+    let mut paths = Vec::with_capacity(portfolio.positions().len());
+    for position in portfolio.positions() {
+        let row = valuation
+            .position_values
+            .get(&position.position_id)
+            .ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "missing valuation row for position '{}'",
+                    position.position_id
+                ))
+            })?;
+        extract_position_paths(portfolio.base_currency, position, row, &mut paths)?;
+    }
+
     let aggregates = aggregate_paths(portfolio.base_currency, &paths)?;
     Ok(PortfolioPrimitiveExposureReport {
         base_currency: portfolio.base_currency,
         aggregates,
         paths: paths.into_iter().map(|path| path.row).collect(),
     })
+}
+
+fn is_composite_only_metric(id: &MetricId) -> bool {
+    *id == MetricId::HVar
+        || *id == MetricId::ExpectedShortfall
+        || *id == MetricId::Breakeven
+        || *id == MetricId::ThetaPeriodDays
+}
+
+fn validate_additive_metrics(portfolio: &Portfolio, metrics: &[MetricId]) -> Result<()> {
+    if metrics.is_empty() {
+        return Ok(());
+    }
+    let registry = finstack_quant_valuations::pricer::STANDARD.metrics();
+    for position in portfolio.positions() {
+        let instrument = position.instrument.as_ref();
+        let is_composite = instrument.as_any().is::<CompositeInstrument>();
+        for id in metrics {
+            if is_composite_only_metric(id) {
+                let kind = if is_composite {
+                    "composite"
+                } else {
+                    "primitive"
+                };
+                return Err(Error::invalid_input(format!(
+                    "metric '{id}' is non-additive on {kind} '{}'",
+                    instrument.id()
+                )));
+            }
+        }
+        let applicable = instrument.applicable_metrics(metrics, registry);
+        if is_composite {
+            for id in metrics {
+                if !applicable.contains(id) {
+                    instrument.validate_invariants().map_err(|err| {
+                        Error::valuation(position.position_id.clone(), err.kind(), err.to_string())
+                    })?;
+                    return Err(Error::invalid_input(format!(
+                        "metric '{id}' is non-additive on composite '{}'",
+                        instrument.id()
+                    )));
+                }
+            }
+        } else {
+            for id in metrics {
+                if registry
+                    .metric_basis(id, instrument)
+                    .is_none_or(|basis| basis.aggregation == MetricAggregation::PositionOnly)
+                {
+                    return Err(Error::invalid_input(format!(
+                        "metric '{id}' is non-additive on primitive '{}'",
+                        instrument.id()
+                    )));
+                }
+                if !applicable.contains(id) {
+                    return Err(Error::invalid_input(format!(
+                        "metric '{id}' is not applicable to primitive '{}'",
+                        instrument.id()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 // Runtime evidence lives only through reduction. The owner is the actual
@@ -124,127 +214,131 @@ struct PricedPath {
     theta_days: Option<f64>,
 }
 
-fn position_primitive_report(
-    portfolio: &Portfolio,
+fn extract_additive_measures(
+    raw_measures: &IndexMap<MetricId, f64>,
+    bases: &IndexMap<MetricId, MetricBasis>,
+    theta_days: Option<f64>,
+    position_id: &PositionId,
+    scale: f64,
+    fx: f64,
+) -> Result<(IndexMap<MetricId, f64>, Option<f64>)> {
+    let mut measures = IndexMap::with_capacity(raw_measures.len());
+    let mut horizon = None;
+    for (id, &amount) in raw_measures {
+        let Some(basis) = bases.get(id).filter(|basis| basis.is_additive(id)) else {
+            continue;
+        };
+        if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
+            horizon = Some(crate::metrics::theta_horizon(
+                theta_days,
+                amount,
+                id,
+                position_id,
+            )?);
+        }
+        let rate = if basis.aggregation == MetricAggregation::FactorQuantity {
+            1.0
+        } else {
+            fx
+        };
+        measures.insert(id.clone(), checked_contribution(amount, scale, rate)?);
+    }
+    Ok((measures, horizon))
+}
+
+fn extract_position_paths(
+    base_currency: Currency,
     position: &Position,
-    market: &MarketContext,
-    metrics: &[MetricId],
-    options: &PricingOptions,
-) -> Result<Vec<PricedPath>> {
-    let instrument = position.instrument.as_ref();
-    let composite = instrument.as_any().is::<CompositeInstrument>();
-    let registry = options
-        .metric_registry
+    row: &PositionValue,
+    out: &mut Vec<PricedPath>,
+) -> Result<()> {
+    let result = row
+        .valuation_result
         .as_deref()
-        .unwrap_or_else(|| instrument.family().metrics());
-    if !composite {
-        for id in metrics {
-            if registry
-                .metric_basis(id, instrument)
-                .is_none_or(|basis| basis.aggregation == MetricAggregation::PositionOnly)
-            {
-                return Err(Error::invalid_input(format!(
-                    "metric '{id}' is non-additive on primitive '{}'",
-                    instrument.id()
-                )));
+        .ok_or_else(|| Error::invalid_input("missing position valuation result"))?;
+    let fx = fx_rate_for_position(row, base_currency)?;
+    let scale = position.scale_factor();
+    let theta_days = result.measures.get(&MetricId::ThetaPeriodDays).copied();
+    let bases = Arc::clone(&row.metric_bases);
+    let is_composite = position.instrument.as_any().is::<CompositeInstrument>();
+
+    match &result.details {
+        Some(ValuationDetails::Composite(details)) => {
+            for exposure in &details.exposures.paths {
+                let owner = exposure
+                    .instrument
+                    .as_ref()
+                    .map(Arc::clone)
+                    .ok_or_else(|| Error::invalid_input("missing priced primitive owner"))?;
+                if exposure.value.currency() != result.value.currency() {
+                    return Err(Error::invalid_input(
+                        "primitive exposure has inconsistent reporting currency",
+                    ));
+                }
+                let scaled_native = position.scale_value(exposure.value)?;
+                let value = if scaled_native.currency() == base_currency {
+                    scaled_native
+                } else {
+                    Money::from_model_value(
+                        checked_contribution(scaled_native.amount(), 1.0, fx)?,
+                        base_currency,
+                    )?
+                };
+                let (measures, horizon) = extract_additive_measures(
+                    &exposure.measures,
+                    &bases,
+                    theta_days,
+                    &position.position_id,
+                    scale,
+                    fx,
+                )?;
+                out.push(PricedPath {
+                    owner,
+                    bases: Arc::clone(&bases),
+                    theta_days: horizon,
+                    row: PortfolioPrimitivePath {
+                        position_id: position.position_id.clone(),
+                        path: exposure.path.clone(),
+                        instrument_id: exposure.instrument_id.clone(),
+                        instrument_type: exposure.instrument_type.clone(),
+                        quantity: checked_contribution(exposure.quantity, scale, 1.0)?,
+                        value,
+                        measures,
+                    },
+                });
             }
         }
-    }
-
-    let mut pricing = options.clone();
-    if !metrics.is_empty() {
-        pricing.instrument_owner = Some(Arc::clone(&position.instrument));
-    }
-    let result = instrument
-        .price_with_metrics(market, portfolio.as_of, metrics, pricing)
-        .map_err(|err| {
-            Error::valuation(position.position_id.clone(), err.kind(), err.to_string())
-        })?;
-    let theta_days = result.measures.get(&MetricId::ThetaPeriodDays).copied();
-    let (exposures, bases) = match result.details {
-        Some(ValuationDetails::Composite(details)) => {
-            (details.exposures.paths, details.metric_bases)
-        }
-        _ if composite => {
+        _ if is_composite => {
             return Err(Error::invalid_input(
                 "missing composite primitive exposures",
             ));
         }
         _ => {
-            let bases = registry.metric_bases_in_market(result.measures.keys(), instrument, market);
-            let direct = PrimitiveExposure {
-                path: vec![instrument.id().to_owned()],
-                instrument_id: InstrumentId::new(instrument.id()),
-                instrument_type: instrument.key().as_str().to_owned(),
-                quantity: 1.0,
-                value: result.value,
-                measures: result.measures,
-                instrument: Some(Arc::clone(&position.instrument)),
-                metric_defaults: Default::default(),
-            };
-            (vec![direct], bases)
+            let (measures, horizon) = extract_additive_measures(
+                &result.measures,
+                &bases,
+                theta_days,
+                &position.position_id,
+                scale,
+                fx,
+            )?;
+            out.push(PricedPath {
+                owner: Arc::clone(&position.instrument),
+                bases,
+                theta_days: horizon,
+                row: PortfolioPrimitivePath {
+                    position_id: position.position_id.clone(),
+                    path: vec![position.instrument.id().to_owned()],
+                    instrument_id: InstrumentId::new(position.instrument.id()),
+                    instrument_type: position.instrument.key().as_str().to_owned(),
+                    quantity: checked_contribution(1.0, scale, 1.0)?,
+                    value: row.value_base,
+                    measures,
+                },
+            });
         }
-    };
-    let bases = Arc::new(bases);
-    let scale = position.scale_factor();
-    // Nested leg quantities and internal FX are included in the canonical
-    // exposure. Resolve one reporting spot for this position's PV and risk.
-    let fx = spot_rate_to_base(
-        result.value.currency(),
-        portfolio.as_of,
-        market,
-        portfolio.base_currency,
-    )?;
-    let mut paths = Vec::with_capacity(exposures.len());
-    for exposure in exposures {
-        let owner = exposure
-            .instrument
-            .ok_or_else(|| Error::invalid_input("missing priced primitive owner"))?;
-        if exposure.value.currency() != result.value.currency() {
-            return Err(Error::invalid_input(
-                "primitive exposure has inconsistent reporting currency",
-            ));
-        }
-        let mut measures = IndexMap::with_capacity(exposure.measures.len());
-        let mut horizon = None;
-        for (id, amount) in exposure.measures {
-            let Some(basis) = bases.get(&id).filter(|basis| basis.is_additive(&id)) else {
-                continue;
-            };
-            if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
-                horizon = Some(crate::metrics::theta_horizon(
-                    theta_days,
-                    amount,
-                    &id,
-                    &position.position_id,
-                )?);
-            }
-            let rate = if basis.aggregation == MetricAggregation::FactorQuantity {
-                1.0
-            } else {
-                fx
-            };
-            measures.insert(id, checked_contribution(amount, scale, rate)?);
-        }
-        paths.push(PricedPath {
-            owner,
-            bases: Arc::clone(&bases),
-            theta_days: horizon,
-            row: PortfolioPrimitivePath {
-                position_id: position.position_id.clone(),
-                path: exposure.path,
-                instrument_id: exposure.instrument_id,
-                instrument_type: exposure.instrument_type,
-                quantity: checked_contribution(exposure.quantity, scale, 1.0)?,
-                value: Money::from_model_value(
-                    checked_contribution(exposure.value.amount(), scale, fx)?,
-                    portfolio.base_currency,
-                )?,
-                measures,
-            },
-        });
     }
-    Ok(paths)
+    Ok(())
 }
 
 fn definition_hash(instrument: &dyn Instrument) -> Result<String> {
@@ -405,8 +499,13 @@ mod tests {
                 PositionUnit::Units,
             )?);
         }
-        let error = primitive_exposures(&builder.build()?, &MarketContext::new(), &[])
-            .expect_err("the final position conflicts with the first");
+        let error = primitive_exposures(
+            &builder.build()?,
+            &MarketContext::new(),
+            &FinstackConfig::default(),
+            &[],
+        )
+        .expect_err("the final position conflicts with the first");
         assert!(
             error
                 .to_string()
@@ -448,7 +547,12 @@ mod tests {
             .position(direct_position)
             .build()?;
 
-        let report = primitive_exposures(&portfolio, &MarketContext::new(), &[])?;
+        let report = primitive_exposures(
+            &portfolio,
+            &MarketContext::new(),
+            &FinstackConfig::default(),
+            &[],
+        )?;
         let long = report
             .aggregates
             .iter()
@@ -458,6 +562,595 @@ mod tests {
         assert_eq!(long.gross_quantity, 4.0);
         assert_eq!(long.net_value.amount(), 0.0);
         assert_eq!(long.gross_value.amount(), 400.0);
+        Ok(())
+    }
+
+    #[test]
+    fn primitive_exposures_threads_custom_finstack_config() -> Result<()> {
+        use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio};
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_valuations::instruments::composite::{
+            CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+        };
+        use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+        use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+        let as_of = date!(2025 - 01 - 02);
+        let market = MarketContext::new().insert(DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            DayCount::Act365F,
+        )?)?;
+        let mut deposit = Deposit::example()?;
+        deposit.id = "DEP-2Y".into();
+        deposit.start_date = as_of;
+        deposit.maturity = date!(2027 - 01 - 02);
+        deposit.discount_curve_id = "USD-OIS".into();
+
+        let mut deposit_short = deposit.clone();
+        deposit_short.id = "DEP-1Y".into();
+        deposit_short.maturity = date!(2026 - 01 - 02);
+
+        let mut custom_config = FinstackConfig::default();
+        custom_config.extensions.insert(
+            "valuations.sensitivities.v1",
+            serde_json::json!({ "dv01_buckets_years": [1.0, 2.0] }),
+        )?;
+
+        let direct_portfolio = Portfolio::builder("direct-config")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("DESK"))
+            .position(Position::new(
+                "P-DEP",
+                "DESK",
+                deposit.id().to_owned(),
+                Arc::new(deposit.clone()),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+
+        let report = primitive_exposures(
+            &direct_portfolio,
+            &market,
+            &custom_config,
+            &[MetricId::BucketedDv01],
+        )?;
+        let keys: Vec<&str> = report.paths[0]
+            .measures
+            .keys()
+            .map(MetricId::as_str)
+            .collect();
+        let expected_keys = vec![
+            "bucketed_dv01",
+            "bucketed_dv01::USD-OIS::1y",
+            "bucketed_dv01::USD-OIS::2y",
+        ];
+        assert_eq!(keys, expected_keys);
+
+        let valuation = value_portfolio(
+            &direct_portfolio,
+            &market,
+            &custom_config,
+            &PortfolioValuationOptions {
+                strict_risk: true,
+                metrics: RequestedMetrics::Only(vec![MetricId::BucketedDv01]),
+            },
+        )?;
+        let direct_val = valuation.position_values["P-DEP"]
+            .valuation_result
+            .as_deref()
+            .expect("valuation result");
+        for key in &expected_keys {
+            assert_eq!(
+                report.paths[0].measures[*key].to_bits(),
+                direct_val.measures[*key].to_bits()
+            );
+        }
+
+        // Also verify custom config propagates into CompositeInstrument leg valuation.
+        let composite_spec = CompositeSpec::new(
+            "COMP-DEP",
+            Currency::USD,
+            Money::from((1_000_000_i64, Currency::USD)),
+            vec![
+                CompositeLegSpec::new("DEP-2Y", InstrumentJson::Deposit(deposit), 1.0),
+                CompositeLegSpec::new("DEP-1Y", InstrumentJson::Deposit(deposit_short), -1.0),
+            ],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        );
+        let composite = composite_spec.initialize_fixed(as_of)?.instrument;
+        let comp_id = composite.id().to_owned();
+        let comp_portfolio = Portfolio::builder("comp-config")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("DESK"))
+            .position(Position::new(
+                "P-COMP",
+                "DESK",
+                comp_id,
+                Arc::new(composite),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        let comp_report = primitive_exposures(
+            &comp_portfolio,
+            &market,
+            &custom_config,
+            &[MetricId::BucketedDv01],
+        )?;
+        let comp_keys: Vec<&str> = comp_report.paths[0]
+            .measures
+            .keys()
+            .map(MetricId::as_str)
+            .collect();
+        assert_eq!(comp_keys, expected_keys);
+        Ok(())
+    }
+
+    #[test]
+    fn primitive_exposures_enforces_notional_currency_mismatch_on_direct_and_composite()
+    -> Result<()> {
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+        let as_of = date!(2025 - 01 - 01);
+        let market = MarketContext::new();
+        let equity = Equity::new("EQ-USD", "EQ", Currency::USD, "USD").with_quoted_spot(100.0);
+
+        let direct_bad = Portfolio::builder("direct-mismatch")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-BAD",
+                "E",
+                equity.id().to_owned(),
+                Arc::new(equity.clone()),
+                2.0,
+                PositionUnit::Notional(Some(Currency::EUR)),
+            )?)
+            .build()?;
+        let direct_err = primitive_exposures(&direct_bad, &market, &FinstackConfig::default(), &[])
+            .expect_err("Notional(Some(EUR)) on USD equity must fail");
+        assert!(matches!(
+            direct_err,
+            Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::USD,
+            })
+        ));
+
+        let composite = CompositeInstrument::example()?;
+        let comp_id = composite.id().to_owned();
+        let comp_bad = Portfolio::builder("comp-mismatch")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-COMP-BAD",
+                "E",
+                comp_id,
+                Arc::new(composite),
+                2.0,
+                PositionUnit::Notional(Some(Currency::EUR)),
+            )?)
+            .build()?;
+        let comp_err = primitive_exposures(&comp_bad, &market, &FinstackConfig::default(), &[])
+            .expect_err("Notional(Some(EUR)) on USD composite must fail");
+        assert!(matches!(
+            comp_err,
+            Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::USD,
+            })
+        ));
+
+        // Matching Notional(Some(USD)) succeeds and matches Units.
+        let direct_ok = Portfolio::builder("direct-match")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-OK",
+                "E",
+                equity.id().to_owned(),
+                Arc::new(equity),
+                2.0,
+                PositionUnit::Notional(Some(Currency::USD)),
+            )?)
+            .build()?;
+        let report = primitive_exposures(&direct_ok, &market, &FinstackConfig::default(), &[])?;
+        assert_eq!(report.paths[0].value, Money::from((200_i64, Currency::USD)));
+        Ok(())
+    }
+
+    #[test]
+    fn primitive_exposures_rejects_non_additive_metrics_uniformly_on_composites() -> Result<()> {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+        use finstack_quant_valuations::instruments::composite::{
+            CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+        };
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+        use finstack_quant_valuations::instruments::fixed_income::revolving_credit::{
+            DrawRepaySpec, RevolvingCredit, RevolvingCreditFees,
+        };
+        use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+        use finstack_quant_valuations::instruments::rates::deposit::Deposit;
+
+        let as_of = date!(2025 - 01 - 02);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat(
+                "USD-OIS",
+                as_of,
+                0.04,
+                DayCount::Act365F,
+            )?)?
+            .insert(HazardCurve::flat(
+                "HZ",
+                as_of,
+                0.02,
+                0.4,
+                DayCount::Act365F,
+            )?)?;
+
+        // 1. Composite-only equity portfolio rejects DurationMod and all 4 composite-only joint metrics.
+        let eq_comp = CompositeInstrument::example()?;
+        let eq_comp_id = eq_comp.id().to_owned();
+        let eq_comp_portfolio = Portfolio::builder("comp-only-eq")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-EQ",
+                "E",
+                eq_comp_id,
+                Arc::new(eq_comp),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        for metric in [
+            MetricId::DurationMod,
+            MetricId::HVar,
+            MetricId::ExpectedShortfall,
+            MetricId::Breakeven,
+            MetricId::ThetaPeriodDays,
+        ] {
+            let err = primitive_exposures(
+                &eq_comp_portfolio,
+                &market,
+                &FinstackConfig::default(),
+                std::slice::from_ref(&metric),
+            )
+            .expect_err("non-additive or joint metric on composite must fail");
+            assert!(
+                matches!(err, Error::InvalidInput(_)) && err.to_string().contains("non-additive"),
+                "metric {metric} produced unexpected error: {err}"
+            );
+        }
+
+        // 2. Composite([Bond, Equity]) rejects Ytm uniformly.
+        let mut bond = Bond::example()?;
+        bond.id = "BOND-LEG".into();
+        bond.discount_curve_id = "USD-OIS".into();
+        let eq_leg = Equity::new("EQ-LEG", "EQ", Currency::USD, "USD-OIS").with_quoted_spot(100.0);
+        let bond_comp = CompositeSpec::new(
+            "COMP-BOND",
+            Currency::USD,
+            Money::from((100_000_i64, Currency::USD)),
+            vec![
+                CompositeLegSpec::new("BOND-LEG", InstrumentJson::Bond(bond.clone()), 1.0),
+                CompositeLegSpec::new("EQ-LEG", InstrumentJson::Equity(eq_leg.clone()), 1.0),
+            ],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of)?
+        .instrument;
+        let bond_comp_id = bond_comp.id().to_owned();
+        let bond_comp_portfolio = Portfolio::builder("comp-only-bond")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-BOND",
+                "E",
+                bond_comp_id,
+                Arc::new(bond_comp),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        let ytm_err = primitive_exposures(
+            &bond_comp_portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &[MetricId::Ytm],
+        )
+        .expect_err("Ytm on composite must fail");
+        assert!(
+            matches!(ytm_err, Error::InvalidInput(_))
+                && ytm_err.to_string().contains("non-additive"),
+            "unexpected error: {ytm_err}"
+        );
+
+        // 3. Composite([RevolvingCredit, Equity]) rejects Hazard01 (PositionOnly) uniformly.
+        let usd = |amount: f64| Money::new(amount, Currency::USD).expect("usd");
+        let rcf = RevolvingCredit::builder()
+            .id("RCF".into())
+            .commitment(usd(10_000_000.0))
+            .drawn(usd(4_000_000.0))
+            .issue_date(as_of)
+            .maturity(as_of + time::Duration::days(5 * 365))
+            .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::default())
+            .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
+            .discount_curve_id("USD-OIS".into())
+            .credit_curve_id_opt(Some("HZ".into()))
+            .recovery_rate(0.4)
+            .leq(0.5)
+            .build()?;
+        let rcf_comp = CompositeSpec::new(
+            "COMP-RCF",
+            Currency::USD,
+            Money::from((1_000_000_i64, Currency::USD)),
+            vec![
+                CompositeLegSpec::new("RCF", InstrumentJson::RevolvingCredit(rcf), 1.0),
+                CompositeLegSpec::new("EQ-LEG", InstrumentJson::Equity(eq_leg), 1.0),
+            ],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of)?
+        .instrument;
+        let rcf_comp_id = rcf_comp.id().to_owned();
+        let rcf_comp_portfolio = Portfolio::builder("comp-only-rcf")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-RCF",
+                "E",
+                rcf_comp_id,
+                Arc::new(rcf_comp),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        let hz_err = primitive_exposures(
+            &rcf_comp_portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &[MetricId::Hazard01],
+        )
+        .expect_err("Hazard01 on composite must fail");
+        assert!(
+            matches!(hz_err, Error::InvalidInput(_)) && hz_err.to_string().contains("non-additive"),
+            "unexpected error: {hz_err}"
+        );
+
+        // 4. Composite([Deposit, Bond(quoted)]) + Dv01 preserves "incompatible aggregation bases".
+        let mut deposit = Deposit::example()?;
+        deposit.id = "DEP-LEG".into();
+        deposit.start_date = as_of;
+        deposit.maturity = date!(2026 - 01 - 02);
+        deposit.discount_curve_id = "USD-OIS".into();
+        let mut quoted_bond = bond;
+        quoted_bond.id = "QUOTED-BOND".into();
+        quoted_bond.instrument_pricing_overrides = quoted_bond
+            .instrument_pricing_overrides
+            .with_quoted_clean_price_pct(99.5);
+        let mixed_basis_comp = CompositeSpec::new(
+            "COMP-MIXED-BASIS",
+            Currency::USD,
+            Money::from((1_000_000_i64, Currency::USD)),
+            vec![
+                CompositeLegSpec::new("DEP-LEG", InstrumentJson::Deposit(deposit.clone()), 1.0),
+                CompositeLegSpec::new("QUOTED-BOND", InstrumentJson::Bond(quoted_bond), 1.0),
+            ],
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of)?
+        .instrument;
+        let mixed_id = mixed_basis_comp.id().to_owned();
+        let mixed_portfolio = Portfolio::builder("comp-mixed-basis")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-MIXED",
+                "E",
+                mixed_id,
+                Arc::new(mixed_basis_comp),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        let basis_err = primitive_exposures(
+            &mixed_portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &[MetricId::Dv01],
+        )
+        .expect_err("mixed-basis composite Dv01 must fail");
+        assert!(
+            basis_err
+                .to_string()
+                .contains("incompatible aggregation bases"),
+            "unexpected error: {basis_err}"
+        );
+
+        // 5. Direct Deposit rejects bogus qualified request key rather than silently narrowing.
+        let dep_id = deposit.id().to_owned();
+        let dep_portfolio = Portfolio::builder("direct-dep")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("E"))
+            .position(Position::new(
+                "P-DEP",
+                "E",
+                dep_id,
+                Arc::new(deposit),
+                1.0,
+                PositionUnit::Units,
+            )?)
+            .build()?;
+        let qualified_err = primitive_exposures(
+            &dep_portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &[MetricId::custom("dv01::USD-OIS")],
+        )
+        .expect_err("bogus qualified key must be rejected");
+        assert!(matches!(qualified_err, Error::InvalidInput(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn primitive_exposures_reconciles_exact_money_and_shared_arc_lots_with_value_portfolio()
+    -> Result<()> {
+        use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio};
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+
+        let as_of = date!(2025 - 01 - 01);
+        let fx_provider = SimpleFxProvider::new();
+        fx_provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])?;
+        let market = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
+
+        let usd_eq: Arc<dyn Instrument> =
+            Arc::new(Equity::new("USD-EQ", "USD", Currency::USD, "USD").with_quoted_spot(100.01));
+        let eur_eq: Arc<dyn Instrument> =
+            Arc::new(Equity::new("EUR-EQ", "EUR", Currency::EUR, "EUR").with_quoted_spot(50.0));
+        let big_eq: Arc<dyn Instrument> = Arc::new(
+            Equity::new("CANCEL-EQ", "CAN", Currency::USD, "USD")
+                .with_quoted_spot(1_000_000_000_000_000.0),
+        );
+
+        // Shared Arc lots + EUR cross-currency + 64-position parallel fanout.
+        let mut builder = Portfolio::builder("reconcile")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("FUND"))
+            .position(Position::new(
+                "LOT-PCT",
+                "FUND",
+                "USD-EQ",
+                Arc::clone(&usd_eq),
+                50.0,
+                PositionUnit::Percentage,
+            )?)
+            .position(Position::new(
+                "LOT-SHORT",
+                "FUND",
+                "USD-EQ",
+                Arc::clone(&usd_eq),
+                -2.0,
+                PositionUnit::Units,
+            )?)
+            .position(Position::new(
+                "EUR-LONG",
+                "FUND",
+                "EUR-EQ",
+                Arc::clone(&eur_eq),
+                3.0,
+                PositionUnit::Units,
+            )?);
+        for i in 0..64 {
+            builder = builder.position(Position::new(
+                format!("FAN-{i}"),
+                "FUND",
+                "USD-EQ",
+                Arc::clone(&usd_eq),
+                1.0,
+                PositionUnit::Units,
+            )?);
+        }
+        let portfolio = builder.build()?;
+
+        let valuation = value_portfolio(
+            &portfolio,
+            &market,
+            &FinstackConfig::default(),
+            &PortfolioValuationOptions {
+                strict_risk: true,
+                metrics: RequestedMetrics::Only(Vec::new()),
+            },
+        )?;
+        let report = primitive_exposures(&portfolio, &market, &FinstackConfig::default(), &[])?;
+        assert_eq!(report.paths.len(), portfolio.positions().len());
+        for path in &report.paths {
+            let val_row = &valuation.position_values[&path.position_id];
+            assert_eq!(
+                path.value.amount_decimal(),
+                val_row.value_base.amount_decimal(),
+                "exact Decimal PV diverged on {}",
+                path.position_id
+            );
+        }
+
+        // Exact Money cancellation in aggregate_paths: 1e15 + 0.01 - 1e15 == 0.01 USD.
+        let paths = [
+            PricedPath {
+                owner: Arc::clone(&big_eq),
+                bases: Arc::default(),
+                theta_days: None,
+                row: PortfolioPrimitivePath {
+                    position_id: PositionId::new("BIG-POS"),
+                    path: vec!["CANCEL-EQ".into()],
+                    instrument_id: InstrumentId::new("CANCEL-EQ"),
+                    instrument_type: "equity".into(),
+                    quantity: 1.0,
+                    value: Money::from_decimal_str("1000000000000000", Currency::USD)?,
+                    measures: IndexMap::new(),
+                },
+            },
+            PricedPath {
+                owner: Arc::clone(&big_eq),
+                bases: Arc::default(),
+                theta_days: None,
+                row: PortfolioPrimitivePath {
+                    position_id: PositionId::new("CENT"),
+                    path: vec!["CANCEL-EQ".into()],
+                    instrument_id: InstrumentId::new("CANCEL-EQ"),
+                    instrument_type: "equity".into(),
+                    quantity: 1.0,
+                    value: Money::from_decimal_str("0.01", Currency::USD)?,
+                    measures: IndexMap::new(),
+                },
+            },
+            PricedPath {
+                owner: Arc::clone(&big_eq),
+                bases: Arc::default(),
+                theta_days: None,
+                row: PortfolioPrimitivePath {
+                    position_id: PositionId::new("BIG-NEG"),
+                    path: vec!["CANCEL-EQ".into()],
+                    instrument_id: InstrumentId::new("CANCEL-EQ"),
+                    instrument_type: "equity".into(),
+                    quantity: -1.0,
+                    value: Money::from_decimal_str("-1000000000000000", Currency::USD)?,
+                    measures: IndexMap::new(),
+                },
+            },
+        ];
+        let agg = aggregate_paths(Currency::USD, &paths)?;
+        assert_eq!(
+            agg[0].net_value,
+            Money::from_decimal_str("0.01", Currency::USD)?
+        );
         Ok(())
     }
 }

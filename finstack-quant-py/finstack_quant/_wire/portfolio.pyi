@@ -1804,7 +1804,8 @@ class MetricSeriesEntry(TypedDict):
     """
     by_entity: dict[str, float]
     """
-    Per-entity sums on the same financial basis, in holding order.
+    Per-entity sums on the same financial basis, in ascending position-id
+    first-appearance order.
     """
     complete: bool
     """
@@ -2530,10 +2531,10 @@ Position PV is ``quantity × instrument.value()``. Do not build the
 instrument with unit notional of 1 and put the dollar notional in
 `quantity`.
 
-Optional `Notional(Some(ccy))` only validates currency against the
+Optional `Notional(Some(ccy))` validates currency against the
 instrument's native PV currency. It does not change the scale factor.
-A warning is emitted when it disagrees with the instrument's valuation
-currency.
+[`Position::scale_value`] returns a currency-mismatch error when it
+disagrees with the monetary amount's currency.
 """
 
 class PositionValueDict(TypedDict):
@@ -2672,9 +2673,9 @@ class ReconciliationReportDict(TypedDict):
     that residual: a consistent attribution closes to zero here however
     large its residual bucket is.
 
-    `NaN` when the buckets cannot be summed (an overflowing bucket total);
-    non-finite values travel as the string sentinels `"nan"`, `"inf"` and
-    `"-inf"` so the report round-trips.
+    `NaN` when the buckets cannot be summed (a currency mismatch or an
+    overflowing bucket total); non-finite values travel as the string
+    sentinels `"nan"`, `"inf"` and `"-inf"` so the report round-trips.
     """
     is_reconciled: bool
     """
@@ -2687,7 +2688,7 @@ class ReconciliationReportDict(TypedDict):
 
 class ReferenceReturn(TypedDict):
     """
-    One reference (e.g.
+    One reference instrument's duration and period total return for duration-cell base-return construction.
     """
 
     duration: float
@@ -3227,7 +3228,7 @@ class TwrrPeriod(TypedDict):
 
     Sign convention: **positive** = contribution into the portfolio
     (capital added by the client); **negative** = withdrawal. This
-    matches `ReplaySummary.total_pnl` conventions already in use in
+    matches `ReplaySummary.total_mtm_pnl` conventions already in use in
     `portfolio::replay` and is the **opposite** of [`DatedCashflow`] /
     [`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the
     wire default when omitted) for a period with no external flows.
@@ -4099,10 +4100,7 @@ class ReplayStepDict(TypedDict):
 
 class ScenarioRevalueViewDict(TypedDict):
     """
-    Scenario-and-revalue view returned by binding surfaces.
-
-    This pre-1.0 API intentionally has no alias under its former
-    persistence-implying name:
+    Stressed portfolio valuation paired with its scenario application report.
     """
 
     report: ApplicationReport
@@ -4235,7 +4233,7 @@ class BrinsonPeriodResultDict(TypedDict):
 
 class CarinoLinkedAttributionDict(TypedDict):
     """
-    Compounded portfolio vs.
+    Compounded portfolio vs. benchmark return and Carino-linked effects across multiple periods.
     """
 
     active_return_compounded: float
@@ -4554,10 +4552,11 @@ class PortfolioOptimizationResultDict(TypedDict):
 
     binding_constraints: list[str]
     """
-    Names of the approximately binding constraints (slack within
-    `SLACK_TOL` of zero, stored as exactly `0.0` in `constraint_slacks`),
-    in slack order, including any position held at a declared weight bound
-    (`position_limits[BBB].max`); empty for an infeasible solve.
+    Names of the approximately binding constraints (slack within the row's
+    scale-aware feasibility tolerance of zero, stored as canonical `0.0` in
+    `constraint_slacks`), in slack order, including any position held at a
+    declared weight bound (`position_limits[BBB].max`); empty for an
+    infeasible solve.
     """
     constraint_slacks: dict[str, NonFiniteF64Wire]
     """

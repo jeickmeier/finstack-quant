@@ -9,5 +9,5 @@ mod artifacts;
 mod examples;
 mod margin_examples;
 
+pub use artifacts::ARTIFACTS;
 use artifacts::example_portfolio;
-pub use artifacts::{ARTIFACTS, package_materialization_schema};

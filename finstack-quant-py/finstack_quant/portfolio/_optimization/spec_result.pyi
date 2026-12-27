@@ -1132,6 +1132,22 @@ class PortfolioOptimizationResult(_FactoryOnly):
         """
         ...
 
+    @property
+    def label(self) -> str | None:
+        """
+        Optional human-readable label copied from the optimization specification.
+
+        Returns
+        -------
+        str | None
+            Stable reporting label set on the input spec, or ``None`` when unlabeled.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
     def to_trade_list(self) -> list[TradeSpec]:
         """
         Convert weight deltas into trade specifications.

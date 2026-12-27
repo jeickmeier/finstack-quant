@@ -1,14 +1,18 @@
-# Portfolio margin aggregation
+# Portfolio margin, FRTB quote risk, and simulated exposure
 
-Portfolio-level netting-set organization and margin aggregation for
-`finstack-quant-portfolio`. It builds on the `Marginable` trait and the
-SIMM/schedule/CCP calculators in `finstack-quant-margin`, reaching individual
-holdings through `finstack-quant-valuations`, whose instruments implement
-`Marginable` and surface it via `Instrument::as_marginable()`. It does not
-implement a margin model of its own.
+Portfolio-level netting-set margin aggregation, FRTB ordinary GIRR/CSR quote
+sensitivities, and simulated counterparty exposure profiles for
+`finstack-quant-portfolio`. Margin aggregation builds on the `Marginable` trait
+and the SIMM/schedule/CCP calculators in `finstack-quant-margin`, reaching
+individual holdings through `finstack-quant-valuations`, whose instruments
+implement `Marginable` and surface it via `Instrument::as_marginable()`. FRTB
+ordinary quote delta builds on `finstack-quant-calibration` and
+`finstack-quant-margin`, and exposure simulation builds on
+`finstack-quant-models` Monte Carlo paths.
 
-The public surface is `finstack_quant_portfolio::margin`: one function,
-`portfolio_margin`, and its two result types. Netting-set grouping is built
+The public surface is `finstack_quant_portfolio::margin`: 6 functions and 19
+types spanning SIMM/schedule/CCP margin aggregation, FRTB GIRR/CSR quote
+sensitivities, and Monte Carlo exposure profiles. Netting-set grouping is built
 per call and stays internal.
 
 ## What it does
@@ -18,21 +22,34 @@ per call and stays internal.
 - Extracts per-position SIMM sensitivities, scales them to the held position,
   FX-collapses them into the portfolio base currency, then nets them within
   each netting set before computing initial margin.
-- Computes variation margin from netting-set mark-to-market values.
-- Aggregates per-netting-set results into a portfolio-wide report in the
+- Computes variation margin from netting-set mark-to-market values and
+  aggregates per-netting-set results into a portfolio-wide report in the
   portfolio base currency.
+- Computes FRTB ordinary GIRR and single-name CDS CSR quote deltas with signed
+  position-level reprice evidence and combined coverage diagnostics.
+- Simulates portfolio and single-instrument exposure profiles over dated
+  Monte Carlo market-state paths with optional cash VM collateralization.
 
 ## API
 
 | Item | Role |
 |------|------|
-| `portfolio_margin(portfolio, market, as_of, current_im_collateral)` | Single entry point: groups netting sets and computes the report |
-| `NettingSetMargin` | One netting set's IM, VM, total, methodology, sensitivities, and IM breakdown |
-| `PortfolioMarginResult` | Portfolio summary: totals, `by_netting_set`, counts, `degraded_positions` |
+| `portfolio_margin(portfolio, market, as_of, current_im_collateral)` | Groups netting sets and computes portfolio IM/VM and per-CSA collateral transfers |
+| `NettingSetMargin`, `PortfolioMarginResult` | Per-netting-set and portfolio-wide margin results (`im_breakdown`, `by_csa`, `by_netting_set`, `degraded_positions`, `notes`) |
+| `girr_quote_delta(portfolio, market, config, targets)` | Computes ordinary GIRR regulatory quote deltas over calibrated rate targets |
+| `GirrQuoteSource`, `GirrQuoteTarget`, `GirrQuoteRisk`, `GirrQuoteDelta` | GIRR target specification, curve source selector, and signed quote reprice result |
+| `csr_quote_delta(portfolio, market, config, sources)` | Computes ordinary non-securitisation CSR quote deltas over qualified issuer curves |
+| `CsrQuoteClassification`, `CsrQuoteSource`, `CsrQuoteRisk`, `CsrQuoteDelta` | CSR issuer classification, five-vertex source mapping, and signed quote reprice result |
+| `RegulatoryQuoteReprice` | Shared position-level signed center/shocked reprice evidence for GIRR and CSR |
+| `portfolio_frtb_sensitivities(portfolio, market, config, frtb_config)` | Combined ordinary GIRR + CSR FRTB delta bridge with position mapping coverage |
+| `PortfolioFrtbConfig`, `OrdinaryDeltaStatus`, `FrtbUnmappedPosition`, `PortfolioFrtbSensitivitiesResult` | Combined FRTB configuration, unmapped position status/diagnostics, and unified result |
+| `portfolio_exposure_profile(portfolio, market, config, pricing)` | Simulates counterparty exposure profiles for a netting-set slice of a portfolio |
+| `instrument_exposure_profile(instrument, market, as_of, config, pricing)` | Simulates counterparty exposure profiles for a single instrument |
+| `ExposureCashVm`, `ExposureFactor`, `ExposurePathSpec`, `ExposureSimulationConfig` | Cash VM terms, simulated market-factor mappings, Monte Carlo path spec, and simulation config |
 
 Identifiers (`NettingSetId`), specs (`OtcMarginSpec`), methodologies
-(`ImMethodology`: `Haircut`, `Simm`, `Schedule`, …) and `SimmSensitivities`
-come from `finstack-quant-margin`.
+(`ImMethodology`: `Haircut`, `Simm`, `Schedule`, …), `SimmSensitivities`, and
+`FrtbSensitivities` come from `finstack-quant-margin`.
 
 ## Conventions
 
@@ -52,8 +69,8 @@ come from `finstack-quant-margin`.
 - **Explicit FX, before netting.** Sensitivities produced in a currency other
   than the portfolio base currency are converted with an explicit spot factor
   before the netting-set merge. Rebasing a set that carries non-empty
-  `fx_delta` is refused (`MO-17`) because there is no calculation-currency
-  remap policy. VM mark-to-market is FX-converted per position.
+  `fx_delta` is refused because there is no calculation-currency remap policy.
+  VM mark-to-market is FX-converted per position.
 - **SIMM FX delta from held PV.** For every position valued in a currency
   other than the calculation currency, the aggregator adds SIMM FX delta
   `0.01 × PV` (in base currency) under the position's currency: the P&L of a
@@ -70,15 +87,16 @@ come from `finstack-quant-margin`.
   `NettingSetMargin::degraded_position_ids` (`is_partial()`): that set's
   figures cover the remaining positions only. `positions_without_margin`
   counts the distinct union of unregistered and degraded positions.
-  Informational notes on margined positions (`MO-16`, a set with no margin
+  Informational notes on margined positions (for example, a set with no margin
   spec) go to `PortfolioMarginResult::notes` and are not counted.
 - **MPOR.** Schedule and CCP-proxy IM are rescaled from the model's margin
   period of risk to the CSA's (`amount * sqrt(target / source)`) when the CSA
   carries IM terms; a zero source MPOR is rejected.
 - **Determinism.** Sensitivity extraction fans out over positions with Rayon
   and collects positionally, so the downstream merge order (portfolio order)
-  matches the serial path. `NettingSetMargin` and `PortfolioMarginResult` serialize through
-  internal `*Wire` types so `HashMap`-backed fields emit in a stable order.
+  matches the serial path. `im_breakdown` and `by_csa` are `BTreeMap`-backed,
+  and `by_netting_set` serializes in canonical sorted order through internal
+  `*Wire` types so every map emits in a stable order.
 - **Shared sensitivity JSON.** Nested `sensitivities` use the margin crate's
   `SimmSensitivitiesJson` contract: sorted tuple arrays, such as
   `"ir_delta": [["USD", "5Y", 12500.0]]` and
@@ -127,8 +145,8 @@ fn report(
 ## Tests
 
 ```bash
-cargo nextest run -p finstack-quant-portfolio --test portfolio margin_aggregation
-cargo nextest run -p finstack-quant-portfolio --test portfolio margin_serialization
+mise run rust-test-filter -- finstack-quant-portfolio margin_aggregation --integration portfolio
+mise run rust-test-filter -- finstack-quant-portfolio margin_serialization --integration portfolio
 ```
 
 ## References

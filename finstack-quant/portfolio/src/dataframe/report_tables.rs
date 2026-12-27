@@ -10,7 +10,10 @@ use crate::factor_model::{
 };
 use crate::fi_attribution::{FiAttributionResult, FiCarinoLinkedResult};
 use crate::grid_attribution::{GridAttributionResult, GridCarinoLinkedResult};
-use crate::margin::{NettingSetMargin, PortfolioMarginResult};
+use crate::margin::{
+    CsrQuoteDelta, GirrQuoteDelta, NettingSetMargin, PortfolioFrtbSensitivitiesResult,
+    PortfolioMarginResult,
+};
 use crate::materialization::MaterializationReport;
 use crate::metrics::PortfolioMetrics;
 use crate::optimization::{PortfolioOptimizationResult, TradeSpec};
@@ -672,10 +675,12 @@ impl ReplaySummary {
     ///
     /// Columns: `start_date`, `end_date` (ISO dates), `num_steps`,
     /// `currency` (the portfolio base currency), `start_value`, `end_value`,
-    /// `total_mtm_pnl`, `max_mtm_drawdown` (base-currency amounts, losses
-    /// negative), `max_mtm_drawdown_fraction` (decimal share of the peak),
-    /// `max_mtm_drawdown_peak_date`, `max_mtm_drawdown_trough_date`, and the
-    /// nullable `max_mtm_drawdown_fraction_peak_date` and
+    /// `total_mtm_pnl` (base-currency amounts; `total_mtm_pnl` is signed with
+    /// losses negative), `max_mtm_drawdown` (non-negative base-currency
+    /// `peak - trough` decline), `max_mtm_drawdown_fraction` (non-negative
+    /// decimal share of the peak), `max_mtm_drawdown_peak_date`,
+    /// `max_mtm_drawdown_trough_date`, and the nullable
+    /// `max_mtm_drawdown_fraction_peak_date` and
     /// `max_mtm_drawdown_fraction_trough_date` of the largest relative
     /// drawdown.
     ///
@@ -932,26 +937,68 @@ impl NettingSetMargin {
     ///
     /// Returns an error if the resulting columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        let mut rows: Vec<_> = self.im_breakdown.iter().collect();
-        rows.sort_unstable_by_key(|&(risk_class, _)| risk_class);
         TableEnvelope::new(
             vec![
                 text_column(
                     "netting_set_id",
-                    repeat_n(self.netting_set_id.to_string(), rows.len()),
+                    repeat_n(self.netting_set_id.to_string(), self.im_breakdown.len()),
                 ),
-                text_column("risk_class", rows.iter().map(|(risk, _)| (*risk).clone())),
+                text_column("risk_class", self.im_breakdown.keys().cloned()),
                 TableColumn::nullable_finite_f64(
                     "initial_margin",
-                    rows.iter().map(|(_, amount)| amount.amount()),
+                    self.im_breakdown.values().map(Money::amount),
                 ),
                 text_column(
                     "currency",
-                    rows.iter().map(|(_, amount)| amount.currency().to_string()),
+                    self.im_breakdown
+                        .values()
+                        .map(|amount| amount.currency().to_string()),
                 ),
             ],
             IndexMap::new(),
         )
+    }
+}
+
+impl GirrQuoteDelta {
+    /// Export ordinary GIRR sensitivities in canonical sorted FRTB long format.
+    ///
+    /// Delegates to [`finstack_quant_margin::regulatory::frtb::FrtbSensitivities::to_table`],
+    /// preserving the 11-column FRTB sensitivity schema even when empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if sensitivity row conversion or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.sensitivities.to_table()
+    }
+}
+
+impl CsrQuoteDelta {
+    /// Export ordinary CSR sensitivities in canonical sorted FRTB long format.
+    ///
+    /// Delegates to [`finstack_quant_margin::regulatory::frtb::FrtbSensitivities::to_table`],
+    /// preserving the 11-column FRTB sensitivity schema even when empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if sensitivity row conversion or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.sensitivities.to_table()
+    }
+}
+
+impl PortfolioFrtbSensitivitiesResult {
+    /// Export combined GIRR and CSR sensitivities in canonical sorted FRTB long format.
+    ///
+    /// Delegates to [`finstack_quant_margin::regulatory::frtb::FrtbSensitivities::to_table`],
+    /// preserving the 11-column FRTB sensitivity schema even when empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if sensitivity row conversion or table validation fails.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.sensitivities.to_table()
     }
 }
 

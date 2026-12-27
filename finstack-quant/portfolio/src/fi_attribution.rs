@@ -534,6 +534,7 @@ fn calculate_campisi(
 
 /// Carino-linked per-sector FI effects summed across periods.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FiLinkedSectorEffect {
     /// Sector label.
     pub sector: String,
@@ -655,16 +656,22 @@ pub fn campisi_carino_link(periods: &[FiAttributionResult]) -> Result<FiCarinoLi
         .sectors
         .iter()
         .zip(linked.rows)
-        .map(|(sector, effects)| {
-            let total_active = effects.iter().sum::<f64>();
+        .map(|(sector, row)| {
+            let [
+                allocation,
+                active_carry,
+                active_treasury,
+                active_spread,
+                residual,
+            ] = row.effects;
             FiLinkedSectorEffect {
                 sector: sector.clone(),
-                allocation: effects[0],
-                active_carry: effects[1],
-                active_treasury: effects[2],
-                active_spread: effects[3],
-                residual: effects[4],
-                total_active,
+                allocation,
+                active_carry,
+                active_treasury,
+                active_spread,
+                residual,
+                total_active: row.total,
             }
         })
         .collect();
@@ -1069,5 +1076,101 @@ mod tests {
             .expect("finite exact residual");
         assert_eq!(display.closure_error, 0.0);
         assert!(display.is_reconciled);
+    }
+
+    #[test]
+    fn campisi_linked_sector_total_projects_exact_rational_sum_under_cancellation() {
+        // Two contiguous 73-day periods (73/365 = 1/5). With opening_market_value = 80
+        // and annual_coupon = 400, carry = (400/80) * (73/365) = 1.0 exact.
+        // With total_return = 2^-64, per-period active_carry = 1, residual = -1 + 2^-64.
+        // Over 2 periods: per-period Carino scale = 1 + 2^-65 (2 * scale = 2 + 2^-64),
+        // so linked active_carry = 2 + 2^-64 (-> 2.0) and linked residual =
+        // -2 + 2^-64 + 2^-128 (-> -2.0). Exact row total is 2^-63 + 2^-128 (-> 2^-63),
+        // whereas a post-projection f64 sum collapses to 0.0.
+        let first_config = FiAttributionConfig {
+            start: date!(2025 - 01 - 01),
+            end: date!(2025 - 03 - 15),
+            sectors: vec!["CORE".into()],
+            ..config()
+        };
+        let second_config = FiAttributionConfig {
+            start: date!(2025 - 03 - 15),
+            end: date!(2025 - 05 - 27),
+            ..first_config.clone()
+        };
+        let mut portfolio = position("P", "CORE", dec!(1), 2.0_f64.powi(-64));
+        portfolio.annual_coupon = Money::from((400_i64, Currency::USD));
+        let benchmark = position("B", "CORE", dec!(1), 0.0);
+
+        let p1 = campisi_attribution(
+            std::slice::from_ref(&portfolio),
+            std::slice::from_ref(&benchmark),
+            &first_config,
+        )
+        .expect("period 1");
+        let p2 = campisi_attribution(
+            std::slice::from_ref(&portfolio),
+            std::slice::from_ref(&benchmark),
+            &second_config,
+        )
+        .expect("period 2");
+
+        let linked = campisi_carino_link(&[p1, p2]).expect("exact cancellation links cleanly");
+        let row = &linked.linked_sectors[0];
+        assert_eq!(row.sector, "CORE");
+        assert_eq!(row.active_carry, 2.0);
+        assert_eq!(row.residual, -2.0);
+        assert_eq!(row.total_active, 2.0_f64.powi(-63));
+        assert_eq!(linked.active_return_compounded, 2.0_f64.powi(-63));
+
+        let wire = serde_json::to_string(&linked).expect("serialize linked");
+        let restored: FiCarinoLinkedResult =
+            serde_json::from_str(&wire).expect("deserialize linked");
+        assert_eq!(restored, linked);
+    }
+
+    #[test]
+    fn fi_linked_sector_effect_rejects_unknown_fields_and_emits_closed_schema() {
+        let bad_row = r#"{
+            "sector": "CORE",
+            "allocation": 0.0,
+            "active_carry": 0.01,
+            "active_treasury": 0.0,
+            "active_spread": 0.0,
+            "residual": 0.0,
+            "total_active": 0.01,
+            "unexpected": 1.0
+        }"#;
+        let err = serde_json::from_str::<FiLinkedSectorEffect>(bad_row)
+            .expect_err("unknown field on FiLinkedSectorEffect must be rejected");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("unknown field") && msg.contains("unexpected"),
+            "{msg}"
+        );
+
+        let cfg_single = FiAttributionConfig {
+            sectors: vec!["CORE".into()],
+            ..config()
+        };
+        let p1 = campisi_attribution(
+            &[position("P", "CORE", dec!(1), 0.02)],
+            &[position("B", "CORE", dec!(1), 0.01)],
+            &cfg_single,
+        )
+        .expect("valid period");
+        let linked = campisi_carino_link(&[p1]).expect("valid linked");
+        let mut wire = serde_json::to_value(&linked).expect("serialize linked");
+        wire["linked_sectors"][0]["unexpected"] = serde_json::json!(1.0);
+        let err = serde_json::from_value::<FiCarinoLinkedResult>(wire)
+            .expect_err("unknown field inside FiCarinoLinkedResult.linked_sectors must fail");
+        assert!(err.to_string().contains("unknown field"), "{err}");
+
+        let schema = serde_json::to_value(schemars::schema_for!(FiCarinoLinkedResult))
+            .expect("schema serializes");
+        assert_eq!(
+            schema["$defs"]["FiLinkedSectorEffect"]["additionalProperties"],
+            serde_json::json!(false)
+        );
     }
 }

@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { createWireCodec } from '../../codec/codec.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -270,13 +271,23 @@ test('allocateWeights rejects stale samples, incomplete axes, oversized rows and
       invalid
     );
   }
+  const wideCov = {
+    ...risk,
+    covariance: { ...risk.covariance, values: [Array(4096).fill(0)] },
+  };
   assert.throws(
-    () =>
-      portfolio.allocateWeights({
-        ...risk,
-        covariance: { ...risk.covariance, values: [Array(4096).fill(0)] },
-      }),
-    (error) => error.kind === 'validation' && /covariance axis/.test(error.message)
+    () => portfolio.allocateWeights(JSON.stringify(wideCov)),
+    (error) =>
+      error.kind === 'validation' &&
+      error.code === 'limit_exceeded' &&
+      /covariance axis/.test(error.message)
+  );
+  assert.throws(
+    () => portfolio.allocateWeights(wideCov),
+    (error) =>
+      error.kind === 'validation' &&
+      error.code === 'limit_exceeded' &&
+      /workspace bytes/.test(error.message)
   );
   assert.throws(
     () =>
@@ -294,6 +305,262 @@ test('allocateWeights rejects stale samples, incomplete axes, oversized rows and
       }),
     (error) => error.kind === 'computation'
   );
+});
+
+test('allocation pre-deserialization guards reject oversized JS objects before JSON serialization', () => {
+  const inverse = allocationCases.inverse_subnormal.request;
+  const risk = allocationCases.risk_initial.request;
+  const isReturnHistoryLimit = (error) =>
+    error.name === 'FinstackError' &&
+    error.kind === 'validation' &&
+    error.code === 'limit_exceeded' &&
+    /return history bytes/.test(error.message);
+  const isWorkspaceLimit = (error) =>
+    error.name === 'FinstackError' &&
+    error.kind === 'validation' &&
+    error.code === 'limit_exceeded' &&
+    /workspace bytes/.test(error.message);
+
+  // Sparse arrays trigger TypeError ("array holes are not JSON") if json_text runs first;
+  // hitting FinstackError/limit_exceeded proves pre-deserialization guards executed.
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...inverse,
+        strategies: [{ id: 'a', returns: new Array(32_000_001) }],
+      }),
+    isReturnHistoryLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...inverse,
+        strategies: [
+          { id: 'a', returns: new Array(20_000_000) },
+          { id: 'b', returns: new Array(12_000_001) },
+        ],
+      }),
+    isReturnHistoryLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...risk,
+        covariance: { ...risk.covariance, values: [new Array(4096)] },
+      }),
+    isWorkspaceLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...risk,
+        covariance: { ...risk.covariance, strategy_ids: new Array(4096) },
+      }),
+    isWorkspaceLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...risk,
+        covariance: { ...risk.covariance, values: new Float64Array(4096) },
+      }),
+    isWorkspaceLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...inverse,
+        sample: { ...inverse.sample, dates: new Array(32_000_002) },
+      }),
+    isReturnHistoryLimit
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...inverse,
+        strategies: [{ id: 'a', returns: new DataView(new ArrayBuffer(16)) }],
+      }),
+    (error) => error instanceof TypeError && error.kind === 'invalid_type'
+  );
+  assert.throws(
+    () =>
+      portfolio.validateWeightAllocationResult({
+        source: {
+          ...inverse,
+          strategies: [{ id: 'a', returns: new Array(32_000_001) }],
+        },
+      }),
+    isReturnHistoryLimit
+  );
+
+  // SLEEVE_BYTES (4096) caps strategies and allocations at 125_000 pre-iteration / pre-json_text,
+  // and sample.dates at 32_000_001 hits the combined 1-sleeve workspace limit.
+  {
+    let touched = false;
+    assert.throws(
+      () =>
+        portfolio.allocateWeights({
+          scheme: 'equal',
+          total_capital: '1000',
+          capital_decimal_places: 2,
+          strategies: new Array(125_001),
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isWorkspaceLimit
+    );
+    assert.equal(touched, false);
+  }
+  {
+    let touched = false;
+    assert.throws(
+      () =>
+        portfolio.validateWeightAllocationResult({
+          source: {},
+          allocations: new Array(125_001),
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isWorkspaceLimit
+    );
+    assert.equal(touched, false);
+  }
+  {
+    let touched = false;
+    const strategies = new Array(100_000).fill({ id: 's', returns: new Array(100) });
+    assert.throws(
+      () =>
+        portfolio.allocateWeights({
+          ...inverse,
+          strategies,
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isWorkspaceLimit
+    );
+    assert.equal(touched, false);
+  }
+  {
+    let touched = false;
+    assert.throws(
+      () =>
+        portfolio.allocateWeights({
+          ...inverse,
+          sample: { ...inverse.sample, dates: new Array(32_000_001) },
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isWorkspaceLimit
+    );
+    assert.equal(touched, false);
+  }
+
+  // Shadowed own `.length` on TypedArrays cannot bypass the intrinsic [[ArrayLength]] guard.
+  {
+    const shadowedReturns = new Uint8Array(32_000_001);
+    Object.defineProperty(shadowedReturns, 'length', { value: 1 });
+    let touched = false;
+    assert.throws(
+      () =>
+        portfolio.allocateWeights({
+          ...inverse,
+          strategies: [{ id: 'a', returns: shadowedReturns }],
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isReturnHistoryLimit
+    );
+    assert.equal(touched, false);
+  }
+  {
+    const shadowedCov = new Float64Array(2500);
+    Object.defineProperty(shadowedCov, 'length', { value: 1 });
+    for (const values of [shadowedCov, [shadowedCov]]) {
+      let touched = false;
+      assert.throws(
+        () =>
+          portfolio.allocateWeights({
+            ...risk,
+            covariance: { ...risk.covariance, values },
+            get unrelated() {
+              touched = true;
+              throw new Error('json_text reached');
+            },
+          }),
+        isWorkspaceLimit
+      );
+      assert.equal(touched, false);
+    }
+  }
+  {
+    const shadowedSleeves = new Uint8Array(125_001);
+    Object.defineProperty(shadowedSleeves, 'length', { value: 1 });
+    let touched = false;
+    assert.throws(
+      () =>
+        portfolio.validateWeightAllocationResult({
+          source: {},
+          allocations: shadowedSleeves,
+          get unrelated() {
+            touched = true;
+            throw new Error('json_text reached');
+          },
+        }),
+      isWorkspaceLimit
+    );
+    assert.equal(touched, false);
+  }
+
+  // Cross-realm Arrays fail `instanceof Array` yet pass `Array.isArray`; row loops
+  // must still enforce pre-deserialization guards before json_text runs.
+  {
+    const CrossRealmArray = vm.runInNewContext('Array');
+    {
+      let touched = false;
+      assert.throws(
+        () =>
+          portfolio.allocateWeights({
+            ...inverse,
+            strategies: CrossRealmArray.of({ id: 'a', returns: new Uint8Array(32_000_001) }),
+            get unrelated() {
+              touched = true;
+              throw new Error('json_text reached');
+            },
+          }),
+        isReturnHistoryLimit
+      );
+      assert.equal(touched, false);
+    }
+    {
+      let touched = false;
+      assert.throws(
+        () =>
+          portfolio.allocateWeights({
+            ...risk,
+            covariance: {
+              ...risk.covariance,
+              values: CrossRealmArray.of(new Float64Array(4096)),
+            },
+            get unrelated() {
+              touched = true;
+              throw new Error('json_text reached');
+            },
+          }),
+        isWorkspaceLimit
+      );
+      assert.equal(touched, false);
+    }
+  }
 });
 
 test('allocation replay rejects contradictions that pass structural validation', () => {

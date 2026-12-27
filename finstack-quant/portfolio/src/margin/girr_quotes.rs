@@ -1,9 +1,11 @@
-use super::regulatory_quotes::{RegulatoryQuoteReprice, reprice_rows};
+use super::regulatory_quotes::{RegulatoryQuoteReprice, diff_reprice_rows};
+use crate::evaluation::{EvaluationProfile, PortfolioEvaluationPlan, PositionInvalidation};
 use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio_at};
 use crate::{Error, Portfolio, Result};
 use finstack_quant_calibration::recalibration::{
     CachedRecalibrationProvider, CalibrationQuoteCoordinate,
 };
+use finstack_quant_core::FxHashMap;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, TenorUnit};
@@ -21,6 +23,7 @@ use finstack_quant_valuations::recalibration::{
     RecalibrationProvider,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -282,39 +285,93 @@ pub fn girr_quote_delta(
         }
     }
 
+    let mut affected_by_source: FxHashMap<
+        &GirrQuoteSource,
+        Vec<(usize, &crate::types::PositionId)>,
+    > = FxHashMap::default();
+    let mut reprice_indices_by_source: FxHashMap<&GirrQuoteSource, Vec<usize>> =
+        FxHashMap::default();
+    for &source in &groups {
+        let affected: Vec<(usize, &crate::types::PositionId)> = dependencies
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (id, deps))| source.matches(deps).then_some((index, *id)))
+            .collect();
+        let indices: Vec<usize> = affected.iter().map(|(index, _)| *index).collect();
+        affected_by_source.insert(source, affected);
+        reprice_indices_by_source.insert(source, indices);
+    }
+
     let date = portfolio.as_of;
     let options = PortfolioValuationOptions {
         strict_risk: true,
         metrics: RequestedMetrics::Only(Vec::new()),
     };
     let center = value_portfolio_at(portfolio, market, pricing, &options, date)?;
-    let provider = CachedRecalibrationProvider::default();
-    let shared_market = Arc::new(market.clone());
-    let quote_risk = targets
-        .iter()
-        .map(|target| {
-            let affected = dependencies
-                .iter()
-                .enumerate()
-                .filter_map(|(index, (id, deps))| {
-                    target.source.matches(deps).then_some((index, *id))
-                })
-                .collect::<Vec<_>>();
-            if affected.is_empty() {
+
+    let mut quote_risk = Vec::with_capacity(targets.len());
+    if !targets.is_empty() {
+        for target in targets {
+            if affected_by_source
+                .get(&target.source)
+                .is_none_or(Vec::is_empty)
+            {
                 return Err(Error::invalid_input(format!(
                     "No positions depend on GIRR delta curve '{}'",
                     target.risk_curve_id
                 )));
             }
-            let shocked_market = target
+        }
+
+        let provider = CachedRecalibrationProvider::default();
+        let shared_market = Arc::new(market.clone());
+        let shocked_markets = finstack_quant_core::parallel::try_map_ordered(targets, |target| {
+            target
                 .source
-                .shock(&provider, &shared_market, &target.quote)?;
-            Ok(GirrQuoteRisk {
+                .shock(&provider, &shared_market, &target.quote)
+        })?;
+
+        let mut plan = PortfolioEvaluationPlan::new(pricing);
+        let portfolio_state = plan.register_portfolio(Cow::Borrowed(portfolio));
+        let profile = EvaluationProfile::strict_metrics(&[]);
+        let mut eval_ids = Vec::with_capacity(targets.len());
+        for (target, shocked_market) in targets.iter().zip(&shocked_markets) {
+            let indices = reprice_indices_by_source
+                .get(&target.source)
+                .ok_or_else(|| {
+                    Error::invalid_input(format!(
+                        "No positions depend on GIRR delta curve '{}'",
+                        target.risk_curve_id
+                    ))
+                })?;
+            let market_state = plan.register_market(Cow::Borrowed(shocked_market.as_ref()), date);
+            let eval_id = plan.register_selective_evaluation(
+                market_state,
+                portfolio_state,
+                profile.clone(),
+                &center,
+                PositionInvalidation::new(indices.clone(), false),
+            )?;
+            eval_ids.push(eval_id);
+        }
+
+        let outcome = plan.execute();
+        for (target, eval_id) in targets.iter().zip(eval_ids) {
+            let affected = affected_by_source.get(&target.source).ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "No positions depend on GIRR delta curve '{}'",
+                    target.risk_curve_id
+                ))
+            })?;
+            let shocked = outcome.get(eval_id)?;
+            let positions = diff_reprice_rows(portfolio.base_currency, &center, shocked, affected)?;
+            quote_risk.push(GirrQuoteRisk {
                 target: target.clone(),
-                positions: reprice_rows(portfolio, &shocked_market, pricing, &center, &affected)?,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+                positions,
+            });
+        }
+    }
+
     let sensitivities = girr_frtb_sensitivities(portfolio.base_currency, &quote_risk)?;
     Ok(GirrQuoteDelta {
         as_of: date,
@@ -541,11 +598,11 @@ mod tests {
         .expect("market context")
     }
 
-    /// S10 (audit F3-2): a curve calibrated with a quote that sits on no
-    /// regulatory vertex (here 7Y) keeps that pillar fixed in every vertex
-    /// bump, so the risk near 7Y lands in no GIRR row at all. A source whose
-    /// accepted calibration has an untargeted quote must be rejected, not
-    /// silently under-report.
+    /// A curve calibrated with a quote that sits on no regulatory vertex
+    /// (here 7Y) keeps that pillar fixed in every vertex bump, so the risk
+    /// near 7Y lands in no GIRR row at all. A source whose accepted
+    /// calibration has an untargeted quote must be rejected, not silently
+    /// under-report.
     #[test]
     fn off_vertex_calibration_quote_is_rejected() {
         let as_of = date!(2025 - 01 - 02);
@@ -619,10 +676,10 @@ mod tests {
         assert!(error.to_string().contains("7Y"), "{error}");
     }
 
-    /// S10 (audit F3-1): every bond carries non-securitisation CSR under
-    /// MAR21, but the only CSR source here is single-name CDS. A bond admitted
-    /// for GIRR must therefore be reported as missing its CSR bridge, not
-    /// counted as fully mapped with CSR capital silently zero.
+    /// Every bond carries non-securitisation CSR under MAR21, but the only CSR
+    /// source here is single-name CDS. A bond admitted for GIRR must therefore
+    /// be reported as missing its CSR bridge, not counted as fully mapped with
+    /// CSR capital silently zero.
     #[test]
     fn admitted_bond_is_reported_missing_csr() {
         use crate::margin::frtb::{
@@ -867,6 +924,213 @@ mod tests {
                 .expect_err("missing vertex")
                 .to_string()
                 .contains("Missing GIRR delta vertex")
+        );
+    }
+
+    #[test]
+    fn multi_curve_girr_batches_selective_evaluations_in_target_order() {
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+
+        let as_of = date!(2025 - 01 - 02);
+        let pillars = [
+            ("0.25Y", 3, "months"),
+            ("0.5Y", 6, "months"),
+            ("1Y", 1, "years"),
+            ("2Y", 2, "years"),
+            ("3Y", 3, "years"),
+            ("5Y", 5, "years"),
+            ("10Y", 10, "years"),
+            ("15Y", 15, "years"),
+            ("20Y", 20, "years"),
+            ("30Y", 30, "years"),
+        ];
+        let gbp_market = gbp_deposit_market(&pillars);
+
+        let usd_data: Vec<_> = pillars
+            .iter()
+            .map(|(label, count, unit)| {
+                json!({
+                    "kind": "rate_quote", "type": "deposit", "id": label, "index": "USD-SOFR-OIS",
+                    "pillar": {"tenor": {"count": count, "unit": unit}}, "rate": 0.045
+                })
+            })
+            .collect();
+        let usd_cal: CalibrationEnvelope = serde_json::from_value(json!({
+            "schema": "finstack_quant.calibration/1",
+            "plan": {
+                "id": "usd", "quote_sets": {"usd": pillars.map(|(label, _, _)| label)},
+                "steps": [{
+                    "id": "USD-OIS", "quote_set": "usd", "kind": "discount",
+                    "curve_id": "USD-OIS", "currency": "USD", "base_date": "2025-01-02",
+                    "method": "bootstrap", "interpolation": "log_linear", "extrapolation": "extend",
+                    "conventions": {"curve_day_count": "act_365f"}
+                }],
+                "settings": {}
+            },
+            "market_data": usd_data
+        }))
+        .expect("valid USD schema");
+        let usd_market = MarketContext::try_from(
+            calibrate(&usd_cal)
+                .expect("qualified USD deposit fit")
+                .result
+                .final_market,
+        )
+        .expect("USD market");
+
+        let fx_provider = SimpleFxProvider::new();
+        fx_provider
+            .set_quotes(&[(Currency::GBP, Currency::USD, 1.25)])
+            .expect("GBP/USD quote");
+        let market = gbp_market
+            .insert(
+                usd_market
+                    .get_discount("USD-OIS")
+                    .expect("USD-OIS")
+                    .as_ref()
+                    .clone(),
+            )
+            .expect("combined market")
+            .insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
+
+        let build_targets = |curve_id: &str, currency: Currency| -> Vec<GirrQuoteTarget> {
+            let discount = market.get_discount(curve_id).expect("discount");
+            discount
+                .rate_calibration()
+                .expect("recipe")
+                .execution
+                .as_ref()
+                .expect("execution")
+                .bindings
+                .iter()
+                .map(|binding| GirrQuoteTarget {
+                    risk_currency: currency,
+                    risk_curve_id: curve_id.into(),
+                    vertex: binding.quote_id.clone(),
+                    source: GirrQuoteSource::Discount {
+                        curve_id: curve_id.into(),
+                    },
+                    quote: CalibrationQuoteCoordinate {
+                        quote_id: binding.quote_id.clone(),
+                        pillar_date: binding.pillar_date,
+                    },
+                })
+                .collect()
+        };
+
+        let mut targets = build_targets("GBP-SONIA", Currency::GBP);
+        targets.extend(build_targets("USD-OIS", Currency::USD));
+        assert_eq!(targets.len(), 20);
+
+        let gbp_bond = Bond::zero_coupon(
+            "ZC-GBP",
+            Money::new(100_000.0, Currency::GBP).expect("GBP principal"),
+            as_of,
+            date!(2026 - 01 - 02),
+            Compounding::Periodic(std::num::NonZeroU32::MIN),
+            "GBP-SONIA",
+        )
+        .expect("GBP bond");
+        let usd_bond = Bond::zero_coupon(
+            "ZC-USD",
+            Money::new(100_000.0, Currency::USD).expect("USD principal"),
+            as_of,
+            date!(2026 - 01 - 02),
+            Compounding::Periodic(std::num::NonZeroU32::MIN),
+            "USD-OIS",
+        )
+        .expect("USD bond");
+
+        let portfolio = Portfolio::builder("multi-curve-girr")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("RATES"))
+            .position(
+                Position::new(
+                    "SHORT-GBP",
+                    "RATES",
+                    "ZC-GBP",
+                    Arc::new(gbp_bond),
+                    -2.0,
+                    PositionUnit::Units,
+                )
+                .expect("short GBP"),
+            )
+            .position(
+                Position::new(
+                    "LONG-USD",
+                    "RATES",
+                    "ZC-USD",
+                    Arc::new(usd_bond),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("long USD"),
+            )
+            .build()
+            .expect("multi-curve portfolio");
+
+        let pricing = FinstackConfig::default();
+        let before = finstack_quant_core::canonical::content_hash(&market).expect("hash");
+        let result = girr_quote_delta(&portfolio, &market, &pricing, &targets)
+            .expect("batched multi-curve GIRR");
+
+        assert_eq!(result.market_hash, before);
+        assert_eq!(result.quote_risk.len(), 20);
+        for row in &result.quote_risk[..10] {
+            assert_eq!(row.target.risk_curve_id.as_str(), "GBP-SONIA");
+            assert_eq!(row.positions.len(), 1);
+            assert_eq!(row.positions[0].position_id.as_str(), "SHORT-GBP");
+        }
+        for row in &result.quote_risk[10..] {
+            assert_eq!(row.target.risk_curve_id.as_str(), "USD-OIS");
+            assert_eq!(row.positions.len(), 1);
+            assert_eq!(row.positions[0].position_id.as_str(), "LONG-USD");
+        }
+
+        // Short GBP 200k 1Y deposit bump (5.70% -> 5.71%) = +17.899419 GBP/bp; at 1.25 USD/GBP = +2237.427381 USD/pp.
+        let gbp_1y = result
+            .quote_risk
+            .iter()
+            .find(|r| r.target.risk_curve_id.as_str() == "GBP-SONIA" && r.target.vertex == "1Y")
+            .expect("GBP 1Y");
+        assert!((gbp_1y.positions[0].pnl_native_per_bp.amount() - 17.899419047506804).abs() < 0.02);
+        assert!((gbp_1y.positions[0].pnl_base_per_pp - 2237.4273809383505).abs() < 2.5);
+
+        // Long USD 100k zero maturing 2026-01-02 under USD-SOFR-OIS Act/360 T+2 USNY deposits
+        // (spot 2025-01-06, 3M 2025-04-07, 6M 2025-07-07, 1Y 2026-01-06) with log-linear DF
+        // interpolation (w = 179/183): bumping 1Y 4.50% -> 4.51% gives -9.069697351616 USD/bp
+        // (-906.969735161578 USD/pp).
+        let usd_1y = result
+            .quote_risk
+            .iter()
+            .find(|r| r.target.risk_curve_id.as_str() == "USD-OIS" && r.target.vertex == "1Y")
+            .expect("USD 1Y");
+        assert!(
+            (usd_1y.positions[0].pnl_native_per_bp.amount() - (-9.069697351616)).abs() < 0.02,
+            "USD 1Y native sensitivity: {}",
+            usd_1y.positions[0].pnl_native_per_bp.amount()
+        );
+        assert!(
+            (usd_1y.positions[0].pnl_base_per_pp - (-906.969735161578)).abs() < 2.0,
+            "USD 1Y base sensitivity: {}",
+            usd_1y.positions[0].pnl_base_per_pp
+        );
+
+        // Unused curve target must be rejected with exact error.
+        let usd_only_portfolio = Portfolio::builder("usd-only")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("RATES"))
+            .position(portfolio.positions[1].clone())
+            .build()
+            .expect("usd only");
+        let err = girr_quote_delta(&usd_only_portfolio, &market, &pricing, &targets)
+            .expect_err("unused GBP-SONIA target must fail");
+        assert!(
+            err.to_string()
+                .contains("No positions depend on GIRR delta curve 'GBP-SONIA'"),
+            "unexpected error: {err}"
         );
     }
 }

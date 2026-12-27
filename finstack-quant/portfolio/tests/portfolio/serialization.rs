@@ -202,13 +202,12 @@ fn test_position_from_spec_preserves_book_tags_and_meta() {
     let mut meta = IndexMap::new();
     meta.insert("desk".to_string(), json!("credit"));
 
+    let bond = Bond::example().expect("valid bond example");
     let spec = PositionSpec {
         position_id: "POS_001".into(),
         entity_id: "ENTITY_A".into(),
-        instrument_id: "BOND_EXAMPLE".to_string(),
-        instrument_spec: Some(InstrumentJson::Bond(
-            Bond::example().expect("valid bond example"),
-        )),
+        instrument_id: bond.id.as_str().to_string(),
+        instrument_spec: Some(InstrumentJson::Bond(bond)),
         quantity: 1.0,
         unit: PositionUnit::Units,
         book_id: Some(BookId::new("ig")),
@@ -243,6 +242,7 @@ fn test_portfolio_from_spec_preserves_position_metadata() {
 
     let mut book = Book::new("ig", Some("Investment Grade".to_string()));
     book.add_position("POS_001".into());
+    let bond = Bond::example().expect("valid bond example");
     let spec = PortfolioSpec {
         id: "TEST".to_string(),
         name: None,
@@ -252,10 +252,8 @@ fn test_portfolio_from_spec_preserves_position_metadata() {
         positions: vec![PositionSpec {
             position_id: "POS_001".into(),
             entity_id: "ENTITY_A".into(),
-            instrument_id: "BOND_EXAMPLE".to_string(),
-            instrument_spec: Some(InstrumentJson::Bond(
-                Bond::example().expect("valid bond example"),
-            )),
+            instrument_id: bond.id.as_str().to_string(),
+            instrument_spec: Some(InstrumentJson::Bond(bond)),
             quantity: 1.0,
             unit: PositionUnit::Units,
             book_id: Some(BookId::new("ig")),
@@ -287,6 +285,8 @@ fn test_portfolio_spec_json_deserializes_multiple_instrument_specs() {
     let entity = Entity::new("ENTITY_A");
     entities.insert(entity.id.clone(), entity);
 
+    let bond = Bond::example().expect("valid bond example");
+    let deposit = Deposit::example().expect("valid deposit example");
     let portfolio_json = json!({
         "id": "BULK_JSON",
         "name": "bulk portfolio",
@@ -303,11 +303,9 @@ fn test_portfolio_spec_json_deserializes_multiple_instrument_specs() {
             {
                 "position_id": "POS_BOND",
                 "entity_id": "ENTITY_A",
-                "instrument_id": "BOND_EXAMPLE",
-                "instrument_spec": serde_json::to_value(InstrumentJson::Bond(
-                    Bond::example().expect("valid bond example"),
-                ))
-                .expect("bond instrument json should serialize"),
+                "instrument_id": bond.id.as_str(),
+                "instrument_spec": serde_json::to_value(InstrumentJson::Bond(bond))
+                    .expect("bond instrument json should serialize"),
                 "quantity": 1.0,
                 "unit": "units",
                 "book_id": null,
@@ -316,11 +314,9 @@ fn test_portfolio_spec_json_deserializes_multiple_instrument_specs() {
             {
                 "position_id": "POS_DEPOSIT",
                 "entity_id": "ENTITY_A",
-                "instrument_id": "DEP_EXAMPLE",
-                "instrument_spec": serde_json::to_value(InstrumentJson::Deposit(
-                    Deposit::example().expect("valid deposit example"),
-                ))
-                .expect("deposit instrument json should serialize"),
+                "instrument_id": deposit.id.as_str(),
+                "instrument_spec": serde_json::to_value(InstrumentJson::Deposit(deposit))
+                    .expect("deposit instrument json should serialize"),
                 "quantity": 2.0,
                 "unit": "units",
                 "book_id": null,

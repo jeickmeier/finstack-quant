@@ -332,13 +332,17 @@ def factor_brinson_attribution(
     ------
     PortfolioError
         If any array has the wrong length relative to ``n_assets`` /
-        ``n_factors``, either ``n_assets`` or ``n_factors`` is zero, any
-        input value is non-finite, portfolio or benchmark weights don't sum
-        to ``1.0`` within tolerance, or the Jeet-Partani completeness
-        residual ``|h_b'eps_b|`` exceeds tolerance — meaning the supplied
-        ``factor_returns`` do not fully explain the benchmark return. The
-        error directs callers to
+        ``n_factors``, either ``n_assets`` or ``n_factors`` is zero,
+        ``asset_ids`` or ``factor_names`` contain blank or duplicate labels,
+        any input value is non-finite, portfolio or benchmark weights don't sum
+        to ``1.0`` within tolerance, or the Jeet-Partani completeness residual
+        (checked against both ``|h_b'eps_b|`` and ``|r_b - (h_b' X) f_b|``)
+        exceeds tolerance — meaning the supplied ``factor_returns`` do not
+        fully explain the benchmark return. The error directs callers to
         :func:`finstack_quant.analytics.constrained_least_squares`.
+    RuntimeError
+        If an intermediate product or sum overflows finite ``float``, or the
+        active-return or benchmark decomposition closure exceeds tolerance.
     ValueError
         If ``input`` is malformed or carries unknown fields.
 

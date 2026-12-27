@@ -229,11 +229,13 @@ fn aggregate_full_cashflows_surfaces_provider_failures_as_issues() {
 #[test]
 fn aggregate_full_cashflows_preserves_empty_placeholder_position_summaries() {
     let as_of = date!(2025 - 01 - 01);
+    let swaption = Swaption::example().expect("example");
+    let instrument_id = swaption.id.as_str().to_owned();
     let position = Position::new(
         "POS_SWAPTION",
         "ENTITY_A",
-        "SWAPTION_001",
-        Arc::new(Swaption::example().expect("example")),
+        instrument_id,
+        Arc::new(swaption),
         1.0,
         PositionUnit::Units,
     )
@@ -665,6 +667,209 @@ fn net_in_currency_by_date_validates_every_currency_bucket() {
     assert!(error.to_string().contains("has currency GBP, expected EUR"));
 }
 
+#[test]
+fn collapse_to_base_by_date_kind_rejects_mismatched_bucket_currency() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = market_with_eurusd_fx(as_of, 1.10);
+    let curves = eur_usd_curve_map();
+
+    // Case 1: EUR bucket carrying GBP money.
+    let mut gbp_in_eur = empty_test_ladder();
+    gbp_in_eur.by_date = IndexMap::from([(
+        date!(2025 - 01 - 15),
+        IndexMap::from([(
+            Currency::EUR,
+            IndexMap::from([(CFKind::Fixed, Money::from((200_i64, Currency::GBP)))]),
+        )]),
+    )]);
+    let err = gbp_in_eur
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &curves)
+        .expect_err("EUR bucket holding GBP money must fail");
+    assert!(
+        matches!(&err, finstack_quant_portfolio::Error::InvalidInput(msg) if msg.contains("has currency GBP, expected EUR")),
+        "unexpected error: {err:?}"
+    );
+
+    // Case 2: EUR bucket carrying USD money collapsing to USD (must not short-circuit FX).
+    let mut usd_in_eur = empty_test_ladder();
+    usd_in_eur.by_date = IndexMap::from([(
+        date!(2025 - 01 - 15),
+        IndexMap::from([(
+            Currency::EUR,
+            IndexMap::from([(CFKind::Fixed, Money::from((100_i64, Currency::USD)))]),
+        )]),
+    )]);
+    let err = usd_in_eur
+        .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &curves)
+        .expect_err("EUR bucket holding USD money must fail even when base is USD");
+    assert!(
+        matches!(&err, finstack_quant_portfolio::Error::InvalidInput(msg) if msg.contains("has currency USD, expected EUR")),
+        "unexpected error: {err:?}"
+    );
+}
+
+#[test]
+fn aggregate_full_cashflows_keeps_scale_value_failures_fatal_when_allow_partial_is_true() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = build_test_market_at(as_of);
+
+    let make_bond = || {
+        bond::Bond::fixed(
+            "BOND_001",
+            Money::from((1_000_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate"),
+            as_of,
+            date!(2027 - 01 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("bond")
+    };
+
+    // Case 1: Scaling overflow (-1e6 * 1e24 = -1e30 > Decimal::MAX) must remain fatal.
+    let overflow_pos = Position::new(
+        "POS_OVERFLOW",
+        "ENTITY_A",
+        "BOND_001",
+        Arc::new(make_bond()),
+        1e24,
+        PositionUnit::Units,
+    )
+    .expect("position");
+    let overflow_portfolio = Portfolio::builder("OVERFLOW")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .position(overflow_pos)
+        .build()
+        .expect("portfolio");
+    let overflow_err = aggregate_full_cashflows(&overflow_portfolio, &market, &allow_partial())
+        .expect_err("scaling overflow must remain fatal even under allow_partial");
+    assert!(
+        matches!(
+            overflow_err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::ConversionOverflow
+            ))
+        ),
+        "expected ConversionOverflow, got {overflow_err:?}"
+    );
+
+    // Case 2: Notional(Some(EUR)) on a USD bond must remain fatal under allow_partial.
+    let mismatch_pos = Position::new(
+        "POS_MISMATCH",
+        "ENTITY_A",
+        "BOND_001",
+        Arc::new(make_bond()),
+        1.0,
+        PositionUnit::Notional(Some(Currency::EUR)),
+    )
+    .expect("position");
+    let mismatch_portfolio = Portfolio::builder("MISMATCH")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .position(mismatch_pos)
+        .build()
+        .expect("portfolio");
+    let mismatch_err = aggregate_full_cashflows(&mismatch_portfolio, &market, &allow_partial())
+        .expect_err("Notional currency mismatch must remain fatal even under allow_partial");
+    assert!(
+        matches!(
+            mismatch_err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::CurrencyMismatch {
+                expected: Currency::EUR,
+                actual: Currency::USD
+            })
+        ),
+        "expected CurrencyMismatch, got {mismatch_err:?}"
+    );
+}
+
+#[test]
+fn aggregate_full_cashflows_allow_partial_keeps_schedule_issues_but_aborts_on_overflow() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = build_test_market_at(as_of);
+
+    let make_bond = || {
+        bond::Bond::fixed(
+            "BOND_001",
+            Money::from((1_000_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate"),
+            as_of,
+            date!(2027 - 01 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("bond")
+    };
+    let swap_position = Position::new(
+        "POS_SWAP",
+        "ENTITY_A",
+        "NG-SWAP-2025",
+        Arc::new(CommoditySwap::example().expect("swap example")),
+        1.0,
+        PositionUnit::Units,
+    )
+    .expect("swap position");
+
+    // Valid bond + failing schedule swap under allow_partial succeeds with 1 issue.
+    let partial_ok_portfolio = Portfolio::builder("PARTIAL_OK")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .position(
+            Position::new(
+                "POS_BOND",
+                "ENTITY_A",
+                "BOND_001",
+                Arc::new(make_bond()),
+                1.0,
+                PositionUnit::Units,
+            )
+            .expect("bond position"),
+        )
+        .position(swap_position.clone())
+        .build()
+        .expect("portfolio");
+    let full = aggregate_full_cashflows(&partial_ok_portfolio, &market, &allow_partial())
+        .expect("schedule failure is recoverable under allow_partial");
+    assert_eq!(full.events.len(), 6);
+    assert_eq!(full.issues.len(), 1);
+    assert_eq!(full.issues[0].position_id.as_str(), "POS_SWAP");
+
+    // Failing schedule swap + overflowing bond under allow_partial still aborts fatally.
+    let partial_overflow_portfolio = Portfolio::builder("PARTIAL_OVERFLOW")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .position(swap_position)
+        .position(
+            Position::new(
+                "POS_OVERFLOW",
+                "ENTITY_A",
+                "BOND_001",
+                Arc::new(make_bond()),
+                1e24,
+                PositionUnit::Units,
+            )
+            .expect("overflow bond position"),
+        )
+        .build()
+        .expect("portfolio");
+    let err = aggregate_full_cashflows(&partial_overflow_portfolio, &market, &allow_partial())
+        .expect_err("scaling overflow alongside a schedule failure must abort fatally");
+    assert!(
+        matches!(
+            err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::ConversionOverflow
+            ))
+        ),
+        "expected ConversionOverflow, got {err:?}"
+    );
+}
+
 fn empty_test_ladder() -> PortfolioCashflows {
     PortfolioCashflows {
         events: Vec::new(),
@@ -674,4 +879,637 @@ fn empty_test_ladder() -> PortfolioCashflows {
         issues: Vec::new(),
         fx_collapse_policy: CashflowFxPolicy::CipForward,
     }
+}
+
+fn decimal_money(text: &str, ccy: Currency) -> Money {
+    Money::from_decimal_str(text, ccy).expect("valid decimal money fixture")
+}
+
+#[test]
+fn collapse_to_base_by_date_kind_is_order_invariant_and_handles_offsetting_overflow() {
+    let as_of = date!(2025 - 01 - 01);
+    let future = date!(2026 - 01 - 01);
+    let unit_provider = Arc::new(SimpleFxProvider::new());
+    unit_provider
+        .set_quotes(&[
+            (Currency::EUR, Currency::USD, 1.0),
+            (Currency::GBP, Currency::USD, 1.0),
+        ])
+        .expect("unit FX quotes");
+    let unit_provider: Arc<dyn finstack_quant_core::money::fx::FxProvider> = unit_provider;
+    let spot_market =
+        MarketContext::new().insert_fx(FxMatrix::new(Arc::clone(&unit_provider), None));
+    let no_curves = HashMap::new();
+
+    let cip_flat_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", as_of, 1.0))
+        .expect("USD curve")
+        .insert(flat_discount("EUR-OIS", as_of, 1.0))
+        .expect("EUR curve")
+        .insert(flat_discount("GBP-OIS", as_of, 1.0))
+        .expect("GBP curve")
+        .insert_fx(FxMatrix::new(unit_provider, None));
+    let cip_curves = HashMap::from([
+        (Currency::USD, CurveId::new("USD-OIS")),
+        (Currency::EUR, CurveId::new("EUR-OIS")),
+        (Currency::GBP, CurveId::new("GBP-OIS")),
+    ]);
+
+    let ladder_for = |payment_date: Date, entries: &[(Currency, Money)]| {
+        let mut ladder = empty_test_ladder();
+        let mut per_currency = IndexMap::new();
+        for &(ccy, amount) in entries {
+            per_currency.insert(ccy, IndexMap::from([(CFKind::Fixed, amount)]));
+        }
+        ladder.by_date.insert(payment_date, per_currency);
+        ladder
+    };
+
+    for (payment_date, market, curves) in [
+        (as_of, &spot_market, &no_curves),
+        (future, &cip_flat_market, &cip_curves),
+    ] {
+        // $0.01-scale order invariance: 1e26 + 0.004 + 0.004 rounds once half-even to .01.
+        let cent_expected = decimal_money("100000000000000000000000000.01", Currency::USD);
+        let cent_fwd = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("100000000000000000000000000", Currency::USD),
+                ),
+                (Currency::EUR, decimal_money("0.004", Currency::EUR)),
+                (Currency::GBP, decimal_money("0.004", Currency::GBP)),
+            ],
+        );
+        let cent_rev = ladder_for(
+            payment_date,
+            &[
+                (Currency::GBP, decimal_money("0.004", Currency::GBP)),
+                (Currency::EUR, decimal_money("0.004", Currency::EUR)),
+                (
+                    Currency::USD,
+                    decimal_money("100000000000000000000000000", Currency::USD),
+                ),
+            ],
+        );
+        for ladder in [&cent_fwd, &cent_rev] {
+            let collapsed = ladder
+                .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+                .expect("cent-scale collapse should succeed");
+            assert_eq!(
+                collapsed[&payment_date][&CFKind::Fixed],
+                cent_expected,
+                "payment_date={payment_date}"
+            );
+        }
+
+        // Sub-minor-unit order invariance with foreign sub-minor terms:
+        // 0.000...4 USD + 6.000...2 EUR + 6.000...2 GBP -> 12.000...1 USD.
+        // Any f64 round-trip on foreign spot or forward FX truncates EUR/GBP to 6
+        // and collapses the sum to 12.000...0 USD instead.
+        let sub_minor_expected = decimal_money("12.000000000000000000000000001", Currency::USD);
+        let sub_minor_fwd = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("0.0000000000000000000000000004", Currency::USD),
+                ),
+                (
+                    Currency::EUR,
+                    decimal_money("6.0000000000000000000000000002", Currency::EUR),
+                ),
+                (
+                    Currency::GBP,
+                    decimal_money("6.0000000000000000000000000002", Currency::GBP),
+                ),
+            ],
+        );
+        let sub_minor_rev = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::GBP,
+                    decimal_money("6.0000000000000000000000000002", Currency::GBP),
+                ),
+                (
+                    Currency::EUR,
+                    decimal_money("6.0000000000000000000000000002", Currency::EUR),
+                ),
+                (
+                    Currency::USD,
+                    decimal_money("0.0000000000000000000000000004", Currency::USD),
+                ),
+            ],
+        );
+        for ladder in [&sub_minor_fwd, &sub_minor_rev] {
+            let collapsed = ladder
+                .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+                .expect("sub-minor collapse should succeed");
+            assert_eq!(
+                collapsed[&payment_date][&CFKind::Fixed],
+                sub_minor_expected,
+                "payment_date={payment_date}"
+            );
+        }
+
+        // Exact hedge cancellation beyond 53-bit f64 precision:
+        // [1000000000000000.01 USD, -1000000000000000.01 EUR] @ 1.0 -> exact 0 USD.
+        let hedge_fwd = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("1000000000000000.01", Currency::USD),
+                ),
+                (
+                    Currency::EUR,
+                    decimal_money("-1000000000000000.01", Currency::EUR),
+                ),
+            ],
+        );
+        let hedge_rev = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::EUR,
+                    decimal_money("-1000000000000000.01", Currency::EUR),
+                ),
+                (
+                    Currency::USD,
+                    decimal_money("1000000000000000.01", Currency::USD),
+                ),
+            ],
+        );
+        for ladder in [&hedge_fwd, &hedge_rev] {
+            let collapsed = ladder
+                .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+                .expect("exact hedge cancellation should succeed");
+            assert_eq!(
+                collapsed[&payment_date][&CFKind::Fixed],
+                Money::zero(Currency::USD),
+                "payment_date={payment_date}"
+            );
+        }
+
+        // Offsetting large amounts across currencies: [1e28, 0.01, -1e28] -> 0.01 USD.
+        let one_cent = decimal_money("0.01", Currency::USD);
+        let offset_fwd = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("10000000000000000000000000000", Currency::USD),
+                ),
+                (Currency::EUR, decimal_money("0.01", Currency::EUR)),
+                (
+                    Currency::GBP,
+                    decimal_money("-10000000000000000000000000000", Currency::GBP),
+                ),
+            ],
+        );
+        let offset_alt = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("10000000000000000000000000000", Currency::USD),
+                ),
+                (
+                    Currency::GBP,
+                    decimal_money("-10000000000000000000000000000", Currency::GBP),
+                ),
+                (Currency::EUR, decimal_money("0.01", Currency::EUR)),
+            ],
+        );
+        for ladder in [&offset_fwd, &offset_alt] {
+            let collapsed = ladder
+                .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+                .expect("offsetting collapse should succeed");
+            assert_eq!(
+                collapsed[&payment_date][&CFKind::Fixed],
+                one_cent,
+                "payment_date={payment_date}"
+            );
+        }
+
+        // Transient Decimal::MAX exceedance: [5e28, 5e28, -5e28] -> 5e28 USD.
+        let transient = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("50000000000000000000000000000", Currency::USD),
+                ),
+                (
+                    Currency::EUR,
+                    decimal_money("50000000000000000000000000000", Currency::EUR),
+                ),
+                (
+                    Currency::GBP,
+                    decimal_money("-50000000000000000000000000000", Currency::GBP),
+                ),
+            ],
+        );
+        let transient_collapsed = transient
+            .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+            .expect("transient collapse exceedance should cancel");
+        assert_eq!(
+            transient_collapsed[&payment_date][&CFKind::Fixed],
+            decimal_money("50000000000000000000000000000", Currency::USD),
+            "payment_date={payment_date}"
+        );
+
+        // Unhedged [1e28, 0.01] must reject with ConversionOverflow.
+        let unhedged = ladder_for(
+            payment_date,
+            &[
+                (
+                    Currency::USD,
+                    decimal_money("10000000000000000000000000000", Currency::USD),
+                ),
+                (Currency::EUR, decimal_money("0.01", Currency::EUR)),
+            ],
+        );
+        let overflow_err = unhedged
+            .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+            .expect_err("unhedged 1e28 + 0.01 must fail");
+        assert!(
+            matches!(
+                overflow_err,
+                finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::ConversionOverflow
+                ))
+            ),
+            "payment_date={payment_date}: expected ConversionOverflow, got {overflow_err:?}"
+        );
+    }
+
+    // Nonzero decimal underflow (1e-28 EUR @ 0.1 = 1e-29 USD) must fail closed
+    // identically on both payment_date == as_of and payment_date > as_of.
+    let tenth_provider = Arc::new(SimpleFxProvider::new());
+    tenth_provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 0.1)])
+        .expect("0.1 FX quote");
+    let tenth_provider: Arc<dyn finstack_quant_core::money::fx::FxProvider> = tenth_provider;
+    let tenth_spot_market =
+        MarketContext::new().insert_fx(FxMatrix::new(Arc::clone(&tenth_provider), None));
+    let tenth_cip_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", as_of, 1.0))
+        .expect("USD curve")
+        .insert(flat_discount("EUR-OIS", as_of, 1.0))
+        .expect("EUR curve")
+        .insert_fx(FxMatrix::new(tenth_provider, None));
+    let eur_usd_ois = HashMap::from([
+        (Currency::USD, CurveId::new("USD-OIS")),
+        (Currency::EUR, CurveId::new("EUR-OIS")),
+    ]);
+    for (payment_date, market, curves) in [
+        (as_of, &tenth_spot_market, &no_curves),
+        (future, &tenth_cip_market, &eur_usd_ois),
+    ] {
+        let tiny_ladder = ladder_for(
+            payment_date,
+            &[(
+                Currency::EUR,
+                decimal_money("0.0000000000000000000000000001", Currency::EUR),
+            )],
+        );
+        let underflow_err = tiny_ladder
+            .collapse_to_base_by_date_kind(market, Currency::USD, as_of, curves)
+            .expect_err("1e-28 EUR at FX 0.1 must fail with DecimalUnderflow");
+        assert!(
+            matches!(
+                underflow_err,
+                finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::DecimalUnderflow
+                ))
+            ),
+            "payment_date={payment_date}: expected DecimalUnderflow, got {underflow_err:?}"
+        );
+    }
+
+    // Non-unit CIP forward rate (1.25 * (0.96 / 0.80) = 1.5) cancelling 21-digit
+    // EUR cashflow against offsetting USD cashflow: 1e18.01 * 1.5 - 1.5e18 = 0.015 USD.
+    let cip_15_provider = Arc::new(SimpleFxProvider::new());
+    cip_15_provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+        .expect("1.25 FX quote");
+    let cip_15_market = MarketContext::new()
+        .insert(flat_discount("EUR-OIS", as_of, 0.96))
+        .expect("EUR curve")
+        .insert(flat_discount("USD-OIS", as_of, 0.80))
+        .expect("USD curve")
+        .insert_fx(FxMatrix::new(cip_15_provider, None));
+    let cip_15_fwd = ladder_for(
+        future,
+        &[
+            (
+                Currency::EUR,
+                decimal_money("1000000000000000000.01", Currency::EUR),
+            ),
+            (
+                Currency::USD,
+                decimal_money("-1500000000000000000", Currency::USD),
+            ),
+        ],
+    );
+    let cip_15_rev = ladder_for(
+        future,
+        &[
+            (
+                Currency::USD,
+                decimal_money("-1500000000000000000", Currency::USD),
+            ),
+            (
+                Currency::EUR,
+                decimal_money("1000000000000000000.01", Currency::EUR),
+            ),
+        ],
+    );
+    let expected_cip_15 = decimal_money("0.015", Currency::USD);
+    for ladder in [&cip_15_fwd, &cip_15_rev] {
+        let collapsed = ladder
+            .collapse_to_base_by_date_kind(&cip_15_market, Currency::USD, as_of, &eur_usd_ois)
+            .expect("non-unit CIP forward multi-term collapse should succeed");
+        assert_eq!(collapsed[&future][&CFKind::Fixed], expected_cip_15);
+    }
+
+    // Bucket-currency validation still runs before final reduction.
+    let mut corrupted = ladder_for(
+        as_of,
+        &[
+            (
+                Currency::USD,
+                decimal_money("10000000000000000000000000000", Currency::USD),
+            ),
+            (Currency::EUR, decimal_money("0.01", Currency::EUR)),
+        ],
+    );
+    corrupted.by_date[&as_of].insert(
+        Currency::GBP,
+        IndexMap::from([(CFKind::Fixed, Money::from((5_i64, Currency::JPY)))]),
+    );
+    let corrupt_err = corrupted
+        .collapse_to_base_by_date_kind(&spot_market, Currency::USD, as_of, &no_curves)
+        .expect_err("corrupted bucket currency must fail before reduction");
+    assert!(
+        matches!(&corrupt_err, finstack_quant_portfolio::Error::InvalidInput(msg) if msg.contains("has currency JPY, expected GBP")),
+        "unexpected error: {corrupt_err:?}"
+    );
+}
+
+#[test]
+fn net_in_currency_by_date_is_order_invariant_and_rejects_unhedged_overflow() {
+    let pay_date = date!(2025 - 06 - 15);
+    let ladder_for = |entries: &[(CFKind, &str)]| {
+        let mut ladder = empty_test_ladder();
+        let per_kind: IndexMap<CFKind, Money> = entries
+            .iter()
+            .map(|&(kind, amount)| (kind, decimal_money(amount, Currency::USD)))
+            .collect();
+        ladder
+            .by_date
+            .insert(pay_date, IndexMap::from([(Currency::USD, per_kind)]));
+        ladder
+    };
+
+    // Offsetting [1e28, 0.01, -1e28] -> exact 0.01 in both orders.
+    let offset_fwd = ladder_for(&[
+        (CFKind::Fixed, "10000000000000000000000000000"),
+        (CFKind::Fee, "0.01"),
+        (CFKind::Notional, "-10000000000000000000000000000"),
+    ]);
+    let offset_rev = ladder_for(&[
+        (CFKind::Notional, "-10000000000000000000000000000"),
+        (CFKind::Fee, "0.01"),
+        (CFKind::Fixed, "10000000000000000000000000000"),
+    ]);
+    for ladder in [&offset_fwd, &offset_rev] {
+        assert_eq!(
+            ladder
+                .net_in_currency_by_date(Currency::USD)
+                .expect("offsetting net should succeed"),
+            vec![(pay_date, 0.01)]
+        );
+    }
+
+    // Multi-scale offsetting [1e28, 1e16, 0.01, -1e28, -1e16] -> exact 0.01 in both orders
+    // (a single f64 Neumaier accumulator returns 0.010009765625 instead of 0.01).
+    let multiscale_fwd = ladder_for(&[
+        (CFKind::Fixed, "10000000000000000000000000000"),
+        (CFKind::Fee, "10000000000000000"),
+        (CFKind::Notional, "0.01"),
+        (CFKind::Amortization, "-10000000000000000000000000000"),
+        (CFKind::PrePayment, "-10000000000000000"),
+    ]);
+    let multiscale_rev = ladder_for(&[
+        (CFKind::PrePayment, "-10000000000000000"),
+        (CFKind::Amortization, "-10000000000000000000000000000"),
+        (CFKind::Notional, "0.01"),
+        (CFKind::Fee, "10000000000000000"),
+        (CFKind::Fixed, "10000000000000000000000000000"),
+    ]);
+    for ladder in [&multiscale_fwd, &multiscale_rev] {
+        assert_eq!(
+            ladder
+                .net_in_currency_by_date(Currency::USD)
+                .expect("multi-scale offsetting net should preserve 0.01"),
+            vec![(pay_date, 0.01)]
+        );
+    }
+
+    // Cent-scale order invariance (both representable in f64 at 1e13 and large 1e26).
+    let cent_1e13_fwd = ladder_for(&[
+        (CFKind::Fixed, "10000000000000"),
+        (CFKind::Fee, "0.004"),
+        (CFKind::Notional, "0.004"),
+    ]);
+    let cent_1e13_rev = ladder_for(&[
+        (CFKind::Notional, "0.004"),
+        (CFKind::Fee, "0.004"),
+        (CFKind::Fixed, "10000000000000"),
+    ]);
+    for ladder in [&cent_1e13_fwd, &cent_1e13_rev] {
+        assert_eq!(
+            ladder
+                .net_in_currency_by_date(Currency::USD)
+                .expect("1e13 cent-scale net"),
+            vec![(pay_date, 10_000_000_000_000.008)]
+        );
+    }
+
+    let cent_1e26_fwd = ladder_for(&[
+        (CFKind::Fixed, "100000000000000000000000000"),
+        (CFKind::Fee, "0.004"),
+        (CFKind::Notional, "0.004"),
+    ]);
+    let cent_1e26_rev = ladder_for(&[
+        (CFKind::Notional, "0.004"),
+        (CFKind::Fee, "0.004"),
+        (CFKind::Fixed, "100000000000000000000000000"),
+    ]);
+    for ladder in [&cent_1e26_fwd, &cent_1e26_rev] {
+        assert_eq!(
+            ladder
+                .net_in_currency_by_date(Currency::USD)
+                .expect("1e26 cent-scale net"),
+            vec![(pay_date, 1e26)]
+        );
+    }
+
+    // Transient Decimal::MAX exceedance: [5e28, 5e28, -5e28] -> 5e28.
+    let transient = ladder_for(&[
+        (CFKind::Fixed, "50000000000000000000000000000"),
+        (CFKind::Fee, "50000000000000000000000000000"),
+        (CFKind::Notional, "-50000000000000000000000000000"),
+    ]);
+    assert_eq!(
+        transient
+            .net_in_currency_by_date(Currency::USD)
+            .expect("transient exceedance should cancel"),
+        vec![(pay_date, 5e28)]
+    );
+
+    // Unhedged [1e28, 0.01] must reject with ConversionOverflow instead of silently losing 0.01.
+    let unhedged = ladder_for(&[
+        (CFKind::Fixed, "10000000000000000000000000000"),
+        (CFKind::Fee, "0.01"),
+    ]);
+    let err = unhedged
+        .net_in_currency_by_date(Currency::USD)
+        .expect_err("unhedged 1e28 + 0.01 must overflow");
+    assert!(
+        matches!(
+            err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::ConversionOverflow
+            ))
+        ),
+        "expected ConversionOverflow, got {err:?}"
+    );
+}
+
+#[test]
+fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_overflow() {
+    let as_of = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let maturity_paid = date!(2027 - 01 - 04);
+    let market = build_test_market_at(as_of);
+
+    let zero_coupon_position = |pos_id: &str, bond_id: &str, notional: &str, qty: f64| {
+        let inst = bond::Bond::fixed(
+            bond_id,
+            decimal_money(notional, Currency::USD),
+            finstack_quant_core::types::Rate::from_decimal(0.0).expect("zero rate"),
+            as_of,
+            maturity,
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("zero-coupon bond");
+        Position::new(
+            pos_id,
+            "ENTITY_A",
+            bond_id,
+            Arc::new(inst),
+            qty,
+            PositionUnit::Units,
+        )
+        .expect("position")
+    };
+
+    let build_portfolio = |id: &str, specs: &[(&str, &str, &str, f64)]| {
+        let mut builder = Portfolio::builder(id)
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("ENTITY_A"));
+        for &(pos_id, bond_id, notional, qty) in specs {
+            builder = builder.position(zero_coupon_position(pos_id, bond_id, notional, qty));
+        }
+        builder.build().expect("portfolio")
+    };
+
+    // $0.01-scale order invariance across 3 positions: [1e26, 0.004, 0.004] -> .01.
+    let cent_specs_fwd = [
+        ("P0", "B0", "100000000000000000000000000", 1.0),
+        ("P1", "B1", "0.004", 1.0),
+        ("P2", "B2", "0.004", 1.0),
+    ];
+    let cent_specs_rev = [cent_specs_fwd[2], cent_specs_fwd[1], cent_specs_fwd[0]];
+    for specs in [&cent_specs_fwd, &cent_specs_rev] {
+        let portfolio = build_portfolio("CENT_CF", specs);
+        let ladder = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
+            .expect("cent-scale cashflow aggregation");
+        assert_eq!(
+            ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
+            decimal_money("-100000000000000000000000000.01", Currency::USD)
+        );
+        assert_eq!(
+            ladder.by_date[&maturity_paid][&Currency::USD][&CFKind::Notional],
+            decimal_money("100000000000000000000000000.01", Currency::USD)
+        );
+    }
+
+    // Offsetting large positions: [1e28, 0.01, -1e28] -> +/-0.01 USD regardless of order.
+    let offset_fwd = [
+        ("P_POS", "B_POS", "10000000000000000000000000000", 1.0),
+        ("P_CENT", "B_CENT", "0.01", 1.0),
+        ("P_NEG", "B_NEG", "10000000000000000000000000000", -1.0),
+    ];
+    let offset_alt = [offset_fwd[0], offset_fwd[2], offset_fwd[1]];
+    for specs in [&offset_fwd, &offset_alt] {
+        let portfolio = build_portfolio("OFFSET_CF", specs);
+        let ladder = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
+            .expect("offsetting cashflow aggregation");
+        assert_eq!(
+            ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
+            decimal_money("-0.01", Currency::USD)
+        );
+        assert_eq!(
+            ladder.by_date[&maturity_paid][&Currency::USD][&CFKind::Notional],
+            decimal_money("0.01", Currency::USD)
+        );
+    }
+
+    // Transient Decimal::MAX exceedance: [5e28, 5e28, -5e28] -> +/-5e28 USD.
+    let transient = build_portfolio(
+        "TRANSIENT_CF",
+        &[
+            ("P0", "B0", "50000000000000000000000000000", 1.0),
+            ("P1", "B1", "50000000000000000000000000000", 1.0),
+            ("P2", "B2", "50000000000000000000000000000", -1.0),
+        ],
+    );
+    let transient_ladder = aggregate_full_cashflows(&transient, &market, &fail_closed())
+        .expect("transient cashflow exceedance should cancel");
+    assert_eq!(
+        transient_ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
+        decimal_money("-50000000000000000000000000000", Currency::USD)
+    );
+    assert_eq!(
+        transient_ladder.by_date[&maturity_paid][&Currency::USD][&CFKind::Notional],
+        decimal_money("50000000000000000000000000000", Currency::USD)
+    );
+
+    // Unhedged [1e28, 0.01] must reject with ConversionOverflow.
+    let unhedged = build_portfolio(
+        "UNHEDGED_CF",
+        &[
+            ("P_POS", "B_POS", "10000000000000000000000000000", 1.0),
+            ("P_CENT", "B_CENT", "0.01", 1.0),
+        ],
+    );
+    let err = aggregate_full_cashflows(&unhedged, &market, &fail_closed())
+        .expect_err("unhedged 1e28 + 0.01 cashflows must overflow");
+    assert!(
+        matches!(
+            err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::ConversionOverflow
+            ))
+        ),
+        "expected ConversionOverflow, got {err:?}"
+    );
 }

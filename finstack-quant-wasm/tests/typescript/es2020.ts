@@ -740,3 +740,14 @@ core.PriceCurve.fromDates({
 core.PriceCurve.fromDates('P', '2025-01-02', [], 'price', 'act_365f', 'linear', 'flat');
 // @ts-expect-error The typed periodic frequency is numeric.
 discountSource.zeroRate(1, { periodic: '2' });
+
+declare const typedBook: ReturnType<typeof portfolio.Portfolio.fromSpec>;
+declare const typedConfig: InstanceType<typeof core.FinstackConfig>;
+portfolio.primitiveExposures(typedBook, typedMarket, [], typedConfig);
+portfolio.primitiveExposures(typedBook, typedMarket, [], null);
+// @ts-expect-error primitiveExposures requires a FinstackConfig handle, not a plain object.
+portfolio.primitiveExposures(typedBook, typedMarket, [], {});
+// @ts-expect-error SectorPeriod requires portfolio_weight and benchmark_weight.
+portfolio.brinsonFachler([{ sector: 'A' }], '{}');
+// @ts-expect-error TwrrPeriod requires end, beginning_market_value, and ending_market_value.
+portfolio.twrrModifiedDietz({ start: '2025-01-01' });

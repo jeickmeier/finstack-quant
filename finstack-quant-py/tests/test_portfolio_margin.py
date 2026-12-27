@@ -312,6 +312,43 @@ def test_frtb_wire_roundtrip_preserves_nested_types_and_quote_coordinates() -> N
         assert json.loads(decoded.to_json()) == wire
         assert json.loads(restored.to_json()) == wire
 
+    assert target.risk_currency == "USD"
+    assert target.risk_curve_id == "USD-OIS"
+    assert target.vertex == "1Y"
+    assert target.source == {"kind": "discount", "curve_id": "USD-OIS"}
+    assert target.quote == {"quote_id": "USD-OIS-1Y", "pillar_date": "2026-01-05"}
+
+    assert classification.issuer == "CORP"
+    assert classification.currency == "USD"
+    assert classification.seniority == "senior"
+    assert classification.bucket == 5
+    assert classification.source_id == "issuer-review"
+    assert classification.as_of == date.fromisoformat(AS_OF)
+
+    assert source.curve_id == "CORP-HAZARD"
+    assert source.classification.to_json() == classification.to_json()
+    assert source.vertices == {"1Y": {"quote_id": "CORP-1Y", "pillar_date": "2026-01-05"}}
+
+    assert len(authored.girr_targets) == 1
+    assert authored.girr_targets[0].to_json() == target.to_json()
+    assert len(authored.csr_sources) == 1
+    assert authored.csr_sources[0].to_json() == source.to_json()
+
+    expected_cols = report.sensitivities.to_arrow().column_names()
+    for delta in (report.girr, report.csr):
+        assert delta.portfolio_id == "empty-frtb"
+        assert isinstance(delta.market_hash, str)
+        assert len(delta.market_hash) > 0
+        assert isinstance(delta.pricing_hash, str)
+        assert len(delta.pricing_hash) > 0
+        assert delta.quote_risk == []
+    assert report.csr.sources == []
+    for tabular in (report, report.girr, report.csr):
+        assert tabular.to_arrow().column_names() == expected_cols
+        assert list(tabular.to_pandas().columns) == expected_cols
+        assert tabular.to_polars().columns == expected_cols
+        assert tabular.to_pyarrow().column_names == expected_cols
+
 
 # A margined position, priced and converted to base
 

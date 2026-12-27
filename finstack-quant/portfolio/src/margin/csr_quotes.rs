@@ -1,5 +1,5 @@
-use super::regulatory_quotes::RegulatoryQuoteReprice;
-use crate::valuation::{PortfolioValuationOptions, RequestedMetrics, value_portfolio_at};
+use super::regulatory_quotes::{RegulatoryQuoteReprice, diff_reprice_rows};
+use crate::evaluation::{EvaluationProfile, PortfolioEvaluationPlan, PositionExecution};
 use crate::{Error, Portfolio, Result};
 use finstack_quant_calibration::api::schema::HazardCurveParams;
 use finstack_quant_calibration::quotes::{CdsQuote, Pillar};
@@ -18,6 +18,7 @@ use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, RecalibrationProvider,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 const CSR_VERTICES: [&str; 5] = ["0.5Y", "1Y", "3Y", "5Y", "10Y"];
@@ -230,6 +231,37 @@ fn check_vertex(vertex: &str, quote: &CdsQuote, source: &CsrQuoteSource) -> Resu
     Ok(())
 }
 
+/// Build an `O(k)` portfolio containing only the live CDS positions exposed to
+/// one issuer curve, preserving shared `Arc<dyn Instrument>` pointers for lot
+/// deduplication while dropping unexposed positions and book hierarchies.
+fn subset_portfolio(
+    portfolio: &Portfolio,
+    positions: &[(usize, &crate::types::PositionId)],
+) -> Result<Portfolio> {
+    let mut builder = Portfolio::builder(portfolio.id.clone())
+        .base_currency(portfolio.base_currency)
+        .as_of(portfolio.as_of);
+    let mut seen_entities = finstack_quant_core::FxHashSet::default();
+    for &(index, _) in positions {
+        let position = portfolio.positions.get(index).ok_or_else(|| {
+            Error::invalid_input("Exposed CSR position index is outside the portfolio")
+        })?;
+        if seen_entities.insert(&position.entity_id) {
+            let entity = portfolio.entities.get(&position.entity_id).ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "Missing entity '{}' for position '{}'",
+                    position.entity_id, position.position_id
+                ))
+            })?;
+            builder = builder.entity(entity.clone());
+        }
+        let mut subset_position = position.clone();
+        subset_position.book_id = None;
+        builder = builder.position(subset_position);
+    }
+    builder.build()
+}
+
 /// Position reprices at an exact issuer credit spread vertex.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CsrQuoteRisk {
@@ -332,8 +364,7 @@ pub fn csr_quote_delta(
     }
 
     let mut seen = finstack_quant_core::FxHashSet::default();
-    let mut sensitivities = FrtbSensitivities::new(portfolio.base_currency);
-    let mut quote_risk = Vec::new();
+    let mut prepared_sources = Vec::with_capacity(sources.len());
     for source in sources {
         if !seen.insert(source.curve_id.as_str()) {
             return Err(Error::invalid_input(format!(
@@ -348,50 +379,104 @@ pub fn csr_quote_delta(
             ))
         })?;
         let prepared = PreparedCsrQuotes::new(source, &market, date, &provider)?;
-        let center_market =
-            prepared.market(&provider, HazardRecalibrationAction::SpreadRiskCenterReplay)?;
-        let center = value_portfolio_at(
-            portfolio,
-            &center_market,
-            pricing,
-            &PortfolioValuationOptions {
-                strict_risk: true,
-                metrics: RequestedMetrics::Only(Vec::new()),
+        let subset = subset_portfolio(portfolio, positions)?;
+        prepared_sources.push((source, positions.as_slice(), prepared, subset));
+    }
+
+    let mut sensitivities = FrtbSensitivities::new(portfolio.base_currency);
+    let mut quote_risk = Vec::with_capacity(prepared_sources.len() * CSR_VERTICES.len());
+
+    if !prepared_sources.is_empty() {
+        let mut recalibration_jobs =
+            Vec::with_capacity(prepared_sources.len() * (1 + CSR_VERTICES.len()));
+        for (source_index, (_, _, prepared, _)) in prepared_sources.iter().enumerate() {
+            recalibration_jobs.push((
+                source_index,
+                HazardRecalibrationAction::SpreadRiskCenterReplay,
+            ));
+            for &(_, quote_index) in &prepared.indices {
+                recalibration_jobs.push((
+                    source_index,
+                    HazardRecalibrationAction::ExactQuoteIndexBump {
+                        quote_index,
+                        bump_bp: 1.0,
+                    },
+                ));
+            }
+        }
+
+        let recalibrated_markets = finstack_quant_core::parallel::try_map_ordered(
+            &recalibration_jobs,
+            |(source_index, action)| {
+                let prepared = prepared_sources
+                    .get(*source_index)
+                    .map(|(_, _, prepared, _)| prepared)
+                    .ok_or_else(|| {
+                        Error::invalid_input("CSR recalibration job source index out of range")
+                    })?;
+                prepared.market(&provider, action.clone())
             },
-            date,
         )?;
 
-        for &(vertex, quote_index) in &prepared.indices {
-            let shocked_market = prepared.market(
-                &provider,
-                HazardRecalibrationAction::ExactQuoteIndexBump {
-                    quote_index,
-                    bump_bp: 1.0,
-                },
+        let mut plan = PortfolioEvaluationPlan::new(pricing);
+        let profile = EvaluationProfile::strict_metrics(&[]);
+        let mut eval_plan = Vec::with_capacity(prepared_sources.len());
+        let mut markets_iter = recalibrated_markets.into_iter();
+        for (source, positions, prepared, subset) in prepared_sources {
+            let portfolio_state = plan.register_portfolio(Cow::Owned(subset));
+            let center_market = markets_iter
+                .next()
+                .ok_or_else(|| Error::invalid_input("Missing recalibrated CSR center market"))?;
+            let center_market_state = plan.register_market(Cow::Owned(center_market), date);
+            let center_eval = plan.register_evaluation(
+                center_market_state,
+                portfolio_state,
+                profile.clone(),
+                PositionExecution::Auto,
             )?;
-            let reprices = super::regulatory_quotes::reprice_rows(
-                portfolio,
-                &shocked_market,
-                pricing,
-                &center,
-                positions,
-            )?;
-            for position in &reprices {
-                sensitivities.add_csr_nonsec_delta(
-                    &source.classification.issuer,
-                    source.classification.bucket,
-                    vertex,
-                    source.curve_id.as_str(),
-                    position.pnl_base_per_pp,
-                );
+
+            let mut vertex_evals = Vec::with_capacity(prepared.indices.len());
+            for (vertex, _) in prepared.indices {
+                let shocked_market = markets_iter.next().ok_or_else(|| {
+                    Error::invalid_input("Missing recalibrated CSR vertex market")
+                })?;
+                let shocked_market_state = plan.register_market(Cow::Owned(shocked_market), date);
+                let shocked_eval = plan.register_evaluation(
+                    shocked_market_state,
+                    portfolio_state,
+                    profile.clone(),
+                    PositionExecution::Auto,
+                )?;
+                vertex_evals.push((vertex, shocked_eval));
             }
-            quote_risk.push(CsrQuoteRisk {
-                curve_id: source.curve_id.clone(),
-                vertex: vertex.into(),
-                positions: reprices,
-            });
+            eval_plan.push((source, positions, center_eval, vertex_evals));
+        }
+
+        let outcome = plan.execute();
+        for (source, positions, center_eval, vertex_evals) in eval_plan {
+            let center = outcome.get(center_eval)?;
+            for (vertex, shocked_eval) in vertex_evals {
+                let shocked = outcome.get(shocked_eval)?;
+                let reprices =
+                    diff_reprice_rows(portfolio.base_currency, center, shocked, positions)?;
+                for position in &reprices {
+                    sensitivities.add_csr_nonsec_delta(
+                        &source.classification.issuer,
+                        source.classification.bucket,
+                        vertex,
+                        source.curve_id.as_str(),
+                        position.pnl_base_per_pp,
+                    );
+                }
+                quote_risk.push(CsrQuoteRisk {
+                    curve_id: source.curve_id.clone(),
+                    vertex: vertex.into(),
+                    positions: reprices,
+                });
+            }
         }
     }
+
     sensitivities.validate()?;
     Ok(CsrQuoteDelta {
         as_of: date,
@@ -597,9 +682,9 @@ mod tests {
         assert!(csr_quote_delta(&portfolio, &market, &config, &[source]).is_err());
     }
 
-    /// S10 (audit F3-2): an issuer curve calibrated with a 4Y quote, which is
-    /// no CSR vertex, holds 4Y fixed in every vertex bump, so spread risk near
-    /// 4Y appears in no CSR row. The source must be rejected.
+    /// An issuer curve calibrated with a 4Y quote, which is no CSR vertex,
+    /// holds 4Y fixed in every vertex bump, so spread risk near 4Y appears in
+    /// no CSR row. The source must be rejected.
     #[test]
     fn off_vertex_cds_quote_is_rejected() {
         let as_of = date!(2024 - 03 - 20);
@@ -655,5 +740,402 @@ mod tests {
         let error = csr_quote_delta(&portfolio, &market, &FinstackConfig::default(), &[source])
             .expect_err("the 4Y quote has no CSR vertex");
         assert!(error.to_string().contains("4Y"), "{error}");
+    }
+
+    fn fit_issuer(as_of: Date, entity: &str, curve_id: &str, spreads: [f64; 5]) -> MarketContext {
+        let terms = [
+            ("0.5Y", 6, TenorUnit::Months, spreads[0]),
+            ("1Y", 1, TenorUnit::Years, spreads[1]),
+            ("3Y", 3, TenorUnit::Years, spreads[2]),
+            ("5Y", 5, TenorUnit::Years, spreads[3]),
+            ("10Y", 10, TenorUnit::Years, spreads[4]),
+        ];
+        let quote_ids: Vec<QuoteId> = terms.iter().map(|(name, ..)| QuoteId::new(*name)).collect();
+        let market_data = terms
+            .into_iter()
+            .map(|(name, count, unit, spread_bp)| {
+                MarketDatum::CdsQuote(CdsQuote::CdsParSpread {
+                    id: QuoteId::new(name),
+                    entity: entity.into(),
+                    convention: CdsConventionKey {
+                        currency: Currency::USD,
+                        doc_clause: CdsDocClause::IsdaNa,
+                    },
+                    pillar: Pillar::Tenor(Tenor::new(count, unit).expect("valid tenor")),
+                    spread_bp,
+                    recovery_rate: 0.40,
+                })
+            })
+            .collect();
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.81), (10.0, 0.65)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("USD discount curve");
+        let plan = CalibrationPlan {
+            id: format!("csr-{entity}"),
+            description: None,
+            settings: Default::default(),
+            quote_sets: [("issuer".into(), quote_ids)].into_iter().collect(),
+            steps: vec![CalibrationStep {
+                id: "hazard".into(),
+                quote_set: "issuer".into(),
+                params: StepParams::Hazard(HazardCurveParams {
+                    curve_id: curve_id.into(),
+                    entity: entity.into(),
+                    seniority: Seniority::Senior,
+                    currency: Currency::USD,
+                    base_date: as_of,
+                    discount_curve_id: "USD-OIS".into(),
+                    recovery_rate: 0.40,
+                    notional: 1.0,
+                    method: CalibrationMethod::Bootstrap,
+                    doc_clause: Some("isda_na".into()),
+                    cds_valuation_convention: None,
+                }),
+            }],
+        };
+        let envelope = CalibrationEnvelope::new(
+            plan,
+            market_data,
+            vec![PriorMarketObject::DiscountCurve(discount)],
+        );
+        MarketContext::try_from(calibrate(&envelope).expect("execution").result.final_market)
+            .expect("market")
+    }
+
+    fn csr_source_for(
+        market: &MarketContext,
+        as_of: Date,
+        entity: &str,
+        curve_id: &str,
+        bucket: u8,
+    ) -> CsrQuoteSource {
+        let hazard = market.get_hazard(curve_id).expect("issuer hazard curve");
+        let vertices = CachedRecalibrationProvider::default()
+            .hazard_spread_risk_buckets(&hazard)
+            .expect("risk bindings")
+            .into_iter()
+            .map(|quote| {
+                (
+                    quote.quote_id.clone(),
+                    CalibrationQuoteCoordinate {
+                        quote_id: quote.quote_id,
+                        pillar_date: quote.pillar_date,
+                    },
+                )
+            })
+            .collect();
+        CsrQuoteSource {
+            curve_id: curve_id.into(),
+            classification: CsrQuoteClassification {
+                issuer: entity.into(),
+                currency: Currency::USD,
+                seniority: Seniority::Senior,
+                bucket,
+                source_id: "issuer-classification-review".into(),
+                as_of,
+            },
+            vertices,
+        }
+    }
+
+    #[test]
+    fn multi_issuer_csr_skips_unexposed_positions_and_preserves_order_and_strict_credit_admission()
+    {
+        use crate::book::Book;
+        use finstack_quant_core::math::Compounding;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_valuations::instruments::equity::spot::Equity;
+        use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+
+        let as_of = date!(2024 - 03 - 20);
+        let market_a = fit_issuer(
+            as_of,
+            "CORP",
+            "CORP-HAZARD",
+            [80.0, 85.0, 95.0, 105.0, 115.0],
+        );
+        let market_b = fit_issuer(
+            as_of,
+            "CORP_B",
+            "CORP_B-HAZARD",
+            [120.0, 130.0, 145.0, 160.0, 175.0],
+        );
+        let combined_market = market_a
+            .insert(
+                market_b
+                    .get_hazard("CORP_B-HAZARD")
+                    .expect("issuer B hazard")
+                    .as_ref()
+                    .clone(),
+            )
+            .expect("combined market");
+
+        let source_a = csr_source_for(&combined_market, as_of, "CORP", "CORP-HAZARD", 5);
+        let source_b = csr_source_for(&combined_market, as_of, "CORP_B", "CORP_B-HAZARD", 6);
+
+        let cds_a = CreditDefaultSwap::example().expect("CDS A");
+        let mut cds_b = CreditDefaultSwap::example().expect("CDS B");
+        cds_b.id = "CDS-CORP-B".into();
+        cds_b.protection_leg.credit_curve_id = "CORP_B-HAZARD".into();
+
+        let mut expired_cds = CreditDefaultSwap::example().expect("expired CDS");
+        expired_cds.id = "CDS-EXPIRED".into();
+        expired_cds.premium_leg.end = as_of;
+
+        // Unexposed equity whose spot price is intentionally absent from `combined_market`.
+        let unpriced_equity = Equity::new("UNPRICED-EQ", "NO_SPOT", Currency::USD, "MISSING-DISC")
+            .with_spot_id("MISSING-SPOT");
+        // Unexposed rate-only bond whose discount curve is also absent from `combined_market`.
+        let unpriced_bond = Bond::zero_coupon(
+            "UNPRICED-BOND",
+            Money::from((100_000_i64, Currency::USD)),
+            as_of,
+            date!(2026 - 03 - 20),
+            Compounding::Continuous,
+            "MISSING-RATE-CURVE",
+        )
+        .expect("rate bond");
+
+        let mut credit_book = Book::new("CREDIT-BOOK", Some("Credit Trading".to_string()));
+        credit_book.add_position("SHORT-A".into());
+        credit_book.add_position("LONG-B".into());
+        credit_book.add_position("ZERO-A".into());
+        credit_book.add_position("EXPIRED-A".into());
+        credit_book.add_position("UNPRICED-EQ".into());
+        credit_book.add_position("UNPRICED-BOND".into());
+
+        let mixed_portfolio = Portfolio::builder("mixed-csr")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("CREDIT"))
+            .book(credit_book)
+            .position(
+                Position::new(
+                    "SHORT-A",
+                    "CREDIT",
+                    cds_a.id().to_owned(),
+                    Arc::new(cds_a.clone()),
+                    -2.0,
+                    PositionUnit::Units,
+                )
+                .expect("short A")
+                .with_book("CREDIT-BOOK"),
+            )
+            .position(
+                Position::new(
+                    "LONG-B",
+                    "CREDIT",
+                    cds_b.id().to_owned(),
+                    Arc::new(cds_b.clone()),
+                    1.5,
+                    PositionUnit::Units,
+                )
+                .expect("long B")
+                .with_book("CREDIT-BOOK"),
+            )
+            .position(
+                Position::new(
+                    "ZERO-A",
+                    "CREDIT",
+                    cds_a.id().to_owned(),
+                    Arc::new(cds_a.clone()),
+                    0.0,
+                    PositionUnit::Units,
+                )
+                .expect("zero A")
+                .with_book("CREDIT-BOOK"),
+            )
+            .position(
+                Position::new(
+                    "EXPIRED-A",
+                    "CREDIT",
+                    expired_cds.id().to_owned(),
+                    Arc::new(expired_cds),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("expired A")
+                .with_book("CREDIT-BOOK"),
+            )
+            .position(
+                Position::new(
+                    "UNPRICED-EQ",
+                    "CREDIT",
+                    unpriced_equity.id().to_owned(),
+                    Arc::new(unpriced_equity),
+                    10.0,
+                    PositionUnit::Units,
+                )
+                .expect("unpriced eq")
+                .with_book("CREDIT-BOOK"),
+            )
+            .position(
+                Position::new(
+                    "UNPRICED-BOND",
+                    "CREDIT",
+                    unpriced_bond.id().to_owned(),
+                    Arc::new(unpriced_bond),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("unpriced bond")
+                .with_book("CREDIT-BOOK"),
+            )
+            .build()
+            .expect("mixed portfolio");
+
+        let config = FinstackConfig::default();
+        let combined = csr_quote_delta(
+            &mixed_portfolio,
+            &combined_market,
+            &config,
+            &[source_a.clone(), source_b.clone()],
+        )
+        .expect("unexposed broken positions must be skipped cleanly");
+
+        assert_eq!(combined.quote_risk.len(), 10);
+        let keys: Vec<(&str, &str)> = combined
+            .quote_risk
+            .iter()
+            .map(|r| (r.curve_id.as_str(), r.vertex.as_str()))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                ("CORP-HAZARD", "0.5Y"),
+                ("CORP-HAZARD", "1Y"),
+                ("CORP-HAZARD", "3Y"),
+                ("CORP-HAZARD", "5Y"),
+                ("CORP-HAZARD", "10Y"),
+                ("CORP_B-HAZARD", "0.5Y"),
+                ("CORP_B-HAZARD", "1Y"),
+                ("CORP_B-HAZARD", "3Y"),
+                ("CORP_B-HAZARD", "5Y"),
+                ("CORP_B-HAZARD", "10Y"),
+            ]
+        );
+        assert_eq!(
+            combined.market_hash,
+            finstack_quant_core::canonical::content_hash(&combined_market).unwrap()
+        );
+        assert_eq!(
+            combined.pricing_hash,
+            finstack_quant_core::canonical::content_hash(&config).unwrap()
+        );
+
+        // Verify bit-for-bit parity against standalone single-issuer CSR calls.
+        let standalone_a = Portfolio::builder("only-a")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("CREDIT"))
+            .position(
+                Position::new(
+                    "SHORT-A",
+                    "CREDIT",
+                    cds_a.id().to_owned(),
+                    Arc::new(cds_a),
+                    -2.0,
+                    PositionUnit::Units,
+                )
+                .expect("short A"),
+            )
+            .build()
+            .expect("portfolio A");
+        let standalone_b = Portfolio::builder("only-b")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("CREDIT"))
+            .position(
+                Position::new(
+                    "LONG-B",
+                    "CREDIT",
+                    cds_b.id().to_owned(),
+                    Arc::new(cds_b),
+                    1.5,
+                    PositionUnit::Units,
+                )
+                .expect("long B"),
+            )
+            .build()
+            .expect("portfolio B");
+
+        let only_a = csr_quote_delta(&standalone_a, &combined_market, &config, &[source_a])
+            .expect("standalone A");
+        let only_b = csr_quote_delta(&standalone_b, &combined_market, &config, &[source_b])
+            .expect("standalone B");
+
+        for (actual, expected) in combined.quote_risk[..5].iter().zip(&only_a.quote_risk) {
+            assert_eq!(actual.positions.len(), 1);
+            assert_eq!(
+                actual.positions[0].position_id,
+                expected.positions[0].position_id
+            );
+            assert_eq!(
+                actual.positions[0].pnl_native_per_bp,
+                expected.positions[0].pnl_native_per_bp
+            );
+            assert_eq!(
+                actual.positions[0].pnl_base_per_pp.to_bits(),
+                expected.positions[0].pnl_base_per_pp.to_bits()
+            );
+        }
+        for (actual, expected) in combined.quote_risk[5..].iter().zip(&only_b.quote_risk) {
+            assert_eq!(actual.positions.len(), 1);
+            assert_eq!(
+                actual.positions[0].position_id,
+                expected.positions[0].position_id
+            );
+            assert_eq!(
+                actual.positions[0].pnl_native_per_bp,
+                expected.positions[0].pnl_native_per_bp
+            );
+            assert_eq!(
+                actual.positions[0].pnl_base_per_pp.to_bits(),
+                expected.positions[0].pnl_base_per_pp.to_bits()
+            );
+        }
+
+        // Non-CDS credit instrument (credit-linked bond) must still be rejected.
+        let mut credit_bond = Bond::zero_coupon(
+            "CREDIT-BOND",
+            Money::from((100_000_i64, Currency::USD)),
+            as_of,
+            date!(2026 - 03 - 20),
+            Compounding::Continuous,
+            "USD-OIS",
+        )
+        .expect("bond");
+        credit_bond.credit_curve_id = Some("CORP-HAZARD".into());
+        let non_cds_credit_portfolio = Portfolio::builder("non-cds-credit")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .entity(Entity::new("CREDIT"))
+            .position(
+                Position::new(
+                    "BOND-CREDIT",
+                    "CREDIT",
+                    credit_bond.id().to_owned(),
+                    Arc::new(credit_bond),
+                    1.0,
+                    PositionUnit::Units,
+                )
+                .expect("credit bond position"),
+            )
+            .build()
+            .expect("credit bond portfolio");
+        let err = csr_quote_delta(&non_cds_credit_portfolio, &combined_market, &config, &[])
+            .expect_err("non-CDS credit exposure must be rejected");
+        assert!(
+            matches!(err, Error::InvalidInput(_))
+                && err
+                    .to_string()
+                    .contains("outside the ordinary issuer CDS route"),
+            "unexpected error: {err}"
+        );
     }
 }

@@ -23,6 +23,7 @@ use finstack_quant_factor::{
     FactorModelConfig, FactorType, MappingRule, MarketMapping, MatchingConfig, RiskMeasure,
     UnmatchedPolicy,
 };
+use finstack_quant_margin::regulatory::frtb::FrtbSensitivities;
 use finstack_quant_margin::types::{ImMethodology, NettingSetId};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::allocation::{WeightAllocationSpec, allocate_weights};
@@ -48,7 +49,10 @@ use finstack_quant_portfolio::fi_attribution::{
 use finstack_quant_portfolio::grid_attribution::{
     GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
 };
-use finstack_quant_portfolio::margin::{NettingSetMargin, PortfolioMarginResult};
+use finstack_quant_portfolio::margin::{
+    CsrQuoteDelta, GirrQuoteDelta, NettingSetMargin, PortfolioFrtbConfig,
+    PortfolioFrtbSensitivitiesResult, PortfolioMarginResult, portfolio_frtb_sensitivities,
+};
 use finstack_quant_portfolio::materialization::{MaterializationPhases, MaterializationReport};
 use finstack_quant_portfolio::metrics::{AggregatedMetric, PortfolioMetrics, PositionMetrics};
 use finstack_quant_portfolio::optimization::{
@@ -430,7 +434,13 @@ fn deposit_type_label() -> String {
 #[test]
 fn primitive_exposure_tables_export_aggregates_and_paths() {
     let portfolio = deposit_portfolio();
-    let report = primitive_exposures(&portfolio, &market_with_usd(), &[]).expect("exposures");
+    let report = primitive_exposures(
+        &portfolio,
+        &market_with_usd(),
+        &FinstackConfig::default(),
+        &[],
+    )
+    .expect("exposures");
     assert!(!report.aggregates.is_empty());
     assert!(!report.paths.is_empty());
 
@@ -2138,4 +2148,120 @@ fn position_metrics_table_has_one_column_per_requested_metric() {
     assert_eq!(text(&table, "currency"), ["USD", "EUR"]);
     assert_eq!(opt_float(&table, "dv01"), [Some(-8.0), Some(5.0)]);
     assert_eq!(opt_float(&table, "cs01"), [Some(-3.0), None]);
+}
+
+#[test]
+fn frtb_quote_delta_and_portfolio_tables_delegate_to_sensitivities() {
+    const FRTB_COLUMNS: [&str; 11] = [
+        "risk_class",
+        "bucket",
+        "tenor",
+        "issuer",
+        "kind",
+        "amount",
+        "curve_id",
+        "sector",
+        "seniority",
+        "maturity_years",
+        "pnl_adjustment",
+    ];
+
+    // Empty FRTB run via the real production entry point preserves all 11 columns.
+    let empty_book = Portfolio::builder("EMPTY_FRTB")
+        .base_currency(Currency::USD)
+        .as_of(base_date())
+        .entity(Entity::new("ENTITY_A"))
+        .build()
+        .expect("empty portfolio");
+    let empty_report = portfolio_frtb_sensitivities(
+        &empty_book,
+        &MarketContext::new(),
+        &FinstackConfig::default(),
+        &PortfolioFrtbConfig {
+            girr_targets: Vec::new(),
+            csr_sources: Vec::new(),
+        },
+    )
+    .expect("empty frtb");
+    assert_shape(
+        &empty_report.to_table().expect("empty combined table"),
+        &FRTB_COLUMNS,
+        0,
+    );
+    assert_shape(
+        &empty_report.girr.to_table().expect("empty girr table"),
+        &FRTB_COLUMNS,
+        0,
+    );
+    assert_shape(
+        &empty_report.csr.to_table().expect("empty csr table"),
+        &FRTB_COLUMNS,
+        0,
+    );
+
+    // Populated GIRR, CSR, and combined results match FrtbSensitivities::to_table exactly.
+    let mut girr_sens = FrtbSensitivities::new(Currency::USD);
+    girr_sens
+        .add_girr_delta(Currency::USD, "USD-OIS", "5Y", -12_500.0)
+        .expect("girr delta");
+    let mut csr_sens = FrtbSensitivities::new(Currency::USD);
+    csr_sens.add_csr_nonsec_delta("ACME", 4, "5Y", "ACME-CDS", 3_250.0);
+    let mut combined_sens = girr_sens.clone();
+    combined_sens.csr_nonsec_delta = csr_sens.csr_nonsec_delta.clone();
+
+    let girr = GirrQuoteDelta {
+        as_of: base_date(),
+        portfolio_id: "FRTB_BOOK".into(),
+        market_hash: "mkt-hash".into(),
+        pricing_hash: "cfg-hash".into(),
+        sensitivities: girr_sens,
+        quote_risk: Vec::new(),
+    };
+    let csr = CsrQuoteDelta {
+        as_of: base_date(),
+        portfolio_id: "FRTB_BOOK".into(),
+        market_hash: "mkt-hash".into(),
+        pricing_hash: "cfg-hash".into(),
+        sources: Vec::new(),
+        quote_risk: Vec::new(),
+        sensitivities: csr_sens,
+    };
+    let combined = PortfolioFrtbSensitivitiesResult {
+        sensitivities: combined_sens,
+        girr: girr.clone(),
+        csr: csr.clone(),
+        positions_mapped: 2,
+        positions_unmapped: Vec::new(),
+    };
+
+    let girr_table = girr.to_table().expect("girr table");
+    assert_shape(&girr_table, &FRTB_COLUMNS, 1);
+    assert_eq!(text(&girr_table, "risk_class"), ["girr"]);
+    assert_eq!(opt_text(&girr_table, "bucket"), [None]);
+    assert_eq!(opt_text(&girr_table, "issuer"), [Some("USD".to_owned())]);
+    assert_eq!(opt_text(&girr_table, "tenor"), [Some("5Y".to_owned())]);
+    assert_eq!(float(&girr_table, "amount"), [-12_500.0]);
+    assert_eq!(
+        opt_text(&girr_table, "curve_id"),
+        [Some("USD-OIS".to_owned())]
+    );
+
+    let csr_table = csr.to_table().expect("csr table");
+    assert_shape(&csr_table, &FRTB_COLUMNS, 1);
+    assert_eq!(text(&csr_table, "risk_class"), ["csr_non_sec"]);
+    assert_eq!(opt_text(&csr_table, "bucket"), [Some("4".to_owned())]);
+    assert_eq!(opt_text(&csr_table, "issuer"), [Some("ACME".to_owned())]);
+    assert_eq!(
+        opt_text(&csr_table, "tenor"),
+        [Some("5Y/ACME-CDS".to_owned())]
+    );
+    assert_eq!(float(&csr_table, "amount"), [3_250.0]);
+    assert_eq!(opt_text(&csr_table, "curve_id"), [None]);
+
+    let combined_table = combined.to_table().expect("combined table");
+    assert_shape(&combined_table, &FRTB_COLUMNS, 2);
+    assert_eq!(
+        combined_table,
+        combined.sensitivities.to_table().expect("direct table")
+    );
 }

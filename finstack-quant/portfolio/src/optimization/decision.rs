@@ -1,16 +1,17 @@
-//! Problem, decision-space, constraint, and solver types for portfolio optimization.
-//!
+//! Decision-space construction, weighting denominators, and per-position LP features.
+
 use super::problem::PortfolioOptimizationProblem;
 use super::types::{GROSS_BASE_TOL, MIN_WEIGHT_TOL, PV_PER_UNIT_TOL};
 use super::types::{MetricExpr, MissingMetricPolicy, Objective, WeightingScheme};
 use crate::error::{Error, Result};
 use crate::position::PositionUnit;
 use crate::types::{AttributeValue, EntityId, PositionId};
-use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::{MetricBasis, MetricId};
 use indexmap::IndexMap;
+use std::sync::Arc;
 
 /// Result of building the decision space: items, features, current weights, and total PV.
 type DecisionSpaceResult = (
@@ -89,11 +90,11 @@ pub(crate) struct DecisionFeatures {
     /// Zero when the weighting scheme
     /// is not [`WeightingScheme::NotionalWeight`].
     pub deal_notional_abs: f64,
-    /// Metric measures by string key (as in `ValuationResult::measures`),
-    /// per one instrument in its native currency.
-    pub measures: IndexMap<String, f64>,
-    /// Registry aggregation basis of each measure, by the same key.
-    pub measure_bases: IndexMap<String, MetricBasis>,
+    /// Metric measures keyed by canonical [`MetricId`] (as in
+    /// `ValuationResult::measures`), per one instrument in its native currency.
+    pub measures: IndexMap<MetricId, f64>,
+    /// Registry aggregation basis of each measure, keyed by [`MetricId`].
+    pub measure_bases: Arc<IndexMap<MetricId, MetricBasis>>,
     /// Factor turning a native-currency money measure into its LP
     /// coefficient, so that `wᵢ · coefficient` is the position's base-currency
     /// amount per unit of the weighting denominator. `None` when the weight
@@ -182,20 +183,11 @@ impl DecisionFeatures {
     }
 }
 
-fn metrics_to_strings(
-    metrics: &IndexMap<finstack_quant_valuations::metrics::MetricId, f64>,
-) -> IndexMap<String, f64> {
-    metrics
-        .iter()
-        .map(|(id, v)| (id.as_str().to_string(), *v))
-        .collect()
-}
-
 fn is_missing_required_metrics(
     problem: &PortfolioOptimizationProblem,
     entity_id: &EntityId,
     position_id: &PositionId,
-    measures: &IndexMap<String, f64>,
+    measures: &IndexMap<MetricId, f64>,
     attributes: &IndexMap<String, AttributeValue>,
 ) -> bool {
     let objective = match &problem.objective {
@@ -223,11 +215,21 @@ fn is_missing_required_metrics(
         })
 }
 
-fn bases_to_strings(bases: &IndexMap<MetricId, MetricBasis>) -> IndexMap<String, MetricBasis> {
-    bases
-        .iter()
-        .map(|(id, basis)| (id.as_str().to_string(), *basis))
-        .collect()
+fn validate_attributes(
+    owner_kind: &str,
+    id: &PositionId,
+    attributes: &IndexMap<String, AttributeValue>,
+) -> Result<()> {
+    for (key, value) in attributes {
+        if let AttributeValue::Number(num) = value
+            && !num.is_finite()
+        {
+            return Err(Error::invalid_input(format!(
+                "{owner_kind} '{id}' has non-finite numeric attribute '{key}' ({num})"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The factor turning a money measure (per instrument, native currency) into
@@ -260,6 +262,27 @@ fn pv_per_scale_unit(pv_base: f64, scale: f64) -> f64 {
     if scale != 0.0 { pv_base / scale } else { 0.0 }
 }
 
+/// Base-currency PV per 1.0 of [`crate::position::Position::scale_factor`],
+/// derived directly from the unscaled instrument PV when available so
+/// zero-quantity tradeables retain their true unit PV.
+fn unscaled_pv_per_scale_unit(
+    entry: &crate::valuation::PositionValue,
+    fx_rate: f64,
+    fallback_scale: f64,
+) -> Result<f64> {
+    let pv_per_unit = match &entry.valuation_result {
+        Some(val_result) => val_result.value.amount() * fx_rate,
+        None => pv_per_scale_unit(entry.value_base.amount(), fallback_scale),
+    };
+    if !pv_per_unit.is_finite() {
+        return Err(Error::invalid_input(format!(
+            "non-finite base-currency PV per unit ({pv_per_unit}) for position '{}'",
+            entry.position_id
+        )));
+    }
+    Ok(pv_per_unit)
+}
+
 /// Absolute deal notional converted to the portfolio reporting currency.
 fn require_deal_notional_abs(
     instrument: &dyn Instrument,
@@ -280,14 +303,12 @@ fn require_deal_notional_abs(
     )
 }
 
-/// Build decision items and associated features from the portfolio and trade universe.
-pub(crate) fn build_decision_space(
+/// Validate candidate definitions and assemble a unit-quantity portfolio so
+/// candidates can be priced in the same [`crate::evaluation::PortfolioEvaluationPlan`]
+/// as the starting portfolio.
+pub(crate) fn build_candidate_portfolio(
     problem: &PortfolioOptimizationProblem,
-    valuation: &crate::valuation::PortfolioValuation,
-    required_metrics: &[MetricId],
-    market: &MarketContext,
-    config: &FinstackConfig,
-) -> Result<DecisionSpaceResult> {
+) -> Result<Option<crate::Portfolio>> {
     for candidate in &problem.trade_universe.candidates {
         let (min, max) = (candidate.min_weight, candidate.max_weight);
         if !min.is_finite() || !max.is_finite() || min > max {
@@ -307,18 +328,59 @@ pub(crate) fn build_decision_space(
                 candidate.id
             )));
         }
+        validate_attributes("candidate", &candidate.id, &candidate.attributes)?;
     }
+
+    if problem.trade_universe.candidates.is_empty() {
+        return Ok(None);
+    }
+
+    let mut builder = crate::Portfolio::builder("CANDIDATES")
+        .base_currency(problem.portfolio.base_currency)
+        .as_of(problem.portfolio.as_of)
+        .entity(crate::types::Entity::new("CANDIDATE_POOL"));
+
+    for candidate in &problem.trade_universe.candidates {
+        let mut pos = crate::position::Position::new(
+            candidate.id.clone(),
+            "CANDIDATE_POOL",
+            candidate.instrument.id(),
+            Arc::clone(&candidate.instrument),
+            1.0,
+            candidate.unit,
+        )
+        .map_err(|e| Error::invalid_input(e.to_string()))?;
+
+        pos.attributes.clone_from(&candidate.attributes);
+        builder = builder.position(pos);
+    }
+
+    let candidate_portfolio = builder
+        .build()
+        .map_err(|e| Error::invalid_input(e.to_string()))?;
+    Ok(Some(candidate_portfolio))
+}
+
+/// Build decision items and associated features from the portfolio and trade universe.
+pub(crate) fn build_decision_space(
+    problem: &PortfolioOptimizationProblem,
+    valuation: &crate::valuation::PortfolioValuation,
+    candidate_valuation: Option<&crate::valuation::PortfolioValuation>,
+    required_metrics: &[MetricId],
+    market: &MarketContext,
+) -> Result<DecisionSpaceResult> {
     let mut items = Vec::new();
     let mut features = Vec::new();
     let mut current_weights = IndexMap::new();
 
-    let mut gross_pv_base = 0.0_f64;
-    let mut net_pv_base = 0.0_f64;
-    let mut net_notional = 0.0_f64;
+    let mut gross_pv_acc = NeumaierAccumulator::new();
+    let mut net_pv_acc = NeumaierAccumulator::new();
+    let mut gross_notional_acc = NeumaierAccumulator::new();
+    let mut net_notional_acc = NeumaierAccumulator::new();
     let mut position_notionals: IndexMap<PositionId, f64> = IndexMap::new();
-    let mut gross_notional = 0.0_f64;
 
     for position in &problem.portfolio.positions {
+        validate_attributes("position", &position.position_id, &position.attributes)?;
         let pv_entry = valuation
             .position_values
             .get(&position.position_id)
@@ -330,8 +392,8 @@ pub(crate) fn build_decision_space(
             })?;
 
         let pv_base = pv_entry.value_base.amount();
-        gross_pv_base += pv_base.abs();
-        net_pv_base += pv_base;
+        gross_pv_acc.add(pv_base.abs())?;
+        net_pv_acc.add(pv_base)?;
         let deal_notional_abs = if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
             let deal_abs = require_deal_notional_abs(
                 position.instrument.as_ref(),
@@ -341,8 +403,8 @@ pub(crate) fn build_decision_space(
             )?;
             let signed_notional = deal_abs * position.scale_factor();
             position_notionals.insert(position.position_id.clone(), signed_notional);
-            gross_notional += signed_notional.abs();
-            net_notional += signed_notional;
+            gross_notional_acc.add(signed_notional.abs())?;
+            net_notional_acc.add(signed_notional)?;
             deal_abs
         } else {
             0.0
@@ -350,7 +412,7 @@ pub(crate) fn build_decision_space(
 
         let mut measures = IndexMap::new();
         if let Some(val_result) = &pv_entry.valuation_result {
-            measures = metrics_to_strings(&val_result.measures);
+            measures = val_result.measures.clone();
         } else if !required_metrics.is_empty()
             && matches!(problem.missing_metric_policy, MissingMetricPolicy::Strict)
         {
@@ -389,14 +451,15 @@ pub(crate) fn build_decision_space(
             && matches!(problem.missing_metric_policy, MissingMetricPolicy::Exclude);
         let is_held = explicit_hold || is_excluded || freeze_for_missing_metrics;
 
-        let pv_per_unit = pv_per_scale_unit(pv_base, position.scale_factor());
+        let fx_rate =
+            crate::metrics::fx_rate_for_position(pv_entry, problem.portfolio.base_currency)?;
+        let pv_per_unit = unscaled_pv_per_scale_unit(pv_entry, fx_rate, position.scale_factor())?;
         if matches!(problem.weighting, WeightingScheme::ValueWeight)
             && !is_held
-            && position.scale_factor().abs() > PV_PER_UNIT_TOL
-            && pv_per_unit.abs() < PV_PER_UNIT_TOL
+            && pv_per_unit.abs() <= PV_PER_UNIT_TOL
         {
             return Err(Error::invalid_input(format!(
-                "MO-8: existing position {} has zero base-currency PV per unit under ValueWeight; \
+                "existing position {} has zero base-currency PV per unit under ValueWeight; \
                  cannot reconstruct a non-zero optimized quantity",
                 position.position_id
             )));
@@ -421,14 +484,12 @@ pub(crate) fn build_decision_space(
             WeightingScheme::ValueWeight if pv_base < 0.0 => (-1.0, 0.0),
             _ => (0.0, 1.0),
         };
-        let fx_rate =
-            crate::metrics::fx_rate_for_position(pv_entry, problem.portfolio.base_currency)?;
         features.push(DecisionFeatures {
             pv_base,
             pv_per_unit,
             deal_notional_abs,
             measures,
-            measure_bases: bases_to_strings(&pv_entry.metric_bases),
+            measure_bases: Arc::clone(&pv_entry.metric_bases),
             money_scale: money_scale(
                 problem.weighting,
                 fx_rate,
@@ -444,55 +505,8 @@ pub(crate) fn build_decision_space(
         });
     }
 
-    let candidate_valuation = if !problem.trade_universe.candidates.is_empty() {
-        let mut builder = crate::Portfolio::builder("CANDIDATES")
-            .base_currency(problem.portfolio.base_currency)
-            .as_of(problem.portfolio.as_of);
-
-        builder = builder.entity(crate::types::Entity::new("CANDIDATE_POOL"));
-
-        for candidate in &problem.trade_universe.candidates {
-            let mut pos = crate::position::Position::new(
-                candidate.id.clone(),
-                "CANDIDATE_POOL",
-                candidate.instrument.id(),
-                std::sync::Arc::clone(&candidate.instrument),
-                1.0,
-                candidate.unit,
-            )
-            .map_err(|e| Error::invalid_input(e.to_string()))?;
-
-            pos.attributes.clone_from(&candidate.attributes);
-
-            builder = builder.position(pos);
-        }
-
-        let candidate_portfolio = builder
-            .build()
-            .map_err(|e| Error::invalid_input(e.to_string()))?;
-
-        let options = crate::valuation::PortfolioValuationOptions {
-            strict_risk: matches!(problem.missing_metric_policy, MissingMetricPolicy::Strict),
-            metrics: if required_metrics.is_empty() {
-                crate::valuation::RequestedMetrics::Standard
-            } else {
-                crate::valuation::RequestedMetrics::StandardPlus(required_metrics.to_vec())
-            },
-        };
-
-        Some(crate::valuation::value_portfolio(
-            &candidate_portfolio,
-            market,
-            config,
-            &options,
-        )?)
-    } else {
-        None
-    };
-
     for candidate in &problem.trade_universe.candidates {
         let val_entry = candidate_valuation
-            .as_ref()
             .and_then(|v| v.position_values.get(&candidate.id))
             .ok_or_else(|| {
                 Error::valuation(
@@ -502,9 +516,10 @@ pub(crate) fn build_decision_space(
                 )
             })?;
 
-        let pv_unit = val_entry.value_base.amount();
+        let fx_rate =
+            crate::metrics::fx_rate_for_position(val_entry, problem.portfolio.base_currency)?;
         let unit_scale = candidate.unit.scale_of(1.0);
-        let pv_per_unit = pv_per_scale_unit(pv_unit, unit_scale);
+        let pv_per_unit = unscaled_pv_per_scale_unit(val_entry, fx_rate, unit_scale)?;
         let deal_notional_abs = if matches!(problem.weighting, WeightingScheme::NotionalWeight) {
             require_deal_notional_abs(
                 candidate.instrument.as_ref(),
@@ -517,13 +532,13 @@ pub(crate) fn build_decision_space(
         };
         // ValueWeight reconstructs implied quantities as
         // `(w_star * gross_pv_base) / pv_per_unit` in scale-factor units.
-        // A zero `pv_per_unit` candidate would silently collapse to zero
-        // quantity for any non-zero target weight, producing a meaningless
-        // trade. Reject up-front so the caller can either re-price or remove
-        // the candidate rather than discovering the no-op after solving.
+        // A zero `pv_per_unit` candidate with any non-zero admissible weight
+        // (long or short) would silently collapse to zero quantity. Reject
+        // up-front unless the candidate is explicitly disabled at `[0, 0]`.
         if matches!(problem.weighting, WeightingScheme::ValueWeight)
-            && pv_per_unit.abs() < PV_PER_UNIT_TOL
-            && candidate.max_weight.abs() > PV_PER_UNIT_TOL
+            && pv_per_unit.abs() <= PV_PER_UNIT_TOL
+            && (candidate.min_weight.abs() > PV_PER_UNIT_TOL
+                || candidate.max_weight.abs() > PV_PER_UNIT_TOL)
         {
             return Err(Error::invalid_input(format!(
                 "candidate {} has zero base-currency PV under the current market; \
@@ -536,7 +551,7 @@ pub(crate) fn build_decision_space(
         let measures = val_entry
             .valuation_result
             .as_ref()
-            .map(|r| metrics_to_strings(&r.measures))
+            .map(|r| r.measures.clone())
             .unwrap_or_default();
         let missing_required_metrics = is_missing_required_metrics(
             problem,
@@ -566,14 +581,12 @@ pub(crate) fn build_decision_space(
             candidate.min_weight
         };
 
-        let fx_rate =
-            crate::metrics::fx_rate_for_position(val_entry, problem.portfolio.base_currency)?;
         features.push(DecisionFeatures {
             pv_base: 0.0, // Currently held value is 0
             pv_per_unit,
             deal_notional_abs,
             measures,
-            measure_bases: bases_to_strings(&val_entry.metric_bases),
+            measure_bases: Arc::clone(&val_entry.metric_bases),
             money_scale: money_scale(
                 problem.weighting,
                 fx_rate,
@@ -588,6 +601,11 @@ pub(crate) fn build_decision_space(
             max_weight_label: Some(CANDIDATE_BOUNDS_LABEL.to_string()),
         });
     }
+
+    let gross_pv_base = gross_pv_acc.get_total()?;
+    let net_pv_base = net_pv_acc.get_total()?;
+    let gross_notional = gross_notional_acc.get_total()?;
+    let net_notional = net_notional_acc.get_total()?;
 
     match problem.weighting {
         WeightingScheme::NotionalWeight => {

@@ -1135,6 +1135,7 @@ fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
             let report = finstack_quant_portfolio::primitive::primitive_exposures(
                 &portfolio,
                 &market,
+                &FinstackConfig::default(),
                 &[MetricId::Delta],
             )
             .unwrap();
