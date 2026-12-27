@@ -192,6 +192,60 @@ def transform_cross_sectional(
     """
     ...
 
+def combine_columns(
+    columns: ExposureColumns,
+    params: TransformParams | None = None,
+) -> list[float | None]:
+    """
+    Average several aligned columns into one signal, row by row.
+
+    Each row gives ``sum(w * x) / sum(|w|)`` over the columns present on it.
+    With no gaps and weights whose sizes add up to 1, this is the plain weighted
+    sum. When a column is missing on a row, its weight leaves the divisor too,
+    so the other columns keep their proportions. The columns should share a
+    scale: standardize raw measures first, for example with
+    ``transform_cross_sectional(..., "zscore")``.
+
+    Parameters
+    ----------
+    columns : list[list[float | None]] or DataFrame
+        Columns of equal length, as a sequence of columns or a pandas, Polars
+        or Arrow table. ``None``, NaN and infinities are missing.
+    params : TransformParams or None
+        Optional parameters. ``weights`` is a list with one finite number per
+        column, in column order (default: 1 each). Only their proportions
+        matter. A negative weight flips its column's sign, and a column with
+        weight zero is ignored, gaps included. ``min_count`` is how many columns
+        with a nonzero weight a row needs (default: all of them); a row with
+        fewer is ``None``.
+
+    Returns
+    -------
+    list[float | None]
+        Weighted average for each row, in the units of the columns.
+
+    Raises
+    ------
+    ValueError
+        If there is no column, column lengths differ, ``weights`` does not match
+        the columns or is all zero, ``min_count`` exceeds the number of columns
+        with a nonzero weight, or another parameter is unknown or malformed.
+    TypeError
+        If ``columns`` is not a table or a sequence of numeric columns.
+
+    Examples
+    --------
+    >>> from finstack_quant.features import combine_columns
+    >>> value, momentum, leverage = [1.0, -0.5, None], [0.5, None, 1.5], [-2.0, 1.0, -1.0]
+    >>> signal = combine_columns(
+    ...     [value, momentum, leverage],
+    ...     {"weights": [0.4, 0.4, -0.2], "min_count": 2},
+    ... )
+    >>> [round(score, 3) for score in signal]
+    [1.0, -0.667, 1.333]
+    """
+    ...
+
 def neutralize(
     values: ValueColumn,
     time_key: KeyColumn,

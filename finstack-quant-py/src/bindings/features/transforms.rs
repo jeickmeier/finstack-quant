@@ -1,9 +1,7 @@
 //! Row-aligned panel feature transform Python functions.
 
 use super::ops::{PyCrossSectionalOp, PyPairwiseOp, PyTimeSeriesOp};
-use super::parse::{
-    extract_exposures, extract_keys, extract_op, extract_opt_f64_vec, parse_params,
-};
+use super::parse::{extract_columns, extract_keys, extract_op, extract_opt_f64_vec, parse_params};
 use crate::errors::core_to_py;
 use finstack_quant_features::{CrossSectionalOp, PairwiseOp, TimeSeriesOp};
 use pyo3::prelude::*;
@@ -64,6 +62,23 @@ pub(super) fn transform_cross_sectional(
     .map_err(core_to_py)
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "combine_columns")]
+#[pyfunction]
+#[pyo3(
+    signature = (columns, params=None),
+    text_signature = "(columns, params=None)"
+)]
+pub(super) fn combine_columns(
+    py: Python<'_>,
+    columns: &Bound<'_, PyAny>,
+    params: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Vec<Option<f64>>> {
+    let columns = extract_columns(columns, "columns")?;
+    let params = parse_params(py, params, "combine columns params")?;
+    py.detach(move || finstack_quant_features::combine_columns(&columns, params.as_ref()))
+        .map_err(core_to_py)
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "neutralize")]
 #[pyfunction]
 #[pyo3(
@@ -78,7 +93,7 @@ pub(super) fn neutralize(
     params: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<Option<f64>>> {
     let values = extract_opt_f64_vec(values, "values")?;
-    let exposures = extract_exposures(exposures)?;
+    let exposures = extract_columns(exposures, "exposures")?;
     let time_key = extract_keys(time_key, "time_key")?;
     let params = parse_params(py, params, "neutralize params")?;
     py.detach(move || {
@@ -136,7 +151,7 @@ pub(super) fn rolling_regression_residual(
     params: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<Option<f64>>> {
     let values = extract_opt_f64_vec(values, "values")?;
-    let exposures = extract_exposures(exposures)?;
+    let exposures = extract_columns(exposures, "exposures")?;
     let entity = extract_keys(entity, "entity")?;
     let order = extract_keys(order, "order")?;
     let params = parse_params(py, params, "rolling regression residual params")?;

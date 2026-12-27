@@ -18,9 +18,10 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_features::{
-    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
-    risk_scaled_weights, rolling_regression_residual, transform_cross_sectional, transform_panel,
-    transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
+    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp,
+    combine_columns, neutralize, risk_scaled_weights, rolling_regression_residual,
+    transform_cross_sectional, transform_panel, transform_panel_json, transform_timeseries,
+    transform_timeseries_pairwise,
 };
 use fixtures::{FeaturePanel, HOT_WINDOW, hot_panel, span_params, window_params};
 use serde_json::{Value, json};
@@ -340,6 +341,11 @@ fn bench_multi(c: &mut Criterion) {
                 .expect("grouped"),
             )
         });
+    });
+    let scores = [&panel.values, &panel.other, &panel.volatility].map(Clone::clone);
+    let weights = json!({ "weights": [0.4, 0.4, -0.2], "min_count": 2 });
+    c.bench_function("combine_columns 100x252 k=3", |b| {
+        b.iter(|| black_box(combine_columns(&scores, Some(&weights)).expect("combine")));
     });
     c.bench_function("neutralize 100x252 k=3", |b| {
         b.iter(|| {

@@ -138,6 +138,7 @@ call fails. A constant signal produces zero weights. Missing signals stay missin
 
 | Function | Role |
 |----------|------|
+| `combine_columns` | Row-wise weighted average of several columns, `sum(w * x) / sum(abs(w))` over the columns present; `weights` (default 1 each, a negative one flips the sign, zero ignores the column) and `min_count` (default: every column with a nonzero weight) |
 | `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"` requiring an intercept); a date with no complete row stays missing, and any other singular or underdetermined date fails |
 | `transform_timeseries_pairwise` | Rolling covariance, correlation, and beta between two columns (`rolling_cov`, `rolling_corr`, `rolling_beta`) |
 | `rolling_regression_residual` | Per-entity rolling OLS residuals; rank-deficient windows emit `None` (unlike `neutralize`) |
@@ -314,7 +315,7 @@ The spec uses `serde(deny_unknown_fields)`; unrecognized keys are rejected.
 - **WASM** — the same entry points in camelCase through the `features`
   namespace ([`exports/features.js`](../../finstack-quant-wasm/exports/features.js)):
   `transformTimeseries`, `transformCrossSectional`, `transformPanelJson`,
-  `transformTimeseriesPairwise`, `neutralize`,
+  `transformTimeseriesPairwise`, `combineColumns`, `neutralize`,
   `riskScaledWeights`, `rollingRegressionResidual`. JavaScript
   callers pass `number | null` arrays for values and plain objects for params.
 

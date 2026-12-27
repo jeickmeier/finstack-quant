@@ -21,8 +21,8 @@ use panel::{PyPanelTransformResult, PyPanelTransformSpec, transform_panel};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use transforms::{
-    neutralize, risk_scaled_weights, rolling_regression_residual, transform_cross_sectional,
-    transform_timeseries, transform_timeseries_pairwise,
+    combine_columns, neutralize, risk_scaled_weights, rolling_regression_residual,
+    transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
 };
 
 /// Register the features submodule.
@@ -39,6 +39,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTimeSeriesOp>()?;
     m.add_function(wrap_pyfunction!(transform_timeseries, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_cross_sectional, &m)?)?;
+    m.add_function(wrap_pyfunction!(combine_columns, &m)?)?;
     m.add_function(wrap_pyfunction!(neutralize, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_timeseries_pairwise, &m)?)?;
     m.add_function(wrap_pyfunction!(rolling_regression_residual, &m)?)?;
@@ -52,6 +53,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "PanelTransformResult",
             "PanelTransformSpec",
             "TimeSeriesOp",
+            "combine_columns",
             "neutralize",
             "risk_scaled_weights",
             "rolling_regression_residual",

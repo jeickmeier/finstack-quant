@@ -33,7 +33,7 @@ missing. Rolling windows default to 63; neutralize uses 3 factors.
 | `bench_cross_sectional` | `zscore`, `rank`, `winsorize`, `robust_zscore`, `long_short_weights`, `normal_score` |
 | `cross_section::weights_from_rank` | Long-short weighting of fixed rounded ranks, measured separately from ranking and the full panel |
 | `panel_transport` | Native and tie-heavy host fixtures, 252 and 504 dates, typed and JSON end to end |
-| `bench_multi` | `rolling_corr`, `rolling_beta`, `grouped zscore`, `neutralize`, `neutralize::zscore`, `rolling_regression_residual`, `panel::rank_to_weights`, `risk_scaled_weights`, `cross_sectional winsorize`, `cross_sectional zscore` |
+| `bench_multi` | `rolling_corr`, `rolling_beta`, `grouped zscore`, `combine_columns`, `neutralize`, `neutralize::zscore`, `rolling_regression_residual`, `panel::rank_to_weights`, `risk_scaled_weights`, `cross_sectional winsorize`, `cross_sectional zscore` |
 | `bench_panel_pipeline` | typed `transform_panel` and JSON `transform_panel_json` for returns + rolling std + rank |
 
 `lag` is the cheap O(n) baseline after the shared entity/order sort. Compare it
@@ -50,6 +50,7 @@ to `rolling_*` to isolate window work from grouping.
 | `scaling_hampel_window` | w = 21 / 63 / 126 at 100 × 252 | One in-place sort and a merge of distances in reusable window storage |
 | `scaling_zscore_names` | 50 / 100 / 200 / 400 names × 252 | Cross-section width |
 | `scaling_grouped_zscore` | 50 / 100 / 200 names × 252 | Composite-key grouping and per-group normalization |
+| `scaling_combine_columns` | 2 / 4 / 8 columns at 100 × 252 | Per-cell cost must stay flat |
 | `scaling_neutralize_factors` | k = 1 / 2 / 3 / 5 at 100 × 252 | Per-date Cholesky |
 | `scaling_pairwise_corr_window` | w = 21 / 63 / 126 at 100 × 252 | Two Vecs collected per row |
 | `scaling_rolling_regression_window` | w = 21 / 63 at 50 × 126 | Refit OLS every row |

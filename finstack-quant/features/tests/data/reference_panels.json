@@ -1,0 +1,133 @@
+{
+  "tolerance": {"combine_columns": 1e-15},
+  "cases": [
+    {
+      "id": "equal_weights_need_every_column",
+      "function": "combine_columns",
+      "columns": [[1.0, 2.0, null, 1.0, null], [0.5, null, -1.0, 1.0, null], [-2.0, 1.0, null, null, null]],
+      "y": [-0.16666666666666666, null, null, null, null]
+    },
+    {
+      "id": "scores_with_a_flipped_column",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [0.4, 0.4, -0.2]},
+      "y": [0.0, null, null, null]
+    },
+    {
+      "id": "any_two_columns",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [0.4, 0.4, -0.2], "min_count": 2},
+      "y": [0.0, -0.6666666666666666, 1.3333333333333333, 0.625]
+    },
+    {
+      "id": "any_one_column",
+      "function": "combine_columns",
+      "columns": [[1.0, 2.0, null, 1.0, null], [0.5, null, -1.0, 1.0, null], [-2.0, 1.0, null, null, null]],
+      "params": {"weights": [2.0, 1.0, -1.0], "min_count": 1},
+      "y": [1.125, 1.0, -1.0, 1.0, null]
+    },
+    {
+      "id": "zero_weight_ignores_gaps",
+      "function": "combine_columns",
+      "columns": [[1.0, 2.0, null, 1.0, null], [0.5, null, -1.0, 1.0, null], [-2.0, 1.0, null, null, null]],
+      "params": {"weights": [3.0, 0.0, 1.0]},
+      "y": [0.25, 1.75, null, null, null]
+    },
+    {
+      "id": "sum_beyond_the_finite_range",
+      "function": "combine_columns",
+      "columns": [[1.7e+308], [1.7e+308]],
+      "y": [1.7e+308]
+    },
+    {
+      "id": "weights_beyond_the_finite_range",
+      "function": "combine_columns",
+      "columns": [[1.0, null], [3.0, 5.0]],
+      "params": {"weights": [1.5e+308, 1.5e+308], "min_count": 1},
+      "y": [2.0, 5.0]
+    },
+    {
+      "id": "tiny_weight_alone_on_its_row",
+      "function": "combine_columns",
+      "columns": [[1.0, null], [3.0, 5.0]],
+      "params": {"weights": [1.0, 1e-320], "min_count": 1},
+      "y": [1.0, 5.0]
+    },
+    {
+      "id": "opposite_columns_cancel",
+      "function": "combine_columns",
+      "columns": [[0.1], [0.1]],
+      "params": {"weights": [1.0, -1.0]},
+      "y": [0.0]
+    },
+    {
+      "id": "empty_rows",
+      "function": "combine_columns",
+      "columns": [[], []],
+      "y": []
+    },
+    {
+      "id": "no_columns",
+      "function": "combine_columns",
+      "columns": [],
+      "error": "validation"
+    },
+    {
+      "id": "unequal_lengths",
+      "function": "combine_columns",
+      "columns": [[1.0], [1.0, 2.0]],
+      "error": "validation"
+    },
+    {
+      "id": "too_few_weights",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [1.0, 1.0]},
+      "error": "validation"
+    },
+    {
+      "id": "all_zero_weights",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [0.0, 0.0, 0.0]},
+      "error": "validation"
+    },
+    {
+      "id": "weights_not_a_list",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": 1.0},
+      "error": "validation"
+    },
+    {
+      "id": "weight_not_a_number",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [1.0, "a", 1.0]},
+      "error": "validation"
+    },
+    {
+      "id": "min_count_above_weighted_columns",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weights": [1.0, 1.0, 0.0], "min_count": 3},
+      "error": "validation"
+    },
+    {
+      "id": "min_count_zero",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"min_count": 0},
+      "error": "validation"
+    },
+    {
+      "id": "unknown_parameter",
+      "function": "combine_columns",
+      "columns": [[1.25, -0.5, null, 0.75], [-0.25, null, 1.5, 0.5], [2.0, 1.0, -1.0, null]],
+      "params": {"weight": [1.0, 1.0, 1.0]},
+      "error": "validation"
+    }
+  ]
+}

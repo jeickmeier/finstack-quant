@@ -4,7 +4,7 @@ Feature engineering: panel-data transformations for signal research.
 Bindings for the ``finstack-quant-features`` crate
 (``finstack_quant.features``). Provides time-series, cross-sectional, and
 pairwise transforms (z-score, rank, rolling mean, neutralization, risk-scaled
-weights) plus a general panel dispatcher :func:`transform_panel`, and the
+weights), a weighted average of several columns (:func:`combine_columns`) plus a general panel dispatcher :func:`transform_panel`, and the
 operation selectors
 :class:`TimeSeriesOp`, :class:`CrossSectionalOp`, :class:`PairwiseOp`.
 
@@ -49,6 +49,7 @@ from finstack_quant.features._ops import (
 from finstack_quant.features._transforms import (
     transform_timeseries as transform_timeseries,
     transform_cross_sectional as transform_cross_sectional,
+    combine_columns as combine_columns,
     neutralize as neutralize,
     transform_timeseries_pairwise as transform_timeseries_pairwise,
     rolling_regression_residual as rolling_regression_residual,
@@ -66,6 +67,7 @@ __all__ = [
     "PanelTransformResult",
     "PanelTransformSpec",
     "TimeSeriesOp",
+    "combine_columns",
     "neutralize",
     "risk_scaled_weights",
     "rolling_regression_residual",

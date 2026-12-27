@@ -4628,11 +4628,32 @@ export interface EconNamespace {
  *   ]
  * });
  * if (features.panelTransformResultGetColumn(panel, "w")[0] !== -0.5) throw new Error("unexpected weights");
+ * const combined = features.combineColumns([[1, -0.5], [0.5, null]], { weights: [1, -1], min_count: 1 });
+ * if (combined[0] !== 0.25 || combined[1] !== -0.5) throw new Error("unexpected average");
  * const scores = features.neutralize([3, 5, 7], ["d", "d", "d"], [[1, 2, 3]], { output: "zscore" });
  * if (scores.some(value => value !== 0)) throw new Error("expected an exact fit");
  * ```
  */
 export interface FeaturesNamespace {
+  /**
+   * Average several aligned columns into one signal, row by row.
+   *
+   * Each row gives `sum(w * x) / sum(|w|)` over the columns present on it, so
+   * the others keep their proportions when one is missing. The columns should
+   * share a scale: standardize raw measures first.
+   *
+   * # Errors
+   *
+   * Rejects values that cannot be decoded into the declared arrays or JSON
+   * parameters (including explicit `null` `params`), an empty `columns`, unequal
+   * column lengths, `weights` that do not match the columns or are all zero, a
+   * `min_count` above the number of columns with a nonzero weight, or a result
+   * that cannot be serialized to JavaScript.
+   * @param columns - Numeric columns of equal length, in the order of `weights`; null and non-finite cells are missing.
+   * @param params - Optional parameters: `weights` (one finite number per column, default 1 each; a negative weight flips the column's sign and zero ignores the column) and `min_count` (columns with a nonzero weight a row needs, default all). Omitted or undefined uses defaults and explicit null fails.
+   * @returns Weighted average for each row, with null where fewer than `min_count` columns are present.
+   */
+  readonly combineColumns: typeof wasm.combineColumns;
   /**
    * Remove cross-sectional exposure effects by OLS residualization.
    *

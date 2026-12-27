@@ -174,7 +174,12 @@ where
     ))
 }
 
-pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Option<f64>>>> {
+/// Extract value columns from a pandas, Polars or Arrow table, or from a
+/// column-major sequence. `role` names the argument in errors.
+pub(super) fn extract_columns(
+    obj: &Bound<'_, PyAny>,
+    role: &str,
+) -> PyResult<Vec<Vec<Option<f64>>>> {
     use crate::bindings::dataframe_utils::{
         has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input,
         table_column_names,
@@ -208,8 +213,8 @@ pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Opti
     }
     observation_iter(
         obj,
-        "exposures must be column-major sequences of optional floats or a DataFrame",
+        &format!("{role} must be column-major sequences of optional floats or a DataFrame"),
     )?
-    .map(|item| extract_opt_f64_vec(&item?, "exposures"))
+    .map(|item| extract_opt_f64_vec(&item?, role))
     .collect()
 }

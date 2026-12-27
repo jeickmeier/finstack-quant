@@ -19,7 +19,7 @@
 //!   cross-sectional operations. Entry point: [`transform_panel_json`] /
 //!   [`transform_panel`].
 //! - **Multi** — Pairwise and multi-column transforms, signal cleaning, and
-//!   neutralization helpers. Entry points: [`neutralize`],
+//!   neutralization helpers. Entry points: [`combine_columns`], [`neutralize`],
 //!   [`risk_scaled_weights`], [`rolling_regression_residual`],
 //!   [`transform_timeseries_pairwise`].
 //!
@@ -102,7 +102,7 @@ mod types;
 pub use cross_sectional::{CrossSectionalOp, transform_cross_sectional};
 pub use keys::{datetime_order_key, naive_datetime_order_key};
 pub use multi::{
-    PairwiseOp, neutralize, risk_scaled_weights, rolling_regression_residual,
+    PairwiseOp, combine_columns, neutralize, risk_scaled_weights, rolling_regression_residual,
     transform_timeseries_pairwise,
 };
 pub use panel::{

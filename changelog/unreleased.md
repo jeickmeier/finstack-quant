@@ -17,6 +17,14 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Feature transforms: more ways to build a signal
+
+- **`combine_columns` averages several columns into one signal**, such as a
+  value score, a momentum score and a reversal score. Each row is
+  `sum(w * x) / sum(|w|)` over the columns present on it. A negative weight
+  flips a column's sign. A row needs every column with a nonzero weight, or
+  `min_count` of them.
+
 ### Feature transforms: exact caps, checked requests and one error kind
 
 Successful results are unchanged to the last bit, checked on 11,799 calls.

@@ -48,6 +48,18 @@ The first volatility and score are missing. The two continuous outputs use a
 2e−15 relative bound for square roots, weighted subtraction, hypot and division.
 Masks, discrete outputs and other admission values are exact.
 
+## Multi-column references
+
+`reference_panels.json` holds inputs and outputs of the functions that read
+several columns. `tolerance` is the allowed gap for each function, relative
+above one and absolute below it. Missing cells match exactly, and `error` cases
+fail validation.
+
+- `combine_columns`: averages as exact fractions of the binary64 inputs, rounded
+  once, and checked against numpy masked averages. The overflow and tiny-weight
+  rows follow by hand: equal values average to themselves, and a column alone
+  on its row is returned as it is.
+
 ## Lag and transport inputs
 
 `../../../test-utils/data/five_period_lags.json` encodes each five-date pattern

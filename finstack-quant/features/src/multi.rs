@@ -1,22 +1,23 @@
 //! Multi-input feature transforms.
 //!
-//! Grouped cross-sectional ops, pairwise rolling statistics, OLS
-//! neutralization / residualization, and signal-to-weight helpers that operate
-//! on more than one aligned column.
+//! Column averages, pairwise rolling statistics, OLS neutralization /
+//! residualization, and signal-to-weight helpers that operate on more than one
+//! aligned column.
 
 use crate::cross_sectional::{
     ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations, fit,
 };
 use crate::index::{entity_runs, partition_by, sorted_indices, trailing_windows};
 use crate::types::{
-    at_row, bool_param, finite, impl_op_enum, opt_str_param, reject_unknown_params,
-    validate_lengths, validate_output, window_params,
+    at_row, bool_param, f64_list_param, finite, impl_op_enum, opt_str_param, reject_unknown_params,
+    usize_param, validate_lengths, validate_output, window_params,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{
     DesignOptions, DesignRankPolicy, PreparedDesign, ProjectedResiduals, correlation, covariance,
     exact, simple_slope,
 };
+use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,6 +47,101 @@ impl PairwiseOp {
     pub fn param_keys(self) -> &'static [&'static str] {
         &["window", "min_periods"]
     }
+}
+
+/// Average several aligned columns into one, row by row.
+///
+/// Each row gives `sum(w * x) / sum(|w|)` over the columns present on it, so a
+/// missing column leaves both sums and the others keep their proportions. A
+/// negative weight flips its column's sign. A column with weight zero is
+/// ignored, gaps included. The columns should share a scale: standardize raw
+/// measures first, for example with [`crate::CrossSectionalOp::Zscore`].
+///
+/// # Arguments
+///
+/// * `columns` - Value columns of equal length, in the order of `weights`.
+///   `None` and non-finite cells are missing.
+/// * `params` - Optional JSON parameters. `weights` is one finite number per
+///   column, of any common scale and either sign (default: 1 each).
+///   `min_count` is how many columns with a nonzero weight a row needs, from 1
+///   up to their number (default: all of them); a row with fewer is missing.
+///
+/// # Errors
+///
+/// Returns a validation error when `columns` is empty, column lengths differ,
+/// parameters are malformed, `weights` does not match the columns or is all
+/// zero, `min_count` exceeds the number of columns with a nonzero weight, or a
+/// mean cannot be represented (the error names the row).
+pub fn combine_columns(
+    columns: &[Vec<Option<f64>>],
+    params: Option<&Value>,
+) -> Result<Vec<Option<f64>>> {
+    reject_unknown_params(params, "combine_columns", &["weights", "min_count"])?;
+    let Some(n_rows) = columns.first().map(Vec::len) else {
+        return Err(Error::Validation(
+            "combine_columns needs at least one column".into(),
+        ));
+    };
+    if let Some((idx, column)) = columns
+        .iter()
+        .enumerate()
+        .find(|(_, column)| column.len() != n_rows)
+    {
+        return Err(Error::Validation(format!(
+            "combine_columns length mismatch: column 0 has length {n_rows}, column {idx} has length {}",
+            column.len()
+        )));
+    }
+    let weights = f64_list_param(params, "weights")?.unwrap_or_else(|| vec![1.0; columns.len()]);
+    if weights.len() != columns.len() {
+        return Err(Error::Validation(format!(
+            "combine_columns needs one weight per column: {} weights for {} columns",
+            weights.len(),
+            columns.len()
+        )));
+    }
+    let used = columns
+        .iter()
+        .zip(weights)
+        .filter(|(_, weight)| *weight != 0.0)
+        .collect::<Vec<_>>();
+    if used.is_empty() {
+        return Err(Error::Validation(
+            "combine_columns needs at least one nonzero weight".into(),
+        ));
+    }
+    let min_count = usize_param(params, "min_count", used.len())?;
+    if min_count > used.len() {
+        return Err(Error::Validation(format!(
+            "min_count {min_count} exceeds the {} columns with a nonzero weight",
+            used.len()
+        )));
+    }
+    let mut output = vec![None; n_rows];
+    let mut row_weights = Vec::with_capacity(used.len());
+    let mut row_values = Vec::with_capacity(used.len());
+    for (row, cell) in output.iter_mut().enumerate() {
+        row_weights.clear();
+        row_values.clear();
+        for (column, weight) in &used {
+            if let Some(value) = finite(column[row]) {
+                row_weights.push(*weight);
+                row_values.push(value);
+            }
+        }
+        if row_values.len() < min_count {
+            continue;
+        }
+        // Dividing by the largest first keeps the sum of any finite weights finite.
+        let largest = row_weights.iter().fold(0.0_f64, |max, w| max.max(w.abs()));
+        let gross: f64 = row_weights.iter().map(|w| (w / largest).abs()).sum();
+        for weight in &mut row_weights {
+            *weight = *weight / largest / gross;
+        }
+        *cell = Some(at_row(row, scaled_dot(&row_weights, &row_values))?);
+    }
+    validate_output(&output)?;
+    Ok(output)
 }
 
 /// Remove cross-sectional exposure effects by OLS residualization per time key.

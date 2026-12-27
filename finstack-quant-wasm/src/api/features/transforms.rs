@@ -104,6 +104,34 @@ pub fn transform_cross_sectional(
     to_js_value(&result)
 }
 
+/// Average several aligned columns into one signal, row by row.
+///
+/// Each row gives `sum(w * x) / sum(|w|)` over the columns present on it, so
+/// the others keep their proportions when one is missing. The columns should
+/// share a scale: standardize raw measures first.
+///
+/// # Errors
+///
+/// Rejects values that cannot be decoded into the declared arrays or JSON
+/// parameters (including explicit `null` `params`), an empty `columns`, unequal
+/// column lengths, `weights` that do not match the columns or are all zero, a
+/// `min_count` above the number of columns with a nonzero weight, or a result
+/// that cannot be serialized to JavaScript.
+/// @param columns - Numeric columns of equal length, in the order of `weights`; null and non-finite cells are missing.
+/// @param params - Optional parameters: `weights` (one finite number per column, default 1 each; a negative weight flips the column's sign and zero ignores the column) and `min_count` (columns with a nonzero weight a row needs, default all). Omitted or undefined uses defaults and explicit null fails.
+/// @returns Weighted average for each row, with null where fewer than `min_count` columns are present.
+#[wasm_bindgen(js_name = combineColumns, unchecked_return_type = "FeatureValue[]")]
+pub fn combine_columns(
+    #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] columns: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
+) -> Result<JsValue, JsValue> {
+    let columns = js_nullable_f64_matrix(&columns, "columns")?;
+    let params = parse_params(params)?;
+    let result =
+        finstack_quant_features::combine_columns(&columns, params.as_ref()).map_err(to_js_err)?;
+    to_js_value(&result)
+}
+
 /// Remove cross-sectional exposure effects by OLS residualization.
 ///
 /// Equal-weighted OLS via Core SVD projection. A zero-width design

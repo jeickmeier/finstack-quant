@@ -21,8 +21,9 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_features::{
-    CrossSectionalOp, PairwiseOp, TimeSeriesOp, neutralize, rolling_regression_residual,
-    transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
+    CrossSectionalOp, PairwiseOp, TimeSeriesOp, combine_columns, neutralize,
+    rolling_regression_residual, transform_cross_sectional, transform_timeseries,
+    transform_timeseries_pairwise,
 };
 use fixtures::{HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, window_params};
 use serde_json::json;
@@ -208,6 +209,22 @@ fn scaling_grouped_rows(c: &mut Criterion) {
     group.finish();
 }
 
+fn scaling_combine_columns(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_combine_columns");
+    for n_columns in [2_usize, 4, 8] {
+        let panel = feature_panel(100, HOT_OBS, n_columns, 47);
+        group.throughput(Throughput::Elements((panel.n_rows * n_columns) as u64));
+        group.bench_with_input(
+            BenchmarkId::from_parameter(n_columns),
+            &panel,
+            |b, panel| {
+                b.iter(|| black_box(combine_columns(&panel.exposures, None).expect("combine")));
+            },
+        );
+    }
+    group.finish();
+}
+
 fn scaling_neutralize_factors(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_neutralize_factors");
     for n_factors in [1_usize, 2, 3, 5] {
@@ -324,6 +341,7 @@ criterion_group!(
     scaling_hampel_window,
     scaling_zscore_names,
     scaling_grouped_rows,
+    scaling_combine_columns,
     scaling_neutralize_factors,
     scaling_pairwise_window,
     scaling_rolling_regression_window,

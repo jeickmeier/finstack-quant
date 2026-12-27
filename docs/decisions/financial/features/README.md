@@ -1,6 +1,6 @@
 # Features algorithm methodology inventory
 
-**Decision status:** All 22 records, FEATURES-001 through FEATURES-022, were accepted on 2026-11-17.
+**Decision status:** All 22 records, FEATURES-001 through FEATURES-022, were accepted on 2026-11-17. FEATURES-023 was added and accepted on 2026-12-27, after the audit described below.
 
 **Scope:** All **11 Rust source files** in `finstack-quant/features/src` were audited at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` on 2026-11-05. There are **8 algorithm-bearing files**, **3 support files**, **22 decision records**, and **59 algorithm-level inventory rows**. [coverage.json](coverage.json) maps every assigned source exactly once with its verified SHA-256 digest.
 
@@ -76,6 +76,7 @@ observed behavior, limitations, and evidence supporting this inventory.
 | Cross-sectional neutralization | Equal OLS by time partition | Accepted with partition-specific errors on no fit; a partition without a complete row stays missing | [FEATURES-020 — Scaled full-rank SVD neutralization and standardized residuals](20-scaled-svd-neutralization.md) | Exact orthogonality checked |
 | Standardized neutral residuals | Intercept OLS then population z-score with a whole-vector roundoff check | Accepted for neutralize_and_zscore | [FEATURES-020 — Scaled full-rank SVD neutralization and standardized residuals](20-scaled-svd-neutralization.md) | Roundoff qualification pending |
 | Rolling current-row regression residual | Inclusive full-rank fit with missing outputs for unavailable windows | Accepted with intercept-only fit, rejected empty design, and whole-call numerical errors | [FEATURES-021 — Inclusive rolling OLS current-row residuals](21-rolling-regression-residuals.md) | Exact rolling residual checked. Empty-design and solver boundaries pending. |
+| Weighted average of columns | Signed weighted sum over the present columns divided by their weight sizes | Accepted with weights defaulting to 1 each and every nonzero-weight column required | [FEATURES-023 — Weighted row average of several columns](23-combining-columns.md) | Exact averages checked in all three hosts |
 | Hampel median replacement | Type-7 median and MAD, strict scaled threshold, and zero-MAD spike replacement | Accepted with inclusive windows and threshold defaulting to 3 | [FEATURES-022 — Inclusive trailing median and MAD Hampel replacement](22-hampel-filter.md) | Zero-MAD example checked. Equality and extreme-scale checks pending. |
 
 ## Evidence and adoption boundaries
