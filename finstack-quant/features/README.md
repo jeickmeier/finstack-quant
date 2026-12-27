@@ -138,7 +138,7 @@ call fails. A constant signal produces zero weights. Missing signals stay missin
 
 | Function | Role |
 |----------|------|
-| `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"` requiring an intercept); fails if a date is singular or underdetermined |
+| `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"` requiring an intercept); a date with no complete row stays missing, and any other singular or underdetermined date fails |
 | `transform_timeseries_pairwise` | Rolling covariance, correlation, and beta between two columns (`rolling_cov`, `rolling_corr`, `rolling_beta`) |
 | `rolling_regression_residual` | Per-entity rolling OLS residuals; rank-deficient windows emit `None` (unlike `neutralize`) |
 | `risk_scaled_weights` | Inverse-vol scale, demean, then gross-normalize so each cross-section is dollar-neutral |

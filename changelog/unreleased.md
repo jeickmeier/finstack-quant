@@ -21,6 +21,9 @@
 
 Successful results are unchanged to the last bit, checked on 11,799 calls.
 
+- **`neutralize` leaves a date with no complete rows missing.** It used to fail
+  the whole call, so an exposure from a rolling feature always failed on its
+  first dates. A date with some complete rows, but too few to fit, still fails.
 - **`cap_weights` accepts a cap that a side can just fill.** With 49 equal
   longs and shorts and `max_abs = 0.5 / 49`, rounding made the capacity look
   short and the call failed. A cap below capacity still fails.

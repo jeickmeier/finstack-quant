@@ -54,10 +54,11 @@ impl PairwiseOp {
 /// `fit_intercept` (default `true`) and `output` (`"residual"` default, or
 /// `"zscore"`). Equal-weighted OLS via Core SVD projection; a zero-width design
 /// (`exposures` empty and `fit_intercept` `false`) or a singular or
-/// underdetermined design in any time partition fails the call. Representable
-/// raw residuals are preserved without per-row clamping; `"zscore"` standardizes
-/// those residuals per partition with whole-fit exact-roundoff suppression and
-/// requires `fit_intercept=true`.
+/// underdetermined design in any time partition fails the call. A partition
+/// without a complete row, such as a date before an exposure starts, has nothing
+/// to fit and stays missing. Representable raw residuals are preserved without
+/// per-row clamping; `"zscore"` standardizes those residuals per partition with
+/// whole-fit exact-roundoff suppression and requires `fit_intercept=true`.
 ///
 /// # Arguments
 ///
@@ -74,10 +75,10 @@ impl PairwiseOp {
 /// Returns a validation error when input lengths differ, exposure shapes are
 /// malformed, parameters are malformed, `output` is invalid or pairs
 /// `"zscore"` with `fit_intercept = false`, `exposures` is empty with
-/// `fit_intercept = false`, or a time partition has fewer complete rows than
-/// columns or a rank-deficient scaled design (the error names that
-/// `time_key`), or a residual cannot be represented (the error names a row of
-/// that partition). Solver nonconvergence is a computation error.
+/// `fit_intercept = false`, or a time partition has some complete rows but fewer
+/// than fitted coefficients or a rank-deficient scaled design (the error names
+/// that `time_key`), or a residual cannot be represented (the error names a row
+/// of that partition). Solver nonconvergence is a computation error.
 pub fn neutralize(
     values: &[Option<f64>],
     time_key: &[String],
@@ -115,6 +116,9 @@ pub fn neutralize(
     let mut residual = vec![None; values.len()];
     for (key, indices) in &partitions {
         let rows = complete_rows(values, exposures, indices);
+        if rows.is_empty() {
+            continue;
+        }
         let Some(fit) = fit_residuals(values, exposures, &rows, fit_intercept, indices[0])? else {
             return Err(Error::Validation(format!(
                 "neutralize OLS failed for time_key '{key}': singular or underdetermined design"

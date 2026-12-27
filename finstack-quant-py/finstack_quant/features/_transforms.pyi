@@ -204,8 +204,10 @@ def neutralize(
     Within each ``time_key`` partition, ``values`` is regressed on the exposure
     columns by ordinary least squares and the residuals are returned. Rows whose
     ``values`` or any exposure is missing are excluded from the fit and map to
-    ``None`` in the output. Pass ``params={"output": "zscore"}`` to standardize
-    the residuals within each partition with whole-vector roundoff suppression.
+    ``None`` in the output. A partition with no complete row, such as a date
+    before a rolling exposure starts, therefore stays ``None`` throughout. Pass
+    ``params={"output": "zscore"}`` to standardize the residuals within each
+    partition with whole-vector roundoff suppression.
 
     Parameters
     ----------
@@ -236,9 +238,9 @@ def neutralize(
         If lengths differ, an exposure column has the wrong length,
         params are malformed (including ``output="zscore"`` with
         ``fit_intercept=False``), ``exposures`` is empty with
-        ``fit_intercept=False``, a ``time_key`` partition is singular or
-        underdetermined (the error names that ``time_key``), or residual
-        projection overflows.
+        ``fit_intercept=False``, a ``time_key`` partition with at least one
+        complete row is singular or underdetermined (the error names that
+        ``time_key``), or residual projection overflows.
 
     Notes
     -----

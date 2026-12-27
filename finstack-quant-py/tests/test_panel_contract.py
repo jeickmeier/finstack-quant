@@ -160,6 +160,13 @@ def test_neutralization_orthogonal_signals_and_exact_fit() -> None:
         times = ["d"] * len(x)
         assert features.neutralize(values, times, [x]) == pytest.approx(raw, abs=1e-12)
         assert features.neutralize(values, times, [x], {"output": "zscore"}) == pytest.approx(standard, abs=1e-12)
+        # A date without a complete row has nothing to fit, so it stays missing.
+        missing = [None] * len(x)
+        dates = ["c"] * len(x) + times
+        for params, expected in ((None, raw), ({"output": "zscore"}, standard)):
+            result = features.neutralize(values * 2, dates, [missing + x], params)
+            assert result[: len(x)] == missing
+            assert result[len(x) :] == pytest.approx(expected, abs=1e-12)
     for output in ("residual", "zscore"):
         with pytest.raises(ValueError, match=r"singular|rank"):
             features.neutralize([1, 2, 3], ["d", "d", "d"], [[1, 2, 3], [1, 2, 3]], {"output": output})
