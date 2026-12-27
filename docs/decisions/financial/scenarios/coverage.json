@@ -176,7 +176,7 @@
         "SCENARIOS-014"
       ],
       "reason": "Dedicated test module for time-roll dates, fixing projection errors, and carry aggregation including unregistered custom instruments.",
-      "sha256": "a6a69c8153d84ad5a8163e433b43d6bbf05b2174d71ea654ed62adf2f174609a"
+      "sha256": "96dc69c1671e08a267e2935b35cbcf95663e0a6cf159d5c45314677fd2992708"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/time_roll.rs",

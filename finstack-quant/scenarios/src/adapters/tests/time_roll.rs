@@ -409,37 +409,29 @@ fn apply_time_roll_forward_realizes_discount_forwards() {
 }
 
 #[derive(Clone)]
-struct CustomUnregisteredInstrument {
-    id: String,
-    attributes: Attributes,
-    start: Date,
+struct UnregisteredBondWrapper {
+    bond: Bond,
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CustomUnregisteredInstrument {
+impl finstack_quant_cashflows::CashflowScheduleSource for UnregisteredBondWrapper {
     fn raw_cashflow_schedule(
         &self,
-        _market: &MarketContext,
-        _as_of: Date,
+        market: &MarketContext,
+        as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
-        CashFlowSchedule::from_flows(
-            Vec::new(),
-            Notional::par(100.0, Currency::USD)?,
-            DayCount::Act365F,
-            CashFlowMeta::default(),
-        )
+        self.bond.raw_cashflow_schedule(market, as_of)
     }
 }
 
-impl Instrument for CustomUnregisteredInstrument {
+impl Instrument for UnregisteredBondWrapper {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        false
+        self.bond.includes_valuation_date_cashflows()
     }
     fn id(&self) -> &str {
-        &self.id
+        self.bond.id()
     }
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
-        finstack_quant_valuations::pricer::InstrumentType::Bond
+        self.bond.key()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -448,55 +440,92 @@ impl Instrument for CustomUnregisteredInstrument {
         self
     }
     fn attributes(&self) -> &Attributes {
-        &self.attributes
+        self.bond.attributes()
     }
     fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
+        self.bond.attributes_mut()
     }
     fn clone_box(&self) -> Box<dyn Instrument> {
         Box::new(self.clone())
     }
     fn base_value(
         &self,
-        _market: &MarketContext,
+        market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let elapsed_days = (as_of - self.start).whole_days() as f64;
-        Money::new(100.0 + elapsed_days, Currency::USD)
+        self.bond.base_value(market, as_of)
     }
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
     {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::default())
+        self.bond.market_dependencies()
     }
 }
 
 #[test]
 fn custom_unregistered_instrument_computes_carry() {
-    let origin = date!(2025 - 01 - 01);
-    let mut market = MarketContext::new();
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(CustomUnregisteredInstrument {
-        id: "CUSTOM-1".into(),
-        attributes: Attributes::new(),
-        start: origin,
-    })];
+    let base_date = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("valid discount curve");
+    let mut market = MarketContext::new()
+        .insert(curve)
+        .expect("insert market curve");
+    let bond = Bond::builder()
+        .id("BOND1".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(base_date)
+        .maturity(date!(2027 - 01 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.05, Tenor::annual(), DayCount::Thirty360)
+                .expect("finite test coupon"),
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+        .credit_curve_id_opt(None)
+        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .attributes(Attributes::new())
+        .build()
+        .expect("valid bond");
+    let wrapper = UnregisteredBondWrapper { bond };
+    assert!(std::ptr::eq(wrapper.family(), Family::unregistered()));
+    assert!(matches!(
+        wrapper.price_with_metrics(&market, base_date, &[], PricingOptions::default()),
+        Err(PricingError::UnknownPricer { .. })
+    ));
+
+    let expected_carry = 0.18053327502791205;
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(wrapper)];
     let mut ctx = ExecutionContext {
         market: &mut market,
         model: None,
         instruments: Some(&mut instruments),
         calendar: None,
-        as_of: origin,
+        as_of: base_date,
     };
-    let report = roll(&mut ctx, "10D", TimeRollMode::CalendarDays).expect("time roll succeeds");
+    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("time roll succeeds");
     assert!(
         report.failed_instruments.is_empty(),
         "unexpected failures: {:?}",
         report.failed_instruments
     );
     assert_eq!(report.instrument_carry.len(), 1);
-    assert_eq!(report.instrument_carry[0].0, "CUSTOM-1");
-    assert_eq!(report.instrument_carry[0].1.amount(), 10.0);
+    assert_eq!(report.instrument_carry[0].0, "BOND1");
+    assert!((report.instrument_carry[0].1.amount() - expected_carry).abs() < 1e-10);
+    let total_usd = report
+        .total_carry
+        .get(&Currency::USD)
+        .expect("USD carry")
+        .amount();
+    assert!((total_usd - expected_carry).abs() < 1e-10);
 }
 
 #[test]

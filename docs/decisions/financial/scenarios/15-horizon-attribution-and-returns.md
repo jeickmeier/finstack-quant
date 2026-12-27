@@ -55,7 +55,7 @@
    reporting FX translation bucket. Mark translation inactive on the
    native reporting basis and distinguish it from pricing FX exposure.
    Divide applicable buckets by the same opening mark.
-   [Canonical attribution buckets](../../../../finstack-quant/attribution/src/result.rs).
+   [Canonical attribution buckets](../../../../finstack-quant/attribution/src/result/mod.rs).
 
 5. **Normalize cash-aware P&L by the positive opening mark.** Use
    the checked Money ratio on the same-currency opening holder mark.
@@ -116,7 +116,7 @@ A positive actual calendar-day horizon yields `annualized_return=(1+R)^(365/days
 
 ## Evidence, limitations and alternatives
 
-Owning source: [horizon.rs](../../../../finstack-quant/scenarios/src/horizon.rs); shared method declarations [attribution result](../../../../finstack-quant/attribution/src/result.rs), [factor order](../../../../finstack-quant/attribution/src/waterfall.rs). Inspected horizon unit tests assert no-op P&L, factor-plus-residual reconciliation, formula ratio, invalid/negative/zero-denominator handling, total-loss annualization, named-calendar shifts, one endpoint pricing each, and `HorizonBreakeven::to_table` column ordering. A floating horizon test compares terminal value across all four attribution methods to the same engine-generated market: cross-method plumbing evidence, not independent pricing accuracy.
+Owning source: [horizon.rs](../../../../finstack-quant/scenarios/src/horizon.rs); shared method declarations [attribution result](../../../../finstack-quant/attribution/src/result/mod.rs), [factor order](../../../../finstack-quant/attribution/src/waterfall.rs). Inspected horizon unit tests assert no-op P&L, factor-plus-residual reconciliation, formula ratio, invalid/negative/zero-denominator handling, total-loss annualization, named-calendar shifts, one endpoint pricing each, and `HorizonBreakeven::to_table` column ordering. A floating horizon test compares terminal value across all four attribution methods to the same engine-generated market: cross-method plumbing evidence, not independent pricing accuracy.
 
 Approximation methods can leave material residual on large shocks. A full factor-plus-residual summary, liability/exposure-normalized returns, or money/time-weighted portfolio returns are distinct alternatives. No alternate return convention is adopted.
 
