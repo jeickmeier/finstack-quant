@@ -735,6 +735,23 @@ def test_factor_covariance_constructor_checks_the_labels_of_a_frame() -> None:
         FactorCovarianceMatrix(ids, frame.sort_index().sort_index(axis=1))
 
 
+def test_factor_covariance_lookups_reject_an_unknown_factor() -> None:
+    matrix = FactorCovarianceMatrix(["rates", "cash"], [[0.04, 0.0], [0.0, 0.0]])
+    for lookup in (
+        lambda: matrix.variance(factor_id="Rates"),
+        lambda: matrix.covariance(lhs="Rates", rhs="cash"),
+        lambda: matrix.covariance(lhs="cash", rhs="Rates"),
+        lambda: matrix.correlation(lhs="Rates", rhs="cash"),
+        lambda: matrix.correlation(lhs="cash", rhs="Rates"),
+    ):
+        with pytest.raises(KeyError, match="'Rates'"):
+            lookup()
+    # A factor the matrix holds may have zero variance, which is no error.
+    assert matrix.variance("cash") == 0.0
+    assert matrix.covariance("rates", "cash") == 0.0
+    assert matrix.correlation("rates", "cash") == 0.0
+
+
 def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
     ids = ["index", "rate"]
     matrix = FactorCovarianceMatrix(ids, [[10_000.0, 0.005], [0.005, 1e-8]])

@@ -1121,10 +1121,10 @@ fn perfectly_opposed_sibling_buckets_keep_exact_marginals() {
     let cov = &model.config.covariance;
     let eu = finstack_quant_factor::FactorId::new("credit::level1::Rating.Region::IG.EU");
     let na = finstack_quant_factor::FactorId::new("credit::level1::Rating.Region::IG.NA");
-    assert_eq!(cov.variance(&eu), 300.);
-    assert_eq!(cov.variance(&na), 300.);
-    assert!((cov.covariance(&eu, &na) + 300.).abs() < 1e-12);
-    assert!(cov.covariance(&eu, &na) >= -300.);
+    assert_eq!(cov.variance(&eu).unwrap(), 300.);
+    assert_eq!(cov.variance(&na).unwrap(), 300.);
+    assert!((cov.covariance(&eu, &na).unwrap() + 300.).abs() < 1e-12);
+    assert!(cov.covariance(&eu, &na).unwrap() >= -300.);
     model.validate().unwrap();
 }
 
@@ -1493,7 +1493,10 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
         .calibrate(make_inputs())
         .expect("Diagonal sample succeeds with zero variance");
     let first_id = &sample_diag.config.covariance.factor_ids()[0];
-    assert_eq!(sample_diag.config.covariance.variance(first_id), 0.0);
+    assert_eq!(
+        sample_diag.config.covariance.variance(first_id).unwrap(),
+        0.0
+    );
     assert!(sample_diag.static_correlation.data[0][0].is_none());
 
     let ewma_diag = CreditCalibrator::new(CreditCalibrationConfig {
@@ -1503,7 +1506,7 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
     .calibrate(make_inputs())
     .expect("Diagonal EWMA succeeds with 48 bp^2");
     let ewma_first_id = &ewma_diag.config.covariance.factor_ids()[0];
-    assert!((ewma_diag.config.covariance.variance(ewma_first_id) - 48.0).abs() < 1e-12);
+    assert!((ewma_diag.config.covariance.variance(ewma_first_id).unwrap() - 48.0).abs() < 1e-12);
     assert_eq!(ewma_diag.static_correlation.data[0][0], Some(1.0));
 
     // Constant changes with positive EWMA variance have undefined Pearson correlation,

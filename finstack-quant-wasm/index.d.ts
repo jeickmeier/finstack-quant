@@ -6081,13 +6081,13 @@ export interface ModelsFactorNamespace {
   /**
    * Variance of one factor in a factor covariance matrix.
    * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-   * @param factorId - Factor whose diagonal variance is requested; an unknown identifier returns 0.
+   * @param factorId - Factor whose diagonal variance is requested, exactly as listed in `factor_ids`.
    * @returns The factor's variance.
    *
    * # Errors
    *
    * Throws a `validation` error if `matrix` is malformed or not a valid
-   * covariance matrix.
+   * covariance matrix, or a `not_found` error if it does not hold `factorId`.
    */
   readonly factorVariance: typeof wasm.factorVariance;
   /**
@@ -6126,27 +6126,27 @@ export interface ModelsFactorNamespace {
   /**
    * Covariance between two factors in a factor covariance matrix.
    * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-   * @param lhs - First factor identifier; an unknown identifier returns 0.
-   * @param rhs - Second factor identifier; an unknown identifier returns 0.
+   * @param lhs - First factor identifier, exactly as listed in `factor_ids`.
+   * @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
    * @returns The covariance of the two factors.
    *
    * # Errors
    *
    * Throws a `validation` error if `matrix` is malformed or not a valid
-   * covariance matrix.
+   * covariance matrix, or a `not_found` error if it does not hold `lhs` or `rhs`.
    */
   readonly factorCovariance: typeof wasm.factorCovariance;
   /**
    * Correlation between two factors in a factor covariance matrix.
    * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-   * @param lhs - First factor identifier; an unknown identifier or a non-positive variance returns 0.
-   * @param rhs - Second factor identifier; an unknown identifier or a non-positive variance returns 0.
-   * @returns The correlation of the two factors, from -1 through 1.
+   * @param lhs - First factor identifier, exactly as listed in `factor_ids`.
+   * @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
+   * @returns The correlation of the two factors, from -1 through 1; 0 when either has zero variance.
    *
    * # Errors
    *
    * Throws a `validation` error if `matrix` is malformed or not a valid
-   * covariance matrix.
+   * covariance matrix, or a `not_found` error if it does not hold `lhs` or `rhs`.
    */
   readonly factorCorrelation: typeof wasm.factorCorrelation;
   /**

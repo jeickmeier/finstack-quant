@@ -121,10 +121,13 @@ impl FactorCovarianceMatrix {
         &self.data
     }
 
-    /// Row/column index of `factor`, or `None` if the identifier is unknown.
-    #[must_use]
-    fn index_of(&self, factor: &FactorId) -> Option<usize> {
-        self.index.get(factor).copied()
+    /// Row/column index of `factor`, or a not-found error naming it.
+    fn index_of(&self, factor: &FactorId) -> finstack_quant_core::Result<usize> {
+        self.index.get(factor).copied().ok_or_else(|| {
+            finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+                id: format!("factor '{factor}' in covariance matrix"),
+            })
+        })
     }
 
     /// Variance at a known axis index.
@@ -207,51 +210,51 @@ impl FactorCovarianceMatrix {
         }
     }
 
-    /// Return the variance for a factor, or `0.0` if the factor is unknown.
-    ///
-    /// The `0.0` fallback means an unknown (e.g. mistyped) factor ID silently
-    /// contributes zero risk. Use [`Self::factor_ids`] to validate a query
-    /// universe up front, or rely on [`crate::FactorModelConfig::validate`]
-    /// (called by `CreditFactorModel::validate`) to reject undeclared factors
-    /// at config-load time.
+    /// Return the variance of a factor.
     ///
     /// # Arguments
     ///
-    /// * `factor` - Factor whose diagonal variance is requested. An identifier
-    ///   that is not a row of this matrix returns `0.0`.
-    #[must_use]
-    pub fn variance(&self, factor: &FactorId) -> f64 {
-        self.index_of(factor)
-            .map_or(0.0, |idx| self.variance_at(idx))
+    /// * `factor` - Factor whose diagonal variance is requested, exactly as
+    ///   listed in [`Self::factor_ids`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::InputError::NotFound`] when `factor` is
+    /// not a row of this matrix, so a mistyped identifier cannot read as zero
+    /// risk.
+    pub fn variance(&self, factor: &FactorId) -> finstack_quant_core::Result<f64> {
+        Ok(self.variance_at(self.index_of(factor)?))
     }
 
-    /// Return the covariance between two factors, or `0.0` if either is unknown.
+    /// Return the covariance between two factors.
     ///
     /// # Arguments
     ///
-    /// * `lhs` - First factor. Unknown identifiers return `0.0`.
-    /// * `rhs` - Second factor. Unknown identifiers return `0.0`.
-    #[must_use]
-    pub fn covariance(&self, lhs: &FactorId, rhs: &FactorId) -> f64 {
-        match (self.index_of(lhs), self.index_of(rhs)) {
-            (Some(i), Some(j)) => self.covariance_at(i, j),
-            _ => 0.0,
-        }
+    /// * `lhs` - First factor, exactly as listed in [`Self::factor_ids`].
+    /// * `rhs` - Second factor, exactly as listed in [`Self::factor_ids`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::InputError::NotFound`] when either
+    /// factor is not a row of this matrix.
+    pub fn covariance(&self, lhs: &FactorId, rhs: &FactorId) -> finstack_quant_core::Result<f64> {
+        Ok(self.covariance_at(self.index_of(lhs)?, self.index_of(rhs)?))
     }
 
-    /// Return the correlation between two factors.
+    /// Return the correlation between two factors, or `0.0` when either has
+    /// zero variance.
     ///
     /// # Arguments
     ///
-    /// * `lhs` - First factor. Unknown identifiers, or a non-positive
-    ///   variance on either axis, return `0.0`.
-    /// * `rhs` - Second factor.
-    #[must_use]
-    pub fn correlation(&self, lhs: &FactorId, rhs: &FactorId) -> f64 {
-        match (self.index_of(lhs), self.index_of(rhs)) {
-            (Some(i), Some(j)) => self.correlation_at(i, j),
-            _ => 0.0,
-        }
+    /// * `lhs` - First factor, exactly as listed in [`Self::factor_ids`].
+    /// * `rhs` - Second factor, exactly as listed in [`Self::factor_ids`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::InputError::NotFound`] when either
+    /// factor is not a row of this matrix.
+    pub fn correlation(&self, lhs: &FactorId, rhs: &FactorId) -> finstack_quant_core::Result<f64> {
+        Ok(self.correlation_at(self.index_of(lhs)?, self.index_of(rhs)?))
     }
 
     /// Export the covariance matrix as a labelled square table (`factor_id` + factor columns).
@@ -466,8 +469,9 @@ mod tests {
             )
             .unwrap();
 
-            prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
-            prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
+            let ids = two_factor_ids();
+            prop_assert!((matrix.variance(&ids[0]).unwrap() - variance_a).abs() < 1e-12);
+            prop_assert!((matrix.variance(&ids[1]).unwrap() - variance_b).abs() < 1e-12);
             prop_assert_eq!(matrix.covariance_at(0, 1), covariance);
             prop_assert!(matrix.correlation_at(0, 1).abs() < 1.0);
         }
@@ -527,17 +531,42 @@ mod tests {
             .expect("valid two-factor covariance matrix");
         assert_eq!(covariance.n_factors(), 2);
         assert_eq!(covariance.as_slice(), &data);
-        assert_eq!(covariance.index_of(&rates), Some(0));
-        assert_eq!(covariance.index_of(&FactorId::new("missing")), None);
 
-        assert!((covariance.variance(&rates) - 0.04).abs() < 1e-12);
-        assert!((covariance.variance(&credit) - 0.09).abs() < 1e-12);
+        assert!((covariance.variance(&rates).unwrap() - 0.04).abs() < 1e-12);
+        assert!((covariance.variance(&credit).unwrap() - 0.09).abs() < 1e-12);
         assert!((covariance.variance_at(0) - 0.04).abs() < 1e-12);
         assert!((covariance.variance_at(1) - 0.09).abs() < 1e-12);
-        assert!((covariance.covariance(&rates, &credit) - 0.01).abs() < 1e-12);
+        assert!((covariance.covariance(&rates, &credit).unwrap() - 0.01).abs() < 1e-12);
         assert!((covariance.covariance_at(0, 1) - 0.01).abs() < 1e-12);
-        assert!((covariance.correlation(&rates, &credit) - 0.16666666666666666).abs() < 1e-10);
+        assert!(
+            (covariance.correlation(&rates, &credit).unwrap() - 0.16666666666666666).abs() < 1e-10
+        );
         assert!((covariance.correlation_at(0, 1) - 0.16666666666666666).abs() < 1e-10);
+    }
+
+    #[test]
+    fn lookups_reject_an_unknown_factor_and_keep_a_known_zero() {
+        use finstack_quant_core::{Error, InputError};
+        let ids = two_factor_ids();
+        let matrix = FactorCovarianceMatrix::new(ids.clone(), vec![0.04, 0.0, 0.0, 0.0]).unwrap();
+        let missing = FactorId::new("rates");
+
+        for result in [
+            matrix.variance(&missing),
+            matrix.covariance(&missing, &ids[0]),
+            matrix.covariance(&ids[0], &missing),
+            matrix.correlation(&missing, &ids[0]),
+            matrix.correlation(&ids[0], &missing),
+        ] {
+            assert!(matches!(
+                result,
+                Err(Error::Input(InputError::NotFound { id })) if id.contains("'rates'")
+            ));
+        }
+        // A factor the matrix holds may have zero variance, which is no error.
+        assert_eq!(matrix.variance(&ids[1]).unwrap(), 0.0);
+        assert_eq!(matrix.covariance(&ids[0], &ids[1]).unwrap(), 0.0);
+        assert_eq!(matrix.correlation(&ids[0], &ids[1]).unwrap(), 0.0);
     }
 
     #[test]
@@ -547,7 +576,7 @@ mod tests {
 
             let covariance =
                 FactorCovarianceMatrix::new(ids.clone(), vec![18.0, cross, cross, 72.0])?;
-            assert_eq!(covariance.correlation(&ids[0], &ids[1]), sign);
+            assert_eq!(covariance.correlation(&ids[0], &ids[1])?, sign);
         }
         Ok(())
     }
@@ -593,7 +622,7 @@ mod tests {
         let Ok(covariance) = covariance_result else {
             return;
         };
-        assert!((covariance.variance(&FactorId::new("Only")) - 0.25).abs() < 1e-12);
+        assert!((covariance.variance(&FactorId::new("Only")).unwrap() - 0.25).abs() < 1e-12);
     }
 
     #[test]
@@ -620,8 +649,11 @@ mod tests {
         assert_eq!(covariance.as_slice(), back.as_slice());
         assert_eq!(covariance.n_factors(), back.n_factors());
         assert_eq!(
-            covariance.covariance(&FactorId::new("Rates"), &FactorId::new("Credit")),
+            covariance
+                .covariance(&FactorId::new("Rates"), &FactorId::new("Credit"))
+                .unwrap(),
             back.covariance(&FactorId::new("Rates"), &FactorId::new("Credit"))
+                .unwrap()
         );
     }
 }

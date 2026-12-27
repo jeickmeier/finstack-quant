@@ -822,7 +822,14 @@ test('factor handles and helpers follow the Rust accessors', () => {
       ),
     kind('validation')
   );
-  assert.equal(models.factor.factorVariance(covariance, 'unknown'), 0);
+  for (const lookup of [
+    () => models.factor.factorVariance(covariance, 'unknown'),
+    () => models.factor.factorCovariance(mixed, 'unknown', 'rate'),
+    () => models.factor.factorCovariance(mixed, 'rate', 'unknown'),
+    () => models.factor.factorCorrelation(mixed, 'unknown', 'rate'),
+    () => models.factor.factorCorrelation(mixed, 'rate', 'unknown'),
+  ])
+    assert.throws(lookup, kind('not_found'));
   assert.equal(models.factor.factorCovarianceRows(covariance).length, model.nFactors);
   assert.equal(models.factor.validateFactorModelConfig(model.config), undefined);
   assert.throws(() => models.factor.validateFactorModelConfig({}), kind('validation'));
