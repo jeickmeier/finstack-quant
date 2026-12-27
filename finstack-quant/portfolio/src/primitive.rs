@@ -10,9 +10,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::composite::CompositeInstrument;
 use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, instrument_json_of};
 use finstack_quant_valuations::metrics::{MetricAggregation, MetricBasis, MetricId};
+use finstack_quant_valuations::pricer::InstrumentType;
 use finstack_quant_valuations::results::ValuationDetails;
 use finstack_quant_valuations::results::composite::PrimitiveAggregate;
 use indexmap::IndexMap;
@@ -46,28 +46,6 @@ pub struct PortfolioPrimitivePath {
     pub measures: IndexMap<MetricId, f64>,
 }
 
-/// Net and gross portfolio exposure for one primitive instrument identifier.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PortfolioPrimitiveAggregate {
-    /// Primitive instrument identifier.
-    pub instrument_id: InstrumentId,
-    /// Canonical primitive instrument type discriminator.
-    pub instrument_type: String,
-    /// Algebraic primitive quantity across all positions and paths.
-    pub net_quantity: f64,
-    /// Sum of absolute primitive path quantities.
-    pub gross_quantity: f64,
-    /// Algebraic primitive value in portfolio base currency.
-    pub net_value: Money,
-    /// Sum of absolute primitive path values in portfolio base currency.
-    pub gross_value: Money,
-    /// Algebraic additive risk by metric.
-    pub net_measures: IndexMap<MetricId, f64>,
-    /// Sum of absolute additive risk by metric.
-    pub gross_measures: IndexMap<MetricId, f64>,
-}
-
 /// Portfolio primitive decomposition retaining both path and concentration views.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -77,7 +55,7 @@ pub struct PortfolioPrimitiveExposureReport {
     /// Position-aware primitive paths before overlap netting.
     pub paths: Vec<PortfolioPrimitivePath>,
     /// Net and gross aggregates ordered by primitive identifier.
-    pub aggregates: Vec<PortfolioPrimitiveAggregate>,
+    pub aggregates: Vec<PrimitiveAggregate>,
 }
 
 /// Decompose every portfolio position into primitive economic exposures.
@@ -155,7 +133,7 @@ fn validate_additive_metrics(portfolio: &Portfolio, metrics: &[MetricId]) -> Res
     let registry = finstack_quant_valuations::pricer::STANDARD.metrics();
     for position in portfolio.positions() {
         let instrument = position.instrument.as_ref();
-        let is_composite = instrument.as_any().is::<CompositeInstrument>();
+        let is_composite = instrument.key() == InstrumentType::Composite;
         for id in metrics {
             if is_composite_only_metric(id) {
                 let kind = if is_composite {
@@ -260,7 +238,7 @@ fn extract_position_paths(
     let scale = position.scale_factor();
     let theta_days = result.measures.get(&MetricId::ThetaPeriodDays).copied();
     let bases = Arc::clone(&row.metric_bases);
-    let is_composite = position.instrument.as_any().is::<CompositeInstrument>();
+    let is_composite = position.instrument.key() == InstrumentType::Composite;
 
     match &result.details {
         Some(ValuationDetails::Composite(details)) => {
@@ -387,7 +365,7 @@ impl<'a> PrimitiveGroup<'a> {
 fn aggregate_paths(
     base_currency: Currency,
     paths: &[PricedPath],
-) -> Result<Vec<PortfolioPrimitiveAggregate>> {
+) -> Result<Vec<PrimitiveAggregate>> {
     let mut groups = BTreeMap::<&str, PrimitiveGroup<'_>>::new();
     for path in paths {
         match groups.entry(path.row.instrument_id.as_str()) {
@@ -405,7 +383,7 @@ fn aggregate_paths(
         .into_values()
         .map(|group| {
             let first = &group.first.row;
-            let total = PrimitiveAggregate::from_paths(
+            PrimitiveAggregate::from_paths(
                 first.instrument_id.clone(),
                 first.instrument_type.clone(),
                 base_currency,
@@ -413,17 +391,8 @@ fn aggregate_paths(
                     .rows
                     .into_iter()
                     .map(|row| (row.quantity, row.value, &row.measures)),
-            )?;
-            Ok(PortfolioPrimitiveAggregate {
-                instrument_id: total.instrument_id,
-                instrument_type: total.instrument_type,
-                net_quantity: total.net_quantity,
-                gross_quantity: total.gross_quantity,
-                net_value: total.net_value,
-                gross_value: total.gross_value,
-                net_measures: total.net_measures,
-                gross_measures: total.gross_measures,
-            })
+            )
+            .map_err(Into::into)
         })
         .collect()
 }

@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 ///
 /// Contains valuation, metrics, and metadata about the calculation.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioResult {
     /// Required wire-format schema version. Only numeric `1` is accepted.
     pub schema_version: SchemaVersion,

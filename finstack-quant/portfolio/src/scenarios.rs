@@ -27,6 +27,7 @@ const SCENARIO_BATCH_MAX_ACTIVE_STATES: usize = 8;
 
 /// Stressed portfolio valuation paired with its scenario application report.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScenarioRevalueView {
     /// Stressed portfolio valuation.
     pub valuation: crate::valuation::PortfolioValuation,
@@ -49,11 +50,11 @@ fn selective_invalidation(
 ) -> Option<PositionInvalidation> {
     if changes.as_of_changed
         || changes.all_dirty
-        || portfolio.dependency_index().indexed_position_count() != portfolio.positions.len()
+        || portfolio.dependency_index().indexed_position_count() != portfolio.positions().len()
         || changes
             .changed_instrument_indices
             .iter()
-            .any(|index| *index >= portfolio.positions.len())
+            .any(|index| *index >= portfolio.positions().len())
     {
         return None;
     }
@@ -148,7 +149,7 @@ fn apply_scenario<'a>(
     let mut market_copy = market.clone();
     let mut instruments = scenario.requires_instruments().then(|| {
         portfolio
-            .positions
+            .positions()
             .iter()
             .map(|position| position.instrument.clone_box())
             .collect::<Vec<Box<dyn Instrument>>>()
@@ -200,23 +201,7 @@ fn replace_portfolio_instruments(
     portfolio: &mut Portfolio,
     instruments: Vec<Box<dyn Instrument>>,
 ) -> Result<()> {
-    let position_count = portfolio.positions.len();
-    let instrument_count = instruments.len();
-    if position_count != instrument_count {
-        return Err(Error::scenario(
-            ErrorKind::Validation,
-            format!(
-                "scenario engine returned {instrument_count} instruments for {position_count} portfolio positions"
-            ),
-        ));
-    }
-
-    for (position, modified_inst) in portfolio.positions.iter_mut().zip(instruments) {
-        position.instrument = Arc::from(modified_inst);
-    }
-    portfolio.rebuild_index();
-
-    Ok(())
+    portfolio.replace_instruments(instruments)
 }
 
 /// Apply a scenario and re-value the portfolio.
@@ -322,6 +307,7 @@ pub fn apply_scenario_and_revalue(
 /// stressed valuation come first, in stressed-valuation order, followed by any
 /// position that only exists in the base valuation, in base-valuation order.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScenarioPnl {
     /// Total scenario P&L in the portfolio base currency
     /// (`stressed.total_base_currency - base.total_base_currency`).
@@ -416,6 +402,7 @@ pub fn historical_risk_source(
 /// One scenario's P&L with its provenance: each ordered entry of
 /// [`scenario_pnl`].
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScenarioPnlBatchItem {
     /// Identifier copied from the input scenario.
     pub scenario_id: String,
@@ -476,6 +463,7 @@ fn diff_valuations(
 
 /// Attribution of a stressed portfolio under a market-then-contract sequence.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScenarioAttributionView {
     /// Stressed portfolio valuation and complete scenario application report.
     pub revaluation: ScenarioRevalueView,

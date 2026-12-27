@@ -108,12 +108,10 @@ impl PySensitivityMatrix {
 
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
         py.detach(|| {
-            serde_json::to_string(
-                &finstack_quant_portfolio::sensitivity::SensitivityMatrixJson::from_matrix(
-                    &self.inner,
-                    self.base_currency,
-                ),
-            )
+            serde_json::to_string(&finstack_quant_factor::SensitivityMatrixJson::from_matrix(
+                &self.inner,
+                self.base_currency,
+            ))
         })
         .map_err(|err| serde_json_to_py(err, "failed to serialize SensitivityMatrix"))
     }
@@ -125,7 +123,7 @@ impl PySensitivityMatrix {
         }
 
         py.detach(|| {
-            let wire: finstack_quant_portfolio::sensitivity::SensitivityMatrixJson =
+            let wire: finstack_quant_factor::SensitivityMatrixJson =
                 serde_json::from_str(json).map_err(DecodeError::Json)?;
             let base_currency = wire.base_currency;
             let inner = finstack_quant_factor::SensitivityMatrix::try_from(wire)

@@ -3,11 +3,11 @@
 //! The output examples are illustrative signed reprices, not calibrated golden
 //! results. Their explicit example fingerprints do not claim market provenance.
 
-use crate::margin::{
-    CsrQuoteClassification, CsrQuoteDelta, CsrQuoteRisk, CsrQuoteSource, ExposureCashVm,
-    ExposureFactor, ExposurePathSpec, ExposureSimulationConfig, GirrQuoteDelta, GirrQuoteRisk,
-    GirrQuoteSource, GirrQuoteTarget, PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
-    RegulatoryQuoteReprice,
+use crate::exposure::{ExposureCashVm, ExposureFactor, ExposurePathSpec, ExposureSimulationConfig};
+use crate::frtb::{
+    CsrQuoteClassification, CsrQuoteDelta, CsrQuoteRisk, CsrQuoteSource, GirrQuoteDelta,
+    GirrQuoteRisk, GirrQuoteSource, GirrQuoteTarget, PortfolioFrtbConfig,
+    PortfolioFrtbSensitivitiesResult, RegulatoryQuoteReprice,
 };
 use finstack_quant_calibration::recalibration::CalibrationQuoteCoordinate;
 use finstack_quant_core::market_data::term_structures::Seniority;

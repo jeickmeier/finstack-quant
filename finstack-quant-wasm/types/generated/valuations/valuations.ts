@@ -344,6 +344,7 @@ export type {
   PriceTrigger,
   PricingCapture,
   PricingEvent,
+  PrimitiveAggregate,
   PrivateMarketsFund,
   ProceedsEvent,
   ProceedsSource,
@@ -1592,7 +1593,7 @@ export interface CompositeExposureReport {
   /**
    * Primitive aggregates ordered by identifier.
    */
-  aggregates: PrimitiveAggregate[];
+  aggregates: _common.PrimitiveAggregate[];
   /**
    * Every primitive path before overlap netting.
    */
@@ -1601,47 +1602,6 @@ export interface CompositeExposureReport {
    * Composite reporting currency.
    */
   reporting_currency: _common.Currency;
-}
-/**
- * Net and gross exposure aggregated by primitive instrument identifier.
- */
-export interface PrimitiveAggregate {
-  /**
-   * Sum of absolute path risk by metric.
-   */
-  gross_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Sum of absolute path quantities.
-   */
-  gross_quantity: number;
-  /**
-   * Sum of absolute reporting-currency path values.
-   */
-  gross_value: _common.Money;
-  /**
-   * Primitive instrument identifier.
-   */
-  instrument_id: _common.Id;
-  /**
-   * Canonical primitive instrument type discriminator.
-   */
-  instrument_type: string;
-  /**
-   * Algebraic additive risk by metric.
-   */
-  net_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Algebraic sum of path quantities.
-   */
-  net_quantity: number;
-  /**
-   * Algebraic reporting-currency value.
-   */
-  net_value: _common.Money;
 }
 /**
  * Path-level primitive exposure in a resolved composite tree.

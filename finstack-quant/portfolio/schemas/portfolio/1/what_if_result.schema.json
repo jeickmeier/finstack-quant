@@ -37,6 +37,7 @@
       "type": "object"
     },
     "FactorContributionDelta": {
+      "additionalProperties": false,
       "description": "Base/after delta for a single factor contribution.",
       "properties": {
         "absolute_change": {
@@ -375,6 +376,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Result of a position what-if scenario.",
   "examples": [
     {

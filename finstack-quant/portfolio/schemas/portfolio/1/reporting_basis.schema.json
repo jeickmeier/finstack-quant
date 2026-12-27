@@ -1,0 +1,52 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/portfolio/1/reporting_basis.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Common return, valuation, FX and fee conventions for both sides of an attribution comparison.",
+  "examples": [
+    {
+      "benchmark_series_id": "BENCH",
+      "fees": "gross",
+      "fx": "USD",
+      "portfolio_series_id": "PORT",
+      "return_policy": "reinvested_total_return",
+      "valuation": "USD-eod"
+    }
+  ],
+  "properties": {
+    "benchmark_series_id": {
+      "description": "Identifier of the benchmark realized return series.",
+      "type": "string"
+    },
+    "fees": {
+      "description": "Identifier of the common fee treatment.",
+      "type": "string"
+    },
+    "fx": {
+      "description": "Identifier of the common FX conversion policy.",
+      "type": "string"
+    },
+    "portfolio_series_id": {
+      "description": "Identifier of the portfolio realized return series.",
+      "type": "string"
+    },
+    "return_policy": {
+      "description": "Identifier of the common total-return policy, including reinvestment.",
+      "type": "string"
+    },
+    "valuation": {
+      "description": "Identifier of the common valuation clock, settlement and price basis.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "portfolio_series_id",
+    "benchmark_series_id",
+    "return_policy",
+    "valuation",
+    "fx",
+    "fees"
+  ],
+  "title": "ReportingBasis",
+  "type": "object"
+}

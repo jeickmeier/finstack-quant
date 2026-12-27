@@ -348,12 +348,15 @@ def compute_factor_sensitivities(
     ------
     TypeError
         If ``portfolio`` or ``market`` is not its typed class.
+    PortfolioError
+        A ``ValueError`` subclass raised if a factor is a credit hierarchy
+        factor, a mapped hazard curve has no calibration recipe (a curve built
+        from hazard knots has no par spreads to shock), or bump/PV validation
+        fails.
     ValueError
-        If the factors, bump configuration or date is malformed,
-        a factor is a credit hierarchy factor or names no market object (an
-        empty curve, ticker, surface or tenor-weight list), a mapped hazard curve has no
-        calibration recipe (a curve built from hazard knots has no par spreads
-        to shock), or a factor cannot be bumped or priced.
+        If the factors, bump configuration or date is malformed, a factor
+        names no market object (an empty curve, ticker, surface or tenor-weight
+        list), or a factor cannot be bumped or priced.
     KeyError
         If repricing requires market data or FX that is absent from ``market``.
 
@@ -413,14 +416,15 @@ def compute_pnl_profiles(
     ------
     TypeError
         If ``portfolio`` or ``market`` is not its typed class.
+    PortfolioError
+        A ``ValueError`` subclass raised if a factor is a credit hierarchy
+        factor; a mapped hazard curve has no calibration recipe; ``n_points``
+        is less than ``3``, greater than ``1001``, or even; the grid's largest
+        move reaches 100% of an equity spot or FX rate (``n_points // 2`` times
+        the bump); or bump/PV validation fails.
     ValueError
-        If the factors, bump configuration or date is malformed;
-        a factor is a credit hierarchy factor or names no market object; a
-        mapped hazard curve has no
-        calibration recipe; ``n_points`` is less than ``3``, greater than
-        ``1001`` or even; the grid's largest move reaches 100% of an equity
-        spot or FX rate (``n_points // 2`` times the bump); or a factor cannot
-        be bumped or priced.
+        If the factors, bump configuration or date is malformed; a factor
+        names no market object; or a factor cannot be bumped or priced.
     KeyError
         If repricing requires market data or FX that is absent from ``market``.
 

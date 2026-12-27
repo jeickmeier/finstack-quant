@@ -821,6 +821,7 @@
       "type": "string"
     },
     "DegradedPosition": {
+      "additionalProperties": false,
       "properties": {
         "message": {
           "type": "string"
@@ -966,6 +967,7 @@
       ]
     },
     "NettingSetMargin": {
+      "additionalProperties": false,
       "description": "Margin results for a single netting set.",
       "properties": {
         "as_of": {
@@ -1463,6 +1465,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_margin_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Portfolio-wide margin calculation results.",
   "examples": [
     {

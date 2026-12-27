@@ -7,11 +7,11 @@
 //! basis point (the unit credit covariances are estimated in), never per
 //! hazard-intensity basis point.
 
+use crate::{Error, Result};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
 };
@@ -36,13 +36,13 @@ pub(crate) fn bump_credit_spreads(
 ) -> Result<Arc<HazardCurve>> {
     let hazard = market.get_hazard(curve_id.as_str())?;
     if hazard.hazard_calibration().is_none() {
-        return Err(Error::Validation(format!(
+        return Err(Error::invalid_input(format!(
             "Credit spread factor requires a lossless calibration recipe for '{curve_id}': \
              a credit factor moves CDS par spreads, and a curve built from hazard knots \
              has none to move"
         )));
     }
-    provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+    Ok(provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
         discount_curve_id: provider.get_hazard_discount_curve_id(&hazard)?,
         hazard,
         source_market: Arc::clone(market),
@@ -51,7 +51,7 @@ pub(crate) fn bump_credit_spreads(
         cds_valuation_convention: None,
         deal_quote_override: None,
         action: HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bump_bp)),
-    })
+    })?)
 }
 
 /// Shift each curve's CDS par spreads by `beta × delta_bp` and recalibrate.

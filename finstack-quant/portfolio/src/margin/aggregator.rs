@@ -154,7 +154,7 @@ pub fn portfolio_margin(
         .map(|(id, _)| id.as_str())
         .collect();
     result.positions_without_margin = portfolio
-        .positions
+        .positions()
         .iter()
         .filter(|position| {
             !tracked.contains(position.position_id.as_str())
@@ -193,7 +193,7 @@ type Members<'a> = Vec<(&'a Position, NettingSetId)>;
 fn build_netting_sets(portfolio: &Portfolio) -> Result<(NettingSets<'_>, Members<'_>)> {
     let mut netting_sets: NettingSets<'_> = IndexMap::new();
     let mut members = Vec::new();
-    for position in &portfolio.positions {
+    for position in portfolio.positions() {
         let Some(marginable) = position.instrument.as_marginable() else {
             continue;
         };
@@ -698,13 +698,13 @@ impl MarginRun<'_> {
                     Error::valuation(position.position_id.clone(), e.kind(), e.to_string())
                 })?;
             position.scale_value(unit_mtm).map_err(|err| match err {
-                finstack_quant_core::Error::CurrencyMismatch { expected, actual } => {
+                Error::Core(finstack_quant_core::Error::CurrencyMismatch { expected, actual }) => {
                     Error::invalid_input(format!(
                         "position '{}' notional currency {expected} does not match VM currency {actual}",
                         position.position_id
                     ))
                 }
-                other => Error::Core(other),
+                other => other,
             })
         } else {
             Ok(Money::zero(self.base_currency))

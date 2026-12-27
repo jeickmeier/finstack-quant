@@ -81,6 +81,7 @@ pub enum CashflowFxPolicy {
 #[derive(
     Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[serde(deny_unknown_fields)]
 pub struct CashflowExtractionIssue {
     /// Position whose cashflow extraction was attempted.
     pub position_id: PositionId,
@@ -96,6 +97,7 @@ pub struct CashflowExtractionIssue {
 #[derive(
     Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioCashflowPositionSummary {
     /// Position identifier.
     pub position_id: PositionId,
@@ -115,6 +117,7 @@ pub struct PortfolioCashflowPositionSummary {
 /// capitalization and default write-downs (noncash balance events) are not
 /// exported as amounts (record CORE-CONVENTIONS-015 #11).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioCashflowEvent {
     /// Position contributing the event.
     pub position_id: PositionId,
@@ -140,6 +143,7 @@ pub struct PortfolioCashflowEvent {
 
 /// Rich portfolio cashflow ladder preserving event classifications.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PortfolioCashflows {
     /// Scaled cashflow events for all supported positions, sorted by payment date.
     pub events: Vec<PortfolioCashflowEvent>,
@@ -384,7 +388,7 @@ pub fn aggregate_full_cashflows(
             })
         };
 
-    let per_position = try_map_positions(&portfolio.positions, schedule_position)?;
+    let per_position = try_map_positions(portfolio.positions(), schedule_position)?;
 
     let mut events = Vec::new();
     let mut by_position: IndexMap<PositionId, Vec<PortfolioCashflowEvent>> = IndexMap::new();

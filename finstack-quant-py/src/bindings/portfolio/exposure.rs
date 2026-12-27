@@ -13,7 +13,7 @@ use crate::bindings::margin::types::{PyCsaSpec, PyNettingSetId};
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, portfolio_to_py};
-use finstack_quant_portfolio::margin::{self, ExposureCashVm, ExposureSimulationConfig};
+use finstack_quant_portfolio::exposure::{self, ExposureCashVm, ExposureSimulationConfig};
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.portfolio._exposure", "ExposureCashVm")]
@@ -139,7 +139,7 @@ fn portfolio_exposure_profile(
     let market = &market.inner;
     let inner = py
         .detach(|| {
-            margin::portfolio_exposure_profile(portfolio, market, &pricing.inner, &spec.inner)
+            exposure::portfolio_exposure_profile(portfolio, market, &pricing.inner, &spec.inner)
         })
         .map_err(portfolio_to_py)?;
     Ok(PyExposureProfile::from_inner(inner))
@@ -162,7 +162,7 @@ fn instrument_exposure_profile(
     let currency = extract_currency(currency)?;
     let inner = py
         .detach(|| {
-            margin::instrument_exposure_profile(
+            exposure::instrument_exposure_profile(
                 instrument.as_instrument(),
                 currency,
                 market,

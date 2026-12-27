@@ -5,8 +5,7 @@
 
 use crate::utils::input::{from_js_json, js_uint};
 use crate::utils::to_js_err;
-use finstack_quant_factor::SensitivityMatrix;
-use finstack_quant_portfolio::sensitivity::SensitivityMatrixJson;
+use finstack_quant_factor::{SensitivityMatrix, SensitivityMatrixJson};
 use wasm_bindgen::prelude::*;
 
 /// Rebuild the dense matrix from its wire object, validating its dimensions.

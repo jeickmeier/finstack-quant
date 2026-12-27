@@ -249,11 +249,11 @@ fn factor_stress_preserves_raw_pv_precision_in_shared_executor() {
             &[(FactorId::new("Rates"), 1.0)],
         )
         .expect("stressed market");
-    let base_raw = portfolio.positions[0]
+    let base_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&market, as_of)
         .expect("base raw");
-    let stressed_raw = portfolio.positions[0]
+    let stressed_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");
@@ -302,11 +302,11 @@ fn factor_stress_subtracts_raw_endpoints_before_position_scaling() {
             &[(FactorId::new("Rates"), 1.0)],
         )
         .expect("stressed market");
-    let base_raw = portfolio.positions[0]
+    let base_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&market, as_of)
         .expect("base raw");
-    let stressed_raw = portfolio.positions[0]
+    let stressed_raw = portfolio.positions()[0]
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");
@@ -1075,4 +1075,41 @@ fn position_resize_preserves_precision_on_ratio_underflow_subnormal_and_hedges()
         res_hedge.before.total_risk
     );
     assert_eq!(res_hedge.after.total_risk, 0.0);
+}
+
+#[test]
+fn stress_result_round_trips_flat_and_rejects_unknown_fields() {
+    let (model, portfolio, market) = build_test_model().expect("setup");
+    let original = model
+        .factor_stress(
+            &portfolio,
+            &market,
+            date!(2024 - 01 - 01),
+            &[(FactorId::new("Rates"), 1.0)],
+        )
+        .expect("factor_stress");
+
+    let mut value = serde_json::to_value(&original).expect("serialize StressResult");
+    {
+        let object = value.as_object().expect("StressResult must be an object");
+        assert!(object.contains_key("total_pnl"));
+        assert!(object.contains_key("position_pnl"));
+        assert!(object.contains_key("stressed_decomposition"));
+        assert!(!object.contains_key("pnl"));
+    }
+
+    let round_tripped: StressResult =
+        serde_json::from_value(value.clone()).expect("deserialize StressResult");
+    assert_eq!(round_tripped, original);
+
+    value
+        .as_object_mut()
+        .expect("StressResult must be an object")
+        .insert("unexpected".to_owned(), serde_json::json!(true));
+    let err =
+        serde_json::from_value::<StressResult>(value).expect_err("unknown field must be rejected");
+    assert!(
+        err.to_string().contains("unknown field `unexpected`"),
+        "{err}"
+    );
 }

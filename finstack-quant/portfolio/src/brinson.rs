@@ -15,34 +15,16 @@
 //! * Carino, D. (1999). "Combining Attribution Effects over Time."
 //!   *Journal of Performance Measurement*, 3(4), 5–14. `docs/REFERENCES.md#carino-1999`
 
+use crate::attribution::AttributionPeriodConfig;
 use crate::carino::{
     CarinoExactPeriod, carino_link_exact, validate_contiguous_periods, validate_period_config,
 };
 use crate::error::{Error, Result};
-use crate::fi_attribution::FiReportingBasis;
 use finstack_quant_attribution::{
     BrinsonGroupInput, BrinsonPartitionExact, brinson_fachler_exact, project_rational,
 };
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::wire::{DateWire, DecimalWire};
+use finstack_quant_core::wire::DecimalWire;
 use serde::{Deserialize, Serialize};
-
-/// Opening valuation dates, reporting currency, and basis for one Brinson period.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct BrinsonPeriodConfig {
-    /// Opening valuation date of the period.
-    #[schemars(with = "DateWire")]
-    pub start: Date,
-    /// Closing valuation date strictly after [`start`](Self::start).
-    #[schemars(with = "DateWire")]
-    pub end: Date,
-    /// Reporting currency for returns and weights.
-    pub currency: Currency,
-    /// Declared common observation, valuation, FX, and fee basis.
-    pub basis: FiReportingBasis,
-}
 
 /// Per-sector portfolio and benchmark weights and returns for a single period.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -69,7 +51,7 @@ pub struct SectorPeriod {
 #[serde(deny_unknown_fields)]
 pub struct BrinsonAttributionSource {
     /// Reporting window, currency, and methodology basis.
-    pub config: BrinsonPeriodConfig,
+    pub config: AttributionPeriodConfig,
     /// Ordered sector partition inputs.
     pub sectors: Vec<SectorPeriod>,
 }
@@ -142,7 +124,7 @@ impl<'de> Deserialize<'de> for BrinsonPeriodResult {
 
 fn calculate_brinson(
     sectors: &[SectorPeriod],
-    config: &BrinsonPeriodConfig,
+    config: &AttributionPeriodConfig,
 ) -> Result<(BrinsonPeriodResult, BrinsonPartitionExact)> {
     validate_period_config("Brinson", config.start, config.end, &config.basis)?;
     let inputs: Vec<BrinsonGroupInput> = sectors
@@ -207,7 +189,7 @@ fn calculate_brinson(
 /// cannot be projected to finite binary64.
 pub fn brinson_fachler(
     sectors: &[SectorPeriod],
-    config: &BrinsonPeriodConfig,
+    config: &AttributionPeriodConfig,
 ) -> Result<BrinsonPeriodResult> {
     calculate_brinson(sectors, config).map(|(result, _)| result)
 }
@@ -426,11 +408,14 @@ pub fn brinson_linked(periods: &[BrinsonAttributionSource]) -> Result<CarinoLink
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attribution::ReportingBasis;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
     use rust_decimal::Decimal;
     use time::macros::date;
 
-    fn test_basis() -> FiReportingBasis {
-        FiReportingBasis {
+    fn test_basis() -> ReportingBasis {
+        ReportingBasis {
             portfolio_series_id: "PORT".into(),
             benchmark_series_id: "BENCH".into(),
             return_policy: "total_return".into(),
@@ -440,8 +425,8 @@ mod tests {
         }
     }
 
-    fn cfg(start: Date, end: Date) -> BrinsonPeriodConfig {
-        BrinsonPeriodConfig {
+    fn cfg(start: Date, end: Date) -> AttributionPeriodConfig {
+        AttributionPeriodConfig {
             start,
             end,
             currency: Currency::USD,

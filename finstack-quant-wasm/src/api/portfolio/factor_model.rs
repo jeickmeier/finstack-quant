@@ -8,9 +8,8 @@ use crate::api::models::factor::credit::JsCreditFactorModel;
 use crate::utils::date::parse_iso_date;
 use crate::utils::input::{from_js_json, js_bool, js_string};
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_factor::{FactorId, FactorModelConfig};
+use finstack_quant_factor::{FactorId, FactorModelConfig, SensitivityMatrixJson};
 use finstack_quant_portfolio::factor_model::{self as fm, FactorModel, PositionChange};
-use finstack_quant_portfolio::sensitivity::SensitivityMatrixJson;
 use wasm_bindgen::prelude::*;
 
 /// Convert `[factorId, shift]` pairs into Rust factor stresses.

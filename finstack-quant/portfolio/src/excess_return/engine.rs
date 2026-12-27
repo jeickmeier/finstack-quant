@@ -1,9 +1,11 @@
 //! Duration-matched excess return engine.
 
-use crate::carino::check_weights_sum;
 use crate::error::{Error, Result};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::wire::DecimalWire;
+use num_traits::ToPrimitive;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Configuration for [`cell_returns_from_reference`].
@@ -679,10 +681,10 @@ pub struct ExcessReturnPosition {
     /// Position identifier, used to name the position in any validation
     /// error and echoed onto the matching [`PositionExcess::id`].
     pub id: String,
-    /// Portfolio weight (decimal, e.g. `0.2` = 20%). Across all positions
-    /// passed to [`excess_returns`] these must sum to `1.0` within
-    /// `WEIGHT_TOLERANCE`. Must be finite.
-    pub weight: f64,
+    /// Exact portfolio weight (decimal string on the wire, e.g. `"0.2"` = 20%).
+    /// Across all positions passed to [`excess_returns`] these must sum
+    /// exactly to `1`.
+    pub weight: DecimalWire,
     /// Beginning-of-period duration in years, used to look up the
     /// duration-matched cell in the [`DurationCellTable`]. Must be finite,
     /// non-negative, and fall inside one of the table's cells; durations in a
@@ -746,12 +748,6 @@ pub struct ExcessReturnResult {
 
 /// Validate one [`ExcessReturnPosition`]'s numeric fields.
 fn validate_position(p: &ExcessReturnPosition) -> Result<()> {
-    if !p.weight.is_finite() {
-        return Err(Error::invalid_input(format!(
-            "position '{}' weight must be finite (got {})",
-            p.id, p.weight
-        )));
-    }
     if !p.duration.is_finite() || p.duration < 0.0 {
         return Err(Error::invalid_input(format!(
             "position '{}' duration must be finite and non-negative (got {})",
@@ -920,8 +916,7 @@ fn find_cell<'a>(
 ///
 /// # Arguments
 ///
-/// * `positions` - Positions to attribute; weights must sum to `1.0` within
-///   `WEIGHT_TOLERANCE`.
+/// * `positions` - Positions to attribute; exact weights must sum to `1`.
 /// * `table` - Duration-cell base-return curve to match positions against
 ///   (see [`cell_returns_from_reference`] or [`cell_returns_from_curves`]).
 ///
@@ -931,18 +926,21 @@ fn find_cell<'a>(
 /// empty or duplicate `label`, a non-finite `lower`, `upper`, or
 /// `base_return`, a negative `lower`, an `upper` not greater than `lower`,
 /// non-ascending lower bounds, or overlaps its predecessor; any position has
-/// a non-finite `weight`/`total_return` or a non-finite/negative `duration`;
+/// a non-finite `total_return` or a non-finite/negative `duration`;
 /// any position's `duration` falls outside all cells (including a valid gap;
 /// the error names the position by `id`); or the position weights do not sum
-/// to `1.0` within `WEIGHT_TOLERANCE`.
+/// exactly to `1`. Returns [`Error::NumericalRange`] if the decimal weight sum
+/// overflows `Decimal` or a weight cannot be projected to finite binary64.
 ///
 /// # Examples
 ///
 /// ```rust
+/// use finstack_quant_core::wire::DecimalWire;
 /// use finstack_quant_portfolio::excess_return::{
 ///     cell_returns_from_reference, excess_returns, CellConfig, ExcessReturnPosition,
 ///     ReferenceReturn,
 /// };
+/// use rust_decimal::Decimal;
 ///
 /// let reference = vec![
 ///     ReferenceReturn { duration: 0.25, total_return: 0.01 },
@@ -951,7 +949,7 @@ fn find_cell<'a>(
 /// let table = cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.5 })?;
 /// let positions = vec![ExcessReturnPosition {
 ///     id: "Bond1".into(),
-///     weight: 1.0,
+///     weight: DecimalWire(Decimal::ONE),
 ///     duration: 0.4,
 ///     total_return: 0.02,
 /// }];
@@ -972,7 +970,7 @@ pub fn excess_returns(
 ) -> Result<ExcessReturnResult> {
     validate_cell_table(table)?;
 
-    let mut weight_sum = NeumaierAccumulator::new();
+    let mut weight_sum = Decimal::ZERO;
     let mut total_return_sum = NeumaierAccumulator::new();
     let mut base_return_sum = NeumaierAccumulator::new();
     let mut excess_return_sum = NeumaierAccumulator::new();
@@ -982,11 +980,19 @@ pub fn excess_returns(
         validate_position(p)?;
         let cell = find_cell(p.duration, table, &p.id)?;
         let excess = p.total_return - cell.base_return;
+        let weight_f64 = p.weight.0.to_f64().ok_or_else(|| {
+            Error::numerical_range(format!(
+                "position '{}' weight {} outside binary64 range",
+                p.id, p.weight.0
+            ))
+        })?;
 
-        weight_sum.add(p.weight)?;
-        total_return_sum.add(p.weight * p.total_return)?;
-        base_return_sum.add(p.weight * cell.base_return)?;
-        excess_return_sum.add(p.weight * excess)?;
+        weight_sum = weight_sum.checked_add(p.weight.0).ok_or_else(|| {
+            Error::numerical_range("position weights sum overflowed Decimal range")
+        })?;
+        total_return_sum.add(weight_f64 * p.total_return)?;
+        base_return_sum.add(weight_f64 * cell.base_return)?;
+        excess_return_sum.add(weight_f64 * excess)?;
 
         position_results.push(PositionExcess {
             id: p.id.clone(),
@@ -996,8 +1002,11 @@ pub fn excess_returns(
         });
     }
 
-    let total_weight = weight_sum.get_total()?;
-    check_weights_sum("position", total_weight)?;
+    if weight_sum != Decimal::ONE {
+        return Err(Error::invalid_input(format!(
+            "position weights must sum to 1 (got {weight_sum})"
+        )));
+    }
 
     Ok(ExcessReturnResult {
         base_label: table.base_label.clone(),

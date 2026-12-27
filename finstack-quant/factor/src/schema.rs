@@ -2,6 +2,7 @@
 
 use crate::FactorModelConfigEnvelope;
 use crate::MarketDependency;
+use crate::SensitivityMatrixJson;
 use crate::credit::calibration::{CreditCalibrationConfig, CreditCalibrationInputs};
 use crate::credit::decomposition::{LevelsAtDate, PeriodDecomposition};
 use crate::credit::hierarchy::CreditFactorModel;
@@ -243,7 +244,30 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
 )
     .with_summary("Factor definitions, matchers and covariance settings.")
     .with_examples(factor_model_config_examples),
+    finstack_quant_core::schema_artifact!(
+    SensitivityMatrixJson,
+    "factor_model",
+    "sensitivity_matrix_json",
+    Output,
+    "Canonical wire form of a factor-sensitivity matrix, shared by both hosts."
+)
+    .with_examples(sensitivity_matrix_json_examples),
 ];
+
+fn sensitivity_matrix_json_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    let matrix = crate::SensitivityMatrix::from_rows(
+        vec!["POS_001".into(), "POS_002".into()],
+        vec![
+            crate::FactorId::new("USD-RATES"),
+            crate::FactorId::new("IG-CREDIT"),
+        ],
+        vec![vec![-4_600.0, 0.0], vec![-7_400.0, -6_900.0]],
+    )?;
+    example(&crate::SensitivityMatrixJson::from_matrix(
+        &matrix,
+        finstack_quant_core::currency::Currency::USD,
+    ))
+}
 
 /// Two snapshots in basis points for the investment-grade issuers in the panel.
 fn example_levels() -> [LevelsAtDate; 2] {

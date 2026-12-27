@@ -108,7 +108,7 @@ pub use matching::matchers::{
 pub use primitives::definition::{FactorDefinition, MarketMapping};
 pub use primitives::dependency::{CurveType, DependencyType, MarketDependency};
 pub use primitives::factor_types::{FactorId, FactorType};
-pub use sensitivity_matrix::SensitivityMatrix;
+pub use sensitivity_matrix::{SensitivityMatrix, SensitivityMatrixJson};
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

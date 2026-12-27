@@ -1,6 +1,7 @@
 {
   "$defs": {
     "AggregatedMetric": {
+      "additionalProperties": false,
       "description": "One ordered sum of compatible contributions to a named metric.\nNative money is translated at valuation FX. Named factor quantities\nretain their original units. Incompatible risk experiments and horizons\nare reported separately in [`PortfolioMetrics::subtotals`].",
       "properties": {
         "basis": {
@@ -1231,6 +1232,7 @@
       "type": "object"
     },
     "PortfolioMetrics": {
+      "additionalProperties": false,
       "description": "Complete portfolio metrics results.\n\nHolds both aggregated metrics and per-position values returned\nby `aggregate_metrics`.\n\nOnly complete, unambiguous totals are exposed through the key-only\naccessors. Inspect [`Self::subtotals`] for separate shock bases, theta\nhorizons and incomplete groups. A position with no applicable measure\ndoes not contribute a zero or prevent a complete total.",
       "properties": {
         "aggregated": {
@@ -1296,6 +1298,7 @@
       "type": "object"
     },
     "PortfolioValuation": {
+      "additionalProperties": false,
       "description": "Complete portfolio valuation results.\n\nProvides per-position valuations, totals by entity, and the grand total.",
       "properties": {
         "as_of": {
@@ -1342,6 +1345,7 @@
       "type": "object"
     },
     "PositionMetrics": {
+      "additionalProperties": false,
       "description": "Position-level metrics with explicit native currency context.",
       "properties": {
         "currency": {
@@ -1396,6 +1400,7 @@
       "type": "object"
     },
     "PositionValue": {
+      "additionalProperties": false,
       "description": "Result of valuing a single position.\n\nHolds both native-currency and base-currency valuations along with\nthe underlying [`ValuationResult`].",
       "properties": {
         "entity_id": {
@@ -1702,6 +1707,7 @@
       ]
     },
     "SkippedMetric": {
+      "additionalProperties": false,
       "description": "A metric value that was excluded from portfolio aggregation because it was\nnon-finite (NaN or ±Inf).",
       "properties": {
         "metric_id": {
@@ -1739,6 +1745,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/portfolio_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Complete results from portfolio evaluation.",
   "examples": [
     {

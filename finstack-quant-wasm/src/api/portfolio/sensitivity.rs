@@ -70,12 +70,10 @@ pub fn compute_factor_sensitivities(
         bump_config,
     )
     .map_err(to_js_err)?;
-    to_js_value(
-        &finstack_quant_portfolio::sensitivity::SensitivityMatrixJson::from_matrix(
-            &matrix,
-            portfolio.inner.base_currency,
-        ),
-    )
+    to_js_value(&finstack_quant_factor::SensitivityMatrixJson::from_matrix(
+        &matrix,
+        portfolio.inner.base_currency,
+    ))
 }
 
 /// Compute full-repricing scenario P&L profiles of a portfolio, one per factor.

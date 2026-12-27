@@ -197,7 +197,7 @@ def portfolio_sensitivity(metrics: PortfolioMetrics, metric: str, *, ax: Axes | 
             raise ValueError(
                 f"{metric!r} mixes risk bases or units ({', '.join(shocks)}): each basis is a separate "
                 "experiment, e.g. direct_rate shifts zero rates while rate_quote bumps calibration quotes and "
-                "refits. Plot one basis from metrics.bucketed_table(...)."
+                "refits. Plot one basis from metrics.to_bucketed_table(...)."
             )
         years = [_tenor_years(row["components"][-1]) for row in groups]
         if all(y is not None for y in years):
@@ -544,7 +544,7 @@ def campisi_attribution(result: FiAttributionResult | FiCarinoLinkedResult, *, a
     >>> from finstack_quant import portfolio
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.reporting import plots
-    >>> basis = portfolio.FiReportingBasis("fund", "index", "reinvested", "dirty", "native", "net")
+    >>> basis = portfolio.ReportingBasis("fund", "index", "reinvested", "dirty", "native", "net")
     >>> cfg = portfolio.FiAttributionConfig("2025-01-01", "2025-02-01", "USD", basis, ["Core"])
     >>> bond = portfolio.FiPositionSnapshot("A", "Core", "1", 0.02, Money(100, "USD"), Money(5, "USD"))
     >>> ref = portfolio.FiPositionSnapshot("B", "Core", "1", 0.01, Money(100, "USD"), Money(3, "USD"))

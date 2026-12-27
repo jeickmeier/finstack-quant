@@ -1,21 +1,20 @@
 //! Portfolio JSON Schema artifact registry and packaging.
 
+use crate::exposure::{ExposureCashVm, ExposureSimulationConfig};
 use crate::fi_attribution::FiPositionSnapshot;
-use crate::margin::{
+use crate::frtb::{
     CsrQuoteClassification, CsrQuoteDelta, CsrQuoteSource, GirrQuoteDelta, GirrQuoteTarget,
+    PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
 };
-use crate::margin::{ExposureCashVm, ExposureSimulationConfig};
-use crate::margin::{PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult};
 use crate::{
-    CreditAllocation, CreditAllocationSpec, PortfolioResult, PortfolioSpec,
+    PortfolioResult, PortfolioSpec,
     allocation::WeightAllocationResult,
     allocation::WeightAllocationSpec,
-    attribution::ReconciliationReport,
-    brinson::{
-        BrinsonAttributionSource, BrinsonPeriodConfig, CarinoLinkedAttribution, SectorPeriod,
-    },
+    attribution::{AttributionPeriodConfig, ReconciliationReport, ReportingBasis},
+    brinson::{BrinsonAttributionSource, CarinoLinkedAttribution, SectorPeriod},
     cashflows::CashflowAggregationOptions,
     cashflows::PortfolioCashflows,
+    credit_decision::{CreditAllocation, CreditAllocationSpec},
     dependencies::MarketFactorKey,
     excess_return::CellConfig,
     excess_return::DurationCellTable,
@@ -32,9 +31,7 @@ use crate::{
     factor_model::WhatIfResult,
     fi_attribution::FiAttributionConfig,
     fi_attribution::FiCarinoLinkedResult,
-    grid_attribution::{
-        GridAttributionConfig, GridAttributionSource, GridCarinoLinkedResult, GridPosition,
-    },
+    grid_attribution::{GridAttributionSource, GridCarinoLinkedResult, GridPosition},
     margin::PortfolioMarginResult,
     materialization::MaterializationReport,
     materialization::PortfolioMaterializationEnvelope,
@@ -50,7 +47,6 @@ use crate::{
     scenarios::ScenarioPnlBatchItem,
     scenarios::ScenarioRevalueView,
     sensitivity::FactorPnlProfile,
-    sensitivity::SensitivityMatrixJson,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::schema::{
@@ -255,6 +251,15 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     .with_summary("Optimizer weights and diagnostics.")
     .with_examples(optimization_result_examples),
     finstack_quant_core::schema_artifact!(
+        AttributionPeriodConfig,
+        "portfolio",
+        "attribution_period_config",
+        Input,
+        "Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::attribution_period_config),
+    finstack_quant_core::schema_artifact!(
         BrinsonAttributionSource,
         "portfolio",
         "brinson_attribution_source",
@@ -263,15 +268,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::brinson_attribution_source),
-    finstack_quant_core::schema_artifact!(
-        BrinsonPeriodConfig,
-        "portfolio",
-        "brinson_period_config",
-        Input,
-        "Period dates, reporting currency, and basis for Brinson-Fachler attribution."
-    )
-    .with_packager(package_materialization_schema)
-    .with_examples(super::examples::brinson_period_config),
     finstack_quant_core::schema_artifact!(
         CarinoLinkedAttribution,
         "portfolio",
@@ -425,15 +421,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::fi_carino_linked_result),
-    finstack_quant_core::schema_artifact!(
-        GridAttributionConfig,
-        "portfolio",
-        "grid_attribution_config",
-        Input,
-        "Period dates, reporting currency, and basis for hierarchical grid attribution."
-    )
-    .with_packager(package_materialization_schema)
-    .with_examples(super::examples::grid_attribution_config),
     finstack_quant_core::schema_artifact!(
         GridAttributionSource,
         "portfolio",
@@ -634,6 +621,15 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::replay_result),
     finstack_quant_core::schema_artifact!(
+        ReportingBasis,
+        "portfolio",
+        "reporting_basis",
+        Component,
+        "Common return, valuation, FX and fee conventions for both sides of an attribution comparison."
+    )
+    .with_packager(package_materialization_schema)
+    .with_examples(super::examples::reporting_basis),
+    finstack_quant_core::schema_artifact!(
         ScenarioPnlBatchItem,
         "portfolio",
         "scenario_pnl_batch_item",
@@ -669,15 +665,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
     )
     .with_packager(package_materialization_schema)
     .with_examples(super::examples::sector_period),
-    finstack_quant_core::schema_artifact!(
-        SensitivityMatrixJson,
-        "portfolio",
-        "sensitivity_matrix_json",
-        Output,
-        "Canonical wire form of a factor-sensitivity matrix, shared by both hosts."
-    )
-    .with_packager(package_materialization_schema)
-    .with_examples(super::examples::sensitivity_matrix_json),
     finstack_quant_core::schema_artifact!(
         StressPnl,
         "portfolio",

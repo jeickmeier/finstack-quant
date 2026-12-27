@@ -998,6 +998,7 @@
       ]
     },
     "PositionAssignment": {
+      "additionalProperties": false,
       "description": "Matched factor assignments for a single portfolio position.\n\nEvery factor matched for a dependency is recorded — hierarchical matchers\n(e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple\nper level, so a single dependency may appear in several mappings.",
       "properties": {
         "mappings": {
@@ -1033,6 +1034,7 @@
       "type": "object"
     },
     "UnmatchedEntry": {
+      "additionalProperties": false,
       "description": "Single unmatched dependency surfaced during assignment.",
       "properties": {
         "dependency": {
@@ -1053,6 +1055,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_assignment_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Assignment results for a portfolio-level factor mapping pass.",
   "examples": [
     {

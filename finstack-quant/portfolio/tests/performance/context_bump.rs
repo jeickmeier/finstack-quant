@@ -11,10 +11,14 @@ use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_factor::{
     BumpSizeConfig, FactorDefinition, FactorId, FactorType, MarketMapping,
 };
-use finstack_quant_portfolio::sensitivity::DeltaBasedEngine;
+use finstack_quant_portfolio::Portfolio;
+use finstack_quant_portfolio::position::{Position, PositionUnit};
+use finstack_quant_portfolio::sensitivity::compute_factor_sensitivities;
+use finstack_quant_portfolio::types::Entity;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use serde_json::{Value, json};
+use std::sync::Arc;
 use time::Duration;
 
 fn bits(value: f64) -> String {
@@ -33,30 +37,39 @@ fn factor(target: &str) -> FactorDefinition {
     }
 }
 
-fn engine() -> DeltaBasedEngine {
-    DeltaBasedEngine::new(BumpSizeConfig {
+fn bump_config() -> BumpSizeConfig {
+    BumpSizeConfig {
         rates_bp: 1.0,
         credit_bp: 1.0,
         equity_pct: 1.0,
         fx_pct: 1.0,
         vol_points: 1.0,
         overrides: Default::default(),
-    })
+    }
+}
+
+fn single_position_portfolio(id: &str, instrument: Arc<dyn Instrument>) -> Portfolio {
+    let inst_id = instrument.id().to_owned();
+    Portfolio::builder("ccm")
+        .base_currency(Currency::USD)
+        .as_of(fixture::as_of())
+        .entity(Entity::new("e"))
+        .position(Position::new(id, "e", inst_id, instrument, 1.0, PositionUnit::Units).unwrap())
+        .build()
+        .unwrap()
 }
 
 fn equity_record(unrelated: usize) -> Value {
     let market = fixture::market(unrelated);
-    let instrument = fixture::option();
-    let positions = [("CCM-POS".to_string(), &instrument as &dyn Instrument, 1.0)];
-    let matrix = engine()
-        .compute_sensitivities(
-            &positions,
-            &[factor("SPX-SPOT")],
-            &market,
-            fixture::as_of(),
-            Currency::USD,
-        )
-        .expect("generic scalar consumer");
+    let portfolio = single_position_portfolio("CCM-POS", Arc::new(fixture::option()));
+    let matrix = compute_factor_sensitivities(
+        &portfolio,
+        &[factor("SPX-SPOT")],
+        &market,
+        fixture::as_of(),
+        Some(bump_config()),
+    )
+    .expect("generic scalar consumer");
     assert_eq!(matrix.n_positions(), 1);
     assert_eq!(matrix.n_factors(), 1);
     let delta = matrix.delta(0, 0).expect("one delta");
@@ -167,30 +180,30 @@ fn series_record() -> Value {
         .get_historical_prices(&market, fixture::as_of())
         .expect("exact dated history");
     assert_eq!(used_closes.len(), 23);
-    let positions = [("CCM-SERIES-POS".to_string(), &swap as &dyn Instrument, 1.0)];
-    let rejected = engine()
-        .compute_sensitivities(
-            &positions,
-            &[factor("SPX-CLOSE")],
-            &market,
-            fixture::as_of(),
-            Currency::USD,
-        )
-        .expect_err("official fixings must never be shocked by the factor engine");
+    let portfolio = single_position_portfolio("CCM-SERIES-POS", Arc::new(swap.clone()));
+    let rejected = compute_factor_sensitivities(
+        &portfolio,
+        &[factor("SPX-CLOSE")],
+        &market,
+        fixture::as_of(),
+        Some(bump_config()),
+    )
+    .expect_err("official fixings must never be shocked by the factor engine");
     assert!(matches!(
         rejected,
-        finstack_quant_core::Error::Input(finstack_quant_core::InputError::UnsupportedBump { reason })
+        finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+            finstack_quant_core::InputError::UnsupportedBump { reason }
+        ))
             if reason.contains("SPX-CLOSE")
     ));
-    let matrix = engine()
-        .compute_sensitivities(
-            &positions,
-            &[factor("SPX-INDICATIVE")],
-            &market,
-            fixture::as_of(),
-            Currency::USD,
-        )
-        .expect("series-only factor consumer");
+    let matrix = compute_factor_sensitivities(
+        &portfolio,
+        &[factor("SPX-INDICATIVE")],
+        &market,
+        fixture::as_of(),
+        Some(bump_config()),
+    )
+    .expect("series-only factor consumer");
     let delta = matrix.delta(0, 0).expect("one series sensitivity");
     let base = swap
         .value_raw(&market, fixture::as_of())

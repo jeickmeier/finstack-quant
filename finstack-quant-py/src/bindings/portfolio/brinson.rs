@@ -122,7 +122,7 @@ fn brinson_fachler(
 ) -> PyResult<PyBrinsonPeriodResult> {
     let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
         extract_records(py, sectors, "sectors")?;
-    let config: finstack_quant_portfolio::brinson::BrinsonPeriodConfig =
+    let config: finstack_quant_portfolio::attribution::AttributionPeriodConfig =
         crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
     Ok(PyBrinsonPeriodResult {
         inner: py.detach(move || {
@@ -155,9 +155,8 @@ fn brinson_linked(
     periods: &Bound<'_, PyAny>,
     configs: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyCarinoLinkedAttribution> {
-    use finstack_quant_portfolio::brinson::{
-        BrinsonAttributionSource, BrinsonPeriodConfig, SectorPeriod,
-    };
+    use finstack_quant_portfolio::attribution::AttributionPeriodConfig;
+    use finstack_quant_portfolio::brinson::{BrinsonAttributionSource, SectorPeriod};
     use std::collections::HashMap;
 
     if let Some(records) = crate::bindings::dataframe_utils::table_to_py_records(py, periods)? {
@@ -192,30 +191,31 @@ fn brinson_linked(
             }
         }
 
-        let period_configs: Vec<BrinsonPeriodConfig> = if let Ok(cfg_dict) = cfgs.cast::<PyDict>() {
-            let mut out = Vec::with_capacity(order.len());
-            for label in &order {
-                let item = cfg_dict.get_item(label)?.ok_or_else(|| {
-                    crate::errors::value_error(format!(
-                        "configs missing entry for period '{label}'"
-                    ))
-                })?;
-                out.push(crate::bindings::json_bridge::py_to_serde(
-                    py, &item, "config",
-                )?);
-            }
-            out
-        } else {
-            let list: Vec<BrinsonPeriodConfig> = extract_records(py, cfgs, "configs")?;
-            if list.len() != order.len() {
-                return Err(crate::errors::value_error(format!(
-                    "configs length ({}) must match unique period count ({})",
-                    list.len(),
-                    order.len()
-                )));
-            }
-            list
-        };
+        let period_configs: Vec<AttributionPeriodConfig> =
+            if let Ok(cfg_dict) = cfgs.cast::<PyDict>() {
+                let mut out = Vec::with_capacity(order.len());
+                for label in &order {
+                    let item = cfg_dict.get_item(label)?.ok_or_else(|| {
+                        crate::errors::value_error(format!(
+                            "configs missing entry for period '{label}'"
+                        ))
+                    })?;
+                    out.push(crate::bindings::json_bridge::py_to_serde(
+                        py, &item, "config",
+                    )?);
+                }
+                out
+            } else {
+                let list: Vec<AttributionPeriodConfig> = extract_records(py, cfgs, "configs")?;
+                if list.len() != order.len() {
+                    return Err(crate::errors::value_error(format!(
+                        "configs length ({}) must match unique period count ({})",
+                        list.len(),
+                        order.len()
+                    )));
+                }
+                list
+            };
 
         let mut sources = Vec::with_capacity(order.len());
         for (config, row_dicts) in period_configs.into_iter().zip(grouped_rows) {
@@ -235,7 +235,7 @@ fn brinson_linked(
 
     let sources: Vec<BrinsonAttributionSource> = if let Some(cfgs) = configs {
         let sector_periods: Vec<Vec<SectorPeriod>> = extract_records(py, periods, "periods")?;
-        let cfgs: Vec<BrinsonPeriodConfig> = extract_records(py, cfgs, "configs")?;
+        let cfgs: Vec<AttributionPeriodConfig> = extract_records(py, cfgs, "configs")?;
         if sector_periods.len() != cfgs.len() {
             return Err(crate::errors::value_error(format!(
                 "configs length ({}) must match periods length ({})",

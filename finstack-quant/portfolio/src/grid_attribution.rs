@@ -120,37 +120,19 @@
 //!   grid decomposition and the out-of-benchmark fallback convention used
 //!   above. `docs/REFERENCES.md#dynkin-hyman-vankudre-1998`
 
+use crate::attribution::AttributionPeriodConfig;
 use crate::carino::{
     CarinoExactPeriod, carino_link_totals_exact, check_net_weight, checked_size,
     decimal_to_rational, exact_f64, project_f64, validate_contiguous_periods,
     validate_period_config,
 };
 use crate::error::{Error, Result};
-use crate::fi_attribution::FiReportingBasis;
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::wire::{DateWire, DecimalWire};
+use finstack_quant_core::wire::DecimalWire;
 use indexmap::IndexMap;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-
-/// Opening valuation dates, reporting currency, and basis for one grid period.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct GridAttributionConfig {
-    /// Opening valuation date of the period.
-    #[schemars(with = "DateWire")]
-    pub start: Date,
-    /// Closing valuation date strictly after [`start`](Self::start).
-    #[schemars(with = "DateWire")]
-    pub end: Date,
-    /// Reporting currency for returns and weights.
-    pub currency: Currency,
-    /// Declared common observation, valuation, FX, and fee basis.
-    pub basis: FiReportingBasis,
-}
 
 /// One position (or pre-aggregated bucket) in a duration-cell x sector grid,
 /// for one period and one side (portfolio or benchmark).
@@ -176,7 +158,7 @@ pub struct GridPosition {
 #[serde(deny_unknown_fields)]
 pub struct GridAttributionSource {
     /// Reporting window, currency, and methodology basis.
-    pub config: GridAttributionConfig,
+    pub config: AttributionPeriodConfig,
     /// Portfolio positions/buckets.
     pub portfolio: Vec<GridPosition>,
     /// Benchmark positions/buckets.
@@ -375,7 +357,7 @@ struct ExactGridResult {
 fn calculate_grid(
     portfolio: &[GridPosition],
     benchmark: &[GridPosition],
-    config: &GridAttributionConfig,
+    config: &AttributionPeriodConfig,
 ) -> Result<(GridAttributionResult, ExactGridResult)> {
     validate_period_config("Grid", config.start, config.end, &config.basis)?;
 
@@ -527,10 +509,8 @@ fn calculate_grid(
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::wire::DecimalWire;
-/// use finstack_quant_portfolio::fi_attribution::FiReportingBasis;
-/// use finstack_quant_portfolio::grid_attribution::{
-///     GridAttributionConfig, GridPosition, grid_attribution,
-/// };
+/// use finstack_quant_portfolio::attribution::{AttributionPeriodConfig, ReportingBasis};
+/// use finstack_quant_portfolio::grid_attribution::{GridPosition, grid_attribution};
 /// use rust_decimal::Decimal;
 /// use time::macros::date;
 ///
@@ -540,11 +520,11 @@ fn calculate_grid(
 ///     weight: DecimalWire(Decimal::new(w, 1)),
 ///     total_return,
 /// };
-/// let config = GridAttributionConfig {
+/// let config = AttributionPeriodConfig {
 ///     start: date!(2025 - 01 - 01),
 ///     end: date!(2025 - 04 - 01),
 ///     currency: Currency::USD,
-///     basis: FiReportingBasis {
+///     basis: ReportingBasis {
 ///         portfolio_series_id: "P".into(),
 ///         benchmark_series_id: "B".into(),
 ///         return_policy: "total_return".into(),
@@ -565,7 +545,7 @@ fn calculate_grid(
 pub fn grid_attribution(
     portfolio: &[GridPosition],
     benchmark: &[GridPosition],
-    config: &GridAttributionConfig,
+    config: &AttributionPeriodConfig,
 ) -> Result<GridAttributionResult> {
     calculate_grid(portfolio, benchmark, config).map(|(result, _)| result)
 }
@@ -638,9 +618,9 @@ impl<'de> Deserialize<'de> for GridCarinoLinkedResult {
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::wire::DecimalWire;
-/// use finstack_quant_portfolio::fi_attribution::FiReportingBasis;
+/// use finstack_quant_portfolio::attribution::{AttributionPeriodConfig, ReportingBasis};
 /// use finstack_quant_portfolio::grid_attribution::{
-///     GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
+///     GridPosition, grid_attribution, grid_carino_link,
 /// };
 /// use rust_decimal::Decimal;
 /// use time::macros::date;
@@ -651,7 +631,7 @@ impl<'de> Deserialize<'de> for GridCarinoLinkedResult {
 ///     weight: DecimalWire(Decimal::ONE),
 ///     total_return,
 /// };
-/// let basis = FiReportingBasis {
+/// let basis = ReportingBasis {
 ///     portfolio_series_id: "P".into(),
 ///     benchmark_series_id: "B".into(),
 ///     return_policy: "total_return".into(),
@@ -662,12 +642,12 @@ impl<'de> Deserialize<'de> for GridCarinoLinkedResult {
 /// let p1 = grid_attribution(
 ///     &[pos("0.0-3.0", "GOVT", 0.012)],
 ///     &[pos("0.0-3.0", "GOVT", 0.010)],
-///     &GridAttributionConfig { start: date!(2025-01-01), end: date!(2025-02-01), currency: Currency::USD, basis: basis.clone() },
+///     &AttributionPeriodConfig { start: date!(2025-01-01), end: date!(2025-02-01), currency: Currency::USD, basis: basis.clone() },
 /// )?;
 /// let p2 = grid_attribution(
 ///     &[pos("0.0-3.0", "GOVT", 0.012)],
 ///     &[pos("0.0-3.0", "GOVT", 0.010)],
-///     &GridAttributionConfig { start: date!(2025-02-01), end: date!(2025-03-01), currency: Currency::USD, basis },
+///     &AttributionPeriodConfig { start: date!(2025-02-01), end: date!(2025-03-01), currency: Currency::USD, basis },
 /// )?;
 /// let linked = grid_carino_link(&[p1, p2])?;
 /// let sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
@@ -719,6 +699,8 @@ pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoL
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::attribution::ReportingBasis;
+    use finstack_quant_core::currency::Currency;
     use time::macros::date;
 
     #[test]
@@ -737,7 +719,7 @@ mod tests {
         // The 53-bit log1p rounding residue across the three effects sums to 3 * 2^-1115
         // (well inside the reconciliation envelope), which is never published by
         // GridCarinoLinkedResult and must not fail projection.
-        let basis = FiReportingBasis {
+        let basis = ReportingBasis {
             portfolio_series_id: "PORT".into(),
             benchmark_series_id: "BENCH".into(),
             return_policy: "total_return".into(),
@@ -755,7 +737,7 @@ mod tests {
         let mut start = date!(2025 - 01 - 01);
         let mut make_cfg = || {
             let end = start.next_day().expect("next day");
-            let config = GridAttributionConfig {
+            let config = AttributionPeriodConfig {
                 start,
                 end,
                 currency: Currency::USD,

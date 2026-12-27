@@ -388,7 +388,7 @@ serde_repr!(PyPortfolioOptimizationResult, "PortfolioOptimizationResult");
 
 impl PyPortfolioOptimizationResult {
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        PyArrowTable::from_envelope(&self.inner.weights_table().map_err(core_to_py)?)
+        PyArrowTable::from_envelope(&self.inner.to_weights_table().map_err(core_to_py)?)
     }
 }
 

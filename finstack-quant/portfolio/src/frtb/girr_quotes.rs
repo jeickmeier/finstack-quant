@@ -199,6 +199,7 @@ impl GirrQuoteSource {
 
 /// Signed FRTB GIRR contributions for one qualified quote and their position reprices.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GirrQuoteRisk {
     /// Exact regulatory target and source binding for every included reprice.
     pub target: GirrQuoteTarget,
@@ -208,6 +209,7 @@ pub struct GirrQuoteRisk {
 
 /// Exact quote yield-delta input and auditable position evidence.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct GirrQuoteDelta {
     /// Valuation date held fixed across all reprices.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -256,7 +258,7 @@ pub fn girr_quote_delta(
         validate_quote_coverage(source.primary_curve(), &source_targets, &recipe)?;
     }
     let dependencies = portfolio
-        .positions
+        .positions()
         .iter()
         .map(|position| {
             Ok((
@@ -682,7 +684,7 @@ mod tests {
     /// CSR capital silently zero.
     #[test]
     fn admitted_bond_is_reported_missing_csr() {
-        use crate::margin::frtb::{
+        use super::super::sensitivities::{
             OrdinaryDeltaStatus, PortfolioFrtbConfig, portfolio_frtb_sensitivities,
         };
         let as_of = date!(2025 - 01 - 02);
@@ -1122,7 +1124,7 @@ mod tests {
             .base_currency(Currency::USD)
             .as_of(as_of)
             .entity(Entity::new("RATES"))
-            .position(portfolio.positions[1].clone())
+            .position(portfolio.positions()[1].clone())
             .build()
             .expect("usd only");
         let err = girr_quote_delta(&usd_only_portfolio, &market, &pricing, &targets)

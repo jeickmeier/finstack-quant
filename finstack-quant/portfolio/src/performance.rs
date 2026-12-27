@@ -128,8 +128,9 @@ pub struct DietzFlow {
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Input`] for nonfinite market values
-/// or flow amounts and [`finstack_quant_core::Error::Validation`] when:
+/// Returns [`crate::Error::Core`] wrapping
+/// [`finstack_quant_core::Error::Input`] for nonfinite market values or flow
+/// amounts, and [`crate::Error::InvalidInput`] when:
 /// - `end` is not strictly after `start`, or a cashflow is dated outside
 ///   `(start, end]`;
 /// - the Dietz denominator (BMV adjusted for weighted cashflows) is
@@ -139,16 +140,16 @@ pub struct DietzFlow {
 /// - the exact return is below `-1`, or an exact
 ///   total loss occurs with a nonzero ending value.
 ///
-/// A partial loss that rounds to `-1` or a nonzero result outside the finite
-/// nonzero binary64 range raises [`finstack_quant_core::Error::Internal`].
-pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f64> {
-    use finstack_quant_core::Error;
+/// A partial loss that rounds to `-1` raises [`crate::Error::NumericalRange`];
+/// a nonzero result outside the finite nonzero binary64 range raises
+/// [`crate::Error::Core`] wrapping [`finstack_quant_core::Error::Internal`].
+pub fn twrr_modified_dietz(period: &TwrrPeriod) -> crate::Result<f64> {
     use num_traits::{One, Zero};
 
     // This scalar feeds a linker where -1 means an exact loss. Preserve the
     // original binary fractions through both flow netting and the final ratio.
     if period.end <= period.start {
-        return Err(Error::Validation(format!(
+        return Err(crate::Error::invalid_input(format!(
             "Modified-Dietz period end ({}) must be after its start ({})",
             period.end, period.start
         )));
@@ -158,7 +159,7 @@ pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f
     let mut numerator = exact::rational(period.ending_market_value)? - &denominator;
     for (index, flow) in period.cashflows.iter().enumerate() {
         if flow.date <= period.start || flow.date > period.end {
-            return Err(Error::Validation(format!(
+            return Err(crate::Error::invalid_input(format!(
                 "Modified-Dietz cashflow {index} on {} lies outside the period ({}, {}]",
                 flow.date, period.start, period.end
             )));
@@ -170,21 +171,21 @@ pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f
         denominator += amount * weight;
     }
     if denominator <= num_rational::BigRational::zero() {
-        return Err(Error::Validation(
-            "Modified-Dietz denominator must be strictly positive".into(),
+        return Err(crate::Error::invalid_input(
+            "Modified-Dietz denominator must be strictly positive",
         ));
     }
     let ratio = numerator / denominator;
     let wipeout = -num_rational::BigRational::one();
     if ratio < wipeout || (ratio == wipeout && period.ending_market_value != 0.0) {
-        return Err(Error::Validation(
-            "Modified-Dietz requires a return above -1 or exact loss with zero ending value".into(),
+        return Err(crate::Error::invalid_input(
+            "Modified-Dietz requires a return above -1 or exact loss with zero ending value",
         ));
     }
     let rounded = exact::rational_to_f64(&ratio)?;
     if rounded <= -1.0 && ratio != wipeout {
-        return Err(Error::Internal(
-            "Modified-Dietz partial loss rounds to -1".into(),
+        return Err(crate::Error::numerical_range(
+            "Modified-Dietz partial loss rounds to -1",
         ));
     }
     Ok(rounded)
@@ -327,24 +328,22 @@ pub struct DatedCashflow {
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] when:
+/// Returns [`crate::Error::InvalidInput`] when:
 /// - `periods` is empty;
 /// - `valuation_dates.len() != periods.len() + 1` or dates are not strictly increasing;
 /// - any sub-period return is non-finite, below `-1.0`, or `-1.0` before the final interval.
 ///
-/// Returns [`finstack_quant_core::Error::Internal`] when cumulative or annualised
+/// Returns [`crate::Error::Core`] wrapping
+/// [`finstack_quant_core::Error::Internal`] when cumulative or annualised
 /// growth overflows binary64 or a nonzero annualised return underflows to zero.
-pub fn twrr_linked(
-    periods: &[f64],
-    valuation_dates: &[Date],
-) -> finstack_quant_core::Result<LinkedReturn> {
+pub fn twrr_linked(periods: &[f64], valuation_dates: &[Date]) -> crate::Result<LinkedReturn> {
     if periods.is_empty() {
-        return Err(finstack_quant_core::Error::Validation(
-            "TWRR linking requires at least one sub-period return".to_string(),
+        return Err(crate::Error::invalid_input(
+            "TWRR linking requires at least one sub-period return",
         ));
     }
     if valuation_dates.len() != periods.len() + 1 {
-        return Err(finstack_quant_core::Error::Validation(format!(
+        return Err(crate::Error::invalid_input(format!(
             "TWRR valuation_dates must have {} boundary dates for {} periods (got {})",
             periods.len() + 1,
             periods.len(),
@@ -354,8 +353,8 @@ pub fn twrr_linked(
     validate_sorted_strict(valuation_dates, "TWRR valuation_dates")?;
 
     let Some(comp) = growth::compound_total_with_status(periods)? else {
-        return Err(finstack_quant_core::Error::Validation(
-            "TWRR linking requires at least one sub-period return".to_string(),
+        return Err(crate::Error::invalid_input(
+            "TWRR linking requires at least one sub-period return",
         ));
     };
 
@@ -404,16 +403,16 @@ pub fn twrr_linked(
 ///
 /// # Errors
 ///
-/// Propagates XIRR validation and numerical-solver errors, including an
-/// insufficient or invalid cashflow series, net flows of one sign only, no
-/// rate solving the stream, and failure to find an accurate finite return
-/// greater than -1.
-pub fn mwr_xirr(cashflows: &[DatedCashflow]) -> finstack_quant_core::Result<f64> {
+/// Propagates XIRR validation and numerical-solver errors as
+/// [`crate::Error::Core`], including an insufficient or invalid cashflow
+/// series, net flows of one sign only, no rate solving the stream, and
+/// failure to find an accurate finite return greater than -1.
+pub fn mwr_xirr(cashflows: &[DatedCashflow]) -> crate::Result<f64> {
     let flows: Vec<_> = cashflows
         .iter()
         .map(|flow| (flow.date, flow.amount))
         .collect();
-    finstack_quant_core::cashflow::xirr(&flows)
+    Ok(finstack_quant_core::cashflow::xirr(&flows)?)
 }
 /// Money-weighted return of one period written from the portfolio's books.
 ///
@@ -432,13 +431,12 @@ pub fn mwr_xirr(cashflows: &[DatedCashflow]) -> finstack_quant_core::Result<f64>
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] when `end` is not after
-/// `start` or a flow is dated outside `(start, end]`, and every error of
-/// [`mwr_xirr`] for the resulting investor cashflows.
-pub fn mwr_xirr_from_period(period: &TwrrPeriod) -> finstack_quant_core::Result<f64> {
-    use finstack_quant_core::Error;
+/// Returns [`crate::Error::InvalidInput`] when `end` is not after `start` or a
+/// flow is dated outside `(start, end]`, and every error of [`mwr_xirr`] for
+/// the resulting investor cashflows.
+pub fn mwr_xirr_from_period(period: &TwrrPeriod) -> crate::Result<f64> {
     if period.end <= period.start {
-        return Err(Error::Validation(format!(
+        return Err(crate::Error::invalid_input(format!(
             "Money-weighted period end ({}) must be after its start ({})",
             period.end, period.start
         )));
@@ -448,7 +446,7 @@ pub fn mwr_xirr_from_period(period: &TwrrPeriod) -> finstack_quant_core::Result<
         .iter()
         .find(|flow| flow.date <= period.start || flow.date > period.end)
     {
-        return Err(Error::Validation(format!(
+        return Err(crate::Error::invalid_input(format!(
             "Cashflow on {} lies outside the period ({}, {}]",
             flow.date, period.start, period.end
         )));
@@ -713,7 +711,10 @@ mod tests {
             &[f64::from_bits(1)],
             &[date!(2021 - 01 - 01), date!(2024 - 01 - 01)],
         );
-        assert!(matches!(lost, Err(finstack_quant_core::Error::Internal(_))));
+        assert!(matches!(
+            lost,
+            Err(crate::Error::Core(finstack_quant_core::Error::Internal(_)))
+        ));
 
         // Final -100% return is admitted with terminal_loss = true.
         let wiped = twrr_linked(
@@ -864,7 +865,7 @@ mod tests {
         };
         assert!(matches!(
             twrr_modified_dietz(&period),
-            Err(finstack_quant_core::Error::Internal(_))
+            Err(crate::Error::NumericalRange(_))
         ));
         period.ending_market_value = 0.0;
         assert_eq!(twrr_modified_dietz(&period).unwrap(), -1.0);

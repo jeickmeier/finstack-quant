@@ -33,6 +33,7 @@ from finstack_quant.portfolio._valuation import (
 from finstack_quant.portfolio._attribution import (
     PortfolioAttribution as PortfolioAttribution,
     ReconciliationReport as ReconciliationReport,
+    ReportingBasis as ReportingBasis,
     attribute_portfolio_pnl as attribute_portfolio_pnl,
 )
 from finstack_quant.portfolio._cashflows import (
@@ -104,7 +105,6 @@ from finstack_quant.portfolio._fi_attribution import (
     FiPositionSnapshot as FiPositionSnapshot,
     FiQuote as FiQuote,
     FiQuoteLeg as FiQuoteLeg,
-    FiReportingBasis as FiReportingBasis,
     FiCarinoLinkedResult as FiCarinoLinkedResult,
     campisi_attribution as campisi_attribution,
     campisi_carino_link as campisi_carino_link,
@@ -209,7 +209,7 @@ __all__ = [
     "FiPositionSnapshot",
     "FiQuote",
     "FiQuoteLeg",
-    "FiReportingBasis",
+    "ReportingBasis",
     "FiCarinoLinkedResult",
     "GridAttributionResult",
     "GridCarinoLinkedResult",

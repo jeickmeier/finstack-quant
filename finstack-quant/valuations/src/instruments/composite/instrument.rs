@@ -1502,6 +1502,18 @@ impl Instrument for CompositeInstrument {
         self.price_legs(pricing, metrics).map(Some)
     }
 
+    fn composite_primitives(
+        &self,
+    ) -> Result<
+        Option<(
+            Currency,
+            Vec<finstack_quant_valuations_core::results::composite::PrimitiveExposure>,
+        )>,
+    > {
+        self.flatten_primitives()
+            .map(|paths| Some((self.spec.reporting_currency, paths)))
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

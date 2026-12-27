@@ -49,7 +49,7 @@ dependency, matching config, and sensitivity types. The public submodules are
 | Covariance | `FactorCovarianceMatrix` |
 | Persistence | `FactorModelConfigEnvelope`, `FactorModelConfigSchema` |
 | Matching | `MatchingConfig`, `MappingRule`, `DependencyFilter`, `AttributeFilter`, `FactorMatcher`, `FactorNode`, `HierarchicalConfig`, `CreditHierarchicalConfig`, `FactorMatchEntry`, `FactorMatchError`, `bucket_factor_id`, `parse_bucket_factor_id`, `CREDIT_GENERIC_FACTOR_ID`, `ISSUER_ID_META_KEY` |
-| Sensitivity | `SensitivityMatrix` |
+| Sensitivity | `SensitivityMatrix`, `SensitivityMatrixJson` |
 | Credit (`credit`) | `credit::hierarchy`, `credit::calibration`, `credit::decomposition` |
 | Risk (`risk`) | `decompose_factors`, `position_risk_report`, `evaluate_risk_budget`, `build_stress_attribution` |
 | Schemas (`schema`) | `ARTIFACTS` and `MODELS_ARTIFACTS` |
@@ -302,7 +302,7 @@ in `finstack-quant-portfolio`'s `sensitivity` module
 
 ## JSON schemas
 
-Four v1 artifacts are generated and checked in under
+Five v1 artifacts are generated and checked in under
 [`models/schemas/factor_model/1/`](../models/schemas/factor_model/1), indexed by
 [`models/schemas/index.json`](../models/schemas/index.json). They stay beside the
 models schemas they were published with, and the factor-owned result types
@@ -318,6 +318,7 @@ registry, because only it sees both crates:
 | `credit_factor_model.schema.json` | `credit::hierarchy::CreditFactorModel` |
 | `credit_calibration_config.schema.json` | `credit::calibration::CreditCalibrationConfig` |
 | `credit_calibration_inputs.schema.json` | `credit::calibration::CreditCalibrationInputs` |
+| `sensitivity_matrix_json.schema.json` | `SensitivityMatrixJson` |
 
 The published base URI is
 `https://finstack_quant.dev/schemas/factor_model/1/`, kept for compatibility

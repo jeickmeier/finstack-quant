@@ -698,6 +698,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for CreditDefaultSw
         finstack_quant_valuations_core::pricer::ModelKey::HazardRate
     }
 
+    fn single_name_cds_binding(
+        &self,
+    ) -> Option<finstack_quant_valuations_core::instruments::SingleNameCdsBinding<'_>> {
+        Some(
+            finstack_quant_valuations_core::instruments::SingleNameCdsBinding {
+                credit_curve_id: &self.protection_leg.credit_curve_id,
+                protection_currency: self.notional.currency(),
+                maturity: self.premium_leg.end,
+            },
+        )
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>

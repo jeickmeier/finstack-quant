@@ -941,6 +941,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/metric_series_entry.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "One decoded portfolio risk coordinate with basis, coverage and per-entity totals.",
   "examples": [
     {

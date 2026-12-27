@@ -1,5 +1,12 @@
-//! Strategy-level capital allocation schemes with exact capital apportionment.
+//! Core strategy allocation engine, types, solver, and exact apportionment.
 
+#[cfg(test)]
+use super::limits::max_covariance_axis;
+use super::limits::{
+    bounded_axis, bounded_history, bounded_reports, bounded_return_history, bounded_strategies,
+    check_allocation_json_limits, check_bytes, covariance_bytes, decode_covariance, history_bytes,
+    sleeve_bytes, square_cells, workspace_bytes,
+};
 use finstack_quant_core::math::elementary;
 
 use std::cmp::Reverse;
@@ -10,8 +17,7 @@ use crate::error::{Error, Result};
 use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::linalg::{
-    QUADRATIC_BYTES_PER_AXIS, cholesky_correlation, cholesky_decomposition,
-    covariance_to_correlation, exact_risk_shares,
+    cholesky_correlation, cholesky_decomposition, covariance_to_correlation, exact_risk_shares,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{CenterScale, exact};
@@ -95,34 +101,7 @@ pub struct AllocationCovarianceProvenance {
     pub source: String,
 }
 
-// All live matrix copies, including wire rows, retained/replayed source,
-// Option-valued correlations, both principal blocks and factorization scratch.
-const BYTES_PER_COVARIANCE_CELL: usize = 12 * size_of::<f64>();
-// See Core's exact quadratic refinement. Also reserve space for model scores,
-// exact quotas, allocation records and ordered indexes in every scheme.
-const SLEEVE_BYTES: usize = 4096;
 const MAX_SWEEP_CELLS: usize = 1_000_000_000;
-
-fn check_bytes(bytes: usize) -> Result<()> {
-    if bytes > MAX_WORKSPACE_BYTES {
-        return Err(Error::contract_limit_exceeded(
-            "allocation workspace bytes",
-            bytes,
-            MAX_WORKSPACE_BYTES,
-        ));
-    }
-    Ok(())
-}
-
-fn square_cells(n: usize) -> Result<usize> {
-    n.checked_mul(n).ok_or_else(|| {
-        Error::contract_limit_exceeded(
-            "allocation square dimension",
-            n,
-            MAX_WORKSPACE_BYTES.isqrt(),
-        )
-    })
-}
 
 impl AllocationSampleProvenance {
     /// Check total return-history element count against the shared workspace
@@ -175,163 +154,6 @@ impl AllocationCovarianceProvenance {
         covariance_bytes(rows)
             .and_then(|bytes| check_bytes(bytes.saturating_add(sleeve_bytes(rows))))
     }
-}
-
-fn covariance_bytes(rows: usize) -> Result<usize> {
-    Ok(square_cells(rows)?
-        .saturating_mul(BYTES_PER_COVARIANCE_CELL)
-        .saturating_add(rows.saturating_mul(QUADRATIC_BYTES_PER_AXIS)))
-}
-
-// Bound each dimension while reading nested rows, before trusting size hints
-// or materializing an oversized matrix. The typed path checks dimensions again.
-fn decode_covariance<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<Vec<f64>>, D::Error> {
-    #[derive(Deserialize)]
-    struct Row(#[serde(deserialize_with = "bounded_axis")] Vec<f64>);
-    let rows: Vec<Row> = bounded_axis(d)?;
-    Ok(rows.into_iter().map(|r| r.0).collect())
-}
-
-fn max_covariance_axis() -> usize {
-    static MAX_AXIS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *MAX_AXIS.get_or_init(|| {
-        let mut lo = 0usize;
-        let mut hi = MAX_WORKSPACE_BYTES.isqrt();
-        while lo < hi {
-            let mid = lo + (hi - lo).div_ceil(2);
-            if AllocationCovarianceProvenance::check_shape(mid, mid).is_ok() {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        lo
-    })
-}
-
-fn bounded_axis<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Vec<T>, D::Error> {
-    let limit = max_covariance_axis();
-    decode_list(d, |n, _| {
-        if n > limit {
-            Err(Error::contract_limit_exceeded(
-                "allocation covariance axis",
-                n,
-                limit,
-            ))
-        } else {
-            Ok(())
-        }
-    })
-}
-
-fn bounded_history<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Vec<T>, D::Error> {
-    decode_list(d, |n, _| check_bytes(history_bytes::<T>(n)))
-}
-
-fn bounded_return_history<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<f64>, D::Error> {
-    decode_list(d, |n, _| {
-        AllocationSampleProvenance::check_return_history_len(n)
-    })
-}
-
-fn history_bytes<T>(n: usize) -> usize {
-    // One wire/source copy and the retained source of the live or replayed result.
-    n.saturating_mul(2 * size_of::<T>())
-}
-
-fn sleeve_bytes(sleeve_count: usize) -> usize {
-    sleeve_count.saturating_mul(SLEEVE_BYTES)
-}
-
-fn workspace_bytes(sleeve_count: usize, total_returns: usize) -> usize {
-    sleeve_bytes(sleeve_count).saturating_add(history_bytes::<f64>(total_returns))
-}
-
-fn bounded_strategies<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<StrategyAllocationInput>, D::Error> {
-    let mut id_bytes = 0usize;
-    let mut total_returns = 0usize;
-    decode_list(d, |count, row: &StrategyAllocationInput| {
-        id_bytes = id_bytes.saturating_add(row.id.len().saturating_mul(4));
-        total_returns = total_returns.saturating_add(row.returns.len());
-        AllocationSampleProvenance::check_return_history_len(total_returns)?;
-        check_bytes(workspace_bytes(count, total_returns).saturating_add(id_bytes))
-    })
-}
-
-fn bounded_reports<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<Vec<StrategyAllocation>, D::Error> {
-    let mut id_bytes = 0usize;
-    decode_list(d, |count, row: &StrategyAllocation| {
-        id_bytes = id_bytes.saturating_add(row.id.len());
-        check_bytes(sleeve_bytes(count).saturating_add(id_bytes))
-    })
-}
-
-thread_local! {
-    static DECODE_LIMIT_ERR: std::cell::Cell<Option<Error>> = const { std::cell::Cell::new(None) };
-}
-
-fn decode_json_preserving_limit<T: for<'de> Deserialize<'de>>(
-    input: &str,
-    label: &str,
-) -> Result<T> {
-    DECODE_LIMIT_ERR.with(|slot| slot.set(None));
-    let result = serde_json::from_str(input);
-    let limit = DECODE_LIMIT_ERR.with(|slot| slot.take());
-    result.map_err(|err| {
-        if let Some(limit_err) = limit {
-            limit_err
-        } else {
-            Error::invalid_input(format!("{label}: {err}"))
-        }
-    })
-}
-
-fn decode_list<'de, D, T, F>(d: D, admit: F) -> std::result::Result<Vec<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-    F: FnMut(usize, &T) -> Result<()>,
-{
-    struct List<T, F>(F, std::marker::PhantomData<T>);
-    impl<'de, T, F> serde::de::Visitor<'de> for List<T, F>
-    where
-        T: Deserialize<'de>,
-        F: FnMut(usize, &T) -> Result<()>,
-    {
-        type Value = Vec<T>;
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a bounded allocation input or result sequence")
-        }
-        fn visit_seq<A: serde::de::SeqAccess<'de>>(
-            mut self,
-            mut seq: A,
-        ) -> std::result::Result<Self::Value, A::Error> {
-            let mut values = Vec::new();
-            while let Some(value) = seq.next_element()? {
-                if let Err(err) = self.0(values.len() + 1, &value) {
-                    if matches!(err, Error::ContractLimitExceeded { .. }) {
-                        DECODE_LIMIT_ERR.with(|slot| slot.set(Some(err.clone())));
-                    }
-                    return Err(serde::de::Error::custom(err));
-                }
-                values.push(value);
-            }
-            Ok(values)
-        }
-    }
-    d.deserialize_seq(List(admit, std::marker::PhantomData))
 }
 
 /// Explicit convergence controls required by `risk_budget`.
@@ -668,7 +490,9 @@ impl WeightAllocationSpec {
     /// budget fails with [`Error::ContractLimitExceeded`].
     pub fn from_json(spec_json: &str) -> Result<Self> {
         check_bytes(spec_json.len())?;
-        decode_json_preserving_limit(spec_json, "invalid allocation JSON")
+        check_allocation_json_limits(spec_json, false)?;
+        serde_json::from_str(spec_json)
+            .map_err(|err| Error::invalid_input(format!("invalid allocation JSON: {err}")))
     }
 
     /// Check strategy or allocation row count against the shared workspace byte
@@ -920,7 +744,18 @@ impl WeightAllocationResult {
     /// budget and [`Error::InvalidInput`] for malformed or inconsistent reports.
     pub fn from_json(result_json: &str) -> Result<Self> {
         check_bytes(result_json.len())?;
-        decode_json_preserving_limit(result_json, "invalid allocation result JSON")
+        check_allocation_json_limits(result_json, true)?;
+        let raw: WeightAllocationResultRaw = serde_json::from_str(result_json).map_err(|err| {
+            Error::invalid_input(format!("invalid allocation result JSON: {err}"))
+        })?;
+        let result = Self {
+            source: raw.source,
+            scheme: raw.scheme,
+            allocations: raw.allocations,
+            diagnostics: raw.diagnostics,
+        };
+        result.validate()?;
+        Ok(result)
     }
 
     /// Replay the original bounded allocation once and compare the entire report.
@@ -1881,5 +1716,51 @@ mod tests {
                 "unexpected error for ({sleeves}, {returns}): {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn from_json_preserves_contract_limit_exceeded_without_thread_local() {
+        let limit = max_covariance_axis();
+        let ids: Vec<String> = (0..=limit).map(|i| format!("\"s{i}\"")).collect();
+        let oversized_ids = ids.join(",");
+
+        let spec_json = format!(
+            r#"{{"scheme":"risk_budget","total_capital":"100","capital_decimal_places":2,"strategies":[],"sample":null,"covariance":{{"strategy_ids":[{oversized_ids}],"column_ids":[],"values":[],"source":"s","horizon":"h","currency":"USD","return_basis":"r"}}}}"#
+        );
+        let err = WeightAllocationSpec::from_json(&spec_json)
+            .expect_err("oversized covariance.strategy_ids must fail");
+        assert!(
+            matches!(
+                err,
+                Error::ContractLimitExceeded {
+                    ref what,
+                    found,
+                    limit: actual_limit,
+                } if what == "allocation covariance axis" && found == limit + 1 && actual_limit == limit
+            ),
+            "unexpected spec error: {err:?}"
+        );
+
+        let result_json = format!(r#"{{"source":{spec_json}}}"#);
+        let result_err = WeightAllocationResult::from_json(&result_json)
+            .expect_err("oversized source.covariance.strategy_ids must fail");
+        assert!(
+            matches!(
+                result_err,
+                Error::ContractLimitExceeded {
+                    ref what,
+                    found,
+                    limit: actual_limit,
+                } if what == "allocation covariance axis" && found == limit + 1 && actual_limit == limit
+            ),
+            "unexpected result error: {result_err:?}"
+        );
+
+        let bad_err = WeightAllocationSpec::from_json("{not valid json")
+            .expect_err("malformed JSON must fail");
+        assert!(
+            matches!(bad_err, Error::InvalidInput(_)),
+            "unexpected malformed error: {bad_err:?}"
+        );
     }
 }

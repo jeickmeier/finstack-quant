@@ -353,7 +353,8 @@ pub struct DependencyIndex {
     credit_indices: Vec<CurveId>,
     /// Direct, explicit-copula tranches have enough contractual information
     /// to select one fitted curve. Nested and opaque users stay conservative.
-    tranche_contracts: FxHashMap<usize, TrancheContract>,
+    tranche_contracts:
+        FxHashMap<usize, finstack_quant_valuations::instruments::CreditIndexTrancheContract>,
     /// Position indices whose instruments failed to report dependencies.
     /// These are always included in any affected-position query as a
     /// conservative fallback.
@@ -364,13 +365,6 @@ pub struct DependencyIndex {
     indexed_positions: usize,
 }
 
-#[derive(Clone, Debug)]
-struct TrancheContract {
-    series: u16,
-    version: u16,
-    maturity: finstack_quant_core::dates::Date,
-}
-
 impl DependencyIndex {
     /// Engine manifests are authoritative, but an instrument can stop using
     /// an old alias or credit-index constituent in the target snapshot.
@@ -379,7 +373,7 @@ impl DependencyIndex {
         keys: &[MarketFactorKey],
         opening: &MarketContext,
         target: &MarketContext,
-    ) -> finstack_quant_core::Result<Vec<usize>> {
+    ) -> crate::Result<Vec<usize>> {
         let mut changed = self.affected_positions(keys, target)?;
         if !self.credit_indices.is_empty() || !opening.get_overnight_projections().is_empty() {
             changed.extend(self.affected_positions(keys, opening)?);
@@ -535,21 +529,8 @@ impl DependencyIndex {
         keys: impl IntoIterator<Item = MarketFactorKey>,
         has_credit_index: bool,
     ) {
-        use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
-            CdsTranche, TrancheCopula,
-        };
-        if has_credit_index
-            && let Some(tranche) = instrument.as_any().downcast_ref::<CdsTranche>()
-            && matches!(tranche.copula, TrancheCopula::Explicit { .. })
-        {
-            self.tranche_contracts.insert(
-                idx,
-                TrancheContract {
-                    series: tranche.series,
-                    version: tranche.index_version,
-                    maturity: tranche.maturity,
-                },
-            );
+        if has_credit_index && let Some(contract) = instrument.credit_index_tranche_contract() {
+            self.tranche_contracts.insert(idx, contract);
         }
 
         // `idx` is the new, strictly-increasing appended index (enforced by the
@@ -623,7 +604,7 @@ impl DependencyIndex {
         &self,
         keys: &[MarketFactorKey],
         market: &MarketContext,
-    ) -> finstack_quant_core::Result<Vec<usize>> {
+    ) -> crate::Result<Vec<usize>> {
         let expanded;
         let keys = if market.get_overnight_projections().is_empty() {
             keys
@@ -672,7 +653,7 @@ impl DependencyIndex {
                         .get_tranche_index(
                             index_id,
                             contract.series,
-                            contract.version,
+                            contract.index_version,
                             contract.maturity,
                         )
                         .ok()

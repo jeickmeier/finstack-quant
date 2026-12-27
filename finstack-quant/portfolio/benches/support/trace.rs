@@ -27,7 +27,7 @@ fn subset(source: &Portfolio, holdings: impl IntoIterator<Item = Position>) -> P
     let mut b = Portfolio::builder("SUBSET")
         .base_currency(source.base_currency)
         .as_of(source.as_of);
-    for e in source.entities.values() {
+    for e in source.entities().values() {
         b = b.entity(e.clone());
     }
     for p in holdings {

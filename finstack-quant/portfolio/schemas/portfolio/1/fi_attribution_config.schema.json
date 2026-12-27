@@ -815,9 +815,9 @@
       "format": "date",
       "type": "string"
     },
-    "FiReportingBasis": {
+    "ReportingBasis": {
       "additionalProperties": false,
-      "description": "The common return, valuation, FX and fee conventions for the two sides.",
+      "description": "The common return, valuation, FX and fee conventions for both sides of an\nattribution comparison.",
       "properties": {
         "benchmark_series_id": {
           "description": "Identifier of the benchmark realized return series.",
@@ -880,7 +880,7 @@
   ],
   "properties": {
     "basis": {
-      "$ref": "#/$defs/FiReportingBasis",
+      "$ref": "#/$defs/ReportingBasis",
       "description": "Declared common observation, price, FX and fee basis."
     },
     "currency": {

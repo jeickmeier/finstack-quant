@@ -126,8 +126,8 @@ def _factor_brinson_binary_input() -> dict[str, object]:
         # Rows: A -> Healthcare only, B -> Energy only, C -> Healthcare only.
         "exposures": [0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
         "factor_names": ["Energy", "Healthcare"],
-        "portfolio_weights": [1.25, -0.30, 0.05],
-        "benchmark_weights": [0.60, 0.30, 0.10],
+        "portfolio_weights": ["1.25", "-0.30", "0.05"],
+        "benchmark_weights": ["0.60", "0.30", "0.10"],
     }
 
 
@@ -306,11 +306,11 @@ def test_excess_returns_matches_lehman_figure_b2_golden() -> None:
     """Reproduces Dynkin, Hyman & Vankudre (1998), Figure B-2 exactly."""
     table = _lehman_b1_table()
     positions = [
-        {"id": "Colombia", "weight": 0.2, "duration": 5.16, "total_return": 0.0225},
-        {"id": "RiteAid", "weight": 0.2, "duration": 6.71, "total_return": 0.0172},
-        {"id": "NewsAM", "weight": 0.2, "duration": 9.58, "total_return": 0.0182},
-        {"id": "Delta", "weight": 0.2, "duration": 9.81, "total_return": 0.0102},
-        {"id": "Quebec", "weight": 0.2, "duration": 11.08, "total_return": 0.0185},
+        {"id": "Colombia", "weight": "0.2", "duration": 5.16, "total_return": 0.0225},
+        {"id": "RiteAid", "weight": "0.2", "duration": 6.71, "total_return": 0.0172},
+        {"id": "NewsAM", "weight": "0.2", "duration": 9.58, "total_return": 0.0182},
+        {"id": "Delta", "weight": "0.2", "duration": 9.81, "total_return": 0.0102},
+        {"id": "Quebec", "weight": "0.2", "duration": 11.08, "total_return": 0.0185},
     ]
     result = json.loads(excess_returns(positions, table).to_json())
 
@@ -326,7 +326,7 @@ def test_excess_returns_matches_lehman_figure_b2_golden() -> None:
 def test_excess_returns_accepts_keyword_arguments() -> None:
     """The advertised ``text_signature`` names are the real keyword names."""
     table = _lehman_b1_table()
-    positions = [{"id": "Colombia", "weight": 1.0, "duration": 5.16, "total_return": 0.0225}]
+    positions = [{"id": "Colombia", "weight": "1.0", "duration": 5.16, "total_return": 0.0225}]
     result = json.loads(excess_returns(positions=positions, table=table).to_json())
     assert result["positions"][0]["id"] == "Colombia"
 
@@ -336,7 +336,7 @@ def test_excess_returns_rejects_malformed_json() -> None:
     table = _lehman_b1_table()
     with pytest.raises(TypeError, match="positions must be a list, a dict or a DataFrame, not a string"):
         excess_returns("not json", table).to_json()
-    positions = [{"id": "A", "weight": 1.0, "duration": 1.0, "total_return": 0.01}]
+    positions = [{"id": "A", "weight": "1.0", "duration": 1.0, "total_return": 0.01}]
     with pytest.raises(TypeError, match="table must be a list, a dict or a DataFrame, not a string"):
         excess_returns(positions, "not json").to_json()
 
@@ -344,14 +344,14 @@ def test_excess_returns_rejects_malformed_json() -> None:
 def test_excess_returns_rejects_duration_outside_table_range() -> None:
     """A position duration outside the table's covered range names the position."""
     table = _lehman_b1_table()
-    positions = [{"id": "X", "weight": 1.0, "duration": 99.0, "total_return": 0.01}]
+    positions = [{"id": "X", "weight": "1.0", "duration": 99.0, "total_return": 0.01}]
     with pytest.raises(PortfolioError, match="X"):
         excess_returns(positions, table).to_json()
 
 
 def test_excess_returns_validates_inbound_cell_table_structure() -> None:
     """Hand-built tables are validated before any duration lookup."""
-    positions = [{"id": "P", "weight": 1.0, "duration": 0.75, "total_return": 0.03}]
+    positions = [{"id": "P", "weight": "1.0", "duration": 0.75, "total_return": 0.03}]
     overlapping = {
         "base_label": "CUSTOM",
         "cells": [
@@ -372,7 +372,7 @@ def test_excess_returns_validates_inbound_cell_table_structure() -> None:
 )
 def test_excess_returns_rejects_invalid_inbound_cell_labels(labels: list[str], expected: str) -> None:
     """Inbound cell labels are non-empty and unique before duration lookup."""
-    positions = [{"id": "P", "weight": 1.0, "duration": 0.25, "total_return": 0.03}]
+    positions = [{"id": "P", "weight": "1.0", "duration": 0.25, "total_return": 0.03}]
     table = {
         "base_label": "CUSTOM",
         "cells": [
@@ -388,7 +388,7 @@ def test_excess_returns_rejects_invalid_inbound_cell_labels(labels: list[str], e
 def test_excess_returns_denies_unknown_position_fields() -> None:
     """An unknown field on an ``ExcessReturnPosition`` entry fails closed."""
     table = _lehman_b1_table()
-    bad_positions = [{"id": "A", "weight": 1.0, "duration": 1.0, "total_return": 0.01, "surprise": 1.0}]
+    bad_positions = [{"id": "A", "weight": "1.0", "duration": 1.0, "total_return": 0.01, "surprise": 1.0}]
     with pytest.raises(ValueError, match=r"^invalid positions: unknown field `surprise`"):
         excess_returns(bad_positions, table)
 
@@ -602,8 +602,8 @@ def test_factor_brinson_attribution_rejects_incomplete_factor_returns() -> None:
         "asset_returns": [0.05, 0.02, 0.01],
         "exposures": [1.2, -0.8, 0.5, 1.2, -0.7, 0.7],
         "factor_names": ["Energy", "Healthcare"],
-        "portfolio_weights": [1.25, -0.30, 0.05],
-        "benchmark_weights": [0.60, 0.30, 0.10],
+        "portfolio_weights": ["1.25", "-0.30", "0.05"],
+        "benchmark_weights": ["0.60", "0.30", "0.10"],
     }
     with pytest.raises(PortfolioError, match="constrained_least_squares"):
         factor_brinson_attribution(input_data, [0.05, 0.01]).to_json()
@@ -734,6 +734,7 @@ def test_constrained_factor_returns_satisfy_factor_brinson_completeness() -> Non
     exposures = [1.2, -0.8, 0.5, 1.2, -0.7, 0.7]
     returns = [0.05, 0.02, 0.01]
     benchmark_weights = [0.60, 0.30, 0.10]
+    benchmark_weights_wire = ["0.60", "0.30", "0.10"]
     f_b = constrained_least_squares(exposures, 2, returns, benchmark_weights)
 
     input_data = {
@@ -741,8 +742,8 @@ def test_constrained_factor_returns_satisfy_factor_brinson_completeness() -> Non
         "asset_returns": returns,
         "exposures": exposures,
         "factor_names": ["Energy", "Healthcare"],
-        "portfolio_weights": [1.25, -0.30, 0.05],
-        "benchmark_weights": benchmark_weights,
+        "portfolio_weights": ["1.25", "-0.30", "0.05"],
+        "benchmark_weights": benchmark_weights_wire,
     }
     result = json.loads(factor_brinson_attribution(input_data, f_b).to_json())
 

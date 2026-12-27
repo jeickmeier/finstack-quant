@@ -8,6 +8,7 @@ use finstack_quant_factor::{FactorId, MarketDependency};
 
 /// Assignment results for a portfolio-level factor mapping pass.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FactorAssignmentReport {
     /// Per-position matched dependencies and factor identifiers.
     pub assignments: Vec<PositionAssignment>,
@@ -21,6 +22,7 @@ pub struct FactorAssignmentReport {
 /// (e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple
 /// per level, so a single dependency may appear in several mappings.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PositionAssignment {
     /// Portfolio position identifier.
     pub position_id: PositionId,
@@ -30,6 +32,7 @@ pub struct PositionAssignment {
 
 /// Single unmatched dependency surfaced during assignment.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UnmatchedEntry {
     /// Portfolio position identifier.
     pub position_id: PositionId,

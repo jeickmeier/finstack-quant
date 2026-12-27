@@ -435,11 +435,11 @@ fn inbound_specs_reject_unknown_fields() {
     assert_rejects_unknown_field(&sector_effect);
     let brinson_result = finstack_quant_portfolio::brinson::brinson_fachler(
         &[brinson_sector],
-        &finstack_quant_portfolio::brinson::BrinsonPeriodConfig {
+        &finstack_quant_portfolio::attribution::AttributionPeriodConfig {
             start: as_of,
             end: time::macros::date!(2025 - 02 - 01),
             currency: finstack_quant_core::currency::Currency::USD,
-            basis: finstack_quant_portfolio::fi_attribution::FiReportingBasis {
+            basis: finstack_quant_portfolio::attribution::ReportingBasis {
                 portfolio_series_id: "PORT".to_string(),
                 benchmark_series_id: "BENCH".to_string(),
                 return_policy: "total_return".to_string(),

@@ -1,4 +1,11 @@
 {
+  "$defs": {
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_brinson_input.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -14,8 +21,8 @@
         0.01
       ],
       "benchmark_weights": [
-        0.5,
-        0.5
+        "0.5",
+        "0.5"
       ],
       "exposures": [
         1.2,
@@ -28,8 +35,8 @@
         "energy"
       ],
       "portfolio_weights": [
-        0.7,
-        0.3
+        "0.7",
+        "0.3"
       ]
     }
   ],
@@ -50,10 +57,9 @@
       "type": "array"
     },
     "benchmark_weights": {
-      "description": "Benchmark weight per asset, length `n_assets`. Must sum to `1.0`.",
+      "description": "Exact benchmark weight per asset (decimal string on the wire), length\n`n_assets`. Must sum to `1`.",
       "items": {
-        "format": "double",
-        "type": "number"
+        "$ref": "#/$defs/DecimalWire"
       },
       "type": "array"
     },
@@ -73,10 +79,9 @@
       "type": "array"
     },
     "portfolio_weights": {
-      "description": "Portfolio weight per asset, length `n_assets`. Must sum to `1.0`.",
+      "description": "Exact portfolio weight per asset (decimal string on the wire), length\n`n_assets`. Must sum to `1`.",
       "items": {
-        "format": "double",
-        "type": "number"
+        "$ref": "#/$defs/DecimalWire"
       },
       "type": "array"
     }

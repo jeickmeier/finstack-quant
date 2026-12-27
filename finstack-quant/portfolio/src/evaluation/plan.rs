@@ -393,7 +393,7 @@ impl<'a> PortfolioEvaluationPlan<'a> {
             invalidation.reprice_indices.dedup();
         }
         let reusable = invalidation.reprice_indices.len()
-            < portfolio_state.portfolio.positions.len()
+            < portfolio_state.portfolio.positions().len()
             && parent.as_of == market_state.as_of
             && parent.provenance.as_ref().is_some_and(|provenance| {
                 provenance.profile == profile
@@ -431,7 +431,7 @@ impl<'a> PortfolioEvaluationPlan<'a> {
         let state_parallel = self.jobs.len() >= STATE_PARALLEL_MIN_JOBS
             && self.jobs.iter().all(|job| {
                 self.portfolio(job.key.portfolio_state).is_ok_and(|state| {
-                    state.portfolio.positions.len() <= STATE_PARALLEL_MAX_POSITIONS
+                    state.portfolio.positions().len() <= STATE_PARALLEL_MAX_POSITIONS
                 })
             });
 
@@ -569,8 +569,8 @@ fn prior_matches_portfolio(
         return false;
     };
     if prior.fx_collapse_policy != finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate
-        || prior.position_values.len() != portfolio.positions.len()
-        || provenance.rows.len() != portfolio.positions.len()
+        || prior.position_values.len() != portfolio.positions().len()
+        || provenance.rows.len() != portfolio.positions().len()
         || prior.total_base_currency.currency() != portfolio.base_currency
     {
         return false;
@@ -580,13 +580,13 @@ fn prior_matches_portfolio(
     // cursor instead of allocating an O(N) dirty mask for every selective run.
     if reprice_indices
         .last()
-        .is_some_and(|&index| index >= portfolio.positions.len())
+        .is_some_and(|&index| index >= portfolio.positions().len())
     {
         return false;
     }
 
     let mut next_dirty = reprice_indices.iter().copied().peekable();
-    for (index, position) in portfolio.positions.iter().enumerate() {
+    for (index, position) in portfolio.positions().iter().enumerate() {
         let Some((prior_id, value)) = prior.position_values.get_index(index) else {
             return false;
         };

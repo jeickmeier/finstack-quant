@@ -81,6 +81,7 @@ export type {
   PositionFactorContribution,
   PositionResidualContribution,
   PositiveF64Wire,
+  PrimitiveAggregate,
   ProcessSpec,
   ResidualContributionSource,
   ResultsMeta,
@@ -512,7 +513,6 @@ export type OptimizationStatus =
          * Error message describing what went wrong.
          */
         message: string;
-        [k: string]: unknown;
       };
     };
 /**
@@ -579,17 +579,14 @@ export type WeightingScheme = "value_weight" | "notional_weight" | "unit_scaling
 export type RequestedMetrics =
   | {
       mode: "standard";
-      [k: string]: unknown;
     }
   | {
       metrics: _common.MetricId[];
       mode: "standard_plus";
-      [k: string]: unknown;
     }
   | {
       metrics: _common.MetricId[];
       mode: "only";
-      [k: string]: unknown;
     };
 /**
  * Position edits supported by `FactorModel::position_what_if`.
@@ -659,7 +656,6 @@ export interface AggregatedMetric {
    * Signed sum for this basis and horizon, subject to the stated coverage.
    */
   total: number;
-  [k: string]: unknown;
 }
 /**
  * Ordered covariance matrix and provenance required by `risk_budget`.
@@ -878,6 +874,57 @@ export interface AttributeTest {
   value: AttributeValue;
 }
 /**
+ * Period dates, reporting currency, and basis for single-period Brinson-Fachler and grid attribution.
+ */
+export interface AttributionPeriodConfig {
+  /**
+   * Declared common observation, valuation, FX, and fee basis.
+   */
+  basis: ReportingBasis;
+  /**
+   * Reporting currency for returns and weights.
+   */
+  currency: _common.Currency;
+  /**
+   * Closing valuation date strictly after [`start`](Self::start).
+   */
+  end: _common.DateWire;
+  /**
+   * Opening valuation date of the period.
+   */
+  start: _common.DateWire;
+}
+/**
+ * The common return, valuation, FX and fee conventions for both sides of an
+ * attribution comparison.
+ */
+export interface ReportingBasis {
+  /**
+   * Identifier of the benchmark realized return series.
+   */
+  benchmark_series_id: string;
+  /**
+   * Identifier of the common fee treatment.
+   */
+  fees: string;
+  /**
+   * Identifier of the common FX conversion policy.
+   */
+  fx: string;
+  /**
+   * Identifier of the portfolio realized return series.
+   */
+  portfolio_series_id: string;
+  /**
+   * Identifier of the common total-return policy, including reinvestment.
+   */
+  return_policy: string;
+  /**
+   * Identifier of the common valuation clock, settlement and price basis.
+   */
+  valuation: string;
+}
+/**
  * A book represents a folder-like organizational unit within a portfolio.
  *
  * Books can contain positions and/or child books, forming a hierarchical tree.
@@ -938,61 +985,11 @@ export interface BrinsonAttributionSource {
   /**
    * Reporting window, currency, and methodology basis.
    */
-  config: BrinsonPeriodConfig;
+  config: AttributionPeriodConfig;
   /**
    * Ordered sector partition inputs.
    */
   sectors: SectorPeriod[];
-}
-/**
- * Opening valuation dates, reporting currency, and basis for one Brinson period.
- */
-export interface BrinsonPeriodConfig {
-  /**
-   * Declared common observation, valuation, FX, and fee basis.
-   */
-  basis: FiReportingBasis;
-  /**
-   * Reporting currency for returns and weights.
-   */
-  currency: _common.Currency;
-  /**
-   * Closing valuation date strictly after [`start`](Self::start).
-   */
-  end: _common.DateWire;
-  /**
-   * Opening valuation date of the period.
-   */
-  start: _common.DateWire;
-}
-/**
- * The common return, valuation, FX and fee conventions for the two sides.
- */
-export interface FiReportingBasis {
-  /**
-   * Identifier of the benchmark realized return series.
-   */
-  benchmark_series_id: string;
-  /**
-   * Identifier of the common fee treatment.
-   */
-  fees: string;
-  /**
-   * Identifier of the common FX conversion policy.
-   */
-  fx: string;
-  /**
-   * Identifier of the portfolio realized return series.
-   */
-  portfolio_series_id: string;
-  /**
-   * Identifier of the common total-return policy, including reinvestment.
-   */
-  return_policy: string;
-  /**
-   * Identifier of the common valuation clock, settlement and price basis.
-   */
-  valuation: string;
 }
 /**
  * Per-sector portfolio and benchmark weights and returns for a single period.
@@ -1185,7 +1182,6 @@ export interface CashflowExtractionIssue {
    * Position whose cashflow extraction was attempted.
    */
   position_id: _common.Id;
-  [k: string]: unknown;
 }
 /**
  * Configuration for `cell_returns_from_reference`.
@@ -1591,7 +1587,6 @@ export interface CreditVolReport {
    * Total risk under the selected measure.
    */
   total: number;
-  [k: string]: unknown;
 }
 /**
  * Aggregated risk contribution for one hierarchy level.
@@ -1613,7 +1608,6 @@ export interface LevelVolContribution {
    * Total contribution across the level's buckets.
    */
   total: number;
-  [k: string]: unknown;
 }
 /**
  * Position-level credit risk breakdown.
@@ -1635,7 +1629,6 @@ export interface PositionVolContribution {
    * Sum of systematic and idiosyncratic contributions.
    */
   total: number;
-  [k: string]: unknown;
 }
 /**
  * Dated issuer identity and approved ordinary CSR risk bucket.
@@ -1698,7 +1691,6 @@ export interface CsrQuoteDelta {
    * Qualified issuer, currency, seniority, curve and exact quote evidence.
    */
   sources: CsrQuoteSource[];
-  [k: string]: unknown;
 }
 /**
  * Position reprices at an exact issuer credit spread vertex.
@@ -1716,7 +1708,6 @@ export interface CsrQuoteRisk {
    * Exact admitted CSR non-securitisation vertex.
    */
   vertex: string;
-  [k: string]: unknown;
 }
 /**
  * One signed position-level repricing difference for an exact regulatory quote vertex.
@@ -1760,7 +1751,6 @@ export interface RegulatoryQuoteReprice {
    * Value on the same basis after an upward one-basis-point quote replay.
    */
   shocked_native: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Exact market source and quote grid for one classified issuer CDS curve.
@@ -1799,7 +1789,6 @@ export interface DatedCashflow {
 export interface DegradedPosition {
   message: string;
   position_id: string;
-  [k: string]: unknown;
 }
 /**
  * A single dated external cashflow within a TWRR sub-period.
@@ -1884,11 +1873,11 @@ export interface ExcessReturnPosition {
    */
   total_return: number;
   /**
-   * Portfolio weight (decimal, e.g. `0.2` = 20%). Across all positions
-   * passed to [`excess_returns`] these must sum to `1.0` within
-   * `WEIGHT_TOLERANCE`. Must be finite.
+   * Exact portfolio weight (decimal string on the wire, e.g. `"0.2"` = 20%).
+   * Across all positions passed to [`excess_returns`] these must sum
+   * exactly to `1`.
    */
-  weight: number;
+  weight: _common.DecimalWire;
 }
 /**
  * Per-position and portfolio-level duration-matched credit excess return result, produced by `excess_returns`.
@@ -2062,7 +2051,6 @@ export interface FactorAssignmentReport {
    * Dependencies that did not match any configured factor.
    */
   unmatched: UnmatchedEntry[];
-  [k: string]: unknown;
 }
 /**
  * Matched factor assignments for a single portfolio position.
@@ -2080,7 +2068,6 @@ export interface PositionAssignment {
    * Portfolio position identifier.
    */
   position_id: _common.Id;
-  [k: string]: unknown;
 }
 /**
  * Single unmatched dependency surfaced during assignment.
@@ -2094,7 +2081,6 @@ export interface UnmatchedEntry {
    * Portfolio position identifier.
    */
   position_id: _common.Id;
-  [k: string]: unknown;
 }
 /**
  * One factor's contribution to the factor (allocation) effect.
@@ -2130,9 +2116,10 @@ export interface FactorBrinsonInput {
    */
   asset_returns: number[];
   /**
-   * Benchmark weight per asset, length `n_assets`. Must sum to `1.0`.
+   * Exact benchmark weight per asset (decimal string on the wire), length
+   * `n_assets`. Must sum to `1`.
    */
-  benchmark_weights: number[];
+  benchmark_weights: _common.DecimalWire[];
   /**
    * Row-major factor exposure matrix, `n_assets x n_factors`: asset `i`'s
    * exposure to factor `j` is `exposures[i * n_factors + j]`.
@@ -2143,9 +2130,10 @@ export interface FactorBrinsonInput {
    */
   factor_names: string[];
   /**
-   * Portfolio weight per asset, length `n_assets`. Must sum to `1.0`.
+   * Exact portfolio weight per asset (decimal string on the wire), length
+   * `n_assets`. Must sum to `1`.
    */
-  portfolio_weights: number[];
+  portfolio_weights: _common.DecimalWire[];
 }
 /**
  * Factor-Brinson unified attribution result.
@@ -2197,7 +2185,6 @@ export interface FactorContributionDelta {
    * Relative change in the reported risk contribution (`None` when either baseline or scenario share is undefined).
    */
   relative_change?: number | null;
-  [k: string]: unknown;
 }
 /**
  * P&L profile for one factor across a scenario grid.
@@ -2243,7 +2230,7 @@ export interface FiAttributionConfig {
   /**
    * Declared common observation, price, FX and fee basis.
    */
-  basis: FiReportingBasis;
+  basis: ReportingBasis;
   /**
    * Reporting currency of returns, opening marks and annual cash coupon income.
    */
@@ -2576,7 +2563,6 @@ export interface FrtbUnmappedPosition {
    * Classification of why this position supplies no rows.
    */
   reason: OrdinaryDeltaStatus;
-  [k: string]: unknown;
 }
 /**
  * Ordinary GIRR regulatory inputs and their signed position-level quote reprices.
@@ -2606,7 +2592,6 @@ export interface GirrQuoteDelta {
    * Aggregation inputs for the ordinary yield-curve component of GIRR.
    */
   sensitivities: _common.FrtbSensitivities;
-  [k: string]: unknown;
 }
 /**
  * Signed FRTB GIRR contributions for one qualified quote and their position reprices.
@@ -2620,7 +2605,6 @@ export interface GirrQuoteRisk {
    * Exact regulatory target and source binding for every included reprice.
    */
   target: GirrQuoteTarget;
-  [k: string]: unknown;
 }
 /**
  * Source and grouping for one qualified ordinary GIRR delta vertex.
@@ -2646,27 +2630,6 @@ export interface GirrQuoteTarget {
    * Qualified regulatory vertex, matching an admitted ordinary GIRR label.
    */
   vertex: string;
-}
-/**
- * Period dates, reporting currency, and basis for hierarchical grid attribution.
- */
-export interface GridAttributionConfig {
-  /**
-   * Declared common observation, valuation, FX, and fee basis.
-   */
-  basis: FiReportingBasis;
-  /**
-   * Reporting currency for returns and weights.
-   */
-  currency: _common.Currency;
-  /**
-   * Closing valuation date strictly after [`start`](Self::start).
-   */
-  end: _common.DateWire;
-  /**
-   * Opening valuation date of the period.
-   */
-  start: _common.DateWire;
 }
 /**
  * Single-period hierarchical grid attribution result.
@@ -2771,7 +2734,7 @@ export interface GridAttributionSource {
   /**
    * Reporting window, currency, and methodology basis.
    */
-  config: GridAttributionConfig;
+  config: AttributionPeriodConfig;
   /**
    * Portfolio positions/buckets.
    */
@@ -3080,7 +3043,6 @@ export interface MetricSeriesEntry {
    * Signed portfolio sum on this series point's reported basis.
    */
   total: number;
-  [k: string]: unknown;
 }
 /**
  * Margin results for a single netting set.
@@ -3100,7 +3062,6 @@ export interface NettingSetMargin {
   sensitivities?: _common.SimmSensitivitiesJson | null;
   total_margin: _common.Money;
   variation_margin: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Portfolio-level P&L attribution result.
@@ -3304,7 +3265,6 @@ export interface PortfolioCashflowEvent {
    * Optional reset date for floating coupons.
    */
   reset_date?: _common.DateWire | null;
-  [k: string]: unknown;
 }
 /**
  * Per-position cashflow summary, including empty-schedule intent metadata.
@@ -3330,7 +3290,6 @@ export interface PortfolioCashflowPositionSummary {
    * Schedule representation carried by the instrument.
    */
   representation: _common.CashflowRepresentation;
-  [k: string]: unknown;
 }
 /**
  * Rich portfolio cashflow ladder preserving event classifications.
@@ -3373,7 +3332,6 @@ export interface PortfolioCashflows {
   position_summaries: {
     [k: string]: PortfolioCashflowPositionSummary;
   };
-  [k: string]: unknown;
 }
 /**
  * Exact sources for ordinary portfolio GIRR yield and single-name CDS CSR delta.
@@ -3415,7 +3373,6 @@ export interface PortfolioFrtbSensitivitiesResult {
    * Ordinary GIRR and non-securitisation CSR deltas in reporting currency per percentage point.
    */
   sensitivities: _common.FrtbSensitivities;
-  [k: string]: unknown;
 }
 /**
  * Portfolio fields shared by every materialized position.
@@ -3482,7 +3439,6 @@ export interface PortfolioMarginResult {
   total_required_im_collateral: _common.Money;
   total_segregated_im: _common.Money;
   total_variation_margin: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Strict, versioned, content-addressed portfolio materialization bundle.
@@ -3579,7 +3535,6 @@ export interface PortfolioMetrics {
    * `by_position` in their native currency.
    */
   unaggregated_metrics?: string[];
-  [k: string]: unknown;
 }
 /**
  * Position-level metrics with explicit native currency context.
@@ -3618,7 +3573,6 @@ export interface PositionMetrics {
    * Their converted value may still be representable in a monetary total.
    */
   unrepresentable_metrics?: _common.MetricId[];
-  [k: string]: unknown;
 }
 /**
  * A metric value that was excluded from portfolio aggregation because it was
@@ -3637,7 +3591,6 @@ export interface SkippedMetric {
    * Non-finite value spelled `NaN`, `inf` or `-inf` so JSON preserves the diagnostic.
    */
   value: string;
-  [k: string]: unknown;
 }
 /**
  * Canonical typed v1 output from portfolio optimization.
@@ -3981,54 +3934,13 @@ export interface TradeUniverse {
   tradeable_filter?: PositionFilter;
 }
 /**
- * Net and gross portfolio exposure for one primitive instrument identifier.
- */
-export interface PortfolioPrimitiveAggregate {
-  /**
-   * Sum of absolute additive risk by metric.
-   */
-  gross_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Sum of absolute primitive path quantities.
-   */
-  gross_quantity: number;
-  /**
-   * Sum of absolute primitive path values in portfolio base currency.
-   */
-  gross_value: _common.Money;
-  /**
-   * Primitive instrument identifier.
-   */
-  instrument_id: _common.Id;
-  /**
-   * Canonical primitive instrument type discriminator.
-   */
-  instrument_type: string;
-  /**
-   * Algebraic additive risk by metric.
-   */
-  net_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Algebraic primitive quantity across all positions and paths.
-   */
-  net_quantity: number;
-  /**
-   * Algebraic primitive value in portfolio base currency.
-   */
-  net_value: _common.Money;
-}
-/**
  * Portfolio primitive decomposition retaining both path and concentration views.
  */
 export interface PortfolioPrimitiveExposureReport {
   /**
    * Net and gross aggregates ordered by primitive identifier.
    */
-  aggregates: PortfolioPrimitiveAggregate[];
+  aggregates: _common.PrimitiveAggregate[];
   /**
    * Reporting currency for PV and monetary risk. Quantities retain their factor units.
    */
@@ -4093,7 +4005,6 @@ export interface PortfolioResult {
    * Portfolio valuation results
    */
   valuation: PortfolioValuation;
-  [k: string]: unknown;
 }
 /**
  * Complete portfolio valuation results.
@@ -4134,7 +4045,6 @@ export interface PortfolioValuation {
    * Total portfolio value in base currency
    */
   total_base_currency: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Result of valuing a single position.
@@ -4230,7 +4140,6 @@ export interface PositionValue {
    * Value in the instrument's native currency
    */
   value_native: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Options controlling portfolio valuation behaviour.
@@ -4288,7 +4197,6 @@ export interface ReconciliationReport {
    * Tolerance used for the check.
    */
   tolerance: number;
-  [k: string]: unknown;
 }
 /**
  * One reference instrument's duration and period total return for duration-cell base-return construction.
@@ -4350,7 +4258,6 @@ export interface ReplayResult {
    * Aggregate statistics.
    */
   summary: ReplaySummary;
-  [k: string]: unknown;
 }
 /**
  * Output for a single replay step.
@@ -4377,7 +4284,6 @@ export interface ReplayStep {
    * Full portfolio valuation at this date.
    */
   valuation: PortfolioValuation;
-  [k: string]: unknown;
 }
 /**
  * Aggregate statistics across the full replay.
@@ -4478,7 +4384,6 @@ export interface ScenarioAttributionView {
    * Economic attribution including the selected market method's carry and the contract change.
    */
   total_pnl: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Scenario-attributable profit and loss, in the portfolio base currency.
@@ -4519,7 +4424,6 @@ export interface ScenarioPnl {
    * (`stressed.total_base_currency - base.total_base_currency`).
    */
   total: _common.Money;
-  [k: string]: unknown;
 }
 /**
  * Stressed portfolio valuation paired with its scenario application report.
@@ -4533,7 +4437,6 @@ export interface ScenarioRevalueView {
    * Stressed portfolio valuation.
    */
   valuation: PortfolioValuation;
-  [k: string]: unknown;
 }
 /**
  * One scenario's P&L with its provenance: one entry of `scenario_pnl`.
@@ -4555,28 +4458,6 @@ export interface ScenarioPnlBatchItem {
    * Display name copied from the input scenario, when it has one.
    */
   scenario_name?: string | null;
-  [k: string]: unknown;
-}
-/**
- * Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
- */
-export interface SensitivityMatrixJson {
-  /**
-   * Reporting currency of every monetary sensitivity.
-   */
-  base_currency: _common.Currency;
-  /**
-   * Sensitivities as nested rows, `data[position][factor]`.
-   */
-  data: number[][];
-  /**
-   * Ordered factor identifiers, one per column of `data`.
-   */
-  factor_ids: _common.Id[];
-  /**
-   * Ordered position identifiers, one per row of `data`.
-   */
-  position_ids: string[];
 }
 /**
  * Per-strategy allocation output row.
@@ -4660,7 +4541,6 @@ export interface StressPnl {
    * Total portfolio P&L under the stressed market.
    */
   total_pnl: number;
-  [k: string]: unknown;
 }
 /**
  * Result of a factor-stress scenario.
@@ -4678,7 +4558,6 @@ export interface StressResult {
    * Total portfolio P&L under the stressed market.
    */
   total_pnl: number;
-  [k: string]: unknown;
 }
 /**
  * A single sub-period of a portfolio, with the information needed to compute a Modified-Dietz return.
@@ -4782,5 +4661,4 @@ export interface WhatIfResult {
    * Per-factor changes between `before` and `after`.
    */
   delta: FactorContributionDelta[];
-  [k: string]: unknown;
 }

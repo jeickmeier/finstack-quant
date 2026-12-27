@@ -248,7 +248,7 @@ def test_full_repricing_profile_plots_market_moves_by_position() -> None:
 def test_campisi_bridge_preserves_single_period_and_linked_active_return() -> None:
     from finstack_quant.core.money import Money
 
-    basis = portfolio.FiReportingBasis("fund", "index", "reinvested", "dirty", "native", "net")
+    basis = portfolio.ReportingBasis("fund", "index", "reinvested", "dirty", "native", "net")
     bond = portfolio.FiPositionSnapshot("A", "Core", "1", 0.02, Money(100, "USD"), Money(5, "USD"))
     ref = portfolio.FiPositionSnapshot("B", "Core", "1", 0.01, Money(100, "USD"), Money(3, "USD"))
     periods = [

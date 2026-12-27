@@ -1508,6 +1508,7 @@
       "type": "object"
     },
     "PortfolioValuation": {
+      "additionalProperties": false,
       "description": "Complete portfolio valuation results.\n\nProvides per-position valuations, totals by entity, and the grand total.",
       "properties": {
         "as_of": {
@@ -1554,6 +1555,7 @@
       "type": "object"
     },
     "PositionValue": {
+      "additionalProperties": false,
       "description": "Result of valuing a single position.\n\nHolds both native-currency and base-currency valuations along with\nthe underlying [`ValuationResult`].",
       "properties": {
         "entity_id": {
@@ -2644,6 +2646,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_revalue_view.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Scenario-and-revalue view returned by binding surfaces.",
   "examples": [
     {

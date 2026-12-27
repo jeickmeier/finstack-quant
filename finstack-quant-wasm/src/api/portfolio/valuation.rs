@@ -118,7 +118,7 @@ pub fn aggregate_by_book(
     let valuation: PortfolioValuation = crate::utils::input::from_js_json(&valuation, "valuation")?;
     let totals = finstack_quant_portfolio::grouping::aggregate_by_book(
         &valuation,
-        &portfolio.inner.books,
+        portfolio.inner.books(),
         portfolio.inner.base_currency,
     )
     .map_err(to_js_err)?;

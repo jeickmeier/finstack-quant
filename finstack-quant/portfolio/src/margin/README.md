@@ -1,19 +1,17 @@
-# Portfolio margin, FRTB quote risk, and simulated exposure
+# Portfolio margin aggregation
 
-Portfolio-level netting-set margin aggregation, FRTB ordinary GIRR/CSR quote
-sensitivities, and simulated counterparty exposure profiles for
-`finstack-quant-portfolio`. Margin aggregation builds on the `Marginable` trait
-and the SIMM/schedule/CCP calculators in `finstack-quant-margin`, reaching
-individual holdings through `finstack-quant-valuations`, whose instruments
-implement `Marginable` and surface it via `Instrument::as_marginable()`. FRTB
-ordinary quote delta builds on `finstack-quant-calibration` and
-`finstack-quant-margin`, and exposure simulation builds on
-`finstack-quant-models` Monte Carlo paths.
+Portfolio-level netting-set margin aggregation for `finstack-quant-portfolio`.
+Margin aggregation builds on the `Marginable` trait and the SIMM/schedule/CCP
+calculators in `finstack-quant-margin`, reaching individual holdings through
+`finstack-quant-valuations`, whose instruments implement `Marginable` and
+surface it via `Instrument::as_marginable()`.
 
-The public surface is `finstack_quant_portfolio::margin`: 6 functions and 19
-types spanning SIMM/schedule/CCP margin aggregation, FRTB GIRR/CSR quote
-sensitivities, and Monte Carlo exposure profiles. Netting-set grouping is built
-per call and stays internal.
+The public surface is `finstack_quant_portfolio::margin`: 1 function and 2
+types (`portfolio_margin`, `NettingSetMargin`, `PortfolioMarginResult`).
+Netting-set grouping is built per call and stays internal. FRTB ordinary
+GIRR/CSR quote sensitivities live in `finstack_quant_portfolio::frtb`, and
+simulated counterparty exposure profiles live in
+`finstack_quant_portfolio::exposure`.
 
 ## What it does
 
@@ -25,10 +23,6 @@ per call and stays internal.
 - Computes variation margin from netting-set mark-to-market values and
   aggregates per-netting-set results into a portfolio-wide report in the
   portfolio base currency.
-- Computes FRTB ordinary GIRR and single-name CDS CSR quote deltas with signed
-  position-level reprice evidence and combined coverage diagnostics.
-- Simulates portfolio and single-instrument exposure profiles over dated
-  Monte Carlo market-state paths with optional cash VM collateralization.
 
 ## API
 
@@ -36,20 +30,10 @@ per call and stays internal.
 |------|------|
 | `portfolio_margin(portfolio, market, as_of, current_im_collateral)` | Groups netting sets and computes portfolio IM/VM and per-CSA collateral transfers |
 | `NettingSetMargin`, `PortfolioMarginResult` | Per-netting-set and portfolio-wide margin results (`im_breakdown`, `by_csa`, `by_netting_set`, `degraded_positions`, `notes`) |
-| `girr_quote_delta(portfolio, market, config, targets)` | Computes ordinary GIRR regulatory quote deltas over calibrated rate targets |
-| `GirrQuoteSource`, `GirrQuoteTarget`, `GirrQuoteRisk`, `GirrQuoteDelta` | GIRR target specification, curve source selector, and signed quote reprice result |
-| `csr_quote_delta(portfolio, market, config, sources)` | Computes ordinary non-securitisation CSR quote deltas over qualified issuer curves |
-| `CsrQuoteClassification`, `CsrQuoteSource`, `CsrQuoteRisk`, `CsrQuoteDelta` | CSR issuer classification, five-vertex source mapping, and signed quote reprice result |
-| `RegulatoryQuoteReprice` | Shared position-level signed center/shocked reprice evidence for GIRR and CSR |
-| `portfolio_frtb_sensitivities(portfolio, market, config, frtb_config)` | Combined ordinary GIRR + CSR FRTB delta bridge with position mapping coverage |
-| `PortfolioFrtbConfig`, `OrdinaryDeltaStatus`, `FrtbUnmappedPosition`, `PortfolioFrtbSensitivitiesResult` | Combined FRTB configuration, unmapped position status/diagnostics, and unified result |
-| `portfolio_exposure_profile(portfolio, market, config, pricing)` | Simulates counterparty exposure profiles for a netting-set slice of a portfolio |
-| `instrument_exposure_profile(instrument, market, as_of, config, pricing)` | Simulates counterparty exposure profiles for a single instrument |
-| `ExposureCashVm`, `ExposureFactor`, `ExposurePathSpec`, `ExposureSimulationConfig` | Cash VM terms, simulated market-factor mappings, Monte Carlo path spec, and simulation config |
 
 Identifiers (`NettingSetId`), specs (`OtcMarginSpec`), methodologies
-(`ImMethodology`: `Haircut`, `Simm`, `Schedule`, …), `SimmSensitivities`, and
-`FrtbSensitivities` come from `finstack-quant-margin`.
+(`ImMethodology`: `Haircut`, `Simm`, `Schedule`, …), and `SimmSensitivities`
+come from `finstack-quant-margin`.
 
 ## Conventions
 

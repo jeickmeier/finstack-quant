@@ -348,6 +348,7 @@
   },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Result of a factor-stress scenario.",
   "examples": [
     {

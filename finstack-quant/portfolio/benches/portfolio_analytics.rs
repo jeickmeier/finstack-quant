@@ -15,10 +15,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_core::wire::DecimalWire;
 use finstack_quant_portfolio::Portfolio;
+use finstack_quant_portfolio::attribution::{AttributionPeriodConfig, ReportingBasis};
 use finstack_quant_portfolio::book::Book;
-use finstack_quant_portfolio::brinson::{
-    BrinsonPeriodConfig, SectorPeriod, brinson_fachler, carino_link,
-};
+use finstack_quant_portfolio::brinson::{SectorPeriod, brinson_fachler, carino_link};
 use finstack_quant_portfolio::excess_return::{
     CellConfig, ExcessReturnPosition, ReferenceReturn, cell_returns_from_reference, excess_returns,
 };
@@ -26,12 +25,9 @@ use finstack_quant_portfolio::factor_brinson::{
     FactorBrinsonInput, FactorBrinsonResult, factor_brinson_attribution,
 };
 use finstack_quant_portfolio::fi_attribution::{
-    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, FiReportingBasis,
-    campisi_attribution,
+    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, campisi_attribution,
 };
-use finstack_quant_portfolio::grid_attribution::{
-    GridAttributionConfig, GridPosition, grid_attribution,
-};
+use finstack_quant_portfolio::grid_attribution::{GridPosition, grid_attribution};
 use finstack_quant_portfolio::grouping::aggregate_by_book;
 use finstack_quant_portfolio::performance::{LinkedReturn, twrr_linked};
 use finstack_quant_portfolio::primitive::primitive_exposures;
@@ -54,7 +50,7 @@ fn booked_institutional_portfolio(num_positions: usize) -> finstack_quant_portfo
         .base_currency(source.base_currency)
         .as_of(source.as_of)
         .book(Book::new("ROOT", Some("Root".into())));
-    for entity in source.entities.values().cloned() {
+    for entity in source.entities().values().cloned() {
         builder = builder.entity(entity);
     }
 
@@ -99,7 +95,7 @@ fn rollup_controls() -> (
         &PortfolioValuationOptions::default(),
     )
     .expect("deposit controls");
-    let sums = aggregate_by_book(&marks, &controls.books, Currency::USD).expect("deposit rollup");
+    let sums = aggregate_by_book(&marks, controls.books(), Currency::USD).expect("deposit rollup");
     for (book, target) in [
         ("ROOT", 39_511_908.333_333_33),
         ("DESK_0", 989_216.666_666_67),
@@ -137,7 +133,7 @@ fn bench_book_rollup(c: &mut Criterion) {
             };
             let valuation = value_portfolio(&portfolio, market, config, &pv_only)
                 .expect("bench: booked valuation");
-            let totals = aggregate_by_book(&valuation, &portfolio.books, Currency::USD)
+            let totals = aggregate_by_book(&valuation, portfolio.books(), Currency::USD)
                 .expect("bench: book rollup");
             assert_eq!(totals.len(), 13);
             // The 17 class subtotals allow one cent for quadrature error.
@@ -151,7 +147,7 @@ fn bench_book_rollup(c: &mut Criterion) {
                 (totals["ROOT"].amount() - valuation.total_base_currency.amount()).abs() < 0.005
             );
 
-            (portfolio.books, valuation, totals)
+            (portfolio.books().clone(), valuation, totals)
         });
         group.bench_function(
             BenchmarkId::from_parameter(format!("{num_positions}pos")),
@@ -235,8 +231,8 @@ fn bench_primitive_exposure(c: &mut Criterion) {
 }
 
 /// One common series, currency and reporting basis for every attribution bench.
-fn reporting_basis() -> FiReportingBasis {
-    FiReportingBasis {
+fn reporting_basis() -> ReportingBasis {
+    ReportingBasis {
         portfolio_series_id: "portfolio".into(),
         benchmark_series_id: "benchmark".into(),
         return_policy: "reinvested".into(),
@@ -251,8 +247,8 @@ const QUARTER_START: Date = time::macros::date!(2025 - 01 - 01);
 const QUARTER_END: Date = time::macros::date!(2025 - 04 - 01);
 
 /// Brinson config for the `index`-th of a chain of contiguous one-day periods.
-fn daily_brinson_config(index: i64) -> BrinsonPeriodConfig {
-    BrinsonPeriodConfig {
+fn daily_brinson_config(index: i64) -> AttributionPeriodConfig {
+    AttributionPeriodConfig {
         start: QUARTER_START + Duration::days(index),
         end: QUARTER_START + Duration::days(index + 1),
         currency: Currency::USD,
@@ -281,7 +277,7 @@ fn bench_brinson(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_brinson");
     let inputs = LazyCell::new(|| {
         let sectors = brinson_sectors(50, 1.0);
-        let config = BrinsonPeriodConfig {
+        let config = AttributionPeriodConfig {
             start: QUARTER_START,
             end: QUARTER_END,
             currency: Currency::USD,
@@ -489,7 +485,7 @@ fn grid_side(n_positions: usize, n_cells: usize, n_sectors: usize, tilt: f64) ->
 
 fn bench_grid_attribution(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_grid_attribution");
-    let config = GridAttributionConfig {
+    let config = AttributionPeriodConfig {
         start: QUARTER_START,
         end: QUARTER_END,
         currency: Currency::USD,
@@ -536,10 +532,13 @@ fn factor_brinson_case() -> (FactorBrinsonInput, Vec<f64>) {
     let (n_assets, n_factors) = (2_000, 20);
     let mut exposures = vec![0.0; n_assets * n_factors];
     let mut asset_returns = Vec::with_capacity(n_assets);
-    let mut portfolio_weights = vec![0.0005; n_assets];
-    let benchmark_weights = vec![0.0005; n_assets];
-    portfolio_weights[0] = 0.0105;
-    portfolio_weights[1] = -0.0095;
+    let base_weight = finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 4));
+    let mut portfolio_weights = vec![base_weight; n_assets];
+    let benchmark_weights = vec![base_weight; n_assets];
+    portfolio_weights[0] =
+        finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(105, 4));
+    portfolio_weights[1] =
+        finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(-95, 4));
     for index in 0..n_assets {
         let factor = index % n_factors;
         exposures[index * n_factors + factor] = 1.0;
@@ -602,7 +601,7 @@ fn bench_excess_return(c: &mut Criterion) {
         let table = cell_returns_from_reference(&reference, "UST", &CellConfig { width: 0.5 })
             .expect("bench: duration-cell table");
         let n_positions = 2_000_usize;
-        let weight = 0.0005;
+        let weight = finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 4));
         let positions: Vec<ExcessReturnPosition> = (0..n_positions)
             .map(|index| ExcessReturnPosition {
                 id: format!("P{index}"),
@@ -774,9 +773,11 @@ fn bench_twrr_linked(c: &mut Criterion) {
         let dates = daily(n as i64);
         let reject =
             || twrr_linked(black_box(&periods), black_box(&dates)).expect_err("early loss");
-        let check = |error: &finstack_quant_core::Error| {
+        let check = |error: &finstack_quant_portfolio::Error| {
             assert!(matches!(error,
-                finstack_quant_core::Error::Validation(msg) if msg.contains("final terminal")));
+                finstack_quant_portfolio::Error::Core(
+                    finstack_quant_core::Error::Validation(msg)
+                ) if msg.contains("final terminal")));
         };
         check(&reject());
         group.bench_function(BenchmarkId::new("reject_early_loss", n), |b| b.iter(reject));
@@ -803,7 +804,9 @@ fn bench_twrr_linked(c: &mut Criterion) {
                 1 => assert!(result.expect("terminal").terminal_loss),
                 _ => assert!(matches!(
                     result,
-                    Err(finstack_quant_core::Error::Validation(_))
+                    Err(finstack_quant_portfolio::Error::Core(
+                        finstack_quant_core::Error::Validation(_)
+                    ))
                 )),
             }
         }

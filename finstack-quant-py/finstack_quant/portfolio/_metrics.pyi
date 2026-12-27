@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
@@ -329,89 +329,52 @@ class PortfolioMetrics(_FactoryOnly):
         """
         ...
 
-    def bucketed_table(self, base: str) -> ArrowTable:
+    def to_bucketed_table(
+        self,
+        base: str,
+        orient: Literal["long", "wide"] = "long",
+    ) -> ArrowTable:
         """Present the decoded portfolio risk buckets for one metric as an ArrowTable.
 
         Parameters
         ----------
         base : str
             Canonical base metric identifier for the bucket series, such as
-            ``"bucketed_dv01"``. An unbucketed aggregate under this key is excluded.
+            ``"bucketed_dv01"``. An unbucketed aggregate under this key is
+            excluded, and an unmatched base yields no rows.
+        orient : Literal["long", "wide"], default="long"
+            Layout of the returned table: ``"long"`` emits one row per bucket
+            in aggregation order; ``"wide"`` pivots a two-level bucket series
+            into a ladder with second components (such as tenors) across
+            columns.
 
         Returns
         -------
         ArrowTable
-            One row per bucket in aggregation order. The decoded key
-            components become text columns ``component_1`` ... ``component_k``
-            (``k`` the most any row has, at least one; null where a row has
-            fewer): for ``bucketed_dv01::USD-OIS::10y`` the curve ``USD-OIS``
-            and the tenor ``10y``. Then ``total`` (in portfolio base currency
-            and the metric's risk units), ``by_entity`` (JSON-serialized entity
-            totals), the basis as ``aggregation`` (e.g. ``native_money``) and
-            ``shock`` (e.g. ``direct_rate``, ``rate_quote``), optional
-            ``currency``, ``theta_period_days``, JSON-encoded
-            ``missing_positions`` and a boolean ``complete`` flag for
-            eligibility as a key-only total. Empty results keep one
-            ``component_1`` column and the others.
+            When ``orient="long"``: one row per bucket with decoded text
+            columns ``component_1`` ... ``component_k`` (``k`` the most any row
+            has, at least one; null where a row has fewer), ``total`` (in
+            portfolio base currency and the metric's risk units), ``by_entity``
+            (JSON-serialized entity totals), ``aggregation`` (e.g.
+            ``native_money``), ``shock`` (e.g. ``direct_rate``,
+            ``rate_quote``), optional ``currency``, ``theta_period_days``,
+            JSON-encoded ``missing_positions``, and boolean ``complete``.
+            Empty results keep one ``component_1`` column and the others.
 
-        Examples
-        --------
-        >>> import json
-        >>> from finstack_quant.portfolio import PortfolioMetrics
-        >>> basis = {"aggregation": "native_money", "shock": "direct_rate"}
-        >>> metrics = PortfolioMetrics.from_json(
-        ...     json.dumps({
-        ...         "aggregated": {
-        ...             "bucketed_dv01::USD-OIS::10y": {
-        ...                 "metric_id": "bucketed_dv01::USD-OIS::10y",
-        ...                 "basis": basis,
-        ...                 "currency": "USD",
-        ...                 "total": -1.0,
-        ...                 "by_entity": {},
-        ...             }
-        ...         },
-        ...         "by_position": {},
-        ...     })
-        ... )
-        >>> [
-        ...     (r["component_1"], r["component_2"], r["shock"], r["total"])
-        ...     for r in metrics.bucketed_table("bucketed_dv01").to_records()
-        ... ]
-        [('USD-OIS', '10y', 'direct_rate', -1.0)]
+            When ``orient="wide"``: one row per first key component and shock
+            in first-occurrence order (``component_1``, ``shock``), then one
+            column per second component. When every second component is a tenor
+            the columns run from shortest to longest, otherwise in
+            first-occurrence order. Cells are the bucket totals in portfolio
+            base currency and the metric's risk units, null where absent. Keys
+            with other than two components are left out.
 
         Raises
         ------
         ValueError
-            If the base metric identifier is invalid.
-        """
-
-    def bucketed_wide_table(self, base: str) -> ArrowTable:
-        """Present a two-level bucket series as a ladder, tenors across.
-
-        Parameters
-        ----------
-        base : str
-            Canonical base metric identifier, such as ``"bucketed_dv01"``.
-            An unmatched base gives no rows.
-
-        Returns
-        -------
-        ArrowTable
-            One row per first key component and shock, in first-occurrence
-            order: ``component_1`` (for ``bucketed_dv01::USD-OIS::10y`` the
-            curve ``USD-OIS``), ``shock`` (e.g. ``direct_rate``), then one
-            column per second component (``10y``). When every second
-            component is a tenor the columns run from shortest to longest,
-            otherwise in first-occurrence order. Cells are the bucket totals
-            in portfolio base currency and the metric's risk units, null where
-            the row has no such bucket. Keys with other than two components
-            are left out.
-
-        Raises
-        ------
-        ValueError
-            If the base identifier is invalid or two buckets share a row and
-            column.
+            If the base metric identifier is invalid, ``orient`` is not
+            ``"long"`` or ``"wide"``, or (for ``orient="wide"``) two buckets
+            share a row and column.
 
         Examples
         --------
@@ -434,7 +397,12 @@ class PortfolioMetrics(_FactoryOnly):
         ...         "by_position": {},
         ...     })
         ... )
-        >>> metrics.bucketed_wide_table("bucketed_dv01").to_pandas().values.tolist()
+        >>> [
+        ...     (r["component_1"], r["component_2"], r["shock"], r["total"])
+        ...     for r in metrics.to_bucketed_table("bucketed_dv01").to_records()
+        ... ]
+        [('USD-OIS', '10y', 'direct_rate', -2.0), ('USD-OIS', '2y', 'direct_rate', -1.0)]
+        >>> metrics.to_bucketed_table("bucketed_dv01", orient="wide").to_pandas().values.tolist()
         [['USD-OIS', 'direct_rate', -1.0, -2.0]]
         """
 
@@ -511,7 +479,7 @@ class PortfolioMetrics(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
-    def position_metrics_table(self, metrics: list[str]) -> ArrowTable:
+    def to_position_metrics_table(self, metrics: list[str]) -> ArrowTable:
         """Present the requested metrics per position, one row per position and one column per metric.
 
         Parameters
@@ -548,7 +516,7 @@ class PortfolioMetrics(_FactoryOnly):
         ...         },
         ...     })
         ... )
-        >>> metrics.position_metrics_table(["dv01", "cs01"]).to_records()
+        >>> metrics.to_position_metrics_table(["dv01", "cs01"]).to_records()
         [{'position_id': 'BOND', 'currency': 'USD', 'dv01': -8.0, 'cs01': -3.0}, {'position_id': 'SWAP', 'currency': 'EUR', 'dv01': 5.0, 'cs01': None}]
         """
         ...

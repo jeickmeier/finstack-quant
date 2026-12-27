@@ -1,20 +1,25 @@
 //! Portfolio-keyed sensitivity and P&L-profile entry points.
 //!
-//! These free functions run the shared engines ([`DeltaBasedEngine`],
-//! [`FullRepricingEngine`]) over a [`Portfolio`]: one row per position, in
+//! These free functions run the shared engines (`DeltaBasedEngine`,
+//! `FullRepricingEngine`) over a [`Portfolio`]: one row per position, in
 //! portfolio order, weighted by [`crate::position::Position::scale_factor`],
 //! with every PV converted to `portfolio.base_currency` on the bumped market.
 //! [`crate::factor_model::FactorModel::compute_sensitivities`] builds its rows
 //! with the same helper, so both paths produce identical cells for any factor
 //! that maps directly onto market data.
 
-use super::{DEFAULT_PNL_SCENARIO_POINTS, DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
+use super::{DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
 use crate::Portfolio;
-use finstack_quant_core::Result;
+use crate::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
 use finstack_quant_valuations::instruments::Instrument;
+
+/// Default scenario count for symmetric P&L profile grids.
+///
+/// `5` produces `[-2, -1, 0, 1, 2]`.
+pub(crate) const DEFAULT_PNL_SCENARIO_POINTS: usize = 5;
 
 /// Engine rows for `portfolio`: `(position_id, instrument, scale_factor)` in
 /// portfolio position order.
@@ -25,7 +30,7 @@ use finstack_quant_valuations::instruments::Instrument;
 ///   returned instruments borrow from it.
 pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrument, f64)> {
     portfolio
-        .positions
+        .positions()
         .iter()
         .map(|position| {
             (
@@ -76,7 +81,7 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// Returns [`crate::Error::InvalidInput`] for a credit hierarchy
 /// factor, an empty factor mapping, a multiplicative shock that leaves a
 /// non-positive spot, price-curve, or FX level, or a non-finite position
 /// weight, PV, or weighted sensitivity. Propagates market-bump,
@@ -147,7 +152,7 @@ pub fn compute_factor_sensitivities(
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// Returns [`crate::Error::InvalidInput`] for a credit hierarchy
 /// factor, an invalid scenario grid, a grid whose largest move reaches 100% of
 /// an equity spot, price curve, or FX rate, or a non-finite weight, PV, or
 /// P&L. Propagates market-bump, instrument-pricing, and FX-conversion failures.
@@ -198,7 +203,6 @@ mod tests {
     use crate::factor_model::FactorModel;
     use crate::position::{Position, PositionUnit};
     use crate::types::DUMMY_ENTITY_ID;
-    use finstack_quant_core::Error;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
@@ -392,7 +396,7 @@ mod tests {
             compute_pnl_profiles(&book, &factors, &market, as_of(), None, None).err(),
         ] {
             let err = err.expect("hierarchy credit factor must be rejected");
-            assert!(matches!(err, Error::Validation(_)), "{err}");
+            assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
             assert!(err.to_string().contains("credit::generic"), "{err}");
         }
     }

@@ -167,8 +167,8 @@ impl FactorModel {
         portfolio: &Portfolio,
         market: &MarketContext,
     ) -> Result<FactorAssignmentReport> {
-        let position_deps = collect_factor_dependencies(&portfolio.positions, market)?;
-        self.assign_factors_with_dependencies(&portfolio.positions, &position_deps)
+        let position_deps = collect_factor_dependencies(portfolio.positions(), market)?;
+        self.assign_factors_with_dependencies(portfolio.positions(), &position_deps)
     }
 
     fn assign_factors_with_dependencies(
@@ -251,7 +251,7 @@ impl FactorModel {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<SensitivityMatrix> {
-        let position_deps = collect_factor_dependencies(&portfolio.positions, market)?;
+        let position_deps = collect_factor_dependencies(portfolio.positions(), market)?;
         let mut credit_exposures = CreditExposureMatrix::new(market, portfolio.base_currency);
         self.compute_sensitivities_with_credit_exposures(
             portfolio,
@@ -272,7 +272,7 @@ impl FactorModel {
         credit_exposures: &mut CreditExposureMatrix,
     ) -> Result<(SensitivityMatrix, Vec<UnmodelledRisk>)> {
         let assignment_report =
-            self.assign_factors_with_dependencies(&portfolio.positions, position_deps)?;
+            self.assign_factors_with_dependencies(portfolio.positions(), position_deps)?;
         // Under Warn, unmatched dependencies are dropped from every factor
         // column (Strict failed in `assign_factors`); report them.
         let mut unmodelled: Vec<UnmodelledRisk> = assignment_report
@@ -355,7 +355,7 @@ impl FactorModel {
         let mut dropped = Vec::new();
         let mut curve_betas: BTreeMap<(CurveId, usize), f64> = BTreeMap::new();
         for (position_idx, (position, assignment)) in portfolio
-            .positions
+            .positions()
             .iter()
             .zip(&assignment_report.assignments)
             .enumerate()
@@ -537,7 +537,7 @@ impl FactorModel {
         Vec<Vec<MarketDependency>>,
         CreditExposureMatrix,
     )> {
-        let position_deps = collect_factor_dependencies(&portfolio.positions, market)?;
+        let position_deps = collect_factor_dependencies(portfolio.positions(), market)?;
         let mut credit_exposures = CreditExposureMatrix::new(market, portfolio.base_currency);
         let (sensitivities, unmodelled) = self.compute_sensitivities_with_credit_exposures(
             portfolio,
@@ -550,7 +550,7 @@ impl FactorModel {
             decompose_factors(&sensitivities, &self.covariance, &self.risk_measure)?;
         decomposition.unmodelled_risk = unmodelled;
         let positions: Vec<(usize, &crate::position::Position, f64)> = portfolio
-            .positions
+            .positions()
             .iter()
             .enumerate()
             .map(|(idx, position)| (idx, position, position.scale_factor()))
@@ -732,7 +732,7 @@ impl FactorModel {
         let mut stressed = market.clone();
         let mut position_deps: Option<Vec<Vec<MarketDependency>>> = None;
         let mut exact_keys = (portfolio.dependency_index().indexed_position_count()
-            == portfolio.positions.len())
+            == portfolio.positions().len())
         .then(Vec::new);
         for factor in &self.factors {
             let Some(shift) = stress_by_id.get(&factor.id).copied() else {
@@ -742,10 +742,10 @@ impl FactorModel {
                 let deps = match position_deps.as_ref() {
                     Some(deps) => deps,
                     None => position_deps
-                        .insert(collect_factor_dependencies(&portfolio.positions, market)?),
+                        .insert(collect_factor_dependencies(portfolio.positions(), market)?),
                 };
                 let curve_betas =
-                    self.credit_curves_matched_to_factor(&portfolio.positions, deps, &factor.id)?;
+                    self.credit_curves_matched_to_factor(portfolio.positions(), deps, &factor.id)?;
                 for (curve_id, beta) in &curve_betas {
                     if !(beta * shift).is_finite() {
                         return Err(Error::invalid_input(format!(
@@ -860,10 +860,12 @@ impl FactorModel {
 /// A credit-spread bump's invalid input (a hazard curve with no calibration
 /// recipe, unparsable recipe parameters) is a portfolio validation error on
 /// the factor-model path; other core failures keep their own kind.
-fn credit_spread_error(error: finstack_quant_core::Error) -> Error {
+fn credit_spread_error(error: Error) -> Error {
     match error {
-        finstack_quant_core::Error::Validation(message) => Error::invalid_input(message),
-        other => Error::Core(other),
+        Error::Core(finstack_quant_core::Error::Validation(message)) => {
+            Error::invalid_input(message)
+        }
+        other => other,
     }
 }
 

@@ -825,7 +825,7 @@
       "description": "Effective interval and common valuation policy for both sides of a Campisi report.",
       "properties": {
         "basis": {
-          "$ref": "#/$defs/FiReportingBasis",
+          "$ref": "#/$defs/ReportingBasis",
           "description": "Declared common observation, price, FX and fee basis."
         },
         "currency": {
@@ -1168,45 +1168,6 @@
       ],
       "type": "object"
     },
-    "FiReportingBasis": {
-      "additionalProperties": false,
-      "description": "The common return, valuation, FX and fee conventions for the two sides.",
-      "properties": {
-        "benchmark_series_id": {
-          "description": "Identifier of the benchmark realized return series.",
-          "type": "string"
-        },
-        "fees": {
-          "description": "Identifier of the common fee treatment.",
-          "type": "string"
-        },
-        "fx": {
-          "description": "Identifier of the common FX conversion policy.",
-          "type": "string"
-        },
-        "portfolio_series_id": {
-          "description": "Identifier of the portfolio realized return series.",
-          "type": "string"
-        },
-        "return_policy": {
-          "description": "Identifier of the common total-return policy, including reinvestment.",
-          "type": "string"
-        },
-        "valuation": {
-          "description": "Identifier of the common valuation clock, settlement and price basis.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "portfolio_series_id",
-        "benchmark_series_id",
-        "return_policy",
-        "valuation",
-        "fx",
-        "fees"
-      ],
-      "type": "object"
-    },
     "FiSectorEffect": {
       "additionalProperties": false,
       "description": "Per-sector benchmark-relative effects.",
@@ -1307,6 +1268,45 @@
       "required": [
         "amount",
         "currency"
+      ],
+      "type": "object"
+    },
+    "ReportingBasis": {
+      "additionalProperties": false,
+      "description": "The common return, valuation, FX and fee conventions for both sides of an\nattribution comparison.",
+      "properties": {
+        "benchmark_series_id": {
+          "description": "Identifier of the benchmark realized return series.",
+          "type": "string"
+        },
+        "fees": {
+          "description": "Identifier of the common fee treatment.",
+          "type": "string"
+        },
+        "fx": {
+          "description": "Identifier of the common FX conversion policy.",
+          "type": "string"
+        },
+        "portfolio_series_id": {
+          "description": "Identifier of the portfolio realized return series.",
+          "type": "string"
+        },
+        "return_policy": {
+          "description": "Identifier of the common total-return policy, including reinvestment.",
+          "type": "string"
+        },
+        "valuation": {
+          "description": "Identifier of the common valuation clock, settlement and price basis.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "portfolio_series_id",
+        "benchmark_series_id",
+        "return_policy",
+        "valuation",
+        "fx",
+        "fees"
       ],
       "type": "object"
     }

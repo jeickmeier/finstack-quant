@@ -90,7 +90,7 @@ class TestPortfolioBuilder:
         assert pf.entity_ids == ["ACME"]
         assert pf.position_ids == ["P1"]
         assert pf.tags == {"desk": "rates"}
-        frame = pf.positions_table().to_pandas()
+        frame = pf.to_positions_table().to_pandas()
         assert list(frame.columns) == [
             "position_id",
             "entity_id",
@@ -429,7 +429,7 @@ class TestOptimizationAndResultsAudit:
         # that Portfolio.from_json rejects; both now call PositionUnit::from_str.
         for unit in ("units", "face_value", "percentage"):
             builder = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit))
-            assert builder.build().positions_table().to_pandas().iloc[0]["unit"] == unit
+            assert builder.build().to_positions_table().to_pandas().iloc[0]["unit"] == unit
             assert CandidatePosition("C1", "ACME", _bond("B2"), unit=unit).to_json()
         message = r'unknown position unit "notional"; expected one of units, face_value, percentage'
         with pytest.raises(PortfolioError, match=message):
@@ -442,7 +442,7 @@ class TestOptimizationAndResultsAudit:
             Portfolio.from_json(json.dumps(spec))
         for unit in ({"notional": "USD"}, {"notional": None}):
             pf = Portfolio.builder("book", "USD", AS_OF).position(Position("P1", _bond(), 1.0, unit=unit)).build()
-            assert json.loads(pf.positions_table().to_pandas().iloc[0]["unit"]) == unit
+            assert json.loads(pf.to_positions_table().to_pandas().iloc[0]["unit"]) == unit
             assert CandidatePosition("C1", "ACME", _bond("B2"), unit=unit).to_json()
 
     def test_portfolio_result_meta_is_derived_from_the_valuation(self) -> None:
@@ -473,7 +473,7 @@ class TestOptimizationAndResultsAudit:
 
             mark = Money(100, "USD")
             coupon = Money(5, "USD")
-            basis = pf.FiReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "native USD", "net")
+            basis = pf.ReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "native USD", "net")
             config = pf.FiAttributionConfig(start, end, "USD", basis, ["CORP"])
             portfolio = [pf.FiPositionSnapshot("P", "CORP", "1", 0.02, mark, coupon)]
             benchmark = [pf.FiPositionSnapshot("B", "CORP", "1", 0.015, mark, coupon)]
@@ -494,7 +494,7 @@ class TestOptimizationAndResultsAudit:
 
         ref = [{"duration": d, "total_return": r} for d, r in ((0.5, 0.01), (1.5, 0.02), (2.5, 0.03))]
         table = pf.cell_returns_from_reference(ref, "UST", {"width": 1.0})
-        positions = [{"id": "X", "duration": 1.0, "total_return": 0.025, "weight": 1.0}]
+        positions = [{"id": "X", "duration": 1.0, "total_return": 0.025, "weight": "1.0"}]
         table_wire = json.loads(table.to_json())
         assert pf.excess_returns(positions, table).to_json() == pf.excess_returns(positions, table_wire).to_json()
         with pytest.raises(TypeError, match="table must be a list, a dict or a DataFrame, not a string"):
