@@ -11,10 +11,8 @@ mod updates;
 
 use model::{Vintage, invalid};
 
-#[cfg(test)]
-pub(crate) use em::REPORTS;
-pub(crate) use model::{dynamic_factor_example, factor_nowcast_example, quarter_block};
-pub(crate) use updates::{news_example, quarter_updates};
+pub(crate) use model::quarter_block;
+pub(crate) use updates::quarter_updates;
 
 pub use model::{
     DynamicFactorFit, DynamicFactorSpec, FactorAggregation, FactorNowcastFit, FactorNowcastSpec,

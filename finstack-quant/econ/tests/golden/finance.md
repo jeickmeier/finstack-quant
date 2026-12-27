@@ -42,8 +42,8 @@ every path, including an empty nonexplosive confidence set as a miss.
 Fail on any numerical error or missing statistic. The power floors are absolute.
 The half-life experiment runs separately in the slow profile.
 
-The first seeded run covered 192 of 200 true half-lives at persistence
-0.5 and 195 of 200 at 0.98. With 200 samples the Monte Carlo standard
+The seeded run with `path_stream` selectors covered 192 of 200 true
+half-lives at persistence 0.5 and 194 of 200 at 0.98. With 200 samples the Monte Carlo standard
 error at nominal 95% coverage is about 1.54 percentage points. The
 experiment checks for large distortions near a unit root.
 

@@ -1,7 +1,8 @@
 use crate::{
     check_names, check_workspace,
+    checks::map_core_numeric,
     fit::{Chain, fit_intercept_only},
-    optimize::minimize,
+    optimize::{MAX_PARAMETERS, minimize},
     scale::Standardized,
 };
 use finstack_quant_core::{
@@ -10,6 +11,13 @@ use finstack_quant_core::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// Number of Markov chain parameters (two means, two log variances, two switch logits).
+const FIXED_PARAMS: usize = 6;
+/// Maximum number of slopes per state fitting within [`MAX_PARAMETERS`].
+const MAX_SLOPES: usize = (MAX_PARAMETERS - FIXED_PARAMS) / 2;
+/// Maximum post-lag training observations accepted for switching regression.
+const MAX_REGIME_OBS: usize = 100_000;
 
 // Both switching models condition on past observations. For SETAR the common
 // sample may start later than the AR order to allow several threshold delays.
@@ -101,10 +109,12 @@ pub struct RegimeFit {
 fn offset(x: &[f64], parameters: &[f64], width: usize, t: usize) -> [f64; 2] {
     let row = &x[t * width..(t + 1) * width];
     [0, 1].map(|i| {
-        row.iter()
-            .zip(&parameters[6 + i * width..])
-            .map(|(v, b)| v * b)
-            .sum()
+        neumaier_sum(
+            row.iter()
+                .zip(&parameters[FIXED_PARAMS + i * width..])
+                .map(|(v, b)| v * b),
+        )
+        .unwrap_or(f64::NAN)
     })
 }
 
@@ -139,8 +149,11 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
         let (chain, iterations) = fit_intercept_only(y)?;
         return Ok((chain, [vec![], vec![]], iterations));
     }
-    let fit = LeastSquares::fit(x, p, y, true, None)?;
-    let variance = neumaier_sum(fit.residuals().iter().map(|r| r * r))? / y.len() as f64;
+    let fit = LeastSquares::fit(x, p, y, true, None)
+        .map_err(|err| map_core_numeric("Regime switching pooled regression failed", err))?;
+    let variance = neumaier_sum(fit.residuals().iter().map(|r| r * r))
+        .map_err(|err| map_core_numeric("Regime switching variance sum overflowed", err))?
+        / y.len() as f64;
     let slopes = &fit.coefficients()[1..];
     let mut best = None;
     let mut minimum = f64::INFINITY;
@@ -178,7 +191,10 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
         {
             continue;
         }
-        let slopes = [z[6..6 + p].to_vec(), z[6 + p..].to_vec()];
+        let slopes = [
+            z[FIXED_PARAMS..FIXED_PARAMS + p].to_vec(),
+            z[FIXED_PARAMS + p..].to_vec(),
+        ];
         if (chain.means[0] - chain.means[1]).abs() < 1e-6
             && (chain.variances[0] - chain.variances[1]).abs() < 1e-6
             && slopes[0]
@@ -199,7 +215,7 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
         best = Some((chain, slopes, optimum.iterations));
     }
     best.ok_or_else(|| {
-        Error::Internal(
+        Error::Computation(
             "No converged switching regression with two supported, full-rank state designs".into(),
         )
     })
@@ -228,8 +244,14 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
 pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     let p = spec.names.len().saturating_add(spec.lags);
     let n = spec.train_rows.saturating_sub(spec.lags);
-    if p > 13 || n < 8.max(2 * p + 6) || n > 100_000 || spec.train_rows > spec.y.len() {
-        return Err(Error::Validation("Regime fit needs up to 13 slopes and max(8, 2*slopes+6) to 100000 training rows after lags".into()));
+    if p > MAX_SLOPES
+        || n < 8.max(2 * p + FIXED_PARAMS)
+        || n > MAX_REGIME_OBS
+        || spec.train_rows > spec.y.len()
+    {
+        return Err(Error::Validation(format!(
+            "Regime fit needs up to {MAX_SLOPES} slopes and max(8, 2*slopes+{FIXED_PARAMS}) to {MAX_REGIME_OBS} training rows after lags"
+        )));
     }
     let (terms, mut x) = lagged(&spec.y, &spec.names, &spec.x, spec.lags, spec.lags)?;
     let y = &spec.y[spec.lags..];
@@ -245,7 +267,8 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     }
     let (mut chain, mut slopes, iterations) = estimate(&response.values, &x[..n * p], p)?;
     if chain.means[0] > chain.means[1]
-        || (chain.means[0] == chain.means[1] && chain.variances[0] > chain.variances[1])
+        || (chain.means[0].partial_cmp(&chain.means[1]) == Some(std::cmp::Ordering::Equal)
+            && chain.variances[0] > chain.variances[1])
     {
         chain.means.swap(0, 1);
         chain.variances.swap(0, 1);
@@ -288,7 +311,7 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
             .chain(&means)
             .any(|x| !x.is_finite())
     {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Unrepresentable regime likelihood or moments".into(),
         ));
     }
@@ -318,15 +341,18 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     })
 }
 
-pub(crate) fn regime_example() -> RegimeSpec {
-    RegimeSpec {
-        y: vec![
-            -2., -1.4, -1.8, -2.1, 1.4, 1.9, 2.3, 1.7, -2.3, -1.8, -1.6, -1.9, 2.3, 1.8, 1.6, 2.1,
-            1.7, -1.9,
-        ],
-        x: vec![],
-        names: vec![],
-        lags: 0,
-        train_rows: 16,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_compensates_catastrophic_cancellation() {
+        let x = [1.0e16, 1.0, -1.0e16];
+        let params = [
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, // chain parameters
+            1.0, 1.0, 1.0, // state 0 slopes
+            -1.0, -1.0, -1.0, // state 1 slopes
+        ];
+        assert_eq!(offset(&x, &params, 3, 0), [1.0, -1.0]);
     }
 }

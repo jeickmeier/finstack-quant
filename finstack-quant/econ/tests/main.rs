@@ -38,6 +38,8 @@ mod linear;
 mod logit;
 #[path = "series/metric.rs"]
 mod metric;
+#[path = "forecast/nowcast_workflows.rs"]
+mod nowcast_workflows;
 #[path = "panel/panel.rs"]
 mod panel;
 #[path = "series/pca.rs"]

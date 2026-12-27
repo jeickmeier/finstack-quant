@@ -7,7 +7,7 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{linalg::cholesky_pivoted, summation::neumaier_sum},
+    math::{elementary, linalg::cholesky_pivoted, summation::neumaier_sum},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -107,12 +107,21 @@ fn check_identification(spec: &DynamicRegressionSpec, rows: usize, free: &[usize
         }
     }
     let scale: Vec<_> = (0..k).map(|i| gram[i * k + i].sqrt()).collect();
+    if scale.iter().chain(&gram).any(|&v| !v.is_finite()) {
+        return Err(Error::Computation(
+            "Dynamic regression variance-component Gram matrix overflowed".into(),
+        ));
+    }
+    if scale.contains(&0.) {
+        return Err(Error::Validation(
+            "Training observations cannot distinguish the dynamic regression variance components"
+                .into(),
+        ));
+    }
     for (i, v) in gram.iter_mut().enumerate() {
         *v = *v / scale[i / k] / scale[i % k];
     }
-    if scale.iter().any(|&v| v == 0. || !v.is_finite())
-        || !cholesky_pivoted(&gram, k).is_ok_and(|c| c.rank == k)
-    {
+    if !cholesky_pivoted(&gram, k).is_ok_and(|c| c.rank == k) {
         return Err(Error::Validation(
             "Training observations cannot distinguish the dynamic regression variance components"
                 .into(),
@@ -121,23 +130,27 @@ fn check_identification(spec: &DynamicRegressionSpec, rows: usize, free: &[usize
     Ok(())
 }
 
-// Work in training residual RMS units. Scaling each predictor by its
-// observed maximum rescales that coefficient and its entire prior row/column.
-fn estimate(
-    spec: &DynamicRegressionSpec,
-    model: &mut KalmanSpec,
-    rows: usize,
-    free: &[usize],
-) -> Result<usize> {
-    let p = spec.names.len();
-    let mut x = spec.x[..rows * p].to_vec();
-    let mut y = spec.y[..rows].to_vec();
+struct ScaledTraining {
+    x: Vec<f64>,
+    y: Vec<Option<f64>>,
+    model: KalmanSpec,
+    units: Vec<f64>,
+    scale: f64,
+    obs_count: f64,
+}
+
+fn training_units_and_scale(
+    x: &[f64],
+    y: &[Option<f64>],
+    initial_mean: &[f64],
+    p: usize,
+) -> Result<(Vec<f64>, f64, f64)> {
     let mut units = vec![0_f64; p];
     let mut errors = Vec::new();
-    for (row, response) in x.chunks_exact(p).zip(&y) {
+    for (row, response) in x.chunks_exact(p).zip(y) {
         if let Some(v) = response {
             let residual = neumaier_sum(
-                std::iter::once(*v).chain(row.iter().zip(&model.initial_mean).map(|(a, b)| -a * b)),
+                std::iter::once(*v).chain(row.iter().zip(initial_mean).map(|(a, b)| -a * b)),
             )?;
             errors.push(residual);
             for (s, value) in units.iter_mut().zip(row) {
@@ -145,7 +158,7 @@ fn estimate(
             }
         }
     }
-    let n = errors.len() as f64;
+    let obs_count = errors.len() as f64;
     if errors.iter().all(|&e| e == 0.) {
         return Err(Error::Validation(
             "No residual variation to estimate dynamic regression variances".into(),
@@ -157,6 +170,18 @@ fn estimate(
             *s = 1.;
         }
     }
+    Ok((units, scale, obs_count))
+}
+
+fn scale_training(
+    spec: &DynamicRegressionSpec,
+    model: &KalmanSpec,
+    rows: usize,
+) -> Result<ScaledTraining> {
+    let p = spec.names.len();
+    let mut x = spec.x[..rows * p].to_vec();
+    let mut y = spec.y[..rows].to_vec();
+    let (units, scale, obs_count) = training_units_and_scale(&x, &y, &model.initial_mean, p)?;
     for (row, value) in x.chunks_exact_mut(p).zip(&mut y) {
         if let Some(v) = value {
             *v /= scale;
@@ -175,67 +200,130 @@ fn estimate(
     for (i, v) in scaled.initial_covariance.iter_mut().enumerate() {
         *v = (*v * units[i / p] / scale) * units[i % p] / scale;
     }
-    let objective = |z: &[f64]| {
-        let mut candidate = scaled.clone();
-        let r = libm::exp(z[0]);
-        if !r.is_normal() {
-            return f64::INFINITY;
-        }
-        candidate.measurement_covariance[0] = r;
-        for (&j, &q) in free.iter().zip(&z[1..]) {
-            candidate.process_covariance[j * p + j] = q * q;
-        }
-        regression_likelihood(&y, &candidate, &x).map_or(f64::INFINITY, |ll| -ll / n)
-    };
+    Ok(ScaledTraining {
+        x,
+        y,
+        model: scaled,
+        units,
+        scale,
+        obs_count,
+    })
+}
+
+fn initial_candidates(
+    spec: &DynamicRegressionSpec,
+    free: &[usize],
+    training: &ScaledTraining,
+) -> [Vec<f64>; 2] {
     // Keep one residual-based start independent of the caller. The other
     // respects the supplied variance ratio on a bounded training scale.
-    let mut start = vec![1. / n.sqrt(); free.len() + 1];
+    let mut start = vec![1. / training.obs_count.sqrt(); free.len() + 1];
     start[0] = 0.;
-    let mut alternate = vec![libm::log(
-        (spec.measurement_variance / scale / scale).clamp(0.1, 10.),
+    let mut alternate = vec![elementary::log(
+        (spec.measurement_variance / training.scale / training.scale).clamp(0.1, 10.),
     )];
-    alternate.extend(
-        free.iter()
-            .map(|&j| (spec.process_variance[j].sqrt() * units[j] / scale).clamp(0.01, 1.)),
-    );
+    alternate.extend(free.iter().map(|&j| {
+        (spec.process_variance[j].sqrt() * training.units[j] / training.scale).clamp(0.01, 1.)
+    }));
+    [start, alternate]
+}
+
+fn scaled_objective_value(training: &ScaledTraining, free: &[usize], z: &[f64]) -> f64 {
+    let p = training.units.len();
+    let mut candidate = training.model.clone();
+    let r = elementary::exp(z[0]);
+    // Scaled residuals have unit RMS, so a subnormal r here means observation
+    // variance collapsed toward a degenerate zero-noise spike.
+    if !r.is_normal() {
+        return f64::INFINITY;
+    }
+    candidate.measurement_covariance[0] = r;
+    for (&j, &q) in free.iter().zip(&z[1..]) {
+        candidate.process_covariance[j * p + j] = q * q;
+    }
+    regression_likelihood(&training.y, &candidate, &training.x)
+        .map_or(f64::INFINITY, |ll| -ll / training.obs_count)
+}
+
+fn evaluate_candidate(
+    initial: &[f64],
+    minimum: f64,
+    objective: &impl Fn(&[f64]) -> f64,
+) -> Option<(crate::optimize::Optimum, f64)> {
+    let mut candidate = minimize(initial, objective).ok()?;
+    let z = &mut candidate.point;
+    // A zero process variance is an admissible constant exposure.
+    // A zero observation variance would violate the density contract.
+    for q in &mut z[1..] {
+        if q.abs() < 1e-6 {
+            *q = 0.;
+        }
+    }
+    let cost = objective(z);
+    if cost >= minimum || !cost.is_finite() || !certified(z, cost, objective) {
+        return None;
+    }
+    Some((candidate, cost))
+}
+
+fn optimize_scaled(
+    training: &ScaledTraining,
+    free: &[usize],
+    starts: [Vec<f64>; 2],
+) -> Result<crate::optimize::Optimum> {
+    let objective = |z: &[f64]| scaled_objective_value(training, free, z);
     let mut best = None;
     let mut minimum = f64::INFINITY;
-    for initial in [start, alternate] {
-        let Ok(mut candidate) = minimize(&initial, objective) else {
-            continue;
-        };
-        let z = &mut candidate.point;
-        // A zero process variance is an admissible constant exposure.
-        // A zero observation variance would violate the density contract.
-        for q in &mut z[1..] {
-            if q.abs() < 1e-6 {
-                *q = 0.;
-            }
+    for initial in starts {
+        if let Some((candidate, cost)) = evaluate_candidate(&initial, minimum, &objective) {
+            best = Some(candidate);
+            minimum = cost;
         }
-        let cost = objective(z);
-        if cost >= minimum || !cost.is_finite() || !certified(z, cost, &objective) {
-            continue;
-        }
-        best = Some(candidate);
-        minimum = cost;
     }
-    let optimum = best.ok_or_else(|| {
-        Error::Internal("Dynamic regression has no resolved variance optimum".into())
-    })?;
-    let r = libm::exp(optimum.point[0]) * scale * scale;
-    if !r.is_normal() {
-        return Err(Error::Internal(
+    best.ok_or_else(|| {
+        Error::Computation("Dynamic regression has no resolved variance optimum".into())
+    })
+}
+
+fn apply_estimated_variances(
+    model: &mut KalmanSpec,
+    optimum: &[f64],
+    free: &[usize],
+    scale: f64,
+    units: &[f64],
+) -> Result<()> {
+    let p = units.len();
+    let r = elementary::exp(optimum[0]) * scale * scale;
+    if !r.is_finite() || r <= 0.0 {
+        return Err(Error::Computation(
             "Unrepresentable observation variance".into(),
         ));
     }
     model.measurement_covariance[0] = r;
-    for (&j, &q) in free.iter().zip(&optimum.point[1..]) {
-        let variance = (q * scale / units[j]).powi(2);
-        if q != 0. && !variance.is_normal() {
-            return Err(Error::Internal("Unrepresentable process variance".into()));
+    for (&j, &q) in free.iter().zip(&optimum[1..]) {
+        let variance = elementary::powi(q * scale / units[j], 2);
+        if q != 0. && (!variance.is_finite() || variance <= 0.0) {
+            return Err(Error::Computation(
+                "Unrepresentable process variance".into(),
+            ));
         }
         model.process_covariance[j * p + j] = variance;
     }
+    Ok(())
+}
+
+// Work in training residual RMS units. Scaling each predictor by its
+// observed maximum rescales that coefficient and its entire prior row/column.
+fn estimate(
+    spec: &DynamicRegressionSpec,
+    model: &mut KalmanSpec,
+    rows: usize,
+    free: &[usize],
+) -> Result<usize> {
+    let training = scale_training(spec, model, rows)?;
+    let starts = initial_candidates(spec, free, &training);
+    let optimum = optimize_scaled(&training, free, starts)?;
+    apply_estimated_variances(model, &optimum.point, free, training.scale, &training.units)?;
     Ok(optimum.iterations)
 }
 
@@ -312,9 +400,10 @@ pub fn dynamic_regression(spec: &DynamicRegressionSpec) -> Result<DynamicRegress
             .enumerate()
             .filter_map(|(i, v)| (*v > 0.).then_some(i))
             .collect();
+        const MAX_FREE_PROCESS_VARIANCES: usize = crate::optimize::MAX_PARAMETERS - 1;
         if rows > n
             || spec.y[..rows].iter().flatten().count() <= p + free.len() + 1
-            || free.len() > 31
+            || free.len() > MAX_FREE_PROCESS_VARIANCES
         {
             return Err(Error::Validation("Variance estimation requires more training observations than coefficients and variance parameters, with at most 31 changing terms".into()));
         }
@@ -324,7 +413,7 @@ pub fn dynamic_regression(spec: &DynamicRegressionSpec) -> Result<DynamicRegress
     let path = regression_path(&spec.y, &model, &spec.x)?;
     let measurement_variance = model.measurement_covariance[0];
     if path.variance.iter().any(|&v| !v.is_finite() || v <= 0.) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Invalid dynamic regression forecast variance".into(),
         ));
     }
@@ -342,27 +431,39 @@ pub fn dynamic_regression(spec: &DynamicRegressionSpec) -> Result<DynamicRegress
     })
 }
 
-pub(crate) fn dynamic_regression_example() -> DynamicRegressionSpec {
-    DynamicRegressionSpec {
-        y: vec![Some(1.), Some(4.), None],
-        names: vec!["market".into()],
-        x: vec![1., 2., 3.],
-        initial_mean: vec![0.],
-        initial_covariance: vec![1.],
-        process_variance: vec![0.5],
-        measurement_variance: 1.,
-        train_rows: None,
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schema::series::fitted_regression_example;
 
-pub(crate) fn fitted_regression_example() -> DynamicRegressionSpec {
-    DynamicRegressionSpec {
-        train_rows: Some(10),
-        x: vec![-2., 2., 1., 0., -1., -2., 2., 1., 0., -1., -2., 2.],
-        y: [-2., 6., -5., 4., -6., 4., -5., 6., -2., -3., 3., 3.]
-            .into_iter()
-            .map(Some)
-            .collect(),
-        ..dynamic_regression_example()
+    #[test]
+    fn check_identification_distinguishes_zero_scale_from_overflow() {
+        let mut zero = fitted_regression_example();
+        zero.x.fill(0.0);
+        let err = check_identification(&zero, 10, &[0]).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "{err}");
+
+        let mut overflow = fitted_regression_example();
+        overflow.x.fill(1e200);
+        let err = check_identification(&overflow, 10, &[0]).unwrap_err();
+        assert!(matches!(err, Error::Computation(_)), "{err}");
+    }
+
+    #[test]
+    fn dynamic_regression_accepts_subnormal_positive_variances() {
+        let sub = f64::MIN_POSITIVE * 0.5;
+        let spec = DynamicRegressionSpec {
+            y: vec![Some(1e-160), Some(2e-160), None],
+            names: vec!["x".into()],
+            x: vec![1.0, 2.0, 3.0],
+            initial_mean: vec![0.0],
+            initial_covariance: vec![1e-300],
+            process_variance: vec![sub],
+            measurement_variance: sub,
+            train_rows: None,
+        };
+        let fit = dynamic_regression(&spec).unwrap();
+        assert!(fit.predicted.iter().all(|v| v.is_finite()));
+        assert!(fit.variance.iter().all(|v| v.is_finite() && *v > 0.0));
     }
 }

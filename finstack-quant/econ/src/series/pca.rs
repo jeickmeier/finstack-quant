@@ -1,9 +1,10 @@
 //! Static principal components from the thin SVD of a complete training matrix.
 
-use crate::{check_names, check_workspace};
+use crate::{check_names, check_workspace, ensure_finite_computation};
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         linalg::{BoundedSvd, SvdOptions},
         scaled::ScaledFloat,
         stats::{
@@ -83,15 +84,7 @@ fn rows(values: &[f64], width: usize) -> Result<usize> {
     Ok(values.len() / width)
 }
 
-fn finite(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Internal(
-            "PCA arithmetic exceeded finite range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "PCA arithmetic exceeded finite range";
 
 fn normalize(
     matrix: &mut DMatrix<f64>,
@@ -113,14 +106,17 @@ fn normalize(
                 Error::Validation(format!("PCA cannot standardize constant column {j}"))
             })?;
             for dst in values.iter_mut() {
-                *dst = finite(cs.standardize_sample(*dst)?.ok_or_else(|| {
-                    Error::Validation(format!("PCA cannot standardize constant column {j}"))
-                })?)?;
+                *dst = ensure_finite_computation(
+                    cs.standardize_sample(*dst)?.ok_or_else(|| {
+                        Error::Validation(format!("PCA cannot standardize constant column {j}"))
+                    })?,
+                    FINITE_ERROR,
+                )?;
             }
-            finite(s)?
+            ensure_finite_computation(s, FINITE_ERROR)?
         } else {
             for dst in values.iter_mut() {
-                *dst = finite(cs.centered(*dst)?)?;
+                *dst = ensure_finite_computation(cs.centered(*dst)?, FINITE_ERROR)?;
             }
             1.0
         };
@@ -128,7 +124,7 @@ fn normalize(
         // endpoint. The second moment would then overstate the variance.
         let amplitude = crate::max_abs(values);
         if mean(values)?.is_some_and(|m| m.abs() > f64::EPSILON.sqrt() * amplitude) {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "PCA cannot resolve centring of column {j} at this precision"
             )));
         }
@@ -143,7 +139,7 @@ fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
     match (spec.components, spec.threshold) {
         (Some(k), None) if k > 0 && k <= rank => Ok(k),
         (None, Some(threshold)) if threshold > 0.0 && threshold <= 1.0 => {
-            if threshold == 1.0 {
+            if threshold.total_cmp(&1.0).is_eq() {
                 return Ok(rank);
             }
             let mut cumulative = 0.0;
@@ -160,8 +156,6 @@ fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
         ))),
     }
 }
-
-// Remaining PCA logic lives in Core.
 
 /// Estimate principal components from training rows by centred thin SVD.
 ///
@@ -222,10 +216,12 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
         .iter()
         .map(|&s| ScaledFloat::normalize(s, svd.exponent()).to_f64())
         .collect::<Result<_>>()?;
-    let largest =
-        finite(spectrum.first().copied().ok_or_else(|| {
+    let largest = ensure_finite_computation(
+        spectrum.first().copied().ok_or_else(|| {
             Error::Validation("PCA needs variation in at least one series".into())
-        })?)?;
+        })?,
+        FINITE_ERROR,
+    )?;
     if largest <= 0.0 {
         return Err(Error::Validation(
             "PCA needs variation in at least one series".into(),
@@ -239,7 +235,7 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
         ));
     }
     if rank >= n {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "PCA cannot resolve column centring at this precision".into(),
         ));
     }
@@ -254,9 +250,12 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
     let eigenvalues = spectrum[..k]
         .iter()
         .map(|s| {
-            let variance = finite((s / ((n - 1) as f64).sqrt()).powi(2))?;
+            let variance = ensure_finite_computation(
+                elementary::powi(s / ((n - 1) as f64).sqrt(), 2),
+                FINITE_ERROR,
+            )?;
             if variance == 0.0 {
-                return Err(Error::Internal("PCA score variance underflowed".into()));
+                return Err(Error::Computation("PCA score variance underflowed".into()));
             }
             Ok(variance)
         })
@@ -291,10 +290,10 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
         explained_variance: shares,
     };
     for row in x.chunks_exact(p) {
-        let score = fit.project(row)?;
-        let mut residual = fit.reconstruct(&score)?;
+        let score = fit.project(row, &centers)?;
+        let mut residual = fit.reconstruct(&score, &centers)?;
         for (v, value) in residual.iter_mut().zip(row) {
-            *v = finite(value - *v)?;
+            *v = ensure_finite_computation(value - *v, FINITE_ERROR)?;
         }
         fit.scores.push(score);
         fit.residuals.push(residual);
@@ -302,9 +301,14 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
     // Verify the spectrum against the actual exported scores. In particular,
     // a numerically degenerate SVD must not publish misleading factor variances.
     for (j, &sigma) in fit.singular_values.iter().enumerate() {
-        let norm = neumaier_sum(fit.scores.iter().map(|row| (row[j] / largest).powi(2)))?.sqrt();
+        let norm = neumaier_sum(
+            fit.scores
+                .iter()
+                .map(|row| elementary::powi(row[j] / largest, 2)),
+        )?
+        .sqrt();
         if (norm - sigma / largest).abs() > 32.0 * precision {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "PCA score norm disagrees with the fitted singular value".into(),
             ));
         }
@@ -313,11 +317,11 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
 }
 
 impl PcaFit {
-    fn centers(&self) -> Result<Vec<TwoPartCenter>> {
+    fn centers(&self) -> Vec<TwoPartCenter> {
         self.center_origins
             .iter()
             .zip(&self.center_offsets)
-            .map(|(&origin, &offset)| Ok(TwoPartCenter { origin, offset }))
+            .map(|(&origin, &offset)| TwoPartCenter { origin, offset })
             .collect()
     }
 
@@ -342,10 +346,9 @@ impl PcaFit {
             || self.center_offsets.len() != p
             || self.center_offsets.iter().any(|x| !x.is_finite())
             || self.scales.len() != p
-            || self
-                .scales
-                .iter()
-                .any(|&x| !x.is_finite() || x <= 0.0 || (!self.standardize && x != 1.0))
+            || self.scales.iter().any(|&x| {
+                !x.is_finite() || x <= 0.0 || (!self.standardize && x.total_cmp(&1.0).is_ne())
+            })
             || !matrix_ok(&self.loadings, p, k)
             || !matrix_ok(&self.scores, self.n_obs, k)
             || !matrix_ok(&self.residuals, self.n_obs, p)
@@ -392,22 +395,20 @@ impl PcaFit {
         Ok(())
     }
 
-    fn project(&self, row: &[f64]) -> Result<Vec<f64>> {
-        let centers = self.centers()?;
+    fn project(&self, row: &[f64], centers: &[TwoPartCenter]) -> Result<Vec<f64>> {
         project_row_centered(
             row,
-            &centers,
+            centers,
             self.standardize.then_some(self.scales.as_slice()),
             &self.loadings,
             self.components,
         )
     }
 
-    fn reconstruct(&self, scores: &[f64]) -> Result<Vec<f64>> {
-        let centers = self.centers()?;
+    fn reconstruct(&self, scores: &[f64], centers: &[TwoPartCenter]) -> Result<Vec<f64>> {
         reconstruct_row_centered(
             scores,
-            &centers,
+            centers,
             self.standardize.then_some(self.scales.as_slice()),
             &self.loadings,
         )
@@ -436,8 +437,9 @@ pub fn project_pca(fit: &PcaFit, x: &[f64], names: &[String]) -> Result<Vec<Vec<
     }
     let n = rows(x, names.len())?;
     check_workspace(n.saturating_mul(fit.components.saturating_add(3)))?;
+    let centers = fit.centers();
     x.chunks_exact(names.len())
-        .map(|row| fit.project(row))
+        .map(|row| fit.project(row, &centers))
         .collect()
 }
 
@@ -457,8 +459,9 @@ pub fn reconstruct_pca(fit: &PcaFit, scores: &[f64]) -> Result<Vec<Vec<f64>>> {
     fit.validate()?;
     let n = rows(scores, fit.components)?;
     check_workspace(n.saturating_mul(fit.names.len().saturating_add(3)))?;
+    let centers = fit.centers();
     scores
         .chunks_exact(fit.components)
-        .map(|row| fit.reconstruct(row))
+        .map(|row| fit.reconstruct(row, &centers))
         .collect()
 }

@@ -61,6 +61,8 @@ fn deflated_sharpe_preserves_unit_variance_of_balanced_two_point_scores() {
         let fit = deflated_sharpe(&returns, &spec).unwrap();
         close(fit.skewness, 0.0);
         close(fit.kurtosis, 1.0);
+        // Tolerance 1.099511627776 = 2^40 * 1e-12 (~2e-12 relative error on ratio ≈ 5.4e11),
+        // matching the 2^40 sensitivity factor from step = 2^-40 around mean 0.5.
         assert!((fit.sharpe - ratio).abs() < 1.099511627776);
         close(fit.std_error, error);
     }

@@ -1,10 +1,9 @@
 //! Regression, panel, instrumental variable and policy study bindings.
 
-use super::input::{check_size, matrix, numbers, object, prediction_inputs, specification};
-use crate::utils::input::{invalid_type, js_bool, js_f64, js_uint};
+use super::input::{bool_vector, matrix, numbers, object, prediction_inputs, specification};
+use crate::utils::input::{js_f64, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
-use js_sys::Array;
 use wasm_bindgen::prelude::*;
 
 /// Estimate ordinary or analytically weighted least squares with coefficient inference.
@@ -83,12 +82,11 @@ pub fn predict(
 /// @param fit - Result of linear or the nested fit field from fixedEffects or iv. Coefficient order and the stored confidence level are preserved.
 /// @returns One row per term with estimate, standard error, test statistic, p-value, interval endpoints and coverage level. A term without support for inference has null cells for its statistic, p-value and both endpoints.
 /// @throws Error - Throws for a malformed fit, inconsistent coefficient columns or an invalid output table.
-#[wasm_bindgen(js_name = coefficientTable, unchecked_return_type = "generated.core.TableEnvelope")]
+#[wasm_bindgen(js_name = coefficientTable, unchecked_return_type = "TableEnvelope")]
 pub fn coefficient_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.LinearFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let fit = object(&fit, "fit")?;
-    to_js_value(&econ::coefficient_table(&fit).map_err(to_js_err)?)
+    super::input::table(&fit, "fit", econ::coefficient_table)
 }
 
 /// Estimate within slopes after absorbing entity and optional period effects.
@@ -324,15 +322,7 @@ pub fn did(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.DidSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     let y = numbers(&y, "y")?;
-    let treated = treated
-        .dyn_ref::<Array>()
-        .ok_or_else(|| invalid_type("treated", "expected an array of boolean indicators"))?;
-    check_size::<bool>(treated.length() as usize, "treated")?;
-    let treated = treated
-        .iter()
-        .enumerate()
-        .map(|(i, value)| js_bool(&value, &format!("treated[{i}]")))
-        .collect::<Result<Vec<_>, _>>()?;
+    let treated = bool_vector(&treated, "treated")?;
     to_js_value(&econ::did(&y, &treated, &specification(&spec)?).map_err(to_js_err)?)
 }
 

@@ -6,7 +6,10 @@
 
 use finstack_quant_core::{
     Error, Result,
-    math::summation::{NeumaierAccumulator, neumaier_sum},
+    math::{
+        elementary,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
 };
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
@@ -81,10 +84,15 @@ pub struct IoSpec {
     pub named_demand_shock: Option<BTreeMap<String, f64>>,
     /// Fixed gross output changes by sector in table units. These replace the
     /// corresponding demand equations. Supply no demand shock for fixed sectors.
+    /// Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
     pub fixed_output_change: Option<BTreeMap<String, f64>>,
     /// Change in primary cost per unit output, in decimals relative to unit prices.
+    /// Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+    /// unit prices (net subsidy exceeding 100%).
     pub cost_shock: Option<Vec<f64>>,
     /// Additive tax wedge per unit output, in decimals. Omission means zero.
+    /// Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+    /// unit prices (net subsidy exceeding 100%).
     pub tax_shock: Option<Vec<f64>>,
     /// Labor payments by sector in table units. Required for income multipliers.
     pub income: Option<Vec<f64>>,
@@ -229,8 +237,10 @@ pub struct IoFit {
 ///
 /// Returns a validation error for invalid labels, dimensions, nonfinite
 /// data, negative baseline flows, contradictory shocks, unbalanced margins,
-/// an unproductive system or an excessive workspace. Numerical overflow or
-/// inaccurate solves return a computation error.
+/// an unproductive system or an excessive workspace. Numerical overflow,
+/// inverse residuals exceeding an unscaled absolute tolerance of `1e-9` on
+/// `(I - A)L - I` or `(I - B)G - I`, or inaccurate scenario solves (relative
+/// tolerance `1e-10`) return a computation error.
 pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
     let n = spec.sectors.len();
     // Dense factors, solves, matrix products, row-major exports, optional
@@ -267,7 +277,9 @@ pub fn leontief(spec: &IoSpec) -> Result<IoFit> {
     let value_added_change = output_change
         .iter()
         .enumerate()
-        .map(|(i, dx)| finite(dx * rate(value_added[i], output[i])))
+        .map(|(i, dx)| {
+            crate::ensure_finite_computation(dx * rate(value_added[i], output[i]), FINITE_ERROR)
+        })
         .collect::<Result<_>>()?;
     let leontief_price_change = checked_values(inverse.tr_mul(&costs))?;
     let value_shock = DVector::from(checked_values(DVector::from_iterator(
@@ -351,18 +363,14 @@ pub(crate) fn baseline(spec: &IoSpec) -> Result<Baseline> {
     })
 }
 
-fn finite(x: f64) -> Result<f64> {
-    if x.is_finite() {
-        Ok(x)
-    } else {
-        Err(Error::Internal(
-            "Input-output calculation overflowed".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "Input-output calculation overflowed";
 
 fn checked_values(values: DVector<f64>) -> Result<Vec<f64>> {
-    values.iter().copied().map(finite).collect()
+    values
+        .iter()
+        .copied()
+        .map(|x| crate::ensure_finite_computation(x, FINITE_ERROR))
+        .collect()
 }
 
 fn rows(matrix: &DMatrix<f64>) -> Vec<Vec<f64>> {
@@ -508,7 +516,7 @@ fn shocks(spec: &IoSpec, output: &[f64]) -> Result<ShockVectors> {
                 spec.sectors[i]
             )));
         }
-        costs[i] = finite(cost + tax)?;
+        costs[i] = crate::ensure_finite_computation(cost + tax, FINITE_ERROR)?;
     }
     Ok((demand, fixed, costs))
 }
@@ -528,7 +536,7 @@ fn productive_inverse(system: &DMatrix<f64>, lu: &Factors) -> Result<DMatrix<f64
     // smaller than machine epsilon. A household closure with no leakage
     // can otherwise appear invertible after rounding the cost shares.
     if inverse.amax() * f64::EPSILON >= 1.0 {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Numerically singular input-output system".into(),
         ));
     }
@@ -541,7 +549,7 @@ fn check_inverse(system: &DMatrix<f64>, inverse: &DMatrix<f64>) -> Result<()> {
     for (i, row) in identity.row_iter().enumerate() {
         for (j, &value) in row.iter().enumerate() {
             if !value.is_finite() || (value - f64::from(i == j)).abs() > 1e-9 {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Unreliable input-output inverse residual".into(),
                 ));
             }
@@ -565,7 +573,7 @@ fn solve(system: &DMatrix<f64>, lu: &Factors, rhs: &DVector<f64>) -> Result<DVec
                 .chain([rhs[i].abs()]),
         )?;
         if !error.is_finite() || error.abs() > 1e-10 * scale {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Unreliable input-output shock residual".into(),
             ));
         }
@@ -656,7 +664,10 @@ fn closure(
 
 fn normalize(values: &[f64], active: usize) -> Result<Vec<f64>> {
     let mean = neumaier_sum(values.iter().copied())? / active as f64;
-    values.iter().map(|v| finite(v / mean)).collect()
+    values
+        .iter()
+        .map(|v| crate::ensure_finite_computation(v / mean, FINITE_ERROR))
+        .collect()
 }
 
 fn classify(backward: &[f64], forward: &[f64]) -> Vec<Linkage> {
@@ -717,7 +728,10 @@ fn network(
     for (i, row) in propagation_lengths.iter_mut().enumerate() {
         for (j, cell) in row.iter_mut().enumerate() {
             if paths[(i, j)] > 0.0 {
-                *cell = Some(finite(weighted[(i, j)] / paths[(i, j)])?);
+                *cell = Some(crate::ensure_finite_computation(
+                    weighted[(i, j)] / paths[(i, j)],
+                    FINITE_ERROR,
+                )?);
             }
         }
     }
@@ -727,7 +741,7 @@ fn network(
         backward,
         forward,
         leontief_forward,
-        concentration: neumaier_sum(output.iter().map(|x| (x / total).powi(2)))?,
+        concentration: neumaier_sum(output.iter().map(|x| elementary::powi(x / total, 2)))?,
         multiplier_dispersion: finstack_quant_core::math::stats::population_std(&active)?
             .unwrap_or_default(),
         in_degree: (0..n)
@@ -800,7 +814,13 @@ fn extract(
     Ok(ExtractionLoss {
         sector_loss,
         total_loss,
-        output_share: finite(total_loss / neumaier_sum(output.iter().copied())?)?,
-        output_to_value_added: finite(total_loss / neumaier_sum(value_added.iter().copied())?)?,
+        output_share: crate::ensure_finite_computation(
+            total_loss / neumaier_sum(output.iter().copied())?,
+            FINITE_ERROR,
+        )?,
+        output_to_value_added: crate::ensure_finite_computation(
+            total_loss / neumaier_sum(value_added.iter().copied())?,
+            FINITE_ERROR,
+        )?,
     })
 }

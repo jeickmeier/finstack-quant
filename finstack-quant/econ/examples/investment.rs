@@ -317,7 +317,6 @@ fn challenge(
             .find(|q| q.period == 2026 * 4 + 3)
             .ok_or("missing scoring close")?
             .period_end,
-        frequency: econ::ForecastFrequency::Quarterly,
         policy: econ::ReleasePolicy::First,
         models: ["dynamic", "seasonal", "elastic_net"]
             .map(String::from)

@@ -9,7 +9,7 @@ use crate::{
         study::{groups, summarize_premia, summarize_signal},
     },
 };
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::elementary};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -122,38 +122,6 @@ pub struct EvaluateSignalsFit {
     pub horizons: Vec<SignalHorizon>,
 }
 
-impl EvaluateSignalsFit {
-    /// Export one row per holding period and entry delay, in requested
-    /// horizon order and ascending delay.
-    ///
-    /// Columns: `horizon` and `delay` (periods), `dates` (decision dates with
-    /// a high-minus-low spread), `ic` and `rank_ic` (date-mean correlations),
-    /// `bottom` and `top` (date-mean excess return of the lowest and highest
-    /// signal quantile), `spread` (date-mean high-minus-low return) and
-    /// `spread_p_value` (its two-sided HAC p-value). Returns are decimals per
-    /// holding period; absent estimates are null.
-    ///
-    /// # Errors
-    ///
-    /// Returns a table validation error if the export schema is invalid.
-    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
-        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-        let rows: Vec<_> = self
-            .horizons
-            .iter()
-            .flat_map(|h| h.study.delays.iter().map(move |d| (h.horizon, d)))
-            .collect();
-        let mut columns = vec![TableColumn::new(
-            "horizon",
-            TableColumnData::Int64(rows.iter().map(|(h, _)| *h as i64).collect()),
-        )];
-        columns.extend(crate::tables::delay_columns(
-            &rows.iter().map(|(_, d)| *d).collect::<Vec<_>>(),
-        ));
-        TableEnvelope::new(columns, Default::default())
-    }
-}
-
 fn validate(spec: &EvaluateSignalsSpec) -> Result<BTreeMap<&str, &SignalExit>> {
     if spec.benchmark.trim().is_empty()
         || spec.cash.trim().is_empty()
@@ -170,11 +138,7 @@ fn validate(spec: &EvaluateSignalsSpec) -> Result<BTreeMap<&str, &SignalExit>> {
         .horizons
         .iter()
         .fold(0usize, |n, &h| n.saturating_add(h));
-    if windows.saturating_mul(total) > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Signal evaluation work limit exceeded".into(),
-        ));
-    }
+    crate::checks::check_work(windows.saturating_mul(total), "Signal evaluation")?;
     let k = spec.names.len().saturating_add(1);
     let labels = spec
         .signals
@@ -288,7 +252,8 @@ pub fn evaluate_signals(spec: &EvaluateSignalsSpec) -> Result<EvaluateSignalsFit
         // Preserve the full decision calendar across delays. A longer taper
         // than h-1 keeps overlapping returns near the centre of the kernel.
         let n_dates = windows.len() / spec.delays.len();
-        let width = (4 * horizon).max(2 * libm::cbrt(n_dates as f64).ceil() as usize);
+        let width = (4usize.saturating_mul(horizon))
+            .max(2 * elementary::cbrt(n_dates as f64).ceil() as usize);
         let bandwidth = width - 1;
         let rows = groups(&panel, spec.quantiles.max(spec.names.len()))?;
         let study = summarize_signal(
@@ -327,66 +292,10 @@ pub fn evaluate_signals(spec: &EvaluateSignalsSpec) -> Result<EvaluateSignalsFit
     })
 }
 
-pub(crate) fn evaluate_signals_example() -> EvaluateSignalsSpec {
-    let mut signals = Vec::new();
-    let mut returns = Vec::new();
-    for (entity, value, first, second) in [
-        ("A", 1., -1., None),
-        ("B", 1., -0.3, None),
-        ("C", 2., 0.1, Some(-0.02)),
-        ("D", 3., 0.03, Some(0.04)),
-        ("Index", 0., 0.02, Some(0.01)),
-        ("Cash", 0., 0.005, Some(0.005)),
-    ] {
-        if value > 0. {
-            signals.push(SignalRelease {
-                entity: entity.into(),
-                period: 0,
-                available: 0,
-                member: true,
-                values: vec![Some(value)],
-            });
-        }
-        for (period, value) in [(1, Some(first)), (2, second)] {
-            returns.push(ReturnRelease {
-                entity: entity.into(),
-                period,
-                available: period,
-                value,
-            });
-        }
-    }
-    let exits = [
-        ("A", SignalExitKind::Default),
-        ("B", SignalExitKind::Delisting),
-    ]
-    .into_iter()
-    .map(|(entity, kind)| SignalExit {
-        entity: entity.into(),
-        period: 1,
-        available: 1,
-        kind,
-    })
-    .collect();
-    EvaluateSignalsSpec {
-        names: vec!["revision".into()],
-        signals,
-        returns,
-        exits,
-        benchmark: "Index".into(),
-        cash: "Cash".into(),
-        as_of: 2,
-        signal: "revision".into(),
-        horizons: vec![1, 2],
-        delays: vec![0],
-        quantiles: 2,
-        level: 0.95,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::evaluation::evaluate_signals_example;
 
     fn close(observed: Option<f64>, expected: f64) {
         let value = observed.expect("available estimate");

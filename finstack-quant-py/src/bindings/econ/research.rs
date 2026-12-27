@@ -1,6 +1,6 @@
 //! Inference on portfolio metrics, strategy selection and investment signals.
 
-use super::input::{model_rows, py_to_serde, vector};
+use super::input::{estimate, model_rows, py_to_serde, vector};
 use super::{diagnostics::metric_value, estimators::design};
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::json_bridge::serde_to_py;
@@ -180,9 +180,7 @@ pub(super) fn cusum_test<'py>(
     py: Python<'py>,
     fit: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::LinearFit = py_to_serde(py, fit, "LinearFit")?;
-    let result = py.detach(|| econ::cusum_test(&fit)).map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, fit, "LinearFit", econ::cusum_test)
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "forward_returns")]
@@ -191,11 +189,7 @@ pub(super) fn forward_returns<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::ForwardSpec = py_to_serde(py, spec, "ForwardSpec")?;
-    let result = py
-        .detach(|| econ::forward_returns(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, spec, "ForwardSpec", econ::forward_returns)
 }
 
 #[doc = pydoc!("finstack_quant.econ._research", "signal_study")]
@@ -232,7 +226,7 @@ pub(super) fn fama_macbeth<'py>(
 #[pyfunction]
 pub(super) fn signal_study_table(
     py: Python<'_>,
-    study: &Bound<'_, PyAny>,
+    study: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, study, "SignalStudy", econ::SignalStudy::to_table)
 }
@@ -241,7 +235,7 @@ pub(super) fn signal_study_table(
 #[pyfunction]
 pub(super) fn fama_macbeth_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "FamaMacBethFit", econ::FamaMacBethFit::to_table)
 }
@@ -250,7 +244,7 @@ pub(super) fn fama_macbeth_table(
 #[pyfunction]
 pub(super) fn joint_metric_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "JointMetricTest", econ::JointMetricTest::to_table)
 }

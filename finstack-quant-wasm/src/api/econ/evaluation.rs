@@ -81,8 +81,7 @@ pub fn nowcast(
 pub fn nowcast_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.NowcastFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let fit: econ::NowcastFit = super::input::object(&fit, "fit")?;
-    crate::utils::to_js_table_numeric(&fit.to_table().map_err(to_js_err)?)
+    super::input::table(&fit, "fit", econ::NowcastFit::to_table)
 }
 
 /// Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
@@ -124,7 +123,7 @@ pub fn splice_drivers(
 }
 
 /// Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
-/// @param spec - Combination rule (`equal` or `inverse_mse`, window length, distribution flag), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
+/// @param spec - Combination rule (`equal` or `inverse_mse`, window length), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
 /// @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
 /// @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
 #[wasm_bindgen(js_name = combineForecasts, unchecked_return_type = "generated.econ.CombinationResult")]
@@ -157,7 +156,7 @@ pub fn explain_forecast(
 }
 
 /// Compare scheduled forecasts from named models using the same decisions and realized outcomes.
-/// @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a quarterly (default) or monthly schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
+/// @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a consecutive integer fiscal schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
 /// @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Bartlett covariance includes calendar lags through tested_depth minus one. Nowcasts, post-close estimates and samples without a common verified depth receive descriptive scores only.
 /// @throws Error - Throws for invalid schedule keys, model names, dates, predictions, inconsistent depth or release references, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
 #[wasm_bindgen(js_name = evaluateForecasts, unchecked_return_type = "generated.econ.ForecastEvaluation")]

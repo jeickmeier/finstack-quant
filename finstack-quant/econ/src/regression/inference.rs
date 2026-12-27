@@ -67,7 +67,7 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
             return Ok(None);
         }
         Err(err) => {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "Wald covariance factorization failed: {err}"
             )));
         }
@@ -83,9 +83,9 @@ pub(crate) fn quadratic(delta: &[f64], covariance: &[Vec<f64>]) -> Result<Option
     let ordered: Vec<_> = factor.order.iter().map(|&i| delta[i] / se[i]).collect();
     let mut standardized = vec![0.0; q];
     solve_lower_triangular(&factor.factor, &ordered, &mut standardized)
-        .map_err(|err| Error::Internal(format!("Wald system solve failed: {err}")))?;
+        .map_err(|err| Error::Computation(format!("Wald system solve failed: {err}")))?;
     let wald = neumaier_sum(standardized.iter().map(|x| x * x))
-        .map_err(|_| Error::Internal("Wald statistic overflowed".into()))?;
+        .map_err(|_| Error::Computation("Wald statistic overflowed".into()))?;
     Ok(Some(wald))
 }
 
@@ -434,7 +434,7 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
     let ratio = gain_scale / rss_scale;
     let statistic = ((gain / df as f64) * ratio * ratio) / (rss / denominator_df as f64);
     if !statistic.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Chow statistic exceeded finite representable range".into(),
         ));
     }

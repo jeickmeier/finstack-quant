@@ -5,7 +5,7 @@ use super::input::{matrix, numbers, object, specification};
 use crate::utils::input::{call_sync, invalid_type, is_plain_object, js_f64, js_string};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
-use js_sys::{Array, Float64Array, Function, Object, Reflect};
+use js_sys::{Array, ArrayBuffer, Float64Array, Function, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 fn metric_values(value: JsValue) -> Result<econ::MetricValues, JsValue> {
@@ -88,8 +88,12 @@ pub fn adjust_p_values(
     )]
     adjustment: JsValue,
 ) -> Result<Box<[f64]>, JsValue> {
-    let adjustment = serde_json::from_value(js_string(&adjustment, "adjustment")?.into())
-        .map_err(|error| invalid_type("adjustment", &error.to_string()))?;
+    let adjustment =
+        serde_json::from_value(js_string(&adjustment, "adjustment")?.into()).map_err(|error| {
+            to_js_err(finstack_quant_core::Error::Validation(format!(
+                "adjustment: {error}"
+            )))
+        })?;
     econ::adjust_p_values(&numbers(&p_values, "pValues")?, adjustment)
         .map(Vec::into_boxed_slice)
         .map_err(to_js_err)
@@ -119,10 +123,17 @@ pub fn deflated_sharpe(
 pub fn trial_std_dev(
     #[wasm_bindgen(unchecked_param_type = "NumericMatrix")] returns: JsValue,
 ) -> Result<f64, JsValue> {
-    let trials = match returns.dyn_ref::<Array>() {
-        Some(rows) => numbers(&rows.get(0), "returns[0]")?.len(),
-        None => 0,
-    };
+    let rows = returns
+        .dyn_ref::<Array>()
+        .ok_or_else(|| invalid_type("returns", "expected a matrix of row arrays"))?;
+    if rows.length() == 0 {
+        return econ::trial_std_dev(&[], 0).map_err(to_js_err);
+    }
+    let first = rows.get(0);
+    if !Array::is_array(&first) && !ArrayBuffer::is_view(&first) {
+        return Err(invalid_type("returns", "expected a matrix of row arrays"));
+    }
+    let trials = numbers(&first, "returns[0]")?.len();
     econ::trial_std_dev(&matrix(&returns, "returns", trials, None)?, trials).map_err(to_js_err)
 }
 

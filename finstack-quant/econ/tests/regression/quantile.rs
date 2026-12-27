@@ -111,7 +111,7 @@ fn group_medians_reject_unresolved_complementary_slackness() {
     y[4] = 1e30;
     let error = quantile(&x, &y, &groups).expect_err("unresolved group medians");
     assert!(
-        matches!(&error, finstack_quant_core::Error::Internal(message)
+        matches!(&error, finstack_quant_core::Error::Computation(message)
             if message == "quantile 0.5 has unresolved complementary slackness at row 0"),
         "{error}"
     );

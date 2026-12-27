@@ -106,7 +106,9 @@ fn reweight(
     }
     let scale = mad / NORMAL_MAD;
     if !scale.is_finite() {
-        return Err(Error::Internal("robust residual scale overflowed".into()));
+        return Err(Error::Computation(
+            "robust residual scale overflowed".into(),
+        ));
     }
     let threshold = ScaledFloat::new(spec.tuning).mul_scaled(ScaledFloat::new(scale));
     for (w, residual) in weights.iter_mut().zip(residuals) {
@@ -164,7 +166,7 @@ fn solve_irls(
         std::mem::swap(&mut work.previous, &mut work.fitted);
         scale = next_scale;
     }
-    Err(Error::Internal(format!(
+    Err(Error::Computation(format!(
         "robust failed to converge after {} iterations",
         spec.max_iterations
     )))

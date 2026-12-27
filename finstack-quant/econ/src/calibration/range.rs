@@ -1,7 +1,7 @@
 //! Hansen, Lunde & Nason (2011), The Model Confidence Set, Econometrica 79,
 //! 453–497. Studentized range statistic and worst standardized relative loss.
 
-use super::{ComparisonSample, encompassing_example, prediction};
+use super::{ComparisonSample, prediction};
 use crate::{
     ForecastBootstrap, ForecastEvaluationSpec, check_level, check_workspace,
     evaluation::{
@@ -120,11 +120,7 @@ pub fn model_confidence_set(spec: &ModelConfidenceSetSpec) -> Result<ModelConfid
                 )?;
                 work = work
                     .saturating_add(pairs.saturating_mul(b).saturating_mul(n.saturating_add(k)));
-                if work > 1_000_000_000 {
-                    return Err(Error::Validation(
-                        "Model confidence set exceeds bootstrap work limit".into(),
-                    ));
-                }
+                crate::checks::check_work(work, "Model confidence set bootstrap")?;
                 let mut contrasts = Vec::with_capacity(pairs);
                 for i in 0..k {
                     for j in i + 1..k {
@@ -183,7 +179,7 @@ fn contrast(
             )
         })
         .collect::<Result<Vec<_>>>()?;
-    let scale = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let scale = crate::checks::max_abs(&values);
     if scale == 0. {
         return Ok(Some(Contrast {
             i,
@@ -216,7 +212,11 @@ fn contrast(
         centered.push(neumaier_sum(draw)? / n as f64);
     }
     let sd = (neumaier_sum(centered.iter().map(|x| x * x))? / centered.len() as f64).sqrt();
-    if sd <= 16. * f64::EPSILON || centered.iter().all(|&x| x == centered[0]) {
+    if sd <= 16. * f64::EPSILON
+        || centered
+            .iter()
+            .all(|&x| x.to_bits() == centered[0].to_bits())
+    {
         return Ok(None);
     }
     for v in &mut centered {
@@ -280,17 +280,4 @@ fn eliminate(
         .filter(|(_, active)| *active)
         .map(|(name, _)| name.clone())
         .collect();
-}
-
-pub(crate) fn model_confidence_set_example() -> ModelConfidenceSetSpec {
-    let mut evaluation = encompassing_example().evaluation;
-    evaluation.bootstrap = Some(ForecastBootstrap {
-        seed: 43,
-        replications: 199,
-        block_length: 2,
-    });
-    ModelConfidenceSetSpec {
-        evaluation,
-        level: 0.95,
-    }
 }

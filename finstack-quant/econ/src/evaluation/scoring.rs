@@ -1,6 +1,6 @@
 //! Point, calibration, paired loss and predictive quantile scores on the matched sample.
 
-use crate::evaluation::forecast::{
+use crate::evaluation::types::{
     ForecastAdjustment, ForecastCalibration, ForecastComparison, ForecastEvaluationSpec,
     ForecastIntervalScore, ForecastLoss, ForecastMatch, ForecastPoint, ForecastQuantileScore,
     ForecastScore, ForecastSummary, series,
@@ -12,6 +12,7 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         special_functions::{chi_squared_survival, norm_cdf, student_t_cdf},
         stats::{LeastSquares, mean},
         summation::{neumaier_sum, scaled_rms},
@@ -27,7 +28,7 @@ pub(crate) fn pinball(level: f64, forecast: f64, actual: f64) -> Result<f64> {
         u * level
     };
     if !value.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Quantile loss cannot be represented".into(),
         ));
     }
@@ -53,7 +54,7 @@ pub(crate) fn distribution(
         for (j, value) in [p.p10, p.p50, p.p90].into_iter().enumerate() {
             let Some(q) = value else { continue };
             below[j] += usize::from(y < q);
-            ties[j] += usize::from(y == q);
+            ties[j] += usize::from(y.partial_cmp(&q) == Some(std::cmp::Ordering::Equal));
             losses[j].push(pinball(levels[j], q, y)?);
         }
         if p.has_crossing() {
@@ -142,11 +143,13 @@ impl Variation {
         // forecasts. Exact opposite forecasts likewise cancel in their sum.
         let (gap, radius) = if x.signum() == y.signum() {
             (first - second, forecasts)
-        } else if first == -second {
+        } else if first + second == 0.0 {
             (-2. * actual, 2. * rounding(actual))
         } else {
             (
-                neumaier_sum([first, -actual, second, -actual])?,
+                neumaier_sum([first, -actual, second, -actual]).map_err(|err| {
+                    crate::map_core_numeric("Forecast loss difference overflowed", err)
+                })?,
                 forecasts + 2. * rounding(actual),
             )
         };
@@ -167,7 +170,7 @@ impl Variation {
             }
         };
         if !value.is_finite() || !bound.is_finite() || (delta != 0. && value == 0.) {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Forecast loss difference cannot be represented".into(),
             ));
         }
@@ -185,8 +188,14 @@ struct Losses<'a> {
     covered: usize,
 }
 
+pub(super) fn mean_checked(values: &[f64], empty_msg: &'static str) -> Result<f64> {
+    mean(values)
+        .map_err(|err| crate::checks::map_core_numeric("Forecast mean cannot be represented", err))?
+        .ok_or_else(|| Error::Internal(empty_msg.into()))
+}
+
 fn average(values: &[f64]) -> Result<f64> {
-    mean(values)?.ok_or_else(|| Error::Internal("Missing matched forecast errors".into()))
+    mean_checked(values, "Missing matched forecast errors")
 }
 
 impl<'a> Losses<'a> {
@@ -214,9 +223,8 @@ impl<'a> Losses<'a> {
         let bias = average(&self.errors)?;
         let values: Vec<_> = self.errors.iter().map(|e| e.abs()).collect();
         let mae = average(&values)?;
-        let rmse = scaled_rms(&self.errors).map_err(|err| match err {
-            Error::Internal(_) => Error::Internal("Forecast RMSE cannot be represented".into()),
-            other => other,
+        let rmse = scaled_rms(&self.errors).map_err(|err| {
+            crate::checks::map_core_numeric("Forecast RMSE cannot be represented", err)
         })?;
         let coverage = (self.intervals > 0).then(|| self.covered as f64 / self.intervals as f64);
         let (quantiles, interval, crossings) = distribution(&self.points)?;
@@ -229,7 +237,7 @@ impl<'a> Losses<'a> {
             rmse,
             intervals: self.intervals,
             coverage,
-            calibration: self.calibration(dates, actuals, depth, bias, suppression),
+            calibration: self.calibration(dates, actuals, depth, bias, suppression)?,
         })
     }
 
@@ -240,22 +248,33 @@ impl<'a> Losses<'a> {
         depth: usize,
         bias: f64,
         suppression: Option<&str>,
-    ) -> ForecastCalibration {
+    ) -> Result<ForecastCalibration> {
         let mut result = ForecastCalibration::default();
         if dates.len() < 3 {
             result.unavailable = Some("Calibration needs at least three matched forecasts".into());
-            return result;
+            return Ok(result);
         }
-        if self.forecasts.iter().all(|&x| x == self.forecasts[0]) {
+        if self
+            .forecasts
+            .iter()
+            .all(|&x| x.partial_cmp(&self.forecasts[0]) == Some(std::cmp::Ordering::Equal))
+        {
             result.unavailable =
                 Some("Constant forecasts cannot identify a calibration slope".into());
-            return result;
+            return Ok(result);
         }
         // Fit the realized levels directly. When a prediction dominates its
         // outcome the rounded forecast error can lose the entire realization.
-        let Ok(fit) = LeastSquares::fit(&self.forecasts, 1, actuals, true, None) else {
-            result.unavailable = Some("Calibration regression is numerically unresolved".into());
-            return result;
+        let fit = match LeastSquares::fit(&self.forecasts, 1, actuals, true, None)
+            .map_err(|err| crate::map_core_numeric("Calibration regression failed", err))
+        {
+            Ok(fit) => fit,
+            Err(Error::Validation(_) | Error::Computation(_)) => {
+                result.unavailable =
+                    Some("Calibration regression is numerically unresolved".into());
+                return Ok(result);
+            }
+            Err(error) => return Err(error),
         };
         result.intercept = Some(fit.coefficients()[0]);
         result.slope = Some(fit.coefficients()[1]);
@@ -263,14 +282,26 @@ impl<'a> Losses<'a> {
             result.unavailable = Some(reason.into());
         } else if negligible_residual(fit.residuals(), actuals, true) {
             result.unavailable = Some("Calibration has no residual variation".into());
-        } else if let Ok((statistic, p_value)) = calibration_wald(&fit, dates, depth, bias) {
-            result.statistic = Some(statistic);
-            result.p_value = Some(p_value);
         } else {
-            result.unavailable =
-                Some("Calibration covariance is singular or numerically unresolved".into());
+            let n = dates.len();
+            crate::check_work(
+                n.saturating_mul(4).saturating_mul(depth),
+                "HAC lag calculation",
+            )?;
+            crate::check_workspace(n.saturating_mul(3).saturating_add(12))?;
+            match calibration_wald(&fit, dates, depth, bias) {
+                Ok((statistic, p_value)) => {
+                    result.statistic = Some(statistic);
+                    result.p_value = Some(p_value);
+                }
+                Err(Error::Computation(_)) => {
+                    result.unavailable =
+                        Some("Calibration covariance is singular or numerically unresolved".into());
+                }
+                Err(error) => return Err(error),
+            }
         }
-        result
+        Ok(result)
     }
 }
 
@@ -284,11 +315,18 @@ fn calibration_wald(
     // Center the forecast regressor for the joint restrictions. The
     // intercept restriction then becomes mean(actual − forecast) = 0,
     // with influence residual/n, and the slope restriction is unchanged.
-    let mut influence = fit.coefficient_weights()?;
+    let mut influence = fit.coefficient_weights().map_err(|err| {
+        crate::map_core_numeric("Calibration coefficient weights cannot be represented", err)
+    })?;
     let (a, b) = influence.split_at_mut(n);
     for (i, &residual) in fit.residuals().iter().enumerate() {
         a[i] = residual / n as f64;
         b[i] *= residual;
+        if !b[i].is_finite() {
+            return Err(Error::Computation(
+                "Calibration influence overflowed".into(),
+            ));
+        }
     }
     let cov = bartlett_hac(dates, depth, a, Some(b), false)?;
     // HAC divides by n. Multiplying back gives the sandwich for the
@@ -298,16 +336,22 @@ fn calibration_wald(
     let rho = cov[0][1] / sx / sy;
     let determinant = 1.0 - rho * rho;
     if !determinant.is_finite() || determinant <= 16.0 * f64::EPSILON {
-        return Err(Error::Internal("Singular calibration covariance".into()));
+        return Err(Error::Computation("Singular calibration covariance".into()));
     }
     let root_n = (n as f64).sqrt();
     let x = -bias / sx / root_n;
     let y = (fit.coefficients()[1] - 1.0) / sy / root_n;
-    let statistic = x * x + (y - rho * x).powi(2) / determinant;
+    let statistic = x * x + elementary::powi(y - rho * x, 2) / determinant;
     if !statistic.is_finite() {
-        return Err(Error::Internal("Calibration statistic overflowed".into()));
+        return Err(Error::Computation(
+            "Calibration statistic overflowed".into(),
+        ));
     }
-    Ok((statistic, chi_squared_survival(statistic, 2)?))
+    Ok((
+        statistic,
+        chi_squared_survival(statistic, 2)
+            .map_err(|err| crate::map_core_numeric("Calibration p-value failed", err))?,
+    ))
 }
 
 impl ForecastComparison {
@@ -317,8 +361,11 @@ impl ForecastComparison {
             self.unavailable = Some("Matched count must exceed reporting depth".into());
             return Ok(());
         }
-        let scale = differences.iter().map(|d| d.abs()).fold(0.0, f64::max);
-        if differences.iter().all(|d| *d == differences[0]) {
+        let scale = crate::checks::max_abs(differences);
+        if differences
+            .iter()
+            .all(|d| d.partial_cmp(&differences[0]) == Some(std::cmp::Ordering::Equal))
+        {
             self.unavailable = Some("The paired loss difference has zero variance".into());
             return Ok(());
         }
@@ -333,7 +380,12 @@ impl ForecastComparison {
             ForecastAdjustment::Hln => {
                 let gap = (n - depth) as f64;
                 let t = statistic * ((gap * (gap + 1.0)).sqrt() / n as f64);
-                (t, 2.0 * student_t_cdf(-t.abs(), (n - 1) as f64)?)
+                (
+                    t,
+                    2.0 * student_t_cdf(-t.abs(), (n - 1) as f64).map_err(|err| {
+                        crate::map_core_numeric("Paired loss p-value failed", err)
+                    })?,
+                )
             }
             ForecastAdjustment::Asymptotic => (statistic, 2.0 * norm_cdf(-statistic.abs())?),
         };
@@ -387,8 +439,20 @@ fn comparisons(
             if let Some(depth) = summary.tested_depth {
                 if !variation.resolved() {
                     pair.unavailable = Some("The paired loss difference has zero variance".into());
-                } else if pair.test(dates, depth, &differences).is_err() {
-                    pair.unavailable = Some("Paired loss test is numerically unresolved".into());
+                } else {
+                    let n = dates.len();
+                    if n > depth {
+                        crate::check_work(n.saturating_mul(depth), "HAC lag calculation")?;
+                        crate::check_workspace(n.saturating_mul(2).saturating_add(5))?;
+                    }
+                    match pair.test(dates, depth, &differences) {
+                        Ok(()) => {}
+                        Err(Error::Computation(_)) => {
+                            pair.unavailable =
+                                Some("Paired loss test is numerically unresolved".into());
+                        }
+                        Err(error) => return Err(error),
+                    }
                 }
             } else {
                 pair.unavailable.clone_from(&summary.inference_unavailable);
@@ -493,14 +557,15 @@ pub(super) fn summarize(
     let mut actuals = Vec::new();
     let first = group.first;
     for row in group.rows {
-        let actual = row
-            .actual_row
-            .ok_or_else(|| Error::Internal("Missing matched actual".into()))?;
+        let actual = row.actual_index()?;
         let value = spec.actuals[actual].value;
         actuals.push(value);
-        for (index, column) in row.forecast_rows.iter().zip(&mut losses) {
-            let i = index.ok_or_else(|| Error::Internal("Missing matched forecast".into()))?;
-            column.push(&spec.forecasts[i], value)?;
+        for (point, column) in row
+            .matched_forecasts(&spec.forecasts, "Missing matched forecast")?
+            .into_iter()
+            .zip(&mut losses)
+        {
+            column.push(point, value)?;
         }
         dates.push(i64::from(row.schedule.origin));
     }
@@ -549,6 +614,15 @@ mod tests {
     #[test]
     fn pure_loss_and_calibration_kernels_match_all_r_reference_depths() {
         #[derive(serde::Deserialize)]
+        struct ComparisonRef {
+            first: String,
+            second: String,
+            mean_difference: f64,
+            relative_improvement: Option<f64>,
+            statistic: Option<f64>,
+            p_value: Option<f64>,
+        }
+        #[derive(serde::Deserialize)]
         struct Reference {
             horizon: usize,
             origins: Vec<i64>,
@@ -558,7 +632,7 @@ mod tests {
             adjustment: ForecastAdjustment,
             lag_pairs: Vec<usize>,
             calibration: BTreeMap<String, ForecastCalibration>,
-            comparisons: Vec<serde_json::Value>,
+            comparisons: Vec<ComparisonRef>,
         }
         let suite = finstack_quant_test_utils::golden::load_suite_from_str::<Reference>(
             include_str!("../../tests/golden/forecast_inference.json"),
@@ -572,22 +646,27 @@ mod tests {
             let depth = case.horizon;
             assert_eq!(lag_counts(&case.origins, depth), case.lag_pairs);
             for (name, expected) in case.calibration {
-                let column = Losses {
-                    forecasts: case.predictions[&name].clone(),
-                    ..Default::default()
-                };
-                let bias = average(&column.forecasts).unwrap() - average(&case.actual).unwrap();
-                let cal = column.calibration(&case.origins, &case.actual, depth, bias, None);
+                let points: Vec<_> = case.predictions[&name]
+                    .iter()
+                    .map(|&value| ForecastPoint {
+                        value: Some(value),
+                        ..Default::default()
+                    })
+                    .collect();
+                let mut column = Losses::default();
+                for (point, &y) in points.iter().zip(&case.actual) {
+                    column.push(point, y).unwrap();
+                }
+                let cal = column
+                    .score(&case.origins, &case.actual, depth, None)
+                    .unwrap()
+                    .calibration;
                 close(cal.intercept, expected.intercept);
                 close(cal.slope, expected.slope);
                 close(cal.statistic, expected.statistic);
                 close(cal.p_value, expected.p_value);
             }
-            for mut expected in case.comparisons {
-                expected["adjustment"] = serde_json::to_value(case.adjustment).unwrap();
-                let mut pair: ForecastComparison = serde_json::from_value(expected).unwrap();
-                let statistic = pair.statistic.take();
-                let p_value = pair.p_value.take();
+            for expected in case.comparisons {
                 let differences: Vec<_> = case
                     .actual
                     .iter()
@@ -596,20 +675,28 @@ mod tests {
                         Variation::new()
                             .loss(
                                 case.loss,
-                                case.predictions[&pair.first][i],
-                                case.predictions[&pair.second][i],
+                                case.predictions[&expected.first][i],
+                                case.predictions[&expected.second][i],
                                 y,
                             )
                             .unwrap()
                     })
                     .collect();
-                close(
-                    Some(average(&differences).unwrap()),
-                    Some(pair.mean_difference),
-                );
+                let mean_difference = average(&differences).unwrap();
+                close(Some(mean_difference), Some(expected.mean_difference));
+                let mut pair = ForecastComparison {
+                    first: expected.first,
+                    second: expected.second,
+                    mean_difference,
+                    relative_improvement: expected.relative_improvement,
+                    statistic: None,
+                    p_value: None,
+                    adjustment: case.adjustment,
+                    unavailable: None,
+                };
                 pair.test(&case.origins, depth, &differences).unwrap();
-                close(pair.statistic, statistic);
-                close(pair.p_value, p_value);
+                close(pair.statistic, expected.statistic);
+                close(pair.p_value, expected.p_value);
             }
         }
     }
@@ -627,5 +714,25 @@ mod tests {
             assert_eq!(score.mae, mag);
             assert_eq!(score.rmse, mag);
         }
+    }
+
+    #[test]
+    fn extreme_scale_calibration_degrades_to_unavailable() {
+        let col = Losses {
+            forecasts: vec![0.0, 1.0e-200, 2.0e-200, 3.0e-200],
+            ..Default::default()
+        };
+        let actuals = [0.0, 1.0e200, 2.0e200, 3.1e200];
+        let cal = col
+            .calibration(&[1, 2, 3, 4], &actuals, 1, -1.525e200, None)
+            .expect("core representation error must degrade to unavailable");
+        assert_eq!(
+            cal.unavailable.as_deref(),
+            Some("Calibration regression is numerically unresolved")
+        );
+        assert_eq!(cal.intercept, None);
+        assert_eq!(cal.slope, None);
+        assert_eq!(cal.statistic, None);
+        assert_eq!(cal.p_value, None);
     }
 }

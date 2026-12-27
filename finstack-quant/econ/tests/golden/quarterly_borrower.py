@@ -313,14 +313,13 @@ def _spec() -> dict:
                 "models": ["management", "seasonal", "dynamic"],
                 "method": method,
                 "window": 8,
-                "distribution": False,
             },
         }
         for method in ("equal", "inverse_mse")
     ]
     combinations.append({
         "name": "mixture",
-        "spec": {"models": ["dynamic", "pooled"], "method": "equal", "window": 8, "distribution": True},
+        "spec": {"models": ["dynamic", "pooled"], "method": "equal", "window": 8},
     })
     return {
         "calendar": [{"period": p, "period_end": _end(p)} for p in PERIODS],

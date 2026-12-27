@@ -8,6 +8,9 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Upper bound on candidate-split work for threshold regression searches.
+const MAX_THRESHOLD_WORK: usize = 500_000_000;
+
 /// Search a threshold on an observed driver or on lagged outcomes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -78,7 +81,7 @@ fn split(y: &[f64], x: &[f64], p: usize, groups: [&[usize]; 2]) -> Result<Option
         coefficients[i] = fit.coefficients().to_vec();
     }
     if !rss.is_finite() {
-        return Err(Error::Internal("Threshold loss overflowed".into()));
+        return Err(Error::Computation("Threshold loss overflowed".into()));
     }
     Ok(Some(Split {
         coefficients,
@@ -134,7 +137,7 @@ pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
         || n.saturating_mul(p + 1)
             .saturating_pow(2)
             .saturating_mul(delays.len())
-            > 500_000_000
+            > MAX_THRESHOLD_WORK
     {
         return Err(Error::Validation(
             "Threshold needs sufficient rows per split and a bounded search".into(),
@@ -152,7 +155,7 @@ pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
         order.sort_by(|&i, &j| z[i].total_cmp(&z[j]));
         for k in minimum..=n - minimum {
             let cutoff = z[order[k - 1]];
-            if cutoff == z[order[k]] {
+            if cutoff.partial_cmp(&z[order[k]]) == Some(std::cmp::Ordering::Equal) {
                 continue;
             }
             let Some(mut fit) = split(y, &x, p, [&order[..k], &order[k..]])? else {
@@ -184,16 +187,4 @@ pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
         rss: fit.rss,
         candidates,
     })
-}
-
-pub(crate) fn threshold_example() -> ThresholdSpec {
-    ThresholdSpec {
-        y: vec![1., 2., 1., 2., 9., 8., 9., 8.],
-        names: vec![],
-        x: vec![],
-        lags: 0,
-        driver: Some(vec![1., 1., 2., 2., 3., 3., 4., 4.]),
-        delays: vec![],
-        trim: 0.2,
-    }
 }

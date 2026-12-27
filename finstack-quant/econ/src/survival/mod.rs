@@ -10,10 +10,6 @@ mod hazards;
 
 use curves::{Exposure, append, check_causes, check_entity, invalid};
 
-pub(crate) use curves::{competing_risks_example, predict_survival_example, survival_example};
-pub(crate) use evaluation::evaluate_survival_example;
-pub(crate) use facility::facility_path_example;
-
 pub use curves::{
     CompetingRisksFit, CompetingRisksSpec, ExitCause, PredictSurvivalFit, PredictSurvivalSpec,
     RiskPopulation, SurvivalFit, SurvivalHistory, SurvivalPoint, SurvivalQuarter, SurvivalSpec,

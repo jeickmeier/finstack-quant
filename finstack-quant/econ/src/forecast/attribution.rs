@@ -429,13 +429,14 @@ impl UpdatedComponent {
                     .map_err(|_| {
                         Error::Validation("News cannot move the last observation backward".into())
                     })?;
-            if next
-                .history
-                .iter()
-                .rev()
-                .skip(new_quarters)
-                .zip(path.history.iter().rev())
-                .any(|(new, old)| new != old)
+            if next.history.len() < new_quarters
+                || next
+                    .history
+                    .iter()
+                    .rev()
+                    .skip(new_quarters)
+                    .zip(path.history.iter().rev())
+                    .any(|(new, old)| new.partial_cmp(old) != Some(std::cmp::Ordering::Equal))
             {
                 return Err(Error::Validation(
                     "Changes to existing borrower observations belong in the revision step".into(),
@@ -487,7 +488,7 @@ impl UpdatedComponent {
 fn difference(a: f64, b: f64) -> Result<f64> {
     let difference = a - b;
     if !difference.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Forecast difference cannot be represented".into(),
         ));
     }
@@ -646,41 +647,11 @@ pub fn explain_forecast(spec: &ExplanationSpec) -> Result<ForecastExplanation> {
     })
 }
 
-pub(crate) fn explanation_example() -> ExplanationSpec {
-    ExplanationSpec {
-        target: "FCF".into(),
-        period: 4,
-        decision: 10,
-        components: vec![
-            ForecastComponent {
-                model: "management".into(),
-                weight: 0.8,
-                forecast: 10.0,
-                projection: None,
-                realized: None,
-            },
-            ForecastComponent {
-                model: "challenger".into(),
-                weight: 0.2,
-                forecast: 6.0,
-                projection: None,
-                realized: Some(5.0),
-            },
-        ],
-        update: None,
-        actual: Some(ForecastOutcome {
-            first: 4.0,
-            first_day: 20,
-            latest: Some(3.0),
-            latest_day: Some(30),
-        }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::forecast::ardl::{ArdlOrder, ArdlSpec};
+    use crate::schema::forecast::explanation_example;
 
     fn close(actual: Option<f64>, expected: f64) {
         assert!(

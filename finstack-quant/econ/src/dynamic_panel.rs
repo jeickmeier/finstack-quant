@@ -5,13 +5,15 @@
 //! innovations and independent entities.
 
 use crate::{
-    check_names, check_workspace, panel::sorted_rows, regression::linear::negligible_residual,
+    check_names, check_workspace, checks::map_core_numeric, panel::sorted_rows,
+    regression::linear::negligible_residual,
 };
 use finstack_quant_core::{
     Error, ErrorKind, Result,
     math::{
         linalg::{BoundedSvd, RankCutoff, SvdOptions, rows_of, whitened_derivative_solve},
         special_functions::{chi_squared_survival, norm_cdf},
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -324,26 +326,41 @@ fn serial_test(
     covariance: &DMatrix<f64>,
     lag: usize,
 ) -> Result<SerialMomentTest> {
+    let lag_i32 =
+        i32::try_from(lag).map_err(|_| invalid("serial correlation lag exceeds i32 range"))?;
     let mut result = SerialMomentTest {
         pairs: 0,
         statistic: None,
         p_value: None,
         unavailable: None,
     };
+    let map_sum = |err| map_core_numeric("Serial moment sum overflowed", err);
     let mut scores = DVector::zeros(data.groups.len());
-    let mut derivative = DVector::zeros(data.x.ncols());
+    let mut derivative_acc = vec![NeumaierAccumulator::new(); data.x.ncols()];
     let mut contributing = 0;
     for (i, r) in data.groups.iter().enumerate() {
         let before = result.pairs;
+        let mut score_acc = NeumaierAccumulator::new();
         for t in r.start + lag..r.end {
-            if data.periods[t].checked_sub(data.periods[t - lag]) == Some(lag as i32) {
-                scores[i] += errors[t] * errors[t - lag];
-                derivative += data.x.row(t).transpose() * errors[t - lag];
+            if data.periods[t].checked_sub(data.periods[t - lag]) == Some(lag_i32) {
+                score_acc
+                    .add(errors[t] * errors[t - lag])
+                    .map_err(map_sum)?;
+                for (acc, &x_val) in derivative_acc.iter_mut().zip(data.x.row(t).iter()) {
+                    acc.add(x_val * errors[t - lag]).map_err(map_sum)?;
+                }
                 result.pairs += 1;
             }
         }
+        scores[i] = score_acc.get_total().map_err(map_sum)?;
         contributing += usize::from(before < result.pairs);
     }
+    let derivative = DVector::from_vec(
+        derivative_acc
+            .into_iter()
+            .map(|acc| acc.get_total().map_err(map_sum))
+            .collect::<Result<Vec<_>>>()?,
+    );
     // Arellano–Bond (1991), section 3. Include estimation effects, using the selected
     // step's robust coefficient covariance in the final quadratic term.
     let base = scores.norm_squared();
@@ -358,9 +375,9 @@ fn serial_test(
     {
         result.unavailable = Some("Serial moment variance is unresolved".into());
     } else {
-        let z = scores.sum() / variance.sqrt();
+        let z = neumaier_sum(scores.iter().copied()).map_err(map_sum)? / variance.sqrt();
         if !z.is_finite() {
-            return Err(Error::Internal("Serial test arithmetic overflow".into()));
+            return Err(Error::Computation("Serial test arithmetic overflow".into()));
         }
         result.statistic = Some(z);
         result.p_value = Some(2. * norm_cdf(-z.abs())?);
@@ -379,6 +396,37 @@ fn scale_columns(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>> {
         col.unscale_mut(scale);
     }
     Ok(scales)
+}
+
+fn moment_bounds(data: &Equations, residuals: &DVector<f64>, tol: f64) -> DMatrix<f64> {
+    let mut bounds = DMatrix::zeros(data.z.ncols(), data.groups.len());
+    for (i, r) in data.groups.iter().enumerate() {
+        let relative = 8.0 * f64::EPSILON * r.len() as f64;
+        for q in 0..data.z.ncols() {
+            let mut bound = 0.0;
+            for t in r.start..r.end {
+                let z = data.z[(t, q)].abs();
+                bound += z * (tol + relative * residuals[t].abs());
+            }
+            bounds[(q, i)] = bound;
+        }
+    }
+    bounds
+}
+
+fn product_bounds(a: &DMatrix<f64>, m: &DMatrix<f64>, m_bound: &DMatrix<f64>) -> DMatrix<f64> {
+    let relative = 8.0 * f64::EPSILON * a.ncols() as f64;
+    let mut bounds = DMatrix::zeros(a.nrows(), m.ncols());
+    for j in 0..a.nrows() {
+        for i in 0..m.ncols() {
+            let mut bound = 0.0;
+            for l in 0..a.ncols() {
+                bound += a[(j, l)].abs() * (m_bound[(l, i)] + relative * m[(l, i)].abs());
+            }
+            bounds[(j, i)] = bound;
+        }
+    }
+    bounds
 }
 
 /// Estimate a first-order autoregressive panel by collapsed difference GMM.
@@ -432,8 +480,16 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
     let mut hansen_j = None;
     let mut p_value = None;
     let mut unavailable = None;
+    let first_bounds = moment_bounds(
+        &data,
+        &residuals,
+        crate::regression::linear::residual_tolerance(data.y.as_slice(), false),
+    );
+    let mut score_bounds = product_bounds(&map, &first, &first_bounds);
     let mut robust = if spec.two_step {
-        if residuals.amax() <= 8. * f64::EPSILON * data.y.len() as f64 * beta.abs().sum().max(1.) {
+        let beta_l1 = neumaier_sum(beta.iter().map(|v| v.abs()))
+            .map_err(|err| map_core_numeric("Dynamic panel coefficient norm overflowed", err))?;
+        if residuals.amax() <= 8. * f64::EPSILON * data.y.len() as f64 * beta_l1.max(1.) {
             return Err(invalid(
                 "two-step weighting needs first-step residual variation",
             ));
@@ -447,7 +503,7 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         if df > 0 {
             let j = white.norm_squared();
             if !j.is_finite() {
-                return Err(Error::Internal("Hansen J arithmetic overflow".into()));
+                return Err(Error::Computation("Hansen J arithmetic overflow".into()));
             }
             hansen_j = Some(j);
             p_value = Some(chi_squared_survival(j, df)?);
@@ -455,7 +511,16 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         // B2 S B1' = B2 S B2'. Forming the corrected influence directly
         // gives V2 + D V2 + V2 D' + D V1 D' as a positive semidefinite product.
         let d = &efficient * data.correction(&first, &w.tr_mul(&white));
-        let corrected = &efficient * first + d * influence;
+        let first_term = &efficient * &first;
+        let windmeijer_term = &d * &influence;
+        let first_term_bounds = product_bounds(&efficient, &first, &first_bounds);
+        let windmeijer_bounds = product_bounds(&d, &influence, &score_bounds);
+        score_bounds = DMatrix::from_fn(names.len(), data.groups.len(), |j, i| {
+            first_term_bounds[(j, i)]
+                + windmeijer_bounds[(j, i)]
+                + 8.0 * f64::EPSILON * (first_term[(j, i)].abs() + windmeijer_term[(j, i)].abs())
+        });
+        let corrected = first_term + windmeijer_term;
         influence = efficient * final_scores;
         corrected
     } else {
@@ -473,6 +538,7 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         let ratio = scale / unit;
         beta[j] *= ratio;
         robust.row_mut(j).scale_mut(ratio);
+        score_bounds.row_mut(j).scale_mut(ratio);
     }
     residuals *= scale;
     let covariance = &robust * robust.transpose();
@@ -482,13 +548,30 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
         .chain(residuals.iter())
         .any(|v| !v.is_finite())
     {
-        return Err(Error::Internal("Dynamic panel arithmetic overflow".into()));
+        return Err(Error::Computation(
+            "Dynamic panel arithmetic overflow".into(),
+        ));
     }
+    // Mirror regression::covariance::variance_bounds: if score j,i differs by at most d,
+    // its square changes by at most d * (2 * |score| + d).
+    let variance_bound: Vec<f64> = (0..names.len())
+        .map(|j| {
+            robust
+                .row(j)
+                .iter()
+                .zip(score_bounds.row(j).iter())
+                .map(|(&s, &d)| d * (2.0 * s.abs() + d))
+                .sum::<f64>()
+        })
+        .collect();
     let std_errors: Vec<_> = covariance
         .diagonal()
         .iter()
         .zip(&supported)
-        .map(|(&v, &ok)| (ok && v > 0. && !exact).then(|| v.sqrt()))
+        .zip(&variance_bound)
+        .map(|((&v, &ok), &bound)| {
+            (ok && !exact && bound.is_finite() && v > bound).then(|| v.sqrt())
+        })
         .collect();
     let mut reasons = Vec::new();
     for ((name, ok), se) in names.iter().zip(supported).zip(&std_errors) {
@@ -522,34 +605,10 @@ pub fn dynamic_panel(spec: &DynamicPanelSpec) -> Result<DynamicPanelFit> {
     })
 }
 
-pub(crate) fn dynamic_panel_example() -> DynamicPanelSpec {
-    let mut spec = DynamicPanelSpec {
-        entities: vec![],
-        periods: vec![],
-        x: vec![],
-        y: vec![],
-        names: vec!["growth".into()],
-        min_lag: 2,
-        max_lag: 4,
-        two_step: true,
-    };
-    for f in 1..=12 {
-        let mut y = 0.;
-        for t in 1..=6 {
-            let x = f64::from((t * t + 7 * f * t + 5 * f) % 17 - 8);
-            y = y / 2. + x / 4. + f64::from(f + (t * t * f + 3 * f * f * t + 9 * t) % 13 - 6);
-            spec.entities.push(f);
-            spec.periods.push(t);
-            spec.x.push(x);
-            spec.y.push(y);
-        }
-    }
-    spec
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::causal::dynamic_panel_example;
 
     fn close(actual: f64, expected: f64) {
         assert!((actual - expected).abs() < 1e-10, "{actual} != {expected}");

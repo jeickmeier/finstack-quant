@@ -16,6 +16,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+// Lower than MAX_WORK because each replay origin runs a full BFGS GARCH fit.
+const MAX_GARCH_REPLAY_WORK: usize = 10_000_000;
+
 /// One archived forecast issued before the target observation.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -129,21 +132,25 @@ fn historical(history: &[f64], alpha: f64) -> Result<(f64, f64)> {
     let mut sorted = history.to_vec();
     sorted.sort_unstable_by(f64::total_cmp);
     quantile_and_tail_mean_sorted(&sorted, alpha)
+        .map_err(|err| crate::map_core_numeric("Historical VaR/ES cannot be represented", err))
 }
 
 // Lower quantile and tail conditional mean for zero-mean unit-variance shocks.
 // The t quantile and density use the ordinary Student scale before conversion.
 fn tail(alpha: f64, nu: Option<f64>) -> Result<(f64, f64)> {
     if let Some(df) = nu {
-        let t = student_t_inv_cdf(alpha, df)?;
-        let log_density = student_t_log_pdf(t, df)?;
+        let t = student_t_inv_cdf(alpha, df)
+            .map_err(|err| crate::map_core_numeric("Student-t tail quantile failed", err))?;
+        let log_density = student_t_log_pdf(t, df)
+            .map_err(|err| crate::map_core_numeric("Student-t tail log-density failed", err))?;
         let scale = ((df - 2.) / df).sqrt();
         Ok((
             scale * t,
             -scale * (df + t * t) / (df - 1.) * (elementary::exp(log_density) / alpha),
         ))
     } else {
-        let z = standard_normal_inv_cdf(alpha)?;
+        let z = standard_normal_inv_cdf(alpha)
+            .map_err(|err| crate::map_core_numeric("Normal tail quantile failed", err))?;
         Ok((z, -norm_pdf(z)? / alpha))
     }
 }
@@ -208,7 +215,7 @@ pub fn risk_replay(actual: &[f64], spec: &RiskReplaySpec) -> Result<RiskReplay> 
                 "Historical risk needs a positive window within the work limit".into(),
             ));
         }
-        RiskModel::Garch(_) if spec.window < 12 || visits > 10_000_000 => {
+        RiskModel::Garch(_) if spec.window < 12 || visits > MAX_GARCH_REPLAY_WORK => {
             return Err(Error::Validation(
                 "GARCH replay needs a window of at least 12 within the work limit".into(),
             ));
@@ -255,7 +262,10 @@ pub fn risk_replay(actual: &[f64], spec: &RiskReplaySpec) -> Result<RiskReplay> 
                     attempt.var = Some(q);
                     attempt.es = Some(e);
                 }
-                Err(error) => attempt.failure = Some(error.to_string()),
+                Err(error @ (Error::Validation(_) | Error::Computation(_))) => {
+                    attempt.failure = Some(error.to_string());
+                }
+                Err(error) => return Err(error),
             }
         }
         if let Some(var) = attempt.var {

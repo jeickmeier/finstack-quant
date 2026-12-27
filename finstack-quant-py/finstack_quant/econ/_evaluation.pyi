@@ -447,7 +447,7 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     Parameters
     ----------
     spec : CombinationSpec
-        Combination rule (``"equal"`` or ``"inverse_mse"``, window length, distribution flag),
+        Combination rule (``"equal"`` or ``"inverse_mse"``, window length),
         historical ``(decision, actual, forecasts)`` tuples, optional current point forecasts,
         optional per-model predictive draws, and optional quantile levels in ``(0, 1)``
         (defaulting to ``[0.1, 0.5, 0.9]`` when draws are supplied).
@@ -475,7 +475,7 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     --------
     >>> from finstack_quant import econ
     >>> result = econ.combine_forecasts({
-    ...     "combination": {"models": ["m1", "m2"], "method": "inverse_mse", "window": 2, "distribution": True},
+    ...     "combination": {"models": ["m1", "m2"], "method": "inverse_mse", "window": 2},
     ...     "history": [
     ...         {"decision": 10, "actual": 3.0, "forecasts": [4.0, 5.0]},
     ...         {"decision": 20, "actual": 3.0, "forecasts": [4.0, 5.0]},
@@ -619,11 +619,10 @@ def evaluate_forecasts(spec: ForecastEvaluationSpec) -> ForecastEvaluation:
         List at least two unique nonblank model names in comparison order. The key
         "__proto__" is reserved. Supply the expected schedule even for missing or failed
         forecasts. Give issuer, target, unit, slot, scenario, cohort, fiscal origin and
-        target period ordinals. Frequency is "quarterly" by default or "monthly". Use
-        signed days since 1970-01-01 for the required fiscal closes origin_end and
-        period_end, cutoff, decision, issue and publication dates and inclusive as_of
-        date. Each forecast references its schedule ID and must be issued by the
-        cutoff before the decision. Decisions must follow the previous known fiscal
+        target period ordinals on a consecutive integer calendar. Use signed days since
+        1970-01-01 for the required fiscal closes origin_end and period_end, cutoff,
+        decision, issue and publication dates and inclusive as_of date. Each forecast
+        references its schedule ID and must be issued by the cutoff before the decision. Decisions must follow the previous known fiscal
         close, precede first publication and, for forward horizons, fall on or
         before origin_end. Failures supply a reason
         instead of a value. Use finite predictions, optional paired interval bounds,
@@ -797,6 +796,8 @@ def nowcast_table(fit: NowcastFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``NowcastFit`` schema.
 
@@ -847,6 +848,8 @@ def conditional_var_table(fit: ConditionalVarFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``ConditionalVarFit`` schema, the paths
         disagree on drivers, a path's means are not whole quarters, or a driver
@@ -881,6 +884,8 @@ def ardl_simulation_table(simulation: ArdlSimulation) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``simulation`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``simulation`` does not match the ``ArdlSimulation`` schema.
 
@@ -931,6 +936,8 @@ def forecast_scores_table(evaluation: ForecastEvaluation) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``evaluation`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
 
@@ -991,6 +998,8 @@ def forecast_errors_table(evaluation: ForecastEvaluation) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``evaluation`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``evaluation`` does not match the ``ForecastEvaluation`` schema.
 
@@ -1051,6 +1060,8 @@ def event_reviews_table(evaluation: EventEvaluation) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``evaluation`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``evaluation`` does not match the ``EventEvaluation`` schema.
 
@@ -1096,6 +1107,8 @@ def explain_forecast_table(fit: ForecastExplanation) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``ForecastExplanation`` schema.
 

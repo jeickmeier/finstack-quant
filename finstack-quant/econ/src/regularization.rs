@@ -402,11 +402,11 @@ impl Column {
 }
 
 fn convergence_error() -> Error {
-    Error::Internal("Elastic-net path failed to reach a finite optimum".into())
+    Error::Computation("Elastic-net path failed to reach a finite optimum".into())
 }
 
 fn export_error() -> Error {
-    Error::Internal(
+    Error::Computation(
         "Elastic-net coefficients cannot reproduce the fitted model in original units".into(),
     )
 }
@@ -427,18 +427,28 @@ fn optimality(columns: &[Column], b: &[f64], residual: &[f64], l1: f64, l2: f64)
     Ok(kkt)
 }
 
+const MAX_SWEEPS: usize = 10_000;
+
+fn charge_sweep(work: &mut usize, elements: usize) -> Result<()> {
+    *work = work.saturating_add(elements);
+    crate::check_work(*work, "Elastic-net path")
+}
+
 // Minimize ||y - Zb||²/(2n) + l1 ||b||₁ + l2 ||b||²/2. Rebuild residuals
 // from the current coefficients for the stopping test to avoid incremental drift.
-fn solve(
+fn coordinate_descent(
     columns: &[Column],
     y: &[f64],
     b: &mut [f64],
     l1: f64,
     l2: f64,
+    work: &mut usize,
 ) -> Result<(usize, f64, f64)> {
-    let tolerance = 1e-10 * y.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let tolerance = 1e-10 * crate::checks::max_abs(y);
+    let sweep_cost = columns.len().saturating_mul(y.len());
     let mut residual = vec![0.; y.len()];
-    for iteration in 0..=10_000 {
+    for iteration in 0..=MAX_SWEEPS {
+        charge_sweep(work, sweep_cost)?;
         residual.copy_from_slice(y);
         let mut penalty = 0.;
         for (column, &slope) in columns.iter().zip(b.iter()) {
@@ -477,6 +487,7 @@ fn solve(
 fn path_on_rows(
     spec: &PenalizedSpec,
     rows: &[usize],
+    work: &mut usize,
 ) -> Result<(Vec<PenaltyCandidate>, Option<Vec<f64>>)> {
     if rows.len() < 2 {
         return Err(Error::Validation(
@@ -499,7 +510,7 @@ fn path_on_rows(
         *v -= offset;
     }
     let center = anchor + offset;
-    let tolerance = 1e-10 * y.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    let tolerance = 1e-10 * crate::checks::max_abs(&y);
     let imputation = spec
         .impute
         .then(|| columns.iter().map(|c| c.center).collect::<Vec<_>>());
@@ -508,7 +519,8 @@ fn path_on_rows(
     for &lambda in &spec.lambdas {
         let l1 = lambda * spec.alpha;
         let l2 = lambda * (1. - spec.alpha);
-        let (iterations, objective, kkt_error) = solve(&columns, &y, &mut slopes, l1, l2)?;
+        let (iterations, objective, kkt_error) =
+            coordinate_descent(&columns, &y, &mut slopes, l1, l2, work)?;
         let coefficients: Vec<_> = slopes
             .iter()
             .zip(&columns)
@@ -594,6 +606,14 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
         return Err(Error::Validation("Require aligned finite data, alpha in [0,1] and decreasing positive lambdas with validation for multiple penalties".into()));
     }
     let count = spec.splits.origins.len();
+    crate::check_work(
+        count
+            .saturating_add(1)
+            .saturating_mul(k)
+            .saturating_mul(n)
+            .saturating_mul(p),
+        "Elastic-net path",
+    )?;
     check_workspace(
         fold_space(&spec.splits)
             .saturating_add(n.saturating_mul(p))
@@ -603,7 +623,8 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
             ),
     )?;
     let splits = folds(&spec.splits)?;
-    let (mut path, imputation) = path_on_rows(spec, &splits.refit)?;
+    let mut work = 0usize;
+    let (mut path, imputation) = path_on_rows(spec, &splits.refit, &mut work)?;
     for fold in &splits.folds {
         if fold.validation.is_empty() {
             return Err(Error::Validation(format!(
@@ -611,7 +632,7 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
                 fold.origin
             )));
         }
-        let (steps, means) = path_on_rows(spec, &fold.training)?;
+        let (steps, means) = path_on_rows(spec, &fold.training, &mut work)?;
         for (step, score) in steps.into_iter().zip(&mut path) {
             let mut errors = Vec::with_capacity(fold.validation.len());
             for &i in &fold.validation {
@@ -622,16 +643,28 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
                     means.as_deref(),
                 )?;
                 let residual = label(spec, i)? - estimate;
-                errors.push(residual * residual);
+                let squared = residual * residual;
+                if !squared.is_finite() {
+                    return Err(Error::Computation(
+                        "Elastic-net validation squared residual exceeded finite range".into(),
+                    ));
+                }
+                errors.push(squared);
             }
-            score
-                .fold_mse
-                .push(mean(&errors)?.ok_or_else(convergence_error)?);
+            score.fold_mse.push(
+                mean(&errors)
+                    .map_err(|error| {
+                        Error::Computation(format!("Elastic-net validation MSE failed: {error}"))
+                    })?
+                    .ok_or_else(convergence_error)?,
+            );
         }
     }
     let mut selected = 0;
     for i in 0..k {
-        path[i].validation_mse = mean(&path[i].fold_mse)?;
+        path[i].validation_mse = mean(&path[i].fold_mse).map_err(|error| {
+            Error::Computation(format!("Elastic-net validation MSE failed: {error}"))
+        })?;
         if path[i].validation_mse < path[selected].validation_mse {
             selected = i;
         }
@@ -650,54 +683,10 @@ pub fn penalized(spec: &PenalizedSpec) -> Result<PenalizedFit> {
     })
 }
 
-pub(crate) fn folds_example() -> FoldsSpec {
-    FoldsSpec {
-        rows: (0..8)
-            .map(|period| FoldRow {
-                entity: "A".into(),
-                period,
-                through: period + 1,
-                available: Some(period + 1),
-            })
-            .collect(),
-        origins: vec![5, 7],
-        as_of: 8,
-        window: None,
-        gap: 0,
-        holdouts: vec![],
-    }
-}
-
-pub(crate) fn penalized_example() -> PenalizedSpec {
-    let signal = [-1., 1., -1., 1., -1., 1., -1., 1.];
-    PenalizedSpec {
-        splits: folds_example(),
-        names: vec!["signal".into()],
-        x: signal.iter().map(|&v| vec![Some(v)]).collect(),
-        y: signal.iter().map(|&v| Some(2. + 3. * v)).collect(),
-        alpha: 0.5,
-        lambdas: vec![0.8, 0.2],
-        impute: false,
-    }
-}
-
-pub(crate) fn predict_penalized_example() -> PredictPenalizedSpec {
-    let names = vec!["signal".to_string()];
-    PredictPenalizedSpec {
-        model: PenaltyModel {
-            names: names.clone(),
-            intercept: 2.,
-            coefficients: vec![29. / 11.],
-            imputation: None,
-        },
-        names,
-        x: vec![vec![Some(1.)]],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::regression::{folds_example, penalized_example, predict_penalized_example};
 
     #[test]
     fn roundoff_in_a_constant_does_not_become_a_predictor() -> Result<()> {
@@ -867,5 +856,73 @@ mod tests {
         assert!((actual - 2.).abs() < 1e-12);
         p.model.imputation = Some(vec![]);
         assert!(predict_penalized(&p).is_err());
+    }
+
+    #[test]
+    fn rejects_excessive_cv_work_budget() {
+        let n = 100;
+        let p = 100;
+        let k = 10_000;
+        let spec = PenalizedSpec {
+            splits: FoldsSpec {
+                rows: (0..n)
+                    .map(|period| FoldRow {
+                        entity: "A".into(),
+                        period,
+                        through: period,
+                        available: Some(period),
+                    })
+                    .collect(),
+                origins: (90..100).collect(),
+                as_of: 100,
+                window: None,
+                gap: 0,
+                holdouts: vec![],
+            },
+            names: (0..p).map(|j| format!("x{j}")).collect(),
+            x: vec![vec![Some(1.0); p]; n as usize],
+            y: vec![Some(1.0); n as usize],
+            alpha: 0.5,
+            lambdas: (0..k).map(|i| (k - i) as f64 * 1e-3).collect(),
+            impute: false,
+        };
+        let err = penalized(&spec).unwrap_err();
+        assert!(
+            matches!(err, Error::Validation(ref msg) if msg.contains("work limit")),
+            "unexpected error: {err:?}"
+        );
+        let mut work = crate::checks::MAX_WORK - 10;
+        assert!(charge_sweep(&mut work, 10).is_ok());
+        assert!(matches!(
+            charge_sweep(&mut work, 1),
+            Err(Error::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn maps_validation_squared_residual_overflow_to_computation_error() {
+        let mut s = penalized_example();
+        s.splits.rows.push(FoldRow {
+            entity: "A".into(),
+            period: 8,
+            through: 9,
+            available: Some(9),
+        });
+        s.x.push(vec![Some(-1.0)]);
+        s.y.push(Some(-1.0));
+        s.splits.origins = vec![4];
+        s.splits.as_of = 8;
+        s.splits.window = Some(4);
+        s.lambdas = vec![0.2];
+        // Row 4 sits in validation (origin = 4, available = 5 <= 8) and outside
+        // the final refit window (8 - 4 is not < 4), so training fits cleanly
+        // while validation residual squares overflow f64::MAX.
+        s.x[4][0] = Some(1e200);
+        s.y[4] = Some(0.0);
+        let err = penalized(&s).unwrap_err();
+        assert!(
+            matches!(err, Error::Computation(_)),
+            "expected Computation error, got {err:?}"
+        );
     }
 }

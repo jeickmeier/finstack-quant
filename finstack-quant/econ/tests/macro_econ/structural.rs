@@ -349,3 +349,65 @@ fn round_trip_is_strict_and_rejects_future_terms() {
     value["determinacy"] = serde_json::json!(true);
     assert!(serde_json::from_value::<EquilibriumFit>(value).is_err());
 }
+
+#[test]
+fn mixed_unit_current_matrix_recovers_exact_solution() {
+    // A = [[1e10, 1e-10], [1e10, -1e-10]], B = 0.5 * A, c = [2, 0], D = I.
+    // Exact: A^-1 = [[0.5e-10, 0.5e-10], [0.5e10, -0.5e10]],
+    // transition = 0.5 * I, steady_state = [2e-10, 2e10], spectral_radius = 0.5.
+    let spec = EconomySpec {
+        variables: vec!["dollars".into(), "rate".into()],
+        shocks: vec!["e1".into(), "e2".into()],
+        current: vec![1e10, 1e-10, 1e10, -1e-10],
+        lagged: vec![0.5e10, 0.5e-10, 0.5e10, -0.5e-10],
+        constant: vec![2.0, 0.0],
+        loadings: vec![1.0, 0.0, 0.0, 1.0],
+        initial: None,
+        innovations: vec![1.0, 0.0],
+        horizon: 2,
+    };
+    let fit = equilibrium(&spec).unwrap();
+    let rel_close = |actual: &[f64], expected: &[f64]| {
+        assert_eq!(actual.len(), expected.len());
+        for (i, (&x, &y)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                (x - y).abs() <= 1e-14 * y.abs().max(1e-30),
+                "entry {i}: expected {y}, got {x}"
+            );
+        }
+    };
+    rel_close(&fit.steady_state, &[2e-10, 2e10]);
+    rel_close(&fit.transition, &[0.5, 0.0, 0.0, 0.5]);
+    rel_close(&fit.impact, &[0.5e-10, 0.5e-10, 0.5e10, -0.5e10]);
+    rel_close(
+        &fit.responses,
+        &[
+            0.5e-10, 0.5e-10, 0.5e10, -0.5e10, 0.25e-10, 0.25e-10, 0.25e10, -0.25e10,
+        ],
+    );
+    rel_close(&fit.simulation, &[2.5e-10, 2.5e10]);
+    close(&[fit.spectral_radius], &[0.5]);
+    assert!(fit.max_relative_residual < 1e-14);
+}
+
+#[test]
+fn rejects_excessive_equation_check_work_budget() {
+    let n = 400;
+    let k = 5;
+    let spec = EconomySpec {
+        variables: (0..n).map(|i| format!("v{i}")).collect(),
+        shocks: (0..k).map(|j| format!("s{j}")).collect(),
+        current: vec![0.0; n * n],
+        lagged: vec![0.0; n * n],
+        constant: vec![0.0; n],
+        loadings: vec![0.0; n * k],
+        initial: None,
+        innovations: vec![],
+        horizon: 1500,
+    };
+    let err = equilibrium(&spec).unwrap_err();
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(ref msg) if msg.contains("work limit")),
+        "unexpected error: {err:?}"
+    );
+}

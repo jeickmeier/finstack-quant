@@ -124,11 +124,11 @@ fn iteration_limit_and_overflow_return_errors_without_partial_results() {
         let mut spec = crop(method);
         spec.max_iterations = 1;
         assert!(
-            matches!(bellman(&spec), Err(Error::Internal(s)) if s.contains("did not converge"))
+            matches!(bellman(&spec), Err(Error::Computation(s)) if s.contains("did not converge"))
         );
         let mut spec = inventory(method);
         spec.rewards.fill(f64::MAX);
-        assert!(matches!(bellman(&spec), Err(Error::Internal(_))));
+        assert!(matches!(bellman(&spec), Err(Error::Computation(_))));
     }
 }
 
@@ -148,7 +148,7 @@ fn rounding_to_unchanged_values_does_not_certify_the_equations() {
             tolerance: 0.25,
             max_iterations: 100,
         };
-        assert!(matches!(bellman(&spec), Err(Error::Internal(s)) if s.contains("stalled")));
+        assert!(matches!(bellman(&spec), Err(Error::Computation(s)) if s.contains("stalled")));
     }
 }
 
@@ -176,7 +176,7 @@ fn discount_product_roundoff_cannot_certify_tight_absolute_tolerance() {
     spec.tolerance = 1e-12;
     for method in [PolicyIteration, ValueIteration] {
         spec.method = method;
-        assert!(matches!(bellman(&spec), Err(Error::Internal(s)) if s.contains("stalled")));
+        assert!(matches!(bellman(&spec), Err(Error::Computation(s)) if s.contains("stalled")));
     }
 }
 

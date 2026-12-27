@@ -269,3 +269,17 @@ fn invalid_shapes_settings_and_bad_callbacks_stop_the_test() {
         assert_eq!(calls, 2);
     }
 }
+
+#[test]
+fn adjust_p_values_normalizes_negative_zero() {
+    for method in [
+        PValueAdjustment::Bonferroni,
+        PValueAdjustment::Holm,
+        PValueAdjustment::BenjaminiHochberg,
+        PValueAdjustment::BenjaminiYekutieli,
+    ] {
+        let adjusted = adjust_p_values(&[-0.0, 0.5], method).unwrap();
+        assert_eq!(adjusted[0].to_bits(), 0.0_f64.to_bits(), "{method:?}");
+        assert!(adjusted[1] >= 0.5, "{method:?}: {}", adjusted[1]);
+    }
+}

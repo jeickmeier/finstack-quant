@@ -1,18 +1,20 @@
 //! Constrained EM with fixed initialization and factor innovation scales.
 
 use super::{DynamicFactorFit, DynamicFactorSpec, FactorAggregation, Vintage, invalid};
-use crate::{KalmanFit, KalmanSpec, PcaSpec, kalman, pca};
+use crate::{
+    KalmanFit, KalmanSpec, PcaSpec,
+    checks::{ensure_finite_computation, map_core_numeric},
+    kalman, pca,
+};
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
-    math::stats::{mean, std_dev},
+    math::{
+        stats::{mean, std_dev},
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
 };
 use nalgebra::{DMatrix, DVector};
-
-#[cfg(test)]
-thread_local! {
-    pub(crate) static REPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
 
 pub(super) struct Estimated {
     pub(super) fit: KalmanFit,
@@ -23,15 +25,7 @@ pub(super) struct Estimated {
     iterations: usize,
 }
 
-fn finite(x: f64) -> Result<f64> {
-    if x.is_finite() {
-        Ok(x)
-    } else {
-        Err(Error::Internal(
-            "Dynamic factor moments exceeded finite range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "Dynamic factor moments exceeded finite range";
 
 fn standardize(v: &Vintage<'_>, means: &[f64], scales: &[f64]) -> Vec<Option<f64>> {
     v.cells
@@ -70,14 +64,15 @@ impl Estimated {
             * (loading.dot(&(p * &loading))
                 + self.system.measurement_covariance[j * (v.width + 1)]);
         if variance <= 0. {
-            return Err(Error::Internal("Unresolved nowcast variance".into()));
+            return Err(Error::Computation("Unresolved nowcast variance".into()));
         }
-        Ok((finite(mu)?, finite(variance)?))
+        Ok((
+            ensure_finite_computation(mu, FINITE_ERROR)?,
+            ensure_finite_computation(variance, FINITE_ERROR)?,
+        ))
     }
 
     pub(super) fn report(&self, v: &Vintage<'_>) -> Result<DynamicFactorFit> {
-        #[cfg(test)]
-        REPORTS.with(|n| n.set(n.get() + 1));
         let k = self.fit.states;
         let r = self.loadings.ncols();
         let states = |values: &[f64]| values.chunks_exact(k).map(|x| x[..r].to_vec()).collect();
@@ -87,18 +82,19 @@ impl Estimated {
         for (j, &scale) in self.scales.iter().enumerate() {
             let observed = v.cells.iter().skip(j).step_by(v.width).flatten().count();
             likelihood -= observed as f64 * elementary::log(scale);
-            let variance = finite(
+            let variance = ensure_finite_computation(
                 elementary::powi(scale, 2) * self.system.measurement_covariance[j * (v.width + 1)],
+                FINITE_ERROR,
             )?;
             if variance <= 0. {
-                return Err(Error::Internal("Unresolved measurement variance".into()));
+                return Err(Error::Computation("Unresolved measurement variance".into()));
             }
             residual_variance.push(variance);
             loadings.push(
                 self.loadings
                     .row(j)
                     .iter()
-                    .map(|x| finite(x * scale))
+                    .map(|x| ensure_finite_computation(x * scale, FINITE_ERROR))
                     .collect::<Result<_>>()?,
             );
         }
@@ -119,7 +115,7 @@ impl Estimated {
             residual_variance,
             filtered: states(&self.fit.filtered_mean),
             smoothed: states(&self.fit.smoothed_mean),
-            log_likelihood: finite(likelihood)?,
+            log_likelihood: ensure_finite_computation(likelihood, FINITE_ERROR)?,
             iterations: self.iterations,
         })
     }
@@ -228,18 +224,17 @@ fn maximize(
                 + fit.smoothed_covariance[t * k * k + c * k + prev];
             second += prior * prior + fit.smoothed_covariance[t * k * k + prev * k + prev];
         }
-        model.transition[c * (k + 1)] = finite(cross / second)?.clamp(-0.999, 0.999);
+        model.transition[c * (k + 1)] =
+            ensure_finite_computation(cross / second, FINITE_ERROR)?.clamp(-0.999, 0.999);
     }
     for (j, data) in spec.series.iter().enumerate() {
         let weights = data.aggregation.weights();
         let mut normal = DMatrix::<f64>::zeros(r, r);
         let mut right = DVector::<f64>::zeros(r);
-        let mut square = 0.;
         let mut count = 0;
         for (t, row) in z.chunks_exact(fit.series).enumerate() {
             let Some(y) = row[j] else { continue };
             count += 1;
-            square += y * y;
             for (a, wa) in weights.iter().enumerate() {
                 for c in 0..r {
                     let i = a * r + c;
@@ -261,9 +256,42 @@ fn maximize(
             .ok_or_else(|| invalid("unidentified measurement equation"))?;
         let beta = chol.solve(&right);
         slopes.set_row(j, &beta.transpose());
-        let variance = finite((square - beta.dot(&right)) / f64::from(count))?;
+        // Accumulate E[(y_tj - beta_j' W_j s_t)^2 | Y] directly as nonnegative terms
+        // (y_tj - beta_j' W_j s_hat_t)^2 + beta_j' W_j P_t W_j' beta_j to avoid
+        // catastrophic cancellation when noise variance is tiny relative to y_tj^2.
+        let loading: Vec<f64> = weights
+            .iter()
+            .flat_map(|&wa| beta.iter().map(move |&bc| wa * bc))
+            .collect();
+        let width = loading.len();
+        let map_err = |error| map_core_numeric("Dynamic factor variance", error);
+        let mut total = NeumaierAccumulator::new();
+        for (t, row) in z.chunks_exact(fit.series).enumerate() {
+            let Some(y) = row[j] else { continue };
+            let mean_slice = &fit.smoothed_mean[t * k..t * k + width];
+            let cov_slice = &fit.smoothed_covariance[t * k * k..(t + 1) * k * k];
+            let predicted = neumaier_sum(loading.iter().zip(mean_slice).map(|(&g, &s)| g * s))
+                .map_err(map_err)?;
+            let residual = y - predicted;
+            total.add(residual * residual).map_err(map_err)?;
+            let loading_slice = loading.as_slice();
+            let cov_term = neumaier_sum(loading_slice.iter().enumerate().flat_map(|(i, &gi)| {
+                loading_slice
+                    .iter()
+                    .enumerate()
+                    .map(move |(l, &gl)| gi * gl * cov_slice[i * k + l])
+            }))
+            .map_err(map_err)?;
+            total.add(cov_term).map_err(map_err)?;
+        }
+        let variance = ensure_finite_computation(
+            total.get_total().map_err(map_err)? / f64::from(count),
+            FINITE_ERROR,
+        )?;
         if variance < -1e-10 {
-            return Err(Error::Internal("Negative EM measurement variance".into()));
+            return Err(Error::Computation(
+                "Negative EM measurement variance".into(),
+            ));
         }
         model.measurement_covariance[j * (fit.series + 1)] = variance.max(1e-8);
     }
@@ -273,7 +301,7 @@ fn maximize(
 
 pub(super) fn estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<Estimated> {
     try_estimate(spec, v)?
-        .ok_or_else(|| Error::Internal("Dynamic factor EM exceeded its iteration budget".into()))
+        .ok_or_else(|| Error::Computation("Dynamic factor EM exceeded its iteration budget".into()))
 }
 
 // Replays distinguish exhausted iterations from a numerical failure.
@@ -321,7 +349,7 @@ pub(super) fn try_estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<
         let improvement =
             (next.log_likelihood - fit.log_likelihood) / (1. + fit.log_likelihood.abs());
         if improvement < -1e-9 {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "EM decreased the observed likelihood".into(),
             ));
         }
@@ -341,4 +369,126 @@ pub(super) fn try_estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::factors::FactorSeries;
+
+    #[test]
+    fn noiseless_large_scale_series_keeps_variance_nonnegative() {
+        let spec = DynamicFactorSpec {
+            series: vec![FactorSeries {
+                name: "x".into(),
+                aggregation: FactorAggregation::Monthly,
+            }],
+            releases: vec![],
+            first_month: 0,
+            last_month: 5,
+            cutoff: 0,
+            factors: 1,
+            max_iterations: 1,
+            tolerance: 1e-4,
+        };
+        let states = [0.3, 0.7, 1.1, 1.3, 1.7, 2.3];
+        let z: Vec<Option<f64>> = states.iter().map(|&s| Some(1e5 * s)).collect();
+        let k = 2;
+        let mut smoothed_mean = vec![0.0; states.len() * k];
+        for (t, &s) in states.iter().enumerate() {
+            smoothed_mean[t * k] = s;
+            smoothed_mean[t * k + 1] = s;
+        }
+        let fit = KalmanFit {
+            periods: states.len(),
+            states: k,
+            series: 1,
+            observed: states.len(),
+            log_likelihood: 0.0,
+            predicted_mean: vec![],
+            predicted_covariance: vec![],
+            filtered_mean: vec![],
+            filtered_covariance: vec![],
+            smoothed_mean,
+            smoothed_covariance: vec![0.0; states.len() * k * k],
+            forecast_mean: vec![],
+            forecast_covariance: vec![],
+        };
+        let mut model = system(&spec);
+        let mut slopes = DMatrix::zeros(1, 1);
+        maximize(&spec, &z, &fit, &mut model, &mut slopes).unwrap();
+        assert!((slopes[(0, 0)] - 1e5).abs() < 1e-8);
+        assert_eq!(model.measurement_covariance[0], 1e-8);
+    }
+
+    #[test]
+    fn maximize_variance_matches_weighted_multifactor_hand_reference() {
+        // r = 2 factors, Average aggregation (3 lags, weights [1/3, 1/3, 1/3]), k = 6.
+        // Observed at t = 0 (y = 6) and t = 1 (y = 9); t = 2 is missing with sentinel covariance.
+        // Exact hand derivation: normal = [[4, 1], [1, 4]], right = [6, 9], beta = [1, 2],
+        // sum[(y - beta' W s_hat)^2 + beta' W P W' beta] = (25 + 14) + (49 + 5) = 93, variance = 46.5.
+        let spec = DynamicFactorSpec {
+            series: vec![FactorSeries {
+                name: "q".into(),
+                aggregation: FactorAggregation::Average,
+            }],
+            releases: vec![],
+            first_month: 0,
+            last_month: 2,
+            cutoff: 0,
+            factors: 2,
+            max_iterations: 1,
+            tolerance: 1e-4,
+        };
+        let k = 6;
+        let mut smoothed_mean = vec![0.0; 3 * k];
+        smoothed_mean[0] = 3.0;
+        smoothed_mean[k + 1] = 3.0;
+        let mut smoothed_covariance = vec![0.0; 3 * k * k];
+        let set_sym = |buf: &mut [f64], t: usize, i: usize, j: usize, v: f64| {
+            buf[t * k * k + i * k + j] = v;
+            buf[t * k * k + j * k + i] = v;
+        };
+        set_sym(&mut smoothed_covariance, 0, 0, 0, 9.0);
+        set_sym(&mut smoothed_covariance, 0, 1, 1, 9.0);
+        set_sym(&mut smoothed_covariance, 0, 0, 1, 4.5);
+        set_sym(&mut smoothed_covariance, 0, 2, 2, 9.0);
+        set_sym(&mut smoothed_covariance, 0, 5, 5, 9.0);
+        set_sym(&mut smoothed_covariance, 0, 2, 5, 4.5);
+        set_sym(&mut smoothed_covariance, 1, 0, 0, 9.0);
+        set_sym(&mut smoothed_covariance, 1, 3, 3, 9.0);
+        set_sym(&mut smoothed_covariance, 2, 0, 0, 1e9);
+        // Positive lag-1 variances on missing t = 2 keep the AR(1) transition denominator nonzero
+        // without entering the measurement equation (since y[2] is None).
+        set_sym(&mut smoothed_covariance, 2, 2, 2, 9.0);
+        set_sym(&mut smoothed_covariance, 2, 3, 3, 9.0);
+        let fit = KalmanFit {
+            periods: 3,
+            states: k,
+            series: 1,
+            observed: 2,
+            log_likelihood: 0.0,
+            predicted_mean: vec![],
+            predicted_covariance: vec![],
+            filtered_mean: vec![],
+            filtered_covariance: vec![],
+            smoothed_mean,
+            smoothed_covariance,
+            forecast_mean: vec![],
+            forecast_covariance: vec![],
+        };
+        let mut model = system(&spec);
+        let mut slopes = DMatrix::zeros(1, 2);
+        maximize(
+            &spec,
+            &[Some(6.0), Some(9.0), None],
+            &fit,
+            &mut model,
+            &mut slopes,
+        )
+        .unwrap();
+        assert!((slopes[(0, 0)] - 1.0).abs() < 1e-13);
+        assert!((slopes[(0, 1)] - 2.0).abs() < 1e-13);
+        assert!((model.measurement_covariance[0] - 46.5).abs() < 1e-12);
+    }
 }

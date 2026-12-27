@@ -3,8 +3,10 @@
 use std::sync::OnceLock;
 
 use crate::{
-    Covariance, DidFit, DidSpec, FeFit, FeSpec, GmmFit, GmmSpec, GmmWeighting, InstrumentTest,
-    IvFit, IvSpec, PanelIndex, RdFit, RdSpec, anderson_rubin, did, fixed_effects, gmm, iv, rd,
+    Covariance, DidFit, DidSpec, DynamicPanelSpec, FeFit, FeSpec, ForecastBootstrap, GmmFit,
+    GmmSpec, GmmWeighting, InstrumentTest, IvFit, IvSpec, LocalProjectionSpec, PanelIndex,
+    PanelProjectionSpec, ProjectionRow, ProjectionSpec, RdFit, RdSpec, SampleRow, SampleSpec,
+    anderson_rubin, did, fixed_effects, gmm, iv, rd,
 };
 use finstack_quant_core::Result;
 
@@ -100,4 +102,109 @@ pub(super) fn rd_fit() -> Result<RdFit> {
         None,
         &rd_spec(),
     )
+}
+
+pub(crate) fn dynamic_panel_example() -> DynamicPanelSpec {
+    let mut spec = DynamicPanelSpec {
+        entities: vec![],
+        periods: vec![],
+        x: vec![],
+        y: vec![],
+        names: vec!["growth".into()],
+        min_lag: 2,
+        max_lag: 4,
+        two_step: true,
+    };
+    for f in 1..=12 {
+        let mut y = 0.;
+        for t in 1..=6 {
+            let x = f64::from((t * t + 7 * f * t + 5 * f) % 17 - 8);
+            y = y / 2. + x / 4. + f64::from(f + (t * t * f + 3 * f * f * t + 9 * t) % 13 - 6);
+            spec.entities.push(f);
+            spec.periods.push(t);
+            spec.x.push(x);
+            spec.y.push(y);
+        }
+    }
+    spec
+}
+
+pub(crate) fn sample_example() -> SampleSpec {
+    SampleSpec {
+        names: vec!["sales".into()],
+        units: vec!["USD".into()],
+        peers: vec!["A".into()],
+        data_cutoff: 30,
+        as_of: 32,
+        lag: 1,
+        lead: 1,
+        rows: vec![
+            SampleRow {
+                id: "r2".into(),
+                entity: "A".into(),
+                period: 2,
+                period_end: 30,
+                available: 32,
+                revision: 1,
+                values: vec![Some(12.)],
+            },
+            SampleRow {
+                id: "r1".into(),
+                entity: "A".into(),
+                period: 1,
+                period_end: 15,
+                available: 16,
+                revision: 1,
+                values: vec![Some(10.)],
+            },
+        ],
+    }
+}
+
+pub(crate) fn local_projection_example() -> LocalProjectionSpec {
+    LocalProjectionSpec {
+        rows: [1., 3., 4., 5., 2., 6., 1., 8., 4., 2., 7., 3.]
+            .into_iter()
+            .enumerate()
+            .map(|(i, outcome)| ProjectionRow {
+                period: i as i32,
+                outcome,
+                shock: ((i * 5) % 7) as f64 - 3.,
+                controls: vec![],
+                instrument: None,
+                state: None,
+            })
+            .collect(),
+        spec: ProjectionSpec {
+            horizons: vec![0, 1],
+            lags: 1,
+            cumulative: false,
+            level: 0.95,
+            bandwidth: 1,
+            bootstrap: Some(ForecastBootstrap {
+                seed: 42,
+                replications: 99,
+                block_length: 2,
+            }),
+            identification: None,
+        },
+    }
+}
+
+pub(crate) fn panel_projection_example() -> PanelProjectionSpec {
+    let spec = local_projection_example();
+    let mut rows = spec.rows.clone();
+    rows.extend(spec.rows.into_iter().map(|mut row| {
+        row.outcome += 20. + f64::from(row.period % 3);
+        row
+    }));
+    let entities = rows
+        .iter()
+        .map(|row| i32::from(row.outcome > 10.))
+        .collect();
+    PanelProjectionSpec {
+        rows,
+        entities,
+        spec: spec.spec,
+    }
 }

@@ -103,7 +103,7 @@ pub(super) fn vecm<'py>(py: Python<'py>, spec: &Bound<'py, PyDict>) -> PyResult<
 #[pyfunction]
 pub(super) fn vecm_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "VecmFit", econ::VecmFit::to_table)
 }
@@ -112,7 +112,7 @@ pub(super) fn vecm_table(
 #[pyfunction]
 pub(super) fn news_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "NewsFit", econ::NewsFit::to_table)
 }
@@ -121,7 +121,7 @@ pub(super) fn news_table(
 #[pyfunction]
 pub(super) fn dynamic_factor_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -135,7 +135,7 @@ pub(super) fn dynamic_factor_table(
 #[pyfunction]
 pub(super) fn dcc_scores_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "DccFit", econ::DccFit::to_scores_table)
 }

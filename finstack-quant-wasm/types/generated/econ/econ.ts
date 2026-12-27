@@ -99,10 +99,6 @@ export type DistributionFamily = "normal" | "student_t";
  */
 export type FactorAggregation = "monthly" | "stock" | "sum" | "average" | "growth";
 /**
- * Frequency of the fiscal ordinal grid used to calculate forecast horizons.
- */
-export type ForecastFrequency = "quarterly" | "monthly";
-/**
  * Loss used to compare pairs of predictions on their common sample.
  */
 export type ForecastLoss = "absolute" | "squared";
@@ -1571,10 +1567,6 @@ export interface ChowTest {
  */
 export interface Combination {
   /**
-   * Combine full predictive samples by their probability masses. Defaults to false.
-   */
-  distribution?: boolean;
-  /**
    * Rule for the point estimate and, when requested, the empirical mixture.
    */
   method: CombinationMethod;
@@ -2478,6 +2470,8 @@ export interface DecompositionSpec {
 export interface IoSpec {
   /**
    * Change in primary cost per unit output, in decimals relative to unit prices.
+   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+   * unit prices (net subsidy exceeding 100%).
    */
   cost_shock?: number[] | null;
   /**
@@ -2499,6 +2493,7 @@ export interface IoSpec {
   /**
    * Fixed gross output changes by sector in table units. These replace the
    * corresponding demand equations. Supply no demand shock for fixed sectors.
+   * Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
    */
   fixed_output_change?: {
     [k: string]: number;
@@ -2532,6 +2527,8 @@ export interface IoSpec {
   sectors: string[];
   /**
    * Additive tax wedge per unit output, in decimals. Omission means zero.
+   * Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+   * unit prices (net subsidy exceeding 100%).
    */
   tax_shock?: number[] | null;
   /**
@@ -3483,7 +3480,7 @@ export interface EconomySpec {
   variables: string[];
 }
 /**
- * Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+ * Directional regression estimates and evidence for each matched sample, including Holm step-down adjusted_p_value across each group's available tests. Unverified depths suppress inference.
  */
 export interface EncompassingFit {
   /**
@@ -3508,6 +3505,10 @@ export interface EncompassingGroup {
  * Incremental value of one challenger after allowing constant bias in the baseline.
  */
 export interface EncompassingTest {
+  /**
+   * Holm step-down probability across this group's available tests, absent when `p_value` is absent.
+   */
+  adjusted_p_value?: number | null;
   /**
    * Model whose actual-minus-forecast error is the response.
    */
@@ -3538,7 +3539,7 @@ export interface EncompassingTest {
   unavailable?: string | null;
 }
 /**
- * Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
+ * Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.
  */
 export interface EncompassingSpec {
   /**
@@ -3566,10 +3567,6 @@ export interface ForecastEvaluationSpec {
    * Frozen attempts, possibly empty. Missing models remain visible as exclusions.
    */
   forecasts: ForecastPoint[];
-  /**
-   * Fiscal grid, quarterly by default.
-   */
-  frequency?: ForecastFrequency;
   /**
    * Loss function for paired comparisons. Defaults to absolute error.
    */
@@ -3730,7 +3727,7 @@ export interface ForecastSchedule {
    */
   origin_end: number;
   /**
-   * Target fiscal ordinal on the calendar specified by frequency.
+   * Target fiscal ordinal on the issuer's consecutive integer calendar.
    */
   period: number;
   /**
@@ -4355,6 +4352,8 @@ export interface EvaluateSurvivalFit {
   observed?: number | null;
   /**
    * Delete-issuer jackknife standard error of cumulative incidence.
+   * Withheld alongside `auc_se` when the full-sample or any delete-issuer
+   * replicate lacks a defined AUC (missing target exits or controls).
    */
   observed_se?: number | null;
   /**
@@ -5857,10 +5856,6 @@ export interface ForecastEvaluation {
    */
   excluded: number;
   /**
-   * Frequency of the fiscal grid.
-   */
-  frequency: ForecastFrequency;
-  /**
    * Loss used in every pairwise comparison.
    */
   loss: ForecastLoss;
@@ -7059,47 +7054,13 @@ export interface LinearSpec {
  */
 export interface LocalProjectionSpec {
   /**
-   * Which horizons, lag controls and confidence bands to estimate.
-   */
-  options: ProjectionOptions;
-  /**
    * Distinct dates in any order, with consistent instrument, state and control columns.
    */
   rows: ProjectionRow[];
-}
-/**
- * Horizon grid, conditioning and uncertainty for a local projection.
- */
-export interface ProjectionOptions {
   /**
-   * Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+   * Which horizons, lag controls and confidence bands to estimate.
    */
-  bandwidth: number;
-  /**
-   * Circular blocks of calendar dates for simultaneous bands. Use more than the largest
-   * horizon and at most half the date range as the block length.
-   */
-  bootstrap?: ForecastBootstrap | null;
-  /**
-   * Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
-   */
-  cumulative: boolean;
-  /**
-   * Unique nonnegative horizons in calendar periods. Zero includes impact.
-   */
-  horizons: number[];
-  /**
-   * Caller-supplied justification for external identification. Omit for associations.
-   */
-  identification?: string | null;
-  /**
-   * Number of consecutive past periods of the outcome and shock to control for.
-   */
-  lags: number;
-  /**
-   * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
-   */
-  level: number;
+  spec: ProjectionSpec;
 }
 /**
  * One dated observation. Use the same sampling frequency and measurement units throughout.
@@ -7129,6 +7090,40 @@ export interface ProjectionRow {
    * Observable state at this date. If set throughout, split by the state one period earlier.
    */
   state?: boolean | null;
+}
+/**
+ * Horizon grid, conditioning and uncertainty for a local projection.
+ */
+export interface ProjectionSpec {
+  /**
+   * Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+   */
+  bandwidth: number;
+  /**
+   * Circular blocks of calendar dates for simultaneous bands. Use more than the largest
+   * horizon and at most half the date range as the block length.
+   */
+  bootstrap?: ForecastBootstrap | null;
+  /**
+   * Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
+   */
+  cumulative: boolean;
+  /**
+   * Unique nonnegative horizons in calendar periods. Zero includes impact.
+   */
+  horizons: number[];
+  /**
+   * Caller-supplied justification for external identification. Omit for associations.
+   */
+  identification?: string | null;
+  /**
+   * Number of consecutive past periods of the outcome and shock to control for.
+   */
+  lags: number;
+  /**
+   * Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
+   */
+  level: number;
 }
 /**
  * Log odds coefficients, event probabilities, log likelihood and optional standard errors.
@@ -8037,13 +8032,13 @@ export interface PanelProjectionSpec {
    */
   entities: number[];
   /**
-   * Which horizons, lag controls and confidence bands to estimate.
-   */
-  options: ProjectionOptions;
-  /**
    * Distinct entity-period observations in any order, with consistent columns.
    */
   rows: ProjectionRow[];
+  /**
+   * Which horizons, lag controls and confidence bands to estimate.
+   */
+  spec: ProjectionSpec;
 }
 /**
  * Training means and scales, loadings, scores, residuals and retained variance.
@@ -8565,13 +8560,13 @@ export interface ProjectionFit {
    */
   instrumented: boolean;
   /**
-   * Analysis settings, including any external identification assumption.
-   */
-  options: ProjectionOptions;
-  /**
    * Responses with their own dated estimation samples.
    */
   responses: ProjectionResponse[];
+  /**
+   * Analysis settings, including any external identification assumption.
+   */
+  spec: ProjectionSpec;
 }
 /**
  * One response conditional on a horizon and optional pre-shock state.

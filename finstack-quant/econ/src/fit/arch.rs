@@ -1,4 +1,4 @@
-use crate::{check_workspace, scaled_levels};
+use crate::{check_workspace, scale::scaled_levels};
 use finstack_quant_core::{
     Error, Result,
     math::{special_functions::chi_squared_survival, stats::LeastSquares},

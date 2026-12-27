@@ -15,11 +15,12 @@ function vector(actual, expected) {
   expected.forEach((value, i) => close(actual[i], value));
 }
 
-function rejects(kind, call) {
+function rejects(kind, call, pattern) {
   try {
     call();
   } catch (error) {
     if (error.kind !== kind) throw error;
+    if (pattern && !pattern.test(error.message)) throw error;
     return;
   }
   throw new Error(`Expected a ${kind} error`);
@@ -237,7 +238,7 @@ export const econCases = {
     equal(econ.schema.validate('conditional_var_fit.schema.json', varFit).length, 0);
 
     const combSpec = {
-      combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2, distribution: true },
+      combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2 },
       history: [
         { decision: 10, actual: 3, forecasts: [4, 5] },
         { decision: 20, actual: 3, forecasts: [4, 5] },
@@ -371,6 +372,13 @@ export const econCases = {
       })
     );
     rejects('invalid_type', () => econ.evaluateForecasts([]));
+    for (const frequency of ['quarterly', 'monthly']) {
+      rejects(
+        'validation',
+        () => econ.evaluateForecasts({ ...spec, frequency }),
+        /unknown field `frequency`/
+      );
+    }
   },
 
   'named forecast models, reversed losses and exact calendar overlap'(econ) {

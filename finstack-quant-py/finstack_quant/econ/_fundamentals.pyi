@@ -214,6 +214,8 @@ def mixed_effects_table(fit: MixedEffectsFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``MixedEffectsFit`` schema.
 

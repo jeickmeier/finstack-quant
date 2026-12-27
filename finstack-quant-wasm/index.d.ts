@@ -3503,8 +3503,8 @@ export interface EconNamespace {
   readonly predictPenalized: typeof wasm.predictPenalized;
   /**
    * Test whether residuals from one forecast contain information from another.
-   * @param spec - Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
-   * @returns Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+   * @param spec - Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.
+   * @returns Directional regression estimates and evidence for each matched sample, including Holm step-down `adjusted_p_value` across each group's available tests. Unverified depths suppress inference.
    * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
    */
   readonly encompassing: typeof wasm.encompassing;
@@ -3762,12 +3762,12 @@ export interface EconNamespace {
    */
   readonly penalizedTable: typeof wasm.penalizedTable;
   /**
-   * Tabulate forecast encompassing tests with Holm-adjusted p-values.
+   * Tabulate forecast encompassing tests: one row per group and ordered model pair.
    *
    * Free-function twin of Python `econ.encompassing_table` (Rust `EncompassingFit::to_table`).
    * @param fit - `EncompassingFit` returned by `encompassing`.
    * @returns `TableEnvelope` with one row per group and model pair: `group`, `baseline`, `challenger`, `intercept`, `slope`, `std_error`, `p_value`, `adjusted_p_value` (Holm within the group) and `unavailable`.
-   * @throws Error - Throws if `fit` does not match the `EncompassingFit` schema or a probability lies outside [0, 1].
+   * @throws Error - Throws if `fit` does not match the `EncompassingFit` schema.
    */
   readonly encompassingTable: typeof wasm.encompassingTable;
   /**
@@ -3949,7 +3949,7 @@ export interface EconNamespace {
   readonly conditionalVarTable: typeof wasm.conditionalVarTable;
   /**
    * Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
-   * @param spec - Combination rule (`equal` or `inverse_mse`, window length, distribution flag), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
+   * @param spec - Combination rule (`equal` or `inverse_mse`, window length), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
    * @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
    * @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
    */
@@ -4002,7 +4002,7 @@ export interface EconNamespace {
   readonly explainForecast: typeof wasm.explainForecast;
   /**
    * Compare scheduled forecasts from named models using the same decisions and realized outcomes.
-   * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a quarterly (default) or monthly schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
+   * @param spec - Two or more ordered model names (unique, nonblank, excluding "__proto__"), a consecutive integer fiscal schedule, predictions and actual releases. Use fiscal period ordinals and days since 1970-01-01 for dates including origin_end, period_end and as_of. Issue by the cutoff before the decision. Forward decisions must fall on or before origin_end. Supply a value in target units or a failure reason. Keep crossed true if retaining only the median of crossed forecasts. For inference supply base_period before origin, base_id of the matching release in actuals available by issue and steps equal to target period minus base_period. Select first or latest (default) release and absolute (default) or squared loss. Optional moving-block bootstrap takes a seed, at least two replications and a positive block length in periods.
    * @returns Scheduled coverage, exclusions, source rows, quantile scores, calibration tests, pairwise comparisons and equal-issuer cohort summaries. Errors are forecast minus actual. A negative Diebold–Mariano loss difference favours the first model. Bartlett covariance includes calendar lags through tested_depth minus one. Nowcasts, post-close estimates and samples without a common verified depth receive descriptive scores only.
    * @throws Error - Throws for invalid schedule keys, model names, dates, predictions, inconsistent depth or release references, duplicate releases, malformed intervals, nonfinite values or arithmetic overflow.
    */

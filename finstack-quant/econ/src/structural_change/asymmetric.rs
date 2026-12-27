@@ -73,8 +73,8 @@ fn signed_spec(spec: &ArdlSpec) -> ArdlSpec {
 
 type Matrix = BTreeMap<i32, Vec<f64>>;
 
-pub(crate) fn signed_sums(x: &Matrix, start: i32) -> Result<Matrix> {
-    let mut rows = x.range(start..);
+pub(crate) fn signed_sums(x: &Matrix, start: i32, end: i32) -> Result<Matrix> {
+    let mut rows = x.range(start..=end);
     let (&first, mut previous) = rows
         .next()
         .ok_or_else(|| Error::Validation("Missing NARDL driver history".into()))?;
@@ -146,16 +146,12 @@ pub(crate) fn select_nardl(
         .0;
     let width = spec.names.len();
     check_workspace(x.len().saturating_mul(width.saturating_add(12)))?;
-    let history: Matrix = x
-        .range(start..=*last)
-        .map(|(&t, row)| (t, row.clone()))
-        .collect();
-    if history.values().any(|r| r.len() != width) || !history.contains_key(last) {
+    if x.range(start..=*last).any(|(_, r)| r.len() != width) || !x.contains_key(last) {
         return Err(Error::Validation(
             "NARDL requires all named drivers through the last outcome quarter".into(),
         ));
     }
-    let sums = signed_sums(&history, start)?;
+    let sums = signed_sums(x, start, *last)?;
     ardl::select(&signed_spec(spec), y, &sums, start)
 }
 
@@ -171,16 +167,13 @@ fn report(spec: &ArdlSpec, selection: ardl::Selection, horizon: usize) -> Result
     let ar = &equation.coefficients[1..=order.p];
     let adjustment = neumaier_sum([1.].into_iter().chain(ar.iter().map(|a| -a)))?;
     let scale = neumaier_sum(ar.iter().map(|a| a.abs()).chain([1.]))?;
-    if width
-        .saturating_mul(horizon.saturating_add(1))
-        .saturating_mul(order.p.max(1))
-        .saturating_add(equation.rank.saturating_pow(3))
-        > 1_000_000_000
-    {
-        return Err(Error::Validation(
-            "NARDL responses exceed work budget".into(),
-        ));
-    }
+    crate::checks::check_work(
+        width
+            .saturating_mul(horizon.saturating_add(1))
+            .saturating_mul(order.p.max(1))
+            .saturating_add(equation.rank.saturating_pow(3)),
+        "NARDL responses",
+    )?;
     let mut responses = Vec::with_capacity(width);
     for (j, name) in spec.names.iter().enumerate() {
         let mut positive = Vec::new();
@@ -294,29 +287,4 @@ pub fn nardl(spec: &NardlSpec) -> Result<NardlFit> {
         .collect();
     let selection = select_nardl(&spec.dynamics, &y, &x, spec.periods[0])?;
     report(&spec.dynamics, selection, spec.horizon)
-}
-
-pub(crate) fn nardl_example() -> NardlSpec {
-    NardlSpec {
-        periods: (0..16).collect(),
-        x: [
-            2., 4., 3., 6., 2., 3., 4., 3., 1., 4., 3., 5., 3., 4., 7., 5.,
-        ]
-        .into_iter()
-        .map(|x| vec![x])
-        .collect(),
-        y: [
-            3., 5., 4., 6., 4., 3., 5., 4., 2., 4., 4., 6., 4., 4., 7., 5.,
-        ]
-        .into_iter()
-        .map(Some)
-        .collect(),
-        dynamics: ArdlSpec {
-            names: vec!["cost".into()],
-            seasonal: false,
-            orders: vec![crate::ArdlOrder { p: 1, q: 1 }],
-            start: None,
-        },
-        horizon: 4,
-    }
 }

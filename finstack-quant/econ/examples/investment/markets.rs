@@ -322,7 +322,7 @@ pub(super) fn macro_view(
                     controls: Vec::new(),
                 })
                 .collect(),
-            options: econ::ProjectionOptions {
+            spec: econ::ProjectionSpec {
                 horizons: vec![0, 3, 6, 12],
                 lags: 1,
                 cumulative: false,

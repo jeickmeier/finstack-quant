@@ -1,6 +1,6 @@
 //! Point-in-time data, borrower forecasting and evaluation adapters.
 
-use super::input::py_to_serde;
+use super::input::{estimate, py_to_serde};
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -14,9 +14,7 @@ pub(super) fn sample<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::SampleSpec = py_to_serde(py, spec, "SampleSpec")?;
-    let sample = py.detach(|| econ::sample(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &sample)
+    estimate(py, spec, "SampleSpec", econ::sample)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "ardl")]
@@ -59,20 +57,16 @@ pub(super) fn nowcast<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::NowcastSpec = py_to_serde(py, spec, "NowcastSpec")?;
-    let fit = py.detach(|| econ::nowcast(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "NowcastSpec", econ::nowcast)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "nowcast_table")]
 #[pyfunction]
 pub(super) fn nowcast_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    let fit: econ::NowcastFit = py_to_serde(py, fit, "NowcastFit")?;
-    let table = fit.to_table().map_err(core_to_py)?;
-    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    super::input::table(py, fit, "NowcastFit", econ::NowcastFit::to_table)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "conditional_var")]
@@ -81,11 +75,7 @@ pub(super) fn conditional_var<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::ConditionalVarSpec = py_to_serde(py, spec, "ConditionalVarSpec")?;
-    let fit = py
-        .detach(|| econ::conditional_var(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "ConditionalVarSpec", econ::conditional_var)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "splice_drivers")]
@@ -94,9 +84,7 @@ pub(super) fn splice_drivers<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::DriverSpliceSpec = py_to_serde(py, spec, "DriverSpliceSpec")?;
-    let rows = econ::splice_drivers(&spec).map_err(core_to_py)?;
-    serde_to_py(py, &rows)
+    estimate(py, spec, "DriverSpliceSpec", econ::splice_drivers)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "combine_forecasts")]
@@ -105,11 +93,7 @@ pub(super) fn combine_forecasts<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::CombinationSpec = py_to_serde(py, spec, "CombinationSpec")?;
-    let result = py
-        .detach(|| econ::combine_forecasts(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, spec, "CombinationSpec", econ::combine_forecasts)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "simulate_ardl")]
@@ -118,11 +102,7 @@ pub(super) fn simulate_ardl<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::ArdlSimulationSpec = py_to_serde(py, spec, "ArdlSimulationSpec")?;
-    let sim = py
-        .detach(|| econ::simulate_ardl(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &sim)
+    estimate(py, spec, "ArdlSimulationSpec", econ::simulate_ardl)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "explain_forecast")]
@@ -131,11 +111,7 @@ pub(super) fn explain_forecast<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::ExplanationSpec = py_to_serde(py, spec, "ExplanationSpec")?;
-    let result = py
-        .detach(|| econ::explain_forecast(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, spec, "ExplanationSpec", econ::explain_forecast)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "evaluate_forecasts")]
@@ -144,11 +120,7 @@ pub(super) fn evaluate_forecasts<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::ForecastEvaluationSpec = py_to_serde(py, spec, "ForecastEvaluationSpec")?;
-    let result = py
-        .detach(|| econ::evaluate_forecasts(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, spec, "ForecastEvaluationSpec", econ::evaluate_forecasts)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "evaluate_events")]
@@ -157,18 +129,14 @@ pub(super) fn evaluate_events<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::EventEvaluationSpec = py_to_serde(py, spec, "EventEvaluationSpec")?;
-    let result = py
-        .detach(|| econ::evaluate_events(&spec))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, spec, "EventEvaluationSpec", econ::evaluate_events)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "conditional_var_table")]
 #[pyfunction]
 pub(super) fn conditional_var_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -182,7 +150,7 @@ pub(super) fn conditional_var_table(
 #[pyfunction]
 pub(super) fn ardl_simulation_table(
     py: Python<'_>,
-    simulation: &Bound<'_, PyAny>,
+    simulation: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -196,7 +164,7 @@ pub(super) fn ardl_simulation_table(
 #[pyfunction]
 pub(super) fn forecast_scores_table(
     py: Python<'_>,
-    evaluation: &Bound<'_, PyAny>,
+    evaluation: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -210,7 +178,7 @@ pub(super) fn forecast_scores_table(
 #[pyfunction]
 pub(super) fn forecast_errors_table(
     py: Python<'_>,
-    evaluation: &Bound<'_, PyAny>,
+    evaluation: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -224,7 +192,7 @@ pub(super) fn forecast_errors_table(
 #[pyfunction]
 pub(super) fn event_reviews_table(
     py: Python<'_>,
-    evaluation: &Bound<'_, PyAny>,
+    evaluation: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -238,7 +206,7 @@ pub(super) fn event_reviews_table(
 #[pyfunction]
 pub(super) fn explain_forecast_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,

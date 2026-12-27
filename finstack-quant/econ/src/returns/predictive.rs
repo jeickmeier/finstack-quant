@@ -6,6 +6,7 @@
 
 use crate::{
     check_names, check_workspace,
+    checks::map_core_numeric,
     regression::{inference::quadratic, linear::negligible_residual},
 };
 use finstack_quant_core::math::elementary;
@@ -14,8 +15,8 @@ use finstack_quant_core::{
     math::{
         linalg::{BoundedSvd, SvdOptions, rows_of},
         special_functions::chi_squared_survival,
-        stats::LeastSquares,
-        summation::neumaier_sum,
+        stats::{LeastSquares, mean},
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -126,16 +127,8 @@ fn validate(spec: &PredictiveSpec) -> Result<()> {
             .saturating_add(h)
             .saturating_add(elementary::cbrt(n as f64) as usize),
     );
-    if visits > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Predictive regression exceeds the work limit".into(),
-        ));
-    }
+    crate::checks::check_work(visits, "Predictive regression")?;
     Ok(())
-}
-
-fn average(x: &[f64]) -> Result<f64> {
-    Ok(neumaier_sum(x.iter().copied())? / x.len() as f64)
 }
 
 // Apply the same scale to both losses before squaring. Each benchmark residual
@@ -197,12 +190,21 @@ fn correction(x: &DMatrix<f64>, errors: &[f64], bandwidth: usize) -> Result<Opti
 
 // K-period rolling sums. Keep the single-lag instrument for identification
 // and the overlapping instrument sums for the covariance calculation.
-fn aggregate(x: &DMatrix<f64>, count: usize, h: usize) -> DMatrix<f64> {
-    let mut sums = DMatrix::zeros(count, x.ncols());
+fn aggregate(x: &DMatrix<f64>, count: usize, h: usize) -> Result<DMatrix<f64>> {
+    let map_sum = |err| map_core_numeric("IVX aggregated predictor sum overflowed", err);
+    let cols = x.ncols();
+    let mut accumulators = vec![NeumaierAccumulator::new(); count * cols];
     for lag in 0..h {
-        sums += x.rows(lag, count);
+        let block = x.rows(lag, count);
+        for (acc, &value) in accumulators.iter_mut().zip(block.iter()) {
+            acc.add(value).map_err(map_sum)?;
+        }
     }
-    sums
+    let values = accumulators
+        .into_iter()
+        .map(|acc| acc.get_total().map_err(map_sum))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(DMatrix::from_vec(count, cols, values))
 }
 
 fn ivx(
@@ -228,12 +230,16 @@ fn ivx(
             z[(i, j)] = result.rho * z[(i - 1, j)] + (x[(i, j)] - x[(i - 1, j)]);
         }
     }
-    let mut xb = aggregate(&x, m, spec.horizon);
+    let mut xb = aggregate(&x, m, spec.horizon)?;
     for mut col in xb.column_iter_mut() {
-        let center = average(col.as_slice())?;
+        let center = mean(col.as_slice())
+            .map_err(|err| map_core_numeric("IVX predictor mean overflowed", err))?
+            .ok_or_else(|| Error::Validation("Empty IVX predictor sample".into()))?;
         col.add_scalar_mut(-center);
     }
-    let center = average(sums)?;
+    let center = mean(sums)
+        .map_err(|err| map_core_numeric("IVX return mean overflowed", err))?
+        .ok_or_else(|| Error::Validation("Empty IVX return sample".into()))?;
     let y = DVector::from_iterator(m, sums.iter().map(|r| r - center));
     let lag = z.rows(0, m);
     let cross = lag.tr_mul(&xb);
@@ -250,7 +256,7 @@ fn ivx(
     }
     let beta = &map * lag.tr_mul(&y);
     if beta.iter().any(|v| !v.is_finite()) {
-        return Err(Error::Internal("Nonfinite IVX coefficients".into()));
+        return Err(Error::Computation("Nonfinite IVX coefficients".into()));
     }
     result.coefficients = beta.as_slice().to_vec();
     if negligible_residual(one.residuals(), &spec.returns, true) {
@@ -262,10 +268,12 @@ fn ivx(
         return Ok(());
     };
     let variance = neumaier_sum(one.residuals().iter().map(|u| u * u))? / n as f64;
-    let mut zk = aggregate(&z, m, spec.horizon);
+    let mut zk = aggregate(&z, m, spec.horizon)?;
     let mut means = DVector::zeros(p);
     for (j, mut col) in zk.column_iter_mut().enumerate() {
-        means[j] = average(col.as_slice())?;
+        means[j] = mean(col.as_slice())
+            .map_err(|err| map_core_numeric("IVX instrument mean overflowed", err))?
+            .ok_or_else(|| Error::Validation("Empty IVX instrument sample".into()))?;
         col.add_scalar_mut(-means[j]);
     }
     // Center before taking cross products to avoid subtracting two large
@@ -341,9 +349,10 @@ pub fn predictive(spec: &PredictiveSpec) -> Result<PredictiveFit> {
         let anchor = completed[0];
         let benchmark =
             anchor + neumaier_sum(completed.iter().map(|y| y - anchor))? / training as f64;
-        bounds.push(
-            8. * f64::EPSILON * (operands[t] + average(&operands[..training])? + anchor.abs()),
-        );
+        let avg_operand = mean(&operands[..training])
+            .map_err(|err| map_core_numeric("Predictive operand mean overflowed", err))?
+            .ok_or_else(|| Error::Validation("Empty predictive training sample".into()))?;
+        bounds.push(8. * f64::EPSILON * (operands[t] + avg_operand + anchor.abs()));
         hits += usize::from(actual.partial_cmp(&0.) == forecast.partial_cmp(&0.));
         forecasts.push(PredictiveOrigin {
             origin: spec.periods[t],
@@ -379,30 +388,10 @@ pub fn predictive(spec: &PredictiveSpec) -> Result<PredictiveFit> {
     Ok(result)
 }
 
-pub(crate) fn predictive_example() -> PredictiveSpec {
-    let mut a = 0;
-    let mut b = 0;
-    PredictiveSpec {
-        names: vec!["spread".into(), "yield".into()],
-        periods: (0..=48).collect(),
-        x: (0..=48)
-            .map(|i| {
-                a += (i * 5) % 13 - 6;
-                b += (i * 7) % 17 - 8;
-                vec![a as f64, b as f64]
-            })
-            .collect(),
-        returns: (1..=48)
-            .map(|i| ((i * 23) % 37 - 18) as f64 / 100.)
-            .collect(),
-        horizon: 3,
-        first_forecast: 24,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::finance::predictive_example;
     #[test]
     fn matches_r_ivx_and_expanding_ols() -> Result<()> {
         let mut spec = predictive_example();
@@ -511,6 +500,14 @@ mod tests {
         );
         spec.periods[10] += 1;
         assert!(predictive(&spec).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn aggregate_compensates_catastrophic_cancellation() -> Result<()> {
+        let x = DMatrix::from_column_slice(3, 1, &[1.0e16, 1.0, -1.0e16]);
+        let summed = aggregate(&x, 1, 3)?;
+        assert_eq!(summed[(0, 0)], 1.0);
         Ok(())
     }
 }

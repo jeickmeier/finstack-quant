@@ -4,7 +4,7 @@
 
 use crate::{
     GarchFit, GarchSpec, VolatilityDistribution, VolatilitySpec, check_names, check_workspace,
-    garch, optimize::minimize, volatility::simplex_optimum,
+    checks::map_core_numeric, garch, optimize::minimize, volatility::simplex_optimum,
 };
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
@@ -13,12 +13,15 @@ use finstack_quant_core::{
         linalg::{covariance_pair_correlation, sample_and_ledoit_wolf_covariance},
         random::{Pcg64Rng, path_stream},
         special_functions::student_t_inv_cdf,
-        summation::NeumaierAccumulator,
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use nalgebra::{DMatrix, DVector};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// Upper bound on estimation, forecast and holdout work for scalar DCC models.
+const MAX_DCC_WORK: usize = 100_000_000;
 
 /// Compare fixed-parameter, updating one-step forecasts on later returns.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -130,7 +133,7 @@ fn invalid() -> Error {
     Error::Validation("Correlation estimation requires finite, positive definite matrices".into())
 }
 
-fn normalize(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
+fn to_correlation(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let k = q.nrows();
     if k != q.ncols() || q.iter().any(|v| !v.is_finite()) {
         return Err(invalid());
@@ -186,9 +189,8 @@ fn loss(matrix: &DMatrix<f64>, z: &DVector<f64>) -> Result<f64> {
     let chol = positive_definite(matrix)?;
     // Use the same log implementation on native and WASM. The likelihood
     // gradient is a small difference of these sums.
-    let log_root = (0..z.len())
-        .map(|i| elementary::log(chol.l_dirty()[(i, i)]))
-        .sum::<f64>();
+    let log_root = neumaier_sum((0..z.len()).map(|i| elementary::log(chol.l_dirty()[(i, i)])))
+        .map_err(|err| map_core_numeric("DCC log-determinant sum overflowed", err))?;
     let value = log_root + 0.5 * z.dot(&chol.solve(z));
     value.is_finite().then_some(value).ok_or_else(invalid)
 }
@@ -218,7 +220,7 @@ impl Equation {
         let mut sum = NeumaierAccumulator::default();
         for obs in z.column_iter() {
             let shock = obs.into_owned();
-            sum.add(0.5 * shock.norm_squared() - loss(&normalize(&q)?, &shock)?)?;
+            sum.add(0.5 * shock.norm_squared() - loss(&to_correlation(&q)?, &shock)?)?;
             self.update(&mut q, &shock);
         }
         Ok((sum.get_total()?, q))
@@ -281,7 +283,7 @@ impl Equation {
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(eq, iterations, _)| (eq, iterations))
             .ok_or_else(|| {
-                Error::Internal("DCC likelihood has no verified feasible optimum".into())
+                Error::Computation("DCC likelihood has no verified feasible optimum".into())
             })
     }
 }
@@ -298,7 +300,7 @@ impl State {
             return Err(invalid());
         }
         let sd = self.h.map(f64::sqrt);
-        Ok(normalize(&self.q)?.component_mul(&(&sd * sd.transpose())))
+        Ok(to_correlation(&self.q)?.component_mul(&(&sd * sd.transpose())))
     }
 
     fn update(&mut self, eq: &Equation, margins: &[GarchFit], shock: &DVector<f64>) -> Result<()> {
@@ -320,18 +322,32 @@ impl State {
         let mut expected = vec![DMatrix::zeros(k, k); forecast.horizon];
         expected[0] = self.covariance()?;
         if forecast.horizon > 1 {
+            let map_sum = |err| map_core_numeric("DCC forecast covariance sum overflowed", err);
+            let mut accumulators =
+                vec![vec![NeumaierAccumulator::new(); k * k]; forecast.horizon - 1];
+            let sim_scale = forecast.simulations as f64;
             for path in 0..forecast.simulations {
                 let mut rng = Pcg64Rng::new(u64::from(forecast.seed), path_stream(path as u64));
                 let mut state = self.clone();
                 let mut draws = DVector::zeros(k);
-                for result in &mut expected[1..] {
+                for step in &mut accumulators {
                     for value in draws.iter_mut() {
                         *value = rng.normal(0., 1.)?;
                     }
-                    let shock = positive_definite(&normalize(&state.q)?)?.l() * &draws;
+                    let shock = positive_definite(&to_correlation(&state.q)?)?.l() * &draws;
                     state.update(eq, margins, &shock)?;
-                    *result += state.covariance()? / forecast.simulations as f64;
+                    let cov = state.covariance()?;
+                    for (acc, &value) in step.iter_mut().zip(cov.as_slice()) {
+                        acc.add(value / sim_scale).map_err(map_sum)?;
+                    }
                 }
+            }
+            for (dest, step) in expected[1..].iter_mut().zip(accumulators) {
+                let values = step
+                    .into_iter()
+                    .map(|acc| acc.get_total().map_err(map_sum))
+                    .collect::<Result<Vec<_>>>()?;
+                *dest = DMatrix::from_vec(k, k, values);
             }
         }
         expected
@@ -340,7 +356,7 @@ impl State {
             .map(|(i, covariance)| {
                 positive_definite(&covariance)?;
                 // Symmetric matrices have identical row- and column-major serialization.
-                let correlation = normalize(&covariance)?.as_slice().to_vec();
+                let correlation = to_correlation(&covariance)?.as_slice().to_vec();
                 Ok(DccForecast {
                     period: origin + (i + 1) as i32,
                     covariance: covariance.as_slice().to_vec(),
@@ -504,7 +520,7 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
         .saturating_mul(k)
         .saturating_add(holdout.saturating_mul(n))
         .saturating_mul(square);
-    if work > 100_000_000 {
+    if work > MAX_DCC_WORK {
         return Err(Error::Validation("DCC work budget exceeded".into()));
     }
     let origin = spec.periods[n - 1];
@@ -542,39 +558,10 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
     })
 }
 
-pub(crate) fn dcc_example() -> DccSpec {
-    let credit = [
-        2, 1, -2, 4, 3, 5, 2, 1, -3, -4, 1, 3, -2, 2, 1, -1, 5, -2, 2, 1, -2, 5, 4, 3,
-    ];
-    let stocks = [
-        1, 2, -3, 2, 2, 3, 2, 1, 2, 5, -1, -1, 3, -1, -1, 1, -4, -1, 3, 1, -2, 3, 2, -1,
-    ];
-    DccSpec {
-        names: vec!["credit".into(), "stocks".into()],
-        frequency: "monthly".into(),
-        periods: (1..=24).collect(),
-        returns: credit
-            .into_iter()
-            .zip(stocks)
-            .map(|(x, y)| vec![f64::from(x) / 100., f64::from(y) / 100.])
-            .collect(),
-        marginal: GarchSpec::default(),
-        constant: false,
-        forecast: VolatilitySpec {
-            horizon: 1,
-            seed: 42,
-            simulations: 99,
-        },
-        evaluation: Some(DccEvaluationSpec {
-            holdout: 3,
-            decay: 0.94,
-        }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::finance::dcc_example;
     use crate::{GarchModel, volatility_forecast};
 
     fn observations() -> Vec<f64> {
@@ -785,20 +772,34 @@ mod tests {
     #[test]
     fn normalize_handles_extreme_scales_and_strict_score_rejects_singular_psd() {
         let q_huge = DMatrix::from_row_slice(2, 2, &[1.0e200, 0.5e200, 0.5e200, 1.0e200]);
-        let r_huge = normalize(&q_huge).expect("huge scale diagonal normalization succeeds");
+        let r_huge = to_correlation(&q_huge).expect("huge scale diagonal normalization succeeds");
         assert!((r_huge[(0, 1)] - 0.5).abs() < 1e-14);
 
         let q_tiny = DMatrix::from_row_slice(2, 2, &[1.0e-200, -0.5e-200, -0.5e-200, 1.0e-200]);
-        let r_tiny = normalize(&q_tiny).expect("tiny scale diagonal normalization succeeds");
+        let r_tiny = to_correlation(&q_tiny).expect("tiny scale diagonal normalization succeeds");
         assert!((r_tiny[(0, 1)] + 0.5).abs() < 1e-14);
 
         let q_mixed = DMatrix::from_row_slice(2, 2, &[1.0e200, 0.5, 0.5, 1.0e-200]);
-        let r_mixed = normalize(&q_mixed).expect("mixed scale diagonal normalization succeeds");
+        let r_mixed =
+            to_correlation(&q_mixed).expect("mixed scale diagonal normalization succeeds");
         assert!((r_mixed[(0, 1)] - 0.5).abs() < 1e-14);
 
         // Rank-1 singular PSD covariance passes PSD validation but must fail strict scoring.
         let singular_psd = DMatrix::from_row_slice(2, 2, &[1.0, 1.0, 1.0, 1.0]);
         let err = DVector::from_vec(vec![0.1, -0.1]);
         assert!(score(&singular_psd, &err).is_err());
+    }
+
+    #[test]
+    fn loss_compensates_cancelling_log_determinant_terms() -> Result<()> {
+        // 2^512 and 2^-512 are exact IEEE 754 reciprocals, so
+        // 0.5 * (log(2^512) + log(4) + log(2^-512)) == ln(2) exactly.
+        let hi = 1.340_780_792_994_259_7e154_f64;
+        let lo = 1.0 / hi;
+        let matrix = DMatrix::from_diagonal(&DVector::from_vec(vec![hi, 4.0, lo]));
+        let z = DVector::zeros(3);
+        let value = loss(&matrix, &z)?;
+        assert!((value - std::f64::consts::LN_2).abs() <= 4.0 * f64::EPSILON);
+        Ok(())
     }
 }

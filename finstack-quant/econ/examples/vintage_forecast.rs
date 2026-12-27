@@ -4,9 +4,9 @@
 //! before observing the target. The final release is reserved for scoring.
 use finstack_quant_core::dates::{days_since_epoch, parse_iso_date};
 use finstack_quant_econ::{
-    ArimaSpec, ForecastActual, ForecastEvaluationSpec, ForecastFrequency, ForecastLoss,
-    ForecastPoint, ForecastSchedule, KalmanSpec, ReleasePolicy, VarSpec, arima, evaluate_forecasts,
-    kalman, select_lags, var,
+    ArimaSpec, ForecastActual, ForecastEvaluationSpec, ForecastLoss, ForecastPoint,
+    ForecastSchedule, KalmanSpec, ReleasePolicy, VarSpec, arima, evaluate_forecasts, kalman,
+    select_lags, var,
 };
 use serde::Deserialize;
 
@@ -91,7 +91,6 @@ fn score(
     }
     let report = evaluate_forecasts(&ForecastEvaluationSpec {
         as_of: days[3],
-        frequency: ForecastFrequency::Monthly,
         policy: ReleasePolicy::First,
         models: vec!["AR(1)".into(), "VAR".into(), "Kalman".into()],
         loss: ForecastLoss::Absolute,

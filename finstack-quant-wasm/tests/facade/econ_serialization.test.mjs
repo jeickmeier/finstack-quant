@@ -7,28 +7,128 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
-test('Econ plain fit schemas contain only closed records, including nested definitions', () => {
-  const path = new URL(
-    '../../../finstack-quant/econ/tests/golden/investment_methods.json',
-    import.meta.url
-  );
-  const cases = JSON.parse(readFileSync(path, 'utf8'));
-  for (const name of new Set(cases.map(({ output }) => output))) {
-    // Traverse local definitions once, without following recursive references.
-    const pending = [econ.schema.get(name)];
-    while (pending.length) {
-      const schema = pending.pop();
-      const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-      if (types.includes('object') || Object.hasOwn(schema, 'additionalProperties')) {
-        assert.equal(schema.additionalProperties, false, `${name} needs a keyed serializer`);
-        assert.ok(!Object.hasOwn(schema.properties ?? {}, '__proto__'), name);
-      }
-      if (schema.$ref) assert.ok(schema.$ref.startsWith('#/'), `${name} needs a bundled schema`);
-      for (const [key, value] of Object.entries(schema)) {
-        if (key !== 'examples' && value && typeof value === 'object') pending.push(value);
+// Output schemas whose open-map fields have been audited for `__proto__` safety.
+// Keys are exact schema filenames; values list every permitted open-map JSON Pointer.
+const OPEN_MAP_ALLOWLIST = new Map([
+  [
+    'event_evaluation.schema.json',
+    {
+      pointers: ['#/properties/grades', '#/properties/segments', '#/properties/vintages'],
+      // Protected by keyed_result (JSON.parse) in finstack-quant-wasm/src/api/econ/evaluation.rs:11-14,177.
+    },
+  ],
+  [
+    'joint_metric_test.schema.json',
+    {
+      pointers: ['#/$defs/JointMetricSpec/properties/null_values'],
+      // Protected by keyed_result (JSON.parse) in finstack-quant-wasm/src/api/econ/research.rs:75.
+    },
+  ],
+  [
+    'forecast_evaluation.schema.json',
+    {
+      pointers: [
+        '#/$defs/ForecastCohort/properties/crossings',
+        '#/$defs/ForecastCohort/properties/intervals',
+        '#/$defs/ForecastCohort/properties/quantiles',
+        '#/$defs/ForecastSummary/properties/scores',
+      ],
+      // Serialized via to_js_value; safe because all map keys come from spec.models
+      // (ForecastCohort in finstack-quant/econ/src/evaluation/cohorts.rs:168-178 and
+      // ForecastSummary.scores in finstack-quant/econ/src/evaluation/scoring.rs:597-602),
+      // and index_models rejects "__proto__" in
+      // finstack-quant/econ/src/evaluation/forecast.rs:240-253.
+    },
+  ],
+  [
+    'ardl_simulation.schema.json',
+    {
+      pointers: ['#/$defs/PredictiveDistribution/properties/failures'],
+      // Serialized via to_js_value; keys are internal error strings ("nonfinite simulated
+      // target" or e.to_string()) in finstack-quant/econ/src/forecast/simulation.rs:342-345.
+    },
+  ],
+]);
+
+function inspectSchema(rootSchema, name) {
+  const openMaps = [];
+  const visit = (node, pointer) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => visit(item, `${pointer}/${index}`));
+      return;
+    }
+    const types = Array.isArray(node.type) ? node.type : [node.type];
+    const isObject =
+      types.includes('object') ||
+      Object.hasOwn(node, 'properties') ||
+      Object.hasOwn(node, 'patternProperties') ||
+      Object.hasOwn(node, 'additionalProperties');
+    if (isObject) {
+      assert.ok(!Object.hasOwn(node.properties ?? {}, '__proto__'), `${name} at ${pointer}`);
+      if (node.additionalProperties !== false) {
+        openMaps.push(pointer);
       }
     }
+    if (node.$ref) {
+      assert.ok(node.$ref.startsWith('#/'), `${name} needs a bundled schema`);
+    }
+    for (const mapKey of ['properties', 'patternProperties', '$defs', 'definitions']) {
+      const child = node[mapKey];
+      if (child && typeof child === 'object' && !Array.isArray(child)) {
+        for (const [key, value] of Object.entries(child)) {
+          visit(value, `${pointer}/${mapKey}/${key}`);
+        }
+      }
+    }
+    if (
+      node.additionalProperties &&
+      typeof node.additionalProperties === 'object' &&
+      !Array.isArray(node.additionalProperties)
+    ) {
+      visit(node.additionalProperties, `${pointer}/additionalProperties`);
+    }
+    for (const key of ['items', 'not', 'if', 'then', 'else']) {
+      if (node[key] && typeof node[key] === 'object') {
+        visit(node[key], `${pointer}/${key}`);
+      }
+    }
+    for (const key of ['prefixItems', 'anyOf', 'oneOf', 'allOf']) {
+      if (Array.isArray(node[key])) {
+        visit(node[key], `${pointer}/${key}`);
+      }
+    }
+  };
+  visit(rootSchema, '#');
+  return openMaps.sort();
+}
+
+test('Econ output schemas contain only closed records except the audited 4-schema allowlist', () => {
+  const outputs = econ.schema.index().artifacts.filter((entry) => entry.kind === 'output');
+  assert.ok(outputs.length > 0);
+  const seenOpen = new Map();
+  for (const entry of outputs) {
+    const name = entry.path.split('/').pop();
+    const openMaps = inspectSchema(econ.schema.get(name), name);
+    if (openMaps.length > 0) {
+      const allowed = OPEN_MAP_ALLOWLIST.get(name);
+      assert.ok(
+        allowed,
+        `Unlisted open-map output schema ${name}: ${openMaps.join(', ')} (use keyed_result or audit and allowlist)`
+      );
+      assert.deepEqual(
+        openMaps,
+        [...allowed.pointers].sort(),
+        `${name} open-map pointers drifted from allowlist`
+      );
+      seenOpen.set(name, openMaps);
+    }
   }
+  assert.deepEqual(
+    [...seenOpen.keys()].sort(),
+    [...OPEN_MAP_ALLOWLIST.keys()].sort(),
+    'allowlist must match the live open-map output schemas exactly'
+  );
 });
 
 test('Econ keeps numeric and inherited labels on ordinary event group objects', () => {

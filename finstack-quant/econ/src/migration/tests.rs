@@ -1,5 +1,8 @@
 use super::*;
 use crate::RiskPopulation;
+use crate::schema::credit::{
+    evaluate_migration_example, migration_example, predict_migration_example,
+};
 use finstack_quant_core::Result;
 
 // MASS 7.3-65 polr estimates, independent compound probabilities
@@ -78,6 +81,8 @@ fn recovers_ordered_latent_scores_with_a_null_predictor() -> Result<()> {
         });
     }
     let fit = migration(&s)?;
+    // Asymptotic Fisher-information SEs at n=3000 (Python quadrature over x0 ~ N(0,1))
+    // are (0.0268, 0.0217, 0.0211, 0.0348, 0.0386), so 0.15 spans ~3.9–7.1 SE around DGP truth.
     for (&estimate, target) in fit
         .coefficients
         .iter()

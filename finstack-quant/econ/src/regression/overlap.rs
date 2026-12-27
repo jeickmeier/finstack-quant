@@ -1,7 +1,7 @@
 //! Score-overlap separation check shared across discrete-choice regression estimators.
 
 use finstack_quant_core::math::stats::{DesignOptions, PreparedDesign};
-use finstack_quant_core::{Error, InputError, NonFiniteKind, Result};
+use finstack_quant_core::{Error, Result};
 
 /// Verify full score overlap by projecting the all-ones vector onto the
 /// orthogonal complement of the supplied score columns without an intercept.
@@ -13,12 +13,7 @@ pub(crate) fn require_score_overlap(scores: &[f64], width: usize, message: &str)
     if width == 0 || !scores.len().is_multiple_of(width) || scores.is_empty() {
         return Err(Error::Validation(message.into()));
     }
-    if let Some(&bad) = scores.iter().find(|v| !v.is_finite()) {
-        return Err(InputError::NonFiniteValue {
-            kind: NonFiniteKind::classify(bad),
-        }
-        .into());
-    }
+    crate::checks::check_finite(scores)?;
     let n = scores.len() / width;
     let design = match PreparedDesign::new(scores, n, width, None, DesignOptions::core_ols(false)) {
         Ok(prepared) => prepared,
@@ -28,7 +23,7 @@ pub(crate) fn require_score_overlap(scores: &[f64], width: usize, message: &str)
     let ones = vec![1.0; n];
     let projection = design.project_residuals(&ones)?;
     if projection.residuals.iter().any(|&r| !r.is_finite()) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Separation projection produced non-finite residual".into(),
         ));
     }
@@ -79,8 +74,8 @@ mod tests {
             ));
         }
 
-        // Non-finite inputs propagate as InputError rather than separation Validation.
+        // Non-finite inputs return Error::Validation via check_finite.
         let err = require_score_overlap(&[f64::NAN, 1.0], 1, "separated").unwrap_err();
-        assert!(matches!(err, Error::Input(_)), "got {err:?}");
+        assert!(matches!(err, Error::Validation(_)), "got {err:?}");
     }
 }

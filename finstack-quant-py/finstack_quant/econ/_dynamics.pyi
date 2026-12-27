@@ -475,6 +475,8 @@ def vecm_table(fit: VecmFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``VecmFit`` schema, the forecasts are not
         whole rows of the series, or a series is named ``step``.
@@ -512,6 +514,8 @@ def news_table(fit: NewsFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``NewsFit`` schema.
 
@@ -546,6 +550,8 @@ def dynamic_factor_table(fit: DynamicFactorFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``DynamicFactorFit`` schema, the identifiers
         are not whole months of the series, or a series is named ``month``.
@@ -582,6 +588,8 @@ def dcc_scores_table(fit: DccFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``DccFit`` schema or a loss is nonfinite.
 

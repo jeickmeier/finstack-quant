@@ -229,7 +229,7 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
     if sd > noise {
         let ir = avg / sd;
         if !ir.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Date mean information ratio is unrepresentable".into(),
             ));
         }
@@ -247,7 +247,7 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
     };
     let v = cov[column][column];
     if !v.is_finite() || v < 0.0 {
-        return Err(Error::Internal("Date mean variance is invalid".into()));
+        return Err(Error::Computation("Date mean variance is invalid".into()));
     }
     let se = v.sqrt();
     let se_noise = noise / (values.len() as f64).sqrt();
@@ -258,7 +258,7 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
     let critical = fit.critical;
     let (z, lower, upper) = (avg / se, avg - critical * se, avg + critical * se);
     if !z.is_finite() || !lower.is_finite() || !upper.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Date mean inference is unrepresentable".into(),
         ));
     }
@@ -351,6 +351,28 @@ fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDa
     })
 }
 
+fn summarize_field(
+    dates: &[SignalDate],
+    horizon: usize,
+    kernel: HacKernel,
+    spec: &SignalSpec,
+    field: impl Fn(&SignalDate) -> Option<f64>,
+) -> Result<DateMean> {
+    let (times, values): (Vec<_>, Vec<_>) = dates
+        .iter()
+        .filter_map(|d| Some((i64::from(d.period), field(d)?)))
+        .unzip();
+    let fit = inference(
+        &times,
+        &[&values],
+        horizon,
+        kernel,
+        spec.bandwidth,
+        spec.level,
+    )?;
+    summary(&values, &fit, 0)
+}
+
 fn signal_delay(
     rows: &[&ForwardRow],
     column: usize,
@@ -362,29 +384,14 @@ fn signal_delay(
         .chunk_by(|a, b| a.period == b.period)
         .map(|s| signal_date(s, column, spec.quantiles))
         .collect::<Result<Vec<_>>>()?;
-    let summarize = |field: &dyn Fn(&SignalDate) -> Option<f64>| {
-        let (times, values): (Vec<_>, Vec<_>) = dates
-            .iter()
-            .filter_map(|d| Some((i64::from(d.period), field(d)?)))
-            .unzip();
-        let fit = inference(
-            &times,
-            &[&values],
-            horizon,
-            kernel,
-            spec.bandwidth,
-            spec.level,
-        )?;
-        summary(&values, &fit, 0)
-    };
     let quantiles = (0..spec.quantiles)
-        .map(|q| summarize(&|d| d.quantiles[q]))
+        .map(|q| summarize_field(&dates, horizon, kernel, spec, |d| d.quantiles[q]))
         .collect::<Result<Vec<_>>>()?;
     Ok(SignalDelay {
         delay: rows[0].delay,
-        ic: summarize(&|d| d.ic)?,
-        rank_ic: summarize(&|d| d.rank_ic)?,
-        spread: summarize(&|d| d.spread)?,
+        ic: summarize_field(&dates, horizon, kernel, spec, |d| d.ic)?,
+        rank_ic: summarize_field(&dates, horizon, kernel, spec, |d| d.rank_ic)?,
+        spread: summarize_field(&dates, horizon, kernel, spec, |d| d.spread)?,
         quantiles,
         dates,
     })
@@ -620,7 +627,7 @@ pub(crate) fn summarize_premia(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::math::random::Pcg64Rng;
+    use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
 
     #[test]
     fn exact_gaps_control_date_support() -> Result<()> {
@@ -678,7 +685,7 @@ mod tests {
         let mut rejections = [0; 4];
         let mut power = [0; 4];
         for stream in 0..2000 {
-            let mut rng = Pcg64Rng::new(75006, stream);
+            let mut rng = Pcg64Rng::new(75006, path_stream(stream));
             for row in &mut request.returns {
                 row.value = Some(rng.normal(0., 0.01)?);
             }
@@ -707,6 +714,11 @@ mod tests {
             }
         }
         eprintln!("Signal null rejections {rejections:?}, shifted rejections {power:?}");
+        // At alpha=0.05 and n=2000 independent streams, Binomial(2000, 0.05) has
+        // E=100, SD=9.747; 65..=139 spans [-3.59 sigma, +4.00 sigma] (each tail < 6e-5).
+        // Under iid N(0, 0.01^2) returns the true spread is 0 with h-period overlapping
+        // SE ≈ h * 0.01 / sqrt(240) ≈ 0.000645 * h, so lower > -0.003 * h rejects a
+        // shifted negative null at ~4.65 SE (expect > 1800 / 2000 rejections).
         for i in 0..4 {
             assert!((65..=139).contains(&rejections[i]));
             assert!(power[i] > 1800);

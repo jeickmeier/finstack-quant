@@ -4,14 +4,15 @@ use std::sync::OnceLock;
 
 use super::series::SPREAD;
 use crate::{
-    AdfRegression, Alternative, ArchLmSpec, DeflatedSharpeSpec, DistributionFamily,
-    DistributionSpec, EngleGrangerSpec, FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit,
-    GarchSpec, HacKernel, HalfLifeSpec, JohansenSpec, JohansenTest, JointMetricSpec,
-    JointMetricTest, KpssRegression, KpssSpec, MetricValues, PValueAdjustment, ReturnRelease,
-    ReversionSpec, RiskModel, RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec, SelectionTest,
-    SignalRelease, SignalSpec, SpreadStudy, SpreadStudySpec, VolatilitySpec, WaldSpec,
+    AdfRegression, Alternative, ArchLmSpec, DccEvaluationSpec, DccSpec, DeflatedSharpeSpec,
+    DistributionFamily, DistributionSpec, EngleGrangerSpec, EventAsset, EventStudySpec,
+    FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit, GarchSpec, HacKernel, HalfLifeSpec,
+    JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest, KpssRegression, KpssSpec,
+    MetricValues, PValueAdjustment, PredictiveSpec, ReturnRelease, ReversionSpec, RiskModel,
+    RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec, SelectionTest, SignalRelease, SignalSpec,
+    SpreadStudy, SpreadStudySpec, VolatilitySpec, WaldSpec, checks::map_core_numeric,
 };
-use finstack_quant_core::Result;
+use finstack_quant_core::{Result, math::summation::neumaier_sum};
 
 pub(super) const RETURNS: [f64; 6] = [0.02, -0.01, 0.04, -0.03, 0.05, 0.01];
 pub(super) const X: [f64; 8] = [1., 2., 3., 4., 5., 6., 7., 8.];
@@ -41,19 +42,12 @@ pub(super) fn joint_fit() -> Result<JointMetricTest> {
         &data,
         |sample| {
             let n = RETURNS.len() as f64;
-            let active = sample
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|row| row[0] - row[1])
-                .sum::<f64>()
+            let map_sum = |err| map_core_numeric("Joint metric example sum overflowed", err);
+            let active = neumaier_sum(sample.as_chunks::<2>().0.iter().map(|row| row[0] - row[1]))
+                .map_err(map_sum)?
                 / n;
-            let fund = sample
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|row| row[0])
-                .sum::<f64>()
+            let fund = neumaier_sum(sample.as_chunks::<2>().0.iter().map(|row| row[0]))
+                .map_err(map_sum)?
                 / n;
             Ok(MetricValues::Named(
                 [("active".into(), active), ("fund".into(), fund)].into(),
@@ -287,6 +281,87 @@ pub(super) fn risk_replay_spec() -> RiskReplaySpec {
         window: 4,
         expanding: false,
         model: RiskModel::Historical,
+    }
+}
+
+pub(crate) fn dcc_example() -> DccSpec {
+    let credit = [
+        2, 1, -2, 4, 3, 5, 2, 1, -3, -4, 1, 3, -2, 2, 1, -1, 5, -2, 2, 1, -2, 5, 4, 3,
+    ];
+    let stocks = [
+        1, 2, -3, 2, 2, 3, 2, 1, 2, 5, -1, -1, 3, -1, -1, 1, -4, -1, 3, 1, -2, 3, 2, -1,
+    ];
+    DccSpec {
+        names: vec!["credit".into(), "stocks".into()],
+        frequency: "monthly".into(),
+        periods: (1..=24).collect(),
+        returns: credit
+            .into_iter()
+            .zip(stocks)
+            .map(|(x, y)| vec![f64::from(x) / 100., f64::from(y) / 100.])
+            .collect(),
+        marginal: GarchSpec::default(),
+        constant: false,
+        forecast: VolatilitySpec {
+            horizon: 1,
+            seed: 42,
+            simulations: 99,
+        },
+        evaluation: Some(DccEvaluationSpec {
+            holdout: 3,
+            decay: 0.94,
+        }),
+    }
+}
+
+pub(crate) fn event_study_example() -> EventStudySpec {
+    EventStudySpec {
+        sessions: (0..10).collect(),
+        market: vec![0., 0.01, -0.02, 0., 0.01, -0.01, 0., 0.01, 0., 0.],
+        assets: vec![
+            EventAsset {
+                issuer: "A".into(),
+                returns: vec![0., 0.02, -0.04, 0., 0.02, -0.02, 0.01, 0.04, 0.03, 0.]
+                    .into_iter()
+                    .map(Some)
+                    .collect(),
+                announcements: vec![7],
+            },
+            EventAsset {
+                issuer: "B".into(),
+                returns: vec![0., 0.01, -0.02, 0., 0.01, -0.01, 0., 0.02, -0.02, -0.01]
+                    .into_iter()
+                    .map(Some)
+                    .collect(),
+                announcements: vec![8],
+            },
+        ],
+        estimation: 5,
+        gap: 1,
+        before: 1,
+        after: 1,
+        level: 0.95,
+    }
+}
+
+pub(crate) fn predictive_example() -> PredictiveSpec {
+    let mut a = 0;
+    let mut b = 0;
+    PredictiveSpec {
+        names: vec!["spread".into(), "yield".into()],
+        periods: (0..=48).collect(),
+        x: (0..=48)
+            .map(|i| {
+                a += (i * 5) % 13 - 6;
+                b += (i * 7) % 17 - 8;
+                vec![a as f64, b as f64]
+            })
+            .collect(),
+        returns: (1..=48)
+            .map(|i| ((i * 23) % 37 - 18) as f64 / 100.)
+            .collect(),
+        horizon: 3,
+        first_forecast: 24,
     }
 }
 

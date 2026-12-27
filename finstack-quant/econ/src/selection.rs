@@ -118,7 +118,7 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
     let std_error = (variance / (n - 1.0)).sqrt();
     let statistic = (sharpe - threshold) / std_error;
     if !statistic.is_finite() || !std_error.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Deflated Sharpe arithmetic exceeds finite range".into(),
         ));
     }
@@ -137,7 +137,7 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
 }
 
 // The per-period Sharpe reported by `deflated_sharpe`: sample mean over the
-// divisor-N standard deviation, with the standardized residuals it used.
+// divisor-(N - 1) sample standard deviation, with the divisor-N standardized residuals it used.
 fn per_period_sharpe(returns: &[f64]) -> Result<(f64, Vec<f64>)> {
     let n = returns.len() as f64;
     let (ratio, residuals) = standardized_returns(returns)?;
@@ -294,7 +294,7 @@ fn stationary_se(x: &[f64], q: f64) -> Result<f64> {
     }
     let se = total.get_total()?.sqrt() / n;
     if !se.is_finite() || se <= 0.0 {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Unresolved stationary bootstrap variance".into(),
         ));
     }
@@ -309,6 +309,15 @@ struct Candidate {
     observed: f64,
     recenter: bool,
     se: Option<f64>,
+}
+
+fn validate_relative_se(relative: f64) -> Result<()> {
+    if !relative.is_finite() || relative <= 64.0 * f64::EPSILON {
+        return Err(Error::Computation(
+            "Unresolved stationary bootstrap dispersion".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn prepare(column: &mut [f64], restart: f64, spa: bool) -> Result<Candidate> {
@@ -329,9 +338,10 @@ fn prepare(column: &mut [f64], restart: f64, spa: bool) -> Result<Candidate> {
     let n = column.len() as f64;
     let (observed, scale, se) = if spa {
         let relative = stationary_se(column, 1.0 - restart)?;
+        validate_relative_se(relative)?;
         let se = unit * relative;
         if !se.is_finite() || se <= 0.0 {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Loss difference standard error out of range".into(),
             ));
         }
@@ -340,7 +350,7 @@ fn prepare(column: &mut [f64], restart: f64, spa: bool) -> Result<Candidate> {
         (difference * n.sqrt(), unit * n.sqrt(), None)
     };
     if !observed.is_finite() || !scale.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Loss statistic exceeds finite range".into(),
         ));
     }
@@ -430,7 +440,7 @@ fn compare_losses(
                 error + candidate.observed
             };
             if !value.is_finite() {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Bootstrap statistic exceeds finite range".into(),
                 ));
             }
@@ -488,5 +498,20 @@ mod tests {
         assert!(trial_std_dev(&RETURNS, 1).is_err());
         assert!(trial_std_dev(&RETURNS[..5], 2).is_err());
         assert!(trial_std_dev(&RETURNS[..6], 3).is_err());
+    }
+
+    #[test]
+    fn spa_rejects_unresolved_dispersion_before_bootstrap() {
+        for unresolved in [0.0, 64.0 * f64::EPSILON, f64::NAN, f64::INFINITY] {
+            let err = validate_relative_se(unresolved).unwrap_err();
+            assert!(matches!(err, Error::Computation(_)), "{err}");
+        }
+        assert!(validate_relative_se(65.0 * f64::EPSILON).is_ok());
+
+        let mut exact = vec![1.0, -1.0, 1.0, -1.0];
+        let err = prepare(&mut exact, 0.0, true)
+            .err()
+            .expect("zero q cancels");
+        assert!(matches!(err, Error::Computation(_)), "{err}");
     }
 }

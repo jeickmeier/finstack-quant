@@ -4,12 +4,15 @@
 //! Weighted least squares in moment space needs only thin singular value
 //! decompositions. No instrument projection matrix or normal inverse is formed.
 
-use crate::{check_finite, check_names, check_workspace, with_intercept_name};
+use crate::{
+    check_finite, check_names, check_workspace, checks::map_core_numeric, with_intercept_name,
+};
 use finstack_quant_core::{
     Error, ErrorKind, Result,
     math::{
         linalg::{BoundedSvd, RankCutoff, SvdOptions, rows_of, whitened_derivative_solve},
         special_functions::chi_squared_survival,
+        summation::neumaier_sum,
     },
 };
 use nalgebra::{DMatrix, DVector};
@@ -148,7 +151,9 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
     if spec.weighting == GmmWeighting::TwoStep {
         // Input columns are already scaled to unit maxima. Account for
         // cancellation among large fitted terms as well as the response.
-        let scale = y.amax().max(fit.beta.iter().map(|b| b.abs()).sum());
+        let beta_l1 = neumaier_sum(fit.beta.iter().map(|b| b.abs()))
+            .map_err(|err| map_core_numeric("GMM coefficient norm overflowed", err))?;
+        let scale = y.amax().max(beta_l1);
         if fit.errors.amax() <= 8.0 * f64::EPSILON * n as f64 * scale {
             return Err(Error::Validation(
                 "Two-step GMM needs residual variation in the initial 2SLS fit".into(),
@@ -162,7 +167,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
         let scaled = fit.beta[j];
         fit.beta[j] /= scale;
         if scaled != 0.0 && fit.beta[j] == 0.0 {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "GMM coefficient {j} underflowed in original regressor units"
             )));
         }
@@ -175,12 +180,14 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
         column.scale_mut(error);
     }
     let covariance = &influence * influence.transpose();
-    finite_internal(covariance.iter().chain(fit.beta.iter()))?;
+    for &value in covariance.iter().chain(fit.beta.iter()) {
+        crate::ensure_finite_computation(value, FINITE_ERROR)?;
+    }
     let mut std_errors = Vec::with_capacity(k);
     for j in 0..k {
         let variance = covariance[(j, j)];
         if variance == 0.0 && influence.row(j).iter().any(|x| *x != 0.0) {
-            return Err(Error::Internal("GMM covariance underflowed".into()));
+            return Err(Error::Computation("GMM covariance underflowed".into()));
         }
         std_errors.push(variance.sqrt());
     }
@@ -205,7 +212,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
         )
     } else {
         let j = n as f64 * fit.objective;
-        finite_internal([&j])?;
+        crate::ensure_finite_computation(j, FINITE_ERROR)?;
         (Some(j), Some(chi_squared_survival(j, df)?), None)
     };
     Ok(GmmFit {
@@ -226,14 +233,7 @@ pub fn gmm(x: &[f64], y: &[f64], instruments: &[f64], spec: &GmmSpec) -> Result<
     })
 }
 
-fn finite_internal<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
-    if values.into_iter().any(|x| !x.is_finite()) {
-        return Err(Error::Internal(
-            "Linear GMM arithmetic exceeded finite precision".into(),
-        ));
-    }
-    Ok(())
-}
+const FINITE_ERROR: &str = "Linear GMM arithmetic exceeded finite precision";
 
 fn normalize(matrix: &mut DMatrix<f64>, label: &str) -> Result<Vec<f64>> {
     let mut scales = Vec::with_capacity(matrix.ncols());
@@ -267,7 +267,9 @@ fn moment_map(
         for (mut row, &error) in weighted.row_iter_mut().zip(errors.iter()) {
             row.scale_mut(error / scale);
         }
-        finite_internal(weighted.iter())?;
+        for &value in weighted.iter() {
+            crate::ensure_finite_computation(value, FINITE_ERROR)?;
+        }
     }
     // Never rescale individual weighted columns here. In particular, an
     // indicator supported entirely on exactly fitted observations can have
@@ -307,7 +309,9 @@ fn moment_map(
         row.unscale_mut(root_n);
     }
     let map = (transform * z.transpose()) / scale;
-    finite_internal(map.iter())?;
+    for &value in map.iter() {
+        crate::ensure_finite_computation(value, FINITE_ERROR)?;
+    }
     Ok(map)
 }
 
@@ -320,7 +324,9 @@ struct LinearMoments {
 
 fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<LinearMoments> {
     let jacobian = &map * x;
-    finite_internal(jacobian.iter())?;
+    for &value in jacobian.iter() {
+        crate::ensure_finite_computation(value, FINITE_ERROR)?;
+    }
     // Include the scale of Z even when all cross-products vanish together.
     let derivative = whitened_derivative_solve(jacobian, &map, 8.0, x.nrows(), map.amax())
         .map_err(|err| {
@@ -335,7 +341,9 @@ fn solve(x: &DMatrix<f64>, y: &DVector<f64>, map: DMatrix<f64>) -> Result<Linear
     let beta = &derivative * y;
     let errors = y - x * &beta;
     let objective = (map * &errors).norm_squared();
-    finite_internal(beta.iter().chain(errors.iter()).chain([&objective]))?;
+    for &value in beta.iter().chain(errors.iter()).chain([&objective]) {
+        crate::ensure_finite_computation(value, FINITE_ERROR)?;
+    }
     Ok(LinearMoments {
         beta,
         errors,

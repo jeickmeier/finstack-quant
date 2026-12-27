@@ -8,9 +8,6 @@ mod ordered;
 
 use ordered::{check_history, check_scale, probability_mass};
 
-pub(crate) use evaluation::evaluate_migration_example;
-pub(crate) use ordered::{migration_example, predict_migration_example};
-
 pub use evaluation::{
     EvaluateMigrationFit, EvaluateMigrationSpec, MigrationOutcome, evaluate_migration,
 };

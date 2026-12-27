@@ -225,7 +225,7 @@ pub fn var(x: &[f64], spec: &VarSpec) -> Result<VarFit> {
     let fitted = x[width..]
         .iter()
         .zip(&innovations)
-        .map(|(&y, &e)| finite(y - e))
+        .map(|(&y, &e)| crate::ensure_finite_computation(y - e, FINITE_ERROR))
         .collect::<Result<_>>()?;
     let forecasts = forecast_path(
         &x[x.len() - width..],
@@ -419,15 +419,7 @@ fn validate(x: &[f64], spec: &VarSpec, analysis: bool) -> Result<usize> {
     Ok(n)
 }
 
-fn finite(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Internal(
-            "VAR result is outside the finite numeric range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "VAR result is outside the finite numeric range";
 
 fn singular() -> Error {
     Error::Validation("VAR requires positive definite innovation covariance in series order".into())
@@ -436,7 +428,8 @@ fn singular() -> Error {
 // Observations have passed validation. A nonfinite product in these paths
 // is a computation failure, even if detected by a summand input check.
 fn dynamics_sum(terms: impl Iterator<Item = f64>) -> Result<f64> {
-    neumaier_sum(terms).map_err(|error| Error::Internal(format!("VAR recursion failed: {error}")))
+    neumaier_sum(terms)
+        .map_err(|error| Error::Computation(format!("VAR recursion failed: {error}")))
 }
 
 pub(crate) fn scaled_innovation_covariance(
@@ -461,7 +454,7 @@ pub(crate) fn scaled_innovation_covariance(
                 .mul_scaled(scale_j)
                 .to_f64()?;
             if i == j && value == 0.0 {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "VAR innovation variance underflowed".into(),
                 ));
             }
@@ -513,7 +506,8 @@ pub(crate) fn companion_radius(beta: &[f64], covariance: &[f64], spec: &VarSpec)
     let sd = |j: usize| covariance[j * k + j].sqrt();
     for (i, equation) in beta.chunks_exact(width + first).enumerate() {
         for (j, &slope) in equation[first..].iter().enumerate() {
-            companion[(i, j)] = finite(slope * sd(j % k) / sd(i))?;
+            companion[(i, j)] =
+                crate::ensure_finite_computation(slope * sd(j % k) / sd(i), FINITE_ERROR)?;
         }
     }
     companion_eigenvalues(companion, k)
@@ -533,7 +527,7 @@ pub(crate) fn ar_radius(slopes: &[f64]) -> Result<f64> {
     check_workspace(p.saturating_mul(p).saturating_mul(4))?;
     let mut companion = DMatrix::zeros(p, p);
     for (j, &slope) in slopes.iter().enumerate() {
-        companion[(0, j)] = finite(slope)?;
+        companion[(0, j)] = crate::ensure_finite_computation(slope, FINITE_ERROR)?;
     }
     companion_eigenvalues(companion, 1)
 }
@@ -550,10 +544,13 @@ pub(crate) fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Re
         companion[(j, j - k)] = 1.0;
     }
     let schur = Schur::try_new(companion, f64::EPSILON, 1000 * width)
-        .ok_or_else(|| Error::Internal("VAR companion Schur decomposition failed".into()))?;
+        .ok_or_else(|| Error::Computation("VAR companion Schur decomposition failed".into()))?;
     let mut radius = 0.0_f64;
     for root in schur.complex_eigenvalues().iter() {
-        radius = radius.max(finite(elementary::hypot(root.re, root.im))?);
+        radius = radius.max(crate::ensure_finite_computation(
+            elementary::hypot(root.re, root.im),
+            FINITE_ERROR,
+        )?);
     }
     Ok(radius)
 }
@@ -697,7 +694,7 @@ fn exclusion_tests(
         let scales: Vec<_> = rows.row_iter().map(|row| row.amax()).collect();
         for (mut row, &scale) in rows.row_iter_mut().zip(&scales) {
             if scale == 0.0 {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Granger restriction has zero coefficient weight".into(),
                 ));
             }
@@ -705,7 +702,7 @@ fn exclusion_tests(
         }
         let factor = (&rows * rows.transpose())
             .cholesky()
-            .ok_or_else(|| Error::Internal("Granger restriction covariance lost rank".into()))?
+            .ok_or_else(|| Error::Computation("Granger restriction covariance lost rank".into()))?
             .l();
         for (response, equation) in beta.chunks_exact(terms).enumerate() {
             if response == cause {
@@ -715,8 +712,11 @@ fn exclusion_tests(
             let rhs = DVector::from_fn(p, |lag, _| equation[index(lag)] / scales[lag] / sigma);
             let standardized = factor
                 .solve_lower_triangular(&rhs)
-                .ok_or_else(|| Error::Internal("Granger triangular solve failed".into()))?;
-            let statistic = finite(standardized.norm_squared() / p as f64)?;
+                .ok_or_else(|| Error::Computation("Granger triangular solve failed".into()))?;
+            let statistic = crate::ensure_finite_computation(
+                standardized.norm_squared() / p as f64,
+                FINITE_ERROR,
+            )?;
             tests.push(GrangerTest {
                 cause,
                 response,
@@ -737,10 +737,14 @@ fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
     for response in irf.chunks_exact(k * k).take(spec.horizon) {
         // Norms retain small responses and avoid squaring large ones.
         for (norm, &value) in lengths.iter_mut().zip(response) {
-            *norm = finite(elementary::hypot(*norm, value))?;
+            *norm =
+                crate::ensure_finite_computation(elementary::hypot(*norm, value), FINITE_ERROR)?;
         }
         for row in lengths.chunks_exact(k) {
-            let norm = finite(row.iter().copied().fold(0.0, elementary::hypot))?;
+            let norm = crate::ensure_finite_computation(
+                row.iter().copied().fold(0.0, elementary::hypot),
+                FINITE_ERROR,
+            )?;
             if norm == 0.0 {
                 return Err(singular());
             }

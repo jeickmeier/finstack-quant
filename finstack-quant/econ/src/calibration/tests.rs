@@ -1,5 +1,8 @@
 //! References in tests/golden/calibration.R and tests/golden/calibration.py.
 use super::*;
+use crate::schema::evaluation::{
+    encompassing_example, model_confidence_set_example, recalibrate_example,
+};
 use crate::{ForecastActual, ForecastPoint};
 use finstack_quant_core::Result;
 
@@ -74,7 +77,7 @@ fn source_roundoff_cannot_identify_a_challenger_or_break_a_loss_tie() -> Result<
             fit.groups[0]
                 .tests
                 .iter()
-                .all(|t| t.slope.is_none() && t.p_value.is_none())
+                .all(|t| t.slope.is_none() && t.p_value.is_none() && t.adjusted_p_value.is_none())
         );
         for (i, points) in e.forecasts.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let a = 10. + 3. * i as f64;
@@ -148,13 +151,110 @@ fn ordered_pair_matches_independent_dense_bartlett_projection() -> Result<()> {
     assert!((test.slope.unwrap() - 0.4750830564784053).abs() < 1e-13);
     assert!((test.std_error.unwrap() - 0.10917052404709313).abs() < 1e-13);
     assert!((test.p_value.unwrap() - 0.002439525808238443).abs() < 1e-11);
+    // Independent dense Bartlett HAC + two-sided Student t(df=8) + Holm (m=6).
+    let expected_holm = [
+        0.0073185774247151,
+        0.0013423402557922,
+        0.0053654411429305,
+        0.9591708709529396,
+        0.0010212265666703,
+        0.9591708709529396,
+    ];
+    for (row, expected) in fit.groups[0].tests.iter().zip(expected_holm) {
+        assert!((row.adjusted_p_value.unwrap() - expected).abs() < 1e-11);
+    }
     spec.evaluation.forecasts[0].base_id = None;
     spec.evaluation.forecasts[0].base_period = None;
     let fit = encompassing(&spec)?;
     assert!(fit.groups[0].tests.iter().all(|t| t.p_value.is_none()
+        && t.adjusted_p_value.is_none()
         && t.std_error.is_none()
         && t.slope.is_some()
         && t.unavailable.is_some()));
+    Ok(())
+}
+
+#[test]
+fn encompassing_holm_adjusts_available_tests_per_group() -> Result<()> {
+    let mut spec = encompassing_example();
+    let e = &mut spec.evaluation;
+    // Group 0 ("Juniper"): shift flat = analyst + 1.0 on every origin so
+    // (analyst, flat) and (flat, analyst) lack variation (p_value = None) and
+    // must not inflate the Holm family size from m=4 to m=6.
+    let maple_actuals: Vec<_> = e
+        .actuals
+        .iter()
+        .map(|a| ForecastActual {
+            id: format!("m{}", a.period),
+            issuer: "Maple".into(),
+            ..a.clone()
+        })
+        .collect();
+    let maple_schedule: Vec<_> = e
+        .schedule
+        .iter()
+        .map(|s| crate::ForecastSchedule {
+            id: format!("maple-{}", s.id),
+            issuer: "Maple".into(),
+            ..s.clone()
+        })
+        .collect();
+    let mut maple_forecasts = Vec::with_capacity(e.forecasts.len());
+    for (i, row) in e.forecasts.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        let analyst = row[0].value.unwrap();
+        let flat_orig = row[2].value.unwrap();
+        row[2].value = Some(analyst + 1.0);
+        let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+        for (j, point) in row.iter().enumerate() {
+            let value = if j == 2 {
+                Some(flat_orig + sign)
+            } else {
+                point.value
+            };
+            maple_forecasts.push(ForecastPoint {
+                schedule_id: format!("maple-{}", point.schedule_id),
+                base_id: Some(format!("m{i}")),
+                value,
+                ..point.clone()
+            });
+        }
+    }
+    e.actuals.extend(maple_actuals);
+    e.schedule.extend(maple_schedule);
+    e.forecasts.extend(maple_forecasts);
+
+    let fit = encompassing(&spec)?;
+    assert_eq!(fit.groups.len(), 2);
+
+    // Independent dense Bartlett HAC + Student t(df=8) + Holm per group.
+    // Group 0 has m=4 available tests; Group 1 has m=6 independent tests.
+    let expected_g0 = [
+        Some(0.005365441142930472),
+        None,
+        Some(0.005365441142930472),
+        Some(0.005365441142930472),
+        None,
+        Some(0.005365441142930472),
+    ];
+    let expected_g1 = [
+        Some(0.0097581032329535),
+        Some(0.0209167797286722),
+        Some(0.0067068014286631),
+        Some(0.6796687797921801),
+        Some(0.0003850883085463),
+        Some(0.0280080547836008),
+    ];
+    for (group_idx, expected_group) in [expected_g0, expected_g1].into_iter().enumerate() {
+        for (test, expected) in fit.groups[group_idx].tests.iter().zip(expected_group) {
+            match expected {
+                Some(ref_p) => assert!((test.adjusted_p_value.unwrap() - ref_p).abs() < 1e-11),
+                None => {
+                    assert!(test.p_value.is_none());
+                    assert!(test.adjusted_p_value.is_none());
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -260,6 +360,126 @@ fn quantile_corrections_are_asymmetric_and_never_reorder_crossings() -> Result<(
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+struct LagArchiveFixture {
+    actuals: Vec<ForecastActual>,
+    archive: Vec<LagArchive>,
+}
+
+#[derive(serde::Deserialize)]
+struct LagArchive {
+    lag: usize,
+    submitted: Vec<LagSubmission>,
+    cases: Vec<LagCase>,
+    width: f64,
+    pinball: [f64; 2],
+}
+
+#[derive(serde::Deserialize)]
+struct LagSubmission {
+    id: String,
+    period: i32,
+    end: i32,
+    cutoff: i32,
+    base: String,
+    base_period: i32,
+    value: f64,
+}
+
+#[derive(serde::Deserialize)]
+struct LagCase {
+    count: usize,
+    id: String,
+    cutoff: i32,
+    delay: Option<(String, i32)>,
+    value: f64,
+    p10: f64,
+    p90: f64,
+}
+
+fn build_lag_archive_spec(
+    actuals: &[ForecastActual],
+    panel: &LagArchive,
+) -> (RecalibrateSpec, crate::ForecastEvaluationSpec) {
+    let mut spec = recalibrate_example();
+    let mut window = spec.archive.schedule[0].clone();
+    spec.archive.schedule.clear();
+    spec.archive.forecasts.clear();
+    spec.vintages.clear();
+    spec.window = 64;
+    spec.archive.actuals = actuals.to_vec();
+    let mut evaluation = spec.archive.clone();
+    evaluation.as_of = 20500;
+    // Evaluate paired submissions before and after interval calibration.
+    evaluation.models.push("submitted".into());
+    for item in &panel.submitted {
+        window.id.clone_from(&item.id);
+        window.target = "output".into();
+        window.unit = "decimal".into();
+        window.origin = item.period;
+        window.period = item.period;
+        window.origin_end = item.end;
+        window.period_end = item.end;
+        window.decision = item.end;
+        window.cutoff = item.cutoff;
+        spec.archive.schedule.push(window.clone());
+        spec.archive.forecasts.push(ForecastPoint {
+            schedule_id: item.id.clone(),
+            model: "analyst".into(),
+            issued: item.cutoff,
+            value: Some(item.value),
+            steps: Some(panel.lag),
+            base_id: Some(item.base.clone()),
+            base_period: Some(item.base_period),
+            ..ForecastPoint::default()
+        });
+        spec.vintages.push(CalibrationVintage {
+            schedule_id: item.id.clone(),
+            feeds: vec![CalibrationFeed {
+                name: "orders".into(),
+                months: [false; 3],
+                lag: panel.lag,
+            }],
+        });
+    }
+    (spec, evaluation)
+}
+
+fn replay_lag_case(
+    spec: &RecalibrateSpec,
+    evaluation: &mut crate::ForecastEvaluationSpec,
+    case: &LagCase,
+) -> Result<()> {
+    let mut request = spec.clone();
+    request.schedule_id.clone_from(&case.id);
+    request.vintages.truncate(case.count);
+    let archive = &mut request.archive;
+    archive.as_of = case.cutoff;
+    archive.schedule.truncate(case.count);
+    archive.forecasts.truncate(case.count);
+    archive.forecasts.last_mut().unwrap().value = Some(case.value);
+    if let Some((id, day)) = &case.delay {
+        archive
+            .actuals
+            .iter_mut()
+            .find(|r| r.id == *id)
+            .unwrap()
+            .available = *day;
+    }
+    evaluation
+        .schedule
+        .push(archive.schedule.last().unwrap().clone());
+    evaluation.forecasts.push(ForecastPoint {
+        model: "submitted".into(),
+        ..archive.forecasts.last().unwrap().clone()
+    });
+    let adjusted = recalibrate(&request)?.adjusted.unwrap();
+    assert!((adjusted.p10.unwrap() - case.p10).abs() < 1e-11);
+    assert!((adjusted.p90.unwrap() - case.p90).abs() < 1e-11);
+    evaluation.forecasts.push(adjusted);
+    Ok(())
+}
+
 // Recreate the lag-only Juniper cases at 11 closes. At the current cutoff
 // the delayed case has no prior-quarter release. Earlier forecast decisions
 // retain their original training history, always predicting with the same lag.
@@ -268,113 +488,13 @@ fn juniper_lag_only_recalibration_matches_independent_qr_replay() -> Result<()> 
     // Frozen independently using expanding NumPy SVD regressions, with
     // the first-release labels, holdout and type-7 quantiles of calibration.R.
     // All scores remain in decimal growth units (1e-11 covers QR roundoff).
-    #[derive(serde::Deserialize)]
-    struct Fixture {
-        actuals: Vec<ForecastActual>,
-        archive: Vec<Archive>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Archive {
-        lag: usize,
-        submitted: Vec<Submission>,
-        cases: Vec<Case>,
-        width: f64,
-        pinball: [f64; 2],
-    }
-    #[derive(serde::Deserialize)]
-    struct Submission {
-        id: String,
-        period: i32,
-        end: i32,
-        cutoff: i32,
-        base: String,
-        base_period: i32,
-        value: f64,
-    }
-    #[derive(serde::Deserialize)]
-    struct Case {
-        count: usize,
-        id: String,
-        cutoff: i32,
-        delay: Option<(String, i32)>,
-        value: f64,
-        p10: f64,
-        p90: f64,
-    }
-    let source: Fixture =
+    let source: LagArchiveFixture =
         serde_json::from_str(include_str!("../../tests/data/quarterly_lag_archive.json")).unwrap();
     assert_eq!(source.archive.len(), 2);
-    for panel in source.archive {
-        let lag = panel.lag;
-        let mut spec = recalibrate_example();
-        let mut window = spec.archive.schedule[0].clone();
-        spec.archive.schedule.clear();
-        spec.archive.forecasts.clear();
-        spec.vintages.clear();
-        spec.window = 64;
-        spec.archive.actuals = source.actuals.clone();
-        let mut evaluation = spec.archive.clone();
-        evaluation.as_of = 20500;
-        // Evaluate paired submissions before and after interval calibration.
-        evaluation.models.push("submitted".into());
-        for item in panel.submitted {
-            window.id = item.id.clone();
-            window.target = "output".into();
-            window.unit = "decimal".into();
-            window.origin = item.period;
-            window.period = item.period;
-            window.origin_end = item.end;
-            window.period_end = item.end;
-            window.decision = item.end;
-            window.cutoff = item.cutoff;
-            spec.archive.schedule.push(window.clone());
-            spec.archive.forecasts.push(ForecastPoint {
-                schedule_id: item.id.clone(),
-                model: "analyst".into(),
-                issued: item.cutoff,
-                value: Some(item.value),
-                steps: Some(lag),
-                base_id: Some(item.base),
-                base_period: Some(item.base_period),
-                ..ForecastPoint::default()
-            });
-            spec.vintages.push(CalibrationVintage {
-                schedule_id: item.id,
-                feeds: vec![CalibrationFeed {
-                    name: "orders".into(),
-                    months: [false; 3],
-                    lag,
-                }],
-            });
-        }
-        for case in panel.cases {
-            let mut request = spec.clone();
-            request.schedule_id = case.id;
-            request.vintages.truncate(case.count);
-            let archive = &mut request.archive;
-            archive.as_of = case.cutoff;
-            archive.schedule.truncate(case.count);
-            archive.forecasts.truncate(case.count);
-            archive.forecasts.last_mut().unwrap().value = Some(case.value);
-            if let Some((id, day)) = case.delay {
-                archive
-                    .actuals
-                    .iter_mut()
-                    .find(|r| r.id == id)
-                    .unwrap()
-                    .available = day;
-            }
-            evaluation
-                .schedule
-                .push(archive.schedule.last().unwrap().clone());
-            evaluation.forecasts.push(ForecastPoint {
-                model: "submitted".into(),
-                ..archive.forecasts.last().unwrap().clone()
-            });
-            let adjusted = recalibrate(&request)?.adjusted.unwrap();
-            assert!((adjusted.p10.unwrap() - case.p10).abs() < 1e-11);
-            assert!((adjusted.p90.unwrap() - case.p90).abs() < 1e-11);
-            evaluation.forecasts.push(adjusted);
+    for panel in &source.archive {
+        let (spec, mut evaluation) = build_lag_archive_spec(&source.actuals, panel);
+        for case in &panel.cases {
+            replay_lag_case(&spec, &mut evaluation, case)?;
         }
         let report = crate::evaluate_forecasts(&evaluation)?;
         let group = &report.summaries[0];

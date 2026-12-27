@@ -1,6 +1,6 @@
 //! Regression, instrument, policy adoption and cutoff study adapters.
 
-use super::input::{bool_vector, matrix, py_to_serde, vector};
+use super::input::{bool_vector, estimate, matrix, py_to_serde, vector};
 use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
@@ -167,15 +167,11 @@ pub(super) fn predict_robust<'py>(
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "coefficient_table")]
 #[pyfunction]
-pub(super) fn coefficient_table<'py>(
-    py: Python<'py>,
-    fit: &Bound<'py, PyDict>,
+pub(super) fn coefficient_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    let fit: econ::LinearFit = py_to_serde(py, fit, "LinearFit")?;
-    let table = py
-        .detach(|| econ::coefficient_table(&fit))
-        .map_err(core_to_py)?;
-    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    super::input::table(py, fit, "LinearFit", econ::coefficient_table)
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "fixed_effects")]
@@ -201,11 +197,7 @@ pub(super) fn panel_dependence<'py>(
     py: Python<'py>,
     fit: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let fit: econ::FeFit = py_to_serde(py, fit, "FeFit")?;
-    let result = py
-        .detach(|| econ::panel_dependence(&fit))
-        .map_err(core_to_py)?;
-    serde_to_py(py, &result)
+    estimate(py, fit, "FeFit", econ::panel_dependence)
 }
 
 #[doc = pydoc!("finstack_quant.econ._estimators", "gmm")]
@@ -346,7 +338,7 @@ pub(super) fn rd<'py>(
 #[pyfunction]
 pub(super) fn quantile_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "QuantileFit", econ::QuantileFit::to_table)
 }

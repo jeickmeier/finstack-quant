@@ -756,6 +756,8 @@ def var_fevd_table(fit: VarFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``VarFit`` schema, the shares are not whole
         horizons of the series, or a series is named ``horizon`` or ``response``.
@@ -790,6 +792,8 @@ def pca_table(fit: PcaFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``PcaFit`` schema or a loading row does not
         hold one value per retained component.
@@ -824,6 +828,8 @@ def equilibrium_table(fit: EquilibriumFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``EquilibriumFit`` schema, the simulation is
         not whole periods of the variables, or a variable is named ``period``.
@@ -859,6 +865,8 @@ def balance_table(fit: BalanceFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``BalanceFit`` schema, a row does not hold one
         flow per purchaser, or a purchaser repeats a key column.

@@ -275,5 +275,11 @@ fn intercept_only_ridge_reports_std_errors_and_large_margins_stay_finite() {
         &ridge_spec,
     )
     .unwrap();
-    assert!(extreme.coefficients.iter().all(|v| v.is_finite()));
+    // Independent 80-digit Python Decimal Newton-Raphson (unpenalized intercept,
+    // ridge=0.01 on slope, |grad| < 1e-62); close() allows 1e-10 + 1e-8*|expected|.
+    compare(
+        &extreme.coefficients,
+        &[-3.316_553_806_597_870_7e-7, 1.989_866_621_104_898_6e-5],
+    );
+    close(extreme.log_likelihood, -4.158_784_089_126_351);
 }

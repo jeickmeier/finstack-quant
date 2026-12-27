@@ -1,7 +1,7 @@
 //! Time-series, input-output and structural model bindings.
 
-use super::input::{matrix, numbers, object, prediction_inputs, specification};
-use crate::utils::input::{call_sync, invalid_type, js_f64, js_uint};
+use super::input::{check_size, matrix, numbers, object, specification};
+use crate::utils::input::{call_sync, invalid_type, js_f64, js_string_seq, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use js_sys::{Float64Array, Function};
@@ -35,7 +35,12 @@ pub fn project_pca(
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] names: JsValue,
 ) -> Result<JsValue, JsValue> {
     let fit = object(&fit, "fit")?;
-    let (x, names) = prediction_inputs(&x, &names)?;
+    let labels = names
+        .dyn_ref::<js_sys::Array>()
+        .ok_or_else(|| invalid_type("names", "expected an array of variable names"))?;
+    check_size::<String>(labels.length() as usize, "names")?;
+    let names = js_string_seq(&names, "names")?;
+    let x = matrix(&x, "x", names.len(), None)?;
     to_js_value(&econ::project_pca(&fit, &x, &names).map_err(to_js_err)?)
 }
 

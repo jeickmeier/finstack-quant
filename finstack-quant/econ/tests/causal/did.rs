@@ -330,7 +330,7 @@ fn rejects_invalid_designs_and_nonfinite_arithmetic() {
     values[2] = -f64::MAX;
     assert!(matches!(
         did(&values, &treated, &spec),
-        Err(Error::Internal(_))
+        Err(Error::Computation(_))
     ));
     let (y, treated, spec) = study([1, 1, 0], false);
     reject(&y, &treated, &spec);
@@ -347,7 +347,7 @@ fn excessive_joint_output_is_rejected_before_covariance_allocation() {
     let mut treated = vec![false; 10_000];
     treated[1..5_000].fill(true);
     let err = did(&vec![0.; 10_000], &treated, &spec).expect_err("joint output exceeds budget");
-    assert!(matches!(err, Error::Internal(_)));
+    assert!(matches!(err, Error::Validation(_)));
 }
 
 #[test]
@@ -372,6 +372,6 @@ fn mixed_scale_score_allows_other_units_and_rejects_total_underflow() {
     ];
     assert!(matches!(
         did(&underflowed, &treated, &spec),
-        Err(Error::Internal(_))
+        Err(Error::Computation(_))
     ));
 }

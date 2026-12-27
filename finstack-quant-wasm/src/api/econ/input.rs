@@ -1,6 +1,8 @@
 //! Shared input validation for typed econometric specifications and numeric buffers.
 
-use crate::utils::input::{from_js_json, invalid_type, js_f64, js_f64_seq, js_int, js_string_seq};
+use crate::utils::input::{
+    from_js_json, invalid_type, js_bool, js_f64, js_f64_seq, js_int, js_string_seq, js_uint,
+};
 use crate::utils::to_js_err;
 use finstack_quant_core::Error;
 use js_sys::{Array, ArrayBuffer, Int32Array};
@@ -93,6 +95,30 @@ pub(super) fn integers(value: &JsValue, label: &str) -> Result<Vec<i32>, JsValue
             "expected an integer array or Int32Array",
         ))
     }
+}
+
+pub(super) fn bool_vector(value: &JsValue, label: &str) -> Result<Vec<bool>, JsValue> {
+    let values = value
+        .dyn_ref::<Array>()
+        .ok_or_else(|| invalid_type(label, "expected an array of boolean indicators"))?;
+    check_size::<bool>(values.length() as usize, label)?;
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, item)| js_bool(&item, &format!("{label}[{i}]")))
+        .collect()
+}
+
+pub(super) fn usize_vector(value: &JsValue, label: &str) -> Result<Vec<usize>, JsValue> {
+    let values = value
+        .dyn_ref::<Array>()
+        .ok_or_else(|| invalid_type(label, "expected an integer array"))?;
+    check_size::<usize>(values.length() as usize, label)?;
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, item)| js_uint(&item, &format!("{label}[{i}]")))
+        .collect()
 }
 
 /// Require exactly one row when a model has only an intercept.

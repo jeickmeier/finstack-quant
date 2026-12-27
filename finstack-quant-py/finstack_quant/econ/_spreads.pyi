@@ -486,6 +486,8 @@ def variance_ratio_table(test: VarianceRatioTest) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``test`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``test`` does not match the ``VarianceRatioTest`` schema.
 
@@ -520,6 +522,8 @@ def reversion_table(report: ReversionReport) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``report`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``report`` does not match the ``ReversionReport`` schema.
 

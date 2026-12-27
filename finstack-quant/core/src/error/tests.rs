@@ -209,3 +209,14 @@ fn internal_error_carries_context() {
         "Error should contain context: {msg}"
     );
 }
+
+#[test]
+fn computation_error_display_kind_and_context() {
+    let err = Error::Computation("solver stalled at residual 1e-4".into());
+    assert_eq!(
+        err.to_string(),
+        "Computation error: solver stalled at residual 1e-4"
+    );
+    assert_eq!(err.kind(), ErrorKind::Computation);
+    assert_eq!(err.clone(), err);
+}
