@@ -85,6 +85,33 @@ fn grouped_operations_and_named_rank_pipeline() {
 }
 
 #[test]
+fn weights_of_a_ranked_panel_and_of_risk_scaled_signals() {
+    let spec: PanelTransformSpec = serde_json::from_value(json!({
+        "values": [1, 2, 3, 4],
+        "time_key": ["a", "a", "b", "b"],
+        "operations": [
+            {"family": "cross_sectional", "name": "rank", "op": "rank"},
+            {"family": "cross_sectional", "name": "weights", "op": "long_short_weights", "input": "rank"},
+        ],
+    }))
+    .unwrap();
+    assert_eq!(
+        transform_panel(&spec)
+            .unwrap()
+            .get_column("weights")
+            .unwrap(),
+        [-0.5, 0.5, -0.5, 0.5].map(Some)
+    );
+    let weights = risk_scaled_weights(
+        &[Some(1.), Some(2.), None, Some(-1.)],
+        &["a", "a", "b", "b"].map(str::to_owned),
+        &[Some(1.); 4],
+    )
+    .unwrap();
+    assert_eq!(weights, [Some(-0.5), Some(0.5), None, Some(0.0)]);
+}
+
+#[test]
 fn finite_observation_lags_match_the_shared_five_date_corpus() {
     #[derive(Deserialize)]
     struct Case {

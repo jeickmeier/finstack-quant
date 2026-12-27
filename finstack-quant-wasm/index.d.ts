@@ -4639,7 +4639,8 @@ export interface FeaturesNamespace {
    * Equal-weighted OLS via Core SVD projection. A zero-width design
    * (`exposures` empty and `fit_intercept = false`) or a singular or
    * underdetermined design in any time partition fails the call and names that
-   * `timeKey`. Under default `output = "residual"`, preserves representable raw
+   * `timeKey`. A partition without a complete row has nothing to fit and stays
+   * null. Under default `output = "residual"`, preserves representable raw
    * residuals without per-row clamping. Under `output = "zscore"` (requires
    * `fit_intercept = true`), suppresses whole-vector numerical roundoff in
    * centered scaled coordinates before z-scoring.
@@ -4651,9 +4652,9 @@ export interface FeaturesNamespace {
    * exposure columns whose lengths differ from `values`, a non-boolean
    * `fit_intercept`, invalid `output` or `output = "zscore"` with
    * `fit_intercept = false`, an empty design (`exposures` empty with
-   * `fit_intercept = false`), a singular or underdetermined cross-section,
-   * non-finite arithmetic or unrepresentable residuals, or a result that cannot
-   * be serialized to JavaScript.
+   * `fit_intercept = false`), a singular or underdetermined cross-section with at
+   * least one complete row, non-finite arithmetic or unrepresentable residuals,
+   * or a result that cannot be serialized to JavaScript.
    * @param values - Numeric observations in the shape and order required by the selected transformation.
    * @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
    * @param exposures - Factor-exposure matrix aligned with the supplied observations.

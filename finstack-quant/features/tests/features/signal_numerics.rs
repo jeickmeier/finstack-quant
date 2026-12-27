@@ -116,3 +116,34 @@ fn cap_weights_conserves_gross_on_large_balanced_universe() {
     let gross: f64 = out.iter().map(|v| v.unwrap().abs()).sum();
     assert!((gross - 1.0).abs() <= 1e-12, "gross={gross}");
 }
+
+#[test]
+fn cap_weights_accepts_a_cap_at_exact_side_capacity() {
+    // 0.5 / n rounds down for some n, so n * max_abs lands just below 0.5.
+    let run = |n: usize, max_abs: f64| {
+        let values: Vec<_> = (0..2 * n)
+            .map(|i| Some(if i % 2 == 0 { 1.0 } else { -1.0 }))
+            .collect();
+        transform_cross_sectional(
+            &values,
+            &vec!["t".to_string(); 2 * n],
+            CrossSectionalOp::CapWeights,
+            Some(&serde_json::json!({ "max_abs": max_abs })),
+            None,
+        )
+    };
+    for n in 1..=200 {
+        let cap = 0.5 / n as f64;
+        let weights = run(n, cap).unwrap_or_else(|err| panic!("n={n}: {err}"));
+        for (i, weight) in weights.into_iter().enumerate() {
+            // Equal signals at full capacity all sit on the cap.
+            let expected = if i % 2 == 0 { cap } else { -cap };
+            assert!((weight.unwrap() - expected).abs() <= 1e-16, "n={n} row {i}");
+        }
+    }
+    for n in [1, 49, 98, 200] {
+        let err = run(n, 0.5 / n as f64 * (1.0 - 1e-12)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Validation);
+        assert!(err.to_string().contains("infeasible"), "n={n}: {err}");
+    }
+}

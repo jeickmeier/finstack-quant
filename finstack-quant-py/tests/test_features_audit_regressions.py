@@ -41,6 +41,24 @@ def test_equal_instants_share_a_partition_without_losing_nanosecond_precision() 
         f.transform_timeseries([1.0, 2.0], ["A"] * 2, [naive, same_time[0]], "returns")
 
 
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [
+        (dt.datetime.fromisoformat("9999-12-31T23:30:00-01:00"), "years 0001 through 9999"),
+        (dt.datetime.fromisoformat("0001-01-01T00:30:00+01:00"), "years 0001 through 9999"),
+        (
+            dt.datetime(2026, 1, 1, tzinfo=dt.timezone(dt.timedelta(hours=1, microseconds=1))),
+            "whole seconds",
+        ),
+    ],
+)
+def test_datetime_keys_reject_instants_without_an_exact_key(key: dt.datetime, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        f.transform_timeseries([1.0], ["A"], [key], "lag")
+    with pytest.raises(ValueError, match=message):
+        f.transform_cross_sectional([1.0], [key], "rank")
+
+
 def test_panel_nonfinite_input_and_output_policies_match_direct_calls() -> None:
     values = [1.0, float("inf"), float("nan"), None, 3.0]
     operations = [{"name": "rank", "family": "cross_sectional", "op": "rank"}]

@@ -1881,8 +1881,8 @@ schema = { python = "finstack_quant.features.schema", status = "missing", note =
 # in the [parity] ledger. Key columns: WASM accepts
 # strings only; Python also accepts date/datetime objects, formatted by the
 # Rust key policy (datetime_order_key / naive_datetime_order_key: aware -> UTC,
-# fixed nanosecond precision) and rejects every other non-string key with
-# TypeError. datetime_order_key / naive_datetime_order_key are otherwise
+# fixed nanosecond precision, years 1-9999 or ValueError) and rejects every
+# other non-string key with TypeError. datetime_order_key / naive_datetime_order_key are otherwise
 # Rust-only.
 
 [crates.portfolio]

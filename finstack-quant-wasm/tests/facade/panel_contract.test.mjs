@@ -221,6 +221,18 @@ test('Neutralization with orthogonal signals and exact fit', () => {
     const time = x.map(() => 'd');
     checkCells(features.neutralize(values, time, [x]), raw, 1e-12);
     checkCells(features.neutralize(values, time, [x], { output: 'zscore' }), standard, 1e-12);
+    // A date without a complete row has nothing to fit, so it stays missing.
+    const missing = x.map(() => null);
+    const dates = [...x.map(() => 'c'), ...time];
+    for (const [params, expected] of [
+      [undefined, raw],
+      [{ output: 'zscore' }, standard],
+    ])
+      checkCells(
+        features.neutralize([...values, ...values], dates, [[...missing, ...x]], params),
+        [...missing, ...expected],
+        1e-12
+      );
   }
   for (const output of ['residual', 'zscore'])
     assert.throws(
