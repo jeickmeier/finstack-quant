@@ -45,17 +45,18 @@ _RUST_HEADING_RE = re.compile(r"(?m)^#\s+([A-Za-z][A-Za-z0-9 ]*)\s*$")
 _NUMPY_SECTION_RE = re.compile(r"(?m)^(Parameters|Returns|Raises|Notes|Examples|Example):?\s*\n-{3,}\s*$")
 _ANCHOR_SANITIZE_RE = re.compile(r"[^A-Za-z0-9_-]+")
 _LANG_ORDER = ("rust", "python", "wasm")
-_RUSTDOC_CODE_LINK_RE = re.compile(r"\[`([^`]+)`\](?:\([^)]*\)|\[[^\]]*\])?")
+_RUSTDOC_CODE_LINK_RE = re.compile(r"(`?)\[`([^`]+)`\](?:\([^)]*\)|\[[^\]]*\])?(`?)")
 _RUSTDOC_REF_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\[[^\]]*\]")
 _RUSTDOC_PATH_LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\((?!https?://|mailto:|/)[^)]*\)")
-_SPHINX_ROLE_RE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|exc|obj|data|const|ref):`(~?)([^`]+)`")
+_SPHINX_ROLE_RE = re.compile(r":(?:py:)?(?:class|meth|func|attr|mod|exc|obj|data|const|ref|math):`(~?)([^`]+)`")
 
 
 def _strip_inline_markup(text: str) -> str:
     """Strip Rustdoc intra-doc links and Sphinx cross-reference roles from prose."""
     if not text:
         return ""
-    text = _RUSTDOC_CODE_LINK_RE.sub(r"`\1`", text)
+    # A link that touches a code span, as in [`f`]`(x)`, joins it: `f(x)`.
+    text = _RUSTDOC_CODE_LINK_RE.sub(lambda m: f"{'' if m[1] else '`'}{m[2]}{'' if m[3] else '`'}", text)
     text = _RUSTDOC_REF_LINK_RE.sub(r"\1", text)
     text = _RUSTDOC_PATH_LINK_RE.sub(r"\1", text)
 

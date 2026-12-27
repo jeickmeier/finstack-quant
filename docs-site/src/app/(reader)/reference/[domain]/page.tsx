@@ -8,7 +8,9 @@ import {
   ApiLanguageSection,
   LanguagePills,
 } from '@/components/api-reference';
+import { DocText } from '@/components/doc-text';
 import { getApiDomain, getApiIndex } from '@/lib/api-docs';
+import { plainDocText } from '@/lib/doc-text';
 
 export function generateStaticParams() {
   return getApiIndex().domains.map((domain) => ({ domain: domain.id }));
@@ -19,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ domain: s
   const data = getApiDomain((await params).domain);
   return {
     title: data ? `${data.title} API` : 'API Domain',
-    description: data?.summary,
+    description: data && plainDocText(data.summary),
   };
 }
 
@@ -72,7 +74,9 @@ export default async function DomainReferencePage({
           <DocsTitle>{data.title}</DocsTitle>
           <LanguagePills languages={data.languages} />
         </div>
-        <p className="page-intro">{data.summary}</p>
+        <p className="page-intro">
+          <DocText text={data.summary} />
+        </p>
         <ApiCompletenessBanner index={index} />
 
         <div className="api-imports-row">
@@ -108,13 +112,17 @@ export default async function DomainReferencePage({
                 key={mod.path}
                 href={`/reference/${data.id}/${mod.path}`}
                 className="api-module-card"
-                data-filter-text={`${mod.path} ${mod.title} ${mod.summary}`.toLowerCase()}
+                data-filter-text={`${mod.path} ${mod.title} ${plainDocText(mod.summary)}`.toLowerCase()}
               >
                 <div className="api-domain-card-head">
                   <code>{mod.title}</code>
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </div>
-                {mod.summary && <p>{mod.summary}</p>}
+                {mod.summary && (
+                  <p>
+                    <DocText text={mod.summary} />
+                  </p>
+                )}
                 <LanguagePills languages={mod.languages} />
               </Link>
             ))}

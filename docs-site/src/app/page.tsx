@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { LanguagePills } from '@/components/api-reference';
 import { BrandLink } from '@/components/brand';
+import { DocText } from '@/components/doc-text';
 import { SiteControls } from '@/components/site-controls';
 import { getApiIndex } from '@/lib/api-docs';
 import { getLevels, getNotebooks, notebookHref, plainTitle } from '@/lib/notebooks';
@@ -155,7 +156,9 @@ export default function OverviewPage() {
                   <h3>{domain.title}</h3>
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </div>
-                <p className="api-domain-card-summary">{domain.summary}</p>
+                <p className="api-domain-card-summary">
+                  <DocText text={domain.summary} />
+                </p>
                 <div className="api-domain-card-foot">
                   <LanguagePills languages={domain.languages} />
                   <small>

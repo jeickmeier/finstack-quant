@@ -1,5 +1,6 @@
 import { createSearchAPI } from 'fumadocs-core/search/server';
 import { getApiDomain, getApiIndex } from '@/lib/api-docs';
+import { plainDocText } from '@/lib/doc-text';
 import { docsSource, notebookSource } from '@/lib/source';
 
 export const dynamic = 'force-static';
@@ -21,7 +22,7 @@ function buildApiSearchIndexes() {
     entries.push({
       id: `/reference/${domain.id}`,
       title: `${domain.title} API`,
-      description: domain.summary,
+      description: plainDocText(domain.summary),
       url: `/reference/${domain.id}`,
       structuredData: {
         headings: rootItems.map((item) => ({ id: item.id, content: item.name })),
@@ -31,7 +32,7 @@ function buildApiSearchIndexes() {
             const memberNames = item.members?.length
               ? ` — ${item.members.map((m) => m.name).join(', ')}`
               : '';
-            const body = item.summary ? `: ${item.summary}` : '';
+            const body = item.summary ? `: ${plainDocText(item.summary)}` : '';
             return { heading: item.id, content: `${item.name}${body}${memberNames}` };
           }),
       },
@@ -46,7 +47,7 @@ function buildApiSearchIndexes() {
       entries.push({
         id: `/reference/${domain.id}/${mod.path}`,
         title: `${domain.title}.${mod.title} API`,
-        description: mod.summary,
+        description: plainDocText(mod.summary),
         url: `/reference/${domain.id}/${mod.path}`,
         structuredData: {
           headings: modItems.map((item) => ({ id: item.id, content: item.name })),
@@ -56,7 +57,7 @@ function buildApiSearchIndexes() {
               const memberNames = item.members?.length
                 ? ` — ${item.members.map((m) => m.name).join(', ')}`
                 : '';
-              const body = item.summary ? `: ${item.summary}` : '';
+              const body = item.summary ? `: ${plainDocText(item.summary)}` : '';
               return { heading: item.id, content: `${item.name}${body}${memberNames}` };
             }),
         },
