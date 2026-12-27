@@ -157,15 +157,8 @@ fn finance_specific_feature_ops_return_js_arrays() {
         "2026-01-01",
     ]);
     let exposures = crate::js_object(&vec![vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)]]);
-    let residual = neutralize(
-        values,
-        time_key,
-        exposures,
-        JsValue::UNDEFINED,
-        JsValue::UNDEFINED,
-        JsValue::UNDEFINED,
-    )
-    .expect("neutralize");
+    let residual = neutralize(values, time_key, exposures, JsValue::UNDEFINED, None, None)
+        .expect("neutralize");
     let residual: Vec<Option<f64>> = serde_wasm_bindgen::from_value(residual).expect("residual");
     assert_approx_options(&residual, &[-0.5, -1.0, 0.5, 1.0]);
 
@@ -248,15 +241,7 @@ fn pipeline_helper_feature_ops_return_js_arrays() {
     ]);
     let exposures = crate::js_object(&vec![vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)]]);
     let z_params = crate::js_object(&json!({"output": "zscore"}));
-    let scored = neutralize(
-        values,
-        time_key,
-        exposures,
-        z_params,
-        JsValue::UNDEFINED,
-        JsValue::UNDEFINED,
-    )
-    .expect("scored");
+    let scored = neutralize(values, time_key, exposures, z_params, None, None).expect("scored");
     let scored: Vec<Option<f64>> = serde_wasm_bindgen::from_value(scored).expect("scored vec");
     assert!((scored[0].expect("score") + 0.632_455_532_033_675_9).abs() < 1e-12);
     assert!((scored[3].expect("score") - 1.264_911_064_067_351_8).abs() < 1e-12);
