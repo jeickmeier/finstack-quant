@@ -17,6 +17,23 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Feature transforms: exact caps, checked requests and timestamp keys
+
+- **`cap_weights` accepts a cap that a side can just fill.** With 49 equal
+  longs and shorts and `max_abs = 0.5 / 49`, rounding made the capacity look
+  short and the call failed. A cap below capacity still fails.
+- **A pipeline is checked in full before any operation runs.** `transform_panel`
+  used to report an unknown `input` or a bad parameter only when it reached that
+  operation, after computing the earlier ones. An error of an earlier operation
+  could hide it.
+- **Timestamp keys (breaking, Rust):** `datetime_order_key` and
+  `naive_datetime_order_key` return a `Result`. They reject years outside 0001
+  through 9999 after conversion to UTC. `9999-12-31T23:30-01:00` used to panic,
+  and years before 0001 gave keys that do not sort in time order.
+- **Timestamp keys (Python):** those timestamps raise `ValueError`. So does a UTC
+  offset with a fraction of a second. The fraction was dropped, so two different
+  instants could share a key.
+
 ### P&L attribution counts every payment inside the window
 
 - **Option and cap settlements** were missing from total P&L in all four

@@ -669,7 +669,9 @@ fn cap_weights(
         return Ok(());
     }
     for (side, sign) in [(&mut long, 1.0), (&mut short, -1.0)] {
-        if (side.len() as f64) * max_abs < 0.5 {
+        // A cap entered as 0.5 / n, and its product with n, can each round
+        // down. Neither rounding makes an exactly sufficient side infeasible.
+        if (side.len() as f64) * max_abs < 0.5 - f64::EPSILON {
             return Err(Error::Validation(
                 "cap_weights is infeasible: each signal side must support gross exposure 0.5 at max_abs".into(),
             ));
