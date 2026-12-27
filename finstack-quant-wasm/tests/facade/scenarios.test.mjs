@@ -614,6 +614,81 @@ test('applyScenario stamps the caller configuration into meta', () => {
   );
 });
 
+test('setHierarchy lets one tag filter shock every matching curve of an existing market', () => {
+  const tagged = (name, kind, currency) => ({
+    name,
+    node: { tags: { currency }, targets: [{ kind, id: name }] },
+  });
+  const hierarchy = {
+    roots: [
+      {
+        name: 'Rates',
+        node: {
+          children: [
+            tagged('USD-OIS', 'discount_curve', 'USD'),
+            tagged('USD-SOFR', 'forward_curve', 'USD'),
+            tagged('EUR-OIS', 'discount_curve', 'EUR'),
+          ],
+        },
+      },
+    ],
+  };
+  const target = {
+    path: ['Rates'],
+    tag_filter: { predicates: [{ equals: { key: 'currency', value: 'USD' } }] },
+  };
+  const usdUp50 = {
+    id: 'usd-up-50',
+    operations: ['discount', 'forward'].map((curve_kind) => ({
+      kind: 'hierarchy_curve_parallel_bp',
+      curve_kind,
+      target,
+      bp: 50,
+    })),
+  };
+  const market = new core.MarketContext();
+  const ois = core.DiscountCurve.flat('USD-OIS', AS_OF, 0.04, 'act_365f');
+  market.insert(ois);
+  market.insert(core.ForwardCurve.fromDiscountCurve('USD-SOFR', ois));
+  market.insert(core.DiscountCurve.flat('EUR-OIS', AS_OF, 0.04, 'act_365f'));
+  assert.equal(market.hierarchy, undefined);
+  assert.throws(
+    () => scenarios.applyScenario(usdUp50, market.toJson(), AS_OF),
+    /no hierarchy attached/
+  );
+
+  assert.equal(market.setHierarchy(hierarchy), market);
+  assert.deepEqual(market.hierarchy, hierarchy);
+  const result = scenarios.applyScenario(usdUp50, market.toJson(), AS_OF);
+  const shocked = core.MarketContext.fromJson(result.market);
+  // One-year factors at 4.5% and 4% continuously compounded: exp(-0.045) and exp(-0.04).
+  for (const [curve, factor] of [
+    [shocked.getDiscount('USD-OIS'), 0.9559974818331],
+    [shocked.getForward('USD-SOFR'), 0.9559974818331],
+    [shocked.getDiscount('EUR-OIS'), 0.9607894391523232],
+  ]) {
+    assert.ok(Math.abs(curve.df(1) - factor) < 1e-12);
+    curve.free();
+  }
+  assert.deepEqual(shocked.hierarchy, hierarchy);
+
+  for (const [invalid, kind] of [
+    [undefined, 'invalid_type'],
+    [null, 'invalid_type'],
+    [{ roots: [], extra: 1 }, 'validation'],
+    [{ roots: [hierarchy.roots[0], hierarchy.roots[0]] }, 'validation'],
+  ]) {
+    assert.throws(
+      () => market.setHierarchy(invalid),
+      (error) => error.kind === kind
+    );
+    assert.deepEqual(market.hierarchy, hierarchy);
+  }
+  assert.deepEqual(market.setHierarchy('{"roots":[]}').hierarchy, { roots: [] });
+  shocked.free();
+  market.free();
+});
+
 test('scenario errors surface before market errors and match Python text', () => {
   assert.throws(
     () => scenarios.applyScenario({ id: '', operations: [] }, { curves: 5 }, AS_OF),

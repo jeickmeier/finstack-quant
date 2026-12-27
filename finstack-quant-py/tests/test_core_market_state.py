@@ -154,3 +154,56 @@ def test_insert_discount_with_projection_sets_and_clears_the_role() -> None:
         with pytest.raises(ValueError, match=message):
             market.insert_discount_with_projection(curve, invalid)
         assert market.curve_ids() == ["OIS"]
+
+
+def _tagged_curve(curve_id: str, kind: str, currency: str) -> dict:
+    return {
+        "name": curve_id,
+        "node": {"tags": {"currency": currency}, "targets": [{"kind": kind, "id": curve_id}]},
+    }
+
+
+def test_set_hierarchy_attaches_reads_back_and_replaces() -> None:
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.04, "act_365f"))
+    assert market.hierarchy is None
+    usd = _tagged_curve("USD-OIS", "discount_curve", "USD")
+    assert market.set_hierarchy(hierarchy={"roots": [usd]}) is market
+    assert market.hierarchy == {"roots": [usd]}
+
+    # The reader returns a copy, and the tags outlive later inserts and copies of the market.
+    market.hierarchy["roots"].clear()
+    market.insert(DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f"))
+    restored = MarketContext.from_json(market.to_json())
+    for context in (market, market.copy(), restored):
+        assert context.hierarchy == {"roots": [usd]}
+        assert context.get_discount("USD-OIS").zero_rate(1.0, "continuous") == pytest.approx(0.05)
+
+    eur = _tagged_curve("EUR-OIS", "discount_curve", "EUR")
+    assert market.set_hierarchy({"roots": [eur]}).hierarchy == {"roots": [eur]}
+
+
+@pytest.mark.parametrize(
+    ("hierarchy", "message"),
+    [
+        (None, "invalid hierarchy"),
+        ({"roots": [], "extra": 1}, "unknown field `extra`"),
+        ({"roots": [_tagged_curve("USD-OIS", "yield_curve", "USD")]}, "unknown variant `yield_curve`"),
+        ({"roots": [_tagged_curve("USD/OIS", "discount_curve", "USD")]}, "must not contain '/'"),
+        ({"roots": [_tagged_curve("USD-OIS", "discount_curve", "USD")] * 2}, "Duplicate root hierarchy node"),
+        (
+            {
+                "roots": [
+                    _tagged_curve("A", "discount_curve", "USD"),
+                    {"name": "B", "node": {"targets": [{"kind": "discount_curve", "id": "A"}]}},
+                ]
+            },
+            "appears in multiple hierarchy locations",
+        ),
+    ],
+)
+def test_set_hierarchy_rejects_a_malformed_tree_and_keeps_the_market(hierarchy: object, message: str) -> None:
+    tagged = {"roots": [_tagged_curve("EUR-OIS", "discount_curve", "EUR")]}
+    market = MarketContext().set_hierarchy(tagged)
+    with pytest.raises(ValueError, match=message):
+        market.set_hierarchy(hierarchy)
+    assert market.hierarchy == tagged

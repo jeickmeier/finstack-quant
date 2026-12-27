@@ -34,6 +34,7 @@ import type {
   HazardCalibrationRecipe,
   InflationExpectedRelease,
   InflationObservation,
+  MarketDataHierarchy,
   MarketScalar,
   OvernightProjection,
   PeriodPlan,
@@ -322,6 +323,7 @@ export type CollateralEntry = Omit<
 export type {
   InflationExpectedRelease,
   InflationObservation,
+  MarketDataHierarchy,
   MarketScalar,
   OvernightProjection,
   PeriodPlan,

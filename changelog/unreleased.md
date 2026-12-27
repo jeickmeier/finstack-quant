@@ -17,6 +17,14 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Attach tags to an existing market from Python and JavaScript
+
+- **`MarketContext.set_hierarchy` (Python) and `setHierarchy` (WASM)** attach a
+  tagged market-data hierarchy to a market you already have, so a scenario can
+  shock every curve that carries a tag. Before, a host could attach one only
+  through the calibration settings or by loading market JSON.
+- **`MarketContext.hierarchy`** reads the attached tags back.
+
 ### Example notebook: shock every curve that carries a tag
 
 - **New notebook `06_scenarios/tagged_curve_scenarios`.** It tags curves in the
