@@ -26,15 +26,6 @@ from traitlets.config import Config
 
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
 
-# Public charts that no notebook draws yet. A full run fails if this set is out of date.
-CHARTS_WITHOUT_EXAMPLE = {
-    "CashFlowSchedule.plot.buckets",
-    "FiCarinoLinkedResult.plot",
-    "PathDataset.plot.state_phase",
-    "PathSummary.plot.terminal_distribution",
-    "ValuationResult.plot.cs01",
-}
-
 # Runs in the kernel. Logs the first start of each function under finstack_quant/reporting.
 _CHART_RECORDER = """
 _finstack_reporting = str(_FinstackPath(_finstack_extension.__file__).parent / 'reporting')
@@ -102,19 +93,13 @@ def _public_charts() -> dict[str, str]:
 
 
 def _check_chart_examples(chart_log: Path) -> bool:
-    """Report whether the notebooks drew every public chart except the known gaps."""
+    """Report whether the notebooks drew every public chart."""
     started = (
         set(chart_log.read_text(encoding="utf-8").splitlines()) if chart_log.exists() else set()
     )
-    missing = {name for code, name in _public_charts().items() if code not in started}
-    print(f"\nPublic charts without a notebook example: {', '.join(sorted(missing)) or 'none'}")
-    if missing == CHARTS_WITHOUT_EXAMPLE:
-        return True
-    for name in sorted(missing - CHARTS_WITHOUT_EXAMPLE):
-        print(f"  {name}: no notebook draws it. Add an example.")
-    for name in sorted(CHARTS_WITHOUT_EXAMPLE - missing):
-        print(f"  {name}: remove it from CHARTS_WITHOUT_EXAMPLE.")
-    return False
+    missing = sorted(name for code, name in _public_charts().items() if code not in started)
+    print(f"\nPublic charts without a notebook example: {', '.join(missing) or 'none'}")
+    return not missing
 
 
 def find_notebooks(base_dir: Path, subdirectory: str | None = None) -> list[Path]:

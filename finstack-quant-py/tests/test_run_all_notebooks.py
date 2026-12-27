@@ -232,24 +232,20 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
     assert {"plots.quantile_fan", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
 
 
-def test_chart_example_check_accepts_only_the_known_gaps(
-    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_chart_example_check_needs_every_public_chart(
+    module: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A chart without an example fails the check, and so does a gap that was closed."""
+    """The check passes when every public chart ran, and names the ones that did not."""
     charts = module._public_charts()
-    monkeypatch.setattr(module, "CHARTS_WITHOUT_EXAMPLE", {"plots.tornado"})
     chart_log = tmp_path / "charts.log"
 
-    chart_log.write_text("\n".join(code for code, name in charts.items() if name != "plots.tornado"), encoding="utf-8")
-    assert module._check_chart_examples(chart_log)
-
     chart_log.write_text("\n".join(charts), encoding="utf-8")
-    assert not module._check_chart_examples(chart_log)
-    assert "plots.tornado: remove it" in capsys.readouterr().out
+    assert module._check_chart_examples(chart_log)
+    assert "without a notebook example: none" in capsys.readouterr().out
 
-    chart_log.write_text("", encoding="utf-8")
+    chart_log.write_text("\n".join(code for code, name in charts.items() if name != "plots.tornado"), encoding="utf-8")
     assert not module._check_chart_examples(chart_log)
-    assert "DiscountCurve.plot: no notebook draws it" in capsys.readouterr().out
+    assert "without a notebook example: plots.tornado\n" in capsys.readouterr().out
 
 
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:
