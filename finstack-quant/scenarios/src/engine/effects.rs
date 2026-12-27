@@ -22,7 +22,6 @@ use finstack_quant_core::types::{CurveId, PriceId};
 /// Adapter modules translate a market [`OperationSpec`] into a
 /// `Vec<ScenarioEffect>`; [`apply_generated_effects`] then applies them to the
 /// mutable [`ExecutionContext`].
-#[derive(Debug)]
 pub(crate) enum ScenarioEffect {
     /// Market-data bump applied to the context.
     MarketBump(MarketBump),
@@ -42,6 +41,44 @@ pub(crate) enum ScenarioEffect {
         surface: std::sync::Arc<finstack_quant_core::market_data::surfaces::VolSurface>,
         expiries_years: Option<Vec<f64>>,
     },
+    /// Publish the bumped FX matrix validated by the FX adapter.
+    UpdateFx {
+        fx: std::sync::Arc<finstack_quant_core::money::fx::FxMatrix>,
+        base: finstack_quant_core::currency::Currency,
+        quote: finstack_quant_core::currency::Currency,
+        pct: f64,
+    },
+}
+
+impl std::fmt::Debug for ScenarioEffect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MarketBump(bump) => f.debug_tuple("MarketBump").field(bump).finish(),
+            Self::PriceBump { id, pct } => f
+                .debug_struct("PriceBump")
+                .field("id", id)
+                .field("pct", pct)
+                .finish(),
+            Self::Warning(warning) => f.debug_tuple("Warning").field(warning).finish(),
+            Self::UpdateCurve(storage) => f.debug_tuple("UpdateCurve").field(storage).finish(),
+            Self::UpdateVolSurface {
+                surface,
+                expiries_years,
+            } => f
+                .debug_struct("UpdateVolSurface")
+                .field("surface", surface)
+                .field("expiries_years", expiries_years)
+                .finish(),
+            Self::UpdateFx {
+                base, quote, pct, ..
+            } => f
+                .debug_struct("UpdateFx")
+                .field("base", base)
+                .field("quote", quote)
+                .field("pct", pct)
+                .finish(),
+        }
+    }
 }
 
 /// Dispatch one operation to its adapter and produce effects.
@@ -331,14 +368,17 @@ fn scalar_level(scalar: &MarketScalar) -> f64 {
 }
 
 fn replace_curve_id(op: &OperationSpec) -> Option<&CurveId> {
+    if let Some((curve_id, _)) = super::runner::par_cds_ids(op) {
+        return Some(curve_id);
+    }
     match op {
         OperationSpec::CurveParallelBp {
-            curve_kind: CurveKind::ParCDS | CurveKind::Inflation,
+            curve_kind: CurveKind::Inflation,
             curve_id,
             ..
         }
         | OperationSpec::CurveNodeBp {
-            curve_kind: CurveKind::ParCDS | CurveKind::Inflation,
+            curve_kind: CurveKind::Inflation,
             curve_id,
             ..
         } => Some(curve_id),
@@ -362,20 +402,6 @@ pub(super) fn independent_replace_curve_run_len(ops: &[OperationSpec]) -> usize 
     n
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn is_par_cds_replace(op: &OperationSpec) -> bool {
-    matches!(
-        op,
-        OperationSpec::CurveParallelBp {
-            curve_kind: CurveKind::ParCDS,
-            ..
-        } | OperationSpec::CurveNodeBp {
-            curve_kind: CurveKind::ParCDS,
-            ..
-        }
-    )
-}
-
 /// Whether a replace-curve run should generate in parallel.
 ///
 /// Parallel generation is enabled only when the run contains at least two
@@ -388,7 +414,10 @@ pub(super) fn should_parallel_replace_curves(ops: &[OperationSpec]) -> bool {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        ops.iter().filter(|op| is_par_cds_replace(op)).count() >= 2
+        ops.iter()
+            .filter(|op| super::runner::par_cds_ids(op).is_some())
+            .count()
+            >= 2
     }
 }
 
@@ -570,6 +599,24 @@ pub(super) fn apply_generated_effects(
                     Some(target) => sink.record_market_shock(target, shock, None),
                     None => sink.changes.all_dirty = true,
                 }
+                *sink.applied += 1;
+            }
+            ScenarioEffect::UpdateFx {
+                fx,
+                base,
+                quote,
+                pct,
+            } => {
+                flush_pending_bumps(sink.pending_bumps, ctx.market)?;
+                ctx.market.insert_fx_mut(fx);
+                sink.record_market_shock(
+                    ScenarioMarketTarget::Fx { base, quote },
+                    Some(ShockMagnitude::Uniform {
+                        value: pct,
+                        unit: ShockUnit::Percent,
+                    }),
+                    None,
+                );
                 *sink.applied += 1;
             }
             ScenarioEffect::UpdateCurve(storage) => {

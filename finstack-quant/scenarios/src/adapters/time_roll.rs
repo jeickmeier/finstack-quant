@@ -7,15 +7,17 @@
 use crate::TimeRollMode;
 use crate::engine::{ExecutionContext, RollForwardReport};
 use crate::error::Result;
+use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, HolidayCalendar, Tenor, WEEKENDS_ONLY,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use indexmap::IndexMap;
 use indexmap::map::Entry;
+use std::sync::{Arc, Mutex};
 
 /// Resolve the canonical forward-roll target before projecting fixings.
 pub(crate) fn resolve_roll_dates(
@@ -125,6 +127,7 @@ pub(crate) fn apply_time_roll_forward(
         finstack_quant_core::types::CurveId,
     )],
     provider: &dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
+    pricing_options: &PricingOptions,
 ) -> Result<RollForwardReport> {
     use crate::error::Error;
 
@@ -147,24 +150,15 @@ pub(crate) fn apply_time_roll_forward(
         else {
             continue;
         };
-        let Some(recipe) = hazard.hazard_calibration() else {
+        if hazard.hazard_calibration().is_none() {
             continue;
-        };
+        }
         if hazard_rolls.iter().any(|(existing, _)| existing == id) {
             continue;
         }
-        let discount_id = recipe.hazard_params()["discount_curve_id"]
-            .as_str()
-            .ok_or_else(|| {
-                Error::Validation(format!(
-                    "Hazard calibration recipe for '{id}' has no discount_curve_id"
-                ))
-            })?;
-        ctx.market.get_discount(discount_id)?;
-        hazard_rolls.push((
-            id.clone(),
-            finstack_quant_core::types::CurveId::from(discount_id),
-        ));
+        let discount_id = provider.get_hazard_discount_curve_id(hazard)?;
+        crate::adapters::curves::resolve_discount_curve_id(ctx.market, Some(&discount_id), id)?;
+        hazard_rolls.push((id.clone(), discount_id));
     }
 
     // Condition curves onto `new_date` (`discount`, `forward`, `parametric`, and
@@ -205,6 +199,8 @@ pub(crate) fn apply_time_roll_forward(
                 rolled: &rolled_market,
                 hazard_rolls: &hazard_rolls,
                 provider,
+                pricing_options,
+                capped_cache: Mutex::new(FxHashMap::default()),
             };
             calculate_instrument_pnl(instruments, &markets, old_date, new_date)
         } else {
@@ -313,11 +309,12 @@ fn replay_hazard_rolls(
     use finstack_quant_valuations::recalibration::{
         HazardRecalibrationAction, HazardRecalibrationRequest,
     };
+    let source_arc = Arc::new(source_market.clone());
     for (hazard_id, discount_id) in hazard_rolls {
         let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
             hazard: source_market.get_hazard(hazard_id)?,
-            source_market: std::sync::Arc::new(source_market.clone()),
-            target_market: std::sync::Arc::new(target_market.clone()),
+            source_market: Arc::clone(&source_arc),
+            target_market: Arc::new(target_market.clone()),
             discount_curve_id: discount_id.clone(),
             doc_clause: None,
             cds_valuation_convention: None,
@@ -346,6 +343,35 @@ struct RollMarkets<'a> {
     )],
     /// Quote-recalibration service used for capped-expiry hazard replay.
     provider: &'a dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
+    /// Pricing options carrying the engine configuration and recalibration provider.
+    pricing_options: &'a PricingOptions,
+    /// Conditioned markets for capped expiry dates shared across instruments.
+    capped_cache: Mutex<FxHashMap<Date, Arc<MarketContext>>>,
+}
+
+impl RollMarkets<'_> {
+    fn capped_market(
+        &self,
+        old_date: Date,
+        end: Date,
+    ) -> std::result::Result<Arc<MarketContext>, String> {
+        let mut cache = self
+            .capped_cache
+            .lock()
+            .map_err(|_| "capped market cache poisoned".to_string())?;
+        if let Some(cached) = cache.get(&end) {
+            return Ok(Arc::clone(cached));
+        }
+        let mut capped = self
+            .projected
+            .condition_from(old_date, end)
+            .map_err(|err| format!("market roll to last payment failed: {err}"))?;
+        replay_hazard_rolls(self.provider, self.opening, &mut capped, self.hazard_rolls)
+            .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
+        let arc = Arc::new(capped);
+        cache.insert(end, Arc::clone(&arc));
+        Ok(arc)
+    }
 }
 
 fn one_instrument_pnl(
@@ -370,7 +396,13 @@ fn instrument_carry(
     new_date: Date,
 ) -> std::result::Result<Money, String> {
     let pv_old = instrument
-        .value(markets.opening, old_date)
+        .price_with_metrics(
+            markets.opening,
+            old_date,
+            &[],
+            markets.pricing_options.clone(),
+        )
+        .map(|result| result.value)
         .map_err(|err| format!("t0 valuation failed: {err}"))?;
     let end = match instrument
         .last_payment_date(markets.opening, old_date)
@@ -383,25 +415,19 @@ fn instrument_carry(
         // Nothing is left to roll, as in theta.
         return Money::new(0.0, pv_old.currency()).map_err(|err| err.to_string());
     }
-    let mut capped;
+    let capped_arc;
     let rolled = if end < new_date {
-        capped = markets
-            .projected
-            .condition_from(old_date, end)
-            .map_err(|err| format!("market roll to last payment failed: {err}"))?;
-        replay_hazard_rolls(
-            markets.provider,
-            markets.opening,
-            &mut capped,
-            markets.hazard_rolls,
-        )
-        .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
-        &capped
+        capped_arc = markets.capped_market(old_date, end)?;
+        &*capped_arc
     } else {
         markets.rolled
     };
-    let price =
-        |priced: &dyn Instrument, market: &MarketContext, as_of: Date| priced.value(market, as_of);
+    let price = |priced: &dyn Instrument, market: &MarketContext, as_of: Date| {
+        priced
+            .price_with_metrics(market, as_of, &[], markets.pricing_options.clone())
+            .map(|result| result.value)
+            .map_err(finstack_quant_core::Error::from)
+    };
     let pv_new = finstack_quant_valuations::metrics::sensitivities::theta::rolled_value(
         instrument,
         markets.opening,

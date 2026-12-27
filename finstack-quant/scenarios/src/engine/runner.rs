@@ -339,6 +339,13 @@ impl ScenarioEngine {
         &self.config
     }
 
+    /// Pricing options carrying this engine's configuration and recalibration provider.
+    pub(crate) fn pricing_options(&self) -> finstack_quant_valuations::instruments::PricingOptions {
+        finstack_quant_valuations::instruments::PricingOptions::default()
+            .with_config(&self.config)
+            .with_recalibration_provider(Arc::clone(&self.recalibration_provider))
+    }
+
     /// Apply a scenario specification to the execution context.
     ///
     /// Operations are applied in this order:
@@ -456,12 +463,14 @@ impl ScenarioEngine {
                     &[]
                 };
                 let hazard_rolls = par_cds_hazard_rolls(credit_ops, staged.market)?;
+                let pricing_options = self.pricing_options();
                 let roll_report = crate::adapters::time_roll::apply_time_roll_forward(
                     &mut staged,
                     period,
                     roll_mode,
                     &hazard_rolls,
                     &*self.recalibration_provider,
+                    &pricing_options,
                 )?;
                 applied += 1;
                 for (instrument_id, reason) in &roll_report.failed_instruments {
@@ -495,19 +504,25 @@ impl ScenarioEngine {
             let mut pending_bumps: Vec<MarketBump> = Vec::new();
             let mut applied_shocks: Vec<AppliedShock> = Vec::new();
 
-            // Retain each hazard's calibration market until that curve is rebuilt.
-            let initial_market = Arc::new(staged.market.clone());
-            let mut hazard_sources: indexmap::IndexMap<_, _> = staged
-                .market
-                .iter_curves()
-                .filter(|(_, curve)| {
-                    matches!(
-                        curve,
-                        finstack_quant_core::market_data::context::CurveStorage::Hazard(_)
-                    )
-                })
-                .map(|(id, _)| (id.clone(), Arc::clone(&initial_market)))
-                .collect();
+            // Retain each hazard's calibration market lazily only when the scenario
+            // actually contains a ParCDS rebuild operation.
+            let mut hazard_sources = if expanded_ops.iter().any(|op| par_cds_ids(op).is_some()) {
+                let initial_market = Arc::new(staged.market.clone());
+                let sources: indexmap::IndexMap<_, _> = staged
+                    .market
+                    .iter_curves()
+                    .filter(|(_, curve)| {
+                        matches!(
+                            curve,
+                            finstack_quant_core::market_data::context::CurveStorage::Hazard(_)
+                        )
+                    })
+                    .map(|(id, _)| (id.clone(), Arc::clone(&initial_market)))
+                    .collect();
+                Some(sources)
+            } else {
+                None
+            };
 
             {
                 let _span =
@@ -534,7 +549,7 @@ impl ScenarioEngine {
 
                     let env = HazardApplyEnv {
                         provider: &*self.recalibration_provider,
-                        source_markets: Some(&hazard_sources),
+                        source_markets: hazard_sources.as_ref(),
                     };
                     let run_len = independent_replace_curve_run_len(&expanded_ops[idx..]);
                     let run = &expanded_ops[idx..idx + run_len];
@@ -558,10 +573,11 @@ impl ScenarioEngine {
                         process_effects(&expanded_ops[idx], &mut staged, &env, &mut sink)?;
                         1
                     };
-                    for op in &expanded_ops[idx..idx + processed] {
-                        if let Some((curve_id, _)) = par_cds_ids(op) {
-                            hazard_sources
-                                .insert(curve_id.clone(), Arc::new(staged.market.clone()));
+                    if let Some(sources) = hazard_sources.as_mut() {
+                        for op in &expanded_ops[idx..idx + processed] {
+                            if let Some((curve_id, _)) = par_cds_ids(op) {
+                                sources.insert(curve_id.clone(), Arc::new(staged.market.clone()));
+                            }
                         }
                     }
                     idx += processed;

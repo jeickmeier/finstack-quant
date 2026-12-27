@@ -3,7 +3,8 @@ use super::*;
 fn roll(ctx: &mut ExecutionContext, period: &str, mode: TimeRollMode) -> Result<RollForwardReport> {
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
-    apply_time_roll_forward(ctx, period, mode, &[], &provider)
+    let options = finstack_quant_valuations::instruments::PricingOptions::default();
+    apply_time_roll_forward(ctx, period, mode, &[], &provider, &options)
 }
 use crate::TimeRollMode;
 use crate::engine::ExecutionContext;
@@ -117,12 +118,15 @@ fn cashflow_failure_excludes_instrument_from_carry() {
     let rolled = market.condition(end).expect("condition");
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
+    let pricing_options = PricingOptions::default();
     let markets = RollMarkets {
         opening: &market,
         projected: &market,
         rolled: &rolled,
         hazard_rolls: &[],
         provider: &provider,
+        pricing_options: &pricing_options,
+        capped_cache: Mutex::new(FxHashMap::default()),
     };
     let (instrument_carry, total_carry, failed_instruments) =
         calculate_instrument_pnl(&instruments, &markets, start, end);

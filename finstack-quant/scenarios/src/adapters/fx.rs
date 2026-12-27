@@ -44,20 +44,15 @@ fn quoted_pairs(state: &FxMatrixState, as_of: Date) -> BTreeSet<(Currency, Curre
 /// pair in both directions, so a cross already reported is not repeated for its
 /// reverse; the shocked pair is reported as the caller named it.
 fn post_shock_triangulation_warnings(
-    market: &finstack_quant_core::market_data::context::MarketContext,
+    bumped: &finstack_quant_core::money::fx::FxMatrix,
     base: Currency,
     quote: Currency,
-    pct: f64,
     as_of: Date,
 ) -> Result<Vec<Warning>> {
-    let Some(fx) = market.fx() else {
-        return Ok(Vec::new());
-    };
-    let Some(pivot) = fx.config().pivot_currency else {
+    let Some(pivot) = bumped.config().pivot_currency else {
         return Ok(Vec::new());
     };
     let query = |from, to| FxQuery::new(from, to, as_of, FxConversionPolicy::CashflowDate);
-    let bumped = fx.with_bumped_rate(query(base, quote), pct / 100.0)?;
     let is_shocked = |a, b| (a, b) == (base, quote) || (a, b) == (quote, base);
     let mut pairs: Vec<_> = quoted_pairs(&bumped.get_serializable_state()?, as_of)
         .into_iter()
@@ -103,19 +98,25 @@ pub(crate) fn fx_pct_effects(
     pct: f64,
     ctx: &ExecutionContext,
 ) -> Result<Vec<ScenarioEffect>> {
-    let bump = MarketBump::FxPct {
+    let Some(fx) = ctx.market.fx() else {
+        return Ok(vec![ScenarioEffect::MarketBump(MarketBump::FxPct {
+            base,
+            quote,
+            pct,
+            as_of: ctx.as_of,
+            policy: FxConversionPolicy::CashflowDate,
+        })]);
+    };
+    let query = FxQuery::new(base, quote, ctx.as_of, FxConversionPolicy::CashflowDate);
+    let bumped = fx.with_bumped_rate(query, pct / 100.0)?;
+    let warnings = post_shock_triangulation_warnings(&bumped, base, quote, ctx.as_of)?;
+    let mut effects = vec![ScenarioEffect::UpdateFx {
+        fx: std::sync::Arc::new(bumped),
         base,
         quote,
         pct,
-        as_of: ctx.as_of,
-        policy: FxConversionPolicy::CashflowDate,
-    };
-    let mut effects = vec![ScenarioEffect::MarketBump(bump)];
-    effects.extend(
-        post_shock_triangulation_warnings(ctx.market, base, quote, pct, ctx.as_of)?
-            .into_iter()
-            .map(ScenarioEffect::Warning),
-    );
+    }];
+    effects.extend(warnings.into_iter().map(ScenarioEffect::Warning));
     Ok(effects)
 }
 
@@ -144,18 +145,26 @@ mod tests {
             (Currency::EUR, Currency::JPY, 180.0),
         ])
         .expect("quotes should seed");
-        let market = MarketContext::new().insert_fx(fx);
+        let mut market = MarketContext::new().insert_fx(fx);
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
 
-        let warnings =
-            post_shock_triangulation_warnings(&market, Currency::EUR, Currency::USD, 10.0, as_of)
-                .expect("warning generation should succeed");
+        let effects = fx_pct_effects(Currency::EUR, Currency::USD, 10.0, &ctx)
+            .expect("warning generation should succeed");
 
         assert!(
-            warnings.iter().any(|warning| {
-                let s = warning.to_string();
-                s.contains("EUR/JPY") && s.contains("implied=198.0000000000")
-            }),
-            "expected direct cross inconsistency warning, got {warnings:?}"
+            effects.iter().any(|effect| matches!(
+                effect,
+                ScenarioEffect::Warning(warning)
+                    if warning.to_string().contains("EUR/JPY")
+                        && warning.to_string().contains("implied=198.0000000000")
+            )),
+            "expected direct cross inconsistency warning, got {effects:?}"
         );
     }
 
@@ -176,18 +185,26 @@ mod tests {
             (Currency::EUR, Currency::JPY, 180.0),
         ])
         .expect("quotes should seed");
-        let market = MarketContext::new().insert_fx(fx);
+        let mut market = MarketContext::new().insert_fx(fx);
+        let ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
 
-        let warnings =
-            post_shock_triangulation_warnings(&market, Currency::EUR, Currency::USD, -5.0, as_of)
-                .expect("valid -5% shock should not fail preview");
+        let effects = fx_pct_effects(Currency::EUR, Currency::USD, -5.0, &ctx)
+            .expect("valid -5% shock should not fail preview");
 
         assert!(
-            warnings.iter().any(|warning| {
-                let s = warning.to_string();
-                s.contains("EUR/JPY") && s.contains("implied=171.0000000000")
-            }),
-            "expected post-shock state from a -5% bump, got {warnings:?}"
+            effects.iter().any(|effect| matches!(
+                effect,
+                ScenarioEffect::Warning(warning)
+                    if warning.to_string().contains("EUR/JPY")
+                        && warning.to_string().contains("implied=171.0000000000")
+            )),
+            "expected post-shock state from a -5% bump, got {effects:?}"
         );
     }
 }

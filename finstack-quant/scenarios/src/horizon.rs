@@ -309,9 +309,7 @@ impl HorizonAnalysis {
     /// Pricing options carrying this analyzer's configuration and the
     /// engine's recalibration provider.
     fn pricing_options(&self) -> PricingOptions {
-        PricingOptions::default()
-            .with_config(self.engine.get_config())
-            .with_recalibration_provider(Arc::clone(self.engine.get_recalibration_provider()))
+        self.engine.pricing_options()
     }
 
     /// Resolve the configured calendar identifier against core's built-in calendar registry.
