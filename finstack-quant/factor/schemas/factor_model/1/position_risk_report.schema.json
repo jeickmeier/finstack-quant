@@ -432,7 +432,7 @@
       "type": "object"
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",

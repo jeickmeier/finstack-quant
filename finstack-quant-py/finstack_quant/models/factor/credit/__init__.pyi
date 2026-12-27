@@ -31,7 +31,7 @@ import polars as pl
 
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig
-from finstack_quant._wire.models import (
+from finstack_quant._wire.factor import (
     CreditCalibrationConfig,
     CreditCalibrationDiagnostics,
     CreditCalibrationInputs,

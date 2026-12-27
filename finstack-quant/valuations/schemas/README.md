@@ -8,8 +8,8 @@ Cashflow schemas are owned under [`../../cashflows/schemas/`](../../cashflows/sc
 calibration and market-quote schemas under
 [`../../calibration/schemas/`](../../calibration/schemas/);
 portfolio materialization schemas under [`../../portfolio/schemas/`](../../portfolio/schemas/);
-credit factor-model schemas under
-[`../../models/schemas/factor_model/`](../../models/schemas/factor_model/).
+factor-model schemas under
+[`../../factor/schemas/factor_model/`](../../factor/schemas/factor_model/).
 Valuations schemas may reference those separately generated artifacts by `$id`,
 but must not regenerate them.
 

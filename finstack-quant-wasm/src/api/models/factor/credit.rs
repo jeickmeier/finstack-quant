@@ -60,9 +60,9 @@ wasm_getters!(JsCreditFactorModel, CreditFactorModel |s| {
     /// Calibrated factor covariance as a `FactorCovarianceMatrix` object (`factor_ids`, row-major `data`).
     covariance returns "FactorCovarianceMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.config.covariance);
     /// Fold records and covariance diagnostics, including the estimator and any repair or shrinkage.
-    diagnostics returns "generated.models.CreditCalibrationDiagnostics" -> Result<JsValue, JsValue> = to_js_value(&s.inner.diagnostics);
+    diagnostics returns "generated.factor.CreditCalibrationDiagnostics" -> Result<JsValue, JsValue> = to_js_value(&s.inner.diagnostics);
     /// Correlations from the final annual covariance after any ridge or shrinkage. Zero-variance axes have null entries.
-    static_correlation as staticCorrelation returns "generated.models.FactorCorrelationMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.static_correlation);
+    static_correlation as staticCorrelation returns "generated.factor.FactorCorrelationMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.static_correlation);
     /// Number of hierarchy levels.
     n_levels as nLevels -> usize = s.inner.hierarchy.levels.len();
     /// Number of calibrated issuers.
@@ -130,7 +130,7 @@ impl JsCreditCalibrator {
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(
-            unchecked_optional_param_type = "generated.models.CreditCalibrationConfig | string | null"
+            unchecked_optional_param_type = "generated.factor.CreditCalibrationConfig | string | null"
         )]
         config: Option<JsValue>,
     ) -> Result<JsCreditCalibrator, JsValue> {
@@ -153,7 +153,7 @@ impl JsCreditCalibrator {
     /// @returns A calibrated `CreditFactorModel` handle.
     pub fn calibrate(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "generated.models.CreditCalibrationInputs | string")]
+        #[wasm_bindgen(unchecked_param_type = "generated.factor.CreditCalibrationInputs | string")]
         inputs: JsValue,
     ) -> Result<JsCreditFactorModel, JsValue> {
         let inputs: finstack_quant_factor::credit::calibration::CreditCalibrationInputs =
@@ -165,7 +165,7 @@ impl JsCreditCalibrator {
 
 wasm_getters!(JsCreditCalibrator, CreditCalibrator |s| {
     /// Calibration configuration in canonical JSON form, as a `CreditCalibrationConfig` object.
-    config returns "generated.models.CreditCalibrationConfig" -> Result<JsValue, JsValue> = to_js_value(s.inner.config());
+    config returns "generated.factor.CreditCalibrationConfig" -> Result<JsValue, JsValue> = to_js_value(s.inner.config());
 });
 
 // LevelsAtDate  (opaque handle — not exposed as a JS class, just passed through)
@@ -362,7 +362,7 @@ pub fn decompose_levels(
     #[wasm_bindgen(js_name = "observedGeneric", unchecked_param_type = "number")] observed_generic: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
-        unchecked_optional_param_type = "Record<string, generated.models.IssuerProxy> | string | null"
+        unchecked_optional_param_type = "Record<string, generated.factor.IssuerProxy> | string | null"
     )]
     proxies: Option<JsValue>,
 ) -> Result<JsLevelsAtDate, JsValue> {

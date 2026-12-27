@@ -30,19 +30,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-// The models schema family spans two crates. Keep generation and runtime
-// discovery on the same list without making models depend on factor.
-fn model_artifacts() -> &'static [SchemaArtifact] {
-    static MODELS: OnceLock<Vec<SchemaArtifact>> = OnceLock::new();
-    MODELS.get_or_init(|| {
-        [
-            finstack_quant_models::schema::ARTIFACTS,
-            finstack_quant_factor::schema::MODELS_ARTIFACTS,
-        ]
-        .concat()
-    })
-}
-
 /// Every domain registry, labelled with its published schema domain.
 ///
 /// The label is what makes a merged index navigable: two crates may both
@@ -64,7 +51,7 @@ fn domain_registries() -> [(&'static str, &'static [SchemaArtifact]); 17] {
         ("factor_model", finstack_quant_factor::schema::ARTIFACTS),
         ("features", finstack_quant_features::schema::ARTIFACTS),
         ("margin", finstack_quant_margin::schema::ARTIFACTS),
-        ("models", model_artifacts()),
+        ("models", finstack_quant_models::schema::ARTIFACTS),
         ("portfolio", finstack_quant_portfolio::schema::ARTIFACTS),
         ("scenarios", finstack_quant_scenarios::schema::ARTIFACTS),
         ("statements", finstack_quant_statements::schema::ARTIFACTS),

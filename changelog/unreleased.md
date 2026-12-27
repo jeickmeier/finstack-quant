@@ -17,6 +17,25 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Factor schemas belong to the factor crate (breaking)
+
+- **Location:** the 14 factor-model and risk JSON schemas live in
+  `finstack-quant/factor/schemas/factor_model/1/`, written by the crate's own
+  `gen_factor_schemas` binary. The models crate publishes only its own schemas.
+- **Nine URIs change** from `https://finstack_quant.dev/schemas/models/1/` to
+  `https://finstack_quant.dev/schemas/factor_model/1/`, and their index domain
+  from `models` to `factor_model`: `levels_at_date`, `market_dependency`,
+  `period_decomposition`, `position_risk_decomposition`, `position_risk_report`,
+  `position_risk_request`, `risk_budget_result`, `risk_decomposition` and
+  `stress_attribution`. The five URIs already under `factor_model/1`, including
+  the credit factor model's, do not change.
+- **`models.factor.schema`** (Python and JavaScript) now serves all 14 schemas;
+  it served five.
+- **TypeScript:** `finstack-quant-wasm/types` exports the factor types under
+  `factor` instead of `models`, for example `factor.CreditFactorModel`.
+- **Rust:** `finstack_quant_factor::schema::MODELS_ARTIFACTS` is removed;
+  `schema::ARTIFACTS` lists every factor schema.
+
 ### Scenario helpers that other crates share (Rust, breaking)
 
 - **`instrument_envelopes` moved** from `finstack_quant_scenarios` to

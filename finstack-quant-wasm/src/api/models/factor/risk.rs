@@ -22,7 +22,7 @@ use wasm_bindgen::prelude::*;
 /// @param computeIncremental - Whether to calculate leave-one-out VaR. Omission means false.
 /// @returns A finite parametric source for a position risk request.
 /// @throws TypeError for malformed arrays or a non-Boolean switch and FinstackError for invalid numeric inputs.
-#[wasm_bindgen(js_name = positionRiskSourceParametric, unchecked_return_type = "generated.models.PositionRiskSource")]
+#[wasm_bindgen(js_name = positionRiskSourceParametric, unchecked_return_type = "generated.factor.PositionRiskSource")]
 pub fn position_risk_source_parametric(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] weights: JsValue,
     #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] covariance: JsValue,
@@ -46,7 +46,7 @@ pub fn position_risk_source_parametric(
 /// @param scenarioIds - Optional nonblank label per scenario column (for example its date), in the column order of `pnls`; the stress attribution carries it onto each tail scenario as `scenario_id`. Omit to identify tail scenarios by index only.
 /// @returns The historical position risk source with finite observations.
 /// @throws TypeError for malformed inputs and FinstackError for invalid numeric observations, a blank label, or a label count that differs from the scenario count.
-#[wasm_bindgen(js_name = positionRiskSourceHistorical, unchecked_return_type = "generated.models.PositionRiskSource")]
+#[wasm_bindgen(js_name = positionRiskSourceHistorical, unchecked_return_type = "generated.factor.PositionRiskSource")]
 pub fn position_risk_source_historical(
     #[wasm_bindgen(unchecked_param_type = "NumericArray[]")] pnls: JsValue,
     #[wasm_bindgen(js_name = scenarioIds, unchecked_optional_param_type = "readonly string[]")]
@@ -64,7 +64,7 @@ pub fn position_risk_source_historical(
 /// @param utilizationThreshold - Positive actual-to-target ratio above which to flag a breach.
 /// @returns A finite risk budget. The report checks the economic constraints.
 /// @throws TypeError for malformed inputs and FinstackError for invalid numeric values.
-#[wasm_bindgen(js_name = positionRiskBudget, unchecked_return_type = "generated.models.PositionRiskBudget")]
+#[wasm_bindgen(js_name = positionRiskBudget, unchecked_return_type = "generated.factor.PositionRiskBudget")]
 pub fn position_risk_budget(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] targets: JsValue,
     #[wasm_bindgen(js_name = "utilizationThreshold", unchecked_param_type = "number")]
@@ -89,9 +89,9 @@ pub fn position_risk_budget(
 pub fn position_risk_request(
     #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
     position_ids: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.models.PositionRiskSource")] source: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.factor.PositionRiskSource")] source: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "generated.models.PositionRiskBudget")]
+    #[wasm_bindgen(unchecked_optional_param_type = "generated.factor.PositionRiskBudget")]
     budget: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let request = PositionRiskRequest::new(
@@ -267,7 +267,7 @@ pub fn evaluate_risk_budget_from_decomposition(
 /// Throws a `TypeError` if an argument has the wrong JavaScript type, and a
 /// `validation` error if position IDs repeat, dimensions disagree, a P&L is non-finite,
 /// `confidence` is outside `(0.5, 1)`, or a nonempty book has less than two observations of tail mass.
-#[wasm_bindgen(js_name = buildStressAttribution, unchecked_return_type = "generated.models.StressAttribution")]
+#[wasm_bindgen(js_name = buildStressAttribution, unchecked_return_type = "generated.factor.StressAttribution")]
 pub fn build_stress_attribution(
     #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
     position_ids: JsValue,
@@ -338,13 +338,13 @@ pub fn position_component_var(
 /// @returns Returns a structured `RiskDecomposition` object.
 #[wasm_bindgen(js_name = decomposeFactors, unchecked_return_type = "RiskDecomposition")]
 pub fn decompose_factors(
-    #[wasm_bindgen(unchecked_param_type = "generated.models.SensitivityMatrixJson | string")]
+    #[wasm_bindgen(unchecked_param_type = "generated.factor.SensitivityMatrixJson | string")]
     sensitivities: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.models.FactorCovarianceMatrix | string")]
+    #[wasm_bindgen(unchecked_param_type = "generated.factor.FactorCovarianceMatrix | string")]
     covariance: JsValue,
     #[wasm_bindgen(
         js_name = "riskMeasure",
-        unchecked_optional_param_type = "generated.models.RiskMeasure | string | null"
+        unchecked_optional_param_type = "generated.factor.RiskMeasure | string | null"
     )]
     risk_measure: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -366,7 +366,7 @@ pub fn decompose_factors(
 /// @param confidence - One-sided loss confidence strictly between 0.5 and 1.
 /// @returns The tagged RiskMeasure literal with its validated confidence.
 /// @throws TypeError for mistyped input and FinstackError for invalid confidence.
-#[wasm_bindgen(js_name = riskMeasureVar, unchecked_return_type = "generated.models.RiskMeasure")]
+#[wasm_bindgen(js_name = riskMeasureVar, unchecked_return_type = "generated.factor.RiskMeasure")]
 pub fn risk_measure_var(
     #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
 ) -> Result<JsValue, JsValue> {
@@ -379,7 +379,7 @@ pub fn risk_measure_var(
 /// @param confidence - One-sided loss confidence strictly between 0.5 and 1.
 /// @returns The tagged RiskMeasure literal with its validated confidence.
 /// @throws TypeError for mistyped input and FinstackError for invalid confidence.
-#[wasm_bindgen(js_name = riskMeasureExpectedShortfall, unchecked_return_type = "generated.models.RiskMeasure")]
+#[wasm_bindgen(js_name = riskMeasureExpectedShortfall, unchecked_return_type = "generated.factor.RiskMeasure")]
 pub fn risk_measure_expected_shortfall(
     #[wasm_bindgen(unchecked_param_type = "number")] confidence: JsValue,
 ) -> Result<JsValue, JsValue> {

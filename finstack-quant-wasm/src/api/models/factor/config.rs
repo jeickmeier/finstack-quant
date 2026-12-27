@@ -54,10 +54,10 @@ pub fn factor_covariance_matrix(
 pub fn factor_model_config(
     #[wasm_bindgen(unchecked_param_type = "FactorDefinition[]")] factors: JsValue,
     #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix")] covariance: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.models.MatchingConfig")] matching: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.factor.MatchingConfig")] matching: JsValue,
     #[wasm_bindgen(
         js_name = "riskMeasure",
-        unchecked_optional_param_type = "generated.models.RiskMeasure | null"
+        unchecked_optional_param_type = "generated.factor.RiskMeasure | null"
     )]
     risk_measure: Option<JsValue>,
     #[wasm_bindgen(
@@ -67,7 +67,7 @@ pub fn factor_model_config(
     bump_config: Option<JsValue>,
     #[wasm_bindgen(
         js_name = "unmatchedPolicy",
-        unchecked_optional_param_type = "generated.models.UnmatchedPolicy | null"
+        unchecked_optional_param_type = "generated.factor.UnmatchedPolicy | null"
     )]
     unmatched_policy: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {

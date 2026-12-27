@@ -31,9 +31,8 @@ Factor models are not part of this crate: they are `finstack-quant-factor`
 ([`../factor`](../factor/README.md)), which the umbrella mounts at
 `finstack_quant::models::factor`. This crate must not depend on it, because every
 valuations crate depends on this one. The checked-in schemas under
-[`schemas/`](schemas) include factor-owned artifacts for the same reason, and are
-written by the umbrella's `gen_models_schemas` binary
-during `mise run gen-write`.
+[`schemas/`](schemas) cover this crate's contracts only; `mise run gen-write`
+writes them with the `gen_models_schemas` binary.
 
 The crate enables `json-schema` by default (`default = ["json-schema", "finstack-quant-core/default", "finstack-quant-cashflows/default"]`); there is no `mc` feature and all numerical modules are always compiled. `rayon` is a target-gated dependency (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`), so `wasm32` builds exclude `rayon` and run serially without a thread pool.
 
