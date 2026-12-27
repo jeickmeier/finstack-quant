@@ -87,7 +87,7 @@ fn test_multiple_operations_same_target_compound() {
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price scalar");
     let expected = 108.0;
-    assert!((money.amount() - expected).abs() < 1e-6);
+    assert!((money.amount() - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -432,7 +432,10 @@ fn test_rate_binding_missing_node() {
 #[test]
 fn test_time_roll_with_apply_shocks_false() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let mut market = MarketContext::new();
+    let mut market = MarketContext::new().insert_price(
+        "SPY",
+        MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
+    );
 
     let scenario = ScenarioSpec {
         id: "roll_only".into(),
@@ -464,11 +467,23 @@ fn test_time_roll_with_apply_shocks_false() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1, "Only time roll should apply");
+    assert!(
+        report.warnings.is_empty(),
+        "warnings: {:?}",
+        report.warnings
+    );
 
     // Date should be rolled. 2025-01-01 + 1M is Saturday 2025-02-01, so the
     // BusinessDays mode carries the target to Monday 2025-02-03 (33 days).
     let expected = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected);
+
+    let spy = market
+        .get_price("SPY")
+        .expect("SPY remains in market")
+        .get_price()
+        .expect("Expected Price scalar");
+    assert_eq!(spy.amount(), 100.0, "SPY shock must not be applied");
 }
 
 #[test]
@@ -509,9 +524,10 @@ fn test_time_roll_with_apply_shocks_true() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 2, "Both ops should apply");
+    assert_eq!(ctx.as_of, time::macros::date!(2025 - 01 - 08));
 
     // Verify price was shocked
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price scalar");
-    assert!((money.amount() - 90.0).abs() < 1e-6);
+    assert!((money.amount() - 90.0).abs() < 1e-12);
 }

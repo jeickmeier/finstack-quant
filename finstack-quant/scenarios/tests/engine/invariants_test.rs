@@ -315,14 +315,14 @@ fn test_forward_curve_rates_finite_after_node_shock() {
 fn test_base_correlation_bounds_after_parallel_shock() {
     let mut market = MarketContext::new();
 
-    // Build a sample base correlation curve
+    // Build a sample base correlation curve (percentage detachments per convention).
     let curve = BaseCorrelationCurve::builder("CDX_IG")
         .knots(vec![
-            (0.03, 0.20),
-            (0.07, 0.35),
-            (0.10, 0.45),
-            (0.15, 0.55),
-            (0.30, 0.70),
+            (3.0, 0.20),
+            (7.0, 0.35),
+            (10.0, 0.45),
+            (15.0, 0.55),
+            (30.0, 0.70),
         ])
         .build()
         .unwrap();
@@ -354,16 +354,13 @@ fn test_base_correlation_bounds_after_parallel_shock() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
-    // Check that all correlations are in [0, 1]
     let curve = market.get_base_correlation("CDX_IG").unwrap();
-    let correlations = curve.correlations();
-
-    for (i, &corr) in correlations.iter().enumerate() {
+    let expected = [0.35, 0.50, 0.60, 0.70, 0.85];
+    assert_eq!(curve.correlations().len(), expected.len());
+    for (i, (&corr, &exp)) in curve.correlations().iter().zip(&expected).enumerate() {
         assert!(
-            (0.0..=1.0).contains(&corr),
-            "Correlation at index {} is out of bounds [0, 1]: {}",
-            i,
-            corr
+            (corr - exp).abs() < 1e-12,
+            "Correlation at index {i}: expected {exp}, got {corr}"
         );
     }
 }
@@ -371,7 +368,7 @@ fn test_base_correlation_bounds_after_parallel_shock() {
 #[test]
 fn parallel_base_correlation_shock_rejects_invalid_replacement() {
     let curve = BaseCorrelationCurve::builder("CDX_IG")
-        .knots(vec![(0.03, 0.20), (0.30, 0.70)])
+        .knots(vec![(3.0, 0.20), (30.0, 0.70)])
         .build()
         .unwrap();
     let mut market = MarketContext::new()
@@ -396,10 +393,20 @@ fn parallel_base_correlation_shock_rejects_invalid_replacement() {
         as_of: date!(2025 - 01 - 01),
     };
 
+    let err = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .expect_err("parallel shift above 1.0 must fail validation");
     assert!(
-        ScenarioEngine::default()
-            .apply(&scenario, &mut ctx)
-            .is_err()
+        matches!(
+            err,
+            finstack_quant_scenarios::Error::Core(finstack_quant_core::Error::Validation(_))
+        ),
+        "unexpected error variant: {err:?}"
+    );
+    assert!(
+        err.to_string()
+            .contains("base correlation must be finite and in [0, 1]"),
+        "{err}"
     );
     assert_eq!(
         market
@@ -454,81 +461,104 @@ fn test_base_correlation_bounds_after_bucket_shock() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
-    // Check that all correlations are in [0, 1]
     let curve = market.get_base_correlation("CDX_IG").unwrap();
-    let correlations = curve.correlations();
-
-    for (i, &corr) in correlations.iter().enumerate() {
+    let expected = [0.20, 0.60, 0.45, 0.80, 0.70];
+    assert_eq!(curve.correlations().len(), expected.len());
+    for (i, (&corr, &exp)) in curve.correlations().iter().zip(&expected).enumerate() {
         assert!(
-            (0.0..=1.0).contains(&corr),
-            "Correlation at index {} is out of bounds [0, 1] after bucket shock: {}",
-            i,
-            corr
+            (corr - exp).abs() < 1e-12,
+            "Correlation at index {i} after bucket shock: expected {exp}, got {corr}"
         );
     }
 }
 
 #[test]
 fn test_vol_surface_non_negative_after_parallel_shock() {
-    let mut market = MarketContext::new();
+    let base_rows: [[f64; 5]; 4] = [
+        [0.25, 0.22, 0.20, 0.22, 0.25],
+        [0.24, 0.21, 0.19, 0.21, 0.24],
+        [0.23, 0.20, 0.18, 0.20, 0.23],
+        [0.22, 0.19, 0.17, 0.19, 0.22],
+    ];
+    let expected_cases: [(f64, [[f64; 5]; 4]); 3] = [
+        (
+            20.0,
+            [
+                [0.30, 0.264, 0.24, 0.264, 0.30],
+                [0.288, 0.252, 0.228, 0.252, 0.288],
+                [0.276, 0.24, 0.216, 0.24, 0.276],
+                [0.264, 0.228, 0.204, 0.228, 0.264],
+            ],
+        ),
+        (
+            -50.0,
+            [
+                [0.125, 0.11, 0.10, 0.11, 0.125],
+                [0.12, 0.105, 0.095, 0.105, 0.12],
+                [0.115, 0.10, 0.09, 0.10, 0.115],
+                [0.11, 0.095, 0.085, 0.095, 0.11],
+            ],
+        ),
+        (-100.0, [[0.0; 5]; 4]),
+    ];
 
-    // Build a sample vol surface
-    let surface = finstack_quant_core::market_data::surfaces::VolSurface::builder("SPX_VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
-        .secondary_values(&[90.0, 95.0, 100.0, 105.0, 110.0])
-        .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
-        .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
-        .interpolation_mode(finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol)
-        .row(&[0.25, 0.22, 0.20, 0.22, 0.25])
-        .row(&[0.24, 0.21, 0.19, 0.21, 0.24])
-        .row(&[0.23, 0.20, 0.18, 0.20, 0.23])
-        .row(&[0.22, 0.19, 0.17, 0.19, 0.22])
-        .build()
-        .unwrap();
+    for (pct, expected_rows) in expected_cases {
+        let mut market = MarketContext::new();
+        let surface = finstack_quant_core::market_data::surfaces::VolSurface::builder("SPX_VOL")
+            .expiries(&[0.25, 0.5, 1.0, 2.0])
+            .secondary_values(&[90.0, 95.0, 100.0, 105.0, 110.0])
+            .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
+            .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
+            .interpolation_mode(
+                finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            )
+            .row(&base_rows[0])
+            .row(&base_rows[1])
+            .row(&base_rows[2])
+            .row(&base_rows[3])
+            .build()
+            .unwrap();
+        market = market.insert_surface(surface);
 
-    market = market.insert_surface(surface);
+        let scenario = ScenarioSpec {
+            id: "parallel_shock".into(),
+            name: None,
+            description: None,
+            operations: vec![OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: "SPX_VOL".into(),
+                pct,
+            }],
+            priority: 0,
+            resolution_mode: Default::default(),
+        };
 
-    // Apply parallel shock
-    let scenario = ScenarioSpec {
-        id: "parallel_shock".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceParallelPct {
-            vol_surface_id: "SPX_VOL".into(),
-            pct: 20.0,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+        let engine = ScenarioEngine::default();
+        let as_of = date!(2025 - 01 - 01);
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
 
-    let engine = ScenarioEngine::default();
-    let as_of = date!(2025 - 01 - 01);
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: None,
-        instruments: None,
-        calendar: None,
-        as_of,
-    };
+        engine.apply(&scenario, &mut ctx).unwrap();
 
-    engine.apply(&scenario, &mut ctx).unwrap();
+        let surface = market.get_surface("SPX_VOL").unwrap();
+        let expiries = surface.expiries().to_vec();
+        let strikes = surface.secondary_values().to_vec();
 
-    // Check that all vol values are non-negative
-    let surface = market.get_surface("SPX_VOL").unwrap();
-    let expiries = surface.expiries().to_vec();
-    let strikes = surface.secondary_values().to_vec();
-
-    for &expiry in &expiries {
-        for &strike in &strikes {
-            let vol = finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
-                .expect("grid points are in bounds");
-            assert!(
-                vol >= 0.0,
-                "Vol at (expiry={}, strike={}) is negative: {}",
-                expiry,
-                strike,
-                vol
-            );
+        for (r, &expiry) in expiries.iter().enumerate() {
+            for (c, &strike) in strikes.iter().enumerate() {
+                let vol =
+                    finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
+                        .expect("grid points are in bounds");
+                let expected = expected_rows[r][c];
+                assert!(
+                    (vol - expected).abs() < 1e-12,
+                    "pct={pct} vol at ({expiry}, {strike}): expected {expected}, got {vol}"
+                );
+            }
         }
     }
 }
@@ -557,67 +587,95 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
         })
         .collect();
 
-    let mut market = MarketContext::new();
+    let expected_cases: [(f64, [[f64; 5]; 4]); 3] = [
+        (
+            30.0,
+            [
+                [0.25, 0.286, 0.26, 0.22, 0.25],
+                [0.24, 0.21, 0.19, 0.21, 0.24],
+                [0.23, 0.26, 0.234, 0.20, 0.23],
+                [0.22, 0.19, 0.17, 0.19, 0.22],
+            ],
+        ),
+        (
+            -50.0,
+            [
+                [0.25, 0.11, 0.10, 0.22, 0.25],
+                [0.24, 0.21, 0.19, 0.21, 0.24],
+                [0.23, 0.10, 0.09, 0.20, 0.23],
+                [0.22, 0.19, 0.17, 0.19, 0.22],
+            ],
+        ),
+        (
+            -100.0,
+            [
+                [0.25, 0.0, 0.0, 0.22, 0.25],
+                [0.24, 0.21, 0.19, 0.21, 0.24],
+                [0.23, 0.0, 0.0, 0.20, 0.23],
+                [0.22, 0.19, 0.17, 0.19, 0.22],
+            ],
+        ),
+    ];
 
-    // Build a sample vol surface
-    let surface = finstack_quant_core::market_data::surfaces::VolSurface::builder("SPX_VOL")
-        .expiries(&expiries)
-        .secondary_values(&[90.0, 95.0, 100.0, 105.0, 110.0])
-        .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
-        .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
-        .interpolation_mode(finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol)
-        .expiry_clock(clock)
-        .row(&[0.25, 0.22, 0.20, 0.22, 0.25])
-        .row(&[0.24, 0.21, 0.19, 0.21, 0.24])
-        .row(&[0.23, 0.20, 0.18, 0.20, 0.23])
-        .row(&[0.22, 0.19, 0.17, 0.19, 0.22])
-        .build()
-        .unwrap();
+    for (pct, expected_rows) in expected_cases {
+        let mut market = MarketContext::new();
+        let surface = finstack_quant_core::market_data::surfaces::VolSurface::builder("SPX_VOL")
+            .expiries(&expiries)
+            .secondary_values(&[90.0, 95.0, 100.0, 105.0, 110.0])
+            .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
+            .quote_type(finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal)
+            .interpolation_mode(
+                finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
+            )
+            .expiry_clock(clock.clone())
+            .row(&[0.25, 0.22, 0.20, 0.22, 0.25])
+            .row(&[0.24, 0.21, 0.19, 0.21, 0.24])
+            .row(&[0.23, 0.20, 0.18, 0.20, 0.23])
+            .row(&[0.22, 0.19, 0.17, 0.19, 0.22])
+            .build()
+            .unwrap();
+        market = market.insert_surface(surface);
 
-    market = market.insert_surface(surface);
+        let scenario = ScenarioSpec {
+            id: "bucket_shock".into(),
+            name: None,
+            description: None,
+            operations: vec![OperationSpec::VolSurfaceBucketPct {
+                vol_surface_id: "SPX_VOL".into(),
+                tenors: Some(vec!["3M".into(), "1Y".into()]),
+                strikes: Some(vec![95.0, 100.0]),
+                pct,
+            }],
+            priority: 0,
+            resolution_mode: Default::default(),
+        };
 
-    // Apply bucket shock to specific strikes
-    let scenario = ScenarioSpec {
-        id: "bucket_shock".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::VolSurfaceBucketPct {
-            vol_surface_id: "SPX_VOL".into(),
-            tenors: Some(vec!["3M".into(), "1Y".into()]),
-            strikes: Some(vec![95.0, 100.0]),
-            pct: 30.0,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
+        let engine = ScenarioEngine::default();
+        let mut ctx = ExecutionContext {
+            market: &mut market,
+            model: None,
+            instruments: None,
+            calendar: None,
+            as_of,
+        };
 
-    let engine = ScenarioEngine::default();
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: None,
-        instruments: None,
-        calendar: None,
-        as_of,
-    };
+        engine.apply(&scenario, &mut ctx).unwrap();
 
-    engine.apply(&scenario, &mut ctx).unwrap();
+        let surface = market.get_surface("SPX_VOL").unwrap();
+        let expiries = surface.expiries().to_vec();
+        let strikes = surface.secondary_values().to_vec();
 
-    // Check that all vol values are non-negative
-    let surface = market.get_surface("SPX_VOL").unwrap();
-    let expiries = surface.expiries().to_vec();
-    let strikes = surface.secondary_values().to_vec();
-
-    for &expiry in &expiries {
-        for &strike in &strikes {
-            let vol = finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
-                .expect("grid points are in bounds");
-            assert!(
-                vol >= 0.0,
-                "Vol at (expiry={}, strike={}) is negative after bucket shock: {}",
-                expiry,
-                strike,
-                vol
-            );
+        for (r, &expiry) in expiries.iter().enumerate() {
+            for (c, &strike) in strikes.iter().enumerate() {
+                let vol =
+                    finstack_quant_models::volatility::get_surface_vol(&surface, expiry, strike)
+                        .expect("grid points are in bounds");
+                let expected = expected_rows[r][c];
+                assert!(
+                    (vol - expected).abs() < 1e-12,
+                    "pct={pct} vol at ({expiry}, {strike}): expected {expected}, got {vol}"
+                );
+            }
         }
     }
 }

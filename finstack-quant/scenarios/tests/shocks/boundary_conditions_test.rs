@@ -48,7 +48,7 @@ fn test_zero_percent_shock() {
 
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price");
-    assert!((money.amount() - 400.0).abs() < 1e-6);
+    assert!((money.amount() - 400.0).abs() < 1e-12);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn test_negative_shock() {
 
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price");
-    assert!((money.amount() - 50.0).abs() < 1e-6);
+    assert!((money.amount() - 50.0).abs() < 1e-12);
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn test_very_large_shock() {
 
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price");
-    assert!((money.amount() - 600.0).abs() < 1e-6);
+    assert!((money.amount() - 600.0).abs() < 1e-12);
 }
 
 #[test]
@@ -160,6 +160,16 @@ fn test_negative_100_percent_shock_on_equity_is_accepted() {
         .apply(&scenario, &mut ctx)
         .expect("equity -100% shock must be accepted as an exact wipeout");
     assert_eq!(report.operations_applied, 1);
+    let spy = market
+        .get_price("SPY")
+        .expect("SPY remains in market")
+        .get_price()
+        .expect("Expected Price scalar");
+    assert_eq!(
+        spy.amount(),
+        0.0,
+        "equity -100% wipeout must set price to 0.0"
+    );
 }
 
 #[test]
@@ -337,12 +347,13 @@ fn test_statement_shock_negative_percent() {
     assert_eq!(report.operations_applied, 1);
 
     let revenue = model.get_node("Revenue").unwrap();
-    let val = revenue.values.as_ref().unwrap().values().next().unwrap();
-    match val {
-        AmountOrScalar::Scalar(s) => {
-            assert!((s - 70.0).abs() < 1e-6);
+    for (pid, val) in revenue.values.as_ref().unwrap() {
+        match val {
+            AmountOrScalar::Scalar(s) => {
+                assert!((s - 70.0).abs() < 1e-12, "Revenue {pid}: got {s}");
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 }
 
@@ -374,8 +385,16 @@ fn test_curve_shock_nonexistent_curve() {
         as_of: base_date,
     };
 
-    let result = engine.apply(&scenario, &mut ctx);
-    assert!(result.is_err(), "Should error on missing curve");
+    let err = engine
+        .apply(&scenario, &mut ctx)
+        .expect_err("Should error on missing curve");
+    assert!(
+        matches!(
+            &err,
+            finstack_quant_scenarios::Error::MarketDataNotFound { id } if id == "NONEXISTENT_CURVE"
+        ),
+        "unexpected error: {err:?}"
+    );
 }
 
 #[test]
@@ -429,11 +448,12 @@ fn test_statement_assign_extreme_value() {
     assert_eq!(report.operations_applied, 1);
 
     let node = model.get_node("TestNode").unwrap();
-    let val = node.values.as_ref().unwrap().values().next().unwrap();
-    match val {
-        AmountOrScalar::Scalar(s) => {
-            assert!((s - 1_000_000_000.0).abs() < 1e-6);
+    for (pid, val) in node.values.as_ref().unwrap() {
+        match val {
+            AmountOrScalar::Scalar(s) => {
+                assert!((s - 1_000_000_000.0).abs() < 1e-12, "{pid}: got {s}");
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 }

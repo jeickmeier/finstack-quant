@@ -209,6 +209,17 @@ fn hierarchy_curve_parallel_bp_resolves_to_individual_bumps() {
         "Expected 2 operations applied (one per resolved curve), got {}. Warnings: {:?}",
         report.operations_applied, report.warnings
     );
+    // Offline: 0.95 * exp(-0.005) and 0.96 * exp(-0.005).
+    let ois_df = market.get_discount("USD-OIS").unwrap().df(1.0).unwrap();
+    let tsy_df = market.get_discount("USD-TSY").unwrap().df(1.0).unwrap();
+    assert!(
+        (ois_df - 0.9452618552330482).abs() < 1e-12,
+        "USD-OIS DF(1Y) got {ois_df}"
+    );
+    assert!(
+        (tsy_df - 0.955211980024975).abs() < 1e-12,
+        "USD-TSY DF(1Y) got {tsy_df}"
+    );
 }
 
 /// Cumulative mode stacks all matching shocks from every hierarchy level.
@@ -322,6 +333,7 @@ fn cumulative_mode_stacks_shocks_down_tree() {
     assert!(
         (market.get_discount("OXY-5Y").unwrap().df(5.).unwrap() - 0.7885819633792699).abs() < 1e-12
     );
+    assert_eq!(report.applied_shocks.len(), 3);
     for (id, bp) in [("JPM-5Y", 50.), ("OXY-5Y", 50.), ("OXY-5Y", 100.)] {
         use finstack_quant_scenarios::{AppliedShockTarget, ShockMagnitude, ShockUnit};
         assert!(report.applied_shocks.iter().any(|entry| entry.applies_to
@@ -505,10 +517,21 @@ fn engine_works_with_resolution_mode_field() {
     };
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
-    assert!(
-        report.operations_applied >= 1,
-        "Expected at least 1 operation applied, got {}",
+    assert_eq!(
+        report.operations_applied, 1,
+        "Expected exactly 1 operation applied, got {}",
         report.operations_applied
+    );
+    // Offline: USD-OIS DF(1Y) = 0.95 * exp(-0.005); USD-TSY stays 0.96.
+    let ois_df = market.get_discount("USD-OIS").unwrap().df(1.0).unwrap();
+    let tsy_df = market.get_discount("USD-TSY").unwrap().df(1.0).unwrap();
+    assert!(
+        (ois_df - 0.9452618552330482).abs() < 1e-12,
+        "USD-OIS DF(1Y) got {ois_df}"
+    );
+    assert!(
+        (tsy_df - 0.96).abs() < 1e-12,
+        "USD-TSY DF(1Y) must stay unchanged, got {tsy_df}"
     );
 }
 
@@ -1015,10 +1038,16 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         calendar: None,
         as_of: base,
     };
+    let mismatch_err = ScenarioEngine::default()
+        .apply(&zero_mismatch_spec, &mut ctx)
+        .expect_err("absent ParCDS family must fail");
     assert!(
-        ScenarioEngine::default()
-            .apply(&zero_mismatch_spec, &mut ctx)
-            .is_err()
+        matches!(mismatch_err, finstack_quant_scenarios::Error::Validation(_))
+            || matches!(
+                mismatch_err,
+                finstack_quant_scenarios::Error::MarketDataNotFound { .. }
+            ),
+        "{mismatch_err:?}"
     );
 }
 
@@ -1084,10 +1113,12 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         calendar: None,
         as_of: base,
     };
+    let missing_err = ScenarioEngine::default()
+        .apply(&failing_missing, &mut ctx)
+        .expect_err("missing active equity target must fail");
     assert!(
-        ScenarioEngine::default()
-            .apply(&failing_missing, &mut ctx)
-            .is_err()
+        missing_err.to_string().contains("NO-SUCH-EQ"),
+        "{missing_err:?}"
     );
     assert_eq!(
         ctx.as_of, base,
@@ -1114,10 +1145,19 @@ fn hierarchy_execution_rolls_back_market_and_as_of_on_missing_or_wrong_kind_acti
         calendar: None,
         as_of: base,
     };
-    assert!(
-        ScenarioEngine::default()
-            .apply(&wrong_scalar_subkind, &mut ctx)
-            .is_err()
+    let subkind_err = ScenarioEngine::default()
+        .apply(&wrong_scalar_subkind, &mut ctx)
+        .expect_err("wrong scalar subkind must fail");
+    assert!(subkind_err.to_string().contains("SPX"), "{subkind_err:?}");
+    assert_eq!(
+        ctx.market
+            .get_price("SPX")
+            .unwrap()
+            .get_price()
+            .unwrap()
+            .amount(),
+        100.0,
+        "failed wrong_scalar_subkind must leave SPX unchanged"
     );
 }
 

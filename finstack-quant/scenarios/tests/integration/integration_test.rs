@@ -117,7 +117,7 @@ fn test_equity_price_shock() {
     let shocked = market.get_price("SPY").unwrap();
     let money = shocked.get_price().expect("Expected Price scalar");
     let expected = 405.0; // -10%
-    assert!((money.amount() - expected).abs() < 1e-6);
+    assert!((money.amount() - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn test_vol_surface_parallel_shock() {
     let val = finstack_quant_models::volatility::get_surface_vol(&shocked_surface, 1.0, 100.0)
         .expect("grid point lookup should succeed");
     let expected = 0.23;
-    assert!((val - expected).abs() < 1e-6, "Vol should be shocked");
+    assert!((val - expected).abs() < 1e-12, "Vol should be shocked");
 }
 
 #[test]

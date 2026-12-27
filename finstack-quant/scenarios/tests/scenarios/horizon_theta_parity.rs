@@ -239,16 +239,26 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     let as_of = date!(2024 - 01 - 01);
 
     // 1. Settlement-dated curve (base > as_of) with short 1D roll on a Bond.
+    // Offline control: 20 semiannual 4.25% coupons (21,250 USD) + 1,000,000 USD
+    // principal discounted on DF(t) = 0.96^t from settlement 2024-01-04 gives
+    // 1,008,726.236307; rolling the curve forward 1D multiplies by 0.96^(-1/365)
+    // for +112.823342 USD carry (tolerance 5.0 USD covers holiday-adjusted
+    // coupon dates).
     let settle = date!(2024 - 01 - 04);
     let bond = Arc::new(Bond::example().expect("bond"));
     let settle_market = MarketContext::new()
         .insert(flat_disc("USD-TREASURY", settle, 0.96))
         .expect("market");
     let settle_theta = valuation_theta(bond.as_ref(), &settle_market, as_of, "1D");
-    assert!(settle_theta.is_finite());
+    assert!(
+        (settle_theta - 112.823342).abs() < 5.0,
+        "bond_settlement_dated theta {settle_theta} vs offline 112.823342"
+    );
     assert_theta_parity("bond_settlement_dated", bond, &settle_market, as_of, "1D");
 
     // 2. RangeAccrual crossing observations at 6M.
+    // Cross-path parity check only (valuation_theta == TimeRollForward == horizon_return);
+    // standalone numerical references live in finstack-quant-valuations.
     let range = Arc::new(RangeAccrual::example().expect("range accrual"));
     let range_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
@@ -325,6 +335,7 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     );
 
     // 5. FiIndexTotalReturnSwap crossing reset boundaries.
+    // Cross-path parity check only; standalone numerical references live in finstack-quant-valuations.
     let mut fi_trs = FiIndexTotalReturnSwap::example().expect("fi trs");
     fi_trs.initial_level = Some(100.0);
     let fi_market = MarketContext::new()
@@ -356,6 +367,7 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     assert_theta_parity("fi_trs_6m", Arc::new(fi_trs), &fi_market, as_of, "6M");
 
     // 6. RevolvingCredit crossing scheduled draw/repay events.
+    // Cross-path parity check only; standalone numerical references live in finstack-quant-valuations.
     let revolver = Arc::new(RevolvingCredit::example().expect("revolver"));
     let rc_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
@@ -370,6 +382,10 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     assert_theta_parity("revolving_credit_6m", revolver, &rc_market, as_of, "6M");
 
     // 7. EquityFuture crossing last_trading_date and landing on settlement_date.
+    // Offline control: theta_observed_state freezes settlement_price at
+    // fair_price(ltd_market, last_trading_date = 2024-06-28, 3 days before settlement):
+    // 2 * 50 * (4800 / 0.96^(3/365) - 4800) - 2 * 50 * (4800 / 0.96^(182/365) - 4800)
+    // = -9709.47578687128.
     let eq_fut = EquityFuture::builder()
         .id(InstrumentId::new("ES-FUT-PARITY"))
         .underlying_ticker("SPX".to_string())
@@ -398,15 +414,25 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             "SPX-SPOT",
             MarketScalar::price(Money::new(4800.0, Currency::USD).expect("spot")),
         );
-    assert_theta_parity(
+    let eq_fut_expected = -9709.47578687128;
+    let eq_fut_theta = valuation_theta(&eq_fut, &eq_fut_market, as_of, "6M");
+    assert!(
+        (eq_fut_theta - eq_fut_expected).abs() < 1e-5,
+        "equity_future_6m theta {eq_fut_theta} vs offline {eq_fut_expected}"
+    );
+    assert_roll_carry(
         "equity_future_6m",
         Arc::new(eq_fut),
         &eq_fut_market,
         as_of,
         "6M",
+        eq_fut_expected,
     );
 
     // Post-settlement EquityFuture: Theta and TimeRollForward both cap at settlement_date.
+    // Offline control: lock-in on last_trading_date = 2024-03-15 (3 days before 2024-03-18):
+    // 2 * 50 * (4800 / 0.96^(3/365) - 4800) - 2 * 50 * (4800 / 0.96^(77/365) - 4800)
+    // = -3990.4183671123974.
     let eq_fut_capped = EquityFuture::builder()
         .id(InstrumentId::new("ES-FUT-CAPPED"))
         .underlying_ticker("SPX".to_string())
@@ -428,7 +454,12 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         .attributes(Attributes::new())
         .build()
         .expect("capped equity future");
+    let capped_expected = -3990.4183671123974;
     let capped_theta = valuation_theta(&eq_fut_capped, &eq_fut_market, as_of, "6M");
+    assert!(
+        (capped_theta - capped_expected).abs() < 1e-5,
+        "equity_future_capped_6m theta {capped_theta} vs offline {capped_expected}"
+    );
     let mut capped_roll_market = eq_fut_market;
     let mut capped_portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(eq_fut_capped)];
     let capped_report = apply_roll(&mut capped_roll_market, as_of, "6M", &mut capped_portfolio);
@@ -444,11 +475,14 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         .map(|(_, m)| m.amount())
         .expect("equity_future_capped_6m: missing carry row");
     assert!(
-        (capped_carry - capped_theta).abs() < 1e-5,
-        "equity_future_capped_6m: time roll carry {capped_carry} != theta {capped_theta}"
+        (capped_carry - capped_expected).abs() < 1e-5,
+        "equity_future_capped_6m: time roll carry {capped_carry} != offline {capped_expected}"
     );
 
     // 8. VolatilityIndexFuture crossing last_trading_date and landing on settlement_date.
+    // Offline control: theta_observed_state freezes settlement_price at the opening
+    // mark_price(market, as_of) when crossing settlement_date, so terminal PV equals
+    // opening PV and carry is exactly 0.0.
     let vix_fut = VolatilityIndexFuture::builder()
         .id(InstrumentId::new("VIX-FUT-PARITY"))
         .terms(
@@ -477,15 +511,26 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         .build()
         .expect("vix curve");
     let vix_market = MarketContext::new().insert(vix_curve).expect("vix market");
-    assert_theta_parity(
+    let vix_expected = 0.0;
+    let vix_theta = valuation_theta(&vix_fut, &vix_market, as_of, "6M");
+    assert!(
+        (vix_theta - vix_expected).abs() < 1e-5,
+        "vol_index_future_6m theta {vix_theta} vs offline {vix_expected}"
+    );
+    assert_roll_carry(
         "vol_index_future_6m",
         Arc::new(vix_fut),
         &vix_market,
         as_of,
         "6M",
+        vix_expected,
     );
 
     // 9. Swaption with a 2D VolSurface rolled inside expiry.
+    // Offline Black-76 control (semi-annual 30/360 fixed vs quarterly ACT/360 float
+    // on flat 0.96^t curve, sigma=0.25, notional=10M): PV(2026-01-15)=502,126.72,
+    // PV(2026-07-15)=497,914.31 -> carry=-4,212.41 USD (tolerance 1e-1 USD covers
+    // minor schedule/settlement date conventions).
     let swaption_as_of = date!(2026 - 01 - 15);
     let swaption = Arc::new(Swaption::example().expect("swaption"));
     let swaption_market = MarketContext::new()
@@ -497,6 +542,12 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             &[0.25, 1.0, 2.0],
             0.25,
         ));
+    let swaption_expected = -4212.405915;
+    let swaption_theta = valuation_theta(swaption.as_ref(), &swaption_market, swaption_as_of, "6M");
+    assert!(
+        (swaption_theta - swaption_expected).abs() < 1.0,
+        "swaption_2d_6m theta {swaption_theta} vs offline {swaption_expected}"
+    );
     assert_theta_parity(
         "swaption_2d_6m",
         Arc::clone(&swaption) as Arc<dyn Instrument>,
@@ -521,6 +572,10 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         &swaption_floor_market,
         swaption_as_of,
         "6M",
+    );
+    assert!(
+        (floor_theta - swaption_expected).abs() < 1.0,
+        "swaption_2d_floor_6m theta {floor_theta} vs offline {swaption_expected}"
     );
     let mut floor_roll_market = swaption_floor_market;
     let mut floor_portfolio = vec![swaption.clone_box()];
@@ -547,6 +602,7 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     );
 
     // 10. Bermudan EquityOption whose remaining dates need an even step count.
+    // Cross-path parity check only; tree pricing references live in finstack-quant-valuations.
     let mut berm = EquityOption::example().expect("equity option");
     berm.strike = 100.0;
     berm.exercise_style = ExerciseStyle::Bermudan;
@@ -770,9 +826,11 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
             None,
         )
         .expect("equity option horizon return");
+        // Offline Black-Scholes control at rolled date 2024-02-01 (T = 335/365, S=K=100, q=0, r=-ln(0.96)):
+        // 100 * (BS(0.25) - BS(0.20)) = 183.630750805671 USD.
         assert!(
-            res.attribution.vol_pnl.amount() > 0.0,
-            "{method:?} vol_pnl must be positive under +25% vol shock, got {}",
+            (res.attribution.vol_pnl.amount() - 183.630750805671).abs() < 1e-4,
+            "{method:?} vol_pnl under +25% vol shock: expected 183.630750805671, got {}",
             res.attribution.vol_pnl
         );
     }
@@ -870,9 +928,12 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
             None,
         )
         .expect("swaption horizon return");
+        // Offline Black-76 control at rolled date 2026-02-15:
+        // 10M * (B76(0.3125) - B76(0.25)) = 17,696.460828 USD (tolerance 1.0 USD covers
+        // minor schedule/settlement date conventions).
         assert!(
-            res.attribution.vol_pnl.amount() > 0.0,
-            "{method:?} swaption vol_pnl must be positive under +25% vol shock, got {}",
+            (res.attribution.vol_pnl.amount() - 17696.460828).abs() < 1.0,
+            "{method:?} swaption vol_pnl under +25% vol shock: expected 17696.460828, got {}",
             res.attribution.vol_pnl
         );
     }
@@ -923,9 +984,11 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
         None,
     )
     .expect("equity option bucketed horizon return");
+    // Offline Black-Scholes control at T = 335/365 with linear vol interpolation between
+    // 0.5 (0.20) and 366/365 (0.25): sigma = 0.241553133515 -> vol_pnl = 152.561119236677 USD.
     assert!(
-        bucket_res.attribution.vol_pnl.amount() > 0.0,
-        "bucketed vol_pnl must be positive under +25% 1Y ATM vol shock, got {}",
+        (bucket_res.attribution.vol_pnl.amount() - 152.561119236677).abs() < 1e-4,
+        "bucketed vol_pnl under +25% 1Y ATM vol shock: expected 152.561119236677, got {}",
         bucket_res.attribution.vol_pnl
     );
 }

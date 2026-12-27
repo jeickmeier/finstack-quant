@@ -418,9 +418,15 @@ fn test_discount_curve_id_preservation() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
-    // Verify original ID is preserved
+    // Verify original ID is preserved and DF(1Y) reflects +50bp continuous zero shift
+    // (offline: 0.98 * exp(-0.005) = 0.9751122296088287).
     let bumped = market.get_discount("USD_SOFR").unwrap();
     assert_eq!(bumped.id().as_str(), "USD_SOFR");
+    let df_1y = bumped.df(1.0).unwrap();
+    assert!(
+        (df_1y - 0.9751122296088287).abs() < 1e-12,
+        "USD_SOFR DF(1Y) expected 0.9751122296088287, got {df_1y}"
+    );
 }
 
 #[test]

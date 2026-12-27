@@ -95,12 +95,12 @@ fn test_fx_equity_curve_combo() {
         finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
     );
     let rate = fx.rate(query).unwrap().rate;
-    assert!((rate - 1.155).abs() < 1e-6, "FX should be shocked");
+    assert!((rate - 1.155).abs() < 1e-12, "FX should be shocked");
 
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price");
     assert!(
-        (money.amount() - 340.0).abs() < 1e-6,
+        (money.amount() - 340.0).abs() < 1e-12,
         "Equity should be shocked"
     );
 
@@ -201,30 +201,36 @@ fn test_statements_rate_bindings_curve() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 3);
 
-    // Verify revenue was shocked
-    let revenue = model.get_node("Revenue").unwrap();
-    let first_val = revenue.values.as_ref().unwrap().values().next().unwrap();
-    match first_val {
-        AmountOrScalar::Scalar(s) => {
-            assert!((s - 1100.0).abs() < 1e-6);
+    // Verify revenue was shocked across every period.
+    for (pid, val) in model.get_node("Revenue").unwrap().values.as_ref().unwrap() {
+        match val {
+            AmountOrScalar::Scalar(s) => {
+                assert!((s - 1100.0).abs() < 1e-12, "Revenue {pid}: got {s}");
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 
-    // Verify rate was updated from the shocked curve. The base 1Y zero is
+    // Verify rate was updated from the shocked curve across every period. The base 1Y zero is
     // -ln(0.98) and the +100bp parallel shock shifts it by exactly 0.01, so the
     // bound rate is analytically determined.
-    let rate = model.get_node("InterestRate").unwrap();
-    let first_rate = rate.values.as_ref().unwrap().values().next().unwrap();
-    match first_rate {
-        AmountOrScalar::Scalar(s) => {
-            let expected = 0.030202707317519466;
-            assert!(
-                (s - expected).abs() < 1e-12,
-                "Rate should be updated from shocked curve: expected {expected}, got {s}",
-            );
+    for (pid, rate) in model
+        .get_node("InterestRate")
+        .unwrap()
+        .values
+        .as_ref()
+        .unwrap()
+    {
+        match rate {
+            AmountOrScalar::Scalar(s) => {
+                let expected = 0.030202707317519466;
+                assert!(
+                    (s - expected).abs() < 1e-12,
+                    "InterestRate {pid}: expected {expected}, got {s}",
+                );
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 }
 
@@ -276,7 +282,7 @@ fn test_time_roll_with_market_shocks() {
     // Price shocked
     let price = market.get_price("SPY").unwrap();
     let money = price.get_price().expect("Expected Price");
-    assert!((money.amount() - 360.0).abs() < 1e-6);
+    assert!((money.amount() - 360.0).abs() < 1e-12);
 }
 
 #[test]
@@ -395,6 +401,14 @@ fn test_three_scenario_composition() {
         _ => panic!("Expected SPY first"),
     }
 
+    match &composed.operations[1] {
+        OperationSpec::EquityPricePct { ids, pct } => {
+            assert_eq!(ids[0], "QQQ");
+            assert_eq!(*pct, -10.0);
+        }
+        _ => panic!("Expected QQQ second"),
+    }
+
     match &composed.operations[2] {
         OperationSpec::EquityPricePct { ids, pct } => {
             assert_eq!(ids[0], "IWM");
@@ -466,22 +480,24 @@ fn test_multiple_statement_operations() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 2);
 
-    // Verify both statements shocked
+    // Verify both statements shocked across every period.
     let revenue = model.get_node("Revenue").unwrap();
-    let rev_val = revenue.values.as_ref().unwrap().values().next().unwrap();
-    match rev_val {
-        AmountOrScalar::Scalar(s) => {
-            assert!((s - 1150.0).abs() < 1e-6);
+    for (pid, rev_val) in revenue.values.as_ref().unwrap() {
+        match rev_val {
+            AmountOrScalar::Scalar(s) => {
+                assert!((s - 1150.0).abs() < 1e-12, "Revenue {pid}: got {s}");
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 
     let cost = model.get_node("Cost").unwrap();
-    let cost_val = cost.values.as_ref().unwrap().values().next().unwrap();
-    match cost_val {
-        AmountOrScalar::Scalar(s) => {
-            assert!((s - 648.0).abs() < 1e-6);
+    for (pid, cost_val) in cost.values.as_ref().unwrap() {
+        match cost_val {
+            AmountOrScalar::Scalar(s) => {
+                assert!((s - 648.0).abs() < 1e-12, "Cost {pid}: got {s}");
+            }
+            AmountOrScalar::Amount(_) => panic!("Expected scalar"),
         }
-        AmountOrScalar::Amount(_) => panic!("Expected scalar"),
     }
 }

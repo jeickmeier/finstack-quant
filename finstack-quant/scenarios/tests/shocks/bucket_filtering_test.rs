@@ -77,30 +77,27 @@ fn test_vol_bucket_filtering_by_tenor() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
 
-    // Verify shocked surface
+    // Verify shocked surface: only 1Y row shocked +10%; 3M, 6M, 2Y unchanged across all strikes.
     let shocked_surface = market.get_surface("SPX").unwrap();
-
-    // 1Y expiry should be shocked (+10%)
-    let shocked_1y_100k =
-        finstack_quant_models::volatility::get_surface_vol(&shocked_surface, t_1y, 100.0)
+    for (expiry, label, expected_row) in [
+        (t_3m, "3M", [0.20, 0.18, 0.22]),
+        (t_6m, "6M", [0.21, 0.19, 0.23]),
+        (t_1y, "1Y", [0.242, 0.22, 0.264]),
+        (t_2y, "2Y", [0.23, 0.21, 0.25]),
+    ] {
+        for (strike, expected) in [90.0, 100.0, 110.0].into_iter().zip(expected_row) {
+            let actual = finstack_quant_models::volatility::get_surface_vol(
+                &shocked_surface,
+                expiry,
+                strike,
+            )
             .expect("grid point lookup should succeed");
-    let expected_1y = 0.22;
-    assert!(
-        (shocked_1y_100k - expected_1y).abs() < 1e-6,
-        "Expected 1Y shock: {}, got {}",
-        expected_1y,
-        shocked_1y_100k
-    );
-
-    // Other expiries should be unchanged
-    let unchanged_3m_100k =
-        finstack_quant_models::volatility::get_surface_vol(&shocked_surface, t_3m, 100.0)
-            .expect("grid point lookup should succeed");
-    assert!(
-        (unchanged_3m_100k - 0.18).abs() < 1e-6,
-        "3M should be unchanged: expected 0.18, got {}",
-        unchanged_3m_100k
-    );
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{label} strike={strike}: expected {expected}, got {actual}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -147,19 +144,22 @@ fn test_vol_bucket_filtering_by_strike() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
 
-    // Verify 100 strike is shocked
+    // Verify 100 strike is shocked (+20%) and 90/110 are unchanged on both rows.
     let shocked_surface = market.get_surface("SPX").unwrap();
-    let shocked_100 =
-        finstack_quant_models::volatility::get_surface_vol(&shocked_surface, 1.0, 100.0)
+    for (expiry, row) in [(0.5, [0.21, 0.228, 0.23]), (1.0, [0.22, 0.24, 0.24])] {
+        for (strike, expected) in [90.0, 100.0, 110.0].into_iter().zip(row) {
+            let actual = finstack_quant_models::volatility::get_surface_vol(
+                &shocked_surface,
+                expiry,
+                strike,
+            )
             .expect("grid point lookup should succeed");
-    let expected = 0.24;
-    assert!((shocked_100 - expected).abs() < 1e-6);
-
-    // 90 and 110 should be unchanged
-    let unchanged_90 =
-        finstack_quant_models::volatility::get_surface_vol(&shocked_surface, 1.0, 90.0)
-            .expect("grid point lookup should succeed");
-    assert!((unchanged_90 - 0.22).abs() < 1e-6);
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "expiry={expiry} strike={strike}: expected {expected}, got {actual}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn test_basecorr_bucket_filtering() {
     assert_eq!(shocked_curve.correlations(), &[0.20, 0.25, 0.50, 0.60]);
     let expected = 0.50;
     assert!(
-        (shocked_7 - expected).abs() < 1e-6,
+        (shocked_7 - expected).abs() < 1e-12,
         "Expected 7% shock: {}, got {}",
         expected,
         shocked_7
@@ -418,7 +418,7 @@ fn test_basecorr_bucket_filtering() {
         .get_correlation(3.0)
         .expect("valid detachment");
     assert!(
-        (unchanged_3 - 0.25).abs() < 1e-6,
+        (unchanged_3 - 0.25).abs() < 1e-12,
         "3% should be unchanged: expected 0.25, got {}",
         unchanged_3
     );
@@ -472,7 +472,7 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
             .expect("valid detachment")
             - 0.30)
             .abs()
-            < 1e-6
+            < 1e-12
     );
     assert!(
         (shocked_curve
@@ -480,7 +480,7 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
             .expect("valid detachment")
             - 0.30)
             .abs()
-            < 1e-6,
+            < 1e-12,
         "3.75% bucket must not be shocked by a 3% detachment request"
     );
 }
@@ -518,7 +518,22 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
         calendar: None,
         as_of: base_date,
     };
-    assert!(engine.apply(&clamp_scenario, &mut ctx).is_err());
+    let clamp_err = engine
+        .apply(&clamp_scenario, &mut ctx)
+        .expect_err("excessive base-corr bucket shift must fail");
+    assert!(
+        matches!(
+            clamp_err,
+            finstack_quant_scenarios::Error::Core(finstack_quant_core::Error::Validation(_))
+        ),
+        "unexpected error: {clamp_err:?}"
+    );
+    assert!(
+        clamp_err
+            .to_string()
+            .contains("base correlation must be finite and in [0, 1]"),
+        "{clamp_err}"
+    );
 
     let no_match_scenario = ScenarioSpec {
         id: "basecorr_no_match".into(),
@@ -533,7 +548,22 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
         resolution_mode: Default::default(),
     };
 
-    assert!(engine.apply(&no_match_scenario, &mut ctx).is_err());
+    let no_match_err = engine
+        .apply(&no_match_scenario, &mut ctx)
+        .expect_err("unmatched detachment must fail");
+    assert!(
+        matches!(
+            no_match_err,
+            finstack_quant_scenarios::Error::Core(finstack_quant_core::Error::Validation(_))
+        ),
+        "unexpected error: {no_match_err:?}"
+    );
+    assert!(
+        no_match_err
+            .to_string()
+            .contains("unknown detachment 5% on CDX_IG"),
+        "{no_match_err}"
+    );
     assert_eq!(
         ctx.market
             .get_base_correlation("CDX_IG")

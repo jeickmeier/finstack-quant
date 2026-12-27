@@ -111,7 +111,7 @@ fn test_instrument_type_price_shock_matching() {
             );
             let shock = overrides.scenario_price_shock_decimal.unwrap();
             assert!(
-                (shock - (-0.05)).abs() < 1e-6,
+                (shock - (-0.05)).abs() < 1e-12,
                 "Expected -0.05 decimal, got {}",
                 shock
             );
@@ -169,7 +169,7 @@ fn test_instrument_type_spread_shock_matching() {
         .scenario_spread_shock_bp
         .expect("spread shock should be stored in scenario overrides");
     assert!(
-        (stored - 100.0).abs() < 1e-6,
+        (stored - 100.0).abs() < 1e-12,
         "Expected 100.0 bp in scenario overrides, got {stored}"
     );
     assert!(

@@ -88,6 +88,10 @@ fn test_time_roll_negative_period_is_rejected() {
         .expect_err("backward roll must be rejected");
     let msg = err.to_string();
     assert!(
+        matches!(err, finstack_quant_scenarios::Error::Validation(_)),
+        "expected Error::Validation, got: {err:?}"
+    );
+    assert!(
         msg.contains("backward")
             || msg.to_ascii_lowercase().contains("negative")
             || msg.to_ascii_lowercase().contains("invalid"),
