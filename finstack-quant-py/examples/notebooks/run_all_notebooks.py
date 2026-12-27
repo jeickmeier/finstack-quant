@@ -14,6 +14,7 @@ import importlib
 import inspect
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -25,6 +26,7 @@ import nbformat
 from traitlets.config import Config
 
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
+CHART_GUIDE = NOTEBOOKS_DIR.parents[1] / "finstack_quant" / "reporting" / "README.md"
 
 # Runs in the kernel. Logs the first start of each function under finstack_quant/reporting.
 _CHART_RECORDER = """
@@ -92,14 +94,45 @@ def _public_charts() -> dict[str, str]:
     }
 
 
-def _check_chart_examples(chart_log: Path) -> bool:
-    """Report whether the notebooks drew every public chart."""
-    started = (
-        set(chart_log.read_text(encoding="utf-8").splitlines()) if chart_log.exists() else set()
+def _chart_index() -> list[tuple[str, Path]]:
+    """Read the chart guide's index as (chart, linked notebook) pairs."""
+    index = CHART_GUIDE.read_text(encoding="utf-8").split("\n## Chart index\n")[1].split("\n## ")[0]
+    links = re.findall(r"^\| \[`(plots\.\w+)`\]\((\S+)\)", index, re.MULTILINE)
+    for owner, main, named in re.findall(r"^\| `(\w+)` \| (.+) \| (.*) \|$", index, re.MULTILINE):
+        links += [(f"{owner}.plot", link) for link in re.findall(r"\]\((\S+)\)$", main)]
+        links += [
+            (f"{owner}.plot.{name}", link)
+            for name, link in re.findall(r"\[`(\w+)`\]\((\S+?)\)", named)
+        ]
+    return [
+        (chart, (CHART_GUIDE.parent / link).resolve().relative_to(NOTEBOOKS_DIR))
+        for chart, link in links
+    ]
+
+
+def _check_chart_examples(chart_logs: Path) -> bool:
+    """Report whether every public chart was drawn, and by the notebook the chart guide links.
+
+    *chart_logs* holds one log per notebook, at the notebook's relative path.
+    """
+    public = _public_charts()
+    drawn = {
+        log.relative_to(chart_logs).with_suffix(".ipynb"): {
+            public[code] for code in log.read_text(encoding="utf-8").splitlines() if code in public
+        }
+        for log in chart_logs.rglob("*.log")
+    }
+    missing = sorted(set(public.values()).difference(*drawn.values()))
+    wrong_links = sorted(
+        f"{chart} ({notebook})"
+        for chart, notebook in _chart_index()
+        if chart not in drawn.get(notebook, set())
     )
-    missing = sorted(name for code, name in _public_charts().items() if code not in started)
     print(f"\nPublic charts without a notebook example: {', '.join(missing) or 'none'}")
-    return not missing
+    print(
+        f"Chart guide links to a notebook that does not draw the chart: {', '.join(wrong_links) or 'none'}"
+    )
+    return not missing and not wrong_links
 
 
 def find_notebooks(base_dir: Path, subdirectory: str | None = None) -> list[Path]:
@@ -202,6 +235,7 @@ def run_notebook(
                     "get_ipython().events.register('post_run_cell', _finstack_warning_end)"
                 )
                 if chart_log is not None:
+                    chart_log.parent.mkdir(parents=True, exist_ok=True)
                     kernel_env["FINSTACK_CHART_LOG"] = str(chart_log)
                     guard.source += _CHART_RECORDER
                 nb.cells.insert(0, guard)
@@ -279,10 +313,10 @@ def _fmt(seconds: float) -> str:
 
 def main() -> int:
     with TemporaryDirectory(prefix="finstack-charts-") as directory:
-        return _run(Path(directory) / "charts.log")
+        return _run(Path(directory))
 
 
-def _run(chart_log: Path) -> int:
+def _run(chart_logs: Path) -> int:
     parser = argparse.ArgumentParser(description="Run finstack example notebooks")
     parser.add_argument(
         "--notebook-root",
@@ -335,7 +369,7 @@ def _run(chart_log: Path) -> int:
         print(f"  - {nb.relative_to(base_dir)}")
     print()
 
-    # Only a run of every example notebook can tell that a chart has no example.
+    # Only a run of every example notebook can check the charts and the guide's links.
     every_notebook = {nb.relative_to(NOTEBOOKS_DIR) for nb in find_notebooks(NOTEBOOKS_DIR)}
     full_run = {nb.relative_to(base_dir) for nb in notebooks} == every_notebook
 
@@ -347,6 +381,10 @@ def _run(chart_log: Path) -> int:
     def timeout_for(nb_path: Path) -> int:
         rel = nb_path.relative_to(base_dir)
         return max(args.timeout, 900) if "10_capstone" in rel.parts else args.timeout
+
+    def chart_log_for(nb_path: Path) -> Path | None:
+        rel = nb_path.relative_to(base_dir)
+        return chart_logs / rel.with_suffix(".log") if full_run else None
 
     def record(i: int, nb_path: Path, outcome: tuple[bool, str, float]) -> bool:
         """Store one outcome and print its line; return True when it passed."""
@@ -366,7 +404,7 @@ def _run(chart_log: Path) -> int:
                 timeout_for(nb_path),
                 args.save_outputs,
                 expected_extension_sha256,
-                chart_log if full_run else None,
+                chart_log_for(nb_path),
             )
             if not record(i, nb_path, outcome) and args.fail_fast:
                 print("\nStopped early (--fail-fast).")
@@ -381,7 +419,7 @@ def _run(chart_log: Path) -> int:
                     timeout_for(nb),
                     args.save_outputs,
                     expected_extension_sha256,
-                    chart_log if full_run else None,
+                    chart_log_for(nb),
                 ): nb
                 for nb in notebooks
             }
@@ -427,7 +465,7 @@ def _run(chart_log: Path) -> int:
 
     if failed:
         return 1
-    return 0 if not full_run or _check_chart_examples(chart_log) else 1
+    return 0 if not full_run or _check_chart_examples(chart_logs) else 1
 
 
 if __name__ == "__main__":

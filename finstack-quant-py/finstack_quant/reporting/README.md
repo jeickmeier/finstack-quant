@@ -537,4 +537,5 @@ Then give the chart its evidence:
   links it.
 
 The test suite checks the public surface, the examples and the index. A full run of the
-notebook runner fails if no notebook draws a public chart.
+notebook runner fails if no notebook draws a public chart, or if the notebook linked in
+the index does not draw it.

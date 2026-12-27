@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
-import re
 from types import ModuleType
 
 import nbformat
@@ -14,7 +13,6 @@ import pytest
 
 RUNNER_PATH = Path(__file__).resolve().parents[1] / "examples" / "notebooks" / "run_all_notebooks.py"
 NOTEBOOKS_DIR = RUNNER_PATH.parent
-CHART_GUIDE = RUNNER_PATH.parents[2] / "finstack_quant" / "reporting" / "README.md"
 
 
 @pytest.fixture
@@ -234,41 +232,44 @@ def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_pat
     assert {"plots.quantile_fan", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
 
 
-def test_chart_example_check_needs_every_public_chart(
+def test_chart_example_check_needs_every_chart_in_its_linked_notebook(
     module: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The check passes when every public chart ran, and names the ones that did not."""
-    charts = module._public_charts()
-    chart_log = tmp_path / "charts.log"
+    """The check names a chart nobody drew, and a guide link to a notebook that did not draw it."""
+    codes = {name: code for code, name in module._public_charts().items()}
+    linked = dict(module._chart_index())
+    other = linked["DiscountCurve.plot"]
+    assert linked["SabrSmile.plot"] != other
 
-    chart_log.write_text("\n".join(charts), encoding="utf-8")
-    assert module._check_chart_examples(chart_log)
-    assert "without a notebook example: none" in capsys.readouterr().out
+    def check(name: str, notebooks: dict[str, Path]) -> tuple[bool, str]:
+        for chart, notebook in notebooks.items():
+            log = (tmp_path / name / notebook).with_suffix(".log")
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as lines:
+                lines.write(f"{codes[chart]}\n")
+        return module._check_chart_examples(tmp_path / name), capsys.readouterr().out
 
-    chart_log.write_text("\n".join(code for code, name in charts.items() if name != "plots.tornado"), encoding="utf-8")
-    assert not module._check_chart_examples(chart_log)
-    assert "without a notebook example: plots.tornado\n" in capsys.readouterr().out
+    ok, report = check("complete", linked)
+    assert ok
+    assert "without a notebook example: none\n" in report
+    assert "does not draw the chart: none\n" in report
 
+    ok, report = check("undrawn", {chart: path for chart, path in linked.items() if chart != "plots.tornado"})
+    assert not ok
+    assert "without a notebook example: plots.tornado\n" in report
 
-def _chart_index() -> list[tuple[str, str]]:
-    """Read the chart guide's index as (chart, linked notebook) pairs."""
-    index = CHART_GUIDE.read_text(encoding="utf-8").split("\n## Chart index\n")[1].split("\n## ")[0]
-    charts = re.findall(r"^\| \[`(plots\.\w+)`\]\((\S+)\)", index, re.MULTILINE)
-    for owner, main, named in re.findall(r"^\| `(\w+)` \| (.+) \| (.*) \|$", index, re.MULTILINE):
-        charts += [(f"{owner}.plot", notebook) for notebook in re.findall(r"\]\((\S+)\)$", main)]
-        charts += [(f"{owner}.plot.{name}", notebook) for name, notebook in re.findall(r"\[`(\w+)`\]\((\S+?)\)", named)]
-    return charts
+    ok, report = check("elsewhere", {**linked, "SabrSmile.plot": other})
+    assert not ok
+    assert "without a notebook example: none\n" in report
+    assert f"does not draw the chart: SabrSmile.plot ({linked['SabrSmile.plot']})\n" in report
 
 
 def test_chart_guide_lists_every_public_chart_once(module: ModuleType) -> None:
-    """The guide's index has each public chart once, linked to a notebook that calls it."""
-    index = _chart_index()
+    """The guide's index has each public chart once and links notebooks that exist."""
+    index = module._chart_index()
 
     assert sorted(chart for chart, _ in index) == sorted(module._public_charts().values())
-    for chart, link in index:
-        notebook = (CHART_GUIDE.parent / link).read_text(encoding="utf-8")
-        call = chart if chart.startswith("plots.") else chart[chart.index(".plot") :]
-        assert f"{call}(" in notebook, f"{link} does not call {chart}"
+    assert [str(notebook) for _, notebook in index if not (NOTEBOOKS_DIR / notebook).is_file()] == []
 
 
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:
