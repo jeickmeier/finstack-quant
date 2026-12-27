@@ -5,19 +5,17 @@
 //! on more than one aligned column.
 
 use crate::cross_sectional::{
-    ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations,
+    ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations, fit,
 };
 use crate::index::{entity_runs, partition_by, sorted_indices, trailing_windows};
 use crate::types::{
-    bool_param, finite, impl_op_enum, opt_str_param, reject_unknown_params, validate_lengths,
-    validate_output, window_params,
+    at_row, bool_param, finite, impl_op_enum, opt_str_param, reject_unknown_params,
+    validate_lengths, validate_output, window_params,
 };
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{
     DesignOptions, DesignRankPolicy, PreparedDesign, ProjectedResiduals, correlation, covariance,
-};
-use finstack_quant_core::math::{
-    scaled::ScaledFloat,
-    stats::{CenterScale, exact},
+    exact, simple_slope,
 };
 use finstack_quant_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
@@ -56,10 +54,11 @@ impl PairwiseOp {
 /// `fit_intercept` (default `true`) and `output` (`"residual"` default, or
 /// `"zscore"`). Equal-weighted OLS via Core SVD projection; a zero-width design
 /// (`exposures` empty and `fit_intercept` `false`) or a singular or
-/// underdetermined design in any time partition fails the call. Representable
-/// raw residuals are preserved without per-row clamping; `"zscore"` standardizes
-/// those residuals per partition with whole-fit exact-roundoff suppression and
-/// requires `fit_intercept=true`.
+/// underdetermined design in any time partition fails the call. A partition
+/// without a complete row, such as a date before an exposure starts, has nothing
+/// to fit and stays missing. Representable raw residuals are preserved without
+/// per-row clamping; `"zscore"` standardizes those residuals per partition with
+/// whole-fit exact-roundoff suppression and requires `fit_intercept=true`.
 ///
 /// # Arguments
 ///
@@ -76,10 +75,10 @@ impl PairwiseOp {
 /// Returns a validation error when input lengths differ, exposure shapes are
 /// malformed, parameters are malformed, `output` is invalid or pairs
 /// `"zscore"` with `fit_intercept = false`, `exposures` is empty with
-/// `fit_intercept = false`, or a time partition has fewer complete rows than
-/// columns or a rank-deficient scaled design (the error names that
-/// `time_key`), and propagates numerical failures on solver nonconvergence or
-/// unrepresentable residuals.
+/// `fit_intercept = false`, or a time partition has some complete rows but fewer
+/// than fitted coefficients or a rank-deficient scaled design (the error names
+/// that `time_key`), or a residual cannot be represented (the error names a row
+/// of that partition). Solver nonconvergence is a computation error.
 pub fn neutralize(
     values: &[Option<f64>],
     time_key: &[String],
@@ -91,7 +90,7 @@ pub fn neutralize(
     reject_unknown_params(params, "neutralize", &["fit_intercept", "output"])?;
     let fit_intercept = bool_param(params, "fit_intercept", true)?;
     let output = opt_str_param(params, "output")?.unwrap_or("residual");
-    let zscore_output = match output {
+    let standardize = match output {
         "residual" => false,
         "zscore" => {
             if !fit_intercept {
@@ -114,36 +113,35 @@ pub fn neutralize(
         ));
     }
     let partitions = partition_by(time_key.iter().map(String::as_str));
-    let residual =
-        neutralize_partitions(values, &partitions, exposures, fit_intercept, zscore_output)?;
-    if zscore_output {
+    let mut residual = vec![None; values.len()];
+    for (key, indices) in &partitions {
+        let rows = complete_rows(values, exposures, indices);
+        if rows.is_empty() {
+            continue;
+        }
+        let Some(fit) = fit_residuals(values, exposures, &rows, fit_intercept, indices[0])? else {
+            return Err(Error::Validation(format!(
+                "neutralize OLS failed for time_key '{key}': singular or underdetermined design"
+            )));
+        };
+        // Standardizing the roundoff left by an exact linear fit would turn it
+        // into a unit-variance signal.
+        let exact_fit = standardize
+            && fit.scaled_residual_norm
+                <= 8.0
+                    * f64::EPSILON
+                    * rows.len() as f64
+                    * (fit.scaled_target_norm + fit.scaled_fitted_norm);
+        for (&row, &value) in rows.iter().zip(&fit.residuals) {
+            residual[row] = Some(if exact_fit { 0.0 } else { value });
+        }
+    }
+    validate_output(&residual)?;
+    if standardize {
         ResolvedCrossSectionalOp::Zscore.apply_partitions(&residual, &partitions)
     } else {
         Ok(residual)
     }
-}
-
-fn neutralize_partitions(
-    values: &[Option<f64>],
-    partitions: &std::collections::BTreeMap<&str, Vec<usize>>,
-    exposures: &[Vec<Option<f64>>],
-    fit_intercept: bool,
-    suppress_exact_fit_roundoff: bool,
-) -> Result<Vec<Option<f64>>> {
-    let mut output = vec![None; values.len()];
-    for (key, indices) in partitions {
-        residualize_partition(
-            values,
-            exposures,
-            key,
-            indices,
-            fit_intercept,
-            suppress_exact_fit_roundoff,
-            &mut output,
-        )?;
-    }
-    validate_output(&output)?;
-    Ok(output)
 }
 
 /// Transform two value columns per entity with a typed rolling pairwise op.
@@ -169,8 +167,8 @@ fn neutralize_partitions(
 ///
 /// # Errors
 ///
-/// Returns a validation error when input lengths differ or operation parameters
-/// are malformed.
+/// Returns a validation error when input lengths differ, operation parameters
+/// are malformed, or a statistic cannot be represented.
 pub fn transform_timeseries_pairwise(
     values: &[Option<f64>],
     other: &[Option<f64>],
@@ -189,22 +187,27 @@ pub fn transform_timeseries_pairwise(
     )?;
     reject_unknown_params(params, &op.name(), op.param_keys())?;
     let (window, min_periods) = window_params(params)?;
-    let required = min_periods.max(2);
     let mut output = vec![None; values.len()];
+    let mut left = Vec::new();
+    let mut right = Vec::new();
     let indices = sorted_indices(entity, order);
     for entity_indices in entity_runs(entity, &indices) {
-        for (idx, window_indices) in trailing_windows(entity_indices, window) {
-            let mut left = Vec::new();
-            let mut right = Vec::new();
-            for &window_idx in window_indices {
-                if let (Some(y), Some(x)) = (finite(values[window_idx]), finite(other[window_idx]))
-                {
+        for (idx, rows) in trailing_windows(entity_indices, window) {
+            left.clear();
+            right.clear();
+            for &row in rows {
+                if let (Some(y), Some(x)) = (finite(values[row]), finite(other[row])) {
                     left.push(y);
                     right.push(x);
                 }
             }
-            if left.len() >= required {
-                output[idx] = pairwise_value(&left, &right, op)?;
+            if left.len() >= min_periods {
+                let statistic = match op {
+                    PairwiseOp::RollingCov => covariance(&left, &right),
+                    PairwiseOp::RollingCorr => correlation(&left, &right),
+                    PairwiseOp::RollingBeta => simple_slope(&right, &left),
+                };
+                output[idx] = at_row(idx, statistic)?;
             }
         }
     }
@@ -235,8 +238,9 @@ pub fn transform_timeseries_pairwise(
 /// # Errors
 ///
 /// Returns a validation error when input lengths differ, exposure shapes are
-/// malformed, `exposures` is empty with `fit_intercept = false`, or parameters
-/// are malformed, and propagates numerical solver or representation errors.
+/// malformed, `exposures` is empty with `fit_intercept = false`, parameters are
+/// malformed, or a residual cannot be represented. Solver nonconvergence is a
+/// computation error.
 pub fn rolling_regression_residual(
     values: &[Option<f64>],
     exposures: &[Vec<Option<f64>>],
@@ -265,18 +269,13 @@ pub fn rolling_regression_residual(
     let mut output = vec![None; values.len()];
     let indices = sorted_indices(entity, order);
     for entity_indices in entity_runs(entity, &indices) {
-        for (idx, window_indices) in trailing_windows(entity_indices, window) {
-            if !is_complete_row(values, exposures, idx) {
-                continue;
+        for (idx, window_rows) in trailing_windows(entity_indices, window) {
+            let rows = complete_rows(values, exposures, window_rows);
+            // The window ends at the current row, so its residual is the last.
+            if rows.last() == Some(&idx) && rows.len() >= min_periods {
+                output[idx] = fit_residuals(values, exposures, &rows, fit_intercept, idx)?
+                    .and_then(|fit| fit.residuals.last().copied());
             }
-            output[idx] = rolling_residual_for_window(
-                values,
-                exposures,
-                window_indices,
-                idx,
-                fit_intercept,
-                min_periods,
-            )?;
         }
     }
     validate_output(&output)?;
@@ -374,30 +373,25 @@ pub fn risk_scaled_weights(
             lost_precision |= !ratio.is_zero() && x.abs() < f64::MIN_POSITIVE;
             sample.push(x);
         }
-        let fit = if lost_precision {
+        let moments = if lost_precision {
             None
         } else {
-            Some(CenterScale::fit(&sample)?)
+            Some(fit(&rows, &sample)?)
         };
-        if let Some(fit) = fit
-            && fit
+        if let Some(moments) = moments
+            && moments
                 .population_std_scaled()
                 .is_some_and(|sd| sd > 64.0 * f64::EPSILON)
         {
-            centered_scaled_deviations(&sample, &fit, &mut centered)?;
+            centered_scaled_deviations(&rows, &sample, &moments, &mut centered)?;
             assign_weights(&rows, &centered, &mut output)?;
         } else {
             pairs.clear();
-            pairs.reserve(rows.len());
-            for &row in &rows {
-                pairs.push(
-                    values[row].zip(volatility[row]).ok_or_else(|| {
-                        Error::Internal("missing eligible risk weight input".into())
-                    })?,
-                );
-            }
-            let exact = exact::centered_ratios(&pairs)
-                .map_err(|err| crate::types::map_numeric_error(rows[0], err))?;
+            pairs.extend(
+                rows.iter()
+                    .filter_map(|&row| values[row].zip(volatility[row])),
+            );
+            let exact = at_row(rows[0], exact::centered_ratios(&pairs))?;
             assign_weights(&rows, &exact, &mut output)?;
         }
     }
@@ -417,134 +411,54 @@ fn validate_exposures(primary_len: usize, exposures: &[Vec<Option<f64>>]) -> Res
     Ok(())
 }
 
-fn pairwise_value(left: &[f64], right: &[f64], op: PairwiseOp) -> Result<Option<f64>> {
-    if left.len() < 2 {
-        return Ok(None);
-    }
-    match op {
-        PairwiseOp::RollingCov => covariance(left, right),
-        PairwiseOp::RollingCorr => correlation(left, right),
-        PairwiseOp::RollingBeta => finstack_quant_core::math::stats::simple_slope(right, left),
-    }
-}
-
-fn is_complete_row(values: &[Option<f64>], exposures: &[Vec<Option<f64>>], idx: usize) -> bool {
-    finite(values[idx]).is_some() && exposures.iter().all(|col| finite(col[idx]).is_some())
-}
-
-fn collect_ols_inputs(
+/// Rows of `indices` with a finite value and finite exposures.
+fn complete_rows(
     values: &[Option<f64>],
     exposures: &[Vec<Option<f64>>],
     indices: &[usize],
-) -> (Vec<usize>, Vec<f64>, Vec<f64>) {
-    let mut complete = Vec::with_capacity(indices.len());
-    let mut x_row_major = Vec::with_capacity(indices.len().saturating_mul(exposures.len()));
-    let mut y = Vec::with_capacity(indices.len());
-    for &idx in indices {
-        let Some(y_val) = finite(values[idx]) else {
-            continue;
-        };
-        if !exposures.iter().all(|col| finite(col[idx]).is_some()) {
-            continue;
-        }
-        complete.push(idx);
-        y.push(y_val);
-        for exposure in exposures {
-            x_row_major.push(exposure[idx].unwrap_or(0.0));
-        }
-    }
-    (complete, x_row_major, y)
+) -> Vec<usize> {
+    let complete = |idx: usize| {
+        finite(values[idx]).is_some() && exposures.iter().all(|col| finite(col[idx]).is_some())
+    };
+    indices
+        .iter()
+        .copied()
+        .filter(|&idx| complete(idx))
+        .collect()
 }
 
-fn project_ols_residuals(
-    x_row_major: &[f64],
-    n_obs: usize,
-    n_features: usize,
-    y: &[f64],
+/// Fit equal-weighted OLS on complete `rows`. `None` means that the design is
+/// singular or underdetermined. An unrepresentable residual is reported at
+/// `error_row`.
+fn fit_residuals(
+    values: &[Option<f64>],
+    exposures: &[Vec<Option<f64>>],
+    rows: &[usize],
     fit_intercept: bool,
-) -> Result<ProjectedResiduals> {
+    error_row: usize,
+) -> Result<Option<ProjectedResiduals>> {
+    let targets = rows
+        .iter()
+        .filter_map(|&row| finite(values[row]))
+        .collect::<Vec<_>>();
+    let row_major = rows
+        .iter()
+        .flat_map(|&row| exposures.iter().filter_map(move |column| column[row]))
+        .collect::<Vec<_>>();
     let design = PreparedDesign::new(
-        x_row_major,
-        n_obs,
-        n_features,
+        &row_major,
+        rows.len(),
+        exposures.len(),
         None,
         DesignOptions {
             intercept: fit_intercept,
             rank_policy: DesignRankPolicy::ExplicitInterceptMaxDim,
             allow_saturated: true,
         },
-    )?;
-    design.project_residuals(y)
-}
-
-fn residualize_partition(
-    values: &[Option<f64>],
-    exposures: &[Vec<Option<f64>>],
-    time_key: &str,
-    indices: &[usize],
-    fit_intercept: bool,
-    suppress_exact_fit_roundoff: bool,
-    output: &mut [Option<f64>],
-) -> Result<()> {
-    let (complete, x_row_major, y) = collect_ols_inputs(values, exposures, indices);
-    let projected = match project_ols_residuals(
-        &x_row_major,
-        complete.len(),
-        exposures.len(),
-        &y,
-        fit_intercept,
-    ) {
-        Ok(proj) => proj,
-        Err(err) if err.kind() == ErrorKind::Validation => {
-            return Err(Error::Validation(format!(
-                "neutralize OLS failed for time_key '{time_key}': singular or underdetermined design"
-            )));
-        }
-        Err(err) => return Err(err),
-    };
-    let width = exposures.len() + usize::from(fit_intercept);
-    let exact_fit_roundoff = suppress_exact_fit_roundoff
-        && projected.scaled_residual_norm
-            <= 8.0
-                * f64::EPSILON
-                * complete.len().max(width) as f64
-                * (projected.scaled_target_norm + projected.scaled_fitted_norm);
-    for (pos, &idx) in complete.iter().enumerate() {
-        output[idx] = Some(if exact_fit_roundoff {
-            0.0
-        } else {
-            projected.residuals[pos]
-        });
+    );
+    match design {
+        Ok(design) => at_row(error_row, design.project_residuals(&targets)).map(Some),
+        Err(err) if err.kind() == ErrorKind::Validation => Ok(None),
+        Err(err) => Err(err),
     }
-    Ok(())
-}
-
-fn rolling_residual_for_window(
-    values: &[Option<f64>],
-    exposures: &[Vec<Option<f64>>],
-    window_indices: &[usize],
-    target_idx: usize,
-    fit_intercept: bool,
-    min_periods: usize,
-) -> Result<Option<f64>> {
-    let width = exposures.len() + usize::from(fit_intercept);
-    let (complete, x_row_major, y) = collect_ols_inputs(values, exposures, window_indices);
-    if width == 0 || complete.len() < width.max(min_periods) {
-        return Ok(None);
-    }
-    let Some(target_pos) = complete.iter().position(|&idx| idx == target_idx) else {
-        return Ok(None);
-    };
-    let projected = match project_ols_residuals(
-        &x_row_major,
-        complete.len(),
-        exposures.len(),
-        &y,
-        fit_intercept,
-    ) {
-        Ok(proj) => proj,
-        Err(err) if err.kind() == ErrorKind::Validation => return Ok(None),
-        Err(err) => return Err(err),
-    };
-    Ok(Some(projected.residuals[target_pos]))
 }

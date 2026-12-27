@@ -7,13 +7,10 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::scaled::{ScaledFloat, huber_weight},
-    math::stats::{LeastSquares, quantile},
+    math::stats::{LeastSquares, NORMAL_MAD, quantile},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-// Median absolute deviation about zero for a standard normal error.
-const NORMAL_MAD: f64 = 0.674_489_750_196_081_7;
 
 fn default_tuning() -> f64 {
     1.345

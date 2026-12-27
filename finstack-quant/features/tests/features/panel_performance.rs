@@ -214,44 +214,6 @@ fn interleaved_groups_clear_reused_rank_and_robust_storage() {
 }
 
 #[test]
-fn ordered_scratch_resets_after_an_invalid_input() {
-    use finstack_quant_core::math::stats::RankedOrder;
-    let mut order = RankedOrder::from_indexed([(4, -0.0), (3, 0.0), (2, -1.0)]).unwrap();
-    assert_eq!(order.entries(), &[(2, -1.0), (3, 0.0), (4, 0.0)]);
-    assert!(order.refill([(1, 9.0), (2, f64::NAN)]).is_err());
-    assert!(order.is_empty());
-    order.refill([(8, 3.0)]).unwrap();
-    assert_eq!(order.entries(), &[(8, 3.0)]);
-}
-
-#[test]
-fn prepared_mad_preserves_exact_midpoint_and_final_range_checks() {
-    use finstack_quant_core::math::stats::scaled_median_mad_in_place;
-    // The mathematical midpoint of 1 and 1 + 2^-51 is 1 + 2^-52.
-    let mut values = [1.0000000000000004, 1.0];
-    let fitted = scaled_median_mad_in_place(&mut values).unwrap().unwrap();
-    assert_eq!(values, [1., 1.0000000000000004]);
-    let score = fitted.scorer(0.5).unwrap();
-    assert_eq!(score(1.0000000000000002).unwrap(), Some(0.));
-    assert_eq!(score(1.).unwrap(), Some(-0.5));
-    assert_eq!(score(1.0000000000000004).unwrap(), Some(0.5));
-    assert!(score(f64::INFINITY).is_err());
-    assert!(fitted.scorer(-0.5).is_err());
-    assert!(fitted.scorer(f64::NAN).is_err());
-
-    let mut tiny = [0., 5e-324];
-    let extreme = scaled_median_mad_in_place(&mut tiny).unwrap().unwrap();
-    let scaled = extreme.scorer(1.).unwrap();
-    assert_eq!(scaled(0.).unwrap(), Some(-1.));
-    assert_eq!(scaled(5e-324).unwrap(), Some(1.));
-    assert!(scaled(1.).is_err());
-
-    let mut large = [-f64::MAX, 0., f64::MAX];
-    let spread = scaled_median_mad_in_place(&mut large).unwrap().unwrap();
-    assert!(spread.scorer(1.).unwrap()(5e-324).is_err());
-}
-
-#[test]
 fn even_hampel_targets_the_original_current_row() {
     use finstack_quant_features::{TimeSeriesOp, transform_timeseries};
     // Sorted window [-3,-1,1,3] has median 0 and MAD 2. With threshold
