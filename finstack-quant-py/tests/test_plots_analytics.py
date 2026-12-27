@@ -10,7 +10,6 @@ import pandas as pd
 import pytest
 
 from finstack_quant.analytics import AnalyticsError, Performance, multi_factor_greeks
-from finstack_quant.reporting import plots
 
 
 @pytest.fixture
@@ -42,7 +41,7 @@ def test_calendar_charts_keep_partial_years_and_gaps_distinct_from_zero(perf: Pe
     assert [t.get_text() for t in bars.get_xticklabels()] == ["2024", "2025"]
     assert [p.get_height() for p in bars.patches] == [v for _, v in perf.periodic_returns("annual")[0]]
     result = perf.lookback_returns()
-    assert plots.lookback_returns(result, ax=horizons) is horizons
+    assert result.plot(ax=horizons) is horizons
     np.testing.assert_array_equal(horizons.images[0].get_array().filled(np.nan), result.to_pandas().to_numpy())
     assert np.ma.is_masked(horizons.images[0].get_array()[2, 0])
     FigureCanvasAgg(fig).draw()
@@ -53,18 +52,18 @@ def test_rolling_units_overlays_and_empty_windows(perf: Performance) -> None:
     vol, ratio, empty = fig.subplots(3, 1)
     for name in ("Fund", "Later"):
         path = perf.rolling_volatility(name, 3)
-        assert plots.rolling_metric(path, label=name, ax=vol) is vol
+        assert path.plot(label=name, ax=vol) is vol
         np.testing.assert_array_equal(vol.lines[-1].get_xdata(), np.asarray(path.dates, dtype="datetime64[D]"))
         np.testing.assert_array_equal(vol.lines[-1].get_ydata(), path.values)
     assert isinstance(vol.yaxis.get_major_formatter(), PercentFormatter)
     assert vol.get_legend_handles_labels()[1] == ["Fund", "Later"]
-    plots.rolling_metric(perf.rolling_sharpe("Fund", 3, 0.02), ax=ratio)
+    perf.rolling_sharpe("Fund", 3, 0.02).plot(ax=ratio)
     assert not isinstance(ratio.yaxis.get_major_formatter(), PercentFormatter)
     assert ratio.get_ylabel() == "Sharpe ratio"
     with pytest.raises(ValueError, match="finite"):
-        plots.rolling_metric(perf.rolling_returns("Fund", 100), ax=empty)
+        perf.rolling_returns("Fund", 100).plot(ax=empty)
     with pytest.raises(ValueError, match="finite"):
-        plots.rolling_metric(perf.rolling_volatility("Fund", 1), ax=empty)
+        perf.rolling_volatility("Fund", 1).plot(ax=empty)
     assert not empty.has_data()
 
 
@@ -99,7 +98,7 @@ def test_rolling_greeks_link_values_to_window_ends_and_gap_at_constant_benchmark
     result = perf.rolling_greeks("Fund", 2, risk_free_rate=0.02)
     alpha, beta = Figure().subplots(2, 1)
     for ax, metric, expected in ((alpha, "alpha", result.alphas), (beta, "beta", result.betas)):
-        assert plots.rolling_greeks(result, metric=metric, ax=ax) is ax
+        assert result.plot(metric=metric, ax=ax) is ax
         np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.asarray(result.dates, dtype="datetime64[D]"))
         np.testing.assert_array_equal(ax.lines[0].get_ydata(), expected)
         assert np.isnan(ax.lines[0].get_ydata()[-1])
@@ -124,9 +123,9 @@ def test_factor_betas_show_signed_exposures_in_fit_order() -> None:
     fit = multi_factor_greeks([0.04, -0.02, 0.03, 0.01], [[0.04, 0, 0, 0], [0, 0.03, 0, 0]], 12, "excess")
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="one label"):
-        plots.factor_betas(fit, factor_names=["Market"], ax=ax)
+        fit.plot(factor_names=["Market"], ax=ax)
     assert not ax.has_data()
-    assert plots.factor_betas(fit, factor_names=["Market", "Style"], ax=ax) is ax
+    assert fit.plot(factor_names=["Market", "Style"], ax=ax) is ax
     assert [p.get_width() for p in ax.patches] == list(fit.betas)
     assert [t.get_text() for t in ax.get_yticklabels()] == ["Market", "Style"]
 

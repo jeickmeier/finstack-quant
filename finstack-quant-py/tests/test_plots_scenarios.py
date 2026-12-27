@@ -187,7 +187,7 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
     fig = Figure()
     first, second = fig.subplots(1, 2)
     plots.scenario_comparison(batch, ax=first)
-    plots.horizon_returns(horizon, ax=second)
+    horizon.plot(ax=second)
     # $21,250 semiannual coupons on USNY following dates through Jan 2034.
     # Offline DCF at 4.25% and 3.75% against the 4% base, ACT/365F.
     assert [p.get_width() for p in first.patches] == pytest.approx([-19071.80054966535, 19478.979105960578], abs=1e-6)
@@ -293,13 +293,13 @@ def test_horizon_rejects_mixed_buckets_before_drawing_and_preserves_reconciliati
     assert np.isnan(mixed.factor_contribution("rates_curves"))
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="Currency mismatch"):
-        plots.horizon_returns(mixed, ax=ax)
+        mixed.plot(ax=ax)
     assert not ax.has_data()
     assert not ax.get_title()
 
     bad = _horizon_report("USD", "100000", invalid=True)
     ax.set_title("Rates desk")
-    plots.horizon_returns(bad, ax=ax)
+    bad.plot(ax=ax)
     assert ax.get_title() == "Rates desk"
     assert "Invalid result" in ax.texts[0].get_text()
     assert "Residual outside tolerance" in ax.texts[0].get_text()
@@ -316,7 +316,7 @@ def test_horizon_bars_include_cross_factor_and_residual_and_add_up_to_the_total(
         rates="-3",
         buckets={"carry": "0.4", "credit_curves_pnl": "-1.5", "cross_factor_pnl": "-0.2"},
     )
-    ax = plots.horizon_returns(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     labels = [tick.get_text() for tick in ax.get_xticklabels()]
     heights = [p.get_height() for p in ax.patches]
     assert labels == ["Carry", "Rates", "Credit", "Cross-Factor", "Residual", "Total"]
@@ -331,10 +331,10 @@ def test_horizon_drops_round_off_buckets_but_keeps_a_cent() -> None:
     roundoff = _horizon_report(
         "USD", "0", invalid=False, total="1", rates="0", buckets={"carry": "1", "credit_curves_pnl": "0.00000000000001"}
     )
-    ax = plots.horizon_returns(roundoff, ax=Figure().subplots())
+    ax = roundoff.plot(ax=Figure().subplots())
     assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Total"]
     cent = _horizon_report("USD", "0", invalid=False, total="1.01", rates="0.01", buckets={"carry": "1"})
-    ax = plots.horizon_returns(cent, ax=Figure().subplots())
+    ax = cent.plot(ax=Figure().subplots())
     assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Rates", "Total"]
 
 
@@ -446,11 +446,19 @@ def test_scenario_comparison_scales_plain_amounts_and_breaks_one_scenario_down_b
             "base_value": {"amount": "100", "currency": "USD"},
         })
     )
-    positions = plots.scenario_comparison(pnl, ax=Figure().subplots())
+    positions = pnl.plot(ax=Figure().subplots())
     assert [p.get_width() for p in positions.patches] == [-5.0, 2.0]
     assert [t.get_text() for t in positions.get_yticklabels()] == ["bond", "swap"]
     assert positions.get_ylabel() == "Position"
     assert positions.get_xlabel() == "P&L (USD)"
+    named = pnl.plot(unit="Loss by line", ylabel="Line", ax=Figure().subplots())
+    assert (named.get_xlabel(), named.get_ylabel()) == ("Loss by line", "Line")
+    empty = json.loads(pnl.to_json())
+    empty["by_position"] = {}
+    with pytest.raises(ValueError, match="No positions"):
+        ScenarioPnl.from_json(json.dumps(empty)).plot(ax=ax)
+    with pytest.raises(TypeError):
+        plots.scenario_comparison(pnl, ax=ax)
 
 
 def test_dcf_distribution_marks_labelled_reference_values() -> None:

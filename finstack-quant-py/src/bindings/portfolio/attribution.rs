@@ -7,7 +7,8 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::portfolio_to_py;
@@ -61,6 +62,12 @@ tabular_methods!(
 pub(crate) struct PyPortfolioAttribution {
     inner: finstack_quant_portfolio::attribution::PortfolioAttribution,
 }
+
+plot_accessor!(
+    PyPortfolioAttribution,
+    "PortfolioAttribution",
+    module = "finstack_quant.portfolio._attribution"
+);
 
 wire_methods!(
     PyPortfolioAttribution,

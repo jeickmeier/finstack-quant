@@ -15,7 +15,8 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from ._pricing import _WF_FIELD, _WF_TAIL, _attribution_note
+from ._accessor import _ObjectPlots
+from ._attribution import _WF_FIELD, _WF_TAIL, _attribution_note
 from ._style import (
     _INK,
     _MUTED,
@@ -139,27 +140,123 @@ def _scenario_label(item: ScenarioPnlBatchItem) -> str:
     return "\n".join([item.scenario_name or item.scenario_id, *notes])
 
 
+def _scenario_bars(
+    ax: Axes | None,
+    rows: Sequence[tuple[str, float]],
+    *,
+    title: str,
+    name: str,
+    currency: str | None,
+    ylabel: str,
+) -> Axes:
+    """Draw one signed bar per row. A currency scales the ticks and joins the axis label."""
+    values = [value for _, value in rows]
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Scenario values must be finite.")
+    factor, suffix = (1.0, "") if currency is None else _scale(values)
+    xlabel = name if currency is None else f"{name} ({currency}{suffix})"
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel=ylabel, grid="x")
+    factor = _money_axis(ax, factor, axis="x")
+    bars = ax.barh(range(len(rows)), values, height=0.62, color=_sign_colors(values, losses=True))
+    if len(rows) <= 10:
+        ax.bar_label(
+            bars,
+            labels=[_amount(v, sign=True, factor=factor) if v else "0" for v in values],
+            padding=4,
+            color=_INK,
+            fontfamily=_font(mono=True),
+            fontsize=9,
+        )
+        ax.margins(x=0.18)
+    if len(rows) == 1:
+        ax.margins(y=1)
+    ax.set_yticks(range(len(rows)), [label for label, _ in rows])
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=_MUTED, linewidth=0.85)
+    return ax
+
+
+class ScenarioPnlPlots(_ObjectPlots):
+    """Charts of a ``ScenarioPnl``, reached as ``pnl.plot``.
+
+    ``pnl.plot()`` splits one scenario's P&L by position. To compare several
+    scenarios use ``plots.scenario_comparison``.
+
+    Examples:
+    --------
+    >>> import json
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.portfolio import ScenarioPnl
+    >>> def usd(amount):
+    ...     return {"amount": amount, "currency": "USD"}
+    >>> doc = {"total": usd("-3"), "by_position": {"Bond": usd("-5"), "Swap": usd("2")}, "base_value": usd("100")}
+    >>> ax = ScenarioPnl.from_json(json.dumps(doc)).plot(ax=Figure().subplots())
+    >>> [float(bar.get_width()) for bar in ax.patches]
+    [-5.0, 2.0]
+    """
+
+    __slots__ = ()
+    _obj: ScenarioPnl
+
+    def __call__(self, *, unit: str | None = None, ylabel: str = "Position", ax: Axes | None = None) -> Axes:
+        """Compare one scenario's P&L across positions.
+
+        Bars come from ``by_position`` in the result's order.
+
+        Parameters
+        ----------
+        unit : str or None
+            Whole horizontal axis label. Supplying it keeps the ticks unscaled.
+            Defaults to "P&L" with the base currency.
+        ylabel : str
+            Vertical axis label naming what the rows are. Pass "" for none.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Signed horizontal bars with a zero reference line. Ticks and bar labels
+            carry thousands separators. Without unit, P&L from one million reads in
+            millions or billions, as the axis label states; the bars stay in currency
+            units.
+
+        Raises:
+        ------
+        ValueError
+            If the result has no positions or a nonfinite amount.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        pnl = self._obj
+        rows = list(pnl.by_position.items())
+        if not rows:
+            raise ValueError("No positions in this scenario.")
+        currency = pnl.currency if unit is None else None
+        return _scenario_bars(ax, rows, title="P&L by position", name=unit or "P&L", currency=currency, ylabel=ylabel)
+
+
 def scenario_comparison(
-    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem] | ScenarioPnl,
+    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem],
     *,
     unit: str | None = None,
     currency: str | None = None,
-    ylabel: str | None = None,
+    ylabel: str = "Scenario",
     ax: Axes | None = None,
 ) -> Axes:
-    """Compare a scalar metric or full portfolio P&L across named scenarios, or one scenario's P&L by position.
+    """Compare a scalar metric or full portfolio P&L across named scenarios.
+
+    For one scenario's P&L by position use ``ScenarioPnl.plot()``.
 
     Parameters
     ----------
-    scenarios : mapping, sequence of ScenarioPnlBatchItem, or ScenarioPnl
+    scenarios : mapping or sequence of ScenarioPnlBatchItem
         Scenario labels mapped to finite metric levels in common units or to
         ScenarioPnl objects. A batch from portfolio.scenario_pnl labels each
         row by the scenario's name, or by its ID when it has no name, and
         keeps the original order, including repeated labels.
         Each affected batch row lists the warning kinds from the application
         report. A zero with an unmatched target can reflect an unapplied shock.
-        A single ScenarioPnl draws one bar per position from its
-        ``by_position`` breakdown, in the result's order.
     unit : str or None
         Horizontal axis label. Without ``currency`` it is the whole label in
         supplied units and keeps the ticks unscaled. Defaults to "Value" for
@@ -170,10 +267,9 @@ def scenario_comparison(
         as ``"USD"``. Ticks and bar labels then read in millions or billions
         from one million and the label reads ``"<unit> (USD m)"``. Ignored
         for ScenarioPnl inputs, which carry their own currency.
-    ylabel : str or None
-        Vertical axis label naming what the rows are. Defaults to
-        "Position" for a single ScenarioPnl and "Scenario" otherwise; pass
-        "" for none.
+    ylabel : str
+        Vertical axis label naming what the rows are. Defaults to "Scenario";
+        pass "" for none.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -191,7 +287,8 @@ def scenario_comparison(
         For an empty comparison, nonfinite values, mixed currencies or
         a mix of scalar levels and P&L results.
     TypeError
-        If a sequence contains an unlabeled result or a mapping lacks a numeric value.
+        If the input is neither a mapping nor a sequence of labeled batch items,
+        or a mapping value is not a number or ScenarioPnl.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -207,12 +304,7 @@ def scenario_comparison(
     from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
 
     items: list[tuple[str, float | ScenarioPnl]]
-    title = "Scenario comparison"
-    if isinstance(scenarios, ScenarioPnl):
-        items = list(scenarios.by_position.items())
-        currency, title = scenarios.currency, "P&L by position"
-        ylabel = "Position" if ylabel is None else ylabel
-    elif isinstance(scenarios, Mapping):
+    if isinstance(scenarios, Mapping):
         items = []
         for label, value in scenarios.items():
             if not isinstance(label, str) or not isinstance(value, float | int | ScenarioPnl):
@@ -228,35 +320,11 @@ def scenario_comparison(
     if len(results) != 1:
         raise ValueError("Supply one base currency or only scalar metric values.")
     pnl = results.pop()
-    values = [item.total if isinstance(item, ScenarioPnl) else item for _, item in items]
-    if not all(isfinite(value) for value in values):
-        raise ValueError("Scenario values must be finite.")
-    if pnl is not None or isinstance(scenarios, ScenarioPnl):
-        currency = pnl or currency
-        name, amounts = "P&L", unit is None
-    else:
-        name, amounts = unit or "Value", currency is not None
-    factor, suffix = _scale(values) if amounts else (1.0, "")
-    label = f"{name} ({currency}{suffix})" if amounts else (unit or name)
-    ax = _axes(ax, title=title, xlabel=label, ylabel="Scenario" if ylabel is None else ylabel, grid="x")
-    factor = _money_axis(ax, factor, axis="x")
-    bars = ax.barh(range(len(items)), values, height=0.62, color=_sign_colors(values, losses=True))
-    if len(items) <= 10:
-        ax.bar_label(
-            bars,
-            labels=[_amount(v, sign=True, factor=factor) if v else "0" for v in values],
-            padding=4,
-            color=_INK,
-            fontfamily=_font(mono=True),
-            fontsize=9,
-        )
-        ax.margins(x=0.18)
-    if len(items) == 1:
-        ax.margins(y=1)
-    ax.set_yticks(range(len(items)), [name for name, _ in items])
-    ax.yaxis.set_inverted(True)
-    ax.axvline(0, color=_MUTED, linewidth=0.85)
-    return ax
+    if pnl is not None:
+        currency = pnl if unit is None else None
+    rows = [(label, item.total if isinstance(item, ScenarioPnl) else item) for label, item in items]
+    name = unit or ("Value" if pnl is None else "P&L")
+    return _scenario_bars(ax, rows, title="Scenario comparison", name=name, currency=currency, ylabel=ylabel)
 
 
 def forecast_fan(
@@ -509,42 +577,15 @@ def variance_bridge(bridge: BridgeChart, *, unit: str = "Value", ax: Axes | None
     )
 
 
-def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
-    """Inspect every nonzero attribution bucket against the total holding-period return.
+class HorizonResultPlots(_ObjectPlots):
+    """Charts of a ``HorizonResult``, reached as ``result.plot``.
 
-    Parameters
-    ----------
-    result : HorizonResult
-        Output of scenarios.compute_horizon_return. Each bar is one
-        attribution bucket's P&L as a decimal return on the opening value:
-        the factors, FX translation, cross-factor and the residual, so the
-        bars add up to the total. Inspect result.attribution for details.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Signed bucket and total returns on a percentage scale, without
-        annualization. The total bar uses the engine's independent result.
-        A bucket whose return is within 1e-12 of zero (round-off, under one
-        cent per 10 billion of opening value) is left out, so a carry-only
-        roll draws no empty rates or credit category.
-        A note flags invalid attribution or an out-of-tolerance residual.
-
-    Raises:
-    ------
-    ValueError
-        If attribution currencies differ or the total return is undefined,
-        for example on a nonpositive opening value.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``result.plot()`` splits the holding-period return by attribution bucket.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, compute_horizon_return
     >>> from finstack_quant.valuations.instruments import Bond
     >>> bond = Bond.example()
@@ -552,30 +593,65 @@ def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25)
     >>> result = compute_horizon_return(bond, market, day, ScenarioSpec("up", [op]))
-    >>> plots.horizon_returns(result, ax=Figure().subplots()).get_ylabel()
+    >>> result.plot(ax=Figure().subplots()).get_ylabel()
     'Return'
     """
-    attribution = result.attribution
-    attribution.validate_currencies()
-    if not isfinite(result.total_return):
-        raise ValueError("Undefined holding-period return. Check initial value and currency.")
-    amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
-    labels, values = [], []
-    for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
-        contribution = amounts[field] / result.initial_value
-        if abs(contribution) > _ZERO_RETURN:
-            labels.append(label)
-            values.append(contribution)
-    title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
-    ax = _axes(ax, title=title, xlabel="", ylabel="Return")
-    _attribution_note(ax, attribution)
-    colors = _sign_colors(values, losses=True)
-    x = range(len(values) + 1)
-    ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
-    ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
-    ax.axhline(0, color=_MUTED, linewidth=0.85)
-    _percent(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: HorizonResult
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Inspect every nonzero attribution bucket against the total holding-period return.
+
+        Each bar is one attribution bucket's P&L as a decimal return on the opening
+        value: the factors, FX translation, cross-factor and the residual, so the bars
+        add up to the total. Inspect ``result.attribution`` for details.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Signed bucket and total returns on a percentage scale, without
+            annualization. The total bar uses the engine's independent result.
+            A bucket whose return is within 1e-12 of zero (round-off, under one
+            cent per 10 billion of opening value) is left out, so a carry-only
+            roll draws no empty rates or credit category.
+            A note flags invalid attribution or an out-of-tolerance residual.
+
+        Raises:
+        ------
+        ValueError
+            If attribution currencies differ or the total return is undefined,
+            for example on a nonpositive opening value.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        attribution = result.attribution
+        attribution.validate_currencies()
+        if not isfinite(result.total_return):
+            raise ValueError("Undefined holding-period return. Check initial value and currency.")
+        amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
+        labels, values = [], []
+        for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
+            contribution = amounts[field] / result.initial_value
+            if abs(contribution) > _ZERO_RETURN:
+                labels.append(label)
+                values.append(contribution)
+        title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
+        ax = _axes(ax, title=title, xlabel="", ylabel="Return")
+        _attribution_note(ax, attribution)
+        colors = _sign_colors(values, losses=True)
+        x = range(len(values) + 1)
+        ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
+        ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
+        ax.axhline(0, color=_MUTED, linewidth=0.85)
+        _percent(ax)
+        return ax
 
 
 def horizon_sweep(

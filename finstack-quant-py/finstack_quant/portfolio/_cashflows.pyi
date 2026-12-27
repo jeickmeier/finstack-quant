@@ -11,6 +11,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant.reporting.accessors import PortfolioCashflowsPlots
 
 class PortfolioCashflowPositionSummary(_FactoryOnly):
     """Describe the schedule contributed by one position to a cashflow ladder.
@@ -211,6 +212,26 @@ class PortfolioCashflows(_FactoryOnly):
         ... )
         >>> (len(cashflows.by_position), len(cashflows.issues))
         (0, 0)
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioCashflowsPlots:
+        """
+        Charts of this ladder.
+
+        ``cashflows.plot(currency)`` shows net receipts and payments by date.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioCashflowsPlots`.
+
+        Returns
+        -------
+        PortfolioCashflowsPlots
+            Chart helper bound to this ladder.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

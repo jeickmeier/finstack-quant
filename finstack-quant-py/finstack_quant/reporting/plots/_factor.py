@@ -232,60 +232,69 @@ def _bump_unit_label(units: str) -> str:
     return "%" if units == "percent" else units.removeprefix("rate_")
 
 
-def factor_pnl(profile: FactorPnlProfile, *, ax: Axes | None = None) -> Axes:
-    """Compare repriced position P&L across a single factor's shock grid.
+class FactorPnlProfilePlots(_ObjectPlots):
+    """Charts of a ``FactorPnlProfile``, reached as ``profile.plot``.
 
-    Parameters
-    ----------
-    profile : FactorPnlProfile
-        One element of compute_pnl_profiles. Lines identify positions; the
-        x-axis is the market move ``shift * bump_size`` that the profile
-        reports, labelled with its ``bump_units`` (``bp`` for rates and credit,
-        ``%`` for equity, commodity and FX spot).
-    ax : Axes or None
-        Existing panel to populate. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Signed base-currency changes by position at each market move.
-        Each legend entry names its factor and position to support overlays.
-
-    Raises:
-    ------
-    ValueError
-        If the shift grid is empty or its dimensions disagree with the labels.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``profile.plot()`` traces each position's repriced P&L across one factor's
+    shocks.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.portfolio import FactorPnlProfile
-    >>> from finstack_quant.reporting import plots
     >>> profile = FactorPnlProfile.from_json(
     ...     '{"base_currency":"USD","factor_id":"F","position_ids":["A"],"shifts":[-1,0,1],'
     ...     '"bump_size":25.0,"bump_units":"rate_bp","position_pnls":[[-1],[0],[1]]}'
     ... )
-    >>> ax = plots.factor_pnl(profile, ax=Figure().subplots())
+    >>> ax = profile.plot(ax=Figure().subplots())
     >>> ax.get_ylabel(), ax.get_xlabel()
     ('P&L (USD)', 'F move (bp)')
     """
-    names, rows = profile.position_ids, profile.position_pnls
-    if not names or not rows or any(len(row) != len(names) for row in rows):
-        raise ValueError("Expected a nonempty shift-by-position P&L grid.")
-    table = profile.to_pandas()
-    unit = _bump_unit_label(profile.bump_units)
-    factor, suffix = _scale(v for row in rows for v in row)
-    ax = _axes(
-        ax,
-        title="Factor shock profile",
-        xlabel=f"{profile.factor_id} move ({unit})",
-        ylabel=f"P&L ({profile.base_currency}{suffix})",
-    )
-    _money_axis(ax, factor)
-    ax.axhline(0, color=_MUTED, linewidth=0.8)
-    for name in names:
-        ax.plot(table.index.to_numpy(), table[name].to_numpy(), ".-", label=f"{profile.factor_id} · {name}")
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: FactorPnlProfile
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Compare repriced position P&L across a single factor's shock grid.
+
+        Lines identify positions. The x-axis is the market move ``shift * bump_size``
+        that the profile reports, labelled with its ``bump_units`` (``bp`` for rates and
+        credit, ``%`` for equity, commodity and FX spot).
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Existing panel to populate. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Signed base-currency changes by position at each market move.
+            Each legend entry names its factor and position to support overlays.
+
+        Raises:
+        ------
+        ValueError
+            If the shift grid is empty or its dimensions disagree with the labels.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        profile = self._obj
+        names, rows = profile.position_ids, profile.position_pnls
+        if not names or not rows or any(len(row) != len(names) for row in rows):
+            raise ValueError("Expected a nonempty shift-by-position P&L grid.")
+        table = profile.to_pandas()
+        unit = _bump_unit_label(profile.bump_units)
+        factor, suffix = _scale(v for row in rows for v in row)
+        ax = _axes(
+            ax,
+            title="Factor shock profile",
+            xlabel=f"{profile.factor_id} move ({unit})",
+            ylabel=f"P&L ({profile.base_currency}{suffix})",
+        )
+        _money_axis(ax, factor)
+        ax.axhline(0, color=_MUTED, linewidth=0.8)
+        for name in names:
+            ax.plot(table.index.to_numpy(), table[name].to_numpy(), ".-", label=f"{profile.factor_id} · {name}")
+        _legend(ax)
+        return ax

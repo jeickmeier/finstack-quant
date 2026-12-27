@@ -8,7 +8,8 @@ use crate::bindings::date_utils::{date_to_py, opt_date_to_py};
 use crate::bindings::extract::extract_typed_or_records;
 use crate::bindings::json_bridge::encode_python_json;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::pydoc::pydoc;
@@ -157,6 +158,12 @@ tabular_methods!(
 pub struct PyReplayResult {
     pub(crate) inner: finstack_quant_portfolio::replay::ReplayResult,
 }
+
+plot_accessor!(
+    PyReplayResult,
+    "ReplayResult",
+    module = "finstack_quant.portfolio._replay"
+);
 
 wire_methods!(
     PyReplayResult,

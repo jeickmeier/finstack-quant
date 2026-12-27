@@ -34,9 +34,6 @@ True
 True
 """
 
-from ._analytics import lookback_returns, rolling_metric
-from ._attribution import pnl_detail, return_contributions
-from ._benchmark import factor_betas, rolling_greeks
 from ._capital import ecl_profile, ecl_scenarios, lbo_exit_bridge, peer_multiples, recovery_waterfall, relative_value
 from ._covenants import breach_probability, covenant_headroom, covenant_test
 from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
@@ -53,8 +50,6 @@ from ._econometrics import (
     variance_decomposition,
 )
 from ._exposure import effective_exposure, exposure_profile, im_profile, xva_breakdown, xva_buckets
-from ._factor import factor_pnl
-from ._features import signal_heatmap, signal_history
 from ._fixed_income import pik_toggle, price_spread, price_yield, spread_duration
 from ._fundamentals import (
     borrowing_coverage,
@@ -66,15 +61,6 @@ from ._fundamentals import (
     normalization_walk,
     statement_trend,
     statement_variance,
-)
-from ._holdings import (
-    brinson_attribution,
-    campisi_attribution,
-    holdings,
-    portfolio_cashflows,
-    portfolio_replay,
-    portfolio_sensitivity,
-    portfolio_weights,
 )
 from ._instruments import metric_comparison
 from ._ladders import delta_ladder, gamma_ladder, pnl_ladder
@@ -90,8 +76,7 @@ from ._margin import (
 from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
 from ._payments import projected_fixings
-from ._portfolio import correlation_heatmap, execution_cost
-from ._pricing import pnl_waterfall
+from ._portfolio import execution_cost
 from ._private_markets import fund_multiples, property_coverage
 from ._regression import coefficients, correlogram, event_study, influence, metric_tests, residuals, rolling_coefficient
 from ._research import (
@@ -102,15 +87,7 @@ from ._research import (
     spread_zscore,
     var_backtest,
 )
-from ._scenarios import (
-    forecast_fan,
-    horizon_returns,
-    horizon_sweep,
-    quantile_fan,
-    scenario_comparison,
-    tornado,
-    variance_bridge,
-)
+from ._scenarios import forecast_fan, horizon_sweep, quantile_fan, scenario_comparison, tornado, variance_bridge
 from ._securitized import prepayment_sensitivity
 from ._simulation import estimate_profile, mc_convergence
 from ._valuation import cs01
@@ -118,8 +95,6 @@ from ._valuation import cs01
 __all__ = [
     "borrowing_coverage",
     "breach_probability",
-    "brinson_attribution",
-    "campisi_attribution",
     "capital_structure_cashflows",
     "cds_legs",
     "cds_option_smile",
@@ -127,7 +102,6 @@ __all__ = [
     "check_summary",
     "coefficients",
     "conditional_variance",
-    "correlation_heatmap",
     "correlogram",
     "covenant_headroom",
     "covenant_test",
@@ -146,8 +120,6 @@ __all__ = [
     "event_study",
     "execution_cost",
     "exposure_profile",
-    "factor_betas",
-    "factor_pnl",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
@@ -159,8 +131,6 @@ __all__ = [
     "futures_curve",
     "fx_forward_curve",
     "gamma_ladder",
-    "holdings",
-    "horizon_returns",
     "horizon_sweep",
     "im_breakdown",
     "im_profile",
@@ -169,7 +139,6 @@ __all__ = [
     "information_coefficient",
     "kalman_state",
     "lbo_exit_bridge",
-    "lookback_returns",
     "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
@@ -183,13 +152,7 @@ __all__ = [
     "pca_scree",
     "peer_multiples",
     "pik_toggle",
-    "pnl_detail",
     "pnl_ladder",
-    "pnl_waterfall",
-    "portfolio_cashflows",
-    "portfolio_replay",
-    "portfolio_sensitivity",
-    "portfolio_weights",
     "prepayment_sensitivity",
     "price_profile",
     "price_spread",
@@ -203,15 +166,10 @@ __all__ = [
     "regime_probability",
     "relative_value",
     "residuals",
-    "return_contributions",
     "rolling_coefficient",
-    "rolling_greeks",
-    "rolling_metric",
     "saccr_addons",
     "scenario_comparison",
     "signal_decay",
-    "signal_heatmap",
-    "signal_history",
     "spread_duration",
     "spread_history",
     "spread_zscore",

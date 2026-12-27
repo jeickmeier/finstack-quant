@@ -1102,7 +1102,7 @@ was derived outside the engine, unless it is marked as measured.
 - **Scenario templates** carry their discount curve on credit shocks, and
   `ScenarioSpec.retarget` (WASM `scenarioSpecRetarget`) maps a template's
   placeholder identifiers to a market's. `HorizonResult.explain()` and
-  `plots.horizon_returns` show every bucket, cross-factor included, and add up
+  `HorizonResult.plot()` show every bucket, cross-factor included, and add up
   to the total.
 - **Plots.** `ScenarioTable.plot()` and `SensitivityMatrix.plot()` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
@@ -1346,7 +1346,8 @@ Use the native check results and findings, the plain-text renderer, or
 
 Market curves, volatility surfaces, calibration reports, fitted curves, cashflow
 schedules, instrument results, simulated paths, pricing trees, factor-risk
-results, `Performance` and `ValuationResult` draw themselves in Python.
+results, signal panels, attribution, portfolio and scenario results,
+`Performance` and `ValuationResult` draw themselves in Python.
 `curve.plot()` draws the main chart and `curve.plot.discount_factors()` another
 one, so tab completion lists the charts an object has. Reading `plot` does not
 import Matplotlib.
@@ -1397,8 +1398,21 @@ These functions left `reporting.plots`:
 | `portfolio_loss(result)` | `result.plot()` |
 | `risk_budget(budget)`, `risk_contributions(decomposition)`, `stress_heatmap(stress)` | `budget.plot()`, `decomposition.plot()`, `stress.plot()` |
 | `factor_contributions(risk)`, `factor_sensitivities(matrix)` | `risk.plot()`, `matrix.plot()` |
+| `lookback_returns(result)`, `rolling_metric(series)`, `rolling_greeks(greeks)`, `factor_betas(fit)`, `correlation_heatmap(correlation)` | `<result>.plot()` |
+| `signal_history(panel, column)`, `signal_heatmap(panel, column)` | `panel.plot(column)`, `panel.plot.heatmap(column)` |
+| `pnl_waterfall(attribution)`, `pnl_detail(attribution)` | `attribution.plot()`, `attribution.plot.detail()` |
+| `return_contributions(result)`, `brinson_attribution(result)`, `campisi_attribution(report)` | `<result>.plot()` |
+| `holdings(valuation)` | `valuation.plot()` |
+| `portfolio_sensitivity(metrics, metric)` | `metrics.plot(metric)` |
+| `portfolio_cashflows(flows, currency)` | `flows.plot(currency)` |
+| `portfolio_replay(replay)`, `portfolio_weights(result)`, `factor_pnl(profile)` | `<result>.plot()` |
+| `scenario_comparison(pnl)` for one `ScenarioPnl` | `pnl.plot()` |
+| `horizon_returns(result)` | `result.plot()` |
 
 `plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
+`plots.scenario_comparison` takes a mapping or a `scenario_pnl` batch only, and its
+`ylabel` is a string, "Scenario" by default. `ScenarioPnl.plot()` has no `currency`
+option, because the result carries its own.
 
 `CashFlowSchedule.plot.buckets` has no `pv` option, because a contractual schedule
 has no present values. Use it on the result of `instrument_cashflows`.
@@ -4629,7 +4643,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **portfolio:** `FactorPnlProfile` carries `bump_size` and `bump_units` (wire
   fields, required), and its table adds a `move` column, `shift * bump_size` in
   those units; Python `FactorPnlProfile.to_pandas` is indexed by `move`, and
-  `plots.factor_pnl` draws P&L against the market move (`F move (bp)`) instead of
+  `FactorPnlProfile.plot()` draws P&L against the market move (`F move (bp)`) instead of
   bump multiples.
 - **econ:** `splice_drivers` (Python `econ.splice_drivers`, WASM `econ.spliceDrivers`)
   appends one `conditional_var` path's mean driver rows to the released rows, in a
@@ -4645,8 +4659,9 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `dcf_grid` and `dcf_distribution` take `unit=` to name values entered in another
   unit (for example "USD m") without scaling; `scenario_comparison` takes `ylabel=`
   (for example "Position").
-- **reporting (Python plots):** `pnl_waterfall` omits factors that round to zero at the
-  currency's minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
+- **reporting (Python plots):** the P&L waterfall (`PnlAttribution.plot()` and
+  `PortfolioAttribution.plot()`) omits factors that round to zero at the currency's
+  minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
 - **reporting (Python plots):** `SimulatedPaths.plot()` draws the asset paths of a
   `MertonModel` (state "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
   (`case` omitted, `currency=` for the label).
@@ -4916,7 +4931,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=` (default
   `"outside"`, to the right of the data); the running maximum is drawn as a wide band under
   a thin dashed effective EPE line so both stay visible.
-- **reporting plots:** `plots.portfolio_replay(series="daily_mtm_pnl")` draws one bar per
+- **reporting plots:** `ReplayResult.plot(series="daily_mtm_pnl")` draws one bar per
   snapshot instead of a line across non-business days; P&L series carry a zero line.
 - **reporting plots:** `RiskBudgetResult.plot()` draws the breach line at the result's
   `utilization_threshold` instead of 100%.
@@ -4936,7 +4951,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   `plots.mc_convergence` accepts repeated path counts and `intervals=False` to show the
   spread of seeded runs; `paths.plot()` on simulated paths takes `color=` and `alpha=`.
 - **reporting plots:** `plots.scenario_comparison` takes `currency=` to scale plain amounts
-  to millions or billions, and a single `ScenarioPnl` to draw its P&L by position.
+  to millions or billions; `ScenarioPnl.plot()` draws one scenario's P&L by position.
 - **reporting plots:** `plots.coefficients` compares one coefficient across a mapping of
   labelled fits (`term=`, `reference=`, `xlabel=`).
 - **reporting plots:** new `plots.estimate_profile` (Monte Carlo estimates with their 95%

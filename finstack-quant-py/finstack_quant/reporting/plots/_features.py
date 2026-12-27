@@ -4,7 +4,6 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.features import transform_panel
->>> from finstack_quant.reporting import plots
 >>> times = ["t1", "t1", "t2", "t2"]
 >>> panel = transform_panel({
 ...     "values": [1.0, 3.0, 5.0, 2.0],
@@ -12,7 +11,7 @@ Examples:
 ...     "operations": [{"name": "score", "family": "cross_sectional", "op": "zscore"}],
 ... })
 >>> ax = Figure().subplots()
->>> plots.signal_history(panel, "score", entity=["A", "B"] * 2, time=times, ax=ax) is ax
+>>> panel.plot("score", entity=["A", "B"] * 2, time=times, ax=ax) is ax
 True
 """
 
@@ -20,6 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ._accessor import _ObjectPlots
 from ._style import _axes, _date_ticks, _heatmap, _legend
 
 if TYPE_CHECKING:
@@ -48,50 +48,16 @@ def _panel(
     return frame.pivot(index="entity", columns="time", values="signal").astype(float)
 
 
-def signal_history(
-    result: PanelTransformResult,
-    column: str,
-    *,
-    entity: Sequence[str],
-    time: Sequence[str | date],
-    ax: Axes | None = None,
-) -> Axes:
-    """Trace a transformed signal over time for each entity of a panel.
+class PanelTransformResultPlots(_ObjectPlots):
+    """Charts of a ``PanelTransformResult``, reached as ``panel.plot``.
 
-    Parameters
-    ----------
-    result : PanelTransformResult
-        Output of transform_panel aligned to the original input rows.
-    column : str
-        Case-sensitive operation name. Values retain the operation's native units.
-    entity : sequence of str
-        Asset or issuer identifier per original row.
-    time : sequence of str or date
-        Period per original row. Supply dates for calendar spacing or sortable
-        strings for equally spaced periods. Each entity-time pair must be unique.
-    ax : Axes or None
-        Existing axes to draw on or None for a new figure.
-
-    Returns:
-    -------
-    Axes
-        One line per entity at sorted panel times. Missing observations and
-        warm-up values break lines. No forward fill is applied.
-
-    Raises:
-    ------
-    KeyError
-        If the requested column is absent.
-    ValueError
-        If the column is all missing, lengths differ or keys are missing or repeated.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``panel.plot(column)`` traces one signal over time, and
+    ``panel.plot.heatmap(column)`` maps it by entity and period.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.features import transform_panel
-    >>> from finstack_quant.reporting import plots
     >>> times = ["t1", "t1", "t2", "t2"]
     >>> panel = transform_panel({
     ...     "values": [1.0, 3.0, 5.0, 2.0],
@@ -99,84 +65,119 @@ def signal_history(
     ...     "operations": [{"name": "score", "family": "cross_sectional", "op": "zscore"}],
     ... })
     >>> ax = Figure().subplots()
-    >>> _ = plots.signal_history(panel, "score", entity=["A", "B"] * 2, time=times, ax=ax)
+    >>> _ = panel.plot("score", entity=["A", "B"] * 2, time=times, ax=ax)
     >>> len(ax.lines)
     2
     """
-    panel = _panel(result, column, entity, time)
-    ax = _axes(ax, title="Signal history", xlabel="Period", ylabel=column)
-    periods = panel.columns.tolist()
-    for name, row in panel.iterrows():
-        ax.plot(periods, row.to_numpy(), marker=".", label=str(name))
-    if isinstance(periods[0], str):
-        step = (len(periods) + 7) // 8
-        ax.set_xticks(periods[::step], periods[::step], rotation=30, ha="right")
-    else:
-        _date_ticks(ax)
-    _legend(ax)
-    return ax
 
+    __slots__ = ()
+    _obj: PanelTransformResult
 
-def signal_heatmap(
-    result: PanelTransformResult,
-    column: str,
-    *,
-    entity: Sequence[str],
-    time: Sequence[str | date],
-    ax: Axes | None = None,
-) -> Axes:
-    """Compare a transformed signal across entities and periods as a heatmap.
+    def __call__(
+        self, column: str, *, entity: Sequence[str], time: Sequence[str | date], ax: Axes | None = None
+    ) -> Axes:
+        """Trace a transformed signal over time for each entity of a panel.
 
-    Parameters
-    ----------
-    result : PanelTransformResult
-        Output of transform_panel aligned to the original input rows.
-    column : str
-        Exact operation name, for example a cross-sectional rank or z-score.
-    entity : sequence of str
-        Asset or issuer identifier per original row, sorted on the vertical axis.
-    time : sequence of str or date
-        Period per original row. Use dates or lexically sortable strings.
-        The grid has one cell per entity-period pair.
-    ax : Axes or None
-        Existing axes for the matrix or None for a new figure.
+        The result has one value per original input row, so ``entity`` and ``time`` name
+        the row of each value.
 
-    Returns:
-    -------
-    Axes
-        Native values with blank cells for missing rows or observations.
-        Signed data use a symmetric scale centered on zero. Nonnegative
-        data use a sequential scale.
+        Parameters
+        ----------
+        column : str
+            Case-sensitive operation name. Values retain the operation's native units.
+        entity : sequence of str
+            Asset or issuer identifier per original row.
+        time : sequence of str or date
+            Period per original row. Supply dates for calendar spacing or sortable
+            strings for equally spaced periods. Each entity-time pair must be unique.
+        ax : Axes or None
+            Existing axes to draw on or None for a new figure.
 
-    Raises:
-    ------
-    KeyError
-        If the requested column is absent.
-    ValueError
-        If the column is all missing, lengths differ or keys are missing or repeated.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+        Returns:
+        -------
+        Axes
+            One line per entity at sorted panel times. Missing observations and
+            warm-up values break lines. No forward fill is applied.
 
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.features import transform_panel
-    >>> from finstack_quant.reporting import plots
-    >>> times = ["t1", "t1", "t2", "t2"]
-    >>> panel = transform_panel({
-    ...     "values": [1.0, 3.0, 5.0, 2.0],
-    ...     "time_key": times,
-    ...     "operations": [{"name": "score", "family": "cross_sectional", "op": "zscore"}],
-    ... })
-    >>> ax = Figure().subplots()
-    >>> _ = plots.signal_heatmap(panel, "score", entity=["A", "B"] * 2, time=times, ax=ax)
-    >>> ax.images[0].get_array().shape
-    (2, 2)
-    """
-    import numpy as np
+        Raises:
+        ------
+        KeyError
+            If the requested column is absent.
+        ValueError
+            If the column is all missing, lengths differ or keys are missing or repeated.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        panel = _panel(result, column, entity, time)
+        ax = _axes(ax, title="Signal history", xlabel="Period", ylabel=column)
+        periods = panel.columns.tolist()
+        for name, row in panel.iterrows():
+            ax.plot(periods, row.to_numpy(), marker=".", label=str(name))
+        if isinstance(periods[0], str):
+            step = (len(periods) + 7) // 8
+            ax.set_xticks(periods[::step], periods[::step], rotation=30, ha="right")
+        else:
+            _date_ticks(ax)
+        _legend(ax)
+        return ax
 
-    panel = _panel(result, column, entity, time)
-    data = panel.to_numpy()
-    limit = float(np.nanmax(np.abs(data))) if np.nanmin(data) < 0 else None
-    ax = _axes(ax, title=f"Signal by entity · {column}", xlabel="Period", ylabel="Entity")
-    return _heatmap(ax, data.tolist(), list(map(str, panel.columns)), list(map(str, panel.index)), limit=limit)
+    def heatmap(
+        self, column: str, *, entity: Sequence[str], time: Sequence[str | date], ax: Axes | None = None
+    ) -> Axes:
+        """Compare a transformed signal across entities and periods as a heatmap.
+
+        The result has one value per original input row, so ``entity`` and ``time`` name
+        the row of each value.
+
+        Parameters
+        ----------
+        column : str
+            Exact operation name, for example a cross-sectional rank or z-score.
+        entity : sequence of str
+            Asset or issuer identifier per original row, sorted on the vertical axis.
+        time : sequence of str or date
+            Period per original row. Use dates or lexically sortable strings.
+            The grid has one cell per entity-period pair.
+        ax : Axes or None
+            Existing axes for the matrix or None for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Native values with blank cells for missing rows or observations.
+            Signed data use a symmetric scale centered on zero. Nonnegative
+            data use a sequential scale.
+
+        Raises:
+        ------
+        KeyError
+            If the requested column is absent.
+        ValueError
+            If the column is all missing, lengths differ or keys are missing or repeated.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.features import transform_panel
+        >>> times = ["t1", "t1", "t2", "t2"]
+        >>> panel = transform_panel({
+        ...     "values": [1.0, 3.0, 5.0, 2.0],
+        ...     "time_key": times,
+        ...     "operations": [{"name": "score", "family": "cross_sectional", "op": "zscore"}],
+        ... })
+        >>> ax = Figure().subplots()
+        >>> _ = panel.plot.heatmap("score", entity=["A", "B"] * 2, time=times, ax=ax)
+        >>> ax.images[0].get_array().shape
+        (2, 2)
+        """
+        import numpy as np
+
+        result = self._obj
+        panel = _panel(result, column, entity, time)
+        data = panel.to_numpy()
+        limit = float(np.nanmax(np.abs(data))) if np.nanmin(data) < 0 else None
+        ax = _axes(ax, title=f"Signal by entity · {column}", xlabel="Period", ylabel="Entity")
+        return _heatmap(ax, data.tolist(), list(map(str, panel.columns)), list(map(str, panel.index)), limit=limit)

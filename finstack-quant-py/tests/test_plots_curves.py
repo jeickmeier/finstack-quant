@@ -17,7 +17,6 @@ from finstack_quant.calibration import calibrate
 from finstack_quant.core.market_data import ForwardCurve, InflationCurve, PriceCurve
 from finstack_quant.curve_fit import fit
 from finstack_quant.features import transform_panel
-from finstack_quant.reporting import plots
 from tests.test_curve_fit_fit import by_rating
 
 
@@ -142,11 +141,11 @@ def test_panel_dates_missing_and_original_row_order(ax: Axes) -> None:
         "time_key": dates,
         "operations": [{"name": "rank", "family": "cross_sectional", "op": "rank"}],
     })
-    plots.signal_history(panel, "rank", entity=entities, time=dates, ax=ax)
+    panel.plot("rank", entity=entities, time=dates, ax=ax)
     assert np.asarray(ax.lines[0].get_xdata()).tolist() == sorted(set(dates))
     values = np.asarray(ax.lines[0].get_ydata())
     np.testing.assert_array_equal(values, [1.0, np.nan, 0.0])
-    grid = plots.signal_heatmap(panel, "rank", entity=entities, time=dates, ax=Figure().subplots())
+    grid = panel.plot.heatmap("rank", entity=entities, time=dates, ax=Figure().subplots())
     data = grid.images[0].get_array()
     assert np.ma.getmaskarray(np.ma.asarray(data)).tolist() == [[False, True, False], [False, False, False]]
     np.testing.assert_array_equal(np.asarray(data)[0], values)
@@ -159,11 +158,11 @@ def test_signal_rejects_ambiguous_keys_and_unavailable_columns(ax: Axes) -> None
         "operations": [{"name": "r", "family": "cross_sectional", "op": "rank"}],
     })
     with pytest.raises(ValueError, match="unique"):
-        plots.signal_heatmap(panel, "r", entity=["A", "A"], time=["t", "t"], ax=ax)
+        panel.plot.heatmap("r", entity=["A", "A"], time=["t", "t"], ax=ax)
     with pytest.raises(ValueError, match="per input row"):
-        plots.signal_history(panel, "r", entity=["A"], time=["t", "t"], ax=ax)
+        panel.plot("r", entity=["A"], time=["t", "t"], ax=ax)
     with pytest.raises(KeyError):
-        plots.signal_history(panel, "absent", entity=["A", "B"], time=["t", "t"], ax=ax)
+        panel.plot("absent", entity=["A", "B"], time=["t", "t"], ax=ax)
     assert not ax.has_data()
 
 

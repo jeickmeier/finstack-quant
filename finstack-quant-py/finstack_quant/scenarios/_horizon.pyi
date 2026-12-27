@@ -13,6 +13,7 @@ from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import HorizonResultPlots
 from finstack_quant.scenarios._engine import ApplicationReport
 from finstack_quant.scenarios._spec import ScenarioSpec
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
@@ -35,6 +36,26 @@ class HorizonResult(_FactoryOnly):
     ...     print(str(exc).split(":")[0])
     Validation error
     """
+
+    @property
+    def plot(self) -> HorizonResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` splits the holding-period return by attribution bucket.
+        See :class:`~finstack_quant.reporting.accessors.HorizonResultPlots`.
+
+        Returns
+        -------
+        HorizonResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def attribution(self) -> PnlAttribution:

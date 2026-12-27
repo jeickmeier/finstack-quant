@@ -5,7 +5,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::extract::{extract_records, parse_label};
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::{core_to_py, type_error, value_error};
 use finstack_quant_attribution::{ReturnContributionPosition, ReturnContributionSpec};
@@ -200,6 +200,12 @@ serde_getters!(
         }
 );
 serde_repr!(PyReturnContributionResult, "ReturnContributionResult");
+plot_accessor!(
+    PyReturnContributionResult,
+    "ReturnContributionResult",
+    module = "finstack_quant.attribution._return_contribution"
+);
+
 wire_methods!(
     PyReturnContributionResult,
     finstack_quant_attribution::ReturnContributionResult,

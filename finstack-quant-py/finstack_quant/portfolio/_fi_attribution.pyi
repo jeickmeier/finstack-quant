@@ -12,6 +12,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import ReconciliationReport, ReportingBasis
+from finstack_quant.reporting.accessors import FiAttributionResultPlots, FiCarinoLinkedResultPlots
 
 class FiAttributionResult(_FactoryOnly):
     """
@@ -36,6 +37,26 @@ class FiAttributionResult(_FactoryOnly):
     >>> report.active_return
     0.0
     """
+
+    @property
+    def plot(self) -> FiAttributionResultPlots:
+        """
+        Charts of this report.
+
+        ``report.plot()`` bridges active return through the five Campisi effects.
+        See :class:`~finstack_quant.reporting.accessors.FiAttributionResultPlots`.
+
+        Returns
+        -------
+        FiAttributionResultPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def sectors(self) -> list[dict[str, object]]:
@@ -399,6 +420,27 @@ class FiCarinoLinkedResult(_FactoryOnly):
     >>> linked.active_return_compounded
     0.0
     """
+
+    @property
+    def plot(self) -> FiCarinoLinkedResultPlots:
+        """
+        Charts of this result.
+
+        ``linked.plot()`` bridges compounded active return through the linked Campisi
+        effects.
+        See :class:`~finstack_quant.reporting.accessors.FiCarinoLinkedResultPlots`.
+
+        Returns
+        -------
+        FiCarinoLinkedResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def periods(self) -> list[dict[str, object]]:

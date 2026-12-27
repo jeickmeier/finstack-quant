@@ -19,8 +19,8 @@ history or override can produce a different set of results.
   reporting currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
   Event rows include noncash changes. Only settlement rows represent cash.
 - [Net schedules](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb).
-  Use `aggregate_full_cashflows` on one position and pass the result to
-  `portfolio_cashflows`. This shows dated amounts by currency without
+  Use `flows = aggregate_full_cashflows(...)` on one position and draw
+  `flows.plot(currency)`. This shows dated amounts by currency without
   per-payment discount factors or PV.
 - [Exercise and continuation](../../examples/notebooks/02_pricing/equity/equity_options.ipynb).
   A contingent payoff may have no deterministic payment schedule. For models

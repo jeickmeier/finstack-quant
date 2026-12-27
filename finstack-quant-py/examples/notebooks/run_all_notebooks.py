@@ -29,6 +29,7 @@ NOTEBOOKS_DIR = Path(__file__).resolve().parent
 # Public charts that no notebook draws yet. A full run fails if this set is out of date.
 CHARTS_WITHOUT_EXAMPLE = {
     "CashFlowSchedule.plot.buckets",
+    "FiCarinoLinkedResult.plot",
     "PathDataset.plot.state_phase",
     "PathSummary.plot.terminal_distribution",
     "ValuationResult.plot.cs01",

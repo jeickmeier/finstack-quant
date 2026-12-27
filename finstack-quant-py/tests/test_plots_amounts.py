@@ -110,10 +110,10 @@ def test_pnl_waterfall_omits_buckets_below_the_currency_minor_unit() -> None:
     payload = json.loads((_ROOT / "data" / "attribution_bond.json").read_text())
     payload["result_invalid"] = False
     payload["residual"]["amount"] = "-0.000000000000000000000002"
-    ax = plots.pnl_waterfall(PnlAttribution.from_json(json.dumps(payload)), ax=Figure().subplots())
+    ax = PnlAttribution.from_json(json.dumps(payload)).plot(ax=Figure().subplots())
     assert "Residual" not in [tick.get_text() for tick in ax.get_xticklabels()]
     payload["residual"]["amount"] = "0.01"
-    ax = plots.pnl_waterfall(PnlAttribution.from_json(json.dumps(payload)), ax=Figure().subplots())
+    ax = PnlAttribution.from_json(json.dumps(payload)).plot(ax=Figure().subplots())
     assert "Residual" in [tick.get_text() for tick in ax.get_xticklabels()]
 
 

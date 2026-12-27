@@ -5,9 +5,8 @@ Examples:
 >>> import pandas as pd
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.analytics import Performance
->>> from finstack_quant.reporting import plots
 >>> data = pd.DataFrame({"A": [100, 98, 102], "B": [99, 101, 100]}, index=pd.date_range("2025-01-02", periods=3))
->>> ax = plots.correlation_heatmap(Performance(data).correlation_matrix(), ax=Figure().subplots())
+>>> ax = Performance(data).correlation_matrix().plot(ax=Figure().subplots())
 >>> ax.images[0].get_clim()
 (-1.0, 1.0)
 """
@@ -308,46 +307,54 @@ def execution_cost(
     return ax
 
 
-def correlation_heatmap(result: CorrelationResult, *, ax: Axes | None = None) -> Axes:
-    """Display the common-sample Pearson correlation matrix and its observed span.
+class CorrelationResultPlots(_ObjectPlots):
+    """Charts of a ``CorrelationResult``, reached as ``correlation.plot``.
 
-    Parameters
-    ----------
-    result : CorrelationResult
-        Output of ``Performance.correlation_matrix()``. Both axes preserve its
-        ticker order and every cell uses the same observations.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Ticker matrix with diverging colors fixed at −1, 0 and +1.
-
-    Raises:
-    ------
-    ImportError
-        Matplotlib is unavailable.
+    ``correlation.plot()`` maps the correlation of each pair of tickers.
 
     Examples:
     --------
     >>> import pandas as pd
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.analytics import Performance
-    >>> from finstack_quant.reporting import plots
     >>> data = pd.DataFrame({"A": [100, 98, 102], "B": [99, 101, 100]}, index=pd.date_range("2025-01-02", periods=3))
-    >>> ax = plots.correlation_heatmap(Performance(data).correlation_matrix(), ax=Figure().subplots())
+    >>> ax = Performance(data).correlation_matrix().plot(ax=Figure().subplots())
     >>> ax.images[0].get_clim()
     (-1.0, 1.0)
     """
-    ax = _axes(
-        ax,
-        title=f"Pearson correlation · {result.n_obs} shared observations",
-        xlabel=f"{result.start_date} to {result.end_date}",
-        ylabel="",
-    )
-    labels = result.tickers
-    return _heatmap(ax, result.matrix, labels, labels, limit=1.0)
+
+    __slots__ = ()
+    _obj: CorrelationResult
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Display the common-sample Pearson correlation matrix and its observed span.
+
+        Both axes keep the ticker order, and every cell uses the same observations.
+
+        Parameters
+        ----------
+        ax : matplotlib.axes.Axes, optional
+            Existing axes to draw on. Omit to create a new figure.
+
+        Returns:
+        -------
+        matplotlib.axes.Axes
+            Ticker matrix with diverging colors fixed at −1, 0 and +1.
+
+        Raises:
+        ------
+        ImportError
+            Matplotlib is unavailable.
+        """
+        result = self._obj
+        ax = _axes(
+            ax,
+            title=f"Pearson correlation · {result.n_obs} shared observations",
+            xlabel=f"{result.start_date} to {result.end_date}",
+            ylabel="",
+        )
+        labels = result.tickers
+        return _heatmap(ax, result.matrix, labels, labels, limit=1.0)
 
 
 class PositionRiskDecompositionPlots(_ObjectPlots):

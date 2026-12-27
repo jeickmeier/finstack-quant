@@ -4,7 +4,7 @@ use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::date_utils::{date_to_py, dates_to_pylist, opt_date_to_py};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -337,6 +337,12 @@ tabular_methods!(
     "GreeksResult",
     module = "finstack_quant.analytics._types"
 );
+plot_accessor!(
+    PyRollingGreeks,
+    "RollingGreeks",
+    module = "finstack_quant.analytics._types"
+);
+
 wire_methods!(
     PyRollingGreeks,
     RollingGreeks,
@@ -349,6 +355,12 @@ tabular_methods!(
     module = "finstack_quant.analytics._types",
     index = "date"
 );
+plot_accessor!(
+    PyMultiFactorResult,
+    "MultiFactorResult",
+    module = "finstack_quant.analytics._types"
+);
+
 wire_methods!(
     PyMultiFactorResult,
     MultiFactorResult,
@@ -366,6 +378,12 @@ tabular_methods!(
     "DrawdownEpisode",
     module = "finstack_quant.analytics._types"
 );
+plot_accessor!(
+    PyLookbackReturns,
+    "LookbackReturns",
+    module = "finstack_quant.analytics._types"
+);
+
 wire_methods!(
     PyLookbackReturns,
     LookbackReturns,
@@ -378,6 +396,12 @@ tabular_methods!(
     module = "finstack_quant.analytics._types",
     index = "ticker"
 );
+plot_accessor!(
+    PyDatedSeries,
+    "DatedSeries",
+    module = "finstack_quant.analytics._types"
+);
+
 wire_methods!(
     PyDatedSeries,
     DatedSeries,
@@ -409,6 +433,12 @@ wire_methods!(
     PyLookbackSample,
     LookbackSample,
     "LookbackSample",
+    module = "finstack_quant.analytics._types"
+);
+
+plot_accessor!(
+    PyCorrelationResult,
+    "CorrelationResult",
     module = "finstack_quant.analytics._types"
 );
 

@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant.reporting.accessors import ReturnContributionResultPlots
 
 # Return Contribution
 
@@ -27,6 +28,26 @@ class ReturnContributionResult(_FactoryOnly):
     ...     "missing field" in str(exc)
     True
     """
+
+    @property
+    def plot(self) -> ReturnContributionResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares contributions to one period of portfolio return.
+        See :class:`~finstack_quant.reporting.accessors.ReturnContributionResultPlots`.
+
+        Returns
+        -------
+        ReturnContributionResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def portfolio_return(self) -> float:

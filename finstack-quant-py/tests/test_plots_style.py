@@ -70,7 +70,7 @@ def test_gold_distinguishes_downside_from_negative_exposure() -> None:
     left, right = fig.subplots(1, 2)
     plots.scenario_comparison({"Up": 3, "Down": -2}, unit="P&L (USD)", ax=left)
     result = multi_factor_greeks([0.03, 0.02, 0.01], [[0.0, 0.01, 0.02]], 12.0, "excess")
-    plots.factor_betas(result, ax=right)
+    result.plot(ax=right)
     FigureCanvasAgg(fig).draw()
     assert [to_hex(p.get_facecolor()) for p in left.patches] == ["#145bec", "#b7822b"]
     assert right.patches[0].get_width() < 0
@@ -86,7 +86,7 @@ def test_signed_and_level_heatmaps_use_distinct_scales_and_contrasting_text() ->
     perf = Performance.from_returns(frame, initial_date="2024-12-31")
     fig = Figure()
     signed, levels = fig.subplots(1, 2)
-    plots.correlation_heatmap(perf.correlation_matrix(), ax=signed)
+    perf.correlation_matrix().plot(ax=signed)
     surface = VolSurface(
         "EQ",
         [0.1, 1.0],

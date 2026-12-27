@@ -14,7 +14,6 @@ from finstack_quant.attribution import PnlAttribution
 from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
 from finstack_quant.models import vanilla_expiry_payoff_curve
 from finstack_quant.portfolio import Portfolio, attribute_portfolio_pnl
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import Bond, EquityOption, InstrumentCashflowEnvelope, instrument_cashflows
 
 _ROOT = Path(__file__).parent
@@ -22,7 +21,7 @@ _ROOT = Path(__file__).parent
 
 def test_factor_order_tracks_the_engine() -> None:
     from finstack_quant.attribution import default_waterfall_order
-    from finstack_quant.reporting.plots._pricing import _WF_FIELD
+    from finstack_quant.reporting.plots._attribution import _WF_FIELD
 
     assert list(_WF_FIELD) == list(default_waterfall_order())
 
@@ -97,7 +96,7 @@ def test_waterfall_preserves_native_total_and_flags_unreconciled_results() -> No
     result = PnlAttribution.from_json(json.dumps(payload))
     ax = Figure().subplots()
     ax.set_title("Desk")
-    assert plots.pnl_waterfall(result, ax=ax) is ax
+    assert result.plot(ax=ax) is ax
     assert ax.get_title() == "Desk"
     assert "Invalid result" in ax.texts[0].get_text()
     assert "Residual outside tolerance" in ax.texts[0].get_text()
@@ -108,7 +107,7 @@ def test_waterfall_preserves_native_total_and_flags_unreconciled_results() -> No
     assert ax.patches[-1].get_height() == result.total_pnl
     payload["carry"]["currency"] = "EUR"
     with pytest.raises(ValueError, match="Currency mismatch"):
-        plots.pnl_waterfall(PnlAttribution.from_json(json.dumps(payload)), ax=ax)
+        PnlAttribution.from_json(json.dumps(payload)).plot(ax=ax)
 
 
 def test_empty_portfolio_has_one_base_currency_total_bar() -> None:
@@ -116,7 +115,7 @@ def test_empty_portfolio_has_one_base_currency_total_bar() -> None:
     result = attribute_portfolio_pnl(
         Portfolio.from_json(spec), MarketContext(), MarketContext(), "2025-01-01", "2025-01-02", "parallel"
     )
-    ax = plots.pnl_waterfall(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     assert len(ax.patches) == 1
     assert ax.patches[0].get_height() == 0
     assert ax.get_ylabel() == "P&L (CAD)"

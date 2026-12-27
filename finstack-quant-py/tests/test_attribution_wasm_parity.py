@@ -41,5 +41,6 @@ def test_return_contribution_properties_match_the_shared_golden() -> None:
         for name in dir(ReturnContributionResult)
         if not name.startswith("_") and not callable(getattr(ReturnContributionResult, name))
     )
-    assert properties == GOLDEN["properties"]
+    # Charts are Python only, so WASM has no counterpart of `plot`.
+    assert properties == sorted([*GOLDEN["properties"], "plot"])
     assert set(GOLDEN["result"]) <= set(GOLDEN["properties"])

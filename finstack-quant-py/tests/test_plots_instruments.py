@@ -140,10 +140,10 @@ def test_pnl_detail_does_not_plot_totals_and_their_children_together() -> None:
         ),
     )
     cols = attr.to_carry_detail_table().to_dict()
-    ax = plots.pnl_detail(attr, ax=Figure().subplots())
+    ax = attr.plot.detail(ax=Figure().subplots())
     assert [p.get_width() for p in ax.patches if isinstance(p, Rectangle)] == cols["amount"][1:]
     with pytest.raises(ValueError, match="No credit_factor"):
-        plots.pnl_detail(attr, component="credit_factor", ax=ax)
+        attr.plot.detail(component="credit_factor", ax=ax)
     payload = json.loads(attr.to_json())
     money = {"currency": "USD", "amount": "1"}
     payload["credit_factor_detail"] = {
@@ -155,7 +155,7 @@ def test_pnl_detail_does_not_plot_totals_and_their_children_together() -> None:
         "adder_magnitude": money,
     }
     credit = PnlAttribution.from_json(json.dumps(payload))
-    panel = plots.pnl_detail(credit, component="credit_factor", ax=Figure().subplots())
+    panel = credit.plot.detail(component="credit_factor", ax=Figure().subplots())
     assert [t.get_text() for t in panel.get_yticklabels()] == ["Generic", "sector", "Adder", "Curve Shape"]
 
 
@@ -177,13 +177,13 @@ def test_return_contributions_preserve_signed_groups_and_active_contributions() 
         ("group:sector", [r["contribution"] for r in result.group_contribution["sector"]]),
         ("factor", [result.factor_contribution[0]["contribution"], result.specific_return]),
     ]:
-        ax = plots.return_contributions(result, by=view, ax=Figure().subplots())
+        ax = result.plot(by=view, ax=Figure().subplots())
         assert [p.get_width() for p in ax.patches if isinstance(p, Rectangle)] == expected
         formatter = ax.xaxis.get_major_formatter()
         assert isinstance(formatter, PercentFormatter)
         assert formatter.xmax == 1
     with pytest.raises(ValueError, match="No contributions"):
-        plots.return_contributions(result, by="group:absent", ax=ax)
+        result.plot(by="group:absent", ax=ax)
 
 
 def test_scenario_distribution_uses_portfolio_thresholds_without_return_formatting() -> None:

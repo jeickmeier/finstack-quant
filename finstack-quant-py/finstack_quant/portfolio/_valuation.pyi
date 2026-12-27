@@ -13,6 +13,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant.reporting.accessors import PortfolioValuationPlots
 from finstack_quant.valuations import ValuationResult
 
 class PositionValue(_FactoryOnly):
@@ -390,6 +391,27 @@ class PortfolioValuation(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioValuationPlots:
+        """
+        Charts of this valuation.
+
+        ``valuation.plot()`` ranks positions by market value, and
+        ``valuation.plot(by="entity")`` entities.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioValuationPlots`.
+
+        Returns
+        -------
+        PortfolioValuationPlots
+            Chart helper bound to this valuation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

@@ -2,7 +2,7 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
 use crate::errors::core_to_py;
@@ -23,6 +23,12 @@ impl PyPortfolioMetrics {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyPortfolioMetrics,
+    "PortfolioMetrics",
+    module = "finstack_quant.portfolio._metrics"
+);
 
 wire_methods!(
     PyPortfolioMetrics,

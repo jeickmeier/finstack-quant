@@ -7,6 +7,13 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import FiscalConfig
 from finstack_quant.core.table import ArrowTable, LabeledSeries
+from finstack_quant.reporting.accessors import (
+    CorrelationResultPlots,
+    DatedSeriesPlots,
+    LookbackReturnsPlots,
+    MultiFactorResultPlots,
+    RollingGreeksPlots,
+)
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
@@ -1032,6 +1039,27 @@ class RollingGreeks(_FactoryOnly):
         ...
 
     @property
+    def plot(self) -> RollingGreeksPlots:
+        """
+        Charts of this result.
+
+        ``greeks.plot()`` traces rolling beta, and ``greeks.plot(metric="alpha")``
+        rolling alpha.
+        See :class:`~finstack_quant.reporting.accessors.RollingGreeksPlots`.
+
+        Returns
+        -------
+        RollingGreeksPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def dates(self) -> list[datetime.date]:
         """
         Date labels for each rolling window.
@@ -1239,6 +1267,26 @@ class MultiFactorResult(_FactoryOnly):
         ------
         ValueError
             If stored state cannot be serialized.
+        """
+        ...
+
+    @property
+    def plot(self) -> MultiFactorResultPlots:
+        """
+        Charts of this fit.
+
+        ``fit.plot()`` shows the fitted factor betas.
+        See :class:`~finstack_quant.reporting.accessors.MultiFactorResultPlots`.
+
+        Returns
+        -------
+        MultiFactorResultPlots
+            Chart helper bound to this fit.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -1737,6 +1785,26 @@ class LookbackReturns(_FactoryOnly):
     """
 
     @property
+    def plot(self) -> LookbackReturnsPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares returns to date across tickers and windows.
+        See :class:`~finstack_quant.reporting.accessors.LookbackReturnsPlots`.
+
+        Returns
+        -------
+        LookbackReturnsPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def fiscal_config(self) -> FiscalConfig:
         """
         Resolved fiscal opening configuration used by FYTD; calendar-year rules are retained when no override was supplied.
@@ -2136,6 +2204,26 @@ class DatedSeries(_FactoryOnly):
         ...
 
     @property
+    def plot(self) -> DatedSeriesPlots:
+        """
+        Charts of this series.
+
+        ``series.plot()`` draws the rolling metric against each window end.
+        See :class:`~finstack_quant.reporting.accessors.DatedSeriesPlots`.
+
+        Returns
+        -------
+        DatedSeriesPlots
+            Chart helper bound to this series.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def values(self) -> npt.NDArray[np.float64]:
         """
         Rolling values, one per window.
@@ -2434,6 +2522,26 @@ class CorrelationResult(_FactoryOnly):
     >>> isinstance(result, CorrelationResult)
     True
     """
+
+    @property
+    def plot(self) -> CorrelationResultPlots:
+        """
+        Charts of this correlation matrix.
+
+        ``correlation.plot()`` maps the correlation of each pair of tickers.
+        See :class:`~finstack_quant.reporting.accessors.CorrelationResultPlots`.
+
+        Returns
+        -------
+        CorrelationResultPlots
+            Chart helper bound to this correlation matrix.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def tickers(self) -> list[str]:

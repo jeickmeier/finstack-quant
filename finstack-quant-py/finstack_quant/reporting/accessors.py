@@ -21,6 +21,9 @@ True
 True
 """
 
+from .plots._analytics import DatedSeriesPlots, LookbackReturnsPlots
+from .plots._attribution import PnlAttributionPlots, PortfolioAttributionPlots, ReturnContributionResultPlots
+from .plots._benchmark import MultiFactorResultPlots, RollingGreeksPlots
 from .plots._cashflows import CashFlowSchedulePlots, InstrumentCashflowEnvelopePlots
 from .plots._curves import (
     DiagnosticsPlots,
@@ -33,14 +36,28 @@ from .plots._curves import (
 )
 from .plots._derivatives import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
 from .plots._dynamics import PathDatasetPlots, PathSummaryPlots, SimulatedPathsPlots
-from .plots._factor import RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
+from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
+from .plots._features import PanelTransformResultPlots
 from .plots._fixed_income import BondBreakevenLadderPlots, BondWorkoutLadderPlots, ConvertibleSpotLadderPlots
+from .plots._holdings import (
+    BrinsonPeriodResultPlots,
+    CarinoLinkedAttributionPlots,
+    FiAttributionResultPlots,
+    FiCarinoLinkedResultPlots,
+    PortfolioCashflowsPlots,
+    PortfolioMetricsPlots,
+    PortfolioOptimizationResultPlots,
+    PortfolioValuationPlots,
+    ReplayResultPlots,
+    WeightAllocationResultPlots,
+)
 from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots, SculptedDebtResultPlots
 from .plots._markets import CalibrationReportPlots, DiscountCurvePlots, SabrSmilePlots, VolSurfacePlots
 from .plots._option_diagnostics import FxDeltaVolSurfacePlots, TreeDatasetPlots
 from .plots._payments import AccrualIndexPlots
 from .plots._performance import PerformancePlots
 from .plots._portfolio import (
+    CorrelationResultPlots,
     PortfolioLossResultPlots,
     PositionRiskDecompositionPlots,
     StressAttributionPlots,
@@ -49,6 +66,7 @@ from .plots._portfolio import (
 from .plots._pricing import EquityOptionPlots
 from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
+from .plots._scenarios import HorizonResultPlots, ScenarioPnlPlots
 from .plots._securitized import DefaultModelSpecPlots, FacilityProjectionPlots
 from .plots._simulation import LsmcResultPlots
 from .plots._structured import PoolReportPlots, ScenarioTablePlots, SimulationDiagnosticsPlots, TrancheCashflowsPlots
@@ -60,35 +78,56 @@ __all__ = [
     "BasketPlots",
     "BondBreakevenLadderPlots",
     "BondWorkoutLadderPlots",
+    "BrinsonPeriodResultPlots",
     "CalibrationReportPlots",
+    "CarinoLinkedAttributionPlots",
     "CashFlowSchedulePlots",
     "ConvertibleSpotLadderPlots",
+    "CorrelationResultPlots",
+    "DatedSeriesPlots",
     "DefaultModelSpecPlots",
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
     "DiscountCurvePlots",
     "EquityOptionPlots",
     "FacilityProjectionPlots",
+    "FactorPnlProfilePlots",
+    "FiAttributionResultPlots",
+    "FiCarinoLinkedResultPlots",
     "ForwardCurvePlots",
     "FxDeltaVolSurfacePlots",
     "HazardCurvePlots",
+    "HorizonResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "LookbackReturnsPlots",
     "LsmcResultPlots",
+    "MultiFactorResultPlots",
     "OptionMarketParamsPlots",
+    "PanelTransformResultPlots",
     "PathDatasetPlots",
     "PathSummaryPlots",
     "PerformancePlots",
+    "PnlAttributionPlots",
     "PoolReportPlots",
+    "PortfolioAttributionPlots",
+    "PortfolioCashflowsPlots",
     "PortfolioLossResultPlots",
+    "PortfolioMetricsPlots",
+    "PortfolioOptimizationResultPlots",
+    "PortfolioValuationPlots",
     "PositionRiskDecompositionPlots",
     "PriceCurvePlots",
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
+    "ReplayResultPlots",
+    "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
     "RiskDecompositionPlots",
+    "RollingGreeksPlots",
     "SabrSmilePlots",
+    "ScenarioPnlPlots",
     "ScenarioTablePlots",
     "SculptedDebtResultPlots",
     "SensitivityMatrixPlots",
@@ -102,6 +141,7 @@ __all__ = [
     "VolCubeExpirySlicePlots",
     "VolCubePlots",
     "VolSurfacePlots",
+    "WeightAllocationResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
 ]

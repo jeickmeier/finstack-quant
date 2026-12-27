@@ -2089,35 +2089,56 @@ public = [
     "BasketPlots",
     "BondBreakevenLadderPlots",
     "BondWorkoutLadderPlots",
+    "BrinsonPeriodResultPlots",
     "CalibrationReportPlots",
+    "CarinoLinkedAttributionPlots",
     "CashFlowSchedulePlots",
     "ConvertibleSpotLadderPlots",
+    "CorrelationResultPlots",
+    "DatedSeriesPlots",
     "DefaultModelSpecPlots",
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
     "DiscountCurvePlots",
     "EquityOptionPlots",
     "FacilityProjectionPlots",
+    "FactorPnlProfilePlots",
+    "FiAttributionResultPlots",
+    "FiCarinoLinkedResultPlots",
     "ForwardCurvePlots",
     "FxDeltaVolSurfacePlots",
     "HazardCurvePlots",
+    "HorizonResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
+    "LookbackReturnsPlots",
     "LsmcResultPlots",
+    "MultiFactorResultPlots",
     "OptionMarketParamsPlots",
+    "PanelTransformResultPlots",
     "PathDatasetPlots",
     "PathSummaryPlots",
     "PerformancePlots",
+    "PnlAttributionPlots",
     "PoolReportPlots",
+    "PortfolioAttributionPlots",
+    "PortfolioCashflowsPlots",
     "PortfolioLossResultPlots",
+    "PortfolioMetricsPlots",
+    "PortfolioOptimizationResultPlots",
+    "PortfolioValuationPlots",
     "PositionRiskDecompositionPlots",
     "PriceCurvePlots",
     "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
     "RealEstateAssetPlots",
+    "ReplayResultPlots",
+    "ReturnContributionResultPlots",
     "RiskBudgetResultPlots",
     "RiskDecompositionPlots",
+    "RollingGreeksPlots",
     "SabrSmilePlots",
+    "ScenarioPnlPlots",
     "ScenarioTablePlots",
     "SculptedDebtResultPlots",
     "SensitivityMatrixPlots",
@@ -2131,6 +2152,7 @@ public = [
     "VolCubePlots",
     "VolCubeExpirySlicePlots",
     "VolSurfacePlots",
+    "WeightAllocationResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
 ]
@@ -2139,8 +2161,6 @@ public = [
 public = [
     "borrowing_coverage",
     "breach_probability",
-    "brinson_attribution",
-    "campisi_attribution",
     "capital_structure_cashflows",
     "cds_legs",
     "cds_option_smile",
@@ -2148,7 +2168,6 @@ public = [
     "check_summary",
     "coefficients",
     "conditional_variance",
-    "correlation_heatmap",
     "correlogram",
     "covenant_headroom",
     "covenant_test",
@@ -2167,8 +2186,6 @@ public = [
     "event_study",
     "execution_cost",
     "exposure_profile",
-    "factor_betas",
-    "factor_pnl",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
@@ -2180,8 +2197,6 @@ public = [
     "futures_curve",
     "fx_forward_curve",
     "gamma_ladder",
-    "holdings",
-    "horizon_returns",
     "horizon_sweep",
     "im_breakdown",
     "im_profile",
@@ -2190,7 +2205,6 @@ public = [
     "information_coefficient",
     "kalman_state",
     "lbo_exit_bridge",
-    "lookback_returns",
     "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
@@ -2204,13 +2218,7 @@ public = [
     "pca_scree",
     "peer_multiples",
     "pik_toggle",
-    "pnl_detail",
     "pnl_ladder",
-    "pnl_waterfall",
-    "portfolio_cashflows",
-    "portfolio_replay",
-    "portfolio_sensitivity",
-    "portfolio_weights",
     "prepayment_sensitivity",
     "price_profile",
     "price_spread",
@@ -2224,15 +2232,10 @@ public = [
     "regime_probability",
     "relative_value",
     "residuals",
-    "return_contributions",
     "rolling_coefficient",
-    "rolling_greeks",
-    "rolling_metric",
     "saccr_addons",
     "scenario_comparison",
     "signal_decay",
-    "signal_heatmap",
-    "signal_history",
     "spread_duration",
     "spread_history",
     "spread_zscore",
@@ -2797,35 +2800,56 @@ BaseCorrelationCurvePlots = "pure-python"
 BasketPlots = "pure-python"
 BondBreakevenLadderPlots = "pure-python"
 BondWorkoutLadderPlots = "pure-python"
+BrinsonPeriodResultPlots = "pure-python"
 CalibrationReportPlots = "pure-python"
+CarinoLinkedAttributionPlots = "pure-python"
 CashFlowSchedulePlots = "pure-python"
 ConvertibleSpotLadderPlots = "pure-python"
+CorrelationResultPlots = "pure-python"
+DatedSeriesPlots = "pure-python"
 DefaultModelSpecPlots = "pure-python"
 DeltaHedgeLedgerPlots = "pure-python"
 DiagnosticsPlots = "pure-python"
 DiscountCurvePlots = "pure-python"
 EquityOptionPlots = "pure-python"
 FacilityProjectionPlots = "pure-python"
+FactorPnlProfilePlots = "pure-python"
+FiAttributionResultPlots = "pure-python"
+FiCarinoLinkedResultPlots = "pure-python"
 ForwardCurvePlots = "pure-python"
 FxDeltaVolSurfacePlots = "pure-python"
 HazardCurvePlots = "pure-python"
+HorizonResultPlots = "pure-python"
 InflationCurvePlots = "pure-python"
 InstrumentCashflowEnvelopePlots = "pure-python"
+LookbackReturnsPlots = "pure-python"
 LsmcResultPlots = "pure-python"
+MultiFactorResultPlots = "pure-python"
 OptionMarketParamsPlots = "pure-python"
+PanelTransformResultPlots = "pure-python"
 PathDatasetPlots = "pure-python"
 PathSummaryPlots = "pure-python"
 PerformancePlots = "pure-python"
+PnlAttributionPlots = "pure-python"
 PoolReportPlots = "pure-python"
+PortfolioAttributionPlots = "pure-python"
+PortfolioCashflowsPlots = "pure-python"
 PortfolioLossResultPlots = "pure-python"
+PortfolioMetricsPlots = "pure-python"
+PortfolioOptimizationResultPlots = "pure-python"
+PortfolioValuationPlots = "pure-python"
 PositionRiskDecompositionPlots = "pure-python"
 PriceCurvePlots = "pure-python"
 PrivateMarketsFundPlots = "pure-python"
 PublishedCurvePlots = "pure-python"
 RealEstateAssetPlots = "pure-python"
+ReplayResultPlots = "pure-python"
+ReturnContributionResultPlots = "pure-python"
 RiskBudgetResultPlots = "pure-python"
 RiskDecompositionPlots = "pure-python"
+RollingGreeksPlots = "pure-python"
 SabrSmilePlots = "pure-python"
+ScenarioPnlPlots = "pure-python"
 ScenarioTablePlots = "pure-python"
 SculptedDebtResultPlots = "pure-python"
 SensitivityMatrixPlots = "pure-python"
@@ -2839,14 +2863,13 @@ VarResultPlots = "pure-python"
 VolCubePlots = "pure-python"
 VolCubeExpirySlicePlots = "pure-python"
 VolSurfacePlots = "pure-python"
+WeightAllocationResultPlots = "pure-python"
 YieldForecastPlots = "pure-python"
 YieldPcaPlots = "pure-python"
 
 [parity.modules."finstack_quant.reporting.plots".excluded]
 borrowing_coverage = "pure-python"
 breach_probability = "pure-python"
-brinson_attribution = "pure-python"
-campisi_attribution = "pure-python"
 capital_structure_cashflows = "pure-python"
 cds_legs = "pure-python"
 cds_option_smile = "pure-python"
@@ -2854,7 +2877,6 @@ cds_spread_curve = "pure-python"
 check_summary = "pure-python"
 coefficients = "pure-python"
 conditional_variance = "pure-python"
-correlation_heatmap = "pure-python"
 correlogram = "pure-python"
 covenant_headroom = "pure-python"
 covenant_test = "pure-python"
@@ -2873,8 +2895,6 @@ estimate_profile = "pure-python"
 event_study = "pure-python"
 execution_cost = "pure-python"
 exposure_profile = "pure-python"
-factor_betas = "pure-python"
-factor_pnl = "pure-python"
 forecast_errors = "pure-python"
 forecast_fan = "pure-python"
 forecast_path = "pure-python"
@@ -2886,8 +2906,6 @@ fund_multiples = "pure-python"
 futures_curve = "pure-python"
 fx_forward_curve = "pure-python"
 gamma_ladder = "pure-python"
-holdings = "pure-python"
-horizon_returns = "pure-python"
 horizon_sweep = "pure-python"
 im_breakdown = "pure-python"
 im_profile = "pure-python"
@@ -2896,7 +2914,6 @@ influence = "pure-python"
 information_coefficient = "pure-python"
 kalman_state = "pure-python"
 lbo_exit_bridge = "pure-python"
-lookback_returns = "pure-python"
 margin_by_netting_set = "pure-python"
 maturity_wall = "pure-python"
 mc_convergence = "pure-python"
@@ -2910,13 +2927,7 @@ pca_loadings = "pure-python"
 pca_scree = "pure-python"
 peer_multiples = "pure-python"
 pik_toggle = "pure-python"
-pnl_detail = "pure-python"
 pnl_ladder = "pure-python"
-pnl_waterfall = "pure-python"
-portfolio_cashflows = "pure-python"
-portfolio_replay = "pure-python"
-portfolio_sensitivity = "pure-python"
-portfolio_weights = "pure-python"
 prepayment_sensitivity = "pure-python"
 price_profile = "pure-python"
 price_spread = "pure-python"
@@ -2930,15 +2941,10 @@ recovery_waterfall = "pure-python"
 regime_probability = "pure-python"
 relative_value = "pure-python"
 residuals = "pure-python"
-return_contributions = "pure-python"
 rolling_coefficient = "pure-python"
-rolling_greeks = "pure-python"
-rolling_metric = "pure-python"
 saccr_addons = "pure-python"
 scenario_comparison = "pure-python"
 signal_decay = "pure-python"
-signal_heatmap = "pure-python"
-signal_history = "pure-python"
 spread_duration = "pure-python"
 spread_history = "pure-python"
 spread_zscore = "pure-python"

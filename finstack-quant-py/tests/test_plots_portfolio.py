@@ -19,7 +19,6 @@ from finstack_quant.models.factor.risk import (
     build_stress_attribution,
     position_risk_report,
 )
-from finstack_quant.reporting import plots
 
 
 def _perf() -> Performance:
@@ -70,7 +69,7 @@ def test_selection_errors_leave_existing_axes_unchanged() -> None:
 
 def test_correlation_heatmap_uses_engine_common_sample_and_symmetric_scale() -> None:
     result = _perf().correlation_matrix()
-    ax = plots.correlation_heatmap(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     assert ax.images[0].get_clim() == (-1, 1)
     np.testing.assert_array_equal(ax.images[0].get_array(), result.matrix)
     assert [tick.get_text() for tick in ax.get_xticklabels()] == result.tickers

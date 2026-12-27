@@ -12,6 +12,7 @@ import polars as pl
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant.reporting.accessors import FactorPnlProfilePlots
 from finstack_quant._wire.models import BumpSizeConfig
 
 # Factor Sensitivity
@@ -39,6 +40,27 @@ class FactorPnlProfile(_FactoryOnly):
     >>> profile.bump_size, profile.bump_units
     (25.0, 'rate_bp')
     """
+
+    @property
+    def plot(self) -> FactorPnlProfilePlots:
+        """
+        Charts of this profile.
+
+        ``profile.plot()`` traces each position's repriced P&L across one factor's
+        shocks.
+        See :class:`~finstack_quant.reporting.accessors.FactorPnlProfilePlots`.
+
+        Returns
+        -------
+        FactorPnlProfilePlots
+            Chart helper bound to this profile.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def base_currency(self) -> str:
