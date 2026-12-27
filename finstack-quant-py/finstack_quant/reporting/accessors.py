@@ -36,6 +36,7 @@ from .plots._curves import (
 )
 from .plots._derivatives import DeltaHedgeLedgerPlots, OptionMarketParamsPlots
 from .plots._dynamics import PathDatasetPlots, PathSummaryPlots, SimulatedPathsPlots
+from .plots._exposure import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from .plots._factor import FactorPnlProfilePlots, RiskBudgetResultPlots, RiskDecompositionPlots, SensitivityMatrixPlots
 from .plots._features import PanelTransformResultPlots
 from .plots._fixed_income import BondBreakevenLadderPlots, BondWorkoutLadderPlots, ConvertibleSpotLadderPlots
@@ -52,6 +53,13 @@ from .plots._holdings import (
     WeightAllocationResultPlots,
 )
 from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots, SculptedDebtResultPlots
+from .plots._margin import (
+    EadResultPlots,
+    FrtbSbaResultPlots,
+    FrtbSensitivitiesPlots,
+    ImResultPlots,
+    PortfolioMarginResultPlots,
+)
 from .plots._markets import CalibrationReportPlots, DiscountCurvePlots, SabrSmilePlots, VolSurfacePlots
 from .plots._option_diagnostics import FxDeltaVolSurfacePlots, TreeDatasetPlots
 from .plots._payments import AccrualIndexPlots
@@ -89,15 +97,21 @@ __all__ = [
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
     "DiscountCurvePlots",
+    "EadResultPlots",
     "EquityOptionPlots",
+    "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",
     "FiAttributionResultPlots",
     "FiCarinoLinkedResultPlots",
     "ForwardCurvePlots",
+    "FrtbSbaResultPlots",
+    "FrtbSensitivitiesPlots",
     "FxDeltaVolSurfacePlots",
     "HazardCurvePlots",
     "HorizonResultPlots",
+    "ImProfilePlots",
+    "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
     "LookbackReturnsPlots",
@@ -113,6 +127,7 @@ __all__ = [
     "PortfolioAttributionPlots",
     "PortfolioCashflowsPlots",
     "PortfolioLossResultPlots",
+    "PortfolioMarginResultPlots",
     "PortfolioMetricsPlots",
     "PortfolioOptimizationResultPlots",
     "PortfolioValuationPlots",
@@ -142,6 +157,7 @@ __all__ = [
     "VolCubePlots",
     "VolSurfacePlots",
     "WeightAllocationResultPlots",
+    "XvaResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
 ]

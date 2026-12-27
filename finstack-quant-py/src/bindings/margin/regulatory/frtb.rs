@@ -6,7 +6,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::frtb::{
@@ -56,6 +56,12 @@ impl PyFrtbSensitivities {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyFrtbSensitivities,
+    "FrtbSensitivities",
+    module = "finstack_quant.margin._regulatory.frtb"
+);
 
 wire_methods!(
     PyFrtbSensitivities,
@@ -434,6 +440,12 @@ impl PyFrtbSbaResult {
 }
 
 serde_repr!(PyFrtbSbaResult, "FrtbSbaResult");
+plot_accessor!(
+    PyFrtbSbaResult,
+    "FrtbSbaResult",
+    module = "finstack_quant.margin._regulatory.frtb"
+);
+
 wire_methods!(
     PyFrtbSbaResult,
     FrtbSbaResult,

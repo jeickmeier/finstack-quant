@@ -1346,7 +1346,7 @@ Use the native check results and findings, the plain-text renderer, or
 
 Market curves, volatility surfaces, calibration reports, fitted curves, cashflow
 schedules, instrument results, simulated paths, pricing trees, factor-risk
-results, signal panels, attribution, portfolio and scenario results,
+results, signal panels, attribution, portfolio, scenario, margin and XVA results,
 `Performance` and `ValuationResult` draw themselves in Python.
 `curve.plot()` draws the main chart and `curve.plot.discount_factors()` another
 one, so tab completion lists the charts an object has. Reading `plot` does not
@@ -1408,6 +1408,13 @@ These functions left `reporting.plots`:
 | `portfolio_replay(replay)`, `portfolio_weights(result)`, `factor_pnl(profile)` | `<result>.plot()` |
 | `scenario_comparison(pnl)` for one `ScenarioPnl` | `pnl.plot()` |
 | `horizon_returns(result)` | `result.plot()` |
+| `exposure_profile(profile)`, `im_profile(profile)` | `profile.plot()` |
+| `xva_breakdown(result, unit=...)`, `xva_buckets(result, unit=...)` | `result.plot(unit=...)`, `result.plot.buckets(unit=...)` |
+| `effective_exposure(result, unit=...)` | `result.plot.effective_exposure(unit=...)` |
+| `im_breakdown(result)`, `margin_by_netting_set(result)` | `result.plot()` |
+| `frtb_charges(result, unit=...)`, `frtb_scenarios(result, unit=...)` | `result.plot(unit=...)`, `result.plot.scenarios(unit=...)` |
+| `frtb_sensitivities(sensitivities, risk_class)` | `sensitivities.plot(risk_class)` |
+| `saccr_addons(result, unit=...)` | `result.plot(unit=...)` |
 
 `plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
 `plots.scenario_comparison` takes a mapping or a `scenario_pnl` batch only, and its
@@ -4667,9 +4674,9 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   (`case` omitted, `currency=` for the label).
 - **reporting (Python plots):** new `PortfolioLossResult.plot()` (the losses as a path
   histogram or exceedance curve on a log scale with the engine's VaR and ES, optionally
-  as a percentage of pool notional with tranche attachment lines), `frtb_sensitivities`
-  (one risk class of an `FrtbSensitivities` set by risk factor and vertex, tenors in
-  maturity order), `normalization_walk` (a `NormalizationResult` from reported to
+  as a percentage of pool notional with tranche attachment lines),
+  `FrtbSensitivities.plot(risk_class)` (one risk class by risk factor and vertex, tenors
+  in maturity order), `normalization_walk` (a `NormalizationResult` from reported to
   adjusted value) and `capital_structure_cashflows` (cash interest, principal, equity
   distribution and unpaid principal by period).
 - **reporting (Python plots):** `curve.plot(smooth=True, label=...)` draws a discount
@@ -4927,10 +4934,10 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   result with its periods: `period`, `model`, `score`, `zone`, `implied_pd`.
 - **statements analytics:** `DcfShockReport::to_table` reports `enterprise_value` and
   `change` as floats in the baseline currency, like the DCF grid, instead of decimal text.
-- **reporting plots:** `plots.exposure_profile` and `plots.effective_exposure` take
-  `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=` (default
-  `"outside"`, to the right of the data); the running maximum is drawn as a wide band under
-  a thin dashed effective EPE line so both stay visible.
+- **reporting plots:** `ExposureProfile.plot()` and `XvaResult.plot.effective_exposure()`
+  take `markers=` (default: markers on grids of up to 40 dates only) and `legend_loc=`
+  (default `"outside"`, to the right of the data); the running maximum is drawn as a wide
+  band under a thin dashed effective EPE line so both stay visible.
 - **reporting plots:** `ReplayResult.plot(series="daily_mtm_pnl")` draws one bar per
   snapshot instead of a line across non-business days; P&L series carry a zero line.
 - **reporting plots:** `RiskBudgetResult.plot()` draws the breach line at the result's

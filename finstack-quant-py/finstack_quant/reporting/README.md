@@ -10,7 +10,8 @@ list them. Market curves and volatility surfaces, calibration reports, fitted
 curves, cashflow schedules, instrument results, simulated paths, pricing trees,
 factor-risk results, `Performance` and its rolling, lookback and benchmark
 results, signal panels, P&L and return attribution, portfolio and scenario
-results and `ValuationResult` have a `plot` so far, and the other classes follow.
+results, margin, capital and XVA results and `ValuationResult` have a `plot` so
+far, and the other classes follow.
 
 **Several objects, a plain dictionary or a generic table use a function** in
 `finstack_quant.reporting.plots`, such as `plots.cs01(marks)`.
@@ -231,11 +232,11 @@ conventions, arguments and an independent example.
 | [Stress a loan book when recoveries fall with defaults](../../examples/notebooks/07_advanced_quant/correlation/recovery_modeling.ipynb) | `PortfolioLossResult.plot()` |
 | [Read tranche losses from a simulated loan pool](../../examples/notebooks/07_advanced_quant/correlation/clo_tranche_modeling.ipynb) | `PortfolioLossResult.plot()` |
 | [Read default risk from a firm's balance sheet](../../examples/notebooks/07_advanced_quant/correlation/structural_credit_models.ipynb) | `HazardCurve.plot.survival`, `SimulatedPaths.plot()` |
-| [Read a derivatives book's exposure, margin and capital](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | `effective_exposure`, `exposure_profile`, `frtb_charges`, `frtb_scenarios`, `im_breakdown`, `im_profile`, `margin_by_netting_set`, `saccr_addons`, `vm_calls`, `xva_breakdown`, `xva_buckets` |
-| [Work out collateral calls and initial margin](../../examples/notebooks/07_advanced_quant/collateral_and_initial_margin.ipynb) | `im_breakdown`, `scenario_comparison` |
-| [Price counterparty credit and funding into a trade](../../examples/notebooks/07_advanced_quant/xva.ipynb) | `effective_exposure`, `exposure_profile`, `im_profile`, `xva_breakdown` |
-| [Size the capital and margin a trading book needs](../../examples/notebooks/07_advanced_quant/regulatory_capital.ipynb) | `frtb_charges`, `frtb_scenarios`, `im_breakdown`, `saccr_addons` |
-| [Measure FRTB deltas from the quotes you trade](../../examples/notebooks/07_advanced_quant/frtb_from_quotes.ipynb) | `ValuationResult.plot.key_rate_dv01`, `frtb_charges`, `frtb_sensitivities` |
+| [Read a derivatives book's exposure, margin and capital](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | `EadResult.plot()`, `ExposureProfile.plot()`, `FrtbSbaResult.plot()`, `FrtbSbaResult.plot.scenarios`, `ImProfile.plot()`, `ImResult.plot()`, `PortfolioMarginResult.plot()`, `XvaResult.plot()`, `XvaResult.plot.buckets`, `XvaResult.plot.effective_exposure`, `vm_calls` |
+| [Work out collateral calls and initial margin](../../examples/notebooks/07_advanced_quant/collateral_and_initial_margin.ipynb) | `ImResult.plot()`, `scenario_comparison` |
+| [Price counterparty credit and funding into a trade](../../examples/notebooks/07_advanced_quant/xva.ipynb) | `ExposureProfile.plot()`, `ImProfile.plot()`, `XvaResult.plot()`, `XvaResult.plot.effective_exposure` |
+| [Size the capital and margin a trading book needs](../../examples/notebooks/07_advanced_quant/regulatory_capital.ipynb) | `EadResult.plot()`, `FrtbSbaResult.plot()`, `FrtbSbaResult.plot.scenarios`, `ImResult.plot()` |
+| [Measure FRTB deltas from the quotes you trade](../../examples/notebooks/07_advanced_quant/frtb_from_quotes.ipynb) | `FrtbSbaResult.plot()`, `FrtbSensitivities.plot()`, `ValuationResult.plot.key_rate_dv01` |
 | [Separate a borrower's revenue miss from its sector's slowdown](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) | `pca_loadings`, `pca_scree` |
 | [Estimate a borrower's default risk and its downside cash flow](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | `coefficients`, `influence` |
 | [Check a borrower's cash-flow budget against an independent forecast](../../examples/notebooks/08_econometrics/quarterly_borrower.ipynb) | `quantile_fan` |

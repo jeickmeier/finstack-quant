@@ -7,7 +7,8 @@ use crate::bindings::dataframe_utils::is_missing_cell;
 use crate::bindings::date_utils::{date_to_py, extract_date_iso, py_to_date};
 use crate::bindings::extract::{extract_records, label};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_margin::regulatory::sa_ccr::{
@@ -257,6 +258,12 @@ impl PyEadResult {
 }
 
 serde_repr!(PyEadResult, "EadResult");
+plot_accessor!(
+    PyEadResult,
+    "EadResult",
+    module = "finstack_quant.margin._regulatory.saccr"
+);
+
 wire_methods!(
     PyEadResult,
     EadResult,

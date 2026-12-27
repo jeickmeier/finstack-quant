@@ -2100,15 +2100,21 @@ public = [
     "DeltaHedgeLedgerPlots",
     "DiagnosticsPlots",
     "DiscountCurvePlots",
+    "EadResultPlots",
     "EquityOptionPlots",
+    "ExposureProfilePlots",
     "FacilityProjectionPlots",
     "FactorPnlProfilePlots",
     "FiAttributionResultPlots",
     "FiCarinoLinkedResultPlots",
     "ForwardCurvePlots",
+    "FrtbSbaResultPlots",
+    "FrtbSensitivitiesPlots",
     "FxDeltaVolSurfacePlots",
     "HazardCurvePlots",
     "HorizonResultPlots",
+    "ImProfilePlots",
+    "ImResultPlots",
     "InflationCurvePlots",
     "InstrumentCashflowEnvelopePlots",
     "LookbackReturnsPlots",
@@ -2124,6 +2130,7 @@ public = [
     "PortfolioAttributionPlots",
     "PortfolioCashflowsPlots",
     "PortfolioLossResultPlots",
+    "PortfolioMarginResultPlots",
     "PortfolioMetricsPlots",
     "PortfolioOptimizationResultPlots",
     "PortfolioValuationPlots",
@@ -2153,6 +2160,7 @@ public = [
     "VolCubeExpirySlicePlots",
     "VolSurfacePlots",
     "WeightAllocationResultPlots",
+    "XvaResultPlots",
     "YieldForecastPlots",
     "YieldPcaPlots",
 ]
@@ -2180,32 +2188,24 @@ public = [
     "delta_ladder",
     "ecl_profile",
     "ecl_scenarios",
-    "effective_exposure",
     "equity_bridge",
     "estimate_profile",
     "event_study",
     "execution_cost",
-    "exposure_profile",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
     "forecast_revision",
-    "frtb_charges",
-    "frtb_scenarios",
-    "frtb_sensitivities",
     "fund_multiples",
     "futures_curve",
     "fx_forward_curve",
     "gamma_ladder",
     "horizon_sweep",
-    "im_breakdown",
-    "im_profile",
     "impulse_response",
     "influence",
     "information_coefficient",
     "kalman_state",
     "lbo_exit_bridge",
-    "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
     "metric_comparison",
@@ -2233,7 +2233,6 @@ public = [
     "relative_value",
     "residuals",
     "rolling_coefficient",
-    "saccr_addons",
     "scenario_comparison",
     "signal_decay",
     "spread_duration",
@@ -2247,8 +2246,6 @@ public = [
     "variance_bridge",
     "variance_decomposition",
     "vm_calls",
-    "xva_breakdown",
-    "xva_buckets",
 ]
 
 [crates.reporting.module_symbols.tables]
@@ -2811,15 +2808,21 @@ DefaultModelSpecPlots = "pure-python"
 DeltaHedgeLedgerPlots = "pure-python"
 DiagnosticsPlots = "pure-python"
 DiscountCurvePlots = "pure-python"
+EadResultPlots = "pure-python"
 EquityOptionPlots = "pure-python"
+ExposureProfilePlots = "pure-python"
 FacilityProjectionPlots = "pure-python"
 FactorPnlProfilePlots = "pure-python"
 FiAttributionResultPlots = "pure-python"
 FiCarinoLinkedResultPlots = "pure-python"
 ForwardCurvePlots = "pure-python"
+FrtbSbaResultPlots = "pure-python"
+FrtbSensitivitiesPlots = "pure-python"
 FxDeltaVolSurfacePlots = "pure-python"
 HazardCurvePlots = "pure-python"
 HorizonResultPlots = "pure-python"
+ImProfilePlots = "pure-python"
+ImResultPlots = "pure-python"
 InflationCurvePlots = "pure-python"
 InstrumentCashflowEnvelopePlots = "pure-python"
 LookbackReturnsPlots = "pure-python"
@@ -2835,6 +2838,7 @@ PoolReportPlots = "pure-python"
 PortfolioAttributionPlots = "pure-python"
 PortfolioCashflowsPlots = "pure-python"
 PortfolioLossResultPlots = "pure-python"
+PortfolioMarginResultPlots = "pure-python"
 PortfolioMetricsPlots = "pure-python"
 PortfolioOptimizationResultPlots = "pure-python"
 PortfolioValuationPlots = "pure-python"
@@ -2864,6 +2868,7 @@ VolCubePlots = "pure-python"
 VolCubeExpirySlicePlots = "pure-python"
 VolSurfacePlots = "pure-python"
 WeightAllocationResultPlots = "pure-python"
+XvaResultPlots = "pure-python"
 YieldForecastPlots = "pure-python"
 YieldPcaPlots = "pure-python"
 
@@ -2889,32 +2894,24 @@ dcf_grid = "pure-python"
 delta_ladder = "pure-python"
 ecl_profile = "pure-python"
 ecl_scenarios = "pure-python"
-effective_exposure = "pure-python"
 equity_bridge = "pure-python"
 estimate_profile = "pure-python"
 event_study = "pure-python"
 execution_cost = "pure-python"
-exposure_profile = "pure-python"
 forecast_errors = "pure-python"
 forecast_fan = "pure-python"
 forecast_path = "pure-python"
 forecast_revision = "pure-python"
-frtb_charges = "pure-python"
-frtb_scenarios = "pure-python"
-frtb_sensitivities = "pure-python"
 fund_multiples = "pure-python"
 futures_curve = "pure-python"
 fx_forward_curve = "pure-python"
 gamma_ladder = "pure-python"
 horizon_sweep = "pure-python"
-im_breakdown = "pure-python"
-im_profile = "pure-python"
 impulse_response = "pure-python"
 influence = "pure-python"
 information_coefficient = "pure-python"
 kalman_state = "pure-python"
 lbo_exit_bridge = "pure-python"
-margin_by_netting_set = "pure-python"
 maturity_wall = "pure-python"
 mc_convergence = "pure-python"
 metric_comparison = "pure-python"
@@ -2942,7 +2939,6 @@ regime_probability = "pure-python"
 relative_value = "pure-python"
 residuals = "pure-python"
 rolling_coefficient = "pure-python"
-saccr_addons = "pure-python"
 scenario_comparison = "pure-python"
 signal_decay = "pure-python"
 spread_duration = "pure-python"
@@ -2956,8 +2952,6 @@ var_backtest = "pure-python"
 variance_bridge = "pure-python"
 variance_decomposition = "pure-python"
 vm_calls = "pure-python"
-xva_breakdown = "pure-python"
-xva_buckets = "pure-python"
 
 [parity.modules."finstack_quant.reporting.tables".excluded]
 heatmap = "pure-python"

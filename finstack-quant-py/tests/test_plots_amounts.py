@@ -143,15 +143,15 @@ def test_frtb_sensitivities_order_vertices_by_maturity_and_state_the_convention(
     book.add_girr_delta("USD", "USD-OIS", "2Y", 20_000.0)
     book.add_girr_delta("USD", "USD-OIS", "0.25Y", 1_000.0)
     book.add_equity_delta("SPX", 11, 7_000.0)
-    ax = plots.frtb_sensitivities(book, "girr", ax=Figure().subplots())
+    ax = book.plot("girr", ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_xticklabels()] == ["0.25Y", "2Y", "10Y"]
     assert [patch.get_height() for patch in ax.patches] == [1_000.0, 20_000.0, -50_000.0]
     assert ax.get_title() == "FRTB GIRR delta · USD per 1 pp rate move"
     assert ax.get_ylabel() == "Delta (USD)"
-    equity = plots.frtb_sensitivities(book, "equity", ax=Figure().subplots())
+    equity = book.plot("equity", ax=Figure().subplots())
     assert [t.get_text() for t in equity.get_xticklabels()] == ["SPX"]
     with pytest.raises(ValueError, match="No fx delta"):
-        plots.frtb_sensitivities(book, "fx", ax=Figure().subplots())
+        book.plot("fx", ax=Figure().subplots())
 
 
 def test_simulated_paths_draws_merton_asset_paths() -> None:

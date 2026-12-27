@@ -49,7 +49,6 @@ from ._econometrics import (
     quantile_calibration,
     variance_decomposition,
 )
-from ._exposure import effective_exposure, exposure_profile, im_profile, xva_breakdown, xva_buckets
 from ._fixed_income import pik_toggle, price_spread, price_yield, spread_duration
 from ._fundamentals import (
     borrowing_coverage,
@@ -64,15 +63,7 @@ from ._fundamentals import (
 )
 from ._instruments import metric_comparison
 from ._ladders import delta_ladder, gamma_ladder, pnl_ladder
-from ._margin import (
-    frtb_charges,
-    frtb_scenarios,
-    frtb_sensitivities,
-    im_breakdown,
-    margin_by_netting_set,
-    saccr_addons,
-    vm_calls,
-)
+from ._margin import vm_calls
 from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
 from ._payments import projected_fixings
@@ -114,32 +105,24 @@ __all__ = [
     "delta_ladder",
     "ecl_profile",
     "ecl_scenarios",
-    "effective_exposure",
     "equity_bridge",
     "estimate_profile",
     "event_study",
     "execution_cost",
-    "exposure_profile",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
     "forecast_revision",
-    "frtb_charges",
-    "frtb_scenarios",
-    "frtb_sensitivities",
     "fund_multiples",
     "futures_curve",
     "fx_forward_curve",
     "gamma_ladder",
     "horizon_sweep",
-    "im_breakdown",
-    "im_profile",
     "impulse_response",
     "influence",
     "information_coefficient",
     "kalman_state",
     "lbo_exit_bridge",
-    "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
     "metric_comparison",
@@ -167,7 +150,6 @@ __all__ = [
     "relative_value",
     "residuals",
     "rolling_coefficient",
-    "saccr_addons",
     "scenario_comparison",
     "signal_decay",
     "spread_duration",
@@ -181,6 +163,4 @@ __all__ = [
     "variance_bridge",
     "variance_decomposition",
     "vm_calls",
-    "xva_breakdown",
-    "xva_buckets",
 ]

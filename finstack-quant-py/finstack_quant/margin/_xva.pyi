@@ -13,6 +13,7 @@ from finstack_quant.core.market_data import DiscountCurve, HazardCurve
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin._im import SimmCalculator, SimmSensitivities
 from finstack_quant.margin._types.enums import NettingSetId
+from finstack_quant.reporting.accessors import ExposureProfilePlots, ImProfilePlots, XvaResultPlots
 from finstack_quant._wire.margin import ExposureBasis
 
 class FundingConfig:
@@ -606,6 +607,27 @@ class ExposureProfile:
         """
 
     @property
+    def plot(self) -> ExposureProfilePlots:
+        """
+        Charts of this profile.
+
+        ``profile.plot()`` compares positive and negative exposure with the expected
+        mark.
+        See :class:`~finstack_quant.reporting.accessors.ExposureProfilePlots`.
+
+        Returns
+        -------
+        ExposureProfilePlots
+            Chart helper bound to this profile.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def as_of(self) -> date:
         """Get the exposure valuation cut.
 
@@ -896,6 +918,29 @@ class XvaResult(_FactoryOnly):
         ValueError
             Serialization error.
 
+        """
+        ...
+
+    @property
+    def plot(self) -> XvaResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot(unit=...)`` bridges the adjustments to the total cost,
+        ``result.plot.buckets(unit=...)`` splits one of them by time bucket, and
+        ``result.plot.effective_exposure(unit=...)`` compares expected positive
+        exposure with its running maximum.
+        See :class:`~finstack_quant.reporting.accessors.XvaResultPlots`.
+
+        Returns
+        -------
+        XvaResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -1797,6 +1842,26 @@ class ImProfile:
         TypeError
             If an argument does not have the expected Python type.
         """
+
+    @property
+    def plot(self) -> ImProfilePlots:
+        """
+        Charts of this profile.
+
+        ``profile.plot()`` shows the expected posted initial margin over time.
+        See :class:`~finstack_quant.reporting.accessors.ImProfilePlots`.
+
+        Returns
+        -------
+        ImProfilePlots
+            Chart helper bound to this profile.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def as_of(self) -> date:
