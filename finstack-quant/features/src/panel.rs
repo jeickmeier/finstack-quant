@@ -7,7 +7,7 @@
 
 use crate::cross_sectional::ResolvedCrossSectionalOp;
 use crate::index::{entity_runs, partition_by, sorted_indices};
-use crate::timeseries::ops::ResolvedTimeSeriesOp;
+use crate::timeseries::ResolvedTimeSeriesOp;
 use crate::{CrossSectionalOp, TimeSeriesOp};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};

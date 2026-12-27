@@ -581,6 +581,12 @@ pub fn quantile_bounds_sorted(
     )))
 }
 
+/// Median absolute deviation of a standard normal variable, `Φ⁻¹(0.75)`.
+///
+/// Divide a sample MAD by it for a standard deviation that is consistent under
+/// normality. The reciprocal is the usual `1.4826` factor.
+pub const NORMAL_MAD: f64 = 0.674_489_750_196_081_7;
+
 /// Median and median absolute deviation (MAD) retaining both central observations.
 ///
 /// The displayed midpoint can round to an endpoint. Scoring and filtering

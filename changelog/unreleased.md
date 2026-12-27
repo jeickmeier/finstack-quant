@@ -17,7 +17,9 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
-### Feature transforms: exact caps, checked requests and timestamp keys
+### Feature transforms: exact caps, checked requests and one error kind
+
+Successful results are unchanged to the last bit, checked on 11,799 calls.
 
 - **`cap_weights` accepts a cap that a side can just fill.** With 49 equal
   longs and shorts and `max_abs = 0.5 / 49`, rounding made the capacity look
@@ -26,6 +28,11 @@
   used to report an unknown `input` or a bad parameter only when it reached that
   operation, after computing the earlier ones. An error of an earlier operation
   could hide it.
+- **A result outside the finite range is a validation error** that names a row.
+  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and
+  `rolling_regression_residual` reported it as an internal error, which Python
+  raised as `RuntimeError`. It is now `ValueError`, as for the other operations.
+  A solver that does not converge is still a `RuntimeError`.
 - **Timestamp keys (breaking, Rust):** `datetime_order_key` and
   `naive_datetime_order_key` return a `Result`. They reject years outside 0001
   through 9999 after conversion to UTC. `9999-12-31T23:30-01:00` used to panic,
@@ -33,6 +40,8 @@
 - **Timestamp keys (Python):** those timestamps raise `ValueError`. So does a UTC
   offset with a fraction of a second. The fraction was dropped, so two different
   instants could share a key.
+- **core (Rust):** `math::stats::NORMAL_MAD` is the median absolute deviation of
+  a standard normal variable.
 
 ### P&L attribution counts every payment inside the window
 
