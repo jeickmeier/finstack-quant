@@ -44,7 +44,8 @@ finstack-quant-arrow = { path = "../finstack-quant/arrow-interchange", version =
 arrow = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 numpy = "0.30"
-pyo3 = { version = "0.30", features = ["multiple-pymethods", "indexmap", "time"] }
+# `abi3-py312` builds one stable-ABI wheel per platform for every CPython >= 3.12.
+pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods", "indexmap", "time"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 indexmap = { workspace = true }

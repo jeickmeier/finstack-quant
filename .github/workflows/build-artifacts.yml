@@ -26,37 +26,28 @@ permissions:
 jobs:
   # ── Python Wheels ───────────────────────────────────────────────
   build-wheels:
-    name: Wheel / ${{ matrix.os }} / py${{ matrix.python }}
+    name: Wheel / ${{ matrix.os }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Native x86_64 keeps workspace fat LTO. Constrained arm64 jobs use
-          # thin LTO: linux-arm64 is a manylinux cross-link that OOMs with fat
-          # LTO (Release #142), and macOS arm64 runners spend 40+ minutes in
-          # rustc on finstack-quant-py (Release #143). macos-14 was retired in
-          # November 2026; use the supported macos-15 arm64 image.
-          # ── Linux x86_64 ──
-          - { os: linux-x64,   runner: ubuntu-24.04,   target: x86_64,  python: "3.12", timeout: 60, lto: fat,  codegen_units: 1 }
-          - { os: linux-x64,   runner: ubuntu-24.04,   target: x86_64,  python: "3.13", timeout: 60, lto: fat,  codegen_units: 1 }
-          - { os: linux-x64,   runner: ubuntu-24.04,   target: x86_64,  python: "3.14", timeout: 60, lto: fat,  codegen_units: 1 }
-          # ── Linux arm64 ──
-          - { os: linux-arm64, runner: ubuntu-24.04,   target: aarch64, python: "3.12", timeout: 60, lto: thin, codegen_units: 16 }
-          - { os: linux-arm64, runner: ubuntu-24.04,   target: aarch64, python: "3.13", timeout: 60, lto: thin, codegen_units: 16 }
-          - { os: linux-arm64, runner: ubuntu-24.04,   target: aarch64, python: "3.14", timeout: 60, lto: thin, codegen_units: 16 }
-          # ── macOS arm64 (Apple Silicon) ──
-          - { os: macos-arm64, runner: macos-15,       target: aarch64, python: "3.12", timeout: 90, lto: thin, codegen_units: 16 }
-          - { os: macos-arm64, runner: macos-15,       target: aarch64, python: "3.13", timeout: 90, lto: thin, codegen_units: 16 }
-          - { os: macos-arm64, runner: macos-15,       target: aarch64, python: "3.14", timeout: 90, lto: thin, codegen_units: 16 }
-          # ── Windows x86_64 (MSVC fat LTO — larger timeout) ──
-          # Release #155 cancelled py3.12 at the 90-minute cap while rustc was
-          # still compiling finstack-quant-py. Recent nightlies also exhausted
-          # the 120-minute cap on py3.13 and py3.14 while compiling the workspace.
-          - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.12", timeout: 120, lto: fat,  codegen_units: 1 }
-          - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.13", timeout: 180, lto: fat,  codegen_units: 1 }
-          - { os: windows-x64, runner: windows-latest, target: x64,     python: "3.14", timeout: 180, lto: fat,  codegen_units: 1 }
+          # One abi3 (cp312-abi3) wheel per platform serves every CPython >= 3.12
+          # (pyo3 `abi3-py312` in finstack-quant-py/Cargo.toml).
+          #
+          # Linux x86_64 keeps workspace fat LTO. The other jobs use thin LTO
+          # with 16 codegen units so the final finstack-quant-py codegen runs in
+          # parallel: linux-arm64 is a manylinux cross-link that OOMs with fat
+          # LTO (Release #142), macOS arm64 runners spent 40+ minutes in rustc
+          # on finstack-quant-py (Release #143), and the 4-vCPU Windows runner
+          # spent 70-110 minutes in that single-threaded step, exhausting the
+          # 120-minute cap on alternate nightlies. GitHub's larger runners need
+          # a Team or Enterprise organization, so they are not an option here.
+          - { os: linux-x64,   runner: ubuntu-24.04,   target: x86_64,  timeout: 60, lto: fat,  codegen_units: 1 }
+          - { os: linux-arm64, runner: ubuntu-24.04,   target: aarch64, timeout: 60, lto: thin, codegen_units: 16 }
+          - { os: macos-arm64, runner: macos-15,       target: aarch64, timeout: 90, lto: thin, codegen_units: 16 }
+          - { os: windows-x64, runner: windows-latest, target: x64,     timeout: 90, lto: thin, codegen_units: 16 }
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,10 +71,11 @@ jobs:
           # rustup download cache is not concurrency-safe under parallel cargo:*.
           MISE_JOBS: "1"
 
-      - name: Set up matrix Python
+      # The oldest supported CPython builds the abi3 wheel and smoke-tests it.
+      - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.12"
 
       - name: Stamp version
         run: python scripts/release/stamp_version.py "${{ inputs.version }}"
@@ -95,7 +87,7 @@ jobs:
           args: >-
             --release
             --out dist
-            --interpreter python${{ matrix.python }}
+            --interpreter python3.12
           manylinux: "2_28"
           # Windows wheel builds have hit rustc-version skew from cached artifacts
           # (E0514). linux-arm64 is a manylinux cross-compile of the PyO3 cdylib;
@@ -108,18 +100,28 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.codegen_units }}
 
       # Linux arm64 remains build-only until the project selects a native arm64 runner.
-      - name: Install built wheel
+      - name: Smoke test wheel on Python 3.12
         if: matrix.os != 'linux-arm64'
         run: |
-          python -c "from pathlib import Path; import subprocess, sys; wheels = sorted(Path('dist').glob('finstack_quant_py-*.whl')); assert len(wheels) == 1, f'Expected exactly one wheel in dist/, found: {wheels}'; subprocess.run([sys.executable, '-m', 'pip', 'install', str(wheels[0])], check=True)"
+          python -c "from pathlib import Path; import subprocess, sys; wheels = sorted(Path('dist').glob('finstack_quant_py-*-cp312-abi3-*.whl')); assert len(wheels) == 1, f'Expected exactly one abi3 wheel in dist/, found: {wheels}'; subprocess.run([sys.executable, '-m', 'pip', 'install', str(wheels[0])], check=True)"
+          python scripts/release/smoke_python_wheel.py
 
-      - name: Smoke test installed wheel
+      # The same abi3 wheel must load on the newest supported CPython.
+      - name: Set up Python 3.14
         if: matrix.os != 'linux-arm64'
-        run: python scripts/release/smoke_python_wheel.py
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+
+      - name: Smoke test wheel on Python 3.14
+        if: matrix.os != 'linux-arm64'
+        run: |
+          python -c "from pathlib import Path; import subprocess, sys; wheels = sorted(Path('dist').glob('finstack_quant_py-*-cp312-abi3-*.whl')); assert len(wheels) == 1, f'Expected exactly one abi3 wheel in dist/, found: {wheels}'; subprocess.run([sys.executable, '-m', 'pip', 'install', str(wheels[0])], check=True)"
+          python scripts/release/smoke_python_wheel.py
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-wheel-${{ matrix.os }}-py${{ matrix.python }}
+          name: dist-wheel-${{ matrix.os }}
           path: dist/*.whl
           # The GitHub Release is the durable copy.
           retention-days: 7
