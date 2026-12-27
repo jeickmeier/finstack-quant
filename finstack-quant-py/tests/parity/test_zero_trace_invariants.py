@@ -397,6 +397,10 @@ assert "finstack_quant.finstack_quant" not in sys.modules
 module = importlib.import_module("finstack_quant.models.rates.dtsm")
 native = importlib.import_module("finstack_quant.finstack_quant")
 assert module is native.models.rates.dtsm
+
+curve = finstack_quant.core.market_data.DiscountCurve.flat("USD", "2025-01-15", 0.03, "act_365f")
+assert callable(curve.plot)
+assert "matplotlib" not in sys.modules
 """,
         ],
         cwd=ROOT,

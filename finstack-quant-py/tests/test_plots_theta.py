@@ -10,7 +10,6 @@ import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, HazardCurve, MarketContext, VolSurface
 from finstack_quant.core.money import Money
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import CapFloor, CdsOption, price_instrument
 
 _DAY = date(2023, 12, 28)
@@ -50,7 +49,7 @@ def test_theta_bridge_includes_settled_premium_and_native_horizon(
     assert mark["theta"] == pytest.approx(theta, abs=1e-8)
     ax = Figure().subplots()
     ax.set_title("Premium settlement")
-    assert plots.theta_bridge(mark, ax=ax) is ax
+    assert mark.plot.theta_bridge(ax=ax) is ax
     assert ax.get_title() == "Premium settlement"
     assert ax.get_ylabel() == "USD over 1 day"
     bars = [bar for bar in ax.patches if isinstance(bar, Rectangle)]
@@ -69,7 +68,7 @@ def test_theta_bridge_shows_cds_option_daily_diffusion_and_no_cash(market: Marke
     assert mark["theta"] == pytest.approx(theta, abs=1e-6)
     assert mark["theta_roll_down"] == pytest.approx(theta, abs=1e-6)
     assert mark["theta_period_days"] == 1.0
-    ax = plots.theta_bridge(mark, ax=Figure().subplots())
+    ax = mark.plot.theta_bridge(ax=Figure().subplots())
     assert ax.get_ylabel() == "USD over 1 day"
     bars = [bar for bar in ax.patches if isinstance(bar, Rectangle)]
     np.testing.assert_allclose([bar.get_height() for bar in bars], [0.0, theta, theta], rtol=0, atol=1e-6)
@@ -79,5 +78,5 @@ def test_theta_bridge_rejects_missing_native_metrics_before_drawing(market: Mark
     ax = Figure().subplots()
     pv = price_instrument(CdsOption.example(), market, _DAY, metrics=[])
     with pytest.raises(KeyError, match="theta_period_days"):
-        plots.theta_bridge(pv, ax=ax)
+        pv.plot.theta_bridge(ax=ax)
     assert not ax.has_data()

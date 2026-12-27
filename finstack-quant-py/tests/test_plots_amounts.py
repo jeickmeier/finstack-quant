@@ -262,7 +262,7 @@ def test_capital_structure_cashflows_stack_the_engine_totals() -> None:
 
 def test_yield_curve_smooth_forwards_read_the_engine_rate_table() -> None:
     curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
-    ax = plots.yield_curve(curve, smooth=True, label="flat", ax=Figure().subplots())
+    ax = curve.plot(smooth=True, label="flat", ax=Figure().subplots())
     forwards = ax.lines[1]
     assert forwards.get_label() == "Fwd · flat"
     assert len(forwards.get_xdata()) == 200

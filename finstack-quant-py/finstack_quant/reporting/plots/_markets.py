@@ -1,22 +1,20 @@
-"""Inspect curve pillars, calibration errors, implied volatility and signed rate risk.
+"""Inspect discount curves, calibration errors and implied volatility.
 
 Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.core.market_data import DiscountCurve
->>> from finstack_quant.reporting import plots
 >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
->>> ax = plots.yield_curve(curve, ax=Figure().subplots())
+>>> ax = curve.plot(ax=Figure().subplots())
 >>> assert abs(ax.lines[0].get_ydata()[0] - 0.04) < 1e-12
 """
 
 from __future__ import annotations
 
 from itertools import pairwise
-from math import isfinite
 from typing import TYPE_CHECKING
 
-from ._metrics import _measure
+from ._accessor import _ObjectPlots
 from ._style import (
     _ADVERSE,
     _INK,
@@ -25,10 +23,8 @@ from ._style import (
     _font,
     _heatmap,
     _legend,
-    _money_axis,
     _percent,
     _sign_colors,
-    _tenor_years,
 )
 
 if TYPE_CHECKING:
@@ -39,122 +35,134 @@ if TYPE_CHECKING:
     from finstack_quant.calibration import CalibrationReport
     from finstack_quant.core.market_data import DiscountCurve, VolSurface
     from finstack_quant.models.volatility import SabrSmile
-    from finstack_quant.valuations import ValuationResult
 
 
-def yield_curve(
-    curve: DiscountCurve,
-    *,
-    forwards: bool = True,
-    smooth: bool = False,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Compare continuously compounded zero yields with forwards between adjacent pillars.
+class DiscountCurvePlots(_ObjectPlots):
+    """Charts of a ``DiscountCurve``, reached as ``curve.plot``.
 
-    Parameters
-    ----------
-    curve : DiscountCurve
-        Discount curve whose positive knot times supply zero-rate maturities
-        in years. The first forward interval starts at the curve anchor.
-    forwards : bool, optional
-        Show the average continuous forward over each knot interval by default.
-        Set to False to show only the pillar zero yields.
-    smooth : bool, optional
-        False (default) draws each forward as a step over its knot interval.
-        True draws the curve's forwards over 200 equal steps from the first
-        to the last knot, read from DiscountCurve.rate_table, so the shape
-        the interpolation gives between pillars is visible.
-    label : str or None, optional
-        Legend name for this curve, such as its interpolation method.
-        Defaults to the curve ID and base date.
-    ax : Axes or None, optional
-        Existing axes to overlay or None to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Rates in decimals formatted as percentages against curve time in years.
-
-    Raises:
-    ------
-    ValueError
-        If the curve rejects a pillar or adjacent forward interval.
-    ImportError
-        If Matplotlib is unavailable.
+    ``curve.plot()`` shows zero and forward rates.
+    ``curve.plot.discount_factors()`` shows the stored discount factors.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import DiscountCurve
-    >>> from finstack_quant.reporting import plots
-    >>> curve = DiscountCurve.from_zero_rates(
-    ...     "USD", "2025-01-15", [(1.0, 0.04), (5.0, 0.03)], "continuous", "act_365f", "log_linear", "extend"
-    ... )
-    >>> ax = plots.yield_curve(curve, ax=Figure().subplots())
-    >>> list(ax.lines[0].get_xdata()) == [1.0, 5.0]
-    True
-    >>> smooth = plots.yield_curve(curve, smooth=True, label="log_linear", ax=Figure().subplots())
-    >>> len(smooth.lines[1].get_xdata()), smooth.lines[1].get_label()
-    (200, 'Fwd · log_linear')
+    >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+    >>> left, right = Figure().subplots(1, 2)
+    >>> curve.plot(ax=left).get_ylabel()
+    'Continuous rate'
+    >>> curve.plot.discount_factors(ax=right).get_ylabel()
+    'Discount factor'
     """
-    knots = curve.knots
-    maturities = [t for t in knots if t > 0]
-    zeros = [curve.zero_rate(t, "continuous") for t in maturities]
-    rates = [curve.forward(a, b) for a, b in pairwise(knots)] if forwards and not smooth else []
-    ax = _axes(ax, title="Yield curve", xlabel="Maturity (years)", ylabel="Continuous rate")
-    label = label or f"{curve.id} · {curve.base_date}"
-    (line,) = ax.plot(maturities, zeros, marker="o", label=f"Zero · {label}")
-    if rates:
-        ax.step(knots, [*rates, rates[-1]], where="post", color=line.get_color(), ls="--", label=f"Fwd · {label}")
-    elif forwards and maturities:
-        import numpy as np
 
-        # Sampling points only: each forward is the engine's rate over the step ending at that maturity.
-        grid = np.linspace(knots[0], maturities[-1], 201)[1:]
-        table = curve.rate_table(grid.tolist(), "continuous").to_dict()
-        ax.plot(table["t"], table["forward_rate"], color=line.get_color(), ls="--", label=f"Fwd · {label}")
-    ax.margins(y=0.18)
-    _percent(ax)
-    _legend(ax)
-    return ax
+    __slots__ = ()
+    _obj: DiscountCurve
 
+    def __call__(
+        self, *, forwards: bool = True, smooth: bool = False, label: str | None = None, ax: Axes | None = None
+    ) -> Axes:
+        """Compare continuously compounded zero yields with forwards between adjacent pillars.
 
-def discount_factors(curve: DiscountCurve, *, ax: Axes | None = None) -> Axes:
-    """Plot the stored discount factors at their original maturities, including the base date.
+        Zero rates are read at the curve's positive knot times, in years. The
+        first forward interval starts at the curve anchor.
 
-    Parameters
-    ----------
-    curve : DiscountCurve
-        Curve supplying year fractions and discount factors in pillar order.
-    ax : Axes or None, optional
-        Existing axes to overlay or None to create a figure.
+        Parameters
+        ----------
+        forwards : bool, optional
+            Show the average continuous forward over each knot interval by default.
+            Set to False to show only the pillar zero yields.
+        smooth : bool, optional
+            False (default) draws each forward as a step over its knot interval.
+            True draws the curve's forwards over 200 equal steps from the first
+            to the last knot, read from DiscountCurve.rate_table, so the shape
+            the interpolation gives between pillars is visible.
+        label : str or None, optional
+            Legend name for this curve, such as its interpolation method.
+            Defaults to the curve ID and base date.
+        ax : Axes or None, optional
+            Existing axes to overlay or None to create a figure.
 
-    Returns:
-    -------
-    Axes
-        Unitless discount factors against maturity in years. The axis allows
-        factors above one when rates are negative.
+        Returns:
+        -------
+        Axes
+            Rates in decimals formatted as percentages against curve time in years.
 
-    Raises:
-    ------
-    ImportError
-        If Matplotlib is unavailable.
+        Raises:
+        ------
+        ValueError
+            If the curve rejects a pillar or adjacent forward interval.
+        ImportError
+            If Matplotlib is unavailable.
 
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve
-    >>> from finstack_quant.reporting import plots
-    >>> curve = DiscountCurve.flat("USD", "2025-01-15", 0.04, "act_365f")
-    >>> ax = plots.discount_factors(curve, ax=Figure().subplots())
-    >>> list(ax.lines[0].get_ydata()) == curve.dfs
-    True
-    """
-    ax = _axes(ax, title="Discount factors", xlabel="Maturity (years)", ylabel="Discount factor")
-    ax.plot(curve.knots, curve.dfs, marker="o", label=f"{curve.id} · {curve.base_date}")
-    _legend(ax)
-    return ax
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve
+        >>> curve = DiscountCurve.from_zero_rates(
+        ...     "USD", "2025-01-15", [(1.0, 0.04), (5.0, 0.03)], "continuous", "act_365f", "log_linear", "extend"
+        ... )
+        >>> ax = curve.plot(ax=Figure().subplots())
+        >>> list(ax.lines[0].get_xdata()) == [1.0, 5.0]
+        True
+        >>> smooth = curve.plot(smooth=True, label="log_linear", ax=Figure().subplots())
+        >>> len(smooth.lines[1].get_xdata()), smooth.lines[1].get_label()
+        (200, 'Fwd · log_linear')
+        """
+        curve = self._obj
+        knots = curve.knots
+        maturities = [t for t in knots if t > 0]
+        zeros = [curve.zero_rate(t, "continuous") for t in maturities]
+        rates = [curve.forward(a, b) for a, b in pairwise(knots)] if forwards and not smooth else []
+        ax = _axes(ax, title="Yield curve", xlabel="Maturity (years)", ylabel="Continuous rate")
+        label = label or f"{curve.id} · {curve.base_date}"
+        (line,) = ax.plot(maturities, zeros, marker="o", label=f"Zero · {label}")
+        if rates:
+            ax.step(knots, [*rates, rates[-1]], where="post", color=line.get_color(), ls="--", label=f"Fwd · {label}")
+        elif forwards and maturities:
+            import numpy as np
+
+            # Sampling points only: each forward is the engine's rate over the step ending at that maturity.
+            grid = np.linspace(knots[0], maturities[-1], 201)[1:]
+            table = curve.rate_table(grid.tolist(), "continuous").to_dict()
+            ax.plot(table["t"], table["forward_rate"], color=line.get_color(), ls="--", label=f"Fwd · {label}")
+        ax.margins(y=0.18)
+        _percent(ax)
+        _legend(ax)
+        return ax
+
+    def discount_factors(self, *, ax: Axes | None = None) -> Axes:
+        """Plot the stored discount factors at their original maturities, including the base date.
+
+        Parameters
+        ----------
+        ax : Axes or None, optional
+            Existing axes to overlay or None to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Unitless discount factors against maturity in years. The axis allows
+            factors above one when rates are negative.
+
+        Raises:
+        ------
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import DiscountCurve
+        >>> curve = DiscountCurve.flat("USD", "2025-01-15", 0.04, "act_365f")
+        >>> ax = curve.plot.discount_factors(ax=Figure().subplots())
+        >>> list(ax.lines[0].get_ydata()) == curve.dfs
+        True
+        """
+        curve = self._obj
+        ax = _axes(ax, title="Discount factors", xlabel="Maturity (years)", ylabel="Discount factor")
+        ax.plot(curve.knots, curve.dfs, marker="o", label=f"{curve.id} · {curve.base_date}")
+        _legend(ax)
+        return ax
 
 
 def calibration_residuals(report: CalibrationReport, *, max_quotes: int | None = 12, ax: Axes | None = None) -> Axes:
@@ -434,211 +442,3 @@ def volatility_surface(surface: VolSurface, *, ax: Axes | None = None) -> Axes:
     xlabels = [f"{v:g}" for v in surface.secondary_values]
     ylabels = [f"{t:g}" for t in surface.expiries]
     return _heatmap(ax, grid, xlabels, ylabels, limit=None, fmt=fmt)
-
-
-def key_rate_dv01(result: ValuationResult, *, curve_id: str | None = None, ax: Axes | None = None) -> Axes:
-    """Show signed DV01 by rate curve and tenor in native currency per basis point.
-
-    Parameters
-    ----------
-    result : ValuationResult
-        Instrument valuation with the bucketed_dv01 metric requested.
-        A negative bucket indicates a loss on a one basis point rate increase.
-    curve_id : str or None, optional
-        Exact decoded curve identifier. None groups all available curves
-        side by side without adding them or filling absent tenors with zeros.
-    ax : Axes or None, optional
-        Existing axes to draw on or None to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Bars ordered by tenor, excluding the scalar aggregate. Curve colors
-        distinguish multiple curves and sign colors distinguish a single curve.
-
-    Raises:
-    ------
-    ValueError
-        If no selected buckets exist or coordinates lack a valid curve and tenor.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from datetime import date
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.currency import Currency
-    >>> from finstack_quant.core.dates import StubKind
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.core.money import Money
-    >>> from finstack_quant.core.types import Rate
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import Bond, price_instrument
-    >>> start = date(2025, 1, 15)
-    >>> bond = Bond.fixed(
-    ...     "B", Money(1_000_000, Currency("USD")), Rate(0.05), start, date(2030, 1, 15), StubKind.NONE, "USD-OIS"
-    ... )
-    >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", start, 0.04, "act_365f"))
-    >>> result = price_instrument(bond, market, start, metrics=["bucketed_dv01"])
-    >>> ax = plots.key_rate_dv01(result, ax=Figure().subplots())
-    >>> ax.get_ylabel()
-    'DV01 (USD / bp)'
-    """
-    return _tenor_risk(result, "bucketed_dv01", curve_id, ax)
-
-
-def cs01(result: ValuationResult | Sequence[ValuationResult], *, ax: Axes | None = None) -> Axes:
-    """Compare signed PV changes for a one basis point credit spread widening.
-
-    Parameters
-    ----------
-    result : ValuationResult or sequence of ValuationResult
-        One or more marks with the scalar cs01 requested, one per instrument
-        in a common currency on a common date. Each keeps its pricing basis,
-        such as Z-spread, par CDS quotes or index spread duration.
-    ax : Axes or None, optional
-        Existing panel or None to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        One horizontal bar per mark in native currency per bp. Qualified risk
-        sources appear on the labels when distinct from the instrument ID.
-        Components and tenor buckets are never added to the scalar.
-
-    Raises:
-    ------
-    KeyError
-        If a valuation lacks scalar cs01, even when it contains buckets.
-    ValueError
-        If marks are empty, IDs repeat, dates or currencies differ, or CS01
-        is nonfinite or lacks a common declared unit.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import Bond, price_instrument
-    >>> bond = Bond.example()
-    >>> curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, 0.04, "act_365f")
-    >>> mark = price_instrument(bond, MarketContext().insert(curve), bond.issue_date, metrics=["cs01"])
-    >>> ax = plots.cs01(mark, ax=Figure().subplots())
-    >>> float(ax.patches[0].get_width()) == mark["cs01"]
-    True
-    """
-    from finstack_quant.valuations import ValuationResult
-
-    marks = [result] if isinstance(result, ValuationResult) else list(result)
-    if not marks or len({r.instrument_id for r in marks}) != len(marks):
-        raise ValueError("Provide one valuation per instrument ID.")
-    if len({r.as_of for r in marks}) != 1:
-        raise ValueError("Select valuations on a common date.")
-    values, currency, _ = _measure(marks, "cs01")
-    labels = []
-    for mark in marks:
-        sources = [" / ".join(keys) for keys, _ in mark.metric_series("cs01") if keys != [mark.instrument_id]]
-        labels.append("\n".join([mark.instrument_id, *sources]))
-    ax = _axes(ax, title=f"Parallel CS01 · {marks[0].as_of}", xlabel=f"CS01 ({currency} / bp)", ylabel="", grid="x")
-    _money_axis(ax, 1.0, axis="x")
-    ax.axvline(0, color=_MUTED, linewidth=0.8)
-    bars = ax.barh(range(len(marks)), values, color=_sign_colors(values), height=0.55)
-    ax.set_yticks(range(len(marks)), labels)
-    ax.yaxis.set_inverted(True)
-    amounts = [f"{v:+,.2f}" if abs(v) >= 1 else f"{v:+.3g}" if v else "0" for v in values]
-    ax.bar_label(bars, labels=amounts, padding=4, fontsize=9, color=_INK, fontfamily=_font(mono=True))
-    ax.margins(x=0.25, y=0.2)
-    return ax
-
-
-def bucketed_cs01(result: ValuationResult, *, curve_id: str | None = None, ax: Axes | None = None) -> Axes:
-    """Show signed credit spread risk by native pricing bucket, in currency per basis point.
-
-    Parameters
-    ----------
-    result : ValuationResult
-        Valuation containing bucketed_cs01. A CDS uses its replay quotes.
-        Other instruments can have instrument-specific spread buckets.
-    curve_id : str or None
-        Restrict to one decoded curve or instrument ID. The default shows
-        all risk sources side by side, leaving absent buckets blank.
-    ax : Axes or None
-        Existing axes or None for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Tenor-ordered bars retaining any quote disambiguators. The scalar
-        CS01 and its aggregate bucketed measure are excluded.
-
-    Raises:
-    ------
-    ValueError
-        If no selected buckets exist or their source or tenor is invalid.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import TermLoan, price_instrument
-    >>> loan = TermLoan.example()
-    >>> curve = DiscountCurve.flat(loan.discount_curve_id, loan.issue_date, 0.04, "act_365f")
-    >>> result = price_instrument(loan, MarketContext().insert(curve), loan.issue_date, metrics=["bucketed_cs01"])
-    >>> plots.bucketed_cs01(result, ax=Figure().subplots()).get_ylabel()
-    'CS01 (USD / bp)'
-    """
-    return _tenor_risk(result, "bucketed_cs01", curve_id, ax)
-
-
-def _tenor_risk(result: ValuationResult, metric: str, curve_id: str | None, ax: Axes | None) -> Axes:
-    curves: dict[str, dict[str, float]] = {}
-    maturities: dict[str, float] = {}
-    for coordinates, value in result.metric_series(metric):
-        if len(coordinates) != 2 or not coordinates[0]:
-            raise ValueError(f"Expected {metric} coordinates of curve and tenor")
-        name, tenor = coordinates
-        if curve_id is not None and name != curve_id:
-            continue
-        # A replay pillar can carry an @date@quote suffix. Only the sort
-        # key drops it. Exact key-rate coordinates may be fractional years.
-        term = tenor.partition("@")[0]
-        if term == "0m":
-            years = 0.0
-        elif term.endswith("y"):
-            years = float(term[:-1])
-        else:
-            years = _tenor_years(term)
-        if years is None or not isfinite(years) or years < 0:
-            raise ValueError(f"Invalid {metric} tenor {tenor!r}")
-        maturities[tenor] = years
-        curves.setdefault(name, {})[tenor] = value
-    if not curves:
-        raise ValueError(f"No matching buckets. Request {metric} and check the curve_id")
-    labels = sorted(maturities, key=lambda key: (maturities[key], key))
-    positions = {label: i for i, label in enumerate(labels)}
-    name, unit = ("Key rate DV01", "DV01") if metric == "bucketed_dv01" else ("Bucketed CS01", "CS01")
-    title = f"{name} · {result.instrument_id}"
-    if len(curves) == 1 and result.instrument_id not in curves:
-        title += f" · {next(iter(curves))}"
-    ax = _axes(ax, title=title, xlabel="Tenor", ylabel=f"{unit} ({result.currency} / bp)")
-    _money_axis(ax, 1.0)
-    width = 0.8 / len(curves)
-    for index, (name, buckets) in enumerate(curves.items()):
-        offset = (index - (len(curves) - 1) / 2) * width
-        tenors = sorted(buckets, key=positions.__getitem__)
-        x = [positions[tenor] + offset for tenor in tenors]
-        values = [buckets[tenor] for tenor in tenors]
-        colors = _sign_colors(values) if len(curves) == 1 else None
-        ax.bar(x, values, width=width, color=colors, label=name)
-    ax.axhline(0, color=_INK, lw=0.8)
-    ax.set_xticks(range(len(labels)), labels)
-    if any("@" in label for label in labels):
-        ax.tick_params(axis="x", labelrotation=70, labelsize=8)
-    if len(curves) > 1:
-        _legend(ax)
-    return ax

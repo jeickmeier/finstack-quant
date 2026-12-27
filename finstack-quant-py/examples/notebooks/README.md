@@ -458,7 +458,7 @@ Turn results into charts and tables a portfolio manager can use.
 #### Reports
 
 The [chart guide](../../finstack_quant/reporting/README.md) lists every
-`plots` function and the notebooks that draw it.
+chart and the notebooks that draw it.
 
 | Notebook | What it answers |
 |---|---|

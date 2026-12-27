@@ -107,7 +107,7 @@ def test_basket_weights_and_funded_shifts_keep_independent_units() -> None:
     assert [t.get_text() for t in weights.get_yticklabels()] == ["BOND-UST10", "EQ-AAPL"]
     assert [p.get_width() for p in weights.patches] == [0.4, 0.6]
     assert weights.xaxis.get_major_formatter().xmax == 1
-    plots.metric_buckets(result, "weight_risk", ax=risks)
+    result.plot.metric_buckets("weight_risk", ax=risks)
     assert sorted(p.get_width() for p in risks.patches) == pytest.approx([-8650, 8650])
     constituents = basket.constituents
     constituents[0]["units"] = 10

@@ -1,4 +1,4 @@
-"""Plot return paths, dependence and tail risk directly from engine results.
+"""Plot dependence, tail risk and risk contributions directly from engine results.
 
 Examples:
 --------
@@ -6,10 +6,10 @@ Examples:
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.analytics import Performance
 >>> from finstack_quant.reporting import plots
->>> prices = pd.DataFrame({"Fund": [100, 96, 98]}, index=pd.date_range("2025-01-02", periods=3))
->>> axes = Figure().subplots(2)
->>> _ = plots.cumulative_returns(Performance(prices), ax=axes[0])
->>> _ = plots.drawdown(Performance(prices), ax=axes[1])
+>>> data = pd.DataFrame({"A": [100, 98, 102], "B": [99, 101, 100]}, index=pd.date_range("2025-01-02", periods=3))
+>>> ax = plots.correlation_heatmap(Performance(data).correlation_matrix(), ax=Figure().subplots())
+>>> ax.images[0].get_clim()
+(-1.0, 1.0)
 """
 
 from __future__ import annotations
@@ -18,220 +18,16 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _format_path, _heatmap, _legend, _money_axis, _scale
+from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _heatmap, _legend, _money_axis, _scale
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
-    import numpy as np
-    import numpy.typing as npt
 
-    from finstack_quant.analytics import CorrelationResult, Performance
+    from finstack_quant.analytics import CorrelationResult
     from finstack_quant.models.correlation import PortfolioLossResult
     from finstack_quant.models.factor.risk import PositionRiskDecomposition, StressAttribution
     from finstack_quant.models.liquidity import ImpactEstimate
     from finstack_quant.valuations import VarResult
-
-
-def _active_ticker(perf: Performance, ticker: str | int) -> tuple[int, str, npt.NDArray[np.datetime64]]:
-    import numpy as np
-
-    dates = perf.get_active_dates_for_ticker(ticker)
-    if not dates:
-        raise ValueError(f"No active return observations for ticker {ticker!r}")
-    index = perf.get_ticker_index(ticker) if isinstance(ticker, str) else ticker
-    return index, perf.get_ticker_names()[index], np.asarray(dates, dtype="datetime64[D]")
-
-
-def cumulative_returns(
-    perf: Performance, *, tickers: Sequence[str | int] | None = None, ax: Axes | None = None
-) -> Axes:
-    """Compare compounded returns at each ticker's observed return endpoints.
-
-    Parameters
-    ----------
-    perf : Performance
-        Active investment histories. Each series compounds from its own opening
-        valuation, without padding an unobserved interval with zero returns.
-    tickers : sequence of str or int, optional
-        Exact ticker names or zero-based indices in display order. Defaults to
-        all tickers in their original column order.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Compounded decimal returns with percentage labels and a ticker legend.
-
-    Raises:
-    ------
-    ValueError
-        The selection is empty, an index is outside the loaded columns or a
-        selected ticker has no active observations.
-    KeyError
-        A ticker name is unknown.
-    TypeError
-        The selection is a bare string or a ticker has an unsupported type.
-    RuntimeError
-        The engine cannot represent the compounded path.
-    ImportError
-        Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> import pandas as pd
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.analytics import Performance
-    >>> from finstack_quant.reporting import plots
-    >>> data = pd.DataFrame({"A": [100, 98, 102], "B": [99, 101, 100]}, index=pd.date_range("2025-01-02", periods=3))
-    >>> ax = plots.cumulative_returns(Performance(data), tickers=["B", "A"], ax=Figure().subplots())
-    >>> [line.get_label() for line in ax.lines]
-    ['B', 'A']
-    """
-    if isinstance(tickers, (str, bytes)):
-        raise TypeError("Pass a sequence of ticker names or indices, such as ['Fund']")
-    selected = perf.get_ticker_names() if tickers is None else tickers
-    paths = [_active_ticker(perf, ticker) for ticker in selected]
-    if not paths:
-        raise ValueError("Select at least one ticker")
-    returns = perf.cumulative_returns()
-    ax = _axes(ax, title="Cumulative returns", xlabel="Period end", ylabel="Cumulative return")
-    for i, (index, label, dates) in enumerate(paths):
-        comparison = len(paths) == 2 and i == 1
-        ax.plot(
-            dates,
-            returns[index],
-            label=label,
-            marker="o" if len(dates) == 1 else None,
-            linestyle="--" if comparison else "-",
-            linewidth=1.5 if comparison else 1.8,
-        )
-    return _format_path(ax)
-
-
-def drawdown(perf: Performance, *, ticker: str | int = 0, ax: Axes | None = None) -> Axes:
-    """Show the underwater curve relative to the active period's running wealth peak.
-
-    Parameters
-    ----------
-    perf : Performance
-        Engine with an active selection of observed returns.
-    ticker : str or int, default 0
-        Exact ticker name or zero-based column index. The first column is the default.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes, including a previous drawdown plot for comparison.
-        Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Signed decimal drawdown path shaded up to zero, with percentage labels.
-
-    Raises:
-    ------
-    ValueError
-        The ticker index is out of range or the selected series has no observations.
-    KeyError
-        The ticker name is unknown.
-    TypeError
-        The ticker is neither an integer index nor a name.
-    RuntimeError
-        The engine cannot represent a drawdown.
-    ImportError
-        Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> import pandas as pd
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.analytics import Performance
-    >>> from finstack_quant.reporting import plots
-    >>> prices = pd.DataFrame({"Fund": [100, 90, 110]}, index=pd.date_range("2025-01-02", periods=3))
-    >>> ax = plots.drawdown(Performance(prices), ticker="Fund", ax=Figure().subplots())
-    >>> ax.lines[0].get_ydata().tolist()
-    [-0.1, 0.0]
-    """
-    index, label, dates = _active_ticker(perf, ticker)
-    depths = perf.get_drawdown_series()[index]
-    ax = _axes(ax, title="Drawdown from peak", xlabel="Period end", ylabel="Drawdown")
-    (line,) = ax.plot(dates, depths, label=label, marker="o" if len(dates) == 1 else None)
-    ax.fill_between(dates, depths, 0, color=line.get_color(), alpha=0.18)
-    return _format_path(ax)
-
-
-def return_distribution(
-    perf: Performance,
-    *,
-    ticker: str | int = 0,
-    confidence: float,
-    bins: int = 30,
-    ax: Axes | None = None,
-) -> Axes:
-    """Plot observed returns with historical VaR and expected shortfall markers.
-
-    Parameters
-    ----------
-    perf : Performance
-        Active simple returns in decimals. Both estimates use the original
-        observation period and preserve the sign of the estimated return.
-    ticker : str or int, default 0
-        Exact ticker name or zero-based column index. Defaults to the first column.
-    confidence : float
-        Decimal confidence strictly between 0.5 and 1. The engine uses a lower
-        R-7 quantile for VaR and exact fractional empirical tail mass for ES.
-    bins : int, default 30
-        Positive number of equal-width histogram intervals. A constant sample
-        is shown as one bar centred on the observed return.
-    ax : matplotlib.axes.Axes, optional
-        Existing axes to draw on. Omit to create a new figure.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Observation counts by signed return with percentage tick labels.
-
-    Raises:
-    ------
-    ValueError
-        The confidence, bin count or ticker index is invalid, or no active
-        observations or tail estimates are available.
-    KeyError
-        The ticker name is unknown.
-    TypeError
-        The ticker or confidence has an incompatible type.
-    RuntimeError
-        The engine cannot represent a requested tail estimate.
-    ImportError
-        Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> import pandas as pd
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.analytics import Performance
-    >>> from finstack_quant.reporting import plots
-    >>> prices = pd.DataFrame({"Fund": [100, 90, 110]}, index=pd.date_range("2025-01-02", periods=3))
-    >>> ax = plots.return_distribution(Performance(prices), confidence=0.95, bins=5, ax=Figure().subplots())
-    >>> len(ax.patches)
-    5
-    """
-    if not isinstance(bins, int) or isinstance(bins, bool) or bins < 1:
-        raise ValueError("bins must be a positive integer")
-    returns = perf.get_returns_for_ticker(ticker)
-    if not returns:
-        raise ValueError(f"No active return observations for ticker {ticker!r}")
-    label = ticker if isinstance(ticker, str) else perf.get_ticker_names()[ticker]
-    var = perf.value_at_risk(confidence)[label]
-    es = perf.expected_shortfall(confidence)[label]
-    if var is None or es is None:
-        raise ValueError(f"Missing historical tail estimates for {label!r}")
-    ax = _axes(
-        ax,
-        title=f"{label} · Historical tail risk at {confidence:.2%}",
-        xlabel="Return per observation",
-        ylabel="Observations",
-    )
-    return _tail_histogram(ax, returns, bins, var, es, percent=True)
 
 
 def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Axes | None = None) -> Axes:

@@ -72,7 +72,7 @@ def main() -> None:
     result = price_instrument(bond, mc, as_of, model="discounting", metrics=metrics)
     cashflows = instrument_cashflows(bond, mc, as_of, "discounting")
     fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
-    plots.key_rate_dv01(result, ax=left)
+    result.plot.key_rate_dv01(ax=left)
     plots.cashflow_ladder(cashflows, ax=right)
     fig.savefig("instrument.png", dpi=150)
 

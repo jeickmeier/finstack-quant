@@ -29,7 +29,7 @@ def perf() -> Performance:
 def test_calendar_charts_keep_partial_years_and_gaps_distinct_from_zero(perf: Performance) -> None:
     fig = Figure(figsize=(10, 7))
     grid, bars, horizons = fig.subplots(3, 1)
-    assert plots.monthly_returns(perf, ax=grid) is grid
+    assert perf.plot.monthly_returns(ax=grid) is grid
     cells = grid.images[0].get_array()
     assert cells.shape == (2, 12)
     assert [t.get_text() for t in grid.get_yticklabels()] == ["2024", "2025"]
@@ -38,7 +38,7 @@ def test_calendar_charts_keep_partial_years_and_gaps_distinct_from_zero(perf: Pe
     assert cells[1, 0] == 0.0
     np.testing.assert_array_equal(cells.compressed(), perf.get_returns_for_ticker("Fund"))
     assert grid.images[0].get_clim() == (-0.04, 0.04)
-    assert plots.period_returns(perf, ticker="Fund", ax=bars) is bars
+    assert perf.plot.period_returns(ticker="Fund", ax=bars) is bars
     assert [t.get_text() for t in bars.get_xticklabels()] == ["2024", "2025"]
     assert [p.get_height() for p in bars.patches] == [v for _, v in perf.periodic_returns("annual")[0]]
     result = perf.lookback_returns()
@@ -69,7 +69,7 @@ def test_rolling_units_overlays_and_empty_windows(perf: Performance) -> None:
 
 
 def test_risk_return_uses_engine_annualization_and_ticker_order(perf: Performance) -> None:
-    ax = plots.risk_return(perf, ax=Figure().subplots())
+    ax = perf.plot.risk_return(ax=Figure().subplots())
     np.testing.assert_array_equal(
         ax.collections[0].get_offsets().T, [perf.volatility(True).to_list(), perf.cagr().to_list()]
     )
@@ -87,7 +87,7 @@ def test_relative_paths_use_only_paired_spans_and_rebase_drawdowns(perf: Perform
         ax.set_title("My comparison")
         for i in (0, 2):
             name = perf.get_ticker_names()[i]
-            assert plots.relative_performance(perf, ticker=name, metric=metric, ax=ax) is ax
+            assert perf.plot.relative_performance(ticker=name, metric=metric, ax=ax) is ax
             line = ax.get_legend_handles_labels()[0][-1]
             np.testing.assert_array_equal(line.get_ydata(), expected[i])
             np.testing.assert_array_equal(line.get_xdata(), np.asarray(perf.get_paired_dates(i), dtype="datetime64[D]"))
@@ -109,12 +109,12 @@ def test_rolling_greeks_link_values_to_window_ends_and_gap_at_constant_benchmark
 
 def test_capture_ratios_exclude_benchmark_and_show_unavailable_regime(perf: Performance) -> None:
     top, bottom = Figure().subplots(2, 1)
-    assert plots.capture_ratios(perf, ax=top) is top
+    assert perf.plot.capture_ratios(ax=top) is top
     assert [tick.get_text() for tick in top.get_yticklabels()] == ["Fund", "Later"]
     for bars, values in zip(top.containers, [perf.up_capture(), perf.down_capture()], strict=True):
         assert [bar.get_width() for bar in bars] == [values["Fund"], values["Later"]]
     perf.reset_date_range("2024-12-31", "2025-02-28")
-    plots.capture_ratios(perf, ax=bottom)
+    perf.plot.capture_ratios(ax=bottom)
     assert [text.get_text() for text in bottom.texts] == ["Down N/A", "Down N/A"]
     assert bottom.get_legend_handles_labels()[1] == ["Up"]
     assert len(bottom.patches) == 2
@@ -134,15 +134,15 @@ def test_factor_betas_show_signed_exposures_in_fit_order() -> None:
 def test_failed_selections_leave_axes_untouched(perf: Performance) -> None:
     ax = Figure().subplots()
     with pytest.raises(KeyError):
-        plots.monthly_returns(perf, ticker="Unknown", ax=ax)
+        perf.plot.monthly_returns(ticker="Unknown", ax=ax)
     with pytest.raises(AnalyticsError):
-        plots.period_returns(perf, ticker=-1, ax=ax)
+        perf.plot.period_returns(ticker=-1, ax=ax)
     with pytest.raises(ValueError, match="wealth"):
-        plots.relative_performance(perf, ticker="Fund", metric="other", ax=ax)
+        perf.plot.relative_performance(ticker="Fund", metric="other", ax=ax)
     no_benchmark = Performance(pd.DataFrame({"Fund": [1, 2]}, index=pd.date_range("2025-01-01", periods=2)))
     with pytest.raises(ValueError, match="benchmark"):
-        plots.relative_performance(no_benchmark, ticker="Fund", ax=ax)
+        no_benchmark.plot.relative_performance(ticker="Fund", ax=ax)
     with pytest.raises(ValueError, match="benchmark"):
-        plots.capture_ratios(no_benchmark, ax=ax)
+        no_benchmark.plot.capture_ratios(ax=ax)
     assert not ax.has_data()
     assert not ax.get_title()

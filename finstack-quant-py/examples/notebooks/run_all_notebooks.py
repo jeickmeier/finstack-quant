@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import functools
 import hashlib
 import importlib
+import inspect
 import os
 from pathlib import Path
 import sys
@@ -24,6 +25,21 @@ import nbformat
 from traitlets.config import Config
 
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
+
+# Public charts that no notebook draws yet. A full run fails if this set is out of date.
+CHARTS_WITHOUT_EXAMPLE = {"ValuationResult.plot.cs01"}
+
+# Runs in the kernel. Logs the first start of each function under finstack_quant/reporting.
+_CHART_RECORDER = """
+_finstack_reporting = str(_FinstackPath(_finstack_extension.__file__).parent / 'reporting')
+def _finstack_chart_start(code, _offset):
+    if code.co_filename.startswith(_finstack_reporting):
+        with open(_finstack_os.environ['FINSTACK_CHART_LOG'], 'a', encoding='utf-8') as log:
+            log.write(f'{code.co_filename}:{code.co_qualname}\\n')
+    return _finstack_sys.monitoring.DISABLE
+_finstack_sys.monitoring.use_tool_id(4, 'finstack-charts')
+_finstack_sys.monitoring.register_callback(4, _finstack_sys.monitoring.events.PY_START, _finstack_chart_start)
+_finstack_sys.monitoring.set_events(4, _finstack_sys.monitoring.events.PY_START)"""
 
 
 @functools.cache
@@ -61,6 +77,40 @@ def _resolve_jobs(cli_jobs: int | None, parser: argparse.ArgumentParser) -> int:
     return jobs
 
 
+def _public_charts() -> dict[str, str]:
+    """Map the code of every public chart, as the kernel logs it, to the name a reader calls."""
+    from finstack_quant.reporting import accessors, plots
+
+    charts = {f"plots.{name}": getattr(plots, name) for name in plots.__all__}
+    for helper in accessors.__all__:
+        owner = f"{helper.removesuffix('Plots')}.plot"
+        for name, member in vars(getattr(accessors, helper)).items():
+            if name == "__call__":
+                charts[owner] = member
+            elif inspect.isfunction(member) and not name.startswith("_"):
+                charts[f"{owner}.{name}"] = member
+    return {
+        f"{chart.__code__.co_filename}:{chart.__code__.co_qualname}": name
+        for name, chart in charts.items()
+    }
+
+
+def _check_chart_examples(chart_log: Path) -> bool:
+    """Report whether the notebooks drew every public chart except the known gaps."""
+    started = (
+        set(chart_log.read_text(encoding="utf-8").splitlines()) if chart_log.exists() else set()
+    )
+    missing = {name for code, name in _public_charts().items() if code not in started}
+    print(f"\nPublic charts without a notebook example: {', '.join(sorted(missing)) or 'none'}")
+    if missing == CHARTS_WITHOUT_EXAMPLE:
+        return True
+    for name in sorted(missing - CHARTS_WITHOUT_EXAMPLE):
+        print(f"  {name}: no notebook draws it. Add an example.")
+    for name in sorted(CHARTS_WITHOUT_EXAMPLE - missing):
+        print(f"  {name}: remove it from CHARTS_WITHOUT_EXAMPLE.")
+    return False
+
+
 def find_notebooks(base_dir: Path, subdirectory: str | None = None) -> list[Path]:
     """Find notebooks under *base_dir*, optionally filtered to *subdirectory*.
 
@@ -81,12 +131,14 @@ def run_notebook(
     timeout: int,
     save_outputs: bool = False,
     expected_extension_sha256: str | None = None,
+    chart_log: Path | None = None,
 ) -> tuple[bool, str, float]:
     """Run a single notebook; return (success, message, elapsed_seconds).
 
     When *save_outputs* is set, a successfully executed notebook is written back
     with its freshly computed outputs. Notebooks that fail are never written, so
-    a broken run cannot overwrite a good file.
+    a broken run cannot overwrite a good file. With *chart_log*, the kernel
+    appends the code location of every reporting function it starts to that file.
     """
     start = time.time()
     try:
@@ -158,6 +210,9 @@ def run_notebook(
                     "get_ipython().events.register('pre_run_cell', _finstack_warning_start)\n"
                     "get_ipython().events.register('post_run_cell', _finstack_warning_end)"
                 )
+                if chart_log is not None:
+                    kernel_env["FINSTACK_CHART_LOG"] = str(chart_log)
+                    guard.source += _CHART_RECORDER
                 nb.cells.insert(0, guard)
                 try:
                     client.execute(env=kernel_env)
@@ -232,6 +287,11 @@ def _fmt(seconds: float) -> str:
 
 
 def main() -> int:
+    with TemporaryDirectory(prefix="finstack-charts-") as directory:
+        return _run(Path(directory) / "charts.log")
+
+
+def _run(chart_log: Path) -> int:
     parser = argparse.ArgumentParser(description="Run finstack example notebooks")
     parser.add_argument(
         "--notebook-root",
@@ -284,6 +344,10 @@ def main() -> int:
         print(f"  - {nb.relative_to(base_dir)}")
     print()
 
+    # Only a run of every example notebook can tell that a chart has no example.
+    every_notebook = {nb.relative_to(NOTEBOOKS_DIR) for nb in find_notebooks(NOTEBOOKS_DIR)}
+    full_run = {nb.relative_to(base_dir) for nb in notebooks} == every_notebook
+
     results: dict[Path, tuple[bool, str, float]] = {}
     successful: list[Path] = []
     failed: list[Path] = []
@@ -311,6 +375,7 @@ def main() -> int:
                 timeout_for(nb_path),
                 args.save_outputs,
                 expected_extension_sha256,
+                chart_log if full_run else None,
             )
             if not record(i, nb_path, outcome) and args.fail_fast:
                 print("\nStopped early (--fail-fast).")
@@ -325,6 +390,7 @@ def main() -> int:
                     timeout_for(nb),
                     args.save_outputs,
                     expected_extension_sha256,
+                    chart_log if full_run else None,
                 ): nb
                 for nb in notebooks
             }
@@ -368,7 +434,9 @@ def main() -> int:
             print("-" * 40)
             print(msg)
 
-    return 0 if not failed else 1
+    if failed:
+        return 1
+    return 0 if not full_run or _check_chart_examples(chart_log) else 1
 
 
 if __name__ == "__main__":

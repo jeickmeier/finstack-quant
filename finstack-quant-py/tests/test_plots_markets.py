@@ -39,7 +39,7 @@ def test_curve_pillars_forwards_and_overlays(ax: Axes) -> None:
         "log_linear",
         "error",
     )
-    assert plots.yield_curve(curve, ax=ax) is ax
+    assert curve.plot(ax=ax) is ax
     zero, forward = ax.lines
     assert np.asarray(zero.get_xdata()).tolist() == [0.25, 1.0, 5.0]
     assert zero.get_ydata() == pytest.approx([-0.01, 0.01, 0.04])
@@ -49,10 +49,10 @@ def test_curve_pillars_forwards_and_overlays(ax: Axes) -> None:
     np.testing.assert_allclose(forward.get_ydata(), [-0.01, 0.016666666666666666, 0.0475, 0.0475], rtol=0, atol=1e-14)
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     second = DiscountCurve.flat("CAD", "2025-01-15", 0.03, "act_365f")
-    plots.yield_curve(second, forwards=False, ax=ax)
+    second.plot(forwards=False, ax=ax)
     assert len(ax.lines) == 3
     assert "CAD" in str(ax.lines[-1].get_label())
-    factors = plots.discount_factors(curve, ax=Figure().subplots())
+    factors = curve.plot.discount_factors(ax=Figure().subplots())
     np.testing.assert_allclose(
         factors.lines[0].get_ydata(),
         [1.0, 1.0025031276057952, 0.9900498337491681, 0.8187307530779818],
@@ -226,7 +226,7 @@ def test_signed_dv01_sorting_and_curve_selection(ax: Axes) -> None:
     )
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", start, 0.04, "act_365f"))
     result = price_instrument(bond, market, start, metrics=["bucketed_dv01"])
-    assert plots.key_rate_dv01(result, ax=ax) is ax
+    assert result.plot.key_rate_dv01(ax=ax) is ax
     labels = [tick.get_text() for tick in ax.get_xticklabels()]
     assert labels.index("3m") < labels.index("2y") < labels.index("10y")
     assert [p.get_height() for p in ax.patches if isinstance(p, Rectangle)] == [
@@ -236,13 +236,13 @@ def test_signed_dv01_sorting_and_curve_selection(ax: Axes) -> None:
     payload = json.loads(result.to_json())
     payload["measures"]["bucketed_dv01::USD-SOFR::5y"] = 23.0
     multi = ValuationResult.from_json(json.dumps(payload))
-    grouped = plots.key_rate_dv01(multi, ax=Figure().subplots())
+    grouped = multi.plot.key_rate_dv01(ax=Figure().subplots())
     assert len(grouped.patches) == len(labels) + 1
     assert len(grouped.get_legend_handles_labels()[1]) == 2
-    one = plots.key_rate_dv01(multi, curve_id="USD-SOFR", ax=Figure().subplots())
+    one = multi.plot.key_rate_dv01(curve_id="USD-SOFR", ax=Figure().subplots())
     assert [p.get_height() for p in one.patches if isinstance(p, Rectangle)] == [23.0]
     with pytest.raises(ValueError, match="bucketed_dv01"):
-        plots.key_rate_dv01(multi, curve_id="absent", ax=ax)
+        multi.plot.key_rate_dv01(curve_id="absent", ax=ax)
 
 
 def test_sabr_smile_draws_the_engine_smile_with_its_quotes() -> None:

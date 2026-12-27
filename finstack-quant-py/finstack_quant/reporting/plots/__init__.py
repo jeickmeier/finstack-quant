@@ -1,5 +1,9 @@
 """Composable Matplotlib charts for ad hoc analysis of Finstack results.
 
+A ``DiscountCurve``, ``Performance`` or ``ValuationResult`` draws itself, as in
+``curve.plot()``: see :mod:`~finstack_quant.reporting.accessors`. The functions
+here draw everything else.
+
 Each call draws into one axes and returns it. Omit ``ax`` for a new figure.
 Empty panels receive Finstack's cobalt theme. Drawing on an existing series
 keeps the panel's color cycle. No global Matplotlib settings are changed.
@@ -30,9 +34,9 @@ True
 True
 """
 
-from ._analytics import lookback_returns, monthly_returns, period_returns, risk_return, rolling_metric
+from ._analytics import lookback_returns, rolling_metric
 from ._attribution import pnl_detail, return_contributions
-from ._benchmark import capture_ratios, factor_betas, relative_performance, rolling_greeks
+from ._benchmark import factor_betas, rolling_greeks
 from ._capital import ecl_profile, ecl_scenarios, lbo_exit_bridge, peer_multiples, recovery_waterfall, relative_value
 from ._covenants import breach_probability, covenant_headroom, covenant_test
 from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
@@ -47,7 +51,7 @@ from ._curves import (
     yield_forecast,
 )
 from ._dcf import dcf_cashflows, dcf_distribution, dcf_grid, equity_bridge
-from ._derivatives import fx_forward_curve, hedge_pnl, option_profile, price_profile, vega_heatmap
+from ._derivatives import fx_forward_curve, hedge_pnl, option_profile, price_profile
 from ._dynamics import path_events, path_payoffs, state_distribution, state_phase
 from ._econometrics import (
     forecast_errors,
@@ -110,28 +114,20 @@ from ._margin import (
     vm_calls,
 )
 from ._markets import (
-    bucketed_cs01,
     calibration_residuals,
-    cs01,
-    discount_factors,
-    key_rate_dv01,
     sabr_smile,
     volatility_smile,
     volatility_surface,
-    yield_curve,
 )
-from ._metrics import carry_bridge, futures_curve, metric_buckets, metric_grid, metric_history, theta_bridge
+from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
 from ._option_diagnostics import exercise_values, fx_delta_smile, payoff_distribution, pricing_tree
 from ._payments import accrued_interest, cashflow_buckets, coupon_rates, projected_fixings
 from ._portfolio import (
     correlation_heatmap,
-    cumulative_returns,
-    drawdown,
     execution_cost,
     pnl_distribution,
     portfolio_loss,
-    return_distribution,
     risk_contributions,
     stress_heatmap,
 )
@@ -190,6 +186,7 @@ from ._structured import (
     tranche_cashflows,
     tranche_scenarios,
 )
+from ._valuation import cs01
 
 __all__ = [
     "accrued_interest",
@@ -199,13 +196,10 @@ __all__ = [
     "breach_probability",
     "breakeven_ladder",
     "brinson_attribution",
-    "bucketed_cs01",
     "calibration_jacobian",
     "calibration_residuals",
     "campisi_attribution",
     "capital_structure_cashflows",
-    "capture_ratios",
-    "carry_bridge",
     "cashflow_buckets",
     "cashflow_ladder",
     "cashflow_profile",
@@ -228,15 +222,12 @@ __all__ = [
     "credit_ratios",
     "credit_scores",
     "cs01",
-    "cumulative_returns",
     "dcf_cashflows",
     "dcf_distribution",
     "dcf_grid",
     "debt_service",
     "default_curve",
     "delta_ladder",
-    "discount_factors",
-    "drawdown",
     "ecl_profile",
     "ecl_scenarios",
     "effective_exposure",
@@ -282,19 +273,16 @@ __all__ = [
     "influence",
     "information_coefficient",
     "kalman_state",
-    "key_rate_dv01",
     "lbo_exit_bridge",
     "leg_pv",
     "lookback_returns",
     "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
-    "metric_buckets",
     "metric_comparison",
     "metric_grid",
     "metric_history",
     "metric_tests",
-    "monthly_returns",
     "normalization_walk",
     "option_profile",
     "output_decomposition",
@@ -306,7 +294,6 @@ __all__ = [
     "pca_loadings",
     "pca_scree",
     "peer_multiples",
-    "period_returns",
     "pik_toggle",
     "pnl_detail",
     "pnl_distribution",
@@ -336,15 +323,12 @@ __all__ = [
     "quantile_returns",
     "recovery_waterfall",
     "regime_probability",
-    "relative_performance",
     "relative_value",
     "residuals",
     "return_contributions",
-    "return_distribution",
     "revolver_utilization",
     "risk_budget",
     "risk_contributions",
-    "risk_return",
     "rolling_coefficient",
     "rolling_greeks",
     "rolling_metric",
@@ -367,7 +351,6 @@ __all__ = [
     "survival_curve",
     "swaption_smile",
     "terminal_distribution",
-    "theta_bridge",
     "tornado",
     "tranche_cashflows",
     "tranche_losses",
@@ -375,7 +358,6 @@ __all__ = [
     "var_backtest",
     "variance_bridge",
     "variance_decomposition",
-    "vega_heatmap",
     "vm_calls",
     "volatility_smile",
     "volatility_surface",
@@ -383,6 +365,5 @@ __all__ = [
     "xva_breakdown",
     "xva_buckets",
     "yield_components",
-    "yield_curve",
     "yield_forecast",
 ]

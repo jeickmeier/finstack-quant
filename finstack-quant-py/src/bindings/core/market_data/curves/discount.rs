@@ -19,7 +19,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 
@@ -257,6 +257,12 @@ tabular_methods!(
     "DiscountCurve",
     module = "finstack_quant.core.market_data._curves.discount"
 );
+plot_accessor!(
+    PyDiscountCurve,
+    "DiscountCurve",
+    module = "finstack_quant.core.market_data._curves.discount"
+);
+
 wire_methods!(
     PyDiscountCurve,
     DiscountCurve,

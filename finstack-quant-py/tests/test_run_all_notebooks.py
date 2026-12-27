@@ -210,6 +210,48 @@ def test_execution_tags_cannot_hide_failures(module: ModuleType, tmp_path: Path,
     assert not ok
 
 
+def test_chart_log_names_the_charts_a_notebook_draws(module: ModuleType, tmp_path: Path) -> None:
+    """The kernel logs functions and `.plot` methods that ran, not charts that were only looked up."""
+    notebook = tmp_path / "charts.ipynb"
+    _write_notebook(
+        notebook,
+        "from finstack_quant.core.market_data import DiscountCurve\n"
+        "from finstack_quant.reporting import plots\n"
+        "curve = DiscountCurve.flat('USD', '2025-01-15', 0.03, 'act_365f')\n"
+        "ax = curve.plot()\n"
+        "plots.normalization_walk, curve.plot.discount_factors",
+    )
+    chart_log = tmp_path / "charts.log"
+
+    ok, message, _elapsed = module.run_notebook(notebook, timeout=30, chart_log=chart_log)
+
+    assert ok is True, message
+    charts = module._public_charts()
+    started = set(chart_log.read_text(encoding="utf-8").splitlines())
+    assert {charts[code] for code in started & set(charts)} == {"DiscountCurve.plot"}
+    assert {"plots.normalization_walk", "DiscountCurve.plot.discount_factors"} <= set(charts.values())
+
+
+def test_chart_example_check_accepts_only_the_known_gaps(
+    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A chart without an example fails the check, and so does a gap that was closed."""
+    charts = module._public_charts()
+    monkeypatch.setattr(module, "CHARTS_WITHOUT_EXAMPLE", {"plots.tornado"})
+    chart_log = tmp_path / "charts.log"
+
+    chart_log.write_text("\n".join(code for code, name in charts.items() if name != "plots.tornado"), encoding="utf-8")
+    assert module._check_chart_examples(chart_log)
+
+    chart_log.write_text("\n".join(charts), encoding="utf-8")
+    assert not module._check_chart_examples(chart_log)
+    assert "plots.tornado: remove it" in capsys.readouterr().out
+
+    chart_log.write_text("", encoding="utf-8")
+    assert not module._check_chart_examples(chart_log)
+    assert "DiscountCurve.plot: no notebook draws it" in capsys.readouterr().out
+
+
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:
     """The volatility surfaces notebook should execute end-to-end."""
     notebook = NOTEBOOKS_DIR / "01_foundations" / "market_data" / "vol_surfaces.ipynb"
@@ -284,8 +326,10 @@ def test_main_hashes_extension_once_for_multiple_notebooks(
         timeout: int,
         save_outputs: bool = False,
         expected_extension_sha256: str | None = None,
+        chart_log: Path | None = None,
     ) -> tuple[bool, str, float]:
         del notebook_path, timeout, save_outputs
+        assert chart_log is None
         received_digests.append(expected_extension_sha256)
         return True, "Executed 1 code cells", 0.01
 

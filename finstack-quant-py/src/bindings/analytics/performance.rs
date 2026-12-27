@@ -12,7 +12,7 @@ use crate::bindings::dataframe_utils::{
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{plot_accessor, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{analytics_to_py, type_error};
 use finstack_quant_analytics::{
@@ -595,6 +595,12 @@ impl PyPerformance {
 }
 
 crate::bindings::macros::serde_repr!(PyPerformance, "Performance");
+
+plot_accessor!(
+    PyPerformance,
+    "Performance",
+    module = "finstack_quant.analytics._performance"
+);
 
 wire_methods!(
     PyPerformance,

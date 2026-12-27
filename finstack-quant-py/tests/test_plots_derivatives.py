@@ -118,7 +118,7 @@ def test_estimate_profile_draws_engine_intervals_by_level() -> None:
 
 def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None:
     mark = _equity_mark(100)
-    ax = plots.vega_heatmap(mark, ax=Figure().subplots())
+    ax = mark.plot.vega_heatmap(ax=Figure().subplots())
     assert [t.get_text() for t in ax.get_xticklabels()] == ["50", "100", "150"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["0.5y", "1y", "2y"]
     # Independent BSM reprices for ±1 point at each pillar. The option sits on
@@ -127,11 +127,11 @@ def test_vega_heatmap_matches_nonlexicographic_strikes_and_marks_holes() -> None
     np.testing.assert_allclose(ax.images[0].get_array(), grid, rtol=0, atol=1e-12)
     sparse = _sparse_report()
     with pytest.raises(ValueError, match="surface"):
-        plots.vega_heatmap(sparse, ax=ax)
-    signed = plots.vega_heatmap(sparse, surface_id="SECOND", ax=Figure().subplots()).images[0]
+        sparse.plot.vega_heatmap(ax=ax)
+    signed = sparse.plot.vega_heatmap(surface_id="SECOND", ax=Figure().subplots()).images[0]
     assert signed.get_clim() == (-4.5, 4.5)
     assert signed.get_array()[0, 0] == -4.5
-    source = plots.vega_heatmap(sparse, surface_id="VOL", ax=Figure().subplots()).images[0]
+    source = sparse.plot.vega_heatmap(surface_id="VOL", ax=Figure().subplots()).images[0]
     assert source.get_array().mask[1, 0]
 
 
@@ -141,7 +141,7 @@ def test_vega_heatmap_does_not_locate_flat_vol_vega_at_a_fictitious_strike() -> 
     assert coords == ["VOL", "1y", "1"]
     ax = Figure().subplots()
     ax.set_title("Custom title")
-    plots.vega_heatmap(result, ax=ax)
+    result.plot.vega_heatmap(ax=ax)
     assert ax.get_title() == "Custom title"
     # A single strike gets the full 19%/21% central difference.
     assert amount == pytest.approx(0.31398952703678873, abs=1e-12)
@@ -156,7 +156,7 @@ def test_vega_heatmap_does_not_locate_flat_vol_vega_at_a_fictitious_strike() -> 
 
 def test_vega_heatmap_reports_unallocated_scalar_override_without_inventing_a_grid() -> None:
     result = _equity_mark(100, override=True)
-    ax = plots.vega_heatmap(result, ax=Figure().subplots())
+    ax = result.plot.vega_heatmap(ax=Figure().subplots())
     # A scalar quote has no nodes. The full analytic BSM vega is unallocated.
     assert result.get_metric("bucketed_vega_residual") == pytest.approx(0.31417630708745364, abs=1e-12)
     assert not ax.images

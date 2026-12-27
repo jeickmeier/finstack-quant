@@ -1311,7 +1311,7 @@ These production changes came in with the test rewrite and were accepted on
 ### Direct instrument metrics
 
 Request time decay and its components independently for caps, floors,
-CDS options, TBAs and composites. Use `plots.theta_bridge` to reconcile
+CDS options, TBAs and composites. Use `result.plot.theta_bridge()` to reconcile
 the split over its actual horizon. Bond futures and TBAs report their
 pre-delivery mark roll. Composites reprice the combined holdings for
 historical VaR and expected shortfall. Range accruals use the last
@@ -1341,6 +1341,25 @@ combine individual charts with result tables for each workflow.
 The HTML statement-check renderer was removed from Rust, Python and WASM.
 Use the native check results and findings, the plain-text renderer, or
 `plots.check_summary` in Python.
+
+### Charts on the objects they draw (breaking)
+
+`DiscountCurve`, `Performance` and `ValuationResult` draw themselves in
+Python. `curve.plot()` draws the main chart and `curve.plot.discount_factors()`
+another one, so tab completion lists the charts an object has. Reading `plot`
+does not import Matplotlib.
+
+These functions left `reporting.plots`:
+
+| Before | Now |
+| --- | --- |
+| `yield_curve(curve)` | `curve.plot()` |
+| `discount_factors(curve)` | `curve.plot.discount_factors()` |
+| `cumulative_returns(perf)` | `perf.plot()` |
+| `drawdown`, `monthly_returns`, `period_returns`, `return_distribution`, `risk_return`, `relative_performance`, `capture_ratios` | `perf.plot.<same name>()` |
+| `key_rate_dv01`, `bucketed_cs01`, `vega_heatmap`, `metric_buckets`, `theta_bridge`, `carry_bridge` | `result.plot.<same name>()` |
+
+`plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
 
 ### Instrument risk diagnostics
 
@@ -4591,7 +4610,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   maturity order), `normalization_walk` (a `NormalizationResult` from reported to
   adjusted value) and `capital_structure_cashflows` (cash interest, principal, equity
   distribution and unpaid principal by period).
-- **reporting (Python plots):** `yield_curve(smooth=True, label=...)` draws a discount
+- **reporting (Python plots):** `curve.plot(smooth=True, label=...)` draws a discount
   curve's forwards on a 200-step grid from `DiscountCurve.rate_table`, so interpolation
   shapes between pillars show without a Python forward loop; new `execution_cost`
   (Almgren-Chriss `ImpactEstimate`s by liquidation horizon: expected cost, permanent

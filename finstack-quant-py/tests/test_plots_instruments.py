@@ -85,12 +85,12 @@ def test_credit_quote_collisions_and_nonstandard_tenors(value: ValuationResult) 
         "bucketed_dv01::OIS::1.004y": 4,
     }
     result = ValuationResult.from_json(json.dumps(payload))
-    ax = plots.bucketed_cs01(result, curve_id="A", ax=Figure().subplots())
+    ax = result.plot.bucketed_cs01(curve_id="A", ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches if isinstance(p, Rectangle)] == [8, 5, -3, 0]
     assert [t.get_text() for t in ax.get_xticklabels()] == ["6m", "5y@2030-01-10@q1", "5y@2030-01-15@q2", "11y"]
     with pytest.raises(ValueError, match="bucketed_cs01"):
-        plots.bucketed_cs01(result, curve_id="unknown", ax=ax)
-    dv = plots.key_rate_dv01(result, ax=Figure().subplots())
+        result.plot.bucketed_cs01(curve_id="unknown", ax=ax)
+    dv = result.plot.key_rate_dv01(ax=Figure().subplots())
     assert dv.get_xticklabels()[0].get_text() == "1.004y"
 
 
@@ -216,8 +216,12 @@ def test_parallel_cs01_uses_scalar_once_and_preserves_sign(value: ValuationResul
     FigureCanvasAgg(fig).draw()
     with pytest.raises(ValueError, match="one valuation"):
         plots.cs01([bond, bond])
+    with pytest.raises(TypeError, match=r"result\.plot\.cs01"):
+        plots.cs01(bond)  # type: ignore[arg-type]
     with pytest.raises(KeyError, match="cs01"):
-        plots.cs01(value)
+        value.plot.cs01()
+    single = swap.plot.cs01(ax=Figure().subplots())
+    assert [p.get_width() for p in single.patches if isinstance(p, Rectangle)] == [42]
     payload["value"]["currency"] = "EUR"
     with pytest.raises(ValueError, match="single currency"):
         plots.cs01([bond, ValuationResult.from_json(json.dumps(payload))])

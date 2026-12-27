@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from finstack_quant.analytics import Performance
-from finstack_quant.reporting import plots
 
 
 def main() -> None:
@@ -24,8 +23,8 @@ def main() -> None:
     )
 
     fig, (top, bottom) = plt.subplots(2, 1, sharex=True, figsize=(10, 6), layout="constrained")
-    plots.cumulative_returns(perf, ax=top)
-    plots.drawdown(perf, ax=bottom)
+    perf.plot(ax=top)
+    perf.plot.drawdown(ax=bottom)
     fig.savefig("performance.png", dpi=150)
 
 

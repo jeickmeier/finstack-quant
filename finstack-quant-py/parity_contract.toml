@@ -2078,8 +2078,12 @@ public = []
 note = "Pure-Python notebook presentation of engine results as charts and styled tables."
 
 [crates.reporting.modules]
+accessors = { python = "finstack_quant.reporting.accessors", status = "exists", note = "Helper classes behind `obj.plot`: the Matplotlib charts one engine object draws of itself." }
 plots = { python = "finstack_quant.reporting.plots", status = "exists", note = "Composable Matplotlib views of engine results." }
 tables = { python = "finstack_quant.reporting.tables", status = "exists", note = "Composable pandas Styler views of DataFrames." }
+
+[crates.reporting.module_symbols.accessors]
+public = ["DiscountCurvePlots", "PerformancePlots", "ValuationResultPlots"]
 
 [crates.reporting.module_symbols.plots]
 public = [
@@ -2090,13 +2094,10 @@ public = [
     "breach_probability",
     "breakeven_ladder",
     "brinson_attribution",
-    "bucketed_cs01",
     "calibration_jacobian",
     "calibration_residuals",
     "campisi_attribution",
     "capital_structure_cashflows",
-    "capture_ratios",
-    "carry_bridge",
     "cashflow_buckets",
     "cashflow_ladder",
     "cashflow_profile",
@@ -2119,15 +2120,12 @@ public = [
     "credit_ratios",
     "credit_scores",
     "cs01",
-    "cumulative_returns",
     "dcf_cashflows",
     "dcf_distribution",
     "dcf_grid",
     "debt_service",
     "default_curve",
     "delta_ladder",
-    "discount_factors",
-    "drawdown",
     "ecl_profile",
     "ecl_scenarios",
     "effective_exposure",
@@ -2173,19 +2171,16 @@ public = [
     "influence",
     "information_coefficient",
     "kalman_state",
-    "key_rate_dv01",
     "lbo_exit_bridge",
     "leg_pv",
     "lookback_returns",
     "margin_by_netting_set",
     "maturity_wall",
     "mc_convergence",
-    "metric_buckets",
     "metric_comparison",
     "metric_grid",
     "metric_history",
     "metric_tests",
-    "monthly_returns",
     "normalization_walk",
     "option_profile",
     "output_decomposition",
@@ -2197,7 +2192,6 @@ public = [
     "pca_loadings",
     "pca_scree",
     "peer_multiples",
-    "period_returns",
     "pik_toggle",
     "pnl_detail",
     "pnl_distribution",
@@ -2227,15 +2221,12 @@ public = [
     "quantile_returns",
     "recovery_waterfall",
     "regime_probability",
-    "relative_performance",
     "relative_value",
     "residuals",
     "return_contributions",
-    "return_distribution",
     "revolver_utilization",
     "risk_budget",
     "risk_contributions",
-    "risk_return",
     "rolling_coefficient",
     "rolling_greeks",
     "rolling_metric",
@@ -2258,7 +2249,6 @@ public = [
     "survival_curve",
     "swaption_smile",
     "terminal_distribution",
-    "theta_bridge",
     "tornado",
     "tranche_cashflows",
     "tranche_losses",
@@ -2266,7 +2256,6 @@ public = [
     "var_backtest",
     "variance_bridge",
     "variance_decomposition",
-    "vega_heatmap",
     "vm_calls",
     "volatility_smile",
     "volatility_surface",
@@ -2274,7 +2263,6 @@ public = [
     "xva_breakdown",
     "xva_buckets",
     "yield_components",
-    "yield_curve",
     "yield_forecast",
 ]
 
@@ -2421,7 +2409,7 @@ names = [
 # `revalue_affected` reuses the prior valuation's reuse stamp); a WASM
 # valuation is a plain object, so it has no twin.
 exclusion_reasons = ["numpy", "pandas", "polars", "arrow", "pickle", "pure-python", "dunder", "literal", "in-memory-state"]
-python_rule_excluded_members = { to_pandas = "pandas", to_polars = "polars", to_pyarrow = "arrow", to_series = "pandas", from_dataframe = "pandas", from_series = "pandas", to_arrow = "arrow" }
+python_rule_excluded_members = { to_pandas = "pandas", to_polars = "polars", to_pyarrow = "arrow", to_series = "pandas", from_dataframe = "pandas", from_series = "pandas", to_arrow = "arrow", plot = "pure-python" }
 js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", toString = "JavaScript twin of Python __str__", price = "typed-handle form of valuations.instruments.priceInstrument on the typed instrument classes: priceInstrument takes JSON only, so pricing a handle through it would serialize and re-parse the instrument under the 16 MiB JSON cap; Python price_instrument takes the typed object itself" }
 
 # Host names whose spelling differs from the Rust item
@@ -2821,6 +2809,11 @@ types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiP
 [parity.modules."finstack_quant.portfolio.schema"]
 js = "portfolio.schema"
 
+[parity.modules."finstack_quant.reporting.accessors".excluded]
+DiscountCurvePlots = "pure-python"
+PerformancePlots = "pure-python"
+ValuationResultPlots = "pure-python"
+
 [parity.modules."finstack_quant.reporting.plots".excluded]
 accrued_interest = "pure-python"
 base_correlation = "pure-python"
@@ -2829,13 +2822,10 @@ borrowing_coverage = "pure-python"
 breach_probability = "pure-python"
 breakeven_ladder = "pure-python"
 brinson_attribution = "pure-python"
-bucketed_cs01 = "pure-python"
 calibration_jacobian = "pure-python"
 calibration_residuals = "pure-python"
 campisi_attribution = "pure-python"
 capital_structure_cashflows = "pure-python"
-capture_ratios = "pure-python"
-carry_bridge = "pure-python"
 cashflow_buckets = "pure-python"
 cashflow_ladder = "pure-python"
 cashflow_profile = "pure-python"
@@ -2858,15 +2848,12 @@ credit_enhancement = "pure-python"
 credit_ratios = "pure-python"
 credit_scores = "pure-python"
 cs01 = "pure-python"
-cumulative_returns = "pure-python"
 dcf_cashflows = "pure-python"
 dcf_distribution = "pure-python"
 dcf_grid = "pure-python"
 debt_service = "pure-python"
 default_curve = "pure-python"
 delta_ladder = "pure-python"
-discount_factors = "pure-python"
-drawdown = "pure-python"
 ecl_profile = "pure-python"
 ecl_scenarios = "pure-python"
 effective_exposure = "pure-python"
@@ -2912,19 +2899,16 @@ inflation_index_ratio = "pure-python"
 influence = "pure-python"
 information_coefficient = "pure-python"
 kalman_state = "pure-python"
-key_rate_dv01 = "pure-python"
 lbo_exit_bridge = "pure-python"
 leg_pv = "pure-python"
 lookback_returns = "pure-python"
 margin_by_netting_set = "pure-python"
 maturity_wall = "pure-python"
 mc_convergence = "pure-python"
-metric_buckets = "pure-python"
 metric_comparison = "pure-python"
 metric_grid = "pure-python"
 metric_history = "pure-python"
 metric_tests = "pure-python"
-monthly_returns = "pure-python"
 normalization_walk = "pure-python"
 option_profile = "pure-python"
 output_decomposition = "pure-python"
@@ -2936,7 +2920,6 @@ payoff_distribution = "pure-python"
 pca_loadings = "pure-python"
 pca_scree = "pure-python"
 peer_multiples = "pure-python"
-period_returns = "pure-python"
 pik_toggle = "pure-python"
 pnl_detail = "pure-python"
 pnl_distribution = "pure-python"
@@ -2966,15 +2949,12 @@ quantile_fan = "pure-python"
 quantile_returns = "pure-python"
 recovery_waterfall = "pure-python"
 regime_probability = "pure-python"
-relative_performance = "pure-python"
 relative_value = "pure-python"
 residuals = "pure-python"
 return_contributions = "pure-python"
-return_distribution = "pure-python"
 revolver_utilization = "pure-python"
 risk_budget = "pure-python"
 risk_contributions = "pure-python"
-risk_return = "pure-python"
 rolling_coefficient = "pure-python"
 rolling_greeks = "pure-python"
 rolling_metric = "pure-python"
@@ -2997,7 +2977,6 @@ stress_heatmap = "pure-python"
 survival_curve = "pure-python"
 swaption_smile = "pure-python"
 terminal_distribution = "pure-python"
-theta_bridge = "pure-python"
 tornado = "pure-python"
 tranche_cashflows = "pure-python"
 tranche_losses = "pure-python"
@@ -3005,7 +2984,6 @@ tranche_scenarios = "pure-python"
 var_backtest = "pure-python"
 variance_bridge = "pure-python"
 variance_decomposition = "pure-python"
-vega_heatmap = "pure-python"
 vm_calls = "pure-python"
 volatility_smile = "pure-python"
 volatility_surface = "pure-python"
@@ -3013,7 +2991,6 @@ workout_ladder = "pure-python"
 xva_breakdown = "pure-python"
 xva_buckets = "pure-python"
 yield_components = "pure-python"
-yield_curve = "pure-python"
 yield_forecast = "pure-python"
 
 [parity.modules."finstack_quant.reporting.tables".excluded]

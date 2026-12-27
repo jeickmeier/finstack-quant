@@ -35,7 +35,25 @@ def test_python_stub_and_reporting_extraction() -> None:
     assert any(item["name"] == "price_instrument" for item in instruments["items"])
 
     plots = py_domains["reporting"]["modules"]["plots"]
-    assert any(item["name"] == "yield_curve" for item in plots["items"])
+    assert any(item["name"] == "price_profile" for item in plots["items"])
+
+
+def test_python_extraction_shows_the_main_chart_as_plot() -> None:
+    """A chart helper's ``__call__`` is published under the name users call, ``obj.plot(...)``."""
+    py_domains = api_docs.extract_python_api(REPO_ROOT / "finstack-quant-py" / "finstack_quant")
+
+    accessors = {item["name"]: item for item in py_domains["reporting"]["modules"]["accessors"]["items"]}
+    members = {member["name"]: member for member in accessors["DiscountCurvePlots"]["members"]}
+    assert set(members) == {"plot", "discount_factors"}
+    assert members["plot"]["signature"].startswith("def plot(*, forwards: bool = True")
+    assert members["plot"]["summary"]
+    assert {param["name"] for param in members["plot"]["params"]} == {"forwards", "smooth", "label", "ax"}
+    assert "plot" not in {member["name"] for member in accessors["ValuationResultPlots"]["members"]}
+
+    market_data = {item["name"]: item for item in py_domains["core"]["modules"]["market_data"]["items"]}
+    curve_plot = next(member for member in market_data["DiscountCurve"]["members"] if member["name"] == "plot")
+    assert curve_plot["kind"] == "property"
+    assert curve_plot["signature"] == "def plot() -> DiscountCurvePlots"
 
 
 def test_wasm_extractor_handles_facade_and_pkg_dts(tmp_path: Path) -> None:

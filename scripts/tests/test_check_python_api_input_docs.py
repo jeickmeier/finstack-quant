@@ -220,6 +220,41 @@ class Doubler:
     assert _MODULE.public_callable_errors(fixture) == []
 
 
+def test_call_method_is_a_public_callable(tmp_path: Path) -> None:
+    """A chart helper's main chart is its ``__call__``, which users call as ``obj.plot(...)``."""
+    fixture = tmp_path / "helper.py"
+    fixture.write_text(
+        '''"""Documented fixture module.
+
+Examples:
+--------
+>>> CurvePlots()(scale=2.0)
+4.0
+"""
+
+class CurvePlots:
+    """Charts of one curve.
+
+    Examples:
+    --------
+    >>> CurvePlots()(scale=2.0)
+    4.0
+    """
+
+    def __call__(self, scale: float) -> float:
+        return scale * 2
+
+    def __repr__(self) -> str:
+        return "CurvePlots()"
+''',
+        encoding="utf-8",
+    )
+
+    errors = {(error.symbol, error.message) for error in _MODULE.public_callable_errors(fixture)}
+
+    assert errors == {("CurvePlots.__call__", "missing callable docstring")}
+
+
 def test_import_and_introspection_placeholders_are_rejected(tmp_path: Path) -> None:
     """Generated name and callability checks are not usage examples."""
     fixture = tmp_path / "placeholder_api.pyi"
