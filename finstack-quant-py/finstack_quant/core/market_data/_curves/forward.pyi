@@ -11,6 +11,7 @@ from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.market_data._curves.discount import DiscountCurve
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import ForwardCurvePlots
 
 class ForwardCurve:
     """
@@ -641,6 +642,26 @@ class ForwardCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> ForwardCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws instantaneous forward rates.
+        See :class:`~finstack_quant.reporting.accessors.ForwardCurvePlots`.
+
+        Returns
+        -------
+        ForwardCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

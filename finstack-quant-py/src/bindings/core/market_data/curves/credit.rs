@@ -10,7 +10,7 @@ use pyo3::prelude::*;
 use super::hazard::PyHazardCurve;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 
@@ -74,6 +74,11 @@ impl PyBaseCorrelationCurve {
 }
 
 tabular_methods!(
+    PyBaseCorrelationCurve,
+    "BaseCorrelationCurve",
+    module = "finstack_quant.core.market_data._curves.credit"
+);
+plot_accessor!(
     PyBaseCorrelationCurve,
     "BaseCorrelationCurve",
     module = "finstack_quant.core.market_data._curves.credit"

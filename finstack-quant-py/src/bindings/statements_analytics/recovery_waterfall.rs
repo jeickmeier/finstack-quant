@@ -3,7 +3,7 @@
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::statements::evaluator::PyStatementResult;
@@ -25,6 +25,12 @@ pub struct PyRecoveryWaterfallReport {
     /// Inner canonical Rust value.
     pub(crate) inner: RecoveryWaterfallReport,
 }
+
+plot_accessor!(
+    PyRecoveryWaterfallReport,
+    "RecoveryWaterfallReport",
+    module = "finstack_quant.statements_analytics._recovery_waterfall"
+);
 
 wire_methods!(
     PyRecoveryWaterfallReport,

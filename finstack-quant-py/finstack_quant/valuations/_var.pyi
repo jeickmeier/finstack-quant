@@ -11,6 +11,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import VarResultPlots
 from finstack_quant.valuations.instruments._pricing import MarketHistory
 from finstack_quant._wire.valuations import VarConfig
 
@@ -135,6 +136,27 @@ class VarResult(_FactoryOnly):
     >>> (result.var, list(result.to_pandas()["pnl"]))
     (-8.0, [-12.0, 4.0])
     """
+
+    @property
+    def plot(self) -> VarResultPlots:
+        """
+        Charts of this VaR result.
+
+        ``risk.plot(currency=...)`` draws the scenario P&L with VaR and expected
+        shortfall.
+        See :class:`~finstack_quant.reporting.accessors.VarResultPlots`.
+
+        Returns
+        -------
+        VarResultPlots
+            Chart helper bound to this VaR result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def var(self) -> float | None:

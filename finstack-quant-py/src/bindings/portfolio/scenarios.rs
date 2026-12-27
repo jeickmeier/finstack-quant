@@ -4,7 +4,7 @@ use crate::bindings::attribution::extract_attribution_method;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::models::factor::risk::PyPositionRiskSource;
 use crate::bindings::portfolio::container::PyPortfolio;
@@ -185,6 +185,12 @@ fn historical_risk_source(
 pub struct PyScenarioPnl {
     pub(crate) inner: finstack_quant_portfolio::scenarios::ScenarioPnl,
 }
+
+plot_accessor!(
+    PyScenarioPnl,
+    "ScenarioPnl",
+    module = "finstack_quant.portfolio._scenarios"
+);
 
 wire_methods!(
     PyScenarioPnl,

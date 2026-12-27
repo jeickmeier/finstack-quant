@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.math import Compounding
+from finstack_quant.reporting.accessors import DiscountCurvePlots
 from finstack_quant.core.table import ArrowTable
 
 # Curves
@@ -593,6 +594,27 @@ class DiscountCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> DiscountCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws zero and forward rates, and
+        ``curve.plot.discount_factors()`` the stored discount factors. See
+        :class:`~finstack_quant.reporting.accessors.DiscountCurvePlots`.
+
+        Returns
+        -------
+        DiscountCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

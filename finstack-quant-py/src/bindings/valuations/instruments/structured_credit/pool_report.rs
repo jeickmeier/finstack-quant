@@ -52,6 +52,12 @@ pub struct PyPoolReport {
     pub(crate) inner: PoolReport,
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyPoolReport,
+    "PoolReport",
+    module = "finstack_quant.valuations.instruments._structured_credit.pool_report"
+);
+
 crate::bindings::macros::wire_methods!(
     PyPoolReport,
     PoolReport,

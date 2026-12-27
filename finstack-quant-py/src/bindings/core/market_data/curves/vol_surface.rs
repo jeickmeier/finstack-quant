@@ -16,7 +16,9 @@ use crate::bindings::dataframe_utils::{
     NumericSequence, extract_2d_f64, extract_f64_vec, extract_numeric_sequence, real,
 };
 use crate::bindings::extract::parse_label;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::matrix_input::flatten_rectangular_rows;
 use crate::errors::{core_to_py, value_error};
 
@@ -164,6 +166,11 @@ impl PyVolSurface {
 }
 
 tabular_methods!(
+    PyVolSurface,
+    "VolSurface",
+    module = "finstack_quant.core.market_data._curves.vol_surface"
+);
+plot_accessor!(
     PyVolSurface,
     "VolSurface",
     module = "finstack_quant.core.market_data._curves.vol_surface"

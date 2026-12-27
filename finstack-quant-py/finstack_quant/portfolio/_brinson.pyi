@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.portfolio import AttributionPeriodConfig
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import BrinsonPeriodResultPlots, CarinoLinkedAttributionPlots
 
 class BrinsonPeriodResult(_FactoryOnly):
     """
@@ -46,6 +47,27 @@ class BrinsonPeriodResult(_FactoryOnly):
     >>> brinson_fachler(sectors, cfg).total_excess_return
     0.01
     """
+
+    @property
+    def plot(self) -> BrinsonPeriodResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares each sector's allocation, selection and
+        interaction effects.
+        See :class:`~finstack_quant.reporting.accessors.BrinsonPeriodResultPlots`.
+
+        Returns
+        -------
+        BrinsonPeriodResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def source(self) -> dict[str, object]:
@@ -354,6 +376,26 @@ class CarinoLinkedAttribution(_FactoryOnly):
     >>> round(result.linked_selection, 4)
     0.0203
     """
+
+    @property
+    def plot(self) -> CarinoLinkedAttributionPlots:
+        """
+        Charts of this result.
+
+        ``linked.plot()`` compares each sector's effects linked over several periods.
+        See :class:`~finstack_quant.reporting.accessors.CarinoLinkedAttributionPlots`.
+
+        Returns
+        -------
+        CarinoLinkedAttributionPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def periods(self) -> list[dict[str, object]]:

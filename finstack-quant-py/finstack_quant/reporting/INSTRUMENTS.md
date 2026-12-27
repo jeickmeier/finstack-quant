@@ -8,19 +8,23 @@ history or override can produce a different set of results.
 
 ## Choosing the result
 
+A result such as `flows` draws itself. For the functions, use
+`from finstack_quant.reporting import plots`. The [chart index](README.md#chart-index)
+lists both.
+
 - [Valuation metrics](../../examples/notebooks/02_pricing/instrument_metrics.ipynb).
-  Use `metric_comparison([result])` for present value. Give it an exact metric
+  Use `plots.metric_comparison([result])` for present value. Give it an exact metric
   key for a reported measure. Inspect `result.metric_units()` first.
   For a sensitivity slice, pass a series of marks and `metric=` to
-  `price_profile`. Use `metric_grid` for two independent scenario axes.
+  `plots.price_profile`. Use `plots.metric_grid` for two independent scenario axes.
 - [Priced cashflows](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb).
-  Use `instrument_cashflows` and select one settlement currency in
-  `cashflow_profile`, `cashflow_ladder` or `cashflow_buckets`. For reporting
-  currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
+  Use `flows = instrument_cashflows(...)` and select one settlement currency in
+  `flows.plot()`, `flows.plot.ladder()` or `flows.plot.buckets(periods)`. For
+  reporting currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
   Event rows include noncash changes. Only settlement rows represent cash.
 - [Net schedules](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb).
-  Use `aggregate_full_cashflows` on one position and pass the result to
-  `portfolio_cashflows`. This shows dated amounts by currency without
+  Use `flows = aggregate_full_cashflows(...)` on one position and draw
+  `flows.plot(currency)`. This shows dated amounts by currency without
   per-payment discount factors or PV.
 - [Exercise and continuation](../../examples/notebooks/02_pricing/equity/equity_options.ipynb).
   A contingent payoff may have no deterministic payment schedule. For models
@@ -28,8 +32,8 @@ history or override can produce a different set of results.
   during pricing. Retained paths only describe the sample that was captured.
 
 - [Spot and rate ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb).
-  Call `risk_ladder` once and pass the same table to `gamma_ladder`,
-  `delta_ladder` and `pnl_ladder`. Start each reprice from the original
+  Call `risk_ladder` once and pass the same table to `plots.gamma_ladder`,
+  `plots.delta_ladder` and `plots.pnl_ladder`. Start each reprice from the original
   position and market. The callback chooses the risk factor.
 - [Credit spread risk](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb).
   Use `cs01` for the signed parallel change and `bucketed_cs01` for tenor
@@ -37,7 +41,8 @@ history or override can produce a different set of results.
 - [Bond OAS](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb).
   Solve for the spread, reprice on the same tree with that spread fixed
   and reconcile the root to the dirty settlement value. Inspect the
-  call decision with `pricing_tree` and `exercise_values`.
+  call decision with `tree.plot()` and `tree.plot.exercise_values(step=...)`,
+  where `tree` is `result.capture.tree`.
 
 ## Metric coverage
 

@@ -13,6 +13,12 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import (
+    CorporateValuationResultPlots,
+    DcfDistributionResultPlots,
+    DcfSensitivityGridResultPlots,
+    DcfShockReportPlots,
+)
 from finstack_quant.statements_analytics._checks import CreditPolicy, ThreeStatementPolicy
 from finstack_quant.statements_analytics._valuation.corporate import wacc
 from finstack_quant.statements_analytics._valuation.inputs import (
@@ -138,6 +144,27 @@ class DcfSensitivityGridResult(_FactoryOnly):
     >>> hasattr(DcfSensitivityGridResult, "to_pandas")
     True
     """
+
+    @property
+    def plot(self) -> DcfSensitivityGridResultPlots:
+        """
+        Charts of this grid.
+
+        ``grid.plot(terminal=...)`` maps enterprise value across WACC and the terminal
+        assumption.
+        See :class:`~finstack_quant.reporting.accessors.DcfSensitivityGridResultPlots`.
+
+        Returns
+        -------
+        DcfSensitivityGridResultPlots
+            Chart helper bound to this grid.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def baseline_enterprise_value(self) -> Money:
@@ -449,6 +476,26 @@ class DcfDistributionResult(_FactoryOnly):
     """
 
     @property
+    def plot(self) -> DcfDistributionResultPlots:
+        """
+        Charts of this distribution.
+
+        ``result.plot()`` counts simulated paths by company value.
+        See :class:`~finstack_quant.reporting.accessors.DcfDistributionResultPlots`.
+
+        Returns
+        -------
+        DcfDistributionResultPlots
+            Chart helper bound to this distribution.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
+    @property
     def provenance(self) -> dict[str, Any]:
         """Return source model, statement run, and simulation provenance metadata.
 
@@ -711,6 +758,28 @@ class CorporateValuationResult(_FactoryOnly):
     >>> r.equity_value.amount
     90.0
     """
+    @property
+    def plot(self) -> CorporateValuationResultPlots:
+        """
+        Charts of this valuation.
+
+        ``result.plot()`` bridges enterprise value to equity value, and
+        ``result.plot.cashflows()`` compares each free cash flow with its present
+        value.
+        See :class:`~finstack_quant.reporting.accessors.CorporateValuationResultPlots`.
+
+        Returns
+        -------
+        CorporateValuationResultPlots
+            Chart helper bound to this valuation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def equity_value(self) -> Money:
         """
@@ -1306,6 +1375,27 @@ class DcfShockReport(_FactoryOnly):
     >>> report.baseline_enterprise_value.amount
     100.0
     """
+
+    @property
+    def plot(self) -> DcfShockReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot()`` compares the change in enterprise value at each shocked
+        input.
+        See :class:`~finstack_quant.reporting.accessors.DcfShockReportPlots`.
+
+        Returns
+        -------
+        DcfShockReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def baseline_enterprise_value(self) -> Money:

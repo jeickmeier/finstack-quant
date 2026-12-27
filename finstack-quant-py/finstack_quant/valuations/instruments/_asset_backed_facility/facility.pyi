@@ -14,6 +14,7 @@ from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Attributes, Bps, Rate
+from finstack_quant.reporting.accessors import FacilityProjectionPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._asset_backed_facility.facility_terms import AmortizationEvent, TermOutSpec
 from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool
@@ -1599,6 +1600,26 @@ class FacilityProjection(_FactoryOnly):
             If serialization fails.
         """
         ...
+    @property
+    def plot(self) -> FacilityProjectionPlots:
+        """
+        Charts of this projection.
+
+        ``projection.plot()`` compares advances, collections and net lender cash.
+        See :class:`~finstack_quant.reporting.accessors.FacilityProjectionPlots`.
+
+        Returns
+        -------
+        FacilityProjectionPlots
+            Chart helper bound to this projection.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def facility(self) -> TrancheCashflows:
         """

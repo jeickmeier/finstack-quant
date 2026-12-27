@@ -7,7 +7,8 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::valuations::PyValuationResult;
@@ -84,6 +85,12 @@ impl PyPortfolioValuation {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyPortfolioValuation,
+    "PortfolioValuation",
+    module = "finstack_quant.portfolio._valuation"
+);
 
 wire_methods!(
     PyPortfolioValuation,

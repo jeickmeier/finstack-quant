@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Literal, Sequence, SupportsIndex
 from finstack_quant.core.dates import FiscalConfig
+from finstack_quant.reporting.accessors import PerformancePlots
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 import numpy as np
 import numpy.typing as npt
@@ -91,6 +92,27 @@ class Performance:
             If ``prices`` is not a supported numeric pandas, Polars, or Arrow table object (including a Polars ``Series``, which lacks dates).
         ValueError
             If ``date_col`` cannot be resolved uniquely or is passed with a pandas ``Series``.
+        """
+        ...
+
+    @property
+    def plot(self) -> PerformancePlots:
+        """
+        Charts of this performance history.
+
+        ``perf.plot()`` compares cumulative returns. The other charts are methods,
+        such as ``perf.plot.drawdown()`` and ``perf.plot.monthly_returns()``. See
+        :class:`~finstack_quant.reporting.accessors.PerformancePlots`.
+
+        Returns
+        -------
+        PerformancePlots
+            Chart helper bound to this history.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

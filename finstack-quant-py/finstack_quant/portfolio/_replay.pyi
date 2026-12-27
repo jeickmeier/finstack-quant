@@ -13,6 +13,7 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._attribution import PortfolioAttribution
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.portfolio._valuation import PortfolioValuation
+from finstack_quant.reporting.accessors import ReplayResultPlots
 from finstack_quant._wire.attribution import AttributionMethod
 from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
@@ -734,6 +735,27 @@ class ReplayResult(_FactoryOnly):
         ... except ValueError:
         ...     print("missing fields")
         missing fields
+        """
+        ...
+
+    @property
+    def plot(self) -> ReplayResultPlots:
+        """
+        Charts of this replay.
+
+        ``replay.plot()`` traces the marked value, and ``replay.plot(series=...)``
+        its P&L.
+        See :class:`~finstack_quant.reporting.accessors.ReplayResultPlots`.
+
+        Returns
+        -------
+        ReplayResultPlots
+            Chart helper bound to this replay.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

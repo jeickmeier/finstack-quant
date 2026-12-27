@@ -11,7 +11,8 @@ use crate::bindings::core::money::{PyMoney, decimal_to_py};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::portfolio::attribution::PyReconciliationReport;
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -26,6 +27,12 @@ use crate::errors::{core_to_py, portfolio_to_py};
 pub struct PyFiAttributionResult {
     pub(crate) inner: finstack_quant_portfolio::fi_attribution::FiAttributionResult,
 }
+
+plot_accessor!(
+    PyFiAttributionResult,
+    "FiAttributionResult",
+    module = "finstack_quant.portfolio._fi_attribution"
+);
 
 wire_methods!(
     PyFiAttributionResult,
@@ -90,6 +97,12 @@ tabular_methods!(
 pub struct PyFiCarinoLinkedResult {
     pub(crate) inner: finstack_quant_portfolio::fi_attribution::FiCarinoLinkedResult,
 }
+
+plot_accessor!(
+    PyFiCarinoLinkedResult,
+    "FiCarinoLinkedResult",
+    module = "finstack_quant.portfolio._fi_attribution"
+);
 
 wire_methods!(
     PyFiCarinoLinkedResult,

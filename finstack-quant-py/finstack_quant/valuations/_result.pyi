@@ -13,6 +13,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.valuations import MetricFailure
 from finstack_quant.core.money import Money
+from finstack_quant.reporting.accessors import ValuationResultPlots
 from finstack_quant.core.table import ArrowTable
 
 class ValuationResult(_FactoryOnly):
@@ -134,6 +135,27 @@ class ValuationResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> ValuationResultPlots:
+        """
+        Charts of this valuation.
+
+        Choose a chart by name, such as ``result.plot.key_rate_dv01()``. A
+        valuation has no main chart, so ``result.plot()`` raises ``TypeError``. See
+        :class:`~finstack_quant.reporting.accessors.ValuationResultPlots`.
+
+        Returns
+        -------
+        ValuationResultPlots
+            Chart helper bound to this valuation.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

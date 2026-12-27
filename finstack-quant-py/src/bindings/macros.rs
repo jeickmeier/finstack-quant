@@ -837,3 +837,29 @@ macro_rules! tabular_methods {
     };
 }
 pub(crate) use tabular_methods;
+
+/// Generate the `plot` property, which returns the class's chart helper.
+///
+/// `plot_accessor!(PyType, "ClassName", module = "finstack_quant.mod")` returns
+/// `finstack_quant.reporting.accessors.ClassNamePlots(self)`. The helper is
+/// imported on first use, so building the object loads neither Matplotlib nor the
+/// reporting package.
+macro_rules! plot_accessor {
+    ($py_type:ident, $name:literal, module = $module:literal) => {
+        #[::pyo3::pymethods]
+        impl $py_type {
+            #[doc = $crate::bindings::pydoc::pydoc!($module, concat!($name, ".plot"))]
+            #[getter]
+            fn plot<'py>(
+                slf: &::pyo3::Bound<'py, Self>,
+            ) -> ::pyo3::PyResult<::pyo3::Bound<'py, ::pyo3::PyAny>> {
+                use ::pyo3::types::PyAnyMethods;
+                slf.py()
+                    .import("finstack_quant.reporting.accessors")?
+                    .getattr(concat!($name, "Plots"))?
+                    .call1((slf,))
+            }
+        }
+    };
+}
+pub(crate) use plot_accessor;

@@ -10,6 +10,7 @@ from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import SculptedDebtResultPlots
 
 class SculptedDebtResult(_FactoryOnly):
     """
@@ -110,6 +111,27 @@ class SculptedDebtResult(_FactoryOnly):
         ------
         ValueError
             If serialization fails.
+        """
+        ...
+
+    @property
+    def plot(self) -> SculptedDebtResultPlots:
+        """
+        Charts of this sculpted debt.
+
+        ``debt.plot()`` compares cash available with debt service, and
+        ``debt.plot(coverage=True)`` the coverage ratio with its target.
+        See :class:`~finstack_quant.reporting.accessors.SculptedDebtResultPlots`.
+
+        Returns
+        -------
+        SculptedDebtResultPlots
+            Chart helper bound to this sculpted debt.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

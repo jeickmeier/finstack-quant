@@ -160,8 +160,8 @@ def test_workout_ladder_marks_native_worst_and_preserves_exit_dates(clean: float
     )
     ladder = bond_workout_ladder(bond, MARKET, DAY)
     left, right = Figure().subplots(1, 2)
-    assert plots.workout_ladder(ladder, ax=left) is left
-    assert plots.workout_ladder(ladder, measure="i_spread", ax=right) is right
+    assert ladder.plot(ax=left) is left
+    assert ladder.plot(measure="i_spread", ax=right) is right
     assert isinstance(left.xaxis.get_major_formatter(), PercentFormatter)
     # 5% coupons to 103/101/100 calls and par maturity. Independently bisected
     # 30/360 yields on dated call payments and contractual maturity slots against the quote plus 64 days accrued, then compared with
@@ -199,7 +199,7 @@ def test_absent_exit_yield_is_visibly_unavailable() -> None:
     payload = json.loads(bond_workout_ladder(bond, MARKET, DAY).to_json())
     payload["rows"][0]["yield_rate"] = None
     ladder = BondWorkoutLadder.from_json(json.dumps(payload))
-    ax = plots.workout_ladder(ladder, ax=Figure().subplots())
+    ax = ladder.plot(ax=Figure().subplots())
     assert ax.texts[0].get_text() == "Unavailable"
     assert "YTW" in ax.get_yticklabels()[0].get_text()
     assert len(ax.collections) == len(ladder.rows) - 1
@@ -210,8 +210,8 @@ def test_breakeven_horizons_pair_calendar_dates_with_signed_moves_and_carry() ->
         Bond.example(), MARKET, DAY, ["3M", "1M", "1Y"], {"target": "z_spread", "mode": "iterative"}
     )
     left, right = Figure().subplots(1, 2)
-    assert plots.breakeven_ladder(ladder, ax=left) is left
-    plots.breakeven_ladder(ladder, measure="carry", ax=right)
+    assert ladder.plot(ax=left) is left
+    ladder.plot(measure="carry", ax=right)
     rows = [ladder.rows[i] for i in (1, 0, 2)]
     assert np.asarray(left.lines[0].get_xdata()).tolist() == [date(2025, 4, 17), date(2025, 6, 17), date(2026, 3, 17)]
     assert left.lines[0].get_ydata() == pytest.approx([r.breakeven_bp for r in rows])
@@ -230,14 +230,14 @@ def test_convertible_ladder_keeps_position_values_separate_from_ratios() -> None
     ladder = convertible_spot_ladder(ConvertibleBond.example(), market, DAY, [200.0, 50.0, 100.0])
     rows = sorted(ladder.rows, key=lambda row: row.spot)
     ax = Figure().subplots()
-    assert plots.convertible_ladder(ladder, ax=ax) is ax
+    assert ladder.plot(ax=ax) is ax
     assert ax.lines[0].get_xdata() == pytest.approx([50.0, 100.0, 200.0])
     assert ax.lines[0].get_ydata() == pytest.approx([r.price for r in rows])
     assert ax.lines[1].get_ydata() == pytest.approx([r.conversion_value for r in rows])
     assert ax.lines[2].get_ydata() == pytest.approx([r.bond_floor for r in rows])
     assert ax.lines[3].get_xdata() == pytest.approx([ladder.market_spot, ladder.market_spot])
     for key in ("hedge_ratio", "conversion_premium"):
-        ratio = plots.convertible_ladder(ladder, measure=key, ax=Figure().subplots())
+        ratio = ladder.plot(measure=key, ax=Figure().subplots())
         assert isinstance(ratio.yaxis.get_major_formatter(), PercentFormatter)
         assert ratio.lines[0].get_ydata() == pytest.approx([getattr(r, key) for r in rows])
 

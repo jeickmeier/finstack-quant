@@ -12,7 +12,7 @@ use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, wire_methods};
 use crate::errors::core_to_py;
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule")]
@@ -179,6 +179,12 @@ impl PyAccrualIndex {
         format!("AccrualIndex(currency='{}')", self.inner.get_currency())
     }
 }
+
+plot_accessor!(
+    PyAccrualIndex,
+    "AccrualIndex",
+    module = "finstack_quant.cashflows.accrual"
+);
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "accrued_interest_amount")]
 #[pyfunction]

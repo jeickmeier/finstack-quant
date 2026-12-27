@@ -83,8 +83,8 @@ def test_swap_gross_cash_net_markers_and_native_pv_use_separate_sources(market: 
     grid = build_periods("2024Q1..Q4").periods
     fig = Figure(figsize=(12, 4))
     cash, pv = fig.subplots(1, 2)
-    assert plots.cashflow_buckets(swap, grid, ax=cash) is cash
-    assert plots.cashflow_buckets(swap, grid, pv=True, ax=pv) is pv
+    assert swap.plot.buckets(grid, ax=cash) is cash
+    assert swap.plot.buckets(grid, pv=True, ax=pv) is pv
     payments = [(date.fromisoformat(r["date"]), Money(r["amount"], r["currency"])) for r in swap.flows]
     native_cash = aggregate_by_period(payments, grid).to_dict()
     native_pv = swap.native_pv_by_period(grid).to_dict()
@@ -108,13 +108,13 @@ def test_same_kind_opposite_signs_and_zero_cash_principal_markers() -> None:
     ]
     schedule = CashFlowSchedule.from_flows(rows, Notional.par(1000, "USD"), DayCount.ACT_360)
     grid = build_periods("2024Q1..Q4").periods
-    ax = plots.cashflow_buckets(schedule, grid, ax=Figure().subplots())
+    ax = schedule.plot.buckets(grid, ax=Figure().subplots())
     assert sorted(patch.get_height() for patch in ax.patches if isinstance(patch, Rectangle)) == [-20, 20]
     assert ax.patches[0].get_facecolor() == ax.patches[1].get_facecolor()
     assert sorted(ax.get_legend_handles_labels()[1]) == ["Fixed", "Net cash"]
     np.testing.assert_array_equal(ax.lines[-1].get_ydata(), [0.0])
     np.testing.assert_array_equal(ax.lines[-1].get_xdata(), [1])
-    profile = plots.cashflow_profile(schedule, ax=Figure().subplots())
+    profile = schedule.plot(ax=Figure().subplots())
     assert profile.get_legend_handles_labels()[1] == ["Fixed"]
     np.testing.assert_array_equal(profile.lines[0].get_ydata(), [m.amount for _, m in schedule.dated_flows()])
 
@@ -126,9 +126,9 @@ def test_currency_must_be_selected_for_both_cash_and_pv() -> None:
     for pv, expected in ((False, 10), (True, 9)):
         ax = Figure().subplots()
         with pytest.raises(ValueError, match=r"EUR.*USD"):
-            plots.cashflow_buckets(envelope, grid, pv=pv, ax=ax)
+            envelope.plot.buckets(grid, pv=pv, ax=ax)
         assert not ax.has_data()
-        plots.cashflow_buckets(envelope, grid, pv=pv, currency="EUR", ax=ax)
+        envelope.plot.buckets(grid, pv=pv, currency="EUR", ax=ax)
         assert isinstance(ax.patches[0], Rectangle)
         assert ax.patches[0].get_height() == expected
         assert ax.get_ylabel().endswith("(EUR)")
@@ -138,50 +138,50 @@ def test_fee_selection_excludes_principal_and_coupons(market: MarketContext) -> 
     facility = instrument_cashflows(RevolvingCredit.example(), market, _AS_OF, "discounting")
     grid = build_periods("2024Q1..Q2").periods
     kinds = ["facility_fee", "commitment_fee", "usage_fee"]
-    ax = plots.cashflow_buckets(facility, grid, kinds=kinds, ax=Figure().subplots())
+    ax = facility.plot.buckets(grid, kinds=kinds, ax=Figure().subplots())
     selected = [r for r in facility.flows if r["kind"] in kinds and r["date"] == "2024-04-01"]
     bars = [p for p in ax.patches if isinstance(p, Rectangle)]
     np.testing.assert_allclose([p.get_height() for p in bars], [r["amount"] for r in selected], rtol=1e-14)
     assert bars[1].get_y() == bars[0].get_height()
     np.testing.assert_array_equal(ax.lines[-1].get_xdata(), [1])
-    rates = plots.coupon_rates(facility, ax=Figure().subplots())
+    rates = facility.plot.coupon_rates(ax=Figure().subplots())
     assert rates.get_legend_handles_labels()[1] == ["Floating"]
 
 
 def test_payment_errors_leave_the_axes_empty(floating: CashFlowSchedule) -> None:
     grid = build_periods("2024Q1..Q4").periods
     ax = Figure().subplots()
-    with pytest.raises(ValueError, match="envelope"):
-        plots.cashflow_buckets(floating, grid, pv=True, ax=ax)
+    with pytest.raises(TypeError, match="pv"):
+        floating.plot.buckets(grid, pv=True, ax=ax)
     with pytest.raises(ValueError, match="kinds"):
-        plots.cashflow_buckets(floating, grid, kinds=["floating", "fee"], ax=ax)
+        floating.plot.buckets(grid, kinds=["floating", "fee"], ax=ax)
     with pytest.raises(ValueError, match="period"):
-        plots.cashflow_buckets(floating, [], ax=ax)
+        floating.plot.buckets([], ax=ax)
     with pytest.raises(ValueError, match="period"):
-        plots.cashflow_buckets(floating, build_periods("2030Q1..Q4").periods, ax=ax)
+        floating.plot.buckets(build_periods("2030Q1..Q4").periods, ax=ax)
     with pytest.raises(ValueError, match="non-overlapping"):
-        plots.cashflow_buckets(floating, [grid[0], grid[0]], ax=ax)
+        floating.plot.buckets([grid[0], grid[0]], ax=ax)
     assert not ax.has_data()
 
 
 def test_delayed_draw_tracks_closing_balances_including_tied_dates(market: MarketContext) -> None:
     loan = instrument_cashflows(TermLoan.example_floating_with_ddtl(), market, _AS_OF, "discounting")
     rows = [r for r in loan.flows if r.get("principal_date")]
-    ax = plots.outstanding_balance(loan, ax=Figure().subplots())
+    ax = loan.plot.outstanding_balance(ax=Figure().subplots())
     assert ax.lines[0].get_drawstyle() == "steps-post"
     assert rows[1]["principal_date"] == rows[2]["principal_date"]
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [date.fromisoformat(r["principal_date"]) for r in rows])
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [r["ending_balance"] for r in rows])
     swap = instrument_cashflows(InterestRateSwap.example(), market, _AS_OF, "discounting")
     with pytest.raises(ValueError, match="principal"):
-        plots.outstanding_balance(swap, ax=ax)
+        swap.plot.outstanding_balance(ax=ax)
 
 
 def test_coupon_reset_and_projection_coordinates(floating: CashFlowSchedule) -> None:
     fig = Figure(figsize=(12, 4))
     paid, reset, raw = fig.subplots(1, 3)
-    assert plots.coupon_rates(floating, ax=paid) is paid
-    assert plots.coupon_rates(floating, on_reset=True, ax=reset) is reset
+    assert floating.plot.coupon_rates(ax=paid) is paid
+    assert floating.plot.coupon_rates(on_reset=True, ax=reset) is reset
     observations = floating.get_meta().projected_fixings
     assert plots.projected_fixings(observations, rate=True, ax=raw) is raw
     assert isinstance(raw.yaxis.get_major_formatter(), PercentFormatter)
@@ -198,8 +198,8 @@ def test_coupon_reset_and_projection_coordinates(floating: CashFlowSchedule) -> 
 
 def test_swap_rates_exclude_fixed_leg_only_in_reset_view(market: MarketContext) -> None:
     swap = instrument_cashflows(InterestRateSwap.example(), market, _AS_OF, "discounting")
-    paid = plots.coupon_rates(swap, ax=Figure().subplots())
-    reset = plots.coupon_rates(swap, on_reset=True, ax=Figure().subplots())
+    paid = swap.plot.coupon_rates(ax=Figure().subplots())
+    reset = swap.plot.coupon_rates(on_reset=True, ax=Figure().subplots())
     assert sorted(paid.get_legend_handles_labels()[1]) == ["Fixed", "Floating", "Index"]
     assert sorted(reset.get_legend_handles_labels()[1]) == ["Floating", "Index"]
     fixed = next(line for line in paid.lines if line.get_label() == "Fixed")
@@ -232,9 +232,9 @@ def test_accrual_overlay_keeps_native_ex_coupon_rebate(floating: CashFlowSchedul
     ax = Figure().subplots()
     for invalid in ([], [days[1], days[0]], [days[0], days[0]]):
         with pytest.raises(ValueError, match="strictly increasing"):
-            plots.accrued_interest(regular, invalid, ax=ax)
-    assert plots.accrued_interest(regular, days, label="Standard", ax=ax) is ax
-    assert plots.accrued_interest(ex_coupon, days, label="Ex-coupon", ax=ax) is ax
+            regular.plot(invalid, ax=ax)
+    assert regular.plot(days, label="Standard", ax=ax) is ax
+    assert ex_coupon.plot(days, label="Ex-coupon", ax=ax) is ax
     assert ax.get_legend_handles_labels()[1] == ["Standard", "Ex-coupon"]
     regular_values, ex_values = (np.asarray(line.get_ydata()) for line in ax.lines[:2])
     assert regular_values[1] > 0 > ex_values[1]

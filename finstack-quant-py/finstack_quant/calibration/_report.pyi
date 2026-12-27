@@ -5,6 +5,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CalibrationReportPlots
 
 class QuoteQuality(_FactoryOnly):
     """Fit quality for one calibration quote.
@@ -413,6 +414,27 @@ class CalibrationReport(_FactoryOnly):
     True
 
     """
+
+    @property
+    def plot(self) -> CalibrationReportPlots:
+        """
+        Charts of this calibration report.
+
+        ``report.plot()`` ranks the quote residuals, and
+        ``report.plot.jacobian()`` maps quote sensitivities to the fitted parameters.
+        See :class:`~finstack_quant.reporting.accessors.CalibrationReportPlots`.
+
+        Returns
+        -------
+        CalibrationReportPlots
+            Chart helper bound to this calibration report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def success(self) -> bool:

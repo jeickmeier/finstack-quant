@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.risk._functions import RiskMeasure
+from finstack_quant.reporting.accessors import PositionRiskDecompositionPlots, RiskDecompositionPlots
 
 class FactorContribution(_FactoryOnly):
     """
@@ -726,6 +727,26 @@ class RiskDecomposition(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> RiskDecompositionPlots:
+        """
+        Charts of this decomposition.
+
+        ``risk.plot()`` ranks factor contributions, with any residual risk.
+        See :class:`~finstack_quant.reporting.accessors.RiskDecompositionPlots`.
+
+        Returns
+        -------
+        RiskDecompositionPlots
+            Chart helper bound to this decomposition.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 
@@ -1546,6 +1567,27 @@ class PositionRiskDecomposition(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> PositionRiskDecompositionPlots:
+        """
+        Charts of this decomposition.
+
+        ``decomposition.plot()`` compares component VaR and expected shortfall by
+        position.
+        See :class:`~finstack_quant.reporting.accessors.PositionRiskDecompositionPlots`.
+
+        Returns
+        -------
+        PositionRiskDecompositionPlots
+            Chart helper bound to this decomposition.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

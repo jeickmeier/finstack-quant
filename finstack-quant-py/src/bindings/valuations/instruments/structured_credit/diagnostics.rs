@@ -6,7 +6,7 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::date_to_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::SimulationDiagnostics;
@@ -41,6 +41,12 @@ impl PySimulationDiagnostics {
         )
     }
 }
+
+plot_accessor!(
+    PySimulationDiagnostics,
+    "SimulationDiagnostics",
+    module = "finstack_quant.valuations.instruments._structured_credit.diagnostics"
+);
 
 wire_methods!(
     PySimulationDiagnostics,

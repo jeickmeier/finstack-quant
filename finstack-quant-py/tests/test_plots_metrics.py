@@ -114,19 +114,19 @@ def test_all_registered_metric_keys_can_be_displayed_without_unit_inference() ->
 
 def test_bucket_chart_uses_only_composite_rows() -> None:
     mark = _mark()
-    ax = plots.metric_buckets(mark, "bucketed_dv01", ax=Figure().subplots())
+    ax = mark.plot.metric_buckets("bucketed_dv01", ax=Figure().subplots())
     expected = {" / ".join(parts): v for parts, v in mark.metric_series("bucketed_dv01")}
     actual = {label.get_text(): bar.get_width() for label, bar in zip(ax.get_yticklabels(), ax.patches, strict=True)}
     assert actual == expected
     assert list(map(abs, actual.values())) == sorted(map(abs, expected.values()))
     with pytest.raises(ValueError, match="coordinate"):
-        plots.metric_buckets(mark, "ytm", ax=ax)
+        mark.plot.metric_buckets("ytm", ax=ax)
 
 
 def test_carry_uses_the_reported_total_and_deducts_funding() -> None:
     # Quoted USD amounts. Both reports have $8 coupon, $1 price gain and $2 financing.
     funded = _reported({"coupon_income": 8, "pull_to_par": -0.5, "roll_down": 1.5, "funding_cost": 2, "carry_total": 7})
-    ax = plots.carry_bridge(funded, ax=Figure().subplots())
+    ax = funded.plot.carry_bridge(ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches] == [8, -0.5, 1.5, -2, 7]
     assert [p.get_y() for p in ax.patches] == [0, 8, 7.5, 9, 0]
     unsplit = _reported({
@@ -137,7 +137,7 @@ def test_carry_uses_the_reported_total_and_deducts_funding() -> None:
         "carry_total": 7,
         "carry_decomposition_degenerate": 1,
     })
-    ax = plots.carry_bridge(unsplit, ax=Figure().subplots())
+    ax = unsplit.plot.carry_bridge(ax=Figure().subplots())
     assert "Unsplit PV change" in [t.get_text() for t in ax.get_xticklabels()]
     assert [p.get_height() for p in ax.patches] == [8, 1, -2, 7]
     assert [p.get_y() for p in ax.patches] == [0, 8, 9, 0]

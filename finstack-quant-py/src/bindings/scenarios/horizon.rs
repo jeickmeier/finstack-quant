@@ -3,7 +3,9 @@
 use crate::bindings::attribution::{extract_attribution_method, pnl_attribution::PyPnlAttribution};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_instrument;
-use crate::bindings::macros::{py_getters, serde_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, scenarios_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 
@@ -141,6 +143,12 @@ impl PyHorizonResult {
         Ok(Self { inner })
     }
 }
+
+plot_accessor!(
+    PyHorizonResult,
+    "HorizonResult",
+    module = "finstack_quant.scenarios._horizon"
+);
 
 wire_methods!(
     PyHorizonResult,

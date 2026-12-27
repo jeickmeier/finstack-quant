@@ -11,6 +11,7 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.models import OptionMarketParams
+from finstack_quant.reporting.accessors import EquityOptionPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     EquityOptionParams,
@@ -162,6 +163,27 @@ class EquityOption(_FactoryOnly):
             If the instrument cannot enumerate its dependencies.
         """
         ...
+    @property
+    def plot(self) -> EquityOptionPlots:
+        """
+        Charts of this option.
+
+        ``option.plot.expiry_payoff()`` draws the gross payoff at expiry. There is no
+        main chart, so ``option.plot()`` raises ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.EquityOptionPlots`.
+
+        Returns
+        -------
+        EquityOptionPlots
+            Chart helper bound to this option.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

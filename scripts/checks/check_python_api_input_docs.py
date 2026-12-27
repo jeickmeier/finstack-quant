@@ -160,8 +160,12 @@ def callable_arguments(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str
 
 
 def is_public_callable(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Return whether one named callable is a documented public API entry."""
-    return node.name == "__init__" or not node.name.startswith("_")
+    """Return whether one named callable is a documented public API entry.
+
+    ``__call__`` counts because the main chart of a ``finstack_quant.reporting.accessors``
+    helper is its call, which users write as ``obj.plot(...)``.
+    """
+    return node.name in {"__init__", "__call__"} or not node.name.startswith("_")
 
 
 def is_section_heading(lines: list[str], index: int) -> bool:

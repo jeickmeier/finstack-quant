@@ -15,7 +15,6 @@ import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import (
     AssetPool,
     PoolAsset,
@@ -63,7 +62,7 @@ def test_concentration_truncation_keeps_full_pool_percentage_points() -> None:
         for i, (balance, industry) in enumerate([(15, "Retail"), (45, "Retail"), (30, None), (10, "Tech")])
     ]
     report = pool_report(AssetPool("POOL", "abs", "USD").with_assets([*assets]), "2025-01-01")
-    ax = plots.pool_concentration(report, top=2, ax=Figure().subplots())
+    ax = report.plot(top=2, ax=Figure().subplots())
     bars = ax.containers[0]
     assert isinstance(bars, BarContainer)
     assert [p.get_width() for p in bars.patches] == [60, 30]
@@ -72,7 +71,7 @@ def test_concentration_truncation_keeps_full_pool_percentage_points() -> None:
     assert isinstance(formatter, PercentFormatter)
     assert formatter.xmax == 100
     with pytest.raises(ValueError, match="positive"):
-        plots.pool_concentration(report, top=0, ax=ax)
+        report.plot(top=0, ax=ax)
 
 
 def test_pool_factor_overlays_and_credit_support_are_native_decimals(run: SimulationRun) -> None:
@@ -80,15 +79,15 @@ def test_pool_factor_overlays_and_credit_support_are_native_decimals(run: Simula
     left, right = figure.subplots(1, 2)
     periods = run.diagnostics.periods
     left.set_title("Collateral")
-    assert plots.pool_factor(run.diagnostics, label="Base", ax=left) is left
-    plots.pool_factor(run.diagnostics, label="Comparison", ax=left)
+    assert run.diagnostics.plot.pool_factor(label="Base", ax=left) is left
+    run.diagnostics.plot.pool_factor(label="Comparison", ax=left)
     assert left.get_title() == "Collateral"
     assert left.get_legend_handles_labels()[1] == ["Base", "Comparison"]
     np.testing.assert_array_equal(left.lines[0].get_ydata(), [row["pool_factor"] for row in periods])
     np.testing.assert_array_equal(
         left.lines[0].get_xdata(), np.asarray([p["payment_date"] for p in periods], dtype="datetime64[D]")
     )
-    plots.credit_enhancement(run.diagnostics, tranche_id="CLONOTES-A", ax=right)
+    run.diagnostics.plot.credit_enhancement(tranche_id="CLONOTES-A", ax=right)
     expected = [period["credit_enhancement"][0]["credit_enhancement"] for period in periods]
     assert expected[0] < 0
     np.testing.assert_array_equal(right.lines[-1].get_ydata(), expected)
@@ -101,16 +100,16 @@ def test_coverage_distinguishes_retired_claims_and_missing_tests(run: Simulation
     payload["periods"][1]["coverage_tests"][0].update(ratio=None, cushion=None, passing=True)
     payload["periods"][2]["coverage_tests"] = []
     diagnostics = SimulationDiagnostics.from_json(json.dumps(payload))
-    ax = plots.coverage_cushion(diagnostics, test_id="OC_A", ax=Figure().subplots())
+    ax = diagnostics.plot.coverage_cushion(test_id="OC_A", ax=Figure().subplots())
     values = np.asarray(ax.lines[-1].get_ydata())
     assert values[0] == run.diagnostics.periods[0]["coverage_tests"][0]["cushion"] < 0
     assert np.isnan(values[1:3]).all()
     assert ax.get_legend_handles_labels()[1] == ["OC_A"]
     empty = Figure().subplots()
     with pytest.raises(ValueError, match="test_id"):
-        plots.coverage_cushion(diagnostics, test_id="wrong", ax=empty)
+        diagnostics.plot.coverage_cushion(test_id="wrong", ax=empty)
     with pytest.raises(ValueError, match="tranche_id"):
-        plots.credit_enhancement(diagnostics, tranche_id="wrong", ax=empty)
+        diagnostics.plot.credit_enhancement(tranche_id="wrong", ax=empty)
     assert not empty.has_data()
     assert not empty.get_title()
 
@@ -118,7 +117,7 @@ def test_coverage_distinguishes_retired_claims_and_missing_tests(run: Simulation
 def test_waterfall_displays_diversion_once_and_separate_engine_total(run: SimulationRun) -> None:
     flow = run.diagnostics.periods[0]["waterfall"]
     assert flow["had_diversions"]
-    ax = plots.payment_waterfall(run.diagnostics, ax=Figure().subplots())
+    ax = run.diagnostics.plot.payment_waterfall(ax=Figure().subplots())
     assert ax.get_ylabel() == "Cash (USD m)"
     assert [t.get_text() for t in ax.get_xticklabels()] == [
         "Available",
@@ -132,11 +131,11 @@ def test_waterfall_displays_diversion_once_and_separate_engine_total(run: Simula
     assert bars.patches[-1].get_height() == float(flow["remaining_cash"]["amount"])
     assert bars.patches[-1].get_y() == 0
     with pytest.raises(ValueError, match="period"):
-        plots.payment_waterfall(run.diagnostics, period=-1, ax=ax)
+        run.diagnostics.plot.payment_waterfall(period=-1, ax=ax)
     payload = json.loads(run.diagnostics.to_json())
     payload["periods"][0]["waterfall"]["tier_allocations"][0][1]["currency"] = "CAD"
     with pytest.raises(ValueError, match="currency"):
-        plots.payment_waterfall(SimulationDiagnostics.from_json(json.dumps(payload)), ax=ax)
+        SimulationDiagnostics.from_json(json.dumps(payload)).plot.payment_waterfall(ax=ax)
 
 
 def test_waterfall_reconciles_reinvested_cash_to_retained_principal(
@@ -151,7 +150,7 @@ def test_waterfall_reconciles_reinvested_cash_to_retained_principal(
     retained = float(transfer["amount"]["amount"])
     assert retained > 0
 
-    ax = plots.payment_waterfall(diagnostics, ax=Figure().subplots())
+    ax = diagnostics.plot.payment_waterfall(ax=Figure().subplots())
     assert ax.get_xticklabels()[-2].get_text() == "Retained principal"
     bars = ax.containers[0]
     assert isinstance(bars, BarContainer)
@@ -164,7 +163,7 @@ def test_waterfall_reconciles_reinvested_cash_to_retained_principal(
 def test_tranche_cashflows_keep_actual_dates_and_paid_components(run: SimulationRun) -> None:
     flows = run.tranches["CLONOTES-A"]
     table = flows.to_arrow().to_dict()
-    ax = plots.tranche_cashflows(flows, ax=Figure().subplots())
+    ax = flows.plot(ax=Figure().subplots())
     assert "USD" in ax.get_ylabel()
     assert not isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     interest, principal = ax.containers
@@ -194,13 +193,13 @@ def test_tranche_scenario_grid_uses_selected_severity_and_coordinates(
     expected = {(c["cdr"], c["cpr"]): c[metric] for c in table.cells if c["severity"] == 0.6}
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="severity"):
-        plots.tranche_scenarios(table, ax=ax)
+        table.plot(ax=ax)
     payload = json.loads(table.to_json())
     payload["cells"].append(payload["cells"][0])
     with pytest.raises(ValueError, match="exactly one"):
-        plots.tranche_scenarios(ScenarioTable.from_json(json.dumps(payload)), severity=0.3, ax=ax)
+        ScenarioTable.from_json(json.dumps(payload)).plot(severity=0.3, ax=ax)
     assert not ax.has_data()
-    plots.tranche_scenarios(table, severity=0.6, metric=metric, ax=ax)
+    table.plot(severity=0.6, metric=metric, ax=ax)
     np.testing.assert_array_equal(ax.images[0].get_array(), [[expected[d, p] for p in cprs] for d in cdrs])
     assert [t.get_text() for t in ax.get_xticklabels()] == ["4%", "12%", "20%"]
     assert [t.get_text() for t in ax.get_yticklabels()] == ["1%", "3%"]

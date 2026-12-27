@@ -9,7 +9,8 @@ use crate::bindings::dataframe_utils::{
 use crate::bindings::extract::extract_scale;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::errors::{core_to_py, portfolio_to_py, type_error, value_error};
 use finstack_quant_core::wire::DecimalWire;
@@ -495,6 +496,12 @@ impl PyWeightAllocationSpec {
 pub struct PyWeightAllocationResult {
     pub(crate) inner: WeightAllocationResult,
 }
+
+plot_accessor!(
+    PyWeightAllocationResult,
+    "WeightAllocationResult",
+    module = "finstack_quant.portfolio._allocation"
+);
 
 wire_methods!(
     PyWeightAllocationResult,

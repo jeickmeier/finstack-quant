@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import BridgeChartPlots, VarianceReportPlots
 from finstack_quant.statements import StatementResult
 from finstack_quant.statements_analytics._analysis.config import ParameterSpec, ScenarioSet, SensitivityConfig
 
@@ -567,6 +568,27 @@ class VarianceReport(_FactoryOnly):
         ValueError
             If the value cannot be serialized to JSON.
         """
+    @property
+    def plot(self) -> VarianceReportPlots:
+        """
+        Charts of this report.
+
+        ``report.plot(metric)`` shows how one metric differs from the baseline in each
+        period.
+        See :class:`~finstack_quant.reporting.accessors.VarianceReportPlots`.
+
+        Returns
+        -------
+        VarianceReportPlots
+            Chart helper bound to this report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def baseline_label(self) -> str:
         """
@@ -1195,6 +1217,27 @@ class BridgeChart(_FactoryOnly):
         ValueError
             If the value cannot be serialized to JSON.
         """
+    @property
+    def plot(self) -> BridgeChartPlots:
+        """
+        Charts of this bridge.
+
+        ``bridge.plot()`` walks from the baseline to the comparison value driver by
+        driver.
+        See :class:`~finstack_quant.reporting.accessors.BridgeChartPlots`.
+
+        Returns
+        -------
+        BridgeChartPlots
+            Chart helper bound to this bridge.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def target_metric(self) -> str:
         """

@@ -4,7 +4,7 @@ use super::copula::PyCopulaSpec;
 use super::recovery::PyRecoverySpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
-use crate::bindings::macros::{py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, tabular_methods, wire_methods};
 use crate::bindings::matrix_input::extract_flat_or_square_matrix;
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, correlation_to_py};
@@ -276,6 +276,12 @@ tabular_methods!(
     module = "finstack_quant.models.correlation._matrix",
     table = to_table
 );
+plot_accessor!(
+    PyPortfolioLossResult,
+    "PortfolioLossResult",
+    module = "finstack_quant.models.correlation._matrix"
+);
+
 wire_methods!(
     PyPortfolioLossResult,
     PortfolioLossResult,

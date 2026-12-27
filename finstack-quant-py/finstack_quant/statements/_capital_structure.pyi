@@ -10,6 +10,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import CapitalStructureCashflowsPlots
 from finstack_quant._wire.statements import (
     DistributionGateSpec,
     EcfStepDownSpec,
@@ -1079,6 +1080,27 @@ class CapitalStructureCashflows(_FactoryOnly):
     []
 
     """
+
+    @property
+    def plot(self) -> CapitalStructureCashflowsPlots:
+        """
+        Charts of this result.
+
+        ``flows.plot()`` stacks each period's interest, principal and equity
+        distribution.
+        See :class:`~finstack_quant.reporting.accessors.CapitalStructureCashflowsPlots`.
+
+        Returns
+        -------
+        CapitalStructureCashflowsPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def instrument_ids(self) -> list[str]:

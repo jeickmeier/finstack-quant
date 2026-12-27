@@ -9,7 +9,9 @@ use pyo3::prelude::*;
 use super::helpers::{CurveOptions, extract_expiry_clock};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::extract_real_f64;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.fx_vol_surface", "FxDeltaVolSurface")]
@@ -125,6 +127,11 @@ impl PyFxDeltaVolSurface {
 }
 
 tabular_methods!(
+    PyFxDeltaVolSurface,
+    "FxDeltaVolSurface",
+    module = "finstack_quant.core.market_data._curves.fx_vol_surface"
+);
+plot_accessor!(
     PyFxDeltaVolSurface,
     "FxDeltaVolSurface",
     module = "finstack_quant.core.market_data._curves.fx_vol_surface"

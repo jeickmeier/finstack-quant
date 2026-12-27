@@ -15,6 +15,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.margin import FrtbSensitivities, ImCollateralResult, ImMethodology, NettingSetId, SimmSensitivities
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant.reporting.accessors import PortfolioMarginResultPlots
 from finstack_quant._wire.portfolio import (
     CalibrationQuoteCoordinate,
     CsrQuoteRisk,
@@ -486,6 +487,26 @@ class PortfolioMarginResult(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized.
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioMarginResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares initial and variation margin by netting set.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioMarginResultPlots`.
+
+        Returns
+        -------
+        PortfolioMarginResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

@@ -4,7 +4,9 @@
 //! (see `evaluator.rs`), mirroring Rust's `Evaluator::evaluate_monte_carlo`.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
 use finstack_quant_statements::evaluator::{
@@ -81,6 +83,12 @@ pub(crate) struct PyMonteCarloBreachResult {
     pub(crate) inner: RustMonteCarloBreachResult,
 }
 
+plot_accessor!(
+    PyMonteCarloBreachResult,
+    "MonteCarloBreachResult",
+    module = "finstack_quant.statements._monte_carlo"
+);
+
 wire_methods!(
     PyMonteCarloBreachResult,
     RustMonteCarloBreachResult,
@@ -140,6 +148,12 @@ crate::bindings::macros::tabular_methods!(
 pub(crate) struct PyMonteCarloResults {
     pub(crate) inner: RustMonteCarloResults,
 }
+
+plot_accessor!(
+    PyMonteCarloResults,
+    "MonteCarloResults",
+    module = "finstack_quant.statements._monte_carlo"
+);
 
 wire_methods!(
     PyMonteCarloResults,

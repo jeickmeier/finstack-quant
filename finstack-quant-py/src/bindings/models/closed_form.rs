@@ -28,7 +28,7 @@ use crate::bindings::json_bridge::{
     deserialize_json_with_context, extract_typed_or_serde, py_to_serde,
 };
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -71,6 +71,12 @@ pub(crate) struct PyOptionMarketParams {
 }
 
 serde_repr!(PyOptionMarketParams, "OptionMarketParams");
+plot_accessor!(
+    PyOptionMarketParams,
+    "OptionMarketParams",
+    module = "finstack_quant.models._closed_form"
+);
+
 wire_methods!(
     PyOptionMarketParams,
     OptionMarketParams,
@@ -337,6 +343,12 @@ impl PyDeltaHedgeLedger {
         )
     }
 }
+
+plot_accessor!(
+    PyDeltaHedgeLedger,
+    "DeltaHedgeLedger",
+    module = "finstack_quant.models._closed_form"
+);
 
 wire_methods!(
     PyDeltaHedgeLedger,

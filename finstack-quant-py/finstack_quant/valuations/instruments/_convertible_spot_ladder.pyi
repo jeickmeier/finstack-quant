@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import ConvertibleSpotLadderPlots
 from finstack_quant.valuations.instruments._convertible import ConvertibleBond
 
 class ConvertibleSpotRow(_FactoryOnly):
@@ -565,6 +566,26 @@ class ConvertibleSpotLadder(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> ConvertibleSpotLadderPlots:
+        """
+        Charts of this ladder.
+
+        ``ladder.plot()`` compares price, conversion value and bond floor.
+        See :class:`~finstack_quant.reporting.accessors.ConvertibleSpotLadderPlots`.
+
+        Returns
+        -------
+        ConvertibleSpotLadderPlots
+            Chart helper bound to this ladder.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def instrument_id(self) -> str:
         """

@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import InflationCurvePlots
 
 class InflationCurve:
     """
@@ -321,6 +322,26 @@ class InflationCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> InflationCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws annualized inflation from the base CPI.
+        See :class:`~finstack_quant.reporting.accessors.InflationCurvePlots`.
+
+        Returns
+        -------
+        InflationCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

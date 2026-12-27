@@ -12,6 +12,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.curve_fit._publish import PublishedCurve
 from finstack_quant.curve_fit._spec import ModelSpec
+from finstack_quant.reporting.accessors import DiagnosticsPlots
 
 class Diagnostics(_FactoryOnly):
     """
@@ -69,6 +70,26 @@ class Diagnostics(_FactoryOnly):
     >>> diagnostics == Diagnostics.from_json(diagnostics.to_json())
     True
     """
+
+    @property
+    def plot(self) -> DiagnosticsPlots:
+        """
+        Charts of this fit.
+
+        ``diagnostics.plot()`` compares row counts with effective sample sizes.
+        See :class:`~finstack_quant.reporting.accessors.DiagnosticsPlots`.
+
+        Returns
+        -------
+        DiagnosticsPlots
+            Chart helper bound to this fit.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def cohorts(self) -> list[dict[str, Any]]:

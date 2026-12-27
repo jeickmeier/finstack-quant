@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, DiscountCurve, TimeOrDate
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import PriceCurvePlots
 
 class PriceCurve:
     """
@@ -447,6 +448,26 @@ class PriceCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> PriceCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws the forward strip.
+        See :class:`~finstack_quant.reporting.accessors.PriceCurvePlots`.
+
+        Returns
+        -------
+        PriceCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

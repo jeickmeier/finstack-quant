@@ -15,7 +15,8 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from ._pricing import _WF_FIELD, _WF_TAIL, _attribution_note
+from ._accessor import _ObjectPlots
+from ._attribution import _WF_FIELD, _WF_TAIL, _attribution_note
 from ._style import (
     _INK,
     _MUTED,
@@ -43,70 +44,13 @@ if TYPE_CHECKING:
 _ZERO_RETURN = 1e-12
 
 
-def tornado(
-    report: DcfShockReport | Sequence[TornadoEntry], *, unit: str | None = None, ax: Axes | None = None
+def _driver_bars(
+    rows: list[tuple[str, float | None, float | None]], label: str, factor: float, ax: Axes | None
 ) -> Axes:
-    """Compare signed target changes at low and high input levels in engine ranking order.
-
-    Parameters
-    ----------
-    report : DcfShockReport or sequence of TornadoEntry
-        DCF repricings or generate_tornado_entries output. Each bar starts
-        at the baseline and ends at the signed change. Low inputs can have
-        a positive effect. Unpriced endpoints are marked N/A. Inspect the
-        DCF report's reason column for details.
-    unit : str or None
-        Horizontal axis label, for example "Change in EBITDA (USD)".
-        Defaults to the change in EV with its currency for DCF reports
-        and "Change from baseline" for statements. A supplied label keeps
-        the ticks in its units.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Paired horizontal bars with one row per driver, preserving
-        same-direction impacts and gaps where a level cannot be priced.
-        Ticks carry thousands separators. Without unit, DCF changes from one
-        million read in millions or billions, as the axis label states.
-
-    Raises:
-    ------
-    ValueError
-        If there are no parameter rows or a DCF change has the wrong currency.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.statements_analytics import TornadoEntry
-    >>> row = TornadoEntry.from_json('{"parameter_id":"cost","downside":5,"upside":-2}')
-    >>> ax = plots.tornado([row], ax=Figure().subplots())
-    >>> [float(p.get_width()) for p in ax.patches]
-    [5.0, -2.0]
-    """
-    from finstack_quant.statements_analytics import DcfShockReport
-
-    rows: list[tuple[str, float | None, float | None]] = []
-    if isinstance(report, DcfShockReport):
-        currency = report.baseline_enterprise_value.currency
-        for pair in report.pairs:
-            low, high = pair.low.change, pair.high.change
-            if any(change.currency != currency for change in (low, high) if change is not None):
-                raise ValueError("DCF changes must use the baseline currency.")
-            rows.append((pair.parameter_id, None if low is None else low.amount, None if high is None else high.amount))
-        factor, suffix = (1.0, "") if unit else _scale(v for row in rows for v in row[1:] if v is not None)
-        label = f"Change in EV ({currency}{suffix})"
-    else:
-        rows = [(row.parameter_id, row.downside, row.upside) for row in report]
-        factor, label = 1.0, "Change from baseline"
     if not rows:
         raise ValueError("No driver sensitivities to plot.")
-    ax = _axes(ax, title="Driver sensitivity", xlabel=unit or label, ylabel="", grid="x")
-    factor = _money_axis(ax, factor, axis="x")
+    ax = _axes(ax, title="Driver sensitivity", xlabel=label, ylabel="", grid="x")
+    _money_axis(ax, factor, axis="x")
     ax.axvline(0, color=_MUTED, linewidth=0.85)
     for side, offset, name in ((1, -0.19, "Low input"), (2, 0.19, "High input")):
         positions, values = [], []
@@ -132,6 +76,118 @@ def tornado(
     return ax
 
 
+def tornado(entries: Sequence[TornadoEntry], *, unit: str | None = None, ax: Axes | None = None) -> Axes:
+    """Compare signed target changes at low and high input levels in engine ranking order.
+
+    A single DCF shock report draws its own chart with ``report.plot()``.
+
+    Parameters
+    ----------
+    entries : sequence of TornadoEntry
+        Output of generate_tornado_entries. Each bar starts at the baseline and
+        ends at the signed change. Low inputs can have a positive effect.
+    unit : str or None
+        Horizontal axis label, for example "Change in EBITDA (USD)". Defaults to
+        "Change from baseline". Ticks stay in the entries' units.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Paired horizontal bars with one row per driver, preserving
+        same-direction impacts. Ticks carry thousands separators.
+
+    Raises:
+    ------
+    ValueError
+        If there are no entries.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements_analytics import TornadoEntry
+    >>> row = TornadoEntry.from_json('{"parameter_id":"cost","downside":5,"upside":-2}')
+    >>> ax = plots.tornado([row], ax=Figure().subplots())
+    >>> [float(p.get_width()) for p in ax.patches]
+    [5.0, -2.0]
+    """
+    return _driver_bars(
+        [(row.parameter_id, row.downside, row.upside) for row in entries], unit or "Change from baseline", 1.0, ax
+    )
+
+
+class DcfShockReportPlots(_ObjectPlots):
+    """Charts of a ``DcfShockReport``, reached as ``report.plot``.
+
+    ``report.plot()`` compares the change in enterprise value at each shocked
+    input.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.statements_analytics import DcfShockReport
+    >>> report = DcfShockReport.from_json(
+    ...     '{"baseline_enterprise_value":{"amount":"100","currency":"USD"},"pairs":[{"parameter_id":"wacc",'
+    ...     '"low":{"status":"priced","level":0.09,"enterprise_value":{"amount":"120","currency":"USD"},'
+    ...     '"change":{"amount":"20","currency":"USD"}},'
+    ...     '"high":{"status":"priced","level":0.11,"enterprise_value":{"amount":"85","currency":"USD"},'
+    ...     '"change":{"amount":"-15","currency":"USD"}}}]}'
+    ... )
+    >>> ax = report.plot(ax=Figure().subplots())
+    >>> [float(bar.get_width()) for bar in ax.patches], ax.get_xlabel()
+    ([20.0, -15.0], 'Change in EV (USD)')
+    """
+
+    __slots__ = ()
+    _obj: DcfShockReport
+
+    def __call__(self, *, unit: str | None = None, ax: Axes | None = None) -> Axes:
+        """Compare signed enterprise value changes at low and high input levels in engine ranking order.
+
+        Each bar starts at the baseline and ends at the signed change. Low inputs
+        can have a positive effect. Unpriced endpoints are marked N/A. Inspect the
+        report's reason column for details.
+
+        Parameters
+        ----------
+        unit : str or None
+            Horizontal axis label, for example "Change in EV (USD m)" for a model
+            entered in millions. Keeps the ticks unscaled. Defaults to the change
+            in EV with its currency.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Paired horizontal bars with one row per driver, preserving
+            same-direction impacts and gaps where a level cannot be priced.
+            Ticks carry thousands separators. Without unit, changes from one
+            million read in millions or billions, as the axis label states.
+
+        Raises:
+        ------
+        ValueError
+            If there are no parameter rows or a change has the wrong currency.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        report = self._obj
+        currency = report.baseline_enterprise_value.currency
+        rows: list[tuple[str, float | None, float | None]] = []
+        for pair in report.pairs:
+            low, high = pair.low.change, pair.high.change
+            if any(change.currency != currency for change in (low, high) if change is not None):
+                raise ValueError("DCF changes must use the baseline currency.")
+            rows.append((pair.parameter_id, None if low is None else low.amount, None if high is None else high.amount))
+        factor, suffix = (1.0, "") if unit else _scale(v for row in rows for v in row[1:] if v is not None)
+        return _driver_bars(rows, unit or f"Change in EV ({currency}{suffix})", factor, ax)
+
+
 def _scenario_label(item: ScenarioPnlBatchItem) -> str:
     """Distinguish an unmatched shock from a clean zero P&L."""
     kinds = dict.fromkeys(warning["kind"] for warning in item.report.warnings)
@@ -139,27 +195,123 @@ def _scenario_label(item: ScenarioPnlBatchItem) -> str:
     return "\n".join([item.scenario_name or item.scenario_id, *notes])
 
 
+def _scenario_bars(
+    ax: Axes | None,
+    rows: Sequence[tuple[str, float]],
+    *,
+    title: str,
+    name: str,
+    currency: str | None,
+    ylabel: str,
+) -> Axes:
+    """Draw one signed bar per row. A currency scales the ticks and joins the axis label."""
+    values = [value for _, value in rows]
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Scenario values must be finite.")
+    factor, suffix = (1.0, "") if currency is None else _scale(values)
+    xlabel = name if currency is None else f"{name} ({currency}{suffix})"
+    ax = _axes(ax, title=title, xlabel=xlabel, ylabel=ylabel, grid="x")
+    factor = _money_axis(ax, factor, axis="x")
+    bars = ax.barh(range(len(rows)), values, height=0.62, color=_sign_colors(values, losses=True))
+    if len(rows) <= 10:
+        ax.bar_label(
+            bars,
+            labels=[_amount(v, sign=True, factor=factor) if v else "0" for v in values],
+            padding=4,
+            color=_INK,
+            fontfamily=_font(mono=True),
+            fontsize=9,
+        )
+        ax.margins(x=0.18)
+    if len(rows) == 1:
+        ax.margins(y=1)
+    ax.set_yticks(range(len(rows)), [label for label, _ in rows])
+    ax.yaxis.set_inverted(True)
+    ax.axvline(0, color=_MUTED, linewidth=0.85)
+    return ax
+
+
+class ScenarioPnlPlots(_ObjectPlots):
+    """Charts of a ``ScenarioPnl``, reached as ``pnl.plot``.
+
+    ``pnl.plot()`` splits one scenario's P&L by position. To compare several
+    scenarios use ``plots.scenario_comparison``.
+
+    Examples:
+    --------
+    >>> import json
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.portfolio import ScenarioPnl
+    >>> def usd(amount):
+    ...     return {"amount": amount, "currency": "USD"}
+    >>> doc = {"total": usd("-3"), "by_position": {"Bond": usd("-5"), "Swap": usd("2")}, "base_value": usd("100")}
+    >>> ax = ScenarioPnl.from_json(json.dumps(doc)).plot(ax=Figure().subplots())
+    >>> [float(bar.get_width()) for bar in ax.patches]
+    [-5.0, 2.0]
+    """
+
+    __slots__ = ()
+    _obj: ScenarioPnl
+
+    def __call__(self, *, unit: str | None = None, ylabel: str = "Position", ax: Axes | None = None) -> Axes:
+        """Compare one scenario's P&L across positions.
+
+        Bars come from ``by_position`` in the result's order.
+
+        Parameters
+        ----------
+        unit : str or None
+            Whole horizontal axis label. Supplying it keeps the ticks unscaled.
+            Defaults to "P&L" with the base currency.
+        ylabel : str
+            Vertical axis label naming what the rows are. Pass "" for none.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Signed horizontal bars with a zero reference line. Ticks and bar labels
+            carry thousands separators. Without unit, P&L from one million reads in
+            millions or billions, as the axis label states; the bars stay in currency
+            units.
+
+        Raises:
+        ------
+        ValueError
+            If the result has no positions or a nonfinite amount.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        pnl = self._obj
+        rows = list(pnl.by_position.items())
+        if not rows:
+            raise ValueError("No positions in this scenario.")
+        currency = pnl.currency if unit is None else None
+        return _scenario_bars(ax, rows, title="P&L by position", name=unit or "P&L", currency=currency, ylabel=ylabel)
+
+
 def scenario_comparison(
-    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem] | ScenarioPnl,
+    scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem],
     *,
     unit: str | None = None,
     currency: str | None = None,
-    ylabel: str | None = None,
+    ylabel: str = "Scenario",
     ax: Axes | None = None,
 ) -> Axes:
-    """Compare a scalar metric or full portfolio P&L across named scenarios, or one scenario's P&L by position.
+    """Compare a scalar metric or full portfolio P&L across named scenarios.
+
+    For one scenario's P&L by position use ``ScenarioPnl.plot()``.
 
     Parameters
     ----------
-    scenarios : mapping, sequence of ScenarioPnlBatchItem, or ScenarioPnl
+    scenarios : mapping or sequence of ScenarioPnlBatchItem
         Scenario labels mapped to finite metric levels in common units or to
         ScenarioPnl objects. A batch from portfolio.scenario_pnl labels each
         row by the scenario's name, or by its ID when it has no name, and
         keeps the original order, including repeated labels.
         Each affected batch row lists the warning kinds from the application
         report. A zero with an unmatched target can reflect an unapplied shock.
-        A single ScenarioPnl draws one bar per position from its
-        ``by_position`` breakdown, in the result's order.
     unit : str or None
         Horizontal axis label. Without ``currency`` it is the whole label in
         supplied units and keeps the ticks unscaled. Defaults to "Value" for
@@ -170,10 +322,9 @@ def scenario_comparison(
         as ``"USD"``. Ticks and bar labels then read in millions or billions
         from one million and the label reads ``"<unit> (USD m)"``. Ignored
         for ScenarioPnl inputs, which carry their own currency.
-    ylabel : str or None
-        Vertical axis label naming what the rows are. Defaults to
-        "Position" for a single ScenarioPnl and "Scenario" otherwise; pass
-        "" for none.
+    ylabel : str
+        Vertical axis label naming what the rows are. Defaults to "Scenario";
+        pass "" for none.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -191,7 +342,8 @@ def scenario_comparison(
         For an empty comparison, nonfinite values, mixed currencies or
         a mix of scalar levels and P&L results.
     TypeError
-        If a sequence contains an unlabeled result or a mapping lacks a numeric value.
+        If the input is neither a mapping nor a sequence of labeled batch items,
+        or a mapping value is not a number or ScenarioPnl.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -207,12 +359,7 @@ def scenario_comparison(
     from finstack_quant.portfolio import ScenarioPnl, ScenarioPnlBatchItem
 
     items: list[tuple[str, float | ScenarioPnl]]
-    title = "Scenario comparison"
-    if isinstance(scenarios, ScenarioPnl):
-        items = list(scenarios.by_position.items())
-        currency, title = scenarios.currency, "P&L by position"
-        ylabel = "Position" if ylabel is None else ylabel
-    elif isinstance(scenarios, Mapping):
+    if isinstance(scenarios, Mapping):
         items = []
         for label, value in scenarios.items():
             if not isinstance(label, str) or not isinstance(value, float | int | ScenarioPnl):
@@ -228,111 +375,96 @@ def scenario_comparison(
     if len(results) != 1:
         raise ValueError("Supply one base currency or only scalar metric values.")
     pnl = results.pop()
-    values = [item.total if isinstance(item, ScenarioPnl) else item for _, item in items]
-    if not all(isfinite(value) for value in values):
-        raise ValueError("Scenario values must be finite.")
-    if pnl is not None or isinstance(scenarios, ScenarioPnl):
-        currency = pnl or currency
-        name, amounts = "P&L", unit is None
-    else:
-        name, amounts = unit or "Value", currency is not None
-    factor, suffix = _scale(values) if amounts else (1.0, "")
-    label = f"{name} ({currency}{suffix})" if amounts else (unit or name)
-    ax = _axes(ax, title=title, xlabel=label, ylabel="Scenario" if ylabel is None else ylabel, grid="x")
-    factor = _money_axis(ax, factor, axis="x")
-    bars = ax.barh(range(len(items)), values, height=0.62, color=_sign_colors(values, losses=True))
-    if len(items) <= 10:
-        ax.bar_label(
-            bars,
-            labels=[_amount(v, sign=True, factor=factor) if v else "0" for v in values],
-            padding=4,
-            color=_INK,
-            fontfamily=_font(mono=True),
-            fontsize=9,
-        )
-        ax.margins(x=0.18)
-    if len(items) == 1:
-        ax.margins(y=1)
-    ax.set_yticks(range(len(items)), [name for name, _ in items])
-    ax.yaxis.set_inverted(True)
-    ax.axvline(0, color=_MUTED, linewidth=0.85)
-    return ax
+    if pnl is not None:
+        currency = pnl if unit is None else None
+    rows = [(label, item.total if isinstance(item, ScenarioPnl) else item) for label, item in items]
+    name = unit or ("Value" if pnl is None else "P&L")
+    return _scenario_bars(ax, rows, title="Scenario comparison", name=name, currency=currency, ylabel=ylabel)
 
 
-def forecast_fan(
-    result: MonteCarloResults,
-    metric: str,
-    *,
-    bounds: tuple[float, float] = (0.05, 0.95),
-    unit: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Show the median and a pointwise Monte Carlo band by forecast period.
+class MonteCarloResultsPlots(_ObjectPlots):
+    """Charts of a ``MonteCarloResults``, reached as ``results.plot``.
 
-    Parameters
-    ----------
-    result : MonteCarloResults
-        Complete simulation returned by Evaluator.evaluate_monte_carlo.
-        The simulation must include the median and both selected probabilities.
-    metric : str
-        A simulated statement node identifier, for example "ebitda".
-    bounds : tuple of float
-        Two configured probabilities in [0, 1] bracketing 0.5. The default
-        (0.05, 0.95) displays the 5th to 95th percentiles. No interpolation.
-    unit : str or None
-        Vertical axis label. Defaults to the metric identifier. Probabilities
-        on the legend refer to percentiles, while amounts retain native units.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Forecast median and shaded interval, or one vertical interval for a
-        single period. Successive medians need not belong to the same path.
-
-    Raises:
-    ------
-    ValueError
-        For invalid bounds, incomplete samples, no periods, or any unavailable
-        metric, percentile or period.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``results.plot(metric)`` shows the median forecast with a percentile band.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.statements import Evaluator, ModelBuilder, MonteCarloConfig
     >>> model = ModelBuilder("plan").periods("2025..2025").value("volume", [("2025", 10.0)]).build()
     >>> result = Evaluator().evaluate_monte_carlo(model, MonteCarloConfig(8, 1, ["volume"]))
-    >>> plots.forecast_fan(result, "volume", ax=Figure().subplots()).get_ylabel()
+    >>> result.plot("volume", ax=Figure().subplots()).get_ylabel()
     'volume'
     """
-    low, high = bounds
-    if not 0 <= low < 0.5 < high <= 1:
-        raise ValueError("Select probabilities bracketing the median in [0, 1].")
-    periods = result.forecast_periods
-    if not periods or result.incomplete is not None:
-        raise ValueError("A forecast fan requires complete simulation paths and at least one forecast period.")
-    curves = []
-    for probability in (low, 0.5, high):
-        curve = result.percentile_by_period(metric, probability)
-        if curve is None or any(period not in curve for period in periods):
-            raise ValueError(f"Missing {metric} percentile {probability:g} for one or more forecast periods.")
-        curves.append([curve[period] for period in periods])
-    lower, median, upper = curves
-    ax = _axes(ax, title=f"Forecast distribution · {metric}", xlabel="Forecast period", ylabel=unit or metric)
-    x = range(len(periods))
-    (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{metric} · median")
-    band = f"P{low * 100:g} to P{high * 100:g}"
-    if len(periods) == 1:
-        ax.vlines(x, lower, upper, color=line.get_color(), label=band)
-    else:
-        ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.2, label=band)
-    _period_ticks(ax, periods)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: MonteCarloResults
+
+    def __call__(
+        self,
+        metric: str,
+        *,
+        bounds: tuple[float, float] = (0.05, 0.95),
+        unit: str | None = None,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Show the median and a pointwise Monte Carlo band by forecast period.
+
+        The simulation must be complete and include the median and both selected
+        probabilities.
+
+        Parameters
+        ----------
+        metric : str
+            A simulated statement node identifier, for example "ebitda".
+        bounds : tuple of float
+            Two configured probabilities in [0, 1] bracketing 0.5. The default
+            (0.05, 0.95) displays the 5th to 95th percentiles. No interpolation.
+        unit : str or None
+            Vertical axis label. Defaults to the metric identifier. Probabilities
+            on the legend refer to percentiles, while amounts retain native units.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Forecast median and shaded interval, or one vertical interval for a
+            single period. Successive medians need not belong to the same path.
+
+        Raises:
+        ------
+        ValueError
+            For invalid bounds, incomplete samples, no periods, or any unavailable
+            metric, percentile or period.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        low, high = bounds
+        if not 0 <= low < 0.5 < high <= 1:
+            raise ValueError("Select probabilities bracketing the median in [0, 1].")
+        periods = result.forecast_periods
+        if not periods or result.incomplete is not None:
+            raise ValueError("A forecast fan requires complete simulation paths and at least one forecast period.")
+        curves = []
+        for probability in (low, 0.5, high):
+            curve = result.percentile_by_period(metric, probability)
+            if curve is None or any(period not in curve for period in periods):
+                raise ValueError(f"Missing {metric} percentile {probability:g} for one or more forecast periods.")
+            curves.append([curve[period] for period in periods])
+        lower, median, upper = curves
+        ax = _axes(ax, title=f"Forecast distribution · {metric}", xlabel="Forecast period", ylabel=unit or metric)
+        x = range(len(periods))
+        (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{metric} · median")
+        band = f"P{low * 100:g} to P{high * 100:g}"
+        if len(periods) == 1:
+            ax.vlines(x, lower, upper, color=line.get_color(), label=band)
+        else:
+            ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.2, label=band)
+        _period_ticks(ax, periods)
+        _legend(ax)
+        return ax
 
 
 def quantile_fan(
@@ -460,91 +592,78 @@ def quantile_fan(
     return ax
 
 
-def variance_bridge(bridge: BridgeChart, *, unit: str = "Value", ax: Axes | None = None) -> Axes:
-    """Reconcile a baseline and comparison value with the engine's raw driver deltas.
+class BridgeChartPlots(_ObjectPlots):
+    """Charts of a ``BridgeChart``, reached as ``bridge.plot``.
 
-    Parameters
-    ----------
-    bridge : BridgeChart
-        Result of statements_analytics.variance_bridge. Choose drivers with
-        the same units as the target. The engine reports raw driver changes
-        and leaves the unexplained gap as an explicit step.
-    unit : str
-        Vertical axis label, default "Value". The chart preserves supplied amounts.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Waterfall from baseline to the reported comparison value with
-        driver steps in source order and any nonzero residual.
-
-    Raises:
-    ------
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``bridge.plot()`` walks from the baseline to the comparison value driver by
+    driver.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.statements_analytics import BridgeChart
     >>> result = BridgeChart.from_json(
     ...     '{"target_metric":"profit","period":"2025Q1","baseline_label":"Base","comparison_label":"Plan",'
     ...     '"baseline_value":10,"comparison_value":13,"steps":[{"driver":"revenue","contribution":4}],"unexplained":-1}'
     ... )
-    >>> len(plots.variance_bridge(result, ax=Figure().subplots()).patches)
+    >>> len(result.plot(ax=Figure().subplots()).patches)
     4
     """
-    steps = bridge.steps
-    labels = [bridge.baseline_label, *(step.driver for step in steps)]
-    values = [bridge.baseline_value, *(step.contribution for step in steps)]
-    if bridge.unexplained:
-        labels.append("Unexplained")
-        values.append(bridge.unexplained)
-    ax = _axes(ax, title=f"Variance · {bridge.target_metric} · {bridge.period}", xlabel="", ylabel=unit)
-    return _waterfall(
-        ax, labels, values, (bridge.comparison_label, bridge.comparison_value), opening=True, annotate=len(values) <= 6
-    )
+
+    __slots__ = ()
+    _obj: BridgeChart
+
+    def __call__(self, *, unit: str = "Value", ax: Axes | None = None) -> Axes:
+        """Reconcile a baseline and comparison value with the engine's raw driver deltas.
+
+        Choose drivers with the same units as the target. The engine reports raw driver
+        changes and leaves the unexplained gap as an explicit step.
+
+        Parameters
+        ----------
+        unit : str
+            Vertical axis label, default "Value". The chart preserves supplied amounts.
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Waterfall from baseline to the reported comparison value with
+            driver steps in source order and any nonzero residual.
+
+        Raises:
+        ------
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        bridge = self._obj
+        steps = bridge.steps
+        labels = [bridge.baseline_label, *(step.driver for step in steps)]
+        values = [bridge.baseline_value, *(step.contribution for step in steps)]
+        if bridge.unexplained:
+            labels.append("Unexplained")
+            values.append(bridge.unexplained)
+        ax = _axes(ax, title=f"Variance · {bridge.target_metric} · {bridge.period}", xlabel="", ylabel=unit)
+        return _waterfall(
+            ax,
+            labels,
+            values,
+            (bridge.comparison_label, bridge.comparison_value),
+            opening=True,
+            annotate=len(values) <= 6,
+        )
 
 
-def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
-    """Inspect every nonzero attribution bucket against the total holding-period return.
+class HorizonResultPlots(_ObjectPlots):
+    """Charts of a ``HorizonResult``, reached as ``result.plot``.
 
-    Parameters
-    ----------
-    result : HorizonResult
-        Output of scenarios.compute_horizon_return. Each bar is one
-        attribution bucket's P&L as a decimal return on the opening value:
-        the factors, FX translation, cross-factor and the residual, so the
-        bars add up to the total. Inspect result.attribution for details.
-    ax : Axes or None
-        Destination axes. Omit to create a figure.
-
-    Returns:
-    -------
-    Axes
-        Signed bucket and total returns on a percentage scale, without
-        annualization. The total bar uses the engine's independent result.
-        A bucket whose return is within 1e-12 of zero (round-off, under one
-        cent per 10 billion of opening value) is left out, so a carry-only
-        roll draws no empty rates or credit category.
-        A note flags invalid attribution or an out-of-tolerance residual.
-
-    Raises:
-    ------
-    ValueError
-        If attribution currencies differ or the total return is undefined,
-        for example on a nonpositive opening value.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    ``result.plot()`` splits the holding-period return by attribution bucket.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import MarketContext, DiscountCurve
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec, compute_horizon_return
     >>> from finstack_quant.valuations.instruments import Bond
     >>> bond = Bond.example()
@@ -552,30 +671,65 @@ def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
     >>> market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     >>> op = OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, 25)
     >>> result = compute_horizon_return(bond, market, day, ScenarioSpec("up", [op]))
-    >>> plots.horizon_returns(result, ax=Figure().subplots()).get_ylabel()
+    >>> result.plot(ax=Figure().subplots()).get_ylabel()
     'Return'
     """
-    attribution = result.attribution
-    attribution.validate_currencies()
-    if not isfinite(result.total_return):
-        raise ValueError("Undefined holding-period return. Check initial value and currency.")
-    amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
-    labels, values = [], []
-    for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
-        contribution = amounts[field] / result.initial_value
-        if abs(contribution) > _ZERO_RETURN:
-            labels.append(label)
-            values.append(contribution)
-    title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
-    ax = _axes(ax, title=title, xlabel="", ylabel="Return")
-    _attribution_note(ax, attribution)
-    colors = _sign_colors(values, losses=True)
-    x = range(len(values) + 1)
-    ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
-    ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
-    ax.axhline(0, color=_MUTED, linewidth=0.85)
-    _percent(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: HorizonResult
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Inspect every nonzero attribution bucket against the total holding-period return.
+
+        Each bar is one attribution bucket's P&L as a decimal return on the opening
+        value: the factors, FX translation, cross-factor and the residual, so the bars
+        add up to the total. Inspect ``result.attribution`` for details.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Destination axes. Omit to create a figure.
+
+        Returns:
+        -------
+        Axes
+            Signed bucket and total returns on a percentage scale, without
+            annualization. The total bar uses the engine's independent result.
+            A bucket whose return is within 1e-12 of zero (round-off, under one
+            cent per 10 billion of opening value) is left out, so a carry-only
+            roll draws no empty rates or credit category.
+            A note flags invalid attribution or an out-of-tolerance residual.
+
+        Raises:
+        ------
+        ValueError
+            If attribution currencies differ or the total return is undefined,
+            for example on a nonpositive opening value.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        attribution = result.attribution
+        attribution.validate_currencies()
+        if not isfinite(result.total_return):
+            raise ValueError("Undefined holding-period return. Check initial value and currency.")
+        amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
+        labels, values = [], []
+        for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
+            contribution = amounts[field] / result.initial_value
+            if abs(contribution) > _ZERO_RETURN:
+                labels.append(label)
+                values.append(contribution)
+        title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"
+        ax = _axes(ax, title=title, xlabel="", ylabel="Return")
+        _attribution_note(ax, attribution)
+        colors = _sign_colors(values, losses=True)
+        x = range(len(values) + 1)
+        ax.bar(x, [*values, result.total_return], color=[*colors, _INK], width=0.62)
+        ax.set_xticks(x, [*labels, "Total"], rotation=30, ha="right", rotation_mode="anchor")
+        ax.axhline(0, color=_MUTED, linewidth=0.85)
+        _percent(ax)
+        return ax
 
 
 def horizon_sweep(

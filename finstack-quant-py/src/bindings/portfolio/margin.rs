@@ -9,7 +9,8 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::margin::im::PySimmSensitivities;
 use crate::bindings::margin::types::{PyImCollateralResult, PyImMethodology, PyNettingSetId};
@@ -115,6 +116,12 @@ tabular_methods!(
 pub struct PyPortfolioMarginResult {
     pub(crate) inner: PortfolioMarginResult,
 }
+
+plot_accessor!(
+    PyPortfolioMarginResult,
+    "PortfolioMarginResult",
+    module = "finstack_quant.portfolio._margin"
+);
 
 wire_methods!(
     PyPortfolioMarginResult,

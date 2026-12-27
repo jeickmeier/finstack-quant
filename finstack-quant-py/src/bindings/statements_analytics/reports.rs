@@ -7,7 +7,9 @@
 //! implementation.
 
 use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::bindings::statements::parse_period_id;
 use crate::errors::core_to_py;
@@ -93,6 +95,12 @@ py_getters!(PyCreditAssessment("CreditAssessment", module = "finstack_quant.stat
         .map(|inner| PyCreditAssessmentPoint { inner })
         .collect();
 });
+
+plot_accessor!(
+    PyCreditAssessment,
+    "CreditAssessment",
+    module = "finstack_quant.statements_analytics._reports"
+);
 
 wire_methods!(
     PyCreditAssessment,

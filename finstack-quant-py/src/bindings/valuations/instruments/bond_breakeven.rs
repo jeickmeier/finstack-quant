@@ -56,6 +56,12 @@ pub struct PyBondBreakevenLadder {
     inner: BondBreakevenLadder,
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyBondBreakevenLadder,
+    "BondBreakevenLadder",
+    module = "finstack_quant.valuations.instruments._bond_breakeven"
+);
+
 crate::bindings::macros::wire_methods!(
     PyBondBreakevenLadder,
     BondBreakevenLadder,

@@ -5,7 +5,8 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::errors::{core_to_py, portfolio_to_py};
@@ -63,6 +64,12 @@ impl PyPortfolioCashflows {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyPortfolioCashflows,
+    "PortfolioCashflows",
+    module = "finstack_quant.portfolio._cashflows"
+);
 
 wire_methods!(
     PyPortfolioCashflows,

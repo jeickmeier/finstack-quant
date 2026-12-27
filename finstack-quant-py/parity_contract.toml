@@ -2078,204 +2078,174 @@ public = []
 note = "Pure-Python notebook presentation of engine results as charts and styled tables."
 
 [crates.reporting.modules]
+accessors = { python = "finstack_quant.reporting.accessors", status = "exists", note = "Helper classes behind `obj.plot`: the Matplotlib charts one engine object draws of itself." }
 plots = { python = "finstack_quant.reporting.plots", status = "exists", note = "Composable Matplotlib views of engine results." }
 tables = { python = "finstack_quant.reporting.tables", status = "exists", note = "Composable pandas Styler views of DataFrames." }
 
+[crates.reporting.module_symbols.accessors]
+public = [
+    "AccrualIndexPlots",
+    "BaseCorrelationCurvePlots",
+    "BasketPlots",
+    "BondBreakevenLadderPlots",
+    "BondWorkoutLadderPlots",
+    "BridgeChartPlots",
+    "BrinsonPeriodResultPlots",
+    "CalibrationReportPlots",
+    "CapitalStructureCashflowsPlots",
+    "CapitalStructureSummaryPlots",
+    "CarinoLinkedAttributionPlots",
+    "CashFlowSchedulePlots",
+    "CheckReportPlots",
+    "ConvertibleSpotLadderPlots",
+    "CorporateValuationResultPlots",
+    "CorrelationResultPlots",
+    "CovenantForecastPlots",
+    "CreditAssessmentPlots",
+    "CreditContextReportPlots",
+    "DatedSeriesPlots",
+    "DcfDistributionResultPlots",
+    "DcfSensitivityGridResultPlots",
+    "DcfShockReportPlots",
+    "DefaultModelSpecPlots",
+    "DeltaHedgeLedgerPlots",
+    "DiagnosticsPlots",
+    "DiscountCurvePlots",
+    "EadResultPlots",
+    "EquityOptionPlots",
+    "ExposureProfilePlots",
+    "FacilityProjectionPlots",
+    "FactorPnlProfilePlots",
+    "FiAttributionResultPlots",
+    "FiCarinoLinkedResultPlots",
+    "ForwardCurvePlots",
+    "FrtbSbaResultPlots",
+    "FrtbSensitivitiesPlots",
+    "FxDeltaVolSurfacePlots",
+    "HazardCurvePlots",
+    "HorizonResultPlots",
+    "ImProfilePlots",
+    "ImResultPlots",
+    "InflationCurvePlots",
+    "InstrumentCashflowEnvelopePlots",
+    "LboResultPlots",
+    "LookbackReturnsPlots",
+    "LsmcResultPlots",
+    "MonteCarloBreachResultPlots",
+    "MonteCarloResultsPlots",
+    "MultiFactorResultPlots",
+    "NormalizationResultPlots",
+    "OptionMarketParamsPlots",
+    "PanelTransformResultPlots",
+    "PathDatasetPlots",
+    "PathSummaryPlots",
+    "PerformancePlots",
+    "PnlAttributionPlots",
+    "PoolReportPlots",
+    "PortfolioAttributionPlots",
+    "PortfolioCashflowsPlots",
+    "PortfolioLossResultPlots",
+    "PortfolioMarginResultPlots",
+    "PortfolioMetricsPlots",
+    "PortfolioOptimizationResultPlots",
+    "PortfolioValuationPlots",
+    "PositionRiskDecompositionPlots",
+    "PriceCurvePlots",
+    "PrivateMarketsFundPlots",
+    "PublishedCurvePlots",
+    "RealEstateAssetPlots",
+    "RecoveryWaterfallReportPlots",
+    "RecoveryWaterfallResultPlots",
+    "RelativeValueDimensionPlots",
+    "RelativeValueReportPlots",
+    "ReplayResultPlots",
+    "ReturnContributionResultPlots",
+    "RiskBudgetResultPlots",
+    "RiskDecompositionPlots",
+    "RollingGreeksPlots",
+    "SabrSmilePlots",
+    "ScenarioPnlPlots",
+    "ScenarioTablePlots",
+    "SculptedDebtResultPlots",
+    "SensitivityMatrixPlots",
+    "SimulatedPathsPlots",
+    "SimulationDiagnosticsPlots",
+    "StatementCovenantAssessmentPlots",
+    "StatementResultPlots",
+    "StressAttributionPlots",
+    "TrancheCashflowsPlots",
+    "TreeDatasetPlots",
+    "ValuationResultPlots",
+    "VarResultPlots",
+    "VarianceReportPlots",
+    "VolCubePlots",
+    "VolCubeExpirySlicePlots",
+    "VolSurfacePlots",
+    "WeightAllocationResultPlots",
+    "WeightedEclResultPlots",
+    "XvaResultPlots",
+    "YieldForecastPlots",
+    "YieldPcaPlots",
+]
+
 [crates.reporting.module_symbols.plots]
 public = [
-    "accrued_interest",
-    "base_correlation",
-    "basket_weights",
-    "borrowing_coverage",
-    "breach_probability",
-    "breakeven_ladder",
-    "brinson_attribution",
-    "bucketed_cs01",
-    "calibration_jacobian",
-    "calibration_residuals",
-    "campisi_attribution",
-    "capital_structure_cashflows",
-    "capture_ratios",
-    "carry_bridge",
-    "cashflow_buckets",
-    "cashflow_ladder",
-    "cashflow_profile",
-    "cashflow_pv_bridge",
     "cds_legs",
     "cds_option_smile",
     "cds_spread_curve",
-    "check_summary",
     "coefficients",
-    "cohort_support",
     "conditional_variance",
-    "convertible_ladder",
-    "correlation_heatmap",
     "correlogram",
-    "coupon_rates",
-    "covenant_headroom",
-    "covenant_test",
-    "coverage_cushion",
-    "credit_enhancement",
-    "credit_ratios",
     "credit_scores",
     "cs01",
-    "cumulative_returns",
-    "dcf_cashflows",
-    "dcf_distribution",
-    "dcf_grid",
-    "debt_service",
-    "default_curve",
     "delta_ladder",
-    "discount_factors",
-    "drawdown",
-    "ecl_profile",
-    "ecl_scenarios",
-    "effective_exposure",
-    "equity_bridge",
     "estimate_profile",
     "event_study",
-    "excess_spread",
     "execution_cost",
-    "exercise_boundary",
-    "exercise_values",
-    "expiry_payoff",
-    "exposure_profile",
-    "facility_cashflows",
-    "factor_betas",
-    "factor_contributions",
-    "factor_pnl",
-    "factor_sensitivities",
-    "fitted_curves",
     "forecast_errors",
-    "forecast_fan",
     "forecast_path",
     "forecast_revision",
-    "forward_curve",
-    "frtb_charges",
-    "frtb_scenarios",
-    "frtb_sensitivities",
-    "fund_cashflows",
     "fund_multiples",
     "futures_curve",
-    "fx_delta_smile",
     "fx_forward_curve",
     "gamma_ladder",
-    "hazard_rates",
-    "hedge_pnl",
-    "holdings",
-    "horizon_returns",
     "horizon_sweep",
-    "im_breakdown",
-    "im_profile",
     "impulse_response",
-    "inflation_curve",
-    "inflation_index_ratio",
     "influence",
     "information_coefficient",
     "kalman_state",
-    "key_rate_dv01",
-    "lbo_exit_bridge",
-    "leg_pv",
-    "lookback_returns",
-    "margin_by_netting_set",
-    "maturity_wall",
     "mc_convergence",
-    "metric_buckets",
     "metric_comparison",
     "metric_grid",
     "metric_history",
     "metric_tests",
-    "monthly_returns",
-    "normalization_walk",
-    "option_profile",
     "output_decomposition",
-    "outstanding_balance",
-    "path_events",
-    "path_payoffs",
-    "payment_waterfall",
-    "payoff_distribution",
     "pca_loadings",
     "pca_scree",
-    "peer_multiples",
-    "period_returns",
     "pik_toggle",
-    "pnl_detail",
-    "pnl_distribution",
     "pnl_ladder",
-    "pnl_waterfall",
-    "pool_balances",
-    "pool_concentration",
-    "pool_credit_flows",
-    "pool_factor",
-    "portfolio_cashflows",
-    "portfolio_loss",
-    "portfolio_replay",
-    "portfolio_sensitivity",
-    "portfolio_weights",
     "prepayment_sensitivity",
-    "prepayment_speed",
-    "price_curve",
     "price_profile",
     "price_spread",
     "price_yield",
-    "pricing_tree",
     "projected_fixings",
-    "property_cashflows",
     "property_coverage",
     "quantile_calibration",
     "quantile_fan",
     "quantile_returns",
-    "recovery_waterfall",
     "regime_probability",
-    "relative_performance",
-    "relative_value",
     "residuals",
-    "return_contributions",
-    "return_distribution",
-    "revolver_utilization",
-    "risk_budget",
-    "risk_contributions",
-    "risk_return",
     "rolling_coefficient",
-    "rolling_greeks",
-    "rolling_metric",
-    "sabr_grid",
-    "sabr_smile",
-    "saccr_addons",
     "scenario_comparison",
     "signal_decay",
-    "signal_heatmap",
-    "signal_history",
-    "simulated_paths",
     "spread_duration",
     "spread_history",
     "spread_zscore",
-    "state_distribution",
-    "state_phase",
-    "statement_trend",
-    "statement_variance",
-    "stress_heatmap",
-    "survival_curve",
-    "swaption_smile",
-    "terminal_distribution",
-    "theta_bridge",
     "tornado",
-    "tranche_cashflows",
     "tranche_losses",
-    "tranche_scenarios",
     "var_backtest",
-    "variance_bridge",
     "variance_decomposition",
-    "vega_heatmap",
     "vm_calls",
-    "volatility_smile",
-    "volatility_surface",
-    "workout_ladder",
-    "xva_breakdown",
-    "xva_buckets",
-    "yield_components",
-    "yield_curve",
-    "yield_forecast",
 ]
 
 [crates.reporting.module_symbols.tables]
@@ -2421,7 +2391,7 @@ names = [
 # `revalue_affected` reuses the prior valuation's reuse stamp); a WASM
 # valuation is a plain object, so it has no twin.
 exclusion_reasons = ["numpy", "pandas", "polars", "arrow", "pickle", "pure-python", "dunder", "literal", "in-memory-state"]
-python_rule_excluded_members = { to_pandas = "pandas", to_polars = "polars", to_pyarrow = "arrow", to_series = "pandas", from_dataframe = "pandas", from_series = "pandas", to_arrow = "arrow" }
+python_rule_excluded_members = { to_pandas = "pandas", to_polars = "polars", to_pyarrow = "arrow", to_series = "pandas", from_dataframe = "pandas", from_series = "pandas", to_arrow = "arrow", plot = "pure-python" }
 js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", toString = "JavaScript twin of Python __str__", price = "typed-handle form of valuations.instruments.priceInstrument on the typed instrument classes: priceInstrument takes JSON only, so pricing a handle through it would serialize and re-parse the instrument under the 16 MiB JSON cap; Python price_instrument takes the typed object itself" }
 
 # Host names whose spelling differs from the Rust item
@@ -2821,200 +2791,167 @@ types = { FiAttributionConfig = "FiAttributionConfig", FiPositionSnapshot = "FiP
 [parity.modules."finstack_quant.portfolio.schema"]
 js = "portfolio.schema"
 
+[parity.modules."finstack_quant.reporting.accessors".excluded]
+AccrualIndexPlots = "pure-python"
+BaseCorrelationCurvePlots = "pure-python"
+BasketPlots = "pure-python"
+BondBreakevenLadderPlots = "pure-python"
+BondWorkoutLadderPlots = "pure-python"
+BridgeChartPlots = "pure-python"
+BrinsonPeriodResultPlots = "pure-python"
+CalibrationReportPlots = "pure-python"
+CapitalStructureCashflowsPlots = "pure-python"
+CapitalStructureSummaryPlots = "pure-python"
+CarinoLinkedAttributionPlots = "pure-python"
+CashFlowSchedulePlots = "pure-python"
+CheckReportPlots = "pure-python"
+ConvertibleSpotLadderPlots = "pure-python"
+CorporateValuationResultPlots = "pure-python"
+CorrelationResultPlots = "pure-python"
+CovenantForecastPlots = "pure-python"
+CreditAssessmentPlots = "pure-python"
+CreditContextReportPlots = "pure-python"
+DatedSeriesPlots = "pure-python"
+DcfDistributionResultPlots = "pure-python"
+DcfSensitivityGridResultPlots = "pure-python"
+DcfShockReportPlots = "pure-python"
+DefaultModelSpecPlots = "pure-python"
+DeltaHedgeLedgerPlots = "pure-python"
+DiagnosticsPlots = "pure-python"
+DiscountCurvePlots = "pure-python"
+EadResultPlots = "pure-python"
+EquityOptionPlots = "pure-python"
+ExposureProfilePlots = "pure-python"
+FacilityProjectionPlots = "pure-python"
+FactorPnlProfilePlots = "pure-python"
+FiAttributionResultPlots = "pure-python"
+FiCarinoLinkedResultPlots = "pure-python"
+ForwardCurvePlots = "pure-python"
+FrtbSbaResultPlots = "pure-python"
+FrtbSensitivitiesPlots = "pure-python"
+FxDeltaVolSurfacePlots = "pure-python"
+HazardCurvePlots = "pure-python"
+HorizonResultPlots = "pure-python"
+ImProfilePlots = "pure-python"
+ImResultPlots = "pure-python"
+InflationCurvePlots = "pure-python"
+InstrumentCashflowEnvelopePlots = "pure-python"
+LboResultPlots = "pure-python"
+LookbackReturnsPlots = "pure-python"
+LsmcResultPlots = "pure-python"
+MonteCarloBreachResultPlots = "pure-python"
+MonteCarloResultsPlots = "pure-python"
+MultiFactorResultPlots = "pure-python"
+NormalizationResultPlots = "pure-python"
+OptionMarketParamsPlots = "pure-python"
+PanelTransformResultPlots = "pure-python"
+PathDatasetPlots = "pure-python"
+PathSummaryPlots = "pure-python"
+PerformancePlots = "pure-python"
+PnlAttributionPlots = "pure-python"
+PoolReportPlots = "pure-python"
+PortfolioAttributionPlots = "pure-python"
+PortfolioCashflowsPlots = "pure-python"
+PortfolioLossResultPlots = "pure-python"
+PortfolioMarginResultPlots = "pure-python"
+PortfolioMetricsPlots = "pure-python"
+PortfolioOptimizationResultPlots = "pure-python"
+PortfolioValuationPlots = "pure-python"
+PositionRiskDecompositionPlots = "pure-python"
+PriceCurvePlots = "pure-python"
+PrivateMarketsFundPlots = "pure-python"
+PublishedCurvePlots = "pure-python"
+RealEstateAssetPlots = "pure-python"
+RecoveryWaterfallReportPlots = "pure-python"
+RecoveryWaterfallResultPlots = "pure-python"
+RelativeValueDimensionPlots = "pure-python"
+RelativeValueReportPlots = "pure-python"
+ReplayResultPlots = "pure-python"
+ReturnContributionResultPlots = "pure-python"
+RiskBudgetResultPlots = "pure-python"
+RiskDecompositionPlots = "pure-python"
+RollingGreeksPlots = "pure-python"
+SabrSmilePlots = "pure-python"
+ScenarioPnlPlots = "pure-python"
+ScenarioTablePlots = "pure-python"
+SculptedDebtResultPlots = "pure-python"
+SensitivityMatrixPlots = "pure-python"
+SimulatedPathsPlots = "pure-python"
+SimulationDiagnosticsPlots = "pure-python"
+StatementCovenantAssessmentPlots = "pure-python"
+StatementResultPlots = "pure-python"
+StressAttributionPlots = "pure-python"
+TrancheCashflowsPlots = "pure-python"
+TreeDatasetPlots = "pure-python"
+ValuationResultPlots = "pure-python"
+VarResultPlots = "pure-python"
+VarianceReportPlots = "pure-python"
+VolCubePlots = "pure-python"
+VolCubeExpirySlicePlots = "pure-python"
+VolSurfacePlots = "pure-python"
+WeightAllocationResultPlots = "pure-python"
+WeightedEclResultPlots = "pure-python"
+XvaResultPlots = "pure-python"
+YieldForecastPlots = "pure-python"
+YieldPcaPlots = "pure-python"
+
 [parity.modules."finstack_quant.reporting.plots".excluded]
-accrued_interest = "pure-python"
-base_correlation = "pure-python"
-basket_weights = "pure-python"
-borrowing_coverage = "pure-python"
-breach_probability = "pure-python"
-breakeven_ladder = "pure-python"
-brinson_attribution = "pure-python"
-bucketed_cs01 = "pure-python"
-calibration_jacobian = "pure-python"
-calibration_residuals = "pure-python"
-campisi_attribution = "pure-python"
-capital_structure_cashflows = "pure-python"
-capture_ratios = "pure-python"
-carry_bridge = "pure-python"
-cashflow_buckets = "pure-python"
-cashflow_ladder = "pure-python"
-cashflow_profile = "pure-python"
-cashflow_pv_bridge = "pure-python"
 cds_legs = "pure-python"
 cds_option_smile = "pure-python"
 cds_spread_curve = "pure-python"
-check_summary = "pure-python"
 coefficients = "pure-python"
-cohort_support = "pure-python"
 conditional_variance = "pure-python"
-convertible_ladder = "pure-python"
-correlation_heatmap = "pure-python"
 correlogram = "pure-python"
-coupon_rates = "pure-python"
-covenant_headroom = "pure-python"
-covenant_test = "pure-python"
-coverage_cushion = "pure-python"
-credit_enhancement = "pure-python"
-credit_ratios = "pure-python"
 credit_scores = "pure-python"
 cs01 = "pure-python"
-cumulative_returns = "pure-python"
-dcf_cashflows = "pure-python"
-dcf_distribution = "pure-python"
-dcf_grid = "pure-python"
-debt_service = "pure-python"
-default_curve = "pure-python"
 delta_ladder = "pure-python"
-discount_factors = "pure-python"
-drawdown = "pure-python"
-ecl_profile = "pure-python"
-ecl_scenarios = "pure-python"
-effective_exposure = "pure-python"
-equity_bridge = "pure-python"
 estimate_profile = "pure-python"
 event_study = "pure-python"
-excess_spread = "pure-python"
 execution_cost = "pure-python"
-exercise_boundary = "pure-python"
-exercise_values = "pure-python"
-expiry_payoff = "pure-python"
-exposure_profile = "pure-python"
-facility_cashflows = "pure-python"
-factor_betas = "pure-python"
-factor_contributions = "pure-python"
-factor_pnl = "pure-python"
-factor_sensitivities = "pure-python"
-fitted_curves = "pure-python"
 forecast_errors = "pure-python"
-forecast_fan = "pure-python"
 forecast_path = "pure-python"
 forecast_revision = "pure-python"
-forward_curve = "pure-python"
-frtb_charges = "pure-python"
-frtb_scenarios = "pure-python"
-frtb_sensitivities = "pure-python"
-fund_cashflows = "pure-python"
 fund_multiples = "pure-python"
 futures_curve = "pure-python"
-fx_delta_smile = "pure-python"
 fx_forward_curve = "pure-python"
 gamma_ladder = "pure-python"
-hazard_rates = "pure-python"
-hedge_pnl = "pure-python"
-holdings = "pure-python"
-horizon_returns = "pure-python"
 horizon_sweep = "pure-python"
-im_breakdown = "pure-python"
-im_profile = "pure-python"
 impulse_response = "pure-python"
-inflation_curve = "pure-python"
-inflation_index_ratio = "pure-python"
 influence = "pure-python"
 information_coefficient = "pure-python"
 kalman_state = "pure-python"
-key_rate_dv01 = "pure-python"
-lbo_exit_bridge = "pure-python"
-leg_pv = "pure-python"
-lookback_returns = "pure-python"
-margin_by_netting_set = "pure-python"
-maturity_wall = "pure-python"
 mc_convergence = "pure-python"
-metric_buckets = "pure-python"
 metric_comparison = "pure-python"
 metric_grid = "pure-python"
 metric_history = "pure-python"
 metric_tests = "pure-python"
-monthly_returns = "pure-python"
-normalization_walk = "pure-python"
-option_profile = "pure-python"
 output_decomposition = "pure-python"
-outstanding_balance = "pure-python"
-path_events = "pure-python"
-path_payoffs = "pure-python"
-payment_waterfall = "pure-python"
-payoff_distribution = "pure-python"
 pca_loadings = "pure-python"
 pca_scree = "pure-python"
-peer_multiples = "pure-python"
-period_returns = "pure-python"
 pik_toggle = "pure-python"
-pnl_detail = "pure-python"
-pnl_distribution = "pure-python"
 pnl_ladder = "pure-python"
-pnl_waterfall = "pure-python"
-pool_balances = "pure-python"
-pool_concentration = "pure-python"
-pool_credit_flows = "pure-python"
-pool_factor = "pure-python"
-portfolio_cashflows = "pure-python"
-portfolio_loss = "pure-python"
-portfolio_replay = "pure-python"
-portfolio_sensitivity = "pure-python"
-portfolio_weights = "pure-python"
 prepayment_sensitivity = "pure-python"
-prepayment_speed = "pure-python"
-price_curve = "pure-python"
 price_profile = "pure-python"
 price_spread = "pure-python"
 price_yield = "pure-python"
-pricing_tree = "pure-python"
 projected_fixings = "pure-python"
-property_cashflows = "pure-python"
 property_coverage = "pure-python"
 quantile_calibration = "pure-python"
 quantile_fan = "pure-python"
 quantile_returns = "pure-python"
-recovery_waterfall = "pure-python"
 regime_probability = "pure-python"
-relative_performance = "pure-python"
-relative_value = "pure-python"
 residuals = "pure-python"
-return_contributions = "pure-python"
-return_distribution = "pure-python"
-revolver_utilization = "pure-python"
-risk_budget = "pure-python"
-risk_contributions = "pure-python"
-risk_return = "pure-python"
 rolling_coefficient = "pure-python"
-rolling_greeks = "pure-python"
-rolling_metric = "pure-python"
-sabr_grid = "pure-python"
-sabr_smile = "pure-python"
-saccr_addons = "pure-python"
 scenario_comparison = "pure-python"
 signal_decay = "pure-python"
-signal_heatmap = "pure-python"
-signal_history = "pure-python"
-simulated_paths = "pure-python"
 spread_duration = "pure-python"
 spread_history = "pure-python"
 spread_zscore = "pure-python"
-state_distribution = "pure-python"
-state_phase = "pure-python"
-statement_trend = "pure-python"
-statement_variance = "pure-python"
-stress_heatmap = "pure-python"
-survival_curve = "pure-python"
-swaption_smile = "pure-python"
-terminal_distribution = "pure-python"
-theta_bridge = "pure-python"
 tornado = "pure-python"
-tranche_cashflows = "pure-python"
 tranche_losses = "pure-python"
-tranche_scenarios = "pure-python"
 var_backtest = "pure-python"
-variance_bridge = "pure-python"
 variance_decomposition = "pure-python"
-vega_heatmap = "pure-python"
 vm_calls = "pure-python"
-volatility_smile = "pure-python"
-volatility_surface = "pure-python"
-workout_ladder = "pure-python"
-xva_breakdown = "pure-python"
-xva_buckets = "pure-python"
-yield_components = "pure-python"
-yield_curve = "pure-python"
-yield_forecast = "pure-python"
 
 [parity.modules."finstack_quant.reporting.tables".excluded]
 heatmap = "pure-python"

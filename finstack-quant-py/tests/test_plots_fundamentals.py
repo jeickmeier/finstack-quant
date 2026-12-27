@@ -46,20 +46,20 @@ def test_statement_amounts_margins_and_forecast_boundary() -> None:
     result = Evaluator().evaluate(builder.build())
     fig = Figure()
     left, right = fig.subplots(1, 2)
-    assert plots.statement_trend(result, ["sales"], ax=left) is left
+    assert result.plot(["sales"], ax=left) is left
     np.testing.assert_allclose([p.get_height() for p in left.patches], [110, np.nan, 90])
     assert left.get_ylabel() == "USD"
     assert [tick.get_text() for tick in left.get_xticklabels()] == ["2025", "2026", "2027"]
-    plots.statement_trend(result, ["margin"], percent=True, ax=right)
+    result.plot(["margin"], percent=True, ax=right)
     assert isinstance(right.yaxis.get_major_formatter(), PercentFormatter)
     np.testing.assert_allclose(right.lines[0].get_ydata(), [0.15, np.nan, 0.08])
     np.testing.assert_array_equal(right.lines[1].get_xdata(), [0.5, 0.5])
     FigureCanvasAgg(fig).draw()
     for nodes in ([], ["sales", "sales"], ["absent"], ["sales", "overseas"], ["sales", "margin"]):
         with pytest.raises(ValueError, match=r"Select|No observed"):
-            plots.statement_trend(result, nodes, ax=left)
+            result.plot(nodes, ax=left)
     with pytest.raises(ValueError, match="scalar fractions"):
-        plots.statement_trend(result, ["sales"], percent=True, ax=right)
+        result.plot(["sales"], percent=True, ax=right)
 
 
 def test_variance_distinguishes_zero_from_undefined() -> None:
@@ -71,13 +71,13 @@ def test_variance_distinguishes_zero_from_undefined() -> None:
     config = VarianceConfig("Plan", "Actual", ["ebitda"], ["2025", "2026", "2027"])
     report = run_variance(case(100), case(70), config)
     first, second = Figure().subplots(1, 2)
-    plots.statement_variance(report, "ebitda", ax=first)
+    report.plot("ebitda", ax=first)
     np.testing.assert_allclose([p.get_height() for p in first.patches], [row.abs_var for row in report.rows])
-    plots.statement_variance(report, "ebitda", percent=True, ax=second)
+    report.plot("ebitda", percent=True, ax=second)
     np.testing.assert_allclose([p.get_height() for p in second.patches], [np.nan, -0.30, 0])
     assert second.texts[0].get_text() == "N/A"
     with pytest.raises(ValueError, match="No available variance"):
-        plots.statement_variance(report, "revenue", ax=first)
+        report.plot("revenue", ax=first)
 
 
 def test_credit_ratios_do_not_fill_short_trailing_windows() -> None:
@@ -87,10 +87,10 @@ def test_credit_ratios_do_not_fill_short_trailing_windows() -> None:
     result = Evaluator().evaluate(builder.build())
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="No leverage"):
-        plots.credit_ratios(credit_assessment(result, "2025Q3"), ax=ax)
+        credit_assessment(result, "2025Q3").plot(ax=ax)
     assert not ax.has_data()
     assessment = credit_assessment(result, "2025Q4")
-    plots.credit_ratios(assessment, ax=ax)
+    assessment.plot(ax=ax)
     assert len(ax.lines) == 1
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [np.nan, np.nan, np.nan, assessment.leverage_ratio])
 
@@ -115,18 +115,18 @@ def test_cash_coverage_and_maturities_keep_borrowing_and_currency() -> None:
     coverage = evaluate_credit_context(results, spec)
     fig = Figure()
     first, second, third = fig.subplots(1, 3)
-    plots.borrowing_coverage(coverage, ax=first)
+    coverage.plot(ax=first)
     assert first.lines[0].get_label() == "Senior"
     assert [tick.get_text() for tick in first.get_xticklabels()] == ["2025", "2026"]
     np.testing.assert_allclose(first.lines[0].get_ydata(), [row.ratio for row in coverage.rows])
     with pytest.raises(ValueError, match="No available"):
-        plots.borrowing_coverage(coverage, "loan_to_value", ax=first)
+        coverage.plot("loan_to_value", ax=first)
     summary = capital_structure_summary(results, model, {"period": "2025", "ebitda_node": "cfads"})
-    plots.maturity_wall(summary, ax=second)
+    summary.plot(ax=second)
     assert second.get_ylabel() == "Principal (USD)"
     np.testing.assert_array_equal(second.get_xticks(), [2029, 2031])
     assert [p.get_height() for p in second.patches] == [b.amount.amount for b in summary.maturity_wall]
-    plots.maturity_wall(summary, scheduled=True, ax=third)
+    summary.plot(scheduled=True, ax=third)
     assert [p.get_height() for p in third.patches] == [b.amount.amount for b in summary.scheduled_maturity_wall]
     FigureCanvasAgg(fig).draw()
 
@@ -143,22 +143,20 @@ def test_springing_covenant_keeps_gaps_and_threshold_schedule() -> None:
     forecast = forecast_covenant(spec, frame)
     fig = Figure()
     path, cushion, breach = fig.subplots(3, 1, sharex=True)
-    assert plots.covenant_test(forecast, ax=path) is path
+    assert forecast.plot(ax=path) is path
     np.testing.assert_allclose(path.lines[0].get_ydata(), [4.2, np.nan, 4.7])
     np.testing.assert_allclose(path.lines[1].get_ydata(), forecast.thresholds)
     np.testing.assert_array_equal(path.lines[0].get_xdata(), np.asarray(forecast.test_dates, dtype="datetime64[D]"))
-    plots.covenant_headroom(forecast, ax=cushion)
+    forecast.plot.headroom(ax=cushion)
     np.testing.assert_allclose(cushion.lines[0].get_ydata(), [0.8, np.nan, -0.2])
-    with pytest.raises(ValueError, match="contains only"):
-        plots.covenant_headroom(forecast, covenant_id="unknown", ax=cushion)
-    plots.breach_probability(forecast, ax=breach)
+    forecast.plot.breach_probability(ax=breach)
     np.testing.assert_allclose(breach.lines[0].get_ydata(), [0, np.nan, 1])
     assert isinstance(breach.yaxis.get_major_formatter(), PercentFormatter)
     config = CovenantForecastConfig(
         stochastic=True, volatility=0.2, reference_date="2025-12-31", num_paths=512, random_seed=42
     )
     simulated = forecast_covenant(spec, frame, config)
-    plots.breach_probability(simulated, ax=breach)
+    simulated.plot.breach_probability(ax=breach)
     np.testing.assert_allclose(
         breach.lines[1].get_ydata(), [simulated.breach_probability[0], np.nan, simulated.breach_probability[2]]
     )
@@ -181,11 +179,11 @@ def test_assessed_covenant_preserves_missing_evidence() -> None:
         bindings={"icr": {"node": "icr", "unit": {"kind": "ratio"}}},
     )
     assessment = assess_statement_covenants(engine, model, results, scope)
-    ax = plots.covenant_headroom(assessment, ax=Figure().subplots())
+    ax = assessment.plot(ax=Figure().subplots())
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [0.5, np.nan, -0.5])
     assert ax.lines[0].get_label() == "Coverage"
     with pytest.raises(ValueError, match="No numeric headroom"):
-        plots.covenant_headroom(assessment, covenant_id="unknown", ax=ax)
+        assessment.plot(covenant_id="unknown", ax=ax)
 
 
 def test_statement_breach_distinguishes_period_and_horizon_probabilities() -> None:
@@ -195,7 +193,7 @@ def test_statement_breach_distinguishes_period_and_horizon_probabilities() -> No
     simulation = Evaluator().evaluate_monte_carlo(builder.build(), config)
     breach = simulation.evaluate_breach({"metric": "leverage", "direction": "above", "threshold": 5.0})
     assert breach is not None
-    ax = plots.breach_probability(breach, ax=Figure().subplots())
+    ax = breach.plot(ax=Figure().subplots())
     np.testing.assert_allclose(ax.lines[0].get_ydata(), [0, 1, 0])
     np.testing.assert_allclose(ax.lines[1].get_ydata(), [breach.overall_probability] * 2)
     assert [tick.get_text() for tick in ax.get_xticklabels()] == list(breach.by_period)
@@ -207,7 +205,7 @@ def test_breaches_survive_undefined_leverage(values: list[float]) -> None:
     frame = pd.DataFrame({"ratio": values}, index=pd.date_range("2026-03-31", periods=len(values), freq="QE"))
     forecast = forecast_covenant(spec, frame)
     assert None in forecast.projected_values
-    ax = plots.breach_probability(forecast, ax=Figure().subplots())
+    ax = forecast.plot.breach_probability(ax=Figure().subplots())
     np.testing.assert_allclose(ax.lines[0].get_ydata(), forecast.breach_probability)
     assert ax.lines[0].get_ydata()[1] == 1.0
 
@@ -219,7 +217,7 @@ def test_after_capex_coverage_respects_engine_interest_basis(cash_interest: floa
     if cash_interest is not None:
         builder.value("cash_interest", [("2025", cash_interest)])
     assessment = credit_assessment(Evaluator().evaluate(builder.build()), "2025")
-    ax = plots.credit_ratios(assessment, ax=Figure().subplots())
+    ax = assessment.plot(ax=Figure().subplots())
     assert ax.lines[-1].get_label() == "After CapEx coverage"
     assert ax.lines[-1].get_ydata()[0] == assessment.ebitda_less_capex_coverage == expected
 
@@ -256,10 +254,10 @@ def test_check_summary_distinguishes_missing_evidence_and_failed_checks() -> Non
     model = b.build()
     result = run_three_statement_checks(model)
     ax = Figure().subplots()
-    assert plots.check_summary(result, ax=ax) is ax
+    assert result.plot(ax=ax) is ax
     assert [tick.get_text() for tick in ax.get_yticklabels()] == ["Passed", "Failed", "Incomplete", "Unevaluated"]
     assert [bar.get_width() for bar in ax.patches] == [2, 1, 2, 7]
     assert result.total_checks == 12
     empty = run_checks(model, {"name": "empty", "builtin_checks": [], "formula_checks": []})
     with pytest.raises(ValueError, match="no checks"):
-        plots.check_summary(empty, ax=ax)
+        empty.plot(ax=ax)

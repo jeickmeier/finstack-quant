@@ -3,7 +3,8 @@
 use super::staging::{PyQualitativeFlags, PyStage, extract_stage};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::models::credit::lgd::PyDownturnLgd;
 use crate::errors::core_to_py;
@@ -310,6 +311,12 @@ serde_getters!(
 );
 
 serde_repr!(PyWeightedEclResult, "WeightedEclResult");
+
+plot_accessor!(
+    PyWeightedEclResult,
+    "WeightedEclResult",
+    module = "finstack_quant.statements_analytics._ecl.model"
+);
 
 wire_methods!(
     PyWeightedEclResult,

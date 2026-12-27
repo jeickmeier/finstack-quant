@@ -3,7 +3,9 @@ import { ArrowUpRight } from 'lucide-react';
 import { DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import { ApiFilterBox } from '@/components/api-controls';
 import { ApiCompletenessBanner, LanguagePills } from '@/components/api-reference';
+import { DocText } from '@/components/doc-text';
 import { getApiIndex } from '@/lib/api-docs';
+import { plainDocText } from '@/lib/doc-text';
 
 export const metadata = {
   title: 'API Reference',
@@ -123,7 +125,7 @@ export default function ReferenceIndexPage() {
               key={domain.id}
               href={`/reference/${domain.id}`}
               className="api-domain-card"
-              data-filter-text={`${domain.id} ${domain.title} ${domain.summary} ${domain.rust_crate ?? ''} ${domain.python_package} ${domain.modules.map((m) => `${m.path} ${m.title}`).join(' ')}`.toLowerCase()}
+              data-filter-text={`${domain.id} ${domain.title} ${plainDocText(domain.summary)} ${domain.rust_crate ?? ''} ${domain.python_package} ${domain.modules.map((m) => `${m.path} ${m.title}`).join(' ')}`.toLowerCase()}
             >
               <div className="api-domain-card-head">
                 <h3>{domain.title}</h3>
@@ -132,7 +134,9 @@ export default function ReferenceIndexPage() {
               <p className="api-domain-card-id">
                 <code>{domain.id}</code>
               </p>
-              <p className="api-domain-card-summary">{domain.summary}</p>
+              <p className="api-domain-card-summary">
+                <DocText text={domain.summary} />
+              </p>
               <div className="api-domain-card-foot">
                 <LanguagePills languages={domain.languages} />
                 <small>

@@ -10,6 +10,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import BondWorkoutLadderPlots
 from finstack_quant.valuations.instruments._bond import Bond
 
 class BondWorkoutRow(_FactoryOnly):
@@ -424,6 +425,26 @@ class BondWorkoutLadder(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> BondWorkoutLadderPlots:
+        """
+        Charts of this ladder.
+
+        ``ladder.plot()`` draws each exit's yield and flags the worst.
+        See :class:`~finstack_quant.reporting.accessors.BondWorkoutLadderPlots`.
+
+        Returns
+        -------
+        BondWorkoutLadderPlots
+            Chart helper bound to this ladder.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def instrument_id(self) -> str:
         """

@@ -3,7 +3,8 @@
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::{label, parse_label};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::bindings::repr_support::py_bool;
@@ -289,6 +290,12 @@ impl PyCheckReport {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyCheckReport,
+    "CheckReport",
+    module = "finstack_quant.statements._checks"
+);
 
 wire_methods!(
     PyCheckReport,

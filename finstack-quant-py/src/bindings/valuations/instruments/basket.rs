@@ -21,6 +21,12 @@ py_typed_instrument!(
     example,
 );
 
+crate::bindings::macros::plot_accessor!(
+    PyBasket,
+    "Basket",
+    module = "finstack_quant.valuations.instruments._basket"
+);
+
 py_getters!(PyBasket("Basket", module = "finstack_quant.valuations.instruments._basket") |s| {
     expense_ratio -> f64 = s.inner.expense_ratio;
 

@@ -13,6 +13,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import BondBreakevenLadderPlots
 from finstack_quant.valuations.instruments._bond import Bond
 
 class BondBreakevenConfig(TypedDict):
@@ -253,6 +254,26 @@ class BondBreakevenLadder(_FactoryOnly):
         -------
         str
             A one-line summary of the ladder.
+        """
+        ...
+
+    @property
+    def plot(self) -> BondBreakevenLadderPlots:
+        """
+        Charts of this ladder.
+
+        ``ladder.plot()`` draws the breakeven move at each horizon.
+        See :class:`~finstack_quant.reporting.accessors.BondBreakevenLadderPlots`.
+
+        Returns
+        -------
+        BondBreakevenLadderPlots
+            Chart helper bound to this ladder.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

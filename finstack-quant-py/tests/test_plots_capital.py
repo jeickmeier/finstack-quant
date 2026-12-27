@@ -11,7 +11,6 @@ import pytest
 
 from finstack_quant import statements_analytics as sa
 from finstack_quant.core.money import Money
-from finstack_quant.reporting import plots
 from finstack_quant.statements import Evaluator, FinancialModelSpec, ModelBuilder, PaymentClassSpec, WaterfallSpec
 from finstack_quant.valuations.instruments import Bond
 
@@ -25,14 +24,14 @@ def test_ecl_profiles_keep_bucket_edges_and_scenario_weights_separate() -> None:
     result = sa.compute_ecl_weighted(loan, scenarios, "stage2")
     profile, summary = Figure().subplots(1, 2)
     with pytest.raises(ValueError, match="Base"):
-        plots.ecl_profile(result, ax=profile)
+        result.plot.profile(ax=profile)
     for case in result.scenario_breakdown:
-        assert plots.ecl_profile(result, scenario=case.id, ax=profile) is profile
+        assert result.plot.profile(scenario=case.id, ax=profile) is profile
         steps = profile.patches[-1].get_data()
         assert steps.edges == pytest.approx([0, 0.25, 0.5, 0.75, 1, 1.2])
         assert steps.values == pytest.approx([b.ecl for b in case.result.buckets])
     assert len(profile.patches) == 2
-    assert plots.ecl_scenarios(result, ax=summary) is summary
+    assert result.plot(ax=summary) is summary
     standalone, weighted = summary.containers
     assert standalone.datavalues == pytest.approx([case.result.ecl for case in result.scenario_breakdown])
     assert weighted.datavalues == pytest.approx([case.weighted_allowance for case in result.scenario_breakdown])
@@ -45,14 +44,14 @@ def test_ecl_missing_and_zero_weight_cases_have_no_fabricated_measures() -> None
         [sa.EclScenario(id="Missing", weight="1"), sa.EclScenario(id="Unused", weight="0")],
         "stage1",
     )
-    ax = plots.ecl_scenarios(result, ax=Figure().subplots())
+    ax = result.plot(ax=Figure().subplots())
     assert "unavailable" in ax.get_title()
     assert not ax.patches
     missing, unused = ax.get_xticklabels()
     assert "unavailable" in missing.get_text()
     assert "zero weight" in unused.get_text()
     with pytest.raises(ValueError, match="Missing"):
-        plots.ecl_profile(result, scenario="Missing", ax=ax)
+        result.plot.profile(scenario="Missing", ax=ax)
 
 
 def test_recovery_preserves_rank_and_marks_every_pari_passu_fulcrum() -> None:
@@ -72,7 +71,7 @@ def test_recovery_preserves_rank_and_marks_every_pari_passu_fulcrum() -> None:
     }
     report = sa.recovery_waterfall(Evaluator().evaluate(model), model, spec)
     ax = Figure().subplots()
-    assert plots.recovery_waterfall(report, "Stress", ax=ax) is ax
+    assert report.plot("Stress", ax=ax) is ax
     assert ax.get_xlabel() == "Claim (USD)"
     assert ax.yaxis_inverted()
     assert ax.get_yticklabels()[0].get_text().startswith("Senior")
@@ -82,7 +81,7 @@ def test_recovery_preserves_rank_and_marks_every_pari_passu_fulcrum() -> None:
     assert shortfall.datavalues == pytest.approx([0, 50, 50])
     assert [bar.get_x() for bar in shortfall] == pytest.approx(recovered.datavalues)
     with pytest.raises(ValueError, match="Unknown"):
-        plots.recovery_waterfall(report, "Unknown", ax=ax)
+        report.plot("Unknown", ax=ax)
 
 
 def test_buyout_bridge_keeps_a_negative_residual_even_when_proceeds_floor_at_zero() -> None:
@@ -92,7 +91,7 @@ def test_buyout_bridge_keeps_a_negative_residual_even_when_proceeds_floor_at_zer
     request["exit"]["multiple"] = "3"
     result = sa.evaluate_lbo(model, sa.LboRequest.from_json(json.dumps(request)))
     ax = Figure().subplots()
-    assert plots.lbo_exit_bridge(result, ax=ax) is ax
+    assert result.plot(ax=ax) is ax
     assert [p.get_height() for p in ax.patches] == [360, -400, 0, -40]
     assert "0.00 USD" in ax.get_title()
 
@@ -113,17 +112,17 @@ def test_relative_value_keeps_missing_peer_multiples_and_uses_engine_fit() -> No
     report = sa.relative_value_report(company("Subject", 2.5, 300, 1000), peers, cfg)
     scatter, dots = Figure().subplots(1, 2)
     dim = report.dimensions[0]
-    assert plots.relative_value(dim, ax=scatter) is scatter
+    assert dim.plot(ax=scatter) is scatter
     line = scatter.lines[0]
     assert list(line.get_xdata()) == [1, 2, 2.5, 3]
     assert list(line.get_ydata()) == pytest.approx([p.fitted_y for p in sorted(dim.points, key=lambda p: p.x)])
-    assert plots.peer_multiples(report, "ev_ebitda", ax=dots) is dots
+    assert report.plot("ev_ebitda", ax=dots) is dots
     assert dots.get_yticklabels()[-1].get_text() == "C · n/a"
     assert list(dots.lines[0].get_xdata()) == [11.0, 11.0]
     with pytest.raises(ValueError, match="No company"):
-        plots.peer_multiples(report, "pe", ax=dots)
+        report.plot("pe", ax=dots)
     with pytest.raises(ValueError, match="No multiple"):
-        plots.peer_multiples(report, "unknown", ax=dots)
+        report.plot("unknown", ax=dots)
 
 
 def test_ecl_axes_name_the_result_currency() -> None:
@@ -132,5 +131,5 @@ def test_ecl_axes_name_the_result_currency() -> None:
         loan, [sa.EclScenario(id="Base", weight="1", pd_schedule=[(0, 0), (1, 0.02)])], "stage1"
     )
     profile, summary = Figure().subplots(1, 2)
-    assert plots.ecl_profile(result, ax=profile).get_ylabel() == "Bucket ECL (EUR)"
-    assert plots.ecl_scenarios(result, ax=summary).get_ylabel() == "Loss (EUR)"
+    assert result.plot.profile(ax=profile).get_ylabel() == "Bucket ECL (EUR)"
+    assert result.plot(ax=summary).get_ylabel() == "Loss (EUR)"

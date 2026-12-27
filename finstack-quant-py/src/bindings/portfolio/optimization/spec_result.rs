@@ -9,7 +9,7 @@ use finstack_quant_portfolio::optimization::{
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::macros::{
-    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::errors::core_to_py;
 
@@ -319,6 +319,12 @@ impl PyPortfolioOptimizationResult {
             .collect()
     }
 }
+
+plot_accessor!(
+    PyPortfolioOptimizationResult,
+    "PortfolioOptimizationResult",
+    module = "finstack_quant.portfolio._optimization.spec_result"
+);
 
 wire_methods!(
     PyPortfolioOptimizationResult,

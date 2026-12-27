@@ -9,7 +9,9 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::is_bool_scalar;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{py_getters, py_py_getters, serde_getters, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, py_py_getters, serde_getters, wire_methods,
+};
 use crate::bindings::statements::types::PyFinancialModelSpec;
 use crate::errors::{statements_to_py, type_error};
 use finstack_quant_statements::evaluator::{ObservationCutoff, PeriodDateConvention};
@@ -33,6 +35,12 @@ pub(crate) fn extract_observation_cutoff(value: &Bound<'_, PyAny>) -> PyResult<O
 pub struct PyStatementResult {
     pub(crate) inner: finstack_quant_statements::evaluator::StatementResult,
 }
+
+plot_accessor!(
+    PyStatementResult,
+    "StatementResult",
+    module = "finstack_quant.statements._evaluator"
+);
 
 wire_methods!(
     PyStatementResult,

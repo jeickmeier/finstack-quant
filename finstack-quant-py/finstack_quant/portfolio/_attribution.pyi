@@ -14,6 +14,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
+from finstack_quant.reporting.accessors import PortfolioAttributionPlots
 
 class ReconciliationReport(_FactoryOnly):
     """
@@ -297,6 +298,26 @@ class PortfolioAttribution(_FactoryOnly):
         Notes
         -----
         This method does not raise; it returns the computed report.
+        """
+        ...
+
+    @property
+    def plot(self) -> PortfolioAttributionPlots:
+        """
+        Charts of this attribution.
+
+        ``attribution.plot()`` bridges the book's P&L factor by factor to the total.
+        See :class:`~finstack_quant.reporting.accessors.PortfolioAttributionPlots`.
+
+        Returns
+        -------
+        PortfolioAttributionPlots
+            Chart helper bound to this attribution.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

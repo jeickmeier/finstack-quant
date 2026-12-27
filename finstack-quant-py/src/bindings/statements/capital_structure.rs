@@ -9,7 +9,8 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::label;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::statements_to_py;
@@ -311,6 +312,12 @@ serde_repr!(PyWaterfallSpec, "WaterfallSpec");
 pub struct PyCapitalStructureCashflows {
     pub(crate) inner: CapitalStructureCashflows,
 }
+
+plot_accessor!(
+    PyCapitalStructureCashflows,
+    "CapitalStructureCashflows",
+    module = "finstack_quant.statements._capital_structure"
+);
 
 wire_methods!(
     PyCapitalStructureCashflows,

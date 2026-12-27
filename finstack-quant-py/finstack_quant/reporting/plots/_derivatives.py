@@ -1,14 +1,13 @@
-"""Inspect option values, Greek profiles, volatility buckets and FX forwards.
+"""Inspect option values, Greek profiles, hedge P&L, repriced scenarios and FX forwards.
 
 Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.models import OptionMarketParams
->>> from finstack_quant.reporting import plots
 >>> contract = OptionMarketParams(
 ...     spot=100, strike=100, rate=0.04, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
 ... )
->>> ax = plots.option_profile(contract, [80, 100, 120], metric="delta", ax=Figure().subplots())
+>>> ax = contract.plot.profile([80, 100, 120], metric="delta", ax=Figure().subplots())
 >>> len(ax.lines[0].get_xdata())
 3
 """
@@ -19,8 +18,9 @@ from itertools import pairwise
 from math import isfinite, nan
 from typing import TYPE_CHECKING, Literal
 
+from ._accessor import _ObjectPlots
 from ._metrics import _format_measure, _measure, _same_trade
-from ._style import _INK, _MUTED, _axes, _heatmap, _legend, _log_axis, _period_ticks
+from ._style import _INK, _MUTED, _axes, _legend, _log_axis, _period_ticks
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -35,141 +35,166 @@ if TYPE_CHECKING:
     from finstack_quant.valuations.instruments import FxForward
 
 
-def option_profile(
-    market: OptionMarketParams | Mapping[str, object],
-    spots: Sequence[float] | NDArray[np.float64],
-    *,
-    metric: Literal["price", "delta", "gamma", "vega", "theta", "rho_r", "rho_q"] = "price",
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Trace a European option price or one Black-Scholes Greek against spot.
+class OptionMarketParamsPlots(_ObjectPlots):
+    """Charts of an ``OptionMarketParams``, reached as ``option.plot``.
 
-    Parameters
-    ----------
-    market : OptionMarketParams or mapping
-        Call or put inputs accepted by the native BSM model. Use annual decimal
-        volatility, continuous annual decimal rates and dividend yield, expiry
-        in years, and spot and strike in the same quote units.
-    spots : Sequence[float] or numpy.ndarray
-        Positive strictly increasing spot prices in the contract's quote units.
-        Other inputs including strike and volatility remain fixed.
-    metric : str
-        "price" (default) per long unit, "delta", "gamma", "vega", "theta",
-        "rho_r" (rate) or "rho_q" (dividend yield). Vega and rhos use one
-        percentage point. Theta uses one day on a 365-day basis.
-    label : str or None
-        Legend label for overlays. Omit to use the option type and strike.
-    ax : Axes or None
-        Destination axes. Omit to create one figure.
-
-    Returns:
-    -------
-    Axes
-        Native prices or sensitivities at the requested spot levels.
-        An unavailable Greek breaks the line.
-
-    Raises:
-    ------
-    ValueError
-        If the grid, metric or model inputs are invalid or all Greeks are unavailable.
-    TypeError
-        If a model input or grid value has an incompatible type.
-    ImportError
-        If Matplotlib is unavailable.
+    An option's terms have no single picture, so there is no main chart.
+    ``option.plot.profile(spots)`` shows its price or one Greek against spot.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
-    >>> call = dict(
+    >>> from finstack_quant.models import OptionMarketParams
+    >>> call = OptionMarketParams(
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
-    >>> ax = plots.option_profile(call, [90, 100, 110], ax=Figure().subplots())
-    >>> assert abs(ax.lines[0].get_ydata()[1] - 10.450583572185565) < 1e-12
+    >>> len(call.plot.profile([80, 100, 120], metric="delta", ax=Figure().subplots()).lines[0].get_xdata())
+    3
     """
-    from finstack_quant.models import OptionMarketParams, bs_greeks_many, bs_price_many
 
-    units = {
-        "price": "Price per unit",
-        "delta": "Delta per spot unit",
-        "gamma": "Gamma per spot unit²",
-        "vega": "Vega per vol point",
-        "theta": "Theta per day",
-        "rho_r": "Rate rho per percentage point",
-        "rho_q": "Dividend rho per percentage point",
-    }
-    if metric not in units:
-        raise ValueError(f"Choose a metric from {list(units)}")
-    if metric == "price":
-        values = bs_price_many(market, spots=spots).tolist()
-    else:
-        greeks = bs_greeks_many(market, spots=spots)
-        if all(g is None for g in greeks):
-            raise ValueError("Greeks are unavailable at every requested spot.")
-        values = [nan if g is None else getattr(g, metric) for g in greeks]
-    if any(a >= b for a, b in pairwise(spots)):
-        raise ValueError("Supply strictly increasing spot levels.")
-    if label is None:
-        if isinstance(market, OptionMarketParams):
-            side, strike = market.option_type, market.strike
+    __slots__ = ()
+    _obj: OptionMarketParams
+
+    def profile(
+        self,
+        spots: Sequence[float] | NDArray[np.float64],
+        *,
+        metric: Literal["price", "delta", "gamma", "vega", "theta", "rho_r", "rho_q"] = "price",
+        label: str | None = None,
+        ax: Axes | None = None,
+    ) -> Axes:
+        """Trace a European option price or one Black-Scholes Greek against spot.
+
+        The engine prices the contract at each requested spot. The object's own spot is
+        not used.
+
+        Parameters
+        ----------
+        spots : Sequence[float] or numpy.ndarray
+            Positive strictly increasing spot prices in the contract's quote units.
+            Other inputs including strike and volatility remain fixed.
+        metric : str
+            "price" (default) per long unit, "delta", "gamma", "vega", "theta",
+            "rho_r" (rate) or "rho_q" (dividend yield). Vega and rhos use one
+            percentage point. Theta uses one day on a 365-day basis.
+        label : str or None
+            Legend label for overlays. Omit to use the option type and strike.
+        ax : Axes or None
+            Destination axes. Omit to create one figure.
+
+        Returns:
+        -------
+        Axes
+            Native prices or sensitivities at the requested spot levels.
+            An unavailable Greek breaks the line.
+
+        Raises:
+        ------
+        ValueError
+            If the grid, metric or model inputs are invalid or all Greeks are unavailable.
+        TypeError
+            If a grid value has an incompatible type.
+        ImportError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.models import OptionMarketParams
+        >>> call = OptionMarketParams(
+        ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
+        ... )
+        >>> ax = call.plot.profile([90, 100, 110], ax=Figure().subplots())
+        >>> assert abs(ax.lines[0].get_ydata()[1] - 10.450583572185565) < 1e-12
+        """
+        from finstack_quant.models import bs_greeks_many, bs_price_many
+
+        market = self._obj
+
+        units = {
+            "price": "Price per unit",
+            "delta": "Delta per spot unit",
+            "gamma": "Gamma per spot unit²",
+            "vega": "Vega per vol point",
+            "theta": "Theta per day",
+            "rho_r": "Rate rho per percentage point",
+            "rho_q": "Dividend rho per percentage point",
+        }
+        if metric not in units:
+            raise ValueError(f"Choose a metric from {list(units)}")
+        if metric == "price":
+            values = bs_price_many(market, spots=spots).tolist()
         else:
-            side, strike = market["option_type"], market["strike"]
-        label = f"{str(side).title()} · K = {strike}"
-    ax = _axes(ax, title=f"Black-Scholes · {metric}", xlabel="Underlying spot", ylabel=units[metric])
-    ax.plot(spots, values, label=label, marker="o" if len(spots) <= 12 else None)
-    _legend(ax)
-    return ax
+            greeks = bs_greeks_many(market, spots=spots)
+            if all(g is None for g in greeks):
+                raise ValueError("Greeks are unavailable at every requested spot.")
+            values = [nan if g is None else getattr(g, metric) for g in greeks]
+        if any(a >= b for a, b in pairwise(spots)):
+            raise ValueError("Supply strictly increasing spot levels.")
+        if label is None:
+            label = f"{str(market.option_type).title()} · K = {market.strike}"
+        ax = _axes(ax, title=f"Black-Scholes · {metric}", xlabel="Underlying spot", ylabel=units[metric])
+        ax.plot(spots, values, label=label, marker="o" if len(spots) <= 12 else None)
+        _legend(ax)
+        return ax
 
 
-def hedge_pnl(ledger: DeltaHedgeLedger, *, ax: Axes | None = None) -> Axes:
-    """Compare each day's hedged P&L with its gamma-theta estimate.
+class DeltaHedgeLedgerPlots(_ObjectPlots):
+    """Charts of a ``DeltaHedgeLedger``, reached as ``ledger.plot``.
 
-    Parameters
-    ----------
-    ledger : DeltaHedgeLedger
-        Ledger from ``delta_hedge``. Amounts are for its whole position, in
-        the currency of the spot.
-    ax : Axes or None
-        Destination axes. Omit to create one figure.
-
-    Returns:
-    -------
-    Axes
-        Paired bars per closing date after the opening trade, with the
-        cumulative P&L as a line.
-
-    Raises:
-    ------
-    ImportError
-        If Matplotlib is unavailable.
+    ``ledger.plot()`` compares each day's hedged P&L with its gamma-theta estimate.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models import delta_hedge
-    >>> from finstack_quant.reporting import plots
     >>> call = dict(
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
     >>> ledger = delta_hedge(call, -1, "2025-01-15", [("2025-01-16", 101), ("2025-01-17", 100)])
-    >>> len(plots.hedge_pnl(ledger, ax=Figure().subplots()).patches)
+    >>> len(ledger.plot(ax=Figure().subplots()).patches)
     4
     """
-    rows = ledger.rows[1:]
-    ax = _axes(ax, title="Delta hedge · Daily P&L", xlabel="Closing date", ylabel="P&L of the position")
-    ax.bar([i - 0.19 for i in range(len(rows))], [row.pnl for row in rows], width=0.38, label="P&L")
-    ax.bar(
-        [i + 0.19 for i in range(len(rows))],
-        [row.gamma_theta_pnl for row in rows],
-        width=0.38,
-        label="Gamma-theta estimate",
-    )
-    ax.plot(range(len(rows)), [row.cumulative_pnl for row in rows], color=_INK, marker="o", label="Cumulative P&L")
-    ax.axhline(0, color=_MUTED, linewidth=0.8)
-    _period_ticks(ax, [row.date.strftime("%a %d %b") for row in rows])
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: DeltaHedgeLedger
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Compare each day's hedged P&L with its gamma-theta estimate.
+
+        Amounts are for the ledger's whole position, in the currency of the spot.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Destination axes. Omit to create one figure.
+
+        Returns:
+        -------
+        Axes
+            Paired bars per closing date after the opening trade, with the
+            cumulative P&L as a line.
+
+        Raises:
+        ------
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        ledger = self._obj
+        rows = ledger.rows[1:]
+        ax = _axes(ax, title="Delta hedge · Daily P&L", xlabel="Closing date", ylabel="P&L of the position")
+        ax.bar([i - 0.19 for i in range(len(rows))], [row.pnl for row in rows], width=0.38, label="P&L")
+        ax.bar(
+            [i + 0.19 for i in range(len(rows))],
+            [row.gamma_theta_pnl for row in rows],
+            width=0.38,
+            label="Gamma-theta estimate",
+        )
+        ax.plot(range(len(rows)), [row.cumulative_pnl for row in rows], color=_INK, marker="o", label="Cumulative P&L")
+        ax.axhline(0, color=_MUTED, linewidth=0.8)
+        _period_ticks(ax, [row.date.strftime("%a %d %b") for row in rows])
+        _legend(ax)
+        return ax
 
 
 def price_profile(
@@ -261,110 +286,6 @@ def price_profile(
         _log_axis(ax, levels)
     _format_measure(ax, kind, unit)
     _legend(ax)
-    return ax
-
-
-def vega_heatmap(result: ValuationResult, *, surface_id: str | None = None, ax: Axes | None = None) -> Axes:
-    """Map signed bucketed vega by source expiry and strike.
-
-    Parameters
-    ----------
-    result : ValuationResult
-        Precomputed instrument valuation requested with "bucketed_vega".
-        Each cell is the PV sensitivity per one absolute volatility point
-        (0.01) in the result currency. A nonzero residual appears separately
-        for the whole instrument, even when selecting just one surface.
-    surface_id : str or None
-        Exact surface identifier. Required when multiple surfaces are present.
-        Omit to select the only surface.
-    ax : Axes or None
-        Destination axes. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Signed node sensitivities sorted numerically on both axes. Absent
-        coordinates are left blank. The color scale is centered on zero.
-        A single (1y, 1) bucket can represent a flat surface. Its coordinates
-        carry no reliable location, so it is shown without strike or expiry.
-        A residual without any nodes is displayed on its own.
-
-    Raises:
-    ------
-    ValueError
-        If neither nodes nor a nonzero residual are present, a selected
-        surface is ambiguous or absent, or the coordinates are invalid.
-    ImportError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from datetime import date
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.dates import DayCount, VolatilityClock
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import EquityOption, price_instrument
-    >>> option, day = EquityOption.example(), date(2024, 1, 15)
-    >>> market = MarketContext().insert(DiscountCurve.flat(option.discount_curve_id, day, 0.04, "act_365f"))
-    >>> _ = market.insert_price(option.spot_id, 4600, "USD").insert_price(option.div_yield_id, 0.01)
-    >>> _ = market.insert(
-    ...     VolSurface(
-    ...         option.vol_surface_id,
-    ...         [0.25, 1.0],
-    ...         [4000, 5000],
-    ...         [[0.2, 0.18], [0.22, 0.19]],
-    ...         secondary_axis="strike",
-    ...         quote_type="black_lognormal",
-    ...         interpolation_mode="vol",
-    ...         expiry_clock=VolatilityClock(day, DayCount.ACT_365F),
-    ...     )
-    ... )
-    >>> result = price_instrument(option, market, day, metrics=["bucketed_vega"])
-    >>> plots.vega_heatmap(result, ax=Figure().subplots()).images[0].get_array().shape
-    (2, 2)
-    """
-    buckets = result.metric_series("bucketed_vega")
-    residual = result.get_metric("bucketed_vega_residual")
-    units = f"{result.currency} per vol point"
-    note = f"Instrument residual {residual:+.5g} {units}" if residual else ""
-    if not buckets and note and surface_id is None:
-        ax = _axes(ax, title="Vega", xlabel="", ylabel="")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        ax.text(0.5, 0.5, f"No surface nodes\n{note}", transform=ax.transAxes, ha="center", va="center", color=_INK)
-        return ax
-    if not buckets or any(len(coords) != 3 for coords, _ in buckets):
-        raise ValueError("Request bucketed_vega with surface, expiry and strike coordinates.")
-    surfaces = {coords[0] for coords, _ in buckets}
-    if surface_id is None and len(surfaces) == 1:
-        surface_id = next(iter(surfaces))
-    if surface_id not in surfaces:
-        raise ValueError(f"Choose one surface from {sorted(surfaces)}")
-    data = {(expiry, strike): v for (sid, expiry, strike), v in buckets if sid == surface_id}
-    expiries = sorted({e for e, _ in data}, key=lambda e: float(e.removesuffix("y")))
-    strikes = sorted({s for _, s in data}, key=float)
-    values = [[data.get((expiry, strike), nan) for strike in strikes] for expiry in expiries]
-    title = f"{surface_id} · Vega ({units})"
-    # A flat surface and a one-node observed grid can share this exact key.
-    if expiries == ["1y"] and strikes == ["1"]:
-        strikes, expiries = [""], [""]
-        ax = _axes(ax, title=title, xlabel="Single bucket without expiry or strike allocation", ylabel="")
-    else:
-        ax = _axes(ax, title=title, xlabel="Strike", ylabel="Expiry")
-    _heatmap(ax, values, strikes, expiries, limit=max(map(abs, data.values())), fmt=".3g")
-    if note:
-        ax.annotate(
-            note,
-            xy=(0.5, 0),
-            xycoords=ax.xaxis.label,
-            xytext=(0, -4),
-            textcoords="offset points",
-            ha="center",
-            va="top",
-            fontsize="small",
-            color=_INK,
-        )
     return ax
 
 

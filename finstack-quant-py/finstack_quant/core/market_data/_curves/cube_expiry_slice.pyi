@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 import pandas as pd
 import polars as pl
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import VolCubeExpirySlicePlots
 
 class VolCubeExpirySlice:
     """Volatility grid at one fixed option expiry, indexed by tenor and strike.
@@ -58,6 +59,26 @@ class VolCubeExpirySlice:
         ValueError
             If axes, dimensions, volatility values, convention, or shifts fail
             the canonical Rust validation.
+        """
+        ...
+
+    @property
+    def plot(self) -> VolCubeExpirySlicePlots:
+        """
+        Charts of this cube slice.
+
+        ``grid.plot()`` compares smiles across swap tenors.
+        See :class:`~finstack_quant.reporting.accessors.VolCubeExpirySlicePlots`.
+
+        Returns
+        -------
+        VolCubeExpirySlicePlots
+            Chart helper bound to this cube slice.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

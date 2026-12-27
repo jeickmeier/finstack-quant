@@ -11,8 +11,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import functools
 import hashlib
 import importlib
+import inspect
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -24,6 +26,19 @@ import nbformat
 from traitlets.config import Config
 
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
+CHART_GUIDE = NOTEBOOKS_DIR.parents[1] / "finstack_quant" / "reporting" / "README.md"
+
+# Runs in the kernel. Logs the first start of each function under finstack_quant/reporting.
+_CHART_RECORDER = """
+_finstack_reporting = str(_FinstackPath(_finstack_extension.__file__).parent / 'reporting')
+def _finstack_chart_start(code, _offset):
+    if code.co_filename.startswith(_finstack_reporting):
+        with open(_finstack_os.environ['FINSTACK_CHART_LOG'], 'a', encoding='utf-8') as log:
+            log.write(f'{code.co_filename}:{code.co_qualname}\\n')
+    return _finstack_sys.monitoring.DISABLE
+_finstack_sys.monitoring.use_tool_id(4, 'finstack-charts')
+_finstack_sys.monitoring.register_callback(4, _finstack_sys.monitoring.events.PY_START, _finstack_chart_start)
+_finstack_sys.monitoring.set_events(4, _finstack_sys.monitoring.events.PY_START)"""
 
 
 @functools.cache
@@ -61,6 +76,65 @@ def _resolve_jobs(cli_jobs: int | None, parser: argparse.ArgumentParser) -> int:
     return jobs
 
 
+def _public_charts() -> dict[str, str]:
+    """Map the code of every public chart, as the kernel logs it, to the name a reader calls."""
+    from finstack_quant.reporting import accessors, plots
+
+    charts = {f"plots.{name}": getattr(plots, name) for name in plots.__all__}
+    for helper in accessors.__all__:
+        owner = f"{helper.removesuffix('Plots')}.plot"
+        for name, member in vars(getattr(accessors, helper)).items():
+            if name == "__call__":
+                charts[owner] = member
+            elif inspect.isfunction(member) and not name.startswith("_"):
+                charts[f"{owner}.{name}"] = member
+    return {
+        f"{chart.__code__.co_filename}:{chart.__code__.co_qualname}": name
+        for name, chart in charts.items()
+    }
+
+
+def _chart_index() -> list[tuple[str, Path]]:
+    """Read the chart guide's index as (chart, linked notebook) pairs."""
+    index = CHART_GUIDE.read_text(encoding="utf-8").split("\n## Chart index\n")[1].split("\n## ")[0]
+    links = re.findall(r"^\| \[`(plots\.\w+)`\]\((\S+)\)", index, re.MULTILINE)
+    for owner, main, named in re.findall(r"^\| `(\w+)` \| (.+) \| (.*) \|$", index, re.MULTILINE):
+        links += [(f"{owner}.plot", link) for link in re.findall(r"\]\((\S+)\)$", main)]
+        links += [
+            (f"{owner}.plot.{name}", link)
+            for name, link in re.findall(r"\[`(\w+)`\]\((\S+?)\)", named)
+        ]
+    return [
+        (chart, (CHART_GUIDE.parent / link).resolve().relative_to(NOTEBOOKS_DIR))
+        for chart, link in links
+    ]
+
+
+def _check_chart_examples(chart_logs: Path) -> bool:
+    """Report whether every public chart was drawn, and by the notebook the chart guide links.
+
+    *chart_logs* holds one log per notebook, at the notebook's relative path.
+    """
+    public = _public_charts()
+    drawn = {
+        log.relative_to(chart_logs).with_suffix(".ipynb"): {
+            public[code] for code in log.read_text(encoding="utf-8").splitlines() if code in public
+        }
+        for log in chart_logs.rglob("*.log")
+    }
+    missing = sorted(set(public.values()).difference(*drawn.values()))
+    wrong_links = sorted(
+        f"{chart} ({notebook})"
+        for chart, notebook in _chart_index()
+        if chart not in drawn.get(notebook, set())
+    )
+    print(f"\nPublic charts without a notebook example: {', '.join(missing) or 'none'}")
+    print(
+        f"Chart guide links to a notebook that does not draw the chart: {', '.join(wrong_links) or 'none'}"
+    )
+    return not missing and not wrong_links
+
+
 def find_notebooks(base_dir: Path, subdirectory: str | None = None) -> list[Path]:
     """Find notebooks under *base_dir*, optionally filtered to *subdirectory*.
 
@@ -81,12 +155,14 @@ def run_notebook(
     timeout: int,
     save_outputs: bool = False,
     expected_extension_sha256: str | None = None,
+    chart_log: Path | None = None,
 ) -> tuple[bool, str, float]:
     """Run a single notebook; return (success, message, elapsed_seconds).
 
     When *save_outputs* is set, a successfully executed notebook is written back
     with its freshly computed outputs. Notebooks that fail are never written, so
-    a broken run cannot overwrite a good file.
+    a broken run cannot overwrite a good file. With *chart_log*, the kernel
+    appends the code location of every reporting function it starts to that file.
     """
     start = time.time()
     try:
@@ -158,6 +234,10 @@ def run_notebook(
                     "get_ipython().events.register('pre_run_cell', _finstack_warning_start)\n"
                     "get_ipython().events.register('post_run_cell', _finstack_warning_end)"
                 )
+                if chart_log is not None:
+                    chart_log.parent.mkdir(parents=True, exist_ok=True)
+                    kernel_env["FINSTACK_CHART_LOG"] = str(chart_log)
+                    guard.source += _CHART_RECORDER
                 nb.cells.insert(0, guard)
                 try:
                     client.execute(env=kernel_env)
@@ -232,6 +312,11 @@ def _fmt(seconds: float) -> str:
 
 
 def main() -> int:
+    with TemporaryDirectory(prefix="finstack-charts-") as directory:
+        return _run(Path(directory))
+
+
+def _run(chart_logs: Path) -> int:
     parser = argparse.ArgumentParser(description="Run finstack example notebooks")
     parser.add_argument(
         "--notebook-root",
@@ -284,6 +369,10 @@ def main() -> int:
         print(f"  - {nb.relative_to(base_dir)}")
     print()
 
+    # Only a run of every example notebook can check the charts and the guide's links.
+    every_notebook = {nb.relative_to(NOTEBOOKS_DIR) for nb in find_notebooks(NOTEBOOKS_DIR)}
+    full_run = {nb.relative_to(base_dir) for nb in notebooks} == every_notebook
+
     results: dict[Path, tuple[bool, str, float]] = {}
     successful: list[Path] = []
     failed: list[Path] = []
@@ -292,6 +381,10 @@ def main() -> int:
     def timeout_for(nb_path: Path) -> int:
         rel = nb_path.relative_to(base_dir)
         return max(args.timeout, 900) if "10_capstone" in rel.parts else args.timeout
+
+    def chart_log_for(nb_path: Path) -> Path | None:
+        rel = nb_path.relative_to(base_dir)
+        return chart_logs / rel.with_suffix(".log") if full_run else None
 
     def record(i: int, nb_path: Path, outcome: tuple[bool, str, float]) -> bool:
         """Store one outcome and print its line; return True when it passed."""
@@ -311,6 +404,7 @@ def main() -> int:
                 timeout_for(nb_path),
                 args.save_outputs,
                 expected_extension_sha256,
+                chart_log_for(nb_path),
             )
             if not record(i, nb_path, outcome) and args.fail_fast:
                 print("\nStopped early (--fail-fast).")
@@ -325,6 +419,7 @@ def main() -> int:
                     timeout_for(nb),
                     args.save_outputs,
                     expected_extension_sha256,
+                    chart_log_for(nb),
                 ): nb
                 for nb in notebooks
             }
@@ -368,7 +463,9 @@ def main() -> int:
             print("-" * 40)
             print(msg)
 
-    return 0 if not failed else 1
+    if failed:
+        return 1
+    return 0 if not full_run or _check_chart_examples(chart_logs) else 1
 
 
 if __name__ == "__main__":

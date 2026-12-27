@@ -8,6 +8,7 @@ import polars as pl
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import VolCubePlots
 
 class SabrParameterData:
     """
@@ -327,6 +328,27 @@ class VolCube:
         ------
         TypeError
             If ``clock`` is not a VolatilityClock.
+        """
+        ...
+
+    @property
+    def plot(self) -> VolCubePlots:
+        """
+        Charts of this cube.
+
+        ``cube.plot()`` maps forward swap rates, and ``cube.plot("rho")`` a SABR
+        parameter.
+        See :class:`~finstack_quant.reporting.accessors.VolCubePlots`.
+
+        Returns
+        -------
+        VolCubePlots
+            Chart helper bound to this cube.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

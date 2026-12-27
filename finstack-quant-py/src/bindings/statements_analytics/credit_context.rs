@@ -4,7 +4,8 @@ use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::fields_from_py;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
+    wire_methods,
 };
 use crate::bindings::statements::evaluator::PyStatementResult;
 use crate::errors::statements_to_py;
@@ -83,6 +84,12 @@ pub(super) struct PyCreditContextReport {
 }
 
 serde_repr!(PyCreditContextReport, "CreditContextReport");
+plot_accessor!(
+    PyCreditContextReport,
+    "CreditContextReport",
+    module = "finstack_quant.statements_analytics._credit_context"
+);
+
 wire_methods!(
     PyCreditContextReport,
     native::CreditContextReport,

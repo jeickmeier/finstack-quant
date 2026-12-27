@@ -22,6 +22,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import RecoveryWaterfallResultPlots
 
 __all__ = [
     "RecoveryAllocation",
@@ -670,6 +671,26 @@ class RecoveryWaterfallResult(_FactoryOnly):
     >>> (result.total_distributed, result.undistributed_estate, result.apr_satisfied)
     (40.0, 0.0, True)
     """
+
+    @property
+    def plot(self) -> RecoveryWaterfallResultPlots:
+        """
+        Charts of this result.
+
+        ``result.plot()`` compares recoveries and shortfalls by claim.
+        See :class:`~finstack_quant.reporting.accessors.RecoveryWaterfallResultPlots`.
+
+        Returns
+        -------
+        RecoveryWaterfallResultPlots
+            Chart helper bound to this result.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def total_distributed(self) -> float:
