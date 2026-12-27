@@ -121,10 +121,10 @@ for cashflows, valuation metrics, option trees and model paths. The
 [coverage table](finstack_quant/reporting/INSTRUMENTS.md) distinguishes priced
 cashflows from net schedules for each reference instrument.
 
-A curve, a performance history or a valuation draws itself: try `curve.plot()`,
-or press Tab after `curve.plot.` for its other charts. For the remaining
-charts, use `from finstack_quant.reporting import plots`. The
-[chart guide](finstack_quant/reporting/README.md#notebook-plots) explains both.
+A curve, a volatility surface, a performance history or a valuation draws
+itself: try `curve.plot()`, or press Tab after `curve.plot.` for its other
+charts. For the remaining charts, use `from finstack_quant.reporting import plots`.
+The [chart guide](finstack_quant/reporting/README.md#notebook-plots) explains both.
 Each chart returns a Matplotlib Axes. Omit `ax` to get a new figure, or
 pass a panel to build your own layout. Keep working with the returned axes
 to add reference lines, annotations or another series.

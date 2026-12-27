@@ -21,8 +21,34 @@ True
 True
 """
 
-from .plots._markets import DiscountCurvePlots
+from .plots._curves import (
+    DiagnosticsPlots,
+    ForwardCurvePlots,
+    InflationCurvePlots,
+    PriceCurvePlots,
+    PublishedCurvePlots,
+)
+from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots
+from .plots._markets import CalibrationReportPlots, DiscountCurvePlots, VolSurfacePlots
+from .plots._option_diagnostics import FxDeltaVolSurfacePlots
 from .plots._performance import PerformancePlots
+from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
 from .plots._valuation import ValuationResultPlots
 
-__all__ = ["DiscountCurvePlots", "PerformancePlots", "ValuationResultPlots"]
+__all__ = [
+    "BaseCorrelationCurvePlots",
+    "CalibrationReportPlots",
+    "DiagnosticsPlots",
+    "DiscountCurvePlots",
+    "ForwardCurvePlots",
+    "FxDeltaVolSurfacePlots",
+    "HazardCurvePlots",
+    "InflationCurvePlots",
+    "PerformancePlots",
+    "PriceCurvePlots",
+    "PublishedCurvePlots",
+    "ValuationResultPlots",
+    "VolCubeExpirySlicePlots",
+    "VolCubePlots",
+    "VolSurfacePlots",
+]

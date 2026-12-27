@@ -4,9 +4,8 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.core.market_data import FxDeltaVolSurface
->>> from finstack_quant.reporting import plots
 >>> quotes = FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.09], [-0.01], [0.002])
->>> _ = plots.fx_delta_smile(quotes, ax=Figure().subplots())
+>>> _ = quotes.plot(ax=Figure().subplots())
 """
 
 from __future__ import annotations
@@ -15,6 +14,7 @@ from collections import Counter, defaultdict
 from math import nan
 from typing import TYPE_CHECKING
 
+from ._accessor import _ObjectPlots
 from ._style import (
     _COBALT,
     _INK,
@@ -430,64 +430,73 @@ def payoff_distribution(
     return ax
 
 
-def fx_delta_smile(
-    surface: FxDeltaVolSurface, *, expiries: Sequence[float] | None = None, ax: Axes | None = None
-) -> Axes:
-    """Compare FX volatility smiles at market delta pillars across quoted expiries.
+class FxDeltaVolSurfacePlots(_ObjectPlots):
+    """Charts of a ``FxDeltaVolSurface``, reached as ``surface.plot``.
 
-    Parameters
-    ----------
-    surface : FxDeltaVolSurface
-        Native premium-unadjusted forward-delta quotes. The engine recovers
-        put and call vols from risk reversals and arithmetic butterflies at
-        25 delta and, when available, 10 delta. ATM is delta-neutral straddle.
-    expiries : sequence of float or None
-        Distinct quoted expiries in years, in legend order. Defaults to all.
-        Only exact stored expiries are accepted.
-    ax : Axes or None
-        Existing axes or None for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Annualized decimal implied volatilities formatted as percentages.
-        Put, ATM and call pillars are equally spaced categorical coordinates.
-
-    Raises:
-    ------
-    ValueError
-        If expiries is empty, repeated or contains an unquoted maturity,
-        or the native engine cannot recover the pillar volatilities.
-    ImportError
-        If Matplotlib is unavailable.
+    ``surface.plot()`` compares smiles at the market delta pillars.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import FxDeltaVolSurface
-    >>> from finstack_quant.reporting import plots
     >>> quotes = FxDeltaVolSurface("FX", "EUR/USD", [1.0], [0.09], [-0.01], [0.002])
-    >>> ax = plots.fx_delta_smile(quotes, ax=Figure().subplots())
+    >>> ax = quotes.plot(ax=Figure().subplots())
     >>> len(ax.lines[0].get_ydata())
     3
     """
-    from matplotlib.ticker import FixedLocator
 
-    from finstack_quant.models.volatility import get_fx_delta_pillar_vols
+    __slots__ = ()
+    _obj: FxDeltaVolSurface
 
-    quoted = surface.expiries
-    selected = quoted if expiries is None else list(expiries)
-    if not selected or len(set(selected)) != len(selected) or not set(selected).issubset(quoted):
-        raise ValueError("Select one or more distinct quoted expiries in years.")
-    ax = _axes(ax, title=f"{surface.pair} · delta smile", xlabel="Forward delta pillar", ylabel="Implied volatility")
-    order = [1, 0, 2] if surface.rr_10d is None else [3, 1, 0, 2, 4]
-    ticks = {-2: "10Δ put", -1: "25Δ put", 0: "ATM", 1: "25Δ call", 2: "10Δ call"}
-    for expiry in selected:
-        vols = list(get_fx_delta_pillar_vols(surface, quoted.index(expiry)))
-        x = range(-2, 3) if len(order) == 5 else range(-1, 2)
-        ax.plot(x, [vols[i] for i in order], marker="o", label=f"{surface.id} · {expiry:g}y")
-    ax.xaxis.set_major_locator(FixedLocator(list(ticks)))
-    ax.xaxis.set_major_formatter(lambda value, _pos: ticks.get(value, ""))
-    _percent(ax)
-    _legend(ax)
-    return ax
+    def __call__(self, *, expiries: Sequence[float] | None = None, ax: Axes | None = None) -> Axes:
+        """Compare FX volatility smiles at market delta pillars across quoted expiries.
+
+        Quotes are premium-unadjusted forward deltas. The engine recovers put and
+        call vols from risk reversals and arithmetic butterflies at 25 delta and,
+        when available, 10 delta. ATM is the delta-neutral straddle.
+
+        Parameters
+        ----------
+        expiries : sequence of float or None
+            Distinct quoted expiries in years, in legend order. Defaults to all.
+            Only exact stored expiries are accepted.
+        ax : Axes or None
+            Existing axes or None for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Annualized decimal implied volatilities formatted as percentages.
+            Put, ATM and call pillars are equally spaced categorical coordinates.
+
+        Raises:
+        ------
+        ValueError
+            If expiries is empty, repeated or contains an unquoted maturity,
+            or the native engine cannot recover the pillar volatilities.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        surface = self._obj
+        from matplotlib.ticker import FixedLocator
+
+        from finstack_quant.models.volatility import get_fx_delta_pillar_vols
+
+        quoted = surface.expiries
+        selected = quoted if expiries is None else list(expiries)
+        if not selected or len(set(selected)) != len(selected) or not set(selected).issubset(quoted):
+            raise ValueError("Select one or more distinct quoted expiries in years.")
+        ax = _axes(
+            ax, title=f"{surface.pair} · delta smile", xlabel="Forward delta pillar", ylabel="Implied volatility"
+        )
+        order = [1, 0, 2] if surface.rr_10d is None else [3, 1, 0, 2, 4]
+        ticks = {-2: "10Δ put", -1: "25Δ put", 0: "ATM", 1: "25Δ call", 2: "10Δ call"}
+        for expiry in selected:
+            vols = list(get_fx_delta_pillar_vols(surface, quoted.index(expiry)))
+            x = range(-2, 3) if len(order) == 5 else range(-1, 2)
+            ax.plot(x, [vols[i] for i in order], marker="o", label=f"{surface.id} · {expiry:g}y")
+        ax.xaxis.set_major_locator(FixedLocator(list(ticks)))
+        ax.xaxis.set_major_formatter(lambda value, _pos: ticks.get(value, ""))
+        _percent(ax)
+        _legend(ax)
+        return ax

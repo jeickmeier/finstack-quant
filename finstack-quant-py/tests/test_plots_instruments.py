@@ -62,11 +62,11 @@ def test_credit_pillars_keep_end_of_interval_and_detachment_units() -> None:
     hazard = HazardCurve("A", "2025-01-15", [(1, 0.01), (3.5, 0.03)], recovery_rate=0.4, day_count="act_365f")
     curve = BaseCorrelationCurve("5y", [(3, 0.25), (7, 0.39), (10, 0.45)])
     left, right = Figure().subplots(1, 2)
-    plots.hazard_rates(hazard, ax=left)
+    hazard.plot(ax=left)
     assert left.lines[0].get_drawstyle() == "steps-pre"
     np.testing.assert_array_equal(left.lines[0].get_xdata(), [0, *hazard.knots])
     np.testing.assert_array_equal(left.lines[0].get_ydata()[1:], hazard.hazard_rates)
-    plots.base_correlation(curve, ax=right)
+    curve.plot(ax=right)
     np.testing.assert_array_equal(right.lines[0].get_xdata(), curve.detachment_points)
     np.testing.assert_array_equal(right.lines[0].get_ydata(), curve.correlations)
     assert right.xaxis.get_major_formatter().xmax == 100

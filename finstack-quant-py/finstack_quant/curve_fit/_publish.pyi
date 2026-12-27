@@ -9,6 +9,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire.curve_fit import CurveQuery as CurveQueryInput
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.curve_fit._spec import ModelSpec
+from finstack_quant.reporting.accessors import PublishedCurvePlots
 
 class CurveQuery:
     """
@@ -285,6 +286,26 @@ class PublishedCurve(_FactoryOnly):
     >>> (curve.as_of, curve.spec == spec, curve.cohorts[0]["summary"]["outcome"])
     (datetime.date(2026, 6, 30), True, {'status': 'converged'})
     """
+
+    @property
+    def plot(self) -> PublishedCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot(xlabel=..., ylabel=...)`` draws each cohort's fitted curve.
+        See :class:`~finstack_quant.reporting.accessors.PublishedCurvePlots`.
+
+        Returns
+        -------
+        PublishedCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @property
     def as_of(self) -> datetime.date:

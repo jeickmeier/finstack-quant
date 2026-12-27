@@ -4,18 +4,19 @@ Examples:
 --------
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.core.market_data import HazardCurve
->>> from finstack_quant.reporting import plots
 >>> curve = HazardCurve.flat("Issuer", "2025-01-15", 0.02, 0.4, "act_365f")
 >>> left, right = Figure().subplots(1, 2)
->>> _ = plots.hazard_rates(curve, ax=left)
->>> _ = plots.survival_curve(curve, ax=right)
+>>> _ = curve.plot(ax=left)
+>>> _ = curve.plot.survival(ax=right)
 """
 
 from __future__ import annotations
 
 from datetime import date
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from ._accessor import _ObjectPlots
 from ._metrics import _format_measure, _measure
 from ._payments import _currency, _settlements
 from ._style import _MUTED, _axes, _date_ticks, _legend, _money_axis, _percent, _scale
@@ -103,92 +104,173 @@ def metric_comparison(
     return ax
 
 
-def hazard_rates(curve: HazardCurve, *, ax: Axes | None = None) -> Axes:
-    """Plot the annual default intensity applying to each interval of a hazard curve.
+class HazardCurvePlots(_ObjectPlots):
+    """Charts of a ``HazardCurve``, reached as ``curve.plot``.
 
-    Parameters
-    ----------
-    curve : HazardCurve
-        Native piecewise-constant hazard curve with strictly positive ending
-        times in years. The first segment starts on the curve base date.
-    ax : Axes or None
-        Existing panel for overlays or None for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Step function through the final knot. Markers denote interval ends.
-        Annual intensities are decimals displayed as percentages.
-
-    Raises:
-    ------
-    ImportError
-        If Matplotlib is unavailable.
+    ``curve.plot()`` shows the default intensity of each interval.
+    ``curve.plot.survival()`` shows survival probabilities.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import HazardCurve
-    >>> from finstack_quant.reporting import plots
     >>> curve = HazardCurve("A", "2025-01-01", [(1, 0.02), (3, 0.03)], recovery_rate=0.4, day_count="act_365f")
-    >>> ax = plots.hazard_rates(curve, ax=Figure().subplots())
+    >>> ax = curve.plot(ax=Figure().subplots())
     >>> list(ax.lines[0].get_ydata()[1:]) == curve.hazard_rates
     True
     """
-    ax = _axes(ax, title="Default intensity", xlabel="Maturity (years)", ylabel="Annual hazard rate")
-    rates = curve.hazard_rates
-    ax.step(
-        [0.0, *curve.knots],
-        [rates[0], *rates],
-        where="pre",
-        marker="o",
-        markevery=(1, 1),
-        label=f"{curve.id} · {curve.base_date}",
-    )
-    _percent(ax)
-    _legend(ax)
-    return ax
+
+    __slots__ = ()
+    _obj: HazardCurve
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Plot the annual default intensity applying to each interval of a hazard curve.
+
+        The curve is piecewise constant. Its first segment starts on the base date,
+        and knot times are in years.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Existing panel for overlays or None for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Step function through the final knot. Markers denote interval ends.
+            Annual intensities are decimals displayed as percentages.
+
+        Raises:
+        ------
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        curve = self._obj
+        ax = _axes(ax, title="Default intensity", xlabel="Maturity (years)", ylabel="Annual hazard rate")
+        rates = curve.hazard_rates
+        ax.step(
+            [0.0, *curve.knots],
+            [rates[0], *rates],
+            where="pre",
+            marker="o",
+            markevery=(1, 1),
+            label=f"{curve.id} · {curve.base_date}",
+        )
+        _percent(ax)
+        _legend(ax)
+        return ax
+
+    def survival(
+        self, *, times: Sequence[float] | None = None, label: str | None = None, ax: Axes | None = None
+    ) -> Axes:
+        """Plot credit survival probabilities on the hazard curve's year-fraction clock.
+
+        Parameters
+        ----------
+        times : Sequence[float] or None
+            Strictly increasing nonnegative years from the base date. Defaults to a
+            regular grid from zero through the final knot, including all source
+            knots. Markers identify the knots or the explicit time grid.
+        label : str or None
+            Legend entry for this line, such as a scenario name when overlaying
+            stressed curves. Defaults to the curve ID.
+        ax : matplotlib.axes.Axes or None
+            Destination axes. Omit to create a figure with one panel.
+
+        Returns:
+        -------
+        matplotlib.axes.Axes
+            Survival probabilities in decimal coordinates with percentage labels.
+
+        Raises:
+        ------
+        ValueError
+            If the time grid is empty, nonfinite, negative or out of order.
+        TypeError
+            If a time has an incompatible type.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
+
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.core.market_data import HazardCurve
+        >>> credit = HazardCurve.flat("Issuer", "2025-01-01", 0.02, 0.4, "act_365f")
+        >>> ax = credit.plot.survival(times=[0, 1, 5], ax=Figure().subplots())
+        >>> float(ax.lines[0].get_ydata()[-1]) == credit.sp(5.0)
+        True
+        >>> credit.plot.survival(label="Base", ax=Figure().subplots()).get_legend_handles_labels()[1]
+        ['Base']
+        """
+        curve = self._obj
+        if times is None:
+            import numpy as np
+
+            knots = curve.knots
+            grid = np.union1d(np.linspace(0, knots[-1], 201), knots)
+            years = grid.tolist()
+            markers = grid.searchsorted(knots).tolist()
+        else:
+            years = list(times)
+            markers = None
+        if not years or any(left >= right for left, right in pairwise(years)):
+            raise ValueError("Select at least one maturity in strictly increasing order.")
+        probabilities = [curve.sp(t) for t in years]
+        ax = _axes(ax, title="Credit survival", xlabel="Maturity (years)", ylabel="Survival probability")
+        ax.plot(years, probabilities, marker="o", markersize=3, markevery=markers, label=label or curve.id)
+        _percent(ax)
+        _legend(ax)
+        return ax
 
 
-def base_correlation(curve: BaseCorrelationCurve, *, ax: Axes | None = None) -> Axes:
-    """Show the quoted credit index base correlations across tranche detachments.
+class BaseCorrelationCurvePlots(_ObjectPlots):
+    """Charts of a ``BaseCorrelationCurve``, reached as ``curve.plot``.
 
-    Parameters
-    ----------
-    curve : BaseCorrelationCurve
-        Correlations in decimals by detachment in percentage points of index
-        notional. A detachment coordinate of 3 means 3%.
-    ax : Axes or None
-        Destination for this series. Omit for a new figure.
-
-    Returns:
-    -------
-    Axes
-        Both axes display percentages. Lines join the supplied knots only.
-
-    Raises:
-    ------
-    ImportError
-        If Matplotlib is unavailable.
+    ``curve.plot()`` shows base correlation by tranche detachment.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import BaseCorrelationCurve
-    >>> from finstack_quant.reporting import plots
     >>> curve = BaseCorrelationCurve("Index 5y", [(3.0, 0.26), (7.0, 0.35)])
-    >>> ax = plots.base_correlation(curve, ax=Figure().subplots())
+    >>> ax = curve.plot(ax=Figure().subplots())
     >>> list(ax.lines[0].get_xdata()) == curve.detachment_points
     True
     """
-    ax = _axes(ax, title="Tranche base correlation", xlabel="Detachment", ylabel="Base correlation")
-    from matplotlib.ticker import PercentFormatter
 
-    ax.plot(curve.detachment_points, curve.correlations, marker="o", label=curve.id)
-    ax.xaxis.set_major_formatter(PercentFormatter(xmax=100))
-    _percent(ax)
-    _legend(ax)
-    return ax
+    __slots__ = ()
+    _obj: BaseCorrelationCurve
+
+    def __call__(self, *, ax: Axes | None = None) -> Axes:
+        """Show the quoted credit index base correlations across tranche detachments.
+
+        Detachments are percentage points of index notional: a coordinate of 3
+        means 3%.
+
+        Parameters
+        ----------
+        ax : Axes or None
+            Destination for this series. Omit for a new figure.
+
+        Returns:
+        -------
+        Axes
+            Both axes display percentages. Lines join the supplied knots only.
+
+        Raises:
+        ------
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        curve = self._obj
+        ax = _axes(ax, title="Tranche base correlation", xlabel="Detachment", ylabel="Base correlation")
+        from matplotlib.ticker import PercentFormatter
+
+        ax.plot(curve.detachment_points, curve.correlations, marker="o", label=curve.id)
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=100))
+        _percent(ax)
+        _legend(ax)
+        return ax
 
 
 def cashflow_profile(

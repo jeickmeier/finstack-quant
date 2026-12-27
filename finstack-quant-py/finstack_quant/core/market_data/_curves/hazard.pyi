@@ -10,6 +10,7 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.market_data import DateLike, TimeOrDate
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import HazardCurvePlots
 
 class HazardCurve:
     """
@@ -561,6 +562,27 @@ class HazardCurve:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> HazardCurvePlots:
+        """
+        Charts of this curve.
+
+        ``curve.plot()`` draws the default intensity of each interval, and
+        ``curve.plot.survival()`` the survival probabilities.
+        See :class:`~finstack_quant.reporting.accessors.HazardCurvePlots`.
+
+        Returns
+        -------
+        HazardCurvePlots
+            Chart helper bound to this curve.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

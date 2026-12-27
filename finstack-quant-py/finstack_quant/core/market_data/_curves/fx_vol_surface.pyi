@@ -8,6 +8,7 @@ import polars as pl
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import VolatilityClock
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import FxDeltaVolSurfacePlots
 from finstack_quant.core.market_data._curves.vol_surface import VolSurface
 
 class FxDeltaVolSurface:
@@ -235,6 +236,26 @@ class FxDeltaVolSurface:
 
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
+    @property
+    def plot(self) -> FxDeltaVolSurfacePlots:
+        """
+        Charts of this surface.
+
+        ``surface.plot()`` compares smiles at the market delta pillars.
+        See :class:`~finstack_quant.reporting.accessors.FxDeltaVolSurfacePlots`.
+
+        Returns
+        -------
+        FxDeltaVolSurfacePlots
+            Chart helper bound to this surface.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def id(self) -> str:
         """

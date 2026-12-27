@@ -1,8 +1,8 @@
 """Composable Matplotlib charts for ad hoc analysis of Finstack results.
 
-A ``DiscountCurve``, ``Performance`` or ``ValuationResult`` draws itself, as in
-``curve.plot()``: see :mod:`~finstack_quant.reporting.accessors`. The functions
-here draw everything else.
+A market curve, calibration report, ``Performance`` or ``ValuationResult`` draws
+itself, as in ``curve.plot()``: see :mod:`~finstack_quant.reporting.accessors`.
+The functions here draw everything else.
 
 Each call draws into one axes and returns it. Omit ``ax`` for a new figure.
 Empty panels receive Finstack's cobalt theme. Drawing on an existing series
@@ -40,16 +40,7 @@ from ._benchmark import factor_betas, rolling_greeks
 from ._capital import ecl_profile, ecl_scenarios, lbo_exit_bridge, peer_multiples, recovery_waterfall, relative_value
 from ._covenants import breach_probability, covenant_headroom, covenant_test
 from ._credit_derivatives import cds_legs, cds_option_smile, cds_spread_curve, tranche_losses
-from ._curves import (
-    calibration_jacobian,
-    cohort_support,
-    fitted_curves,
-    forward_curve,
-    inflation_curve,
-    price_curve,
-    yield_components,
-    yield_forecast,
-)
+from ._curves import yield_components, yield_forecast
 from ._dcf import dcf_cashflows, dcf_distribution, dcf_grid, equity_bridge
 from ._derivatives import fx_forward_curve, hedge_pnl, option_profile, price_profile
 from ._dynamics import path_events, path_payoffs, state_distribution, state_phase
@@ -96,10 +87,8 @@ from ._holdings import (
     portfolio_weights,
 )
 from ._instruments import (
-    base_correlation,
     cashflow_profile,
     debt_service,
-    hazard_rates,
     metric_comparison,
     outstanding_balance,
 )
@@ -113,15 +102,10 @@ from ._margin import (
     saccr_addons,
     vm_calls,
 )
-from ._markets import (
-    calibration_residuals,
-    sabr_smile,
-    volatility_smile,
-    volatility_surface,
-)
+from ._markets import sabr_smile
 from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
-from ._option_diagnostics import exercise_values, fx_delta_smile, payoff_distribution, pricing_tree
+from ._option_diagnostics import exercise_values, payoff_distribution, pricing_tree
 from ._payments import accrued_interest, cashflow_buckets, coupon_rates, projected_fixings
 from ._portfolio import (
     correlation_heatmap,
@@ -131,9 +115,9 @@ from ._portfolio import (
     risk_contributions,
     stress_heatmap,
 )
-from ._pricing import cashflow_ladder, expiry_payoff, pnl_waterfall, survival_curve
+from ._pricing import cashflow_ladder, expiry_payoff, pnl_waterfall
 from ._private_markets import basket_weights, fund_cashflows, fund_multiples, property_cashflows, property_coverage
-from ._rates import cashflow_pv_bridge, inflation_index_ratio, leg_pv, sabr_grid, swaption_smile
+from ._rates import cashflow_pv_bridge, inflation_index_ratio, leg_pv
 from ._regression import (
     coefficients,
     correlogram,
@@ -190,14 +174,11 @@ from ._valuation import cs01
 
 __all__ = [
     "accrued_interest",
-    "base_correlation",
     "basket_weights",
     "borrowing_coverage",
     "breach_probability",
     "breakeven_ladder",
     "brinson_attribution",
-    "calibration_jacobian",
-    "calibration_residuals",
     "campisi_attribution",
     "capital_structure_cashflows",
     "cashflow_buckets",
@@ -209,7 +190,6 @@ __all__ = [
     "cds_spread_curve",
     "check_summary",
     "coefficients",
-    "cohort_support",
     "conditional_variance",
     "convertible_ladder",
     "correlation_heatmap",
@@ -245,22 +225,18 @@ __all__ = [
     "factor_contributions",
     "factor_pnl",
     "factor_sensitivities",
-    "fitted_curves",
     "forecast_errors",
     "forecast_fan",
     "forecast_path",
     "forecast_revision",
-    "forward_curve",
     "frtb_charges",
     "frtb_scenarios",
     "frtb_sensitivities",
     "fund_cashflows",
     "fund_multiples",
     "futures_curve",
-    "fx_delta_smile",
     "fx_forward_curve",
     "gamma_ladder",
-    "hazard_rates",
     "hedge_pnl",
     "holdings",
     "horizon_returns",
@@ -268,7 +244,6 @@ __all__ = [
     "im_breakdown",
     "im_profile",
     "impulse_response",
-    "inflation_curve",
     "inflation_index_ratio",
     "influence",
     "information_coefficient",
@@ -310,7 +285,6 @@ __all__ = [
     "portfolio_weights",
     "prepayment_sensitivity",
     "prepayment_speed",
-    "price_curve",
     "price_profile",
     "price_spread",
     "price_yield",
@@ -332,7 +306,6 @@ __all__ = [
     "rolling_coefficient",
     "rolling_greeks",
     "rolling_metric",
-    "sabr_grid",
     "sabr_smile",
     "saccr_addons",
     "scenario_comparison",
@@ -348,8 +321,6 @@ __all__ = [
     "statement_trend",
     "statement_variance",
     "stress_heatmap",
-    "survival_curve",
-    "swaption_smile",
     "terminal_distribution",
     "tornado",
     "tranche_cashflows",
@@ -359,8 +330,6 @@ __all__ = [
     "variance_bridge",
     "variance_decomposition",
     "vm_calls",
-    "volatility_smile",
-    "volatility_surface",
     "workout_ladder",
     "xva_breakdown",
     "xva_buckets",

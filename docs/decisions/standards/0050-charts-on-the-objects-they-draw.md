@@ -1,8 +1,8 @@
 # ADR 0050: Charts belong to the object they draw
 
-**Status:** Draft
+**Status:** Accepted
 
-**Drafted:** 2026-12-27
+**Decision date:** 2026-12-27
 
 **Category:** Code standards
 

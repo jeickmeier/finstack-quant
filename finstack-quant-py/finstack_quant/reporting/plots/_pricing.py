@@ -1,4 +1,4 @@
-"""Plot native option payoffs, credit curves, cashflows and P&L attribution.
+"""Plot native option payoffs, cashflows and P&L attribution.
 
 Examples:
 --------
@@ -12,19 +12,16 @@ True
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
-from ._style import _INK, _MUTED, _axes, _legend, _money_axis, _percent, _scale, _waterfall
+from ._style import _INK, _MUTED, _axes, _legend, _money_axis, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant.attribution import PnlAttribution
-    from finstack_quant.core.market_data import HazardCurve
     from finstack_quant.portfolio import PortfolioAttribution
     from finstack_quant.valuations.instruments import EquityOption, InstrumentCashflowEnvelope
 
@@ -97,75 +94,6 @@ def expiry_payoff(option: EquityOption, *, ax: Axes | None = None) -> Axes:
     (line,) = ax.plot(spots, payoff, label=f"{option.option_type.title()} · K = {option.strike:g}")
     ax.axvline(option.strike, color=line.get_color(), linestyle=":", linewidth=1)
     ax.margins(y=0.15)
-    _legend(ax)
-    return ax
-
-
-def survival_curve(
-    curve: HazardCurve,
-    *,
-    times: Sequence[float] | None = None,
-    label: str | None = None,
-    ax: Axes | None = None,
-) -> Axes:
-    """Plot credit survival probabilities on the hazard curve's year-fraction clock.
-
-    Parameters
-    ----------
-    curve : HazardCurve
-        Source of the survival probabilities. The curve ID labels the line.
-    times : Sequence[float] or None
-        Strictly increasing nonnegative years from the base date. Defaults to a
-        regular grid from zero through the final knot, including all source
-        knots. Markers identify the knots or the explicit time grid.
-    label : str or None
-        Legend entry for this line, such as a scenario name when overlaying
-        stressed curves. Defaults to the curve ID.
-    ax : matplotlib.axes.Axes or None
-        Destination axes. Omit to create a figure with one panel.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Survival probabilities in decimal coordinates with percentage labels.
-
-    Raises:
-    ------
-    ValueError
-        If the time grid is empty, nonfinite, negative or out of order.
-    TypeError
-        If a time has an incompatible type.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
-
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import HazardCurve
-    >>> from finstack_quant.reporting import plots
-    >>> credit = HazardCurve.flat("Issuer", "2025-01-01", 0.02, 0.4, "act_365f")
-    >>> ax = plots.survival_curve(credit, times=[0, 1, 5], ax=Figure().subplots())
-    >>> float(ax.lines[0].get_ydata()[-1]) == credit.sp(5.0)
-    True
-    >>> plots.survival_curve(credit, label="Base", ax=Figure().subplots()).get_legend_handles_labels()[1]
-    ['Base']
-    """
-    if times is None:
-        import numpy as np
-
-        knots = curve.knots
-        grid = np.union1d(np.linspace(0, knots[-1], 201), knots)
-        years = grid.tolist()
-        markers = grid.searchsorted(knots).tolist()
-    else:
-        years = list(times)
-        markers = None
-    if not years or any(left >= right for left, right in pairwise(years)):
-        raise ValueError("Select at least one maturity in strictly increasing order.")
-    probabilities = [curve.sp(t) for t in years]
-    ax = _axes(ax, title="Credit survival", xlabel="Maturity (years)", ylabel="Survival probability")
-    ax.plot(years, probabilities, marker="o", markersize=3, markevery=markers, label=label or curve.id)
-    _percent(ax)
     _legend(ax)
     return ax
 

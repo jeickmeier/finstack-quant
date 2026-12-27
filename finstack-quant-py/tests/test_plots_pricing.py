@@ -43,18 +43,18 @@ def test_payoffs_overlay_per_unit_on_the_same_axes() -> None:
 def test_survival_uses_native_years_and_probabilities() -> None:
     curve = HazardCurve("HY", "2025-01-01", [(0.25, 0.02), (7.0, 0.11)], recovery_rate=0.4, day_count="act_365f")
     ax = Figure().subplots()
-    assert plots.survival_curve(curve, ax=ax) is ax
+    assert curve.plot.survival(ax=ax) is ax
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     years = ax.lines[0].get_xdata()
     assert years[0] == 0
     assert years[-1] == curve.knots[-1]
     np.testing.assert_array_equal(years[ax.lines[0].get_markevery()], curve.knots)
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [curve.sp(t) for t in years])
-    plots.survival_curve(curve, times=[1, 3, 5], ax=ax)
+    curve.plot.survival(times=[1, 3, 5], ax=ax)
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [curve.sp(t) for t in (1, 3, 5)])
     for bad in ([], [1.0, 0.25], [0, 0], [float("nan")], [-1]):
         with pytest.raises(ValueError, match=r"increasing|non-negative"):
-            plots.survival_curve(curve, times=bad, ax=ax)
+            curve.plot.survival(times=bad, ax=ax)
     assert len(ax.lines) == 2
 
 
@@ -124,6 +124,6 @@ def test_empty_portfolio_has_one_base_currency_total_bar() -> None:
 
 def test_survival_curve_overlays_take_caller_labels() -> None:
     ax = Figure().subplots()
-    plots.survival_curve(HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f"), label="Base", ax=ax)
-    plots.survival_curve(HazardCurve.flat("ACME", "2025-01-01", 0.04, 0.4, "act_365f"), label="Wider", ax=ax)
+    HazardCurve.flat("ACME", "2025-01-01", 0.02, 0.4, "act_365f").plot.survival(label="Base", ax=ax)
+    HazardCurve.flat("ACME", "2025-01-01", 0.04, 0.4, "act_365f").plot.survival(label="Wider", ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Base", "Wider"]

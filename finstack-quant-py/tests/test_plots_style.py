@@ -96,7 +96,7 @@ def test_signed_and_level_heatmaps_use_distinct_scales_and_contrasting_text() ->
         quote_type="black_lognormal",
         interpolation_mode="vol",
     )
-    plots.volatility_surface(surface, ax=levels)
+    surface.plot(ax=levels)
     FigureCanvasAgg(fig).draw()
     assert [to_hex(signed.images[0].to_rgba(v)) for v in (-1.0, 0.0, 1.0)] == ["#86551e", "#fafaf9", "#00295d"]
     assert [to_hex(levels.images[0].to_rgba(v)) for v in (0.2, 0.3)] == ["#edf6ff", "#00295d"]

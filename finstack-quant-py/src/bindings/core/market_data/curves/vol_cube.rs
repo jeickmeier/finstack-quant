@@ -13,7 +13,9 @@ use pyo3::prelude::*;
 use crate::bindings::core::dates::daycount::PyVolatilityClock;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::json_bridge::py_to_serde;
-use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::errors::core_to_py;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "SabrParameterData")]
@@ -205,6 +207,11 @@ impl PyVolCube {
 }
 
 tabular_methods!(
+    PyVolCube,
+    "VolCube",
+    module = "finstack_quant.core.market_data._curves.vol_cube"
+);
+plot_accessor!(
     PyVolCube,
     "VolCube",
     module = "finstack_quant.core.market_data._curves.vol_cube"

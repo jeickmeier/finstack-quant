@@ -210,7 +210,7 @@ def test_fx_delta_smile_follows_native_put_to_call_pillars_and_expiry_order(wing
     ten = {"rr_10d": [0.012, 0.013], "bf_10d": [0.009, 0.011]} if wings else {}
     surface = FxDeltaVolSurface("FX", "EUR/USD", [0.25, 1.0], [0.08, 0.09], [0.01, 0.015], [0.005, 0.007], **ten)
     ax = Figure().subplots()
-    assert plots.fx_delta_smile(surface, expiries=[1.0, 0.25], ax=ax) is ax
+    assert surface.plot(expiries=[1.0, 0.25], ax=ax) is ax
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
     for i, line in zip([1, 0], ax.lines, strict=True):
         pillar = list(get_fx_delta_pillar_vols(surface, i))
@@ -218,7 +218,7 @@ def test_fx_delta_smile_follows_native_put_to_call_pillars_and_expiry_order(wing
         np.testing.assert_array_equal(line.get_ydata(), [pillar[k] for k in order])
     for expiries in ([], [2.0], [1.0, 1.0]):
         with pytest.raises(ValueError, match="quoted expiries"):
-            plots.fx_delta_smile(surface, expiries=expiries, ax=ax)
+            surface.plot(expiries=expiries, ax=ax)
     assert len(ax.lines) == 2
 
 

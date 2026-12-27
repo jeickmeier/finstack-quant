@@ -14,7 +14,7 @@ use crate::bindings::core::dates::daycount::{PyDayCount, extract_day_count};
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::date_utils::{date_to_py, dated_values_from_py, py_to_date};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -135,6 +135,11 @@ impl PyInflationCurve {
 }
 
 tabular_methods!(
+    PyInflationCurve,
+    "InflationCurve",
+    module = "finstack_quant.core.market_data._curves.inflation"
+);
+plot_accessor!(
     PyInflationCurve,
     "InflationCurve",
     module = "finstack_quant.core.market_data._curves.inflation"

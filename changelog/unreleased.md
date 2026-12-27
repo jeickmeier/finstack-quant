@@ -1036,7 +1036,7 @@ was derived outside the engine, unless it is marked as measured.
   and that the calibrator's tolerance can be raised.
 - **`InflationIndex`** is accepted directly in a Python `CalibrationEnvelope`'s
   market data, in place of a dictionary tagged `inflation_fixings`.
-- **`plots.forward_curve(..., until=...)`** draws a projection curve past its
+- **`ForwardCurve.plot(until=...)`** draws a projection curve past its
   last knot to show its extrapolation.
 - **Bootstrap failures** name the quote that could not be fitted by its ID
   (`quote ACME-CDS-5Y`) instead of printing its internal structure.
@@ -1344,10 +1344,11 @@ Use the native check results and findings, the plain-text renderer, or
 
 ### Charts on the objects they draw (breaking)
 
-`DiscountCurve`, `Performance` and `ValuationResult` draw themselves in
-Python. `curve.plot()` draws the main chart and `curve.plot.discount_factors()`
-another one, so tab completion lists the charts an object has. Reading `plot`
-does not import Matplotlib.
+Market curves, volatility surfaces, calibration reports, fitted curves,
+`Performance` and `ValuationResult` draw themselves in Python. `curve.plot()`
+draws the main chart and `curve.plot.discount_factors()` another one, so tab
+completion lists the charts an object has. Reading `plot` does not import
+Matplotlib.
 
 These functions left `reporting.plots`:
 
@@ -1355,6 +1356,16 @@ These functions left `reporting.plots`:
 | --- | --- |
 | `yield_curve(curve)` | `curve.plot()` |
 | `discount_factors(curve)` | `curve.plot.discount_factors()` |
+| `forward_curve(curve)`, `hazard_rates(curve)`, `inflation_curve(curve)`, `price_curve(curve)`, `base_correlation(curve)` | `curve.plot()` |
+| `survival_curve(curve)` | `curve.plot.survival()` |
+| `volatility_surface(surface)`, `fx_delta_smile(surface)` | `surface.plot()` |
+| `volatility_smile(surface)` | `surface.plot.smile()` |
+| `sabr_grid(cube, field)` | `cube.plot(field)` |
+| `swaption_smile(grid)` | `grid.plot()` |
+| `calibration_residuals(report)` | `report.plot()` |
+| `calibration_jacobian(report)` | `report.plot.jacobian()` |
+| `fitted_curves(curve, xlabel=..., ylabel=...)` | `curve.plot(xlabel=..., ylabel=...)` |
+| `cohort_support(diagnostics)` | `diagnostics.plot()` |
 | `cumulative_returns(perf)` | `perf.plot()` |
 | `drawdown`, `monthly_returns`, `period_returns`, `return_distribution`, `risk_return`, `relative_performance`, `capture_ratios` | `perf.plot.<same name>()` |
 | `key_rate_dv01`, `bucketed_cs01`, `vega_heatmap`, `metric_buckets`, `theta_bridge`, `carry_bridge` | `result.plot.<same name>()` |
@@ -4716,7 +4727,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **reporting (Python):** `plots.payoff_distribution(paths, outcome=..., estimate=...)`
   draws any per-path outcome column (such as `draw_option_cost`) with the run's estimate,
   and reads amounts in millions or billions from one million.
-- **reporting (Python):** `plots.forward_curve` and `plots.survival_curve` take `label=`
+- **reporting (Python):** `ForwardCurve.plot()` and `HazardCurve.plot.survival()` take `label=`
   for overlays; `plots.state_distribution(percent=True)` labels decimal states in percent;
   `plots.stress_heatmap` names tail rows by their `scenario_id` (such as a date) when the
   source carried one;

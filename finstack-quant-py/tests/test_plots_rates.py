@@ -139,14 +139,14 @@ def cube() -> VolCube:
 
 def test_sabr_grid_coordinates_and_missing_shift(cube: VolCube) -> None:
     rates, rho, missing = Figure().subplots(1, 3)
-    assert plots.sabr_grid(cube, ax=rates) is rates
+    assert cube.plot(ax=rates) is rates
     np.testing.assert_array_equal(rates.images[0].get_array(), [[0.02, 0.023, 0.025], [0.03, 0.034, 0.036]])
     assert [t.get_text() for t in rates.get_xticklabels()] == ["2", "5", "10"]
     assert rates.texts[0].get_text() == "2.00%"
-    plots.sabr_grid(cube, "rho", ax=rho)
+    cube.plot("rho", ax=rho)
     assert rho.images[0].get_clim() == (-1, 1)
     with pytest.raises(ValueError, match="No shift"):
-        plots.sabr_grid(cube, "shift", ax=missing)
+        cube.plot("shift", ax=missing)
     assert not missing.has_data()
 
 
@@ -176,7 +176,7 @@ def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -
         ),
     ):
         grid = materialize_cube_expiry_slice(cube, 1.0, [0.02, 0.03, 0.04], convention)
-        assert plots.swaption_smile(grid, ax=panel) is panel
+        assert grid.plot(ax=panel) is panel
         assert isinstance(panel.xaxis.get_major_formatter(), PercentFormatter)
         assert isinstance(panel.yaxis.get_major_formatter(), PercentFormatter) == (convention == "lognormal")
         for line, row in zip(panel.lines, expected, strict=True):
@@ -191,7 +191,7 @@ def test_swaption_smile_keeps_quote_conventions_and_tenor_order(cube: VolCube) -
         quote_type="shifted_black_lognormal",
         displacements=[0.01, 0.02],
     )
-    plots.swaption_smile(grid, ax=shifted)
+    grid.plot(ax=shifted)
     assert shifted.lines[0].get_label().endswith("shift 1.00%")
     assert shifted.lines[1].get_label().endswith("shift 2.00%")
     FigureCanvasAgg(figure).draw()

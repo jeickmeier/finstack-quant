@@ -5,7 +5,7 @@ use super::spec::PyModelSpec;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::table_envelope_from_columns;
 use crate::bindings::date_utils::py_to_date;
-use crate::bindings::macros::{serde_getters, serde_repr, wire_methods};
+use crate::bindings::macros::{plot_accessor, serde_getters, serde_repr, wire_methods};
 use crate::errors::core_to_py;
 use finstack_quant_curve_fit::{Diagnostics, FittedModel, Outcome};
 use pyo3::prelude::*;
@@ -26,6 +26,11 @@ serde_getters!(
     }
 );
 serde_repr!(PyDiagnostics, "Diagnostics");
+plot_accessor!(
+    PyDiagnostics,
+    "Diagnostics",
+    module = "finstack_quant.curve_fit._fit"
+);
 wire_methods!(
     PyDiagnostics,
     Diagnostics,

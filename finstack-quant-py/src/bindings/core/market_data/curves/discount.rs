@@ -262,7 +262,6 @@ plot_accessor!(
     "DiscountCurve",
     module = "finstack_quant.core.market_data._curves.discount"
 );
-
 wire_methods!(
     PyDiscountCurve,
     DiscountCurve,

@@ -7,11 +7,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import hashlib
 from pathlib import Path
+import re
 from typing import Final
 
 import nbformat
 from nbformat import NotebookNode
 import pytest
+
+from finstack_quant.reporting import plots
 
 NOTEBOOKS_DIR: Final = Path(__file__).resolve().parents[1] / "examples" / "notebooks"
 INTENTIONAL_NEGATIVE_TAG: Final = "intentional-negative"
@@ -1165,6 +1168,18 @@ def test_repository_notebooks_are_valid_and_compile() -> None:
                 f"{relative} [{cell_fingerprint(cell.source)}]",
                 "exec",
             )
+
+
+def test_notebooks_name_only_existing_chart_functions() -> None:
+    """Prose and code that name a ``plots`` function name one that exists."""
+    unknown = {
+        f"{path.relative_to(NOTEBOOKS_DIR)}: plots.{name}"
+        for path in _notebook_paths()
+        for cell in nbformat.read(path, as_version=4).cells
+        for name in re.findall(r"\bplots\.(\w+)", cell.source)
+        if name not in plots.__all__
+    }
+    assert not unknown
 
 
 def test_allowlist_has_no_pending_f6_entries() -> None:
