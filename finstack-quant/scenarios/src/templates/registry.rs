@@ -14,11 +14,10 @@ struct RegisteredTemplate {
 
 impl RegisteredTemplate {
     /// Assemble the composite scenario from a template document with
-    /// [`compose_scenarios`](crate::compose_scenarios): operations in metadata
-    /// component order (component priorities do not reorder a template), the
-    /// components' shared resolution mode, at most one time roll. Id and name
-    /// come from the metadata, description and priority from the composite
-    /// fields.
+    /// [`compose_scenarios`](crate::compose_scenarios): operations sorted by
+    /// component priority (preserving metadata order on ties), the components'
+    /// shared resolution mode, and at most one time roll. Id and name come
+    /// from the metadata, description and priority from the composite fields.
     fn from_document(document: JsonTemplateDocument) -> Result<Self> {
         document.validate()?;
 
@@ -34,17 +33,7 @@ impl RegisteredTemplate {
             name: Some(metadata.name.clone()),
             description: composite.description,
             priority: composite.priority,
-            // Component priorities do not reorder a template: the composite
-            // runs components in metadata order, so they compose at one priority.
-            ..crate::compose_scenarios(
-                components
-                    .iter()
-                    .map(|spec| ScenarioSpec {
-                        priority: 0,
-                        ..spec.clone()
-                    })
-                    .collect(),
-            )?
+            ..crate::compose_scenarios(components.clone())?
         };
         let components: IndexMap<String, ScenarioSpec> = components
             .into_iter()
@@ -103,7 +92,7 @@ impl TemplateRegistry {
     fn entry(&self, template_id: &str) -> Result<&RegisteredTemplate> {
         self.entries
             .get(template_id)
-            .ok_or_else(|| Error::validation(format!("Unknown template: '{template_id}'")))
+            .ok_or_else(|| Error::Validation(format!("Unknown template: '{template_id}'")))
     }
 
     /// Build a registered scenario template by identifier.
@@ -145,7 +134,7 @@ impl TemplateRegistry {
             .get(component_id)
             .cloned()
             .ok_or_else(|| {
-                Error::validation(format!(
+                Error::Validation(format!(
                     "Unknown component '{component_id}' in template '{template_id}'"
                 ))
             })
@@ -580,13 +569,13 @@ mod tests {
     }
 
     #[test]
-    fn composite_order_follows_metadata_not_component_priority() {
+    fn composite_order_follows_component_priority() {
         let registry = registry_with(json_document_with_priority_order_conflict());
         let scenario = registry
             .build("priority_order_conflict")
             .expect("json template should build");
 
-        assert_eq!(curve_ids(&scenario), vec!["LATE-CURVE", "EARLY-CURVE"]);
+        assert_eq!(curve_ids(&scenario), vec!["EARLY-CURVE", "LATE-CURVE"]);
     }
 
     #[test]

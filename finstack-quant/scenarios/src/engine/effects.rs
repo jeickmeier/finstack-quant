@@ -13,7 +13,7 @@ use crate::warning::Warning;
 use finstack_quant_core::FxHashSet;
 use finstack_quant_core::market_data::bumps::{BumpSpec, BumpType, MarketBump, MarketDataTarget};
 use finstack_quant_core::market_data::context::CurveStorage;
-use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::market_data::scalars::{MarketScalar, MarketScalarKind};
 use finstack_quant_core::types::{CurveId, PriceId};
 
 /// Market change or warning an adapter produces for one operation, collected
@@ -324,11 +324,10 @@ fn shock_for_bump(op: &OperationSpec, bump: &MarketBump) -> Option<ShockMagnitud
 
 /// Numeric level of a stored scalar: the value itself, or a price's amount.
 fn scalar_level(scalar: &MarketScalar) -> f64 {
-    let level = scalar
-        .get_unitless()
-        .or_else(|| scalar.get_price().map(|money| money.amount()));
-    debug_assert!(level.is_some(), "unexpected MarketScalar variant");
-    level.unwrap_or(0.0)
+    match scalar.get_kind() {
+        MarketScalarKind::Unitless(v) => v,
+        MarketScalarKind::Price(money) => money.amount(),
+    }
 }
 
 fn replace_curve_id(op: &OperationSpec) -> Option<&CurveId> {

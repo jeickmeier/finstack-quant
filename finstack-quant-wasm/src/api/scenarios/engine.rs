@@ -158,6 +158,45 @@ pub fn apply_market_scenario(
     })
 }
 
+struct ParsedHorizonInputs {
+    instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument>,
+    market: finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    scenario: finstack_quant_scenarios::ScenarioSpec,
+    config: Option<finstack_quant_core::config::FinstackConfig>,
+    calendar_id: Option<String>,
+}
+
+fn parse_horizon_inputs(
+    instrument_json: &JsValue,
+    market_json: &JsValue,
+    as_of: &JsValue,
+    scenario_json: &JsValue,
+    config_json: Option<&JsValue>,
+    calendar_id: Option<&JsValue>,
+) -> Result<ParsedHorizonInputs, JsValue> {
+    let instrument_json = json_text(instrument_json, "instrumentJson")?;
+    let market_json = json_text(market_json, "marketJson")?;
+    let as_of = js_string(as_of, "asOf")?;
+    let scenario = scenario_spec(scenario_json, "scenarioJson")?;
+    let config = parse_config(config_json)?;
+    let calendar_id = js_opt_string(calendar_id, "calendarId")?;
+    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
+        &instrument_json,
+        None,
+        None,
+    )
+    .map_err(to_js_err)?;
+    Ok(ParsedHorizonInputs {
+        instrument: std::sync::Arc::from(boxed.into_boxed()),
+        market: load_market_text(&market_json)?,
+        as_of: parse_iso_date(&as_of)?,
+        scenario,
+        config,
+        calendar_id,
+    })
+}
+
 /// Compute horizon total return under a scenario.
 ///
 /// Applies a scenario specification to project an instrument forward, then
@@ -199,36 +238,24 @@ pub fn compute_horizon_return(
         attribution_buckets: Vec<PnlBucketShare>,
     }
 
-    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
-    let market_json: &str = &json_text(&market_json, "marketJson")?;
-    let as_of: &str = &js_string(&as_of, "asOf")?;
-    let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
+    let inputs = parse_horizon_inputs(
+        &instrument_json,
+        &market_json,
+        &as_of,
+        &scenario_json,
+        config_json.as_ref(),
+        calendar_id.as_ref(),
+    )?;
     let attribution_method = crate::utils::wire::js_opt_wire(method.as_ref(), "method")?;
-    let config = parse_config(config_json.as_ref())?;
-    let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
-    use std::sync::Arc;
-
-    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-        instrument_json,
-        None,
-        None,
-    )
-    .map_err(to_js_err)?;
-    let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        Arc::from(boxed.into_boxed());
-
-    let market = load_market_text(market_json)?;
-
-    let date = parse_iso_date(as_of)?;
 
     let result = finstack_quant_scenarios::compute_horizon_return(
-        &instrument,
-        &market,
-        date,
-        &scenario,
+        &inputs.instrument,
+        &inputs.market,
+        inputs.as_of,
+        &inputs.scenario,
         attribution_method,
-        config,
-        calendar_id.as_deref(),
+        inputs.config,
+        inputs.calendar_id.as_deref(),
     )
     .map_err(to_js_err)?;
 
@@ -273,32 +300,24 @@ pub fn horizon_breakeven(
     #[wasm_bindgen(js_name = "calendarId", unchecked_optional_param_type = "string")]
     calendar_id: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
-    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
-    let market_json: &str = &json_text(&market_json, "marketJson")?;
-    let as_of: &str = &js_string(&as_of, "asOf")?;
-    let scenario = scenario_spec(&scenario_json, "scenarioJson")?;
+    let inputs = parse_horizon_inputs(
+        &instrument_json,
+        &market_json,
+        &as_of,
+        &scenario_json,
+        config_json.as_ref(),
+        calendar_id.as_ref(),
+    )?;
     let shift: finstack_quant_scenarios::OperationSpec =
         crate::utils::input::from_js_json(&shift_json, "shiftJson")?;
-    let config = parse_config(config_json.as_ref())?;
-    let calendar_id = js_opt_string(calendar_id.as_ref(), "calendarId")?;
-    let boxed = finstack_quant_valuations::pricer::parse_boxed_instrument_from_json(
-        instrument_json,
-        None,
-        None,
-    )
-    .map_err(to_js_err)?;
-    let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        std::sync::Arc::from(boxed.into_boxed());
-    let market = load_market_text(market_json)?;
-    let date = parse_iso_date(as_of)?;
     let breakeven = finstack_quant_scenarios::horizon_breakeven(
-        &instrument,
-        &market,
-        date,
-        &scenario,
+        &inputs.instrument,
+        &inputs.market,
+        inputs.as_of,
+        &inputs.scenario,
         &shift,
-        config,
-        calendar_id.as_deref(),
+        inputs.config,
+        inputs.calendar_id.as_deref(),
     )
     .map_err(to_js_err)?;
     crate::utils::to_js_value(&breakeven)

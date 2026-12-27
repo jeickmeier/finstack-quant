@@ -86,7 +86,9 @@ pub(super) fn statement_model<'m>(
 ) -> Result<&'m mut FinancialModelSpec> {
     model
         .as_deref_mut()
-        .ok_or_else(|| crate::error::Error::missing_statement_model(operation))
+        .ok_or_else(|| crate::error::Error::MissingStatementModel {
+            operation: operation.to_string(),
+        })
 }
 
 pub(super) fn record_forecast_result(
@@ -120,45 +122,39 @@ pub(super) fn record_forecast_result(
 /// spec is a validation error. Scenario operations never add curves or remove
 /// forecast periods, so the opening market and model decide.
 fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
-    let bindings: Vec<&RateBindingSpec> = spec
-        .operations
-        .iter()
-        .filter_map(|op| match op {
-            OperationSpec::RateBinding { binding } => Some(binding),
-            _ => None,
-        })
-        .collect();
-    let nodes = spec.operations.iter().filter_map(|op| match op {
-        OperationSpec::StmtForecastPercent { node_id, .. }
-        | OperationSpec::StmtForecastAssign { node_id, .. } => Some(node_id),
-        _ => None,
-    });
-    let has_statement_ops = spec.operations.iter().any(|op| {
-        matches!(
-            op,
-            OperationSpec::StmtForecastPercent { .. } | OperationSpec::StmtForecastAssign { .. }
-        )
-    });
-    if ctx.model.is_none() && (has_statement_ops || !bindings.is_empty()) {
-        return Err(crate::error::Error::missing_statement_model(
-            "statement operation or rate binding",
-        ));
-    }
-    if let Some(model) = ctx.model.as_deref() {
-        for node_id in nodes {
-            if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
-                return Err(crate::error::Error::Validation(format!(
-                    "Statement node '{node_id}' has no forecast period to shock: it holds no \
-                     explicit forecast value and has no forecast spec"
-                )));
+    let mut bindings = Vec::new();
+    for op in &spec.operations {
+        match op {
+            OperationSpec::RateBinding { binding } => {
+                if ctx.model.is_none() {
+                    return Err(crate::error::Error::MissingStatementModel {
+                        operation: "statement operation or rate binding".to_string(),
+                    });
+                }
+                if let Some(model) = ctx.model.as_deref()
+                    && model.get_node(binding.node_id.as_str()).is_none()
+                {
+                    return Err(crate::error::Error::NodeNotFound {
+                        node_id: binding.node_id.as_str().to_string(),
+                    });
+                }
+                bindings.push(binding);
             }
-        }
-        for binding in &bindings {
-            if model.get_node(binding.node_id.as_str()).is_none() {
-                return Err(crate::error::Error::NodeNotFound {
-                    node_id: binding.node_id.as_str().to_string(),
-                });
+            OperationSpec::StmtForecastPercent { node_id, .. }
+            | OperationSpec::StmtForecastAssign { node_id, .. } => {
+                let Some(model) = ctx.model.as_deref() else {
+                    return Err(crate::error::Error::MissingStatementModel {
+                        operation: "statement operation or rate binding".to_string(),
+                    });
+                };
+                if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
+                    return Err(crate::error::Error::Validation(format!(
+                        "Statement node '{node_id}' has no forecast period to shock: it holds no \
+                         explicit forecast value and has no forecast spec"
+                    )));
+                }
             }
+            _ => {}
         }
     }
     for binding in bindings {
@@ -407,7 +403,9 @@ impl ScenarioEngine {
     ) -> Result<ApplicationReport> {
         spec.validate()?;
         if spec.mutates_instruments() && ctx.instruments.is_none() {
-            return Err(crate::error::Error::validation(MISSING_INSTRUMENTS));
+            return Err(crate::error::Error::Validation(
+                MISSING_INSTRUMENTS.to_string(),
+            ));
         }
         check_statement_targets(spec, ctx)?;
 
@@ -589,12 +587,12 @@ impl ScenarioEngine {
             .filter_map(StatementOp::from_operation)
             .collect();
 
-        {
+        if !deferred_stmts.is_empty() {
             let _span = tracing::info_span!("phase_2_statements").entered();
+            let model = statement_model(&mut ctx.model, "statement operation or rate binding")?;
             for statement_op in deferred_stmts {
                 match statement_op {
                     StatementOp::RateBinding(binding) => {
-                        let model = statement_model(&mut ctx.model, "rate binding")?;
                         if apply_rate_binding(
                             binding,
                             model,
@@ -606,7 +604,6 @@ impl ScenarioEngine {
                         }
                     }
                     StatementOp::ForecastPercent { node_id, pct } => {
-                        let model = statement_model(&mut ctx.model, "statement forecast percent")?;
                         record_forecast_result(
                             crate::adapters::statements::apply_forecast_percent(
                                 model,
@@ -622,7 +619,6 @@ impl ScenarioEngine {
                         );
                     }
                     StatementOp::ForecastAssign { node_id, value } => {
-                        let model = statement_model(&mut ctx.model, "statement forecast assign")?;
                         record_forecast_result(
                             crate::adapters::statements::apply_forecast_assign(
                                 model,

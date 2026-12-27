@@ -112,7 +112,7 @@ pub struct ScenarioSpec {
 pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<ScenarioSpec> {
     for scenario in &scenarios {
         scenario.validate().map_err(|error| {
-            crate::error::Error::validation(format!(
+            crate::error::Error::Validation(format!(
                 "Cannot compose scenario '{}': {error}",
                 scenario.id
             ))
@@ -124,7 +124,7 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
             .skip(1)
             .find(|scenario| scenario.resolution_mode != first.resolution_mode)
     {
-        return Err(crate::error::Error::validation(format!(
+        return Err(crate::error::Error::Validation(format!(
             "Cannot compose scenarios '{}' (resolution_mode '{}') and '{}' \
                  (resolution_mode '{}'): all scenarios must use the same resolution_mode.",
             first.id,
@@ -176,7 +176,7 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
         .filter(|op| matches!(op, OperationSpec::TimeRollForward { .. }))
         .count();
     if time_roll_count > 1 {
-        return Err(crate::error::Error::validation(format!(
+        return Err(crate::error::Error::Validation(format!(
             "Compose would produce {time_roll_count} TimeRollForward operations; only \
              one is allowed per composed scenario. Merge the roll periods into a single \
              `TimeRollForward` (preferred) or remove the duplicates before calling compose."

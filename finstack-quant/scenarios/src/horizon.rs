@@ -255,7 +255,7 @@ pub fn horizon_breakeven(
 ///
 /// [`compute`]: HorizonAnalysis::compute
 #[derive(Debug, Clone)]
-pub(crate) struct HorizonAnalysis {
+struct HorizonAnalysis {
     /// Attribution methodology for decomposing the horizon P&L.
     attribution_method: AttributionMethod,
     /// Scenario engine instance.
@@ -464,7 +464,6 @@ impl HorizonAnalysis {
         let pricing_options = self.pricing_options();
         let request = AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
-            strict_validation: false,
             pricing_options: Some(&pricing_options),
             // A roll publishes no closing prices: observed levels stay held.
             simulated_closing: true,
@@ -491,6 +490,17 @@ impl HorizonAnalysis {
 }
 
 impl HorizonResult {
+    fn ratio_to_initial(&self, money: Money) -> f64 {
+        if self.initial_value.currency() != money.currency() {
+            return f64::NAN;
+        }
+        let iv = self.initial_value.amount();
+        if iv <= 0.0 {
+            return f64::NAN;
+        }
+        money.amount() / iv
+    }
+
     /// Total return as a decimal fraction (e.g. `0.05` = 5%).
     ///
     /// Computed as `total_pnl / initial_value`. Returns:
@@ -504,14 +514,7 @@ impl HorizonResult {
     ///   sign, so a profitable horizon would report as a loss. Compute a return
     ///   on notional or on an explicit capital base instead.
     pub fn total_return(&self) -> f64 {
-        if self.initial_value.currency() != self.attribution.total_pnl.currency() {
-            return f64::NAN;
-        }
-        let iv = self.initial_value.amount();
-        if iv <= 0.0 {
-            return f64::NAN;
-        }
-        self.attribution.total_pnl.amount() / iv
+        self.ratio_to_initial(self.attribution.total_pnl)
     }
 
     /// Annualized total return.
@@ -574,15 +577,7 @@ impl HorizonResult {
     /// # Arguments
     /// * `factor` - Attribution component whose P&L is divided by positive initial value.
     pub fn factor_contribution(&self, factor: &AttributionFactor) -> f64 {
-        let factor_money = self.attribution.get_factor_pnl(factor);
-        if self.initial_value.currency() != factor_money.currency() {
-            return f64::NAN;
-        }
-        let iv = self.initial_value.amount();
-        if iv <= 0.0 {
-            return f64::NAN;
-        }
-        factor_money.amount() / iv
+        self.ratio_to_initial(self.attribution.get_factor_pnl(factor))
     }
 
     /// Project the horizon result and its scenario counters into one table row.

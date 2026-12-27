@@ -92,8 +92,9 @@ fn inventory<'a>(
     instruments: &'a mut Option<&mut Vec<Box<dyn Instrument>>>,
 ) -> Result<&'a mut Vec<Box<dyn Instrument>>> {
     instruments.as_deref_mut().ok_or_else(|| {
-        crate::error::Error::internal(
-            "instrument-scoped operation reached the engine without an instrument inventory",
+        crate::error::Error::Internal(
+            "instrument-scoped operation reached the engine without an instrument inventory"
+                .to_string(),
         )
     })
 }

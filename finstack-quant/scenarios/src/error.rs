@@ -81,37 +81,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// Create an error for statement operations without a model in the execution context.
-    ///
-    /// # Arguments
-    ///
-    /// - `operation`: Operation that requires a statement model.
-    pub fn missing_statement_model(operation: impl Into<String>) -> Self {
-        Self::MissingStatementModel {
-            operation: operation.into(),
-        }
-    }
-
-    /// Create a validation error.
-    ///
-    /// # Arguments
-    ///
-    /// - `msg`: Human-readable validation message.
-    pub fn validation(msg: impl Into<String>) -> Self {
-        Self::Validation(msg.into())
-    }
-
-    /// Create an internal error.
-    ///
-    /// # Arguments
-    ///
-    /// - `msg`: Human-readable internal error message.
-    pub fn internal(msg: impl Into<String>) -> Self {
-        Self::Internal(msg.into())
-    }
-}
-
-impl Error {
     /// Classify this error for host-language exception mapping; agrees with
     /// the `From<Error> for finstack_quant_core::Error` fold.
     ///
@@ -190,7 +159,7 @@ mod tests {
             let core: finstack_quant_core::Error = err.into();
             assert_eq!(core.kind(), ErrorKind::NotFound, "{core}");
         }
-        let internal: finstack_quant_core::Error = Error::internal("boom").into();
+        let internal: finstack_quant_core::Error = Error::Internal("boom".to_string()).into();
         assert!(matches!(internal, finstack_quant_core::Error::Internal(_)));
     }
 }

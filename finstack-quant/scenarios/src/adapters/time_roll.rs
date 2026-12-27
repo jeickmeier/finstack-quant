@@ -239,25 +239,33 @@ enum InstrumentPnlRow {
     Failed(String, String),
 }
 
+/// Re-anchor a volatility clock onto `new_date` when it is anchored on `old_date`.
+fn roll_clock(
+    clock: &finstack_quant_core::dates::VolatilityClock,
+    old_date: Date,
+    new_date: Date,
+) -> Result<Option<finstack_quant_core::dates::VolatilityClock>> {
+    if clock.get_reference_date() != old_date {
+        return Ok(None);
+    }
+    Ok(Some(finstack_quant_core::dates::VolatilityClock::new(
+        new_date,
+        clock.get_day_count(),
+        clock.get_context().clone(),
+    )?))
+}
+
 /// Re-anchor dated volatility clocks anchored on `old_date` onto `new_date`.
 fn reanchor_volatility_clocks(
     market: &mut MarketContext,
     old_date: Date,
     new_date: Date,
 ) -> Result<()> {
-    if new_date == old_date {
-        return Ok(());
-    }
     let mut updated_surfaces = Vec::new();
     for (_, surface) in market.surfaces_iter() {
         if let Some(clock) = surface.expiry_clock()
-            && clock.get_reference_date() == old_date
+            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
         {
-            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
-                new_date,
-                clock.get_day_count(),
-                clock.get_context().clone(),
-            )?;
             updated_surfaces.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
         }
     }
@@ -268,13 +276,8 @@ fn reanchor_volatility_clocks(
     let mut updated_cubes = Vec::new();
     for (_, cube) in market.vol_cubes_iter() {
         if let Some(clock) = cube.expiry_clock()
-            && clock.get_reference_date() == old_date
+            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
         {
-            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
-                new_date,
-                clock.get_day_count(),
-                clock.get_context().clone(),
-            )?;
             updated_cubes.push(cube.as_ref().clone().with_expiry_clock(rolled_clock));
         }
     }
@@ -285,13 +288,8 @@ fn reanchor_volatility_clocks(
     let mut updated_fx = Vec::new();
     for (_, surface) in market.fx_delta_vol_surfaces_iter() {
         if let Some(clock) = surface.expiry_clock()
-            && clock.get_reference_date() == old_date
+            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
         {
-            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
-                new_date,
-                clock.get_day_count(),
-                clock.get_context().clone(),
-            )?;
             updated_fx.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
         }
     }

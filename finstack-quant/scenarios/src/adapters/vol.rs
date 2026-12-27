@@ -88,9 +88,8 @@ pub(crate) fn vol_effects(
             .iter()
             .map(|s| {
                 let tenor = Tenor::parse(s).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-                let expiry_date = tenor
-                    .add_to_date(ctx.as_of, clock_cal, BusinessDayConvention::Unadjusted)
-                    .map_err(|e| Error::Internal(e.to_string()))?;
+                let expiry_date =
+                    tenor.add_to_date(ctx.as_of, clock_cal, BusinessDayConvention::Unadjusted)?;
                 clock.expiry_time(expiry_date).map_err(Error::from)
             })
             .collect();

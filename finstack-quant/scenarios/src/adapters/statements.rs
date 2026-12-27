@@ -164,7 +164,7 @@ fn edit_forecast_values(
 /// * `market` - Market the model is evaluated against for spec-driven periods
 ///   (capital-structure pricing).
 /// * `as_of` - Valuation date of that evaluation.
-pub fn apply_forecast_percent(
+pub(crate) fn apply_forecast_percent(
     model: &mut FinancialModelSpec,
     node_id: &str,
     pct: f64,
@@ -192,7 +192,7 @@ pub fn apply_forecast_percent(
 /// * `node_id` - Exact node identifier; missing nodes return `NodeNotFound`.
 /// * `value` - Finite numeric value replacing the forecasts, in the node's
 ///   existing units; monetary values retain their currency and use major units.
-pub fn apply_forecast_assign(
+pub(crate) fn apply_forecast_assign(
     model: &mut FinancialModelSpec,
     node_id: &str,
     value: f64,
@@ -222,7 +222,7 @@ pub fn apply_forecast_assign(
 ///   projection-factor growth and must carry `index_tenor` metadata.
 /// * `calendar` - Optional calendar for Modified Following tenor date adjustments;
 ///   without one, tenor dates are unadjusted.
-pub fn update_rate_from_binding(
+pub(crate) fn update_rate_from_binding(
     binding: &RateBindingSpec,
     model: &mut FinancialModelSpec,
     market: &MarketContext,
