@@ -144,8 +144,6 @@ pub(crate) struct JsonCompositeTemplate {
 
 #[cfg(test)]
 mod loader_tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::{EMBEDDED_TEMPLATE_JSONS, JsonTemplateDocument, load_embedded_documents};
     use crate::{OperationSpec, ScenarioSpec};
     use finstack_quant_core::currency::Currency;
@@ -253,8 +251,6 @@ mod loader_tests {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::{JsonCompositeTemplate, JsonTemplateDocument, ScenarioTemplateSchema};
     use crate::{CurveKind, OperationSpec, ScenarioSpec, TemplateMetadata};
     use time::macros::date;

@@ -433,7 +433,6 @@ fn scenario_validate_accepts_mixed_valid_operations() {
 fn engine_apply_rejects_invalid_spec() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_scenarios::{ExecutionContext, ScenarioEngine};
-    use finstack_quant_statements::types::FinancialModelSpec;
     use time::macros::date;
 
     let spec = ScenarioSpec {
@@ -446,17 +445,9 @@ fn engine_apply_rejects_invalid_spec() {
     };
 
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: date!(2025 - 01 - 15),

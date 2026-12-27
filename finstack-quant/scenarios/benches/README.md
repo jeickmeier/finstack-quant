@@ -11,14 +11,14 @@ costs grow with operation count, curve count, and book size. The crate sets
 ```bash
 mise run rust-bench                                                    # whole workspace, reduced timing
 mise run rust-bench-crate -- finstack-quant-scenarios scenarios        # single target (reduced timing)
-mise run rust-bench-crate -- finstack-quant-scenarios scenarios -- curve_parallel_shock
-mise run rust-bench-crate -- finstack-quant-scenarios scenarios -- --quick
+mise run rust-bench-crate -- finstack-quant-scenarios scenarios --filter '^curve_parallel_shock/'
+mise run rust-bench-crate -- finstack-quant-scenarios scenarios --test
 ```
 
 `mise run rust-bench` and `mise run rust-bench-crate` override timing via
 `FQ_BENCH_SAMPLE_SIZE`, `FQ_BENCH_WARM_UP_TIME`, `FQ_BENCH_MEASUREMENT_TIME`,
 and `FQ_BENCH_NRESAMPLES`. Criterion baselines can be saved or compared via
-`-- --save-baseline <name>` and `-- --baseline <name>`.
+`--save-baseline <name>` and `--baseline <name>`.
 
 ## Groups
 
@@ -47,7 +47,6 @@ and `FQ_BENCH_NRESAMPLES`. Criterion baselines can be saved or compared via
 | `scaling_same_curve_ops` | 1 / 8 / 24 / 48 sequential discount bumps on one curve | Sequential flush-before-next-op |
 | `scaling_hierarchy_curves` | 16 / 64 / 128 curves under one `HierarchyCurveParallelBp` | Expansion + N synthetic discount rebuilds |
 | `scaling_hierarchy_par_cds` | 2 / 4 / 8 hazard curves under one ParCDS hierarchy shock | Expansion + N par-CDS quote replays via `ScenarioEngine::default()` |
-| `historical_credit_quote_replay_10bp` | One calibrated credit curve, 10bp pillar spread shock | Calls `valuations::metrics::risk::apply_market_scenario` directly (bypasses `finstack-quant-scenarios`); separate cached-result and fresh-provider cases |
 | `scaling_instrument_spread` | 50 / 200 / 500 bonds | Instrument-spread dispatch |
 | `scaling_time_roll_instruments` | 10 / 40 / 80 bonds | Time-roll carry (Rayon above 64) |
 | `scaling_compose` | 10 / 50 / 200 specs | `compose` |
@@ -59,4 +58,4 @@ pre-builds its specs so it measures composition only.
 ## Results
 
 HTML reports: `target/criterion/<group>/report/index.html`. Release builds only;
-timings vary by hardware. Use `--quick` while iterating.
+timings vary by hardware. Use `--test` while iterating.

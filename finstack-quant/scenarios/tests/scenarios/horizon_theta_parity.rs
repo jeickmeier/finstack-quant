@@ -772,7 +772,7 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
         .expect("equity option horizon return");
         assert!(
             res.attribution.vol_pnl.amount() > 0.0,
-            "{method:?} vol_pnl must be positive under +5% vol shock, got {}",
+            "{method:?} vol_pnl must be positive under +25% vol shock, got {}",
             res.attribution.vol_pnl
         );
     }
@@ -821,7 +821,7 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
         .expect("range accrual horizon return");
         assert!(
             res.attribution.vol_pnl.amount().abs() > 1.0,
-            "{method:?} range vol_pnl must reflect +5% vol shock, got {}",
+            "{method:?} range vol_pnl must reflect +25% vol shock, got {}",
             res.attribution.vol_pnl
         );
     }
@@ -872,7 +872,7 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
         .expect("swaption horizon return");
         assert!(
             res.attribution.vol_pnl.amount() > 0.0,
-            "{method:?} swaption vol_pnl must be positive under +5% vol shock, got {}",
+            "{method:?} swaption vol_pnl must be positive under +25% vol shock, got {}",
             res.attribution.vol_pnl
         );
     }

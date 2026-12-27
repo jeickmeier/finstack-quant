@@ -13,7 +13,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, compose_scenarios,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
 use time::Month;
 
 #[test]
@@ -34,14 +33,6 @@ fn test_curve_parallel_shock() {
         let mut market = MarketContext::new()
             .insert(curve)
             .expect("insert market curve");
-        let mut model = FinancialModelSpec::new(
-            "test",
-            finstack_quant_core::dates::PeriodPlan::new(
-                finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                vec![],
-            )
-            .expect("valid period plan"),
-        );
         let scenario = ScenarioSpec {
             id: format!("rate_shock_{case_id}"),
             name: Some(format!("Rate Shock {case_id}")),
@@ -59,7 +50,7 @@ fn test_curve_parallel_shock() {
         let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
-            model: Some(&mut model),
+            model: None,
             instruments: None,
             calendar: None,
             as_of: base_date,
@@ -94,14 +85,6 @@ fn test_equity_price_shock() {
     );
 
     // Setup empty model
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Create scenario with equity shock
     let scenario = ScenarioSpec {
@@ -121,7 +104,7 @@ fn test_equity_price_shock() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -194,14 +177,6 @@ fn test_vol_surface_parallel_shock() {
         .unwrap();
 
     let mut market = MarketContext::new().insert_surface(surface);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "vol_parallel".into(),
@@ -218,7 +193,7 @@ fn test_vol_surface_parallel_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -248,14 +223,6 @@ fn test_base_correlation_parallel_shock() {
     let mut market = MarketContext::new()
         .insert(basecorr)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "basecorr_parallel".into(),
@@ -272,7 +239,7 @@ fn test_base_correlation_parallel_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

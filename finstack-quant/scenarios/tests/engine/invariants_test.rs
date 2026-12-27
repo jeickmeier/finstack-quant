@@ -14,7 +14,6 @@ use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
 use time::macros::date;
 
 #[test]
@@ -56,18 +55,10 @@ fn test_discount_curve_df_monotonic_after_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -133,18 +124,10 @@ fn test_discount_curve_df_monotonic_after_node_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -248,18 +231,10 @@ fn test_forward_curve_rates_finite_after_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -306,18 +281,10 @@ fn test_forward_curve_rates_finite_after_node_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -375,19 +342,11 @@ fn test_base_correlation_bounds_after_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -483,19 +442,11 @@ fn test_base_correlation_bounds_after_bucket_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -550,19 +501,11 @@ fn test_vol_surface_non_negative_after_parallel_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let as_of = date!(2025 - 01 - 01);
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,
@@ -648,18 +591,10 @@ fn test_vol_surface_non_negative_after_bucket_shock() {
         resolution_mode: Default::default(),
     };
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of,

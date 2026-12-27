@@ -49,15 +49,6 @@ fn test_fx_equity_curve_combo() {
             MarketScalar::price(Money::new(400.0, Currency::USD).expect("valid money fixture")),
         );
 
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-
     let scenario = ScenarioSpec {
         id: "combo".into(),
         name: Some("FX + Equity + Curve Combo".into()),
@@ -86,7 +77,7 @@ fn test_fx_equity_curve_combo() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -245,14 +236,6 @@ fn test_time_roll_with_market_shocks() {
         "SPY",
         MarketScalar::price(Money::new(450.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "roll_and_shock".into(),
@@ -276,7 +259,7 @@ fn test_time_roll_with_market_shocks() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -297,7 +280,7 @@ fn test_time_roll_with_market_shocks() {
 }
 
 #[test]
-fn test_conflicting_operations_last_wins() {
+fn test_multiple_parallel_curve_shocks_accumulate() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let curve = DiscountCurve::builder("USD_SOFR")
         .base_date(base_date)
@@ -311,14 +294,6 @@ fn test_conflicting_operations_last_wins() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "conflicting".into(),
@@ -335,7 +310,7 @@ fn test_conflicting_operations_last_wins() {
                 curve_kind: CurveKind::Discount,
                 curve_id: "USD_SOFR".into(),
                 discount_curve_id: None,
-                bp: 50.0, // This one wins (sequential application)
+                bp: 50.0, // Accumulates sequentially with the +25bp shift (+75bp total)
             },
         ],
         priority: 0,
@@ -345,7 +320,7 @@ fn test_conflicting_operations_last_wins() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

@@ -1031,7 +1031,8 @@ fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
     assert_eq!(near_wipe.annualized_return(), None);
 
     near_wipe.horizon_days = Some(7300);
-    let expected = 1e-18_f64.powf(0.05) - 1.0;
+    // Independently computed offline: (1e-18)^(365/7300) - 1 = (1e-18)^0.05 - 1.
+    let expected = -0.8741074588205833_f64;
     let near_ann = near_wipe
         .annualized_return()
         .expect("20-year annualized near-wipeout is representable");

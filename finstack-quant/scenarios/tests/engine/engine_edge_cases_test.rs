@@ -20,14 +20,6 @@ use time::Month;
 fn test_empty_operations_list() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "empty".into(),
@@ -41,7 +33,7 @@ fn test_empty_operations_list() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -53,24 +45,16 @@ fn test_empty_operations_list() {
 }
 
 #[test]
-fn test_multiple_operations_same_target_last_wins() {
+fn test_multiple_operations_same_target_compound() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new().insert_price(
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Apply two shocks to the same equity
     let scenario = ScenarioSpec {
-        id: "last_wins".into(),
+        id: "compound".into(),
         name: None,
         description: None,
         operations: vec![
@@ -90,7 +74,7 @@ fn test_multiple_operations_same_target_last_wins() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -220,14 +204,6 @@ fn test_scenario_composition_keeps_priority_and_descriptions() {
 fn test_warnings_missing_equity() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "missing".into(),
@@ -244,7 +220,7 @@ fn test_warnings_missing_equity() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -260,14 +236,6 @@ fn test_warnings_missing_equity() {
 fn test_attribute_based_operations_without_inventory_are_rejected() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let mut attrs = IndexMap::new();
     attrs.insert("sector".into(), "Energy".into());
@@ -290,7 +258,7 @@ fn test_attribute_based_operations_without_inventory_are_rejected() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -465,14 +433,6 @@ fn test_rate_binding_missing_node() {
 fn test_time_roll_with_apply_shocks_false() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "roll_only".into(),
@@ -496,7 +456,7 @@ fn test_time_roll_with_apply_shocks_false() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -517,14 +477,6 @@ fn test_time_roll_with_apply_shocks_true() {
     let mut market = MarketContext::new().insert_price(
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
-    );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
     );
 
     let scenario = ScenarioSpec {
@@ -549,7 +501,7 @@ fn test_time_roll_with_apply_shocks_true() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

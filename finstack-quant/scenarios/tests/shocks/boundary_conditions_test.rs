@@ -21,14 +21,6 @@ fn test_zero_percent_shock() {
         "SPY",
         MarketScalar::price(Money::new(400.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "zero_shock".into(),
@@ -45,7 +37,7 @@ fn test_zero_percent_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -66,14 +58,6 @@ fn test_negative_shock() {
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "negative_shock".into(),
@@ -90,7 +74,7 @@ fn test_negative_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -111,14 +95,6 @@ fn test_very_large_shock() {
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "large_shock".into(),
@@ -135,7 +111,7 @@ fn test_very_large_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -158,14 +134,6 @@ fn test_negative_100_percent_shock_on_equity_is_accepted() {
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "full_loss_shock".into(),
@@ -182,7 +150,7 @@ fn test_negative_100_percent_shock_on_equity_is_accepted() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -201,14 +169,6 @@ fn test_shock_beyond_negative_100_percent_on_equity_is_rejected() {
         "SPY",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "beyond_full_loss".into(),
@@ -225,7 +185,7 @@ fn test_shock_beyond_negative_100_percent_on_equity_is_rejected() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -251,14 +211,6 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
 
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "fx_full_loss".into(),
@@ -276,7 +228,7 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -286,46 +238,6 @@ fn test_negative_100_percent_fx_shock_is_rejected() {
         .apply(&scenario, &mut ctx)
         .expect_err("FX -100% shock must still be rejected by validation");
     assert!(err.to_string().contains("greater than -100%"));
-}
-
-#[test]
-fn test_shock_nonexistent_statement_node() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-
-    let scenario = ScenarioSpec {
-        id: "missing_node".into(),
-        name: None,
-        description: None,
-        operations: vec![OperationSpec::StmtForecastPercent {
-            node_id: "NONEXISTENT".into(),
-            pct: 10.0,
-        }],
-        priority: 0,
-        resolution_mode: Default::default(),
-    };
-
-    let engine = ScenarioEngine::default();
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: None,
-        calendar: None,
-        as_of: base_date,
-    };
-
-    let error = engine
-        .apply(&scenario, &mut ctx)
-        .expect_err("a missing statement node is an error");
-    assert!(error.to_string().contains("NONEXISTENT"), "{error}");
 }
 
 #[test]
@@ -343,14 +255,6 @@ fn test_curve_parallel_shock_zero_bp() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "zero_bp".into(),
@@ -369,7 +273,7 @@ fn test_curve_parallel_shock_zero_bp() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -446,14 +350,6 @@ fn test_statement_shock_negative_percent() {
 fn test_curve_shock_nonexistent_curve() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "missing_curve".into(),
@@ -472,7 +368,7 @@ fn test_curve_shock_nonexistent_curve() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

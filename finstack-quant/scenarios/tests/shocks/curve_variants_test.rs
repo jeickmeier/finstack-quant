@@ -1,16 +1,14 @@
 //! Tests for all curve type variants (Forecast, Hazard, Inflation).
 
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, Seniority,
+    DiscountCurve, ForwardCurve, HazardCurve, InflationCurve,
 };
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_scenarios::{
     CurveKind, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TenorMatchMode,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
 use time::Month;
 
 fn calibrate_test_hazard(
@@ -20,85 +18,14 @@ fn calibrate_test_hazard(
     recovery_rate: f64,
     spreads: &[(&str, f64)],
 ) -> HazardCurve {
-    use finstack_quant_calibration::api::{
-        engine,
-        market_datum::MarketDatum,
-        prior_market::PriorMarketObject,
-        schema::{
-            CalibrationEnvelope, CalibrationPlan, CalibrationSchema, CalibrationStep,
-            HazardCurveParams, StepParams,
-        },
-    };
-    use finstack_quant_calibration::quotes::{CdsQuote, MarketQuote, Pillar, QuoteId};
-    use finstack_quant_calibration::{CalibrationConfig, CalibrationMethod};
-    use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-
-    let mut quotes = Vec::with_capacity(spreads.len());
-    let mut quote_ids = Vec::with_capacity(spreads.len());
-    for (tenor_str, spread_bp) in spreads {
-        let id = QuoteId::new(format!("{curve_id}-{tenor_str}"));
-        quote_ids.push(id.clone());
-        let pillar_date = Tenor::parse(tenor_str)
-            .expect("valid tenor")
-            .add_to_date(
-                base_date,
-                None,
-                finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            )
-            .expect("valid pillar date");
-        quotes.push(MarketDatum::from(MarketQuote::Cds(
-            CdsQuote::CdsParSpread {
-                id,
-                entity: curve_id.to_string(),
-                pillar: Pillar::Date(pillar_date),
-                spread_bp: *spread_bp,
-                recovery_rate,
-                convention: CdsConventionKey {
-                    currency: Currency::USD,
-                    doc_clause: CdsDocClause::IsdaNa,
-                },
-            },
-        )));
-    }
-    let mut quote_sets = finstack_quant_core::FxHashMap::default();
-    quote_sets.insert("credit".to_string(), quote_ids);
-    let envelope = CalibrationEnvelope {
-        schema_url: None,
-        schema: CalibrationSchema::CURRENT,
-        plan: CalibrationPlan {
-            id: format!("{curve_id}-cal"),
-            description: None,
-            quote_sets: quote_sets.into_iter().collect(),
-            steps: vec![CalibrationStep {
-                id: curve_id.to_string(),
-                quote_set: "credit".to_string(),
-                params: StepParams::Hazard(HazardCurveParams {
-                    curve_id: CurveId::new(curve_id),
-                    entity: curve_id.to_string(),
-                    seniority: Seniority::Senior,
-                    currency: Currency::USD,
-                    base_date,
-                    discount_curve_id: discount.id().clone(),
-                    recovery_rate,
-                    notional: 1.0,
-                    method: CalibrationMethod::Bootstrap,
-                    doc_clause: None,
-                    cds_valuation_convention: None,
-                }),
-            }],
-            settings: CalibrationConfig::default(),
-        },
-        market_data: quotes,
-        prior_market: vec![PriorMarketObject::DiscountCurve(discount.clone())],
-    };
-    let calibrated = engine::calibrate(&envelope).expect("hazard calibration");
-    MarketContext::try_from(calibrated.result.final_market)
-        .expect("calibrated market")
-        .get_hazard(curve_id)
-        .expect("calibrated hazard")
-        .as_ref()
-        .clone()
+    crate::common::calibrate_hazard_quotes(
+        base_date,
+        discount,
+        curve_id,
+        recovery_rate,
+        spreads,
+        false,
+    )
 }
 
 /// 3M projection curve with 5.5% and 6.0% continuously compounded zero rates
@@ -141,14 +68,6 @@ fn test_forecast_curve_parallel_shock() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "forward_shock".into(),
@@ -167,7 +86,7 @@ fn test_forecast_curve_parallel_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -210,14 +129,6 @@ fn test_par_cds_parallel_shock() {
         .expect("insert market curve")
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "hazard_shock".into(),
@@ -236,7 +147,7 @@ fn test_par_cds_parallel_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -269,29 +180,9 @@ fn test_inflation_curve_parallel_shock() {
         .build()
         .unwrap();
 
-    // Add dependency
-    let ois = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
     let mut market = MarketContext::new()
         .insert(curve)
-        .expect("insert market curve")
-        .insert(ois)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "inflation_shock".into(),
@@ -310,7 +201,7 @@ fn test_inflation_curve_parallel_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -337,14 +228,6 @@ fn test_forecast_curve_node_shock() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "forward_node".into(),
@@ -364,7 +247,7 @@ fn test_forecast_curve_node_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -405,14 +288,6 @@ fn test_par_cds_node_shock() {
         .expect("insert market curve")
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "par_cds_node".into(),
@@ -432,7 +307,7 @@ fn test_par_cds_node_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -464,29 +339,9 @@ fn test_inflation_curve_node_shock() {
         .build()
         .unwrap();
 
-    // Add dependency
-    let ois = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
     let mut market = MarketContext::new()
         .insert(curve)
-        .expect("insert market curve")
-        .insert(ois)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "inflation_node".into(),
@@ -506,7 +361,7 @@ fn test_inflation_curve_node_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -537,14 +392,6 @@ fn test_discount_curve_id_preservation() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "test".into(),
@@ -563,7 +410,7 @@ fn test_discount_curve_id_preservation() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -622,22 +469,13 @@ fn test_all_curve_types_in_one_scenario() {
         .insert(disc)
         .expect("insert market curve")
         .insert(ois)
-        .expect("insert market curve") // Added for inflation bump dependency
+        .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve")
         .insert(hazard)
         .expect("insert market curve")
         .insert(inflation)
         .expect("insert market curve");
-
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "all_curves".into(),
@@ -676,7 +514,7 @@ fn test_all_curve_types_in_one_scenario() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

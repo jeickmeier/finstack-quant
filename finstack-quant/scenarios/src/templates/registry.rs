@@ -257,8 +257,6 @@ pub fn builtin_template_table() -> Result<finstack_quant_core::table::TableEnvel
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic)]
-
     use super::TemplateRegistry;
     use crate::templates::json::{
         JsonCompositeTemplate, JsonTemplateDocument, ScenarioTemplateSchema,

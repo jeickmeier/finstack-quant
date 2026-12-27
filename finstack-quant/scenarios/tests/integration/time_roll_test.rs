@@ -8,7 +8,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_scenarios::{
     ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
 };
-use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -18,14 +17,6 @@ use time::Month;
 fn test_time_roll_1_day() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "roll_1d".into(),
@@ -43,7 +34,7 @@ fn test_time_roll_1_day() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -69,14 +60,6 @@ fn test_time_roll_1_day() {
 fn test_time_roll_negative_period_is_rejected() {
     let base_date = Date::from_calendar_date(2025, Month::January, 15).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "backward_roll".into(),
@@ -94,7 +77,7 @@ fn test_time_roll_negative_period_is_rejected() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -116,14 +99,6 @@ fn test_time_roll_negative_period_is_rejected() {
 fn test_time_roll_1_month() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "roll_1m".into(),
@@ -141,7 +116,7 @@ fn test_time_roll_1_month() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -161,14 +136,6 @@ fn test_time_roll_1_month() {
 fn test_time_roll_1_year() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "roll_1y".into(),
@@ -186,7 +153,7 @@ fn test_time_roll_1_year() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -217,14 +184,6 @@ fn test_time_roll_with_bond_carry() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     // Create a bond instrument
@@ -287,7 +246,7 @@ fn test_time_roll_with_bond_carry() {
         let engine = ScenarioEngine::default();
         let mut ctx = ExecutionContext {
             market: &mut market,
-            model: Some(&mut model),
+            model: None,
             instruments: Some(&mut instruments),
             calendar: None,
             as_of: base_date,

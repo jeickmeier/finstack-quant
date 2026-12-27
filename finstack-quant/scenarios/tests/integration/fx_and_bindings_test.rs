@@ -28,14 +28,6 @@ fn test_fx_shock() {
     let mut market = MarketContext::new().insert_fx(fx_matrix);
 
     // Setup empty model
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Create FX shock scenario
     let scenario = ScenarioSpec {
@@ -56,7 +48,7 @@ fn test_fx_shock() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -96,14 +88,6 @@ fn test_fx_shock_preserves_other_quotes() {
 
     let fx_matrix = FxMatrix::new(fx_provider, None);
     let mut market = MarketContext::new().insert_fx(fx_matrix);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "fx_shock".into(),
@@ -122,7 +106,7 @@ fn test_fx_shock_preserves_other_quotes() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

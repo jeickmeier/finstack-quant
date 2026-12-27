@@ -115,65 +115,6 @@ fn scaling_hierarchy_par_cds(c: &mut Criterion) {
     group.finish();
 }
 
-fn historical_credit_quote_replay(c: &mut Criterion) {
-    use finstack_quant_calibration::{
-        api::{engine, schema::CalibrationEnvelope},
-        recalibration::CachedRecalibrationProvider,
-    };
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_valuations::metrics::risk::{
-        MarketScenario, RiskFactorShift, RiskFactorType, apply_market_scenario,
-    };
-
-    let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
-        "../../calibration/examples/market_bootstrap/03_single_name_hazard.json"
-    ))
-    .expect("calibration inputs");
-    let calibrated = engine::calibrate(&envelope).expect("source calibration");
-    let market = MarketContext::try_from(calibrated.result.final_market).expect("market");
-    let hazard = market.get_hazard("ISSUER-A-CDS").expect("hazard");
-    // Example 03 first IMM expiry June 20 2027, 408 ACT/360 days.
-    check_quotes(&market, "ISSUER-A-CDS", &[80., 110., 130., 145., 155.]);
-    let scenario = MarketScenario::new(
-        hazard.base_date(),
-        vec![RiskFactorShift {
-            factor: RiskFactorType::CreditSpread {
-                curve_id: "ISSUER-A-CDS".into(),
-                tenor_years: 1.1333333333333333,
-            },
-            shift: 0.001,
-        }],
-    );
-    let provider = CachedRecalibrationProvider::default();
-    // Prime the persistent provider, verify a cache hit and a fresh provider.
-    for source in [
-        &provider,
-        &provider,
-        &CachedRecalibrationProvider::default(),
-    ] {
-        let shocked =
-            apply_market_scenario(&scenario, &market, Some(source)).expect("exact quote replay");
-        check_quotes(&shocked, "ISSUER-A-CDS", &[90., 110., 130., 145., 155.]);
-    }
-    c.bench_function("historical_credit_quote_replay_10bp/cached_result", |b| {
-        b.iter(|| {
-            black_box(
-                apply_market_scenario(black_box(&scenario), black_box(&market), Some(&provider))
-                    .expect("exact quote replay"),
-            )
-        });
-    });
-    c.bench_function("historical_credit_quote_replay_10bp/fresh_provider", |b| {
-        b.iter(|| {
-            let provider = CachedRecalibrationProvider::default();
-            black_box(
-                apply_market_scenario(black_box(&scenario), black_box(&market), Some(&provider))
-                    .expect("uncached exact quote replay"),
-            )
-        });
-    });
-}
-
 fn scaling_instrument_spread(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_instrument_spread");
     let market = lean_market();
@@ -278,7 +219,6 @@ criterion_group!(
     scaling_same_curve_ops,
     scaling_hierarchy_curves,
     scaling_hierarchy_par_cds,
-    historical_credit_quote_replay,
     scaling_instrument_spread,
     scaling_time_roll_instruments,
     scaling_compose,

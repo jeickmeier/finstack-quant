@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::BaseCorrelationCurve;
 use finstack_quant_scenarios::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
-use finstack_quant_statements::types::FinancialModelSpec;
 use time::Month;
 
 #[test]
@@ -50,14 +49,6 @@ fn test_vol_bucket_filtering_by_tenor() {
         .unwrap();
 
     let mut market = MarketContext::new().insert_surface(surface);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Shock only the 1Y tenor (+10% vol)
     let scenario = ScenarioSpec {
@@ -77,7 +68,7 @@ fn test_vol_bucket_filtering_by_tenor() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -128,14 +119,6 @@ fn test_vol_bucket_filtering_by_strike() {
         .unwrap();
 
     let mut market = MarketContext::new().insert_surface(surface);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Shock only 100 strike
     let scenario = ScenarioSpec {
@@ -155,7 +138,7 @@ fn test_vol_bucket_filtering_by_strike() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -201,14 +184,6 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
         .unwrap();
 
     let mut market = MarketContext::new().insert_surface(surface);
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "vol_bucket_all".into(),
@@ -227,7 +202,7 @@ fn test_vol_bucket_unfiltered_is_multiplicative() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -394,14 +369,6 @@ fn test_basecorr_bucket_filtering() {
     let mut market = MarketContext::new()
         .insert(basecorr)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     // Shock only 7% detachment (+5 correlation points)
     let scenario = ScenarioSpec {
@@ -421,7 +388,7 @@ fn test_basecorr_bucket_filtering() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -471,14 +438,6 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
     let mut market = MarketContext::new()
         .insert(basecorr)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "basecorr_tight_bucket".into(),
@@ -497,7 +456,7 @@ fn test_basecorr_bucket_filtering_uses_tight_detachment_match() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,
@@ -536,14 +495,6 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
     let mut market = MarketContext::new()
         .insert(basecorr)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let engine = ScenarioEngine::default();
 
@@ -562,7 +513,7 @@ fn test_basecorr_bucket_filtering_rejects_excessive_and_unmatched_shocks() {
 
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None,
         calendar: None,
         as_of: base_date,

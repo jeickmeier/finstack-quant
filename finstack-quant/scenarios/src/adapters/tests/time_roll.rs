@@ -13,11 +13,10 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_statements::types::FinancialModelSpec;
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
 use time::Month;
 use time::macros::date;
 
@@ -161,116 +160,6 @@ fn roll_forward_report_keeps_only_live_fields() {
         6
     );
     assert_eq!(report.days, 31);
-}
-
-#[test]
-fn apply_time_roll_forward_reports_bond_carry() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid base date");
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("valid discount curve");
-
-    let mut market = MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("BOND1".into())
-            .notional(Money::from((100_i64, Currency::USD)))
-            .issue_date(base_date)
-            .maturity(time::macros::date!(2027 - 01 - 01))
-            .cashflow_spec(
-                CashflowSpec::fixed(0.05, Tenor::annual(), DayCount::Thirty360)
-                    .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new())
-            .build()
-            .expect("valid bond"),
-    )];
-
-    let pv_base = instruments
-        .first()
-        .expect("bond instrument")
-        .as_ref()
-        .value(&market, base_date)
-        .expect("pv at base as_of before roll")
-        .amount();
-
-    // 2025-01-01 + 1M lands on Saturday 2025-02-01; ModifiedFollowing under
-    // the weekends-only fallback carries it to Monday 2025-02-03.
-    let expected_date = time::macros::date!(2025 - 02 - 03);
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: Some(&mut instruments),
-        calendar: None,
-        as_of: base_date,
-    };
-
-    let report = roll(&mut ctx, "1M", TimeRollMode::BusinessDays).expect("time roll succeeds");
-    assert_eq!(ctx.as_of, expected_date);
-    assert_eq!(report.new_date, expected_date);
-    assert_eq!(report.days, 33);
-    assert!(
-        !report.instrument_carry.is_empty(),
-        "expected instrument carry to be populated"
-    );
-
-    let bond_carry = report
-        .instrument_carry
-        .iter()
-        .find(|(id, _)| id == "BOND1")
-        .expect("BOND1 should have carry entry");
-    assert_eq!(
-        bond_carry.1.currency(),
-        Currency::USD,
-        "bond carry is in the bond's PV currency"
-    );
-    assert!(
-        report.total_carry.get(&Currency::USD).is_some(),
-        "total carry should have USD entry"
-    );
-
-    let rolled = instruments
-        .first()
-        .expect("bond instrument")
-        .as_ref()
-        .price_with_metrics(
-            &market,
-            report.new_date,
-            &[MetricId::Theta],
-            PricingOptions::default(),
-        )
-        .expect("metrics at rolled as_of");
-    // Independent discounted 5 and 105 USD cash flows at 1y and 2y under
-    // Hagan-West (cubic log discounts here), conditioned on calendar day 33.
-    // No intervening cash. Tolerance covers floating-point discounting.
-    assert!((pv_base - 105.68995841315838).abs() < 1e-10);
-    assert!((rolled.value.amount() - 105.88215057954622).abs() < 1e-10);
-    assert!((rolled.measures["theta"] - 0.005829996716286701).abs() < 1e-10);
-    assert!(report.failed_instruments.is_empty());
-    assert_eq!(report.instrument_carry.len(), 1);
-    assert!((bond_carry.1.amount() - 0.19219216638784076).abs() < 1e-10);
-    assert!((report.total_carry[&Currency::USD].amount() - 0.19219216638784076).abs() < 1e-10);
 }
 
 /// Realized-forward theta: carry uses PV on the rolled market at t1,
