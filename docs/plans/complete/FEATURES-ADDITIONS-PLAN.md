@@ -1,6 +1,13 @@
 # Five additions to the panel features: implementation plan
 
-**27 December 2026 · Proposed work · Baseline `master` at `9bb46a3a`**
+**Status:** Complete — slices 1–5 are delivered in
+[PR #257](https://github.com/jeickmeier/finstack-quant/pull/257), and the owner
+approved D1 to D6 as recommended on 27 December 2026. Slices 2–5 were committed
+and checked together rather than one at a time. The
+[decision records](../../decisions/financial/features/README.md) hold the
+delivered rules; the text below is the original plan.
+
+**27 December 2026 · Original plan · Baseline `master` at `9bb46a3a`**
 
 Add five calculations that a review of
 [`finstack-quant/features`](../../../finstack-quant/features/README.md) found
@@ -36,9 +43,6 @@ corr = transform_timeseries_pairwise(returns, market, fund, day, "ewma_corr", {"
 | The bad print in the sample notebook (Fir, August 2024) | Rolling z-score 2.04, the highest a six-month window can give | 36.81 |
 | Rolling betas on several factors | One series without gaps: `econ.rolling_linear`. A panel: only the residual | Betas, intercept, R² and residual for every name |
 | Exponentially weighted correlation | None | `ewma_corr` |
-
-No slice has started. Work needs the owner's agreement on D1 to D6 and stops
-after slice 1 for review.
 
 ## Overlap with the rest of the library
 
