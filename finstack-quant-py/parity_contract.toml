@@ -1861,7 +1861,7 @@ public = [
     "combine_columns",
     "neutralize",
     "risk_scaled_weights",
-    "rolling_regression_residual",
+    "rolling_regression",
     "transform_cross_sectional",
     "transform_panel",
     "transform_timeseries",

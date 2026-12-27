@@ -256,6 +256,9 @@ pub struct RollingFit {
 
 /// Fit each complete trailing OLS window with exact-period HAC uncertainty.
 ///
+/// This fits one series without gaps. `features::rolling_regression` fits a
+/// panel of series with missing data, and has no standard errors.
+///
 /// # Arguments
 ///
 /// * `x` - Chronological row-major predictors, one column per slope name.

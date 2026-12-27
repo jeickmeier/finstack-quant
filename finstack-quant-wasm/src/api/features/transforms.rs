@@ -5,7 +5,7 @@ use crate::utils::input::{
 };
 use crate::utils::wire::js_parse;
 use crate::utils::{to_js_err, to_js_value};
-use finstack_quant_features::{CrossSectionalOp, PairwiseOp, TimeSeriesOp};
+use finstack_quant_features::{CrossSectionalOp, PairwiseOp, PanelTransformColumn, TimeSeriesOp};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
@@ -22,6 +22,13 @@ use wasm_bindgen::prelude::*;
 /// `(mean - risk_free) / sample_std` on returns, not the annualized
 /// `analytics` Sharpe. Optional JSON `risk_free` defaults to `0.0` in the same
 /// units as the return series.
+///
+/// `rolling_zscore` and `ewma_zscore` count the current value in their own mean
+/// and deviation, so they cannot pass `(n - 1) / sqrt(n)` for `n` values (2.04
+/// for 6) and `sqrt((1 - alpha) / alpha)` (1.58 at span 6).
+/// `rolling_robust_zscore` measures from the window's median in median absolute
+/// deviations and has no such cap; it is null when more than half of a varying
+/// window holds one value.
 ///
 /// # Errors
 ///
@@ -132,46 +139,65 @@ pub fn combine_columns(
     to_js_value(&result)
 }
 
-/// Remove cross-sectional exposure effects by OLS residualization.
+/// Remove what exposures and groups explain, by least squares on each date.
 ///
-/// Equal-weighted OLS via Core SVD projection. A zero-width design
-/// (`exposures` empty and `fit_intercept = false`) or a singular or
-/// underdetermined design in any time partition fails the call and names that
-/// `timeKey`. A partition without a complete row has nothing to fit and stays
-/// null. Under default `output = "residual"`, preserves representable raw
-/// residuals without per-row clamping. Under `output = "zscore"` (requires
-/// `fit_intercept = true`), suppresses whole-vector numerical roundoff in
-/// centered scaled coordinates before z-scoring.
+/// Each `timeKey` is fitted on its own. `groups` gives every group present its
+/// own level, so sector and duration are removed together. `weights` sets how
+/// much each row counts in the fit; they are not positions. A date without a
+/// usable row stays null. Under `output = "zscore"` the residuals are divided
+/// by their population standard deviation on the date, and an exact linear fit
+/// gives zeros.
 ///
 /// # Errors
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters (including explicit `null` `params`), unequal row counts,
-/// exposure columns whose lengths differ from `values`, a non-boolean
-/// `fit_intercept`, invalid `output` or `output = "zscore"` with
-/// `fit_intercept = false`, an empty design (`exposures` empty with
-/// `fit_intercept = false`), a singular or underdetermined cross-section with at
-/// least one complete row, non-finite arithmetic or unrepresentable residuals,
-/// or a result that cannot be serialized to JavaScript.
-/// @param values - Numeric observations in the shape and order required by the selected transformation.
+/// parameters (including explicit `null` `params`), columns whose lengths
+/// differ from `values`, a negative weight, a non-boolean `fit_intercept`, an
+/// invalid `output`, `fit_intercept = false` with `output = "zscore"`, `groups`
+/// or empty `exposures`, `weights` with `output = "zscore"`, a date with too few
+/// usable rows for its terms or an exposure that is constant inside every group
+/// (the error names the `timeKey`), unrepresentable residuals, or a result that
+/// cannot be serialized to JavaScript.
+/// @param values - Numeric observations to neutralize; null and non-finite inputs are missing.
 /// @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
-/// @param exposures - Factor-exposure matrix aligned with the supplied observations.
+/// @param exposures - Exposure columns, each aligned with `values`; a row with a missing exposure gives null.
 /// @param params - Optional operation parameters (`fit_intercept` boolean, `output`: `"residual"` | `"zscore"`); omitted or undefined uses defaults and explicit null fails.
-/// @returns Transformed values aligned one-for-one with the input `values` rows.
+/// @param groups - Optional nullable group labels aligned with values, such as sectors; each group present on a date gets its own level.
+/// @param weights - Optional nullable regression weights aligned with values, nonnegative and on any common scale; a zero or missing weight gives null for that row.
+/// @returns Residuals aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = neutralize, unchecked_return_type = "FeatureValue[]")]
 pub fn neutralize(
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
     #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] exposures: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] groups: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureValue[] | null")] weights: Option<
+        JsValue,
+    >,
 ) -> Result<JsValue, JsValue> {
+    let given = |value: &JsValue| !value.is_null() && !value.is_undefined();
     let values = js_nullable_f64_seq(&values, "values")?;
     let time_key = js_string_seq(&time_key, "timeKey")?;
     let exposures = js_nullable_f64_matrix(&exposures, "exposures")?;
+    let groups = groups
+        .filter(given)
+        .map(|value| js_string_seq(&value, "groups"))
+        .transpose()?;
+    let weights = weights
+        .filter(given)
+        .map(|value| js_nullable_f64_seq(&value, "weights"))
+        .transpose()?;
     let params = parse_params(params)?;
-    let result =
-        finstack_quant_features::neutralize(&values, &time_key, &exposures, params.as_ref())
-            .map_err(to_js_err)?;
+    let result = finstack_quant_features::neutralize(
+        &values,
+        &time_key,
+        &exposures,
+        params.as_ref(),
+        groups.as_deref(),
+        weights.as_deref(),
+    )
+    .map_err(to_js_err)?;
     to_js_value(&result)
 }
 
@@ -181,18 +207,24 @@ pub fn neutralize(
 /// complete pairs within it. Results can emit at a missing current row.
 /// `order` is lexicographic; temporal strings need a common timezone and precision.
 ///
+/// `ewma_corr` weights pairs by age with `alpha = 2 / (span + 1)`, so a
+/// RiskMetrics decay of 0.94 is `span` 32.3. It removes both means, which
+/// RiskMetrics does not. A row with a missing side is skipped and stays null. The
+/// first pairs say little, since two pairs always give 1 or -1; `min_periods`
+/// hides them. For a forecast use `econ.dcc`.
+///
 /// # Errors
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters, unequal row counts, an unsupported `op`, non-positive or
-/// non-integer `window` or `min_periods` parameters, or a result that cannot be
+/// parameters, unequal row counts, an unsupported `op`, a missing `span` or one
+/// below 1, non-positive or non-integer `window` or `min_periods` parameters, or a result that cannot be
 /// serialized to JavaScript.
 /// @param values - Primary numeric observations aligned with other and both key columns; null and non-finite inputs are missing.
 /// @param other - Second numeric observation column; rolling windows retain only complete finite pairs.
 /// @param entity - String entity identifiers grouping observations into independent time series.
 /// @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
 /// @param op - Snake_case PairwiseOp selector accepted by pairwiseOpValues; parsed by the canonical Rust enum.
-/// @param params - Optional rolling parameters; window counts entity rows, min_periods counts complete pairs and cannot exceed window. Omitted or undefined uses defaults and explicit null fails.
+/// @param params - Optional parameters. Rolling operations read `window` in entity rows (default 1) and `min_periods` in complete pairs (default `window`, and no larger). `ewma_corr` reads `span` in pairs (required, at least 1) and `min_periods` (default `span`, rounded up). Omitted or undefined uses defaults and explicit null fails.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = transformTimeseriesPairwise, unchecked_return_type = "FeatureValue[]")]
 pub fn transform_timeseries_pairwise(
@@ -221,46 +253,49 @@ pub fn transform_timeseries_pairwise(
     to_js_value(&result)
 }
 
-/// Return rolling OLS residuals per entity.
+/// Fit a regression on named factors over a trailing window, entity by entity.
 ///
-/// `window` spans rows including missing rows; `min_periods <= window` counts
-/// complete rows within it. Missing current responses or exposures yield null.
-/// The scaled SVD fit is independent of exposure units and preserves
-/// representable raw residuals without per-row clamping.
+/// Each row gets the equal-weighted OLS fit of `values` on the factors over the
+/// last `window` rows of its entity, using the complete rows among them;
+/// `min_periods <= window` counts those. A window with fewer complete rows,
+/// fewer rows than coefficients or collinear factors is null in every column.
+/// That is intentional and unlike `neutralize`, which fails the call. The betas
+/// and `r_squared` are also given at a row whose own data are missing, as long
+/// as its window can be fitted; `residual` is not.
 ///
-/// Rank-deficient windows emit `null` for that row. That is intentional and
-/// unlike `neutralize`, which fails the call.
+/// For one factor, `rolling_beta` in `transformTimeseriesPairwise` gives the
+/// same beta faster. For one series without gaps, `econ.rollingLinear` adds
+/// standard errors.
 ///
 /// # Errors
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters, unequal row counts, exposure columns whose lengths differ from
-/// `values`, an empty design (`exposures` empty with `fit_intercept = false`),
-/// malformed `window`, `min_periods`, or `fit_intercept` parameters,
-/// non-finite arithmetic or unrepresentable residuals, or a result that cannot
-/// be serialized to JavaScript.
-/// @param values - Numeric observations in the shape and order required by the selected transformation.
-/// @param exposures - Factor-exposure matrix aligned with the supplied observations.
-/// @param entity - Entity identifier used to group ordered time-series observations.
-/// @param order - Observation-order key used to sort each entity time series.
-/// @param params - Operation-specific parameter object defining transformation settings; omitted or undefined uses defaults and explicit null fails.
-/// @returns Transformed values aligned one-for-one with the input `values` rows.
-#[wasm_bindgen(js_name = rollingRegressionResidual, unchecked_return_type = "FeatureValue[]")]
-pub fn rolling_regression_residual(
+/// parameters, unequal row counts, a factor name that is blank, repeated or
+/// `values`, no factors with `fit_intercept = false`, malformed parameters, an
+/// output that cannot be represented, or a result that cannot be serialized to
+/// JavaScript.
+/// @param values - Dependent observations, such as returns; null and non-finite inputs are missing.
+/// @param factors - Named factor columns, each aligned with `values`.
+/// @param entity - Entity identifiers; a window does not cross entities.
+/// @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
+/// @param params - Optional `window` in rows (default 1), `min_periods` in complete rows (default `window`) and `fit_intercept` (default true); omitted or undefined uses the defaults and explicit null fails.
+/// @returns Columns aligned with `values`: `intercept` (unless `fit_intercept` is false), `beta_<name>` for each factor, `r_squared` (about zero without an intercept, null when the window's values do not vary) and `residual`, the row's own value less its fitted value.
+#[wasm_bindgen(js_name = rollingRegression, unchecked_return_type = "PanelTransformResult")]
+pub fn rolling_regression(
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] exposures: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "PanelTransformColumn[]")] factors: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] entity: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] order: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
 ) -> Result<JsValue, JsValue> {
     let values = js_nullable_f64_seq(&values, "values")?;
-    let exposures = js_nullable_f64_matrix(&exposures, "exposures")?;
+    let factors: Vec<PanelTransformColumn> = from_js_json(&factors, "factors")?;
     let entity = js_string_seq(&entity, "entity")?;
     let order = js_string_seq(&order, "order")?;
     let params = parse_params(params)?;
-    let result = finstack_quant_features::rolling_regression_residual(
+    let result = finstack_quant_features::rolling_regression(
         &values,
-        &exposures,
+        &factors,
         &entity,
         &order,
         params.as_ref(),

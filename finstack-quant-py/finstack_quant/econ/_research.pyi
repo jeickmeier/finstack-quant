@@ -314,6 +314,10 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
 def rolling_linear(x: MatrixInput, y: SeriesInput, spec: RollingSpec) -> RollingFit:
     """Track regression exposures with pointwise HAC uncertainty over moving windows.
 
+    This fits one series without gaps. For a panel of series, or missing data,
+    use :func:`finstack_quant.features.rolling_regression`, which has no
+    standard errors.
+
     Parameters
     ----------
     x : MatrixInput

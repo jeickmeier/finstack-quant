@@ -1568,3 +1568,43 @@ fn prepared_mad_preserves_exact_midpoint_and_final_range_checks() {
     let spread = scaled_median_mad_in_place(&mut large).unwrap().unwrap();
     assert!(spread.scorer(1.).unwrap()(5e-324).is_err());
 }
+
+#[test]
+fn ewma_correlation_is_scale_free_and_stays_within_one() {
+    use super::EwmaCorrelation;
+
+    let run = |pairs: &[(f64, f64)], alpha: f64| {
+        let mut state = EwmaCorrelation::first(pairs[0].0, pairs[0].1).unwrap();
+        for &(x, y) in &pairs[1..] {
+            state = state.update(x, y, alpha).unwrap();
+        }
+        state.correlation()
+    };
+    let pairs = [(1.0, 2.0), (2.0, 1.0), (4.0, 3.0), (3.0, 5.0)];
+
+    // pandas ewm(alpha=0.5, adjust=False).corr on these pairs.
+    let plain = run(&pairs, 0.5).unwrap();
+    assert!((plain - 0.417_207_743_618_246_64).abs() < 1e-15, "{plain}");
+
+    // Powers of two leave every ratio exact, at scales where a covariance
+    // overflows or vanishes.
+    let (large, small) = (2_f64.powi(700), 2_f64.powi(-700));
+    for (a, b) in [(large, large), (small, small), (large, small)] {
+        let scaled = pairs.map(|(x, y)| (a * x, b * y));
+        assert_eq!(run(&scaled, 0.5), Some(plain));
+    }
+
+    for slope in [0.3, -0.3] {
+        let line = std::array::from_fn::<_, 200, _>(|i| {
+            let x = f64::from((i as u32 * 37) % 101) * 0.1;
+            (x, slope * x + 0.7)
+        });
+        let rho = run(&line, 0.03).unwrap();
+        assert!(rho.abs() <= 1.0, "{rho}");
+        assert!((rho - slope.signum()).abs() < 1e-13, "{rho}");
+    }
+
+    assert_eq!(run(&pairs[..1], 0.5), None, "one pair");
+    assert_eq!(run(&[(1.0, 2.0), (1.0, 3.0)], 0.5), None, "a constant side");
+    assert_eq!(run(&pairs, 1.0), None, "no memory");
+}

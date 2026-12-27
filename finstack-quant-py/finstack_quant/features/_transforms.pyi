@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from finstack_quant.features import ExposureColumns, KeyColumn, TransformParams, ValueColumn
+from finstack_quant.features import ExposureColumns, FactorColumns, KeyColumn, TransformParams, ValueColumn
 from finstack_quant.features._ops import CrossSectionalOp, PairwiseOp, TimeSeriesOp
+from finstack_quant.features._panel import PanelTransformResult
 
 def transform_timeseries(
     values: ValueColumn,
@@ -42,6 +43,7 @@ def transform_timeseries(
         ``"log_returns"``, ``"diff"``, ``"lag"``,
         ``"rolling_mean"``, ``"rolling_sum"``, ``"rolling_std"``,
         ``"rolling_min"``, ``"rolling_max"``, ``"rolling_zscore"``,
+        ``"rolling_robust_zscore"``,
         ``"rolling_rank"``, ``"rolling_quantile"``, ``"rolling_skew"``,
         ``"rolling_kurtosis"``, ``"rolling_slope"``,
         ``"rolling_sharpe"``, ``"rolling_winsorize"``, ``"drawdown"``,
@@ -89,7 +91,20 @@ def transform_timeseries(
     retaining missing-row gaps. ``rolling_sharpe`` is a period feature
     ``(mean - risk_free) / sample_std`` on returns, not the annualized
     ``analytics`` / GIPS Sharpe. ``risk_free`` defaults to ``0.0`` in the
-    same units as the return series. ``drawdown`` takes a **level**
+    same units as the return series.
+
+    ``rolling_zscore`` and ``ewma_zscore`` count the current value in their own
+    mean and deviation, which caps the score. With ``n`` values
+    ``rolling_zscore`` cannot pass ``(n - 1) / sqrt(n)``: 2.04 for 6 values, and
+    a score of 3 needs at least 11. ``ewma_zscore`` cannot pass
+    ``sqrt((1 - alpha) / alpha)`` with ``alpha = 2 / (span + 1)``: 1.58 at span
+    6. ``rolling_robust_zscore`` has no cap. It measures the current value from
+    the median of the window in median absolute deviations, scaled to match the
+    standard deviation of normal data. It needs two finite values, gives ``0.0``
+    for a constant window, and ``None`` when more than half of a varying window
+    holds one value, as for the daily changes of a rarely marked bond.
+
+    ``drawdown`` takes a **level**
     series; the ``analytics`` drawdown takes **returns**.
 
     Examples
@@ -251,17 +266,22 @@ def neutralize(
     time_key: KeyColumn,
     exposures: ExposureColumns,
     params: TransformParams | None = None,
+    *,
+    groups: KeyColumn | None = None,
+    weights: ValueColumn | None = None,
 ) -> list[float | None]:
     """
-    Return cross-sectional OLS residuals (or z-scored residuals) after regressing on exposures.
+    Remove what exposures and groups explain, by least squares on each date.
 
-    Within each ``time_key`` partition, ``values`` is regressed on the exposure
-    columns by ordinary least squares and the residuals are returned. Rows whose
-    ``values`` or any exposure is missing are excluded from the fit and map to
-    ``None`` in the output. A partition with no complete row, such as a date
-    before a rolling exposure starts, therefore stays ``None`` throughout. Pass
-    ``params={"output": "zscore"}`` to standardize the residuals within each
-    partition with whole-vector roundoff suppression.
+    On each date ``values`` is regressed on the exposure columns and the
+    residuals are returned: the part of a spread that duration does not explain,
+    for example. ``groups`` gives every group present its own level, so sector
+    and duration are removed together. ``weights`` sets how much each row counts
+    in the fit.
+
+    Rows without a value, an exposure or a positive weight are left out and give
+    ``None``. A date with no usable row, such as one before a rolling exposure
+    starts, stays ``None`` throughout.
 
     Parameters
     ----------
@@ -274,11 +294,23 @@ def neutralize(
         aware and naive datetimes raises ``ValueError``; strings stay opaque.
     exposures : list[list[float | None]]
         Exposure columns, each aligned to ``values`` (same length and
-        row order).
+        row order). May be empty when ``groups`` or the intercept is fitted.
     params : TransformParams or None
         Optional parameters. ``fit_intercept`` (default ``True``) adds an
         intercept term to the regression. ``output`` selects ``"residual"``
-        (default) or ``"zscore"`` (requires ``fit_intercept=True``).
+        (default) or ``"zscore"``, which divides the residuals by their
+        population standard deviation on the date and requires
+        ``fit_intercept=True``.
+    groups : KeyColumn or None, keyword-only
+        Group label for each row, such as a sector. Needs
+        ``fit_intercept=True``. A name alone in its group on a date gets a
+        residual of zero, up to rounding.
+    weights : ValueColumn or None, keyword-only
+        Nonnegative regression weight for each row, such as issue size, on any
+        common scale. They are not positions. ``None`` counts rows equally. A
+        row with a zero or missing weight gives ``None``. Cannot be combined
+        with ``output="zscore"``: a weighted fit makes the weighted mean of the
+        residuals zero, not their plain mean.
 
     Returns
     -------
@@ -289,20 +321,24 @@ def neutralize(
     Raises
     ------
     ValueError
-        If lengths differ, an exposure column has the wrong length,
-        params are malformed (including ``output="zscore"`` with
-        ``fit_intercept=False``), ``exposures`` is empty with
-        ``fit_intercept=False``, a ``time_key`` partition with at least one
-        complete row is singular or underdetermined (the error names that
-        ``time_key``), or residual projection overflows.
+        If lengths differ, a weight is negative, params are malformed,
+        ``fit_intercept=False`` is combined with ``output="zscore"``, ``groups``
+        or empty ``exposures``, ``weights`` is combined with
+        ``output="zscore"``, or a residual cannot be represented. Also if a date
+        has too few usable rows for its terms, or an exposure that is constant
+        inside every group; the error names the ``time_key``.
 
     Notes
     -----
+    Each group takes one term per date, so thin dates fail: five names in five
+    sectors leave nothing to fit an exposure on. Drop such dates first.
+
+    Each date has its own slopes. For one slope over all dates, with standard
+    errors, use :func:`finstack_quant.econ.fixed_effects`.
+
     Under ``output="residual"``, representable raw residuals are preserved
-    directly without per-row exact-fit clamping. Under ``output="zscore"``,
-    whole-vector numerical roundoff in centered scaled coordinates is set to
-    zero before standardizing so exact linear fits emit ``0.0`` rather than
-    amplifying floating-point noise across a cross-section.
+    directly without per-row exact-fit clamping. Under ``output="zscore"``, an
+    exact linear fit gives ``0.0`` instead of amplified rounding noise.
 
     Examples
     --------
@@ -310,14 +346,18 @@ def neutralize(
     >>> residuals = neutralize([1.0, 2.0, 2.0, 4.0], ["2026-01-01"] * 4, [[0.0, 1.0, 0.0, 1.0]])
     >>> [round(value, 3) for value in residuals]
     [-0.5, -1.0, 0.5, 1.0]
-    >>> zscores = neutralize(
-    ...     [1.0, 2.0, 2.0, 4.0],
-    ...     ["2026-01-01"] * 4,
-    ...     [[0.0, 1.0, 0.0, 1.0]],
-    ...     {"output": "zscore"},
+
+    Remove sector and duration together, counting large issues more:
+
+    >>> residuals = neutralize(
+    ...     [100.0, 130.0, 150.0, 200.0, 215.0, 260.0],
+    ...     ["2026-01-31"] * 6,
+    ...     [[2.0, 4.0, 6.0, 3.0, 5.0, 7.0]],
+    ...     groups=["bank", "bank", "bank", "energy", "energy", "energy"],
+    ...     weights=[1.0, 1.0, 1.0, 2.0, 1.0, 1.0],
     ... )
-    >>> [round(value, 3) for value in zscores]
-    [-0.632, -1.265, 0.632, 1.265]
+    >>> [round(value, 2) for value in residuals]
+    [0.44, 3.33, -3.77, 1.58, -10.53, 7.37]
     """
     ...
 
@@ -355,10 +395,13 @@ def transform_timeseries_pairwise(
         require a consistent timezone and precision for chronological order.
     op : str or PairwiseOp
         Operation name or matching PairwiseOp value. Supported names are ``"rolling_cov"``,
-        ``"rolling_corr"``, and ``"rolling_beta"``.
+        ``"rolling_corr"``, ``"rolling_beta"``, and ``"ewma_corr"``.
     params : TransformParams or None
-        Optional parameters. ``window`` (default ``1``) and
-        ``min_periods`` (default ``window``) bound the trailing window.
+        Optional parameters. For rolling operations, ``window`` (default ``1``)
+        and ``min_periods`` (default ``window``) bound the trailing window. For
+        ``"ewma_corr"``, ``span`` counts pairs (required, at least ``1``) and
+        ``min_periods`` is how many pairs come before the first result (default
+        ``span``, rounded up).
 
     Returns
     -------
@@ -380,6 +423,18 @@ def transform_timeseries_pairwise(
     At least two paired finite observations are always required, regardless
     of ``min_periods``.
 
+    ``"rolling_beta"`` takes one factor. :func:`rolling_regression` fits
+    several together.
+
+    ``"ewma_corr"`` weights pairs by age with ``alpha = 2 / (span + 1)``, so a
+    RiskMetrics decay of 0.94 is ``span`` 32.3. It removes both means, unlike the
+    RiskMetrics formula, and equals pandas ``ewm(span=..., adjust=False).corr()``
+    on the complete pairs. A row with a missing side is skipped and stays
+    ``None``. The first pairs say little: two pairs always give 1 or -1, and for
+    two unrelated series at span 60 the average size of the result is 0.36 after
+    10 pairs and 0.14 after 60, against 0.10 in the long run. For a forecast use
+    :func:`finstack_quant.econ.dcc`.
+
     Examples
     --------
     >>> from finstack_quant.features import transform_timeseries_pairwise
@@ -396,71 +451,91 @@ def transform_timeseries_pairwise(
     """
     ...
 
-def rolling_regression_residual(
+def rolling_regression(
     values: ValueColumn,
-    exposures: ExposureColumns,
+    factors: FactorColumns,
     entity: KeyColumn,
     order: KeyColumn,
     params: TransformParams | None = None,
-) -> list[float | None]:
+) -> PanelTransformResult:
     """
-    Return rolling per-entity OLS residuals against exposure columns.
+    Fit a regression on named factors over a trailing window, entity by entity.
 
-    Rows are grouped by ``entity`` and sorted by ``order``. For each row, an OLS
-    fit of ``values`` on the exposure columns is computed over the trailing
-    ``window`` rows, retaining missing-row gaps and fitting only complete
-    rows within it. A missing current response or exposure yields ``None``.
+    Rows are grouped by ``entity`` and sorted by ``order``. Each row gets the
+    equal-weighted OLS fit of ``values`` on the factors over the last ``window``
+    rows of its entity, using the complete rows among them.
 
     Parameters
     ----------
-    values : list[float | None]
-        Signal column. ``None`` represents missing data.
-    exposures : list[list[float | None]]
-        Exposure columns, each aligned to ``values`` (same length and
-        row order).
-    entity : list[str]
-        Entity key for each row; length must match ``values``.
-    order : list[str]
+    values : ValueColumn
+        Dependent observations, such as returns. ``None`` and NaN are missing.
+    factors : FactorColumns
+        Factors by name, each aligned to ``values``: a pandas, polars or Arrow
+        table, or a ``dict`` of columns. A name must not be blank, ``"values"``
+        or repeated.
+    entity : KeyColumn
+        Entity key for each row; a window does not cross entities.
+    order : KeyColumn
         Sort key for each row within an entity; length must match
         ``values``. Ties preserve input order. Aware datetimes normalize to
         UTC at fixed nanosecond precision; naive datetimes retain wall time.
         Mixing aware and naive datetimes raises ``ValueError``. Opaque strings
         require a consistent timezone and precision for chronological order.
     params : TransformParams or None
-        Optional parameters. ``window`` (default ``1``); ``min_periods``
-        (default ``window``) is the minimum number of complete rows required
-        to fit; ``fit_intercept`` (default ``True``).
+        Optional parameters: ``window`` in rows (default ``1``),
+        ``min_periods`` in complete rows (default ``window``, and no larger)
+        and ``fit_intercept`` (default ``True``).
 
     Returns
     -------
-    list[float | None]
-        Residual column aligned to ``values``. The output length always matches
-        the input length.
+    PanelTransformResult
+        Columns aligned to ``values``: ``intercept`` (unless
+        ``fit_intercept=False``), ``beta_<name>`` for each factor in the order
+        given, ``r_squared`` and ``residual``. A beta is in units of ``values``
+        per unit of its factor. ``r_squared`` is measured about the mean, or
+        about zero without an intercept, and is missing when the window's
+        values do not vary. ``residual`` is the row's own value less its fitted
+        value; the row is part of its own fit.
 
     Raises
     ------
+    TypeError
+        If ``factors`` is neither a table nor a ``dict`` with ``str`` names.
     ValueError
-        If lengths differ, an exposure column has the wrong length,
-        ``exposures`` is empty with ``fit_intercept=False``, params are
-        malformed, or residual projection encounters a numerical failure.
+        If lengths differ, a factor name is blank, reserved or repeated,
+        ``factors`` is empty with ``fit_intercept=False``, params are malformed,
+        or an output cannot be represented; the message names the row.
+    RuntimeError
+        If the solver does not converge.
 
     Notes
     -----
-    Rank-deficient windows emit ``None`` for that row. That is intentional
-    and unlike :func:`neutralize`, which fails the call. Representable raw
-    residuals are preserved without per-row clamping.
+    A window with fewer than ``min_periods`` complete rows, fewer rows than
+    coefficients or collinear factors is missing in every column. That is
+    intentional and unlike :func:`neutralize`, which fails the call. The betas
+    and ``r_squared`` are also given at a row whose own data are missing, as
+    long as its window can be fitted; ``residual`` is not.
+
+    For one factor, ``"rolling_beta"`` in :func:`transform_timeseries_pairwise`
+    gives the same beta in about a fifth of the time. For one series without
+    gaps, :func:`finstack_quant.econ.rolling_linear` adds standard errors and
+    confidence limits.
 
     Examples
     --------
-    >>> from finstack_quant.features import rolling_regression_residual
-    >>> residual = rolling_regression_residual(
+    >>> from finstack_quant.features import rolling_regression
+    >>> fit = rolling_regression(
     ...     [1.0, 2.0, 5.0],
-    ...     [[0.0, 1.0, 2.0]],
+    ...     {"market": [0.0, 1.0, 2.0]},
     ...     ["A"] * 3,
     ...     ["1", "2", "3"],
-    ...     {"window": 3, "min_periods": 3},
+    ...     {"window": 3},
     ... )
-    >>> [None if value is None else round(value, 3) for value in residual]
+    >>> fit.columns
+    ['intercept', 'beta_market', 'r_squared', 'residual']
+    >>> [None if value is None else round(value, 3) for value in fit.get_column("beta_market")]
+    [None, None, 2.0]
+    >>> [None if value is None else round(value, 3) for value in fit.get_column("residual")]
     [None, None, 0.333]
     """
     ...

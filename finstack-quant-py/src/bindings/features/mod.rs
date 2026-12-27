@@ -21,7 +21,7 @@ use panel::{PyPanelTransformResult, PyPanelTransformSpec, transform_panel};
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use transforms::{
-    combine_columns, neutralize, risk_scaled_weights, rolling_regression_residual,
+    combine_columns, neutralize, risk_scaled_weights, rolling_regression,
     transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
 };
 
@@ -42,7 +42,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(combine_columns, &m)?)?;
     m.add_function(wrap_pyfunction!(neutralize, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_timeseries_pairwise, &m)?)?;
-    m.add_function(wrap_pyfunction!(rolling_regression_residual, &m)?)?;
+    m.add_function(wrap_pyfunction!(rolling_regression, &m)?)?;
     m.add_function(wrap_pyfunction!(risk_scaled_weights, &m)?)?;
     m.add_function(wrap_pyfunction!(transform_panel, &m)?)?;
     let all = PyList::new(
@@ -56,7 +56,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "combine_columns",
             "neutralize",
             "risk_scaled_weights",
-            "rolling_regression_residual",
+            "rolling_regression",
             "transform_cross_sectional",
             "transform_panel",
             "transform_timeseries",

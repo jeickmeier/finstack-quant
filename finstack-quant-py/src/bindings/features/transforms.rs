@@ -82,8 +82,8 @@ pub(super) fn combine_columns(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "neutralize")]
 #[pyfunction]
 #[pyo3(
-    signature = (values, time_key, exposures, params=None),
-    text_signature = "(values, time_key, exposures, params=None)"
+    signature = (values, time_key, exposures, params=None, *, groups=None, weights=None),
+    text_signature = "(values, time_key, exposures, params=None, *, groups=None, weights=None)"
 )]
 pub(super) fn neutralize(
     py: Python<'_>,
@@ -91,13 +91,26 @@ pub(super) fn neutralize(
     time_key: &Bound<'_, PyAny>,
     exposures: &Bound<'_, PyAny>,
     params: Option<&Bound<'_, PyAny>>,
+    groups: Option<&Bound<'_, PyAny>>,
+    weights: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Vec<Option<f64>>> {
     let values = extract_opt_f64_vec(values, "values")?;
     let exposures = extract_columns(exposures, "exposures")?;
     let time_key = extract_keys(time_key, "time_key")?;
+    let groups = groups.map(|g| extract_keys(g, "groups")).transpose()?;
+    let weights = weights
+        .map(|w| extract_opt_f64_vec(w, "weights"))
+        .transpose()?;
     let params = parse_params(py, params, "neutralize params")?;
     py.detach(move || {
-        finstack_quant_features::neutralize(&values, &time_key, &exposures, params.as_ref())
+        finstack_quant_features::neutralize(
+            &values,
+            &time_key,
+            &exposures,
+            params.as_ref(),
+            groups.as_deref(),
+            weights.as_deref(),
+        )
     })
     .map_err(core_to_py)
 }
@@ -136,34 +149,35 @@ pub(super) fn transform_timeseries_pairwise(
     .map_err(core_to_py)
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "rolling_regression_residual")]
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.features._transforms", "rolling_regression")]
 #[pyfunction]
 #[pyo3(
-    signature = (values, exposures, entity, order, params=None),
-    text_signature = "(values, exposures, entity, order, params=None)"
+    signature = (values, factors, entity, order, params=None),
+    text_signature = "(values, factors, entity, order, params=None)"
 )]
-pub(super) fn rolling_regression_residual(
+pub(super) fn rolling_regression(
     py: Python<'_>,
     values: &Bound<'_, PyAny>,
-    exposures: &Bound<'_, PyAny>,
+    factors: &Bound<'_, PyAny>,
     entity: &Bound<'_, PyAny>,
     order: &Bound<'_, PyAny>,
     params: Option<&Bound<'_, PyAny>>,
-) -> PyResult<Vec<Option<f64>>> {
+) -> PyResult<PyPanelTransformResult> {
     let values = extract_opt_f64_vec(values, "values")?;
-    let exposures = extract_columns(exposures, "exposures")?;
+    let factors = extract_named_columns(factors, "factors")?;
     let entity = extract_keys(entity, "entity")?;
     let order = extract_keys(order, "order")?;
-    let params = parse_params(py, params, "rolling regression residual params")?;
+    let params = parse_params(py, params, "rolling regression params")?;
     py.detach(move || {
-        finstack_quant_features::rolling_regression_residual(
+        finstack_quant_features::rolling_regression(
             &values,
-            &exposures,
+            &factors,
             &entity,
             &order,
             params.as_ref(),
         )
     })
+    .map(|inner| PyPanelTransformResult { inner })
     .map_err(core_to_py)
 }
 

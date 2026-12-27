@@ -63,6 +63,7 @@ feature_operation!(PyTimeSeriesOp, TimeSeriesOp, "TimeSeriesOp", {
     ROLLING_MIN => RollingMin,
     ROLLING_MAX => RollingMax,
     ROLLING_ZSCORE => RollingZscore,
+    ROLLING_ROBUST_ZSCORE => RollingRobustZscore,
     ROLLING_RANK => RollingRank,
     ROLLING_QUANTILE => RollingQuantile,
     ROLLING_SKEW => RollingSkew,
@@ -101,4 +102,5 @@ feature_operation!(PyPairwiseOp, PairwiseOp, "PairwiseOp", {
     ROLLING_COV => RollingCov,
     ROLLING_CORR => RollingCorr,
     ROLLING_BETA => RollingBeta,
+    EWMA_CORR => EwmaCorr,
 });

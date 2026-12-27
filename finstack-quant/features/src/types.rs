@@ -211,6 +211,17 @@ pub(crate) fn window_params(params: Option<&Value>) -> Result<(usize, usize)> {
     Ok((window, min_periods))
 }
 
+/// EWMA `span` in observations and its smoothing factor `2 / (span + 1)`.
+pub(crate) fn ewma_params(params: Option<&Value>) -> Result<(f64, f64)> {
+    let span = required_f64_param(params, "span")?;
+    if span < 1.0 {
+        return Err(Error::Validation(
+            "panel transform parameter 'span' must be at least 1".to_string(),
+        ));
+    }
+    Ok((span, 2.0 / (span + 1.0)))
+}
+
 /// Reject numerical failures instead of letting JSON turn them into missing data.
 pub(crate) fn validate_output(values: &[Option<f64>]) -> Result<()> {
     if let Some(idx) = values

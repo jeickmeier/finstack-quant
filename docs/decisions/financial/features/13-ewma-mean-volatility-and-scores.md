@@ -1,6 +1,6 @@
 # FEATURES-013: Pandas-span EWMA mean, biased centered volatility and scores
 
-**Decision status:** Accepted 2026-11-17.
+**Decision status:** Accepted 2026-11-17. Amended 2026-12-27: the ceiling of the score is recorded, and `ewma_corr` is added.
 
 **Implementation status:** The centered recurrence and finite-observation clock are implemented. Initial score availability and checked extreme-scale arithmetic require reconciliation.
 
@@ -13,6 +13,10 @@
 1. Require a finite span ≥ 1 and use α = 2 / (span + 1). Advance on finite observations only. The first finite observation initializes and emits the mean. Missing observations yield missing and leave the state unchanged.
 2. Use centered, unannualized EWMA variance with recurrence v_new = (1−α) × (v_old + α × (x−m_old)²), with zero initial variance and the previous mean m_old. Return missing volatility and z-score until the second finite observation. Then emit volatility as the square root of variance and score against the updated mean and volatility. A mature state with genuinely zero dispersion gives zero volatility and zero score, including at span 1.
 3. Use checked arithmetic for state and score. Preserve representable results at extreme scales and fail the call on numerical error under [FEATURES-002](02-parameters-missing-and-failure.md).
+4. The mean and variance include the current observation, so the score cannot pass √((1 − α)/α) in size: 1.58 at span 6. Say so wherever the operation is documented, and point to `rolling_robust_zscore` ([record 006](06-rolling-aggregates.md)) for flagging a single bad print.
+5. `ewma_corr` of a pairwise request keeps two of these states and the correlation between them. Only a row with both values advances it, and only such a row gets a result. With r = √(1−α), each side splits its new deviation into c = r·σ_old/σ_new and s = r·√α·(x − m_old)/σ_new, both zero while the side is constant, and ρ_new = c_x·c_y·ρ_old + s_x·s_y. Keeping ρ rather than a covariance keeps the units out of it: at scales of 1e200 or 1e−200 a covariance is not representable. A side that has been constant gives missing. The result equals pandas `ewm(span, adjust=False).corr` on the complete pairs.
+6. `ewma_corr` gives its first result after `min_periods` pairs, by default the span rounded up. Two pairs always give 1 or −1. For two unrelated series at span 60 the average size of the result is 1.00 at pair 2, 0.36 at pair 10 and 0.14 at pair 60, against 0.10 in the long run. `ewma_vol` and `ewma_zscore` still start at the second observation.
+7. The means are removed, which the RiskMetrics formula does not do. A RiskMetrics decay of 0.94 is span 32.3. The forecast of a correlation is `econ.dcc`.
 
 For [1, missing, 3, 5] at span 3, the means are [1, missing, 2, 3.5] and the volatilities are [missing, missing, 1, √2.75].
 

@@ -38,7 +38,7 @@ export const features = {
   combineColumns: wasm.combineColumns,
   neutralize: wasm.neutralize,
   riskScaledWeights: wasm.riskScaledWeights,
-  rollingRegressionResidual: wasm.rollingRegressionResidual,
+  rollingRegression: wasm.rollingRegression,
   transformTimeseries: wasm.transformTimeseries,
   transformTimeseriesPairwise: wasm.transformTimeseriesPairwise,
   transformCrossSectional: wasm.transformCrossSectional,

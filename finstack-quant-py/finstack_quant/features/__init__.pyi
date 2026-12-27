@@ -40,6 +40,7 @@ TransformParams = dict[str, Any]
 KeyColumn = Sequence[str | datetime.date] | pd.Series | pl.Series | npt.NDArray[Any] | Any
 ValueColumn = Sequence[float | None] | npt.NDArray[np.float64] | pd.Series | pl.Series | Any
 ExposureColumns = Sequence[ValueColumn] | pd.DataFrame | pl.DataFrame | Any
+FactorColumns = dict[str, ValueColumn] | pd.DataFrame | pl.DataFrame | Any
 
 from finstack_quant.features._ops import (
     TimeSeriesOp as TimeSeriesOp,
@@ -52,7 +53,7 @@ from finstack_quant.features._transforms import (
     combine_columns as combine_columns,
     neutralize as neutralize,
     transform_timeseries_pairwise as transform_timeseries_pairwise,
-    rolling_regression_residual as rolling_regression_residual,
+    rolling_regression as rolling_regression,
     risk_scaled_weights as risk_scaled_weights,
 )
 from finstack_quant.features._panel import (
@@ -70,7 +71,7 @@ __all__ = [
     "combine_columns",
     "neutralize",
     "risk_scaled_weights",
-    "rolling_regression_residual",
+    "rolling_regression",
     "transform_cross_sectional",
     "transform_panel",
     "transform_timeseries",

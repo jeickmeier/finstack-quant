@@ -6,9 +6,9 @@ use std::slice::from_ref;
 use finstack_quant_core::ErrorKind;
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_features::{
-    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
-    risk_scaled_weights, rolling_regression_residual, transform_cross_sectional, transform_panel,
-    transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
+    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformColumn, PanelTransformSpec,
+    TimeSeriesOp, neutralize, risk_scaled_weights, rolling_regression, transform_cross_sectional,
+    transform_panel, transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
 };
 use serde_json::json;
 
@@ -651,8 +651,8 @@ fn finance_specific_transforms_handle_grouping_neutralization_and_weights() {
 
     let signal = vec![Some(1.0), Some(2.0), Some(2.0), Some(4.0)];
     let beta = vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)];
-    let residual =
-        neutralize(&signal, &time_key, &[beta], None).expect("cross-sectional neutralize");
+    let residual = neutralize(&signal, &time_key, &[beta], None, None, None)
+        .expect("cross-sectional neutralize");
     assert_close_options(&residual, &[Some(-0.5), Some(-1.0), Some(0.5), Some(1.0)]);
 
     let volatility = vec![Some(1.0), Some(2.0), Some(1.0), Some(2.0)];
@@ -668,7 +668,8 @@ fn neutralize_fails_on_singular_cross_sectional_ols() {
     let values = vec![Some(1.0), Some(2.0)];
     let time_key = vec!["2026-01-01".to_string(), "2026-01-01".to_string()];
     let ones = vec![Some(1.0), Some(1.0)];
-    let err = neutralize(&values, &time_key, &[ones], None).expect_err("singular design must fail");
+    let err = neutralize(&values, &time_key, &[ones], None, None, None)
+        .expect_err("singular design must fail");
     let message = err.to_string();
     assert!(
         message.contains("2026-01-01"),
@@ -715,7 +716,8 @@ fn neutralize_returns_missing_for_a_date_without_complete_rows() {
         expected
     };
 
-    let residual = neutralize(&values, &time_key, from_ref(&exposure), None).expect("residuals");
+    let residual =
+        neutralize(&values, &time_key, from_ref(&exposure), None, None, None).expect("residuals");
     let sixth = 0.166_666_666_666_666_67;
     assert_close_options(
         &residual,
@@ -723,7 +725,8 @@ fn neutralize_returns_missing_for_a_date_without_complete_rows() {
     );
 
     let zscore = json!({"output": "zscore"});
-    let scores = neutralize(&values, &time_key, &[exposure], Some(&zscore)).expect("z-scores");
+    let scores =
+        neutralize(&values, &time_key, &[exposure], Some(&zscore), None, None).expect("z-scores");
     assert_close_options(
         &scores,
         &with_day_2([FRAC_1_SQRT_2, -SQRT_2, FRAC_1_SQRT_2]),
@@ -735,7 +738,7 @@ fn neutralize_fails_on_a_date_with_too_few_complete_rows() {
     let time_key = ["d1", "d1", "d1", "d2", "d2", "d2"].map(str::to_string);
     let values = [1.0, 0.0, 0.0, 5.0, 6.0, 8.0].map(Some);
     let exposure = vec![Some(1.0), Some(2.0), Some(3.0), None, None, Some(1.0)];
-    let err = neutralize(&values, &time_key, &[exposure], None)
+    let err = neutralize(&values, &time_key, &[exposure], None, None, None)
         .expect_err("one complete row cannot fit an intercept and a slope");
     assert_eq!(err.kind(), ErrorKind::Validation);
     assert!(err.to_string().contains("'d2'"), "must name d2, got {err}");
@@ -791,15 +794,21 @@ fn finance_specific_timeseries_transforms_handle_pairwise_and_regression_ops() {
     .expect("rolling beta");
     assert_close_options(&rolling_beta, &[None, None, Some(0.6428571428571429)]);
 
-    let residual = rolling_regression_residual(
+    let fit = rolling_regression(
         &[Some(1.0), Some(2.0), Some(5.0)],
-        &[vec![Some(0.0), Some(1.0), Some(2.0)]],
+        &[PanelTransformColumn {
+            name: "x".to_string(),
+            values: vec![Some(0.0), Some(1.0), Some(2.0)],
+        }],
         &entity,
         &order,
         Some(&json!({"window": 3, "min_periods": 3})),
     )
-    .expect("rolling regression residual");
-    assert_close_options(&residual, &[None, None, Some(0.3333333333333333)]);
+    .expect("rolling regression");
+    assert_close_options(
+        fit.get_column("residual").unwrap(),
+        &[None, None, Some(0.3333333333333333)],
+    );
 }
 
 #[test]
@@ -887,6 +896,8 @@ fn pipeline_helpers_compose_cleaning_normalization_and_neutralization() {
         ],
         &[beta],
         Some(&json!({"output": "zscore"})),
+        None,
+        None,
     )
     .expect("neutralize and zscore");
     assert_close_options(

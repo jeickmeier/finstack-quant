@@ -1000,6 +1000,21 @@ impl EwmaMoments {
         self.update_with_weights(value, 1.0 - alpha, alpha)
     }
 
+    /// Shares of the deviation of `next`, the state after `value`, that come
+    /// from this state and from `value`. They are the sides of a right triangle
+    /// of hypotenuse one, or both zero while the series is constant.
+    fn deviation_shares(&self, next: &Self, value: f64, alpha: f64) -> (f64, f64) {
+        if next.std_dev == 0.0 {
+            return (0.0, 0.0);
+        }
+        let retained = (1.0 - alpha).sqrt();
+        let cross = retained * alpha.sqrt();
+        (
+            retained * self.std_dev / next.std_dev,
+            (cross * value - cross * self.mean) / next.std_dev,
+        )
+    }
+
     /// Current exponentially weighted mean.
     #[must_use]
     pub const fn mean(&self) -> f64 {
@@ -1068,6 +1083,70 @@ impl EwmaMoments {
             ));
         }
         Ok(Some(normalize_zero(z)))
+    }
+}
+
+/// Exponentially weighted correlation of two series, means removed.
+///
+/// Keeps both [`EwmaMoments`] and the correlation between them. A covariance
+/// would overflow or vanish at scales where the correlation is well defined.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EwmaCorrelation {
+    x: EwmaMoments,
+    y: EwmaMoments,
+    rho: f64,
+}
+
+impl EwmaCorrelation {
+    /// Initialize the state from the first pair.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - First finite observation of the first series, in its own units.
+    /// * `y` - First finite observation of the second series, in its own units.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`EwmaMoments::first`].
+    pub fn first(x: f64, y: f64) -> crate::Result<Self> {
+        Ok(Self {
+            x: EwmaMoments::first(x)?,
+            y: EwmaMoments::first(y)?,
+            rho: 0.0,
+        })
+    }
+
+    /// Advance the state by one pair with fixed decay parameter `alpha`.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Next finite observation of the first series.
+    /// * `y` - Next finite observation of the second series.
+    /// * `alpha` - Smoothing factor in `(0.0, 1.0]`, shared by both series.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`EwmaMoments::update`].
+    pub fn update(self, x: f64, y: f64, alpha: f64) -> crate::Result<Self> {
+        let next_x = self.x.update(x, alpha)?;
+        let next_y = self.y.update(y, alpha)?;
+        let (kept_x, new_x) = self.x.deviation_shares(&next_x, x, alpha);
+        let (kept_y, new_y) = self.y.deviation_shares(&next_y, y, alpha);
+        let rho = kept_x * kept_y * self.rho + new_x * new_y;
+        Ok(Self {
+            x: next_x,
+            y: next_y,
+            // Rounding can pass one by a few units in the last place, and the
+            // data that would settle it are gone.
+            rho: normalize_zero(rho.clamp(-1.0, 1.0)),
+        })
+    }
+
+    /// Current correlation in `[-1, 1]`, or `None` while either series has been
+    /// constant.
+    #[must_use]
+    pub fn correlation(&self) -> Option<f64> {
+        (self.x.std_dev > 0.0 && self.y.std_dev > 0.0).then_some(self.rho)
     }
 }
 

@@ -1,6 +1,6 @@
 # FEATURES-019: Complete-pair rolling covariance, correlation and beta
 
-**Decision status:** Accepted 2026-11-17.
+**Decision status:** Accepted 2026-11-17. Amended 2026-12-27: `ewma_corr` joins the pairwise operations.
 
 **Implementation status:** Complete-pair windows and sample estimators are implemented. Undefined correlation and beta, checked correlation, and stable scaling require reconciliation.
 
@@ -13,6 +13,7 @@
 1. Use aligned finite pairs in inclusive trailing row windows and require at least max(min_periods, 2) pairs. An incomplete current pair can receive a result from eligible earlier pairs.
 2. Use sample covariance with divisor n−1. Covariance is zero if either side is constant. Pearson correlation is missing if either side is constant. Beta is Cov(y,x)/Var(x), with values as y and other as x. Beta is missing for constant x and zero for constant y with varying x.
 3. Evaluate with checked scaling and preserve representable results across differing units. Use the checked core correlation policy in place of the current clamp. Numerical failure fails the call under [FEATURES-002](02-parameters-missing-and-failure.md). [Core statistics](../core-numerics/sample-statistics.md).
+4. `ewma_corr`, defined in [record 013](13-ewma-mean-volatility-and-scores.md), is limited to [−1, 1] at each step. The rolling correlation is not: near ±1 core recomputes it exactly from the data of the window. A running state no longer has that data, and rounding on an exact line can pass one by a few units in the last place.
 
 For x = [1, 2, 4, 5] and y = [2, 4, 8, missing], the four-row window has three complete pairs and yields sample covariance 14/3, correlation 1, and beta 2.
 

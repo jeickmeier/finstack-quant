@@ -162,6 +162,7 @@
     "rolling_min",
     "rolling_max",
     "rolling_zscore",
+    "rolling_robust_zscore",
     "rolling_rank",
     "rolling_quantile",
     "rolling_skew",
@@ -210,6 +211,10 @@
      "min_periods"
     ],
     "rolling_zscore": [
+     "window",
+     "min_periods"
+    ],
+    "rolling_robust_zscore": [
      "window",
      "min_periods"
     ],
@@ -267,7 +272,7 @@
    },
    "unknown_error": {
     "exception": "ValueError",
-    "message": "Validation error: unsupported time-series transform op 'nope'; accepted ops: returns, log_returns, diff, lag, rolling_mean, rolling_sum, rolling_std, rolling_min, rolling_max, rolling_zscore, rolling_rank, rolling_quantile, rolling_skew, rolling_kurtosis, rolling_slope, rolling_sharpe, rolling_winsorize, drawdown, hampel_filter, exponential_decay_weights, ewma_mean, ewma_vol, ewma_zscore"
+    "message": "Validation error: unsupported time-series transform op 'nope'; accepted ops: returns, log_returns, diff, lag, rolling_mean, rolling_sum, rolling_std, rolling_min, rolling_max, rolling_zscore, rolling_robust_zscore, rolling_rank, rolling_quantile, rolling_skew, rolling_kurtosis, rolling_slope, rolling_sharpe, rolling_winsorize, drawdown, hampel_filter, exponential_decay_weights, ewma_mean, ewma_vol, ewma_zscore"
    }
   },
   "CrossSectionalOp": {
@@ -330,7 +335,8 @@
    "values": [
     "rolling_cov",
     "rolling_corr",
-    "rolling_beta"
+    "rolling_beta",
+    "ewma_corr"
    ],
    "param_keys": {
     "rolling_cov": [
@@ -344,11 +350,15 @@
     "rolling_beta": [
      "window",
      "min_periods"
+    ],
+    "ewma_corr": [
+     "span",
+     "min_periods"
     ]
    },
    "unknown_error": {
     "exception": "ValueError",
-    "message": "Validation error: unsupported pairwise time-series transform op 'nope'; accepted ops: rolling_cov, rolling_corr, rolling_beta"
+    "message": "Validation error: unsupported pairwise time-series transform op 'nope'; accepted ops: rolling_cov, rolling_corr, rolling_beta, ewma_corr"
    }
   }
  }

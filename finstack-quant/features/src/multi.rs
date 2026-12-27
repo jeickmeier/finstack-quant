@@ -1,26 +1,28 @@
 //! Multi-input feature transforms.
 //!
-//! Column averages, pairwise rolling statistics, OLS neutralization /
-//! residualization, and signal-to-weight helpers that operate on more than one
+//! Column averages, pairwise rolling statistics, OLS neutralization, rolling
+//! regression, and signal-to-weight helpers that operate on more than one
 //! aligned column.
 
 use crate::cross_sectional::{
     ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations, fit,
 };
 use crate::index::{entity_runs, partition_by, sorted_indices, trailing_windows};
+use crate::panel::{PanelTransformColumn, PanelTransformResult, check_name};
 use crate::types::{
-    at_row, bool_param, f64_list_param, finite, impl_op_enum, opt_str_param, reject_unknown_params,
-    usize_param, validate_lengths, validate_output, window_params,
+    at_row, bool_param, ewma_params, f64_list_param, finite, impl_op_enum, opt_str_param,
+    reject_unknown_params, usize_param, validate_lengths, validate_output, window_params,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{
-    DesignOptions, DesignRankPolicy, PreparedDesign, ProjectedResiduals, correlation, covariance,
+    DesignOptions, DesignRankPolicy, EwmaCorrelation, PreparedDesign, correlation, covariance,
     exact, simple_slope,
 };
 use finstack_quant_core::math::summation::scaled_dot;
 use finstack_quant_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// Supported pairwise rolling time-series transform operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
@@ -32,20 +34,24 @@ pub enum PairwiseOp {
     RollingCorr,
     /// Rolling beta of `values` to `other`.
     RollingBeta,
+    /// Exponentially weighted correlation, means removed (`span` required).
+    EwmaCorr,
 }
 
 impl_op_enum!(
     PairwiseOp,
     "pairwise time-series",
-    [RollingCov, RollingCorr, RollingBeta]
+    [RollingCov, RollingCorr, RollingBeta, EwmaCorr]
 );
 
 impl PairwiseOp {
-    /// JSON parameter keys every pairwise operation reads (`window`,
-    /// `min_periods`); any other key is rejected.
+    /// JSON parameter keys this operation reads; any other key is rejected.
     #[must_use]
     pub fn param_keys(self) -> &'static [&'static str] {
-        &["window", "min_periods"]
+        match self {
+            Self::RollingCov | Self::RollingCorr | Self::RollingBeta => &["window", "min_periods"],
+            Self::EwmaCorr => &["span", "min_periods"],
+        }
     }
 }
 
@@ -144,17 +150,19 @@ pub fn combine_columns(
     Ok(output)
 }
 
-/// Remove cross-sectional exposure effects by OLS residualization per time key.
+/// Remove what exposures and groups explain, by least squares on each date.
 ///
-/// `exposures` is a slice of columns, each aligned to `values`. Parameters:
-/// `fit_intercept` (default `true`) and `output` (`"residual"` default, or
-/// `"zscore"`). Equal-weighted OLS via Core SVD projection; a zero-width design
-/// (`exposures` empty and `fit_intercept` `false`) or a singular or
-/// underdetermined design in any time partition fails the call. A partition
-/// without a complete row, such as a date before an exposure starts, has nothing
-/// to fit and stays missing. Representable raw residuals are preserved without
-/// per-row clamping; `"zscore"` standardizes those residuals per partition with
-/// whole-fit exact-roundoff suppression and requires `fit_intercept=true`.
+/// Every time partition is fitted on its own. `groups` gives each group on the
+/// date its own level, so the result is what is left after, say, sector and
+/// duration together. `weights` sets how much a row counts in the fit, for
+/// example issue size; it is not a position. With weights the weighted mean of
+/// the residuals is zero, not their plain mean.
+///
+/// A partition without a complete row, such as a date before an exposure
+/// starts, has nothing to fit and stays missing. A name alone in its group gets
+/// a residual of zero up to rounding. `"zscore"` divides the residuals by their
+/// population standard deviation on the date and gives zeros when the fit is
+/// exact up to roundoff.
 ///
 /// # Arguments
 ///
@@ -165,61 +173,136 @@ pub fn combine_columns(
 ///   `values`; incomplete rows yield no residual.
 /// * `params` - Optional JSON parameters; `fit_intercept` defaults to `true`,
 ///   and `output` selects `"residual"` (default) or `"zscore"`.
+/// * `groups` - Optional row-aligned group labels, such as sectors, or `None`
+///   for one common level per date. They need `fit_intercept = true`.
+/// * `weights` - Optional row-aligned nonnegative regression weights of any
+///   common scale, or `None` to count rows equally. A row with a zero, missing
+///   or non-finite weight yields no residual. They cannot be combined with
+///   `output = "zscore"`, whose plain centering would move the residuals off
+///   neutral.
 ///
 /// # Errors
 ///
-/// Returns a validation error when input lengths differ, exposure shapes are
-/// malformed, parameters are malformed, `output` is invalid or pairs
-/// `"zscore"` with `fit_intercept = false`, `exposures` is empty with
-/// `fit_intercept = false`, or a time partition has some complete rows but fewer
-/// than fitted coefficients or a rank-deficient scaled design (the error names
-/// that `time_key`), or a residual cannot be represented (the error names a row
-/// of that partition). Solver nonconvergence is a computation error.
+/// Returns a validation error when input lengths differ, a weight is negative,
+/// parameters are malformed or combined in a way excluded above, `"zscore"` or
+/// `groups` comes with `fit_intercept = false`, or `exposures` is empty with
+/// `fit_intercept = false`. A date with some complete rows also fails, and is
+/// named with its rows and terms, when it has fewer rows than terms (exposures
+/// plus groups present, or plus one without groups), or when an exposure is
+/// constant inside every group or follows from the others. A residual that
+/// cannot be represented names a row of its date. Solver nonconvergence is a
+/// computation error.
 pub fn neutralize(
     values: &[Option<f64>],
     time_key: &[String],
     exposures: &[Vec<Option<f64>>],
     params: Option<&Value>,
+    groups: Option<&[String]>,
+    weights: Option<&[Option<f64>]>,
 ) -> Result<Vec<Option<f64>>> {
     validate_exposures(values.len(), exposures)?;
     validate_lengths(values.len(), &[("time_key", time_key.len())])?;
+    if let Some(groups) = groups {
+        validate_lengths(values.len(), &[("groups", groups.len())])?;
+    }
+    if let Some(weights) = weights {
+        validate_lengths(values.len(), &[("weights", weights.len())])?;
+        if let Some(row) = weights
+            .iter()
+            .position(|weight| finite(*weight).is_some_and(|w| w < 0.0))
+        {
+            return Err(Error::Validation(format!(
+                "neutralize weights must not be negative (row {row})"
+            )));
+        }
+    }
     reject_unknown_params(params, "neutralize", &["fit_intercept", "output"])?;
     let fit_intercept = bool_param(params, "fit_intercept", true)?;
     let output = opt_str_param(params, "output")?.unwrap_or("residual");
     let standardize = match output {
         "residual" => false,
-        "zscore" => {
-            if !fit_intercept {
-                return Err(Error::Validation(
-                    "neutralize with output='zscore' requires fit_intercept=true".into(),
-                ));
-            }
-            true
-        }
+        "zscore" => true,
         other => {
             return Err(Error::Validation(format!(
                 "unsupported neutralize output '{other}'; expected 'residual' or 'zscore'"
             )));
         }
     };
-    if exposures.is_empty() && !fit_intercept {
+    if !fit_intercept {
+        let conflict = if standardize {
+            Some("output='zscore'")
+        } else {
+            groups.map(|_| "groups")
+        };
+        if let Some(conflict) = conflict {
+            return Err(Error::Validation(format!(
+                "neutralize with {conflict} requires fit_intercept=true"
+            )));
+        }
+        if exposures.is_empty() {
+            return Err(Error::Validation(
+                "neutralize OLS design must include at least one exposure column or fit_intercept=true"
+                    .into(),
+            ));
+        }
+    }
+    if standardize && weights.is_some() {
         return Err(Error::Validation(
-            "neutralize OLS design must include at least one exposure column or fit_intercept=true"
+            "neutralize cannot combine weights with output='zscore': a weighted fit centers the weighted mean, not the mean"
                 .into(),
         ));
     }
     let partitions = partition_by(time_key.iter().map(String::as_str));
     let mut residual = vec![None; values.len()];
     for (key, indices) in &partitions {
-        let rows = complete_rows(values, exposures, indices);
+        let mut rows = complete_rows(values, exposures, indices);
+        let row_weights = weights.map(|weights| {
+            rows.retain(|&row| finite(weights[row]).is_some_and(|w| w > 0.0));
+            rows.iter()
+                .filter_map(|&row| finite(weights[row]))
+                .collect::<Vec<_>>()
+        });
         if rows.is_empty() {
             continue;
         }
-        let Some(fit) = fit_residuals(values, exposures, &rows, fit_intercept, indices[0])? else {
-            return Err(Error::Validation(format!(
-                "neutralize OLS failed for time_key '{key}': singular or underdetermined design"
-            )));
-        };
+        // One 0/1 column per group present, less the first, beside the intercept.
+        let mut present = groups.map_or_else(Vec::new, |groups| {
+            rows.iter().map(|&row| groups[row].as_str()).collect()
+        });
+        present.sort_unstable();
+        present.dedup();
+        let effects = present.get(1..).unwrap_or_default();
+        let row_major = rows
+            .iter()
+            .flat_map(|&row| {
+                let member = move |name: &&str| {
+                    f64::from(u8::from(groups.is_some_and(|groups| groups[row] == *name)))
+                };
+                exposures
+                    .iter()
+                    .filter_map(move |column| column[row])
+                    .chain(effects.iter().map(member))
+            })
+            .collect::<Vec<_>>();
+        let n_columns = exposures.len() + effects.len();
+        let design = prepare_design(
+            &row_major,
+            rows.len(),
+            n_columns,
+            row_weights.as_deref(),
+            fit_intercept,
+        )?
+        .ok_or_else(|| {
+            Error::Validation(format!(
+                "neutralize OLS failed for time_key '{key}': singular or underdetermined design ({} rows, {} terms)",
+                rows.len(),
+                n_columns + usize::from(fit_intercept)
+            ))
+        })?;
+        let fit = at_row(
+            indices[0],
+            design.project_residuals(&targets(values, &rows)),
+        )?;
         // Standardizing the roundoff left by an exact linear fit would turn it
         // into a unit-variance signal.
         let exact_fit = standardize
@@ -240,12 +323,20 @@ pub fn neutralize(
     }
 }
 
-/// Transform two value columns per entity with a typed rolling pairwise op.
+/// Transform two value columns per entity with a typed pairwise op.
 ///
-/// `window` spans trailing rows, including missing rows. `min_periods` counts
-/// finite pairs within that window and cannot exceed its length. Aggregates can
-/// emit at a missing current row when enough pairs remain. Neither parameter
-/// counts calendar days.
+/// For the rolling operations `window` spans trailing rows, including missing
+/// rows. `min_periods` counts finite pairs within that window and cannot exceed
+/// its length. Aggregates can emit at a missing current row when enough pairs
+/// remain. Neither parameter counts calendar days.
+///
+/// [`PairwiseOp::EwmaCorr`] weights the pairs by age with
+/// `alpha = 2 / (span + 1)`, as the EWMA transforms of one column do, so a
+/// RiskMetrics decay of 0.94 is span 32.3. It removes both means, which
+/// RiskMetrics does not. Only a row with both values advances the average, and
+/// only such a row gets a result. The first pairs say little: two pairs always
+/// give 1 or -1. `min_periods` hides them, by default until as many pairs as the
+/// span, rounded up. For a forecast use `econ::dcc`.
 ///
 /// # Arguments
 ///
@@ -257,9 +348,11 @@ pub fn neutralize(
 ///   independently.
 /// * `order` - Row-aligned sortable keys that establish order within entities.
 ///   Time order is lexicographic; use ISO-8601 for calendar chronology.
-/// * `op` - Typed pairwise rolling statistic to calculate.
-/// * `params` - Optional JSON parameters; `window` defaults to 1 and
-///   `min_periods` defaults to `window`.
+/// * `op` - Typed pairwise statistic to calculate.
+/// * `params` - Optional JSON parameters. Rolling operations read `window`
+///   (default 1) and `min_periods` (default `window`). `ewma_corr` reads `span`
+///   in pairs (required, at least 1) and `min_periods` (default `span`, rounded
+///   up).
 ///
 /// # Errors
 ///
@@ -282,6 +375,12 @@ pub fn transform_timeseries_pairwise(
         ],
     )?;
     reject_unknown_params(params, &op.name(), op.param_keys())?;
+    let statistic: fn(&[f64], &[f64]) -> Result<Option<f64>> = match op {
+        PairwiseOp::RollingCov => covariance,
+        PairwiseOp::RollingCorr => correlation,
+        PairwiseOp::RollingBeta => |y, x| simple_slope(x, y),
+        PairwiseOp::EwmaCorr => return ewma_corr(values, other, entity, order, params),
+    };
     let (window, min_periods) = window_params(params)?;
     let mut output = vec![None; values.len()];
     let mut left = Vec::new();
@@ -298,12 +397,7 @@ pub fn transform_timeseries_pairwise(
                 }
             }
             if left.len() >= min_periods {
-                let statistic = match op {
-                    PairwiseOp::RollingCov => covariance(&left, &right),
-                    PairwiseOp::RollingCorr => correlation(&left, &right),
-                    PairwiseOp::RollingBeta => simple_slope(&right, &left),
-                };
-                output[idx] = at_row(idx, statistic)?;
+                output[idx] = at_row(idx, statistic(&left, &right))?;
             }
         }
     }
@@ -311,71 +405,163 @@ pub fn transform_timeseries_pairwise(
     Ok(output)
 }
 
-/// Return rolling OLS residuals per entity using aligned exposure columns.
-///
-/// Parameters: `window`, `min_periods` (default `window`), and `fit_intercept`
-/// (default `true`). `window` spans rows, including missing rows.
-/// Rank-deficient windows emit `None` for that row; that is intentional and
-/// unlike [`neutralize`], which fails the call.
-///
-/// # Arguments
-///
-/// * `values` - Row-aligned dependent observations used in each rolling OLS
-///   regression.
-/// * `exposures` - Explanatory-variable columns, each aligned to `values`.
-/// * `entity` - Row-aligned entity identifiers; regressions do not cross entity
-///   boundaries.
-/// * `order` - Row-aligned sortable keys that establish rolling chronology.
-///   Time order is lexicographic; use ISO-8601 for calendar chronology.
-/// * `params` - Optional JSON controls for `window`, `min_periods`, and
-///   `fit_intercept`. `window` spans rows; `min_periods` counts complete rows
-///   within it and must not exceed `window`.
-///
-/// # Errors
-///
-/// Returns a validation error when input lengths differ, exposure shapes are
-/// malformed, `exposures` is empty with `fit_intercept = false`, parameters are
-/// malformed, or a residual cannot be represented. Solver nonconvergence is a
-/// computation error.
-pub fn rolling_regression_residual(
+fn ewma_corr(
     values: &[Option<f64>],
-    exposures: &[Vec<Option<f64>>],
+    other: &[Option<f64>],
     entity: &[String],
     order: &[String],
     params: Option<&Value>,
 ) -> Result<Vec<Option<f64>>> {
-    validate_exposures(values.len(), exposures)?;
+    let (span, alpha) = ewma_params(params)?;
+    // A cast from f64 saturates, and no panel has that many pairs.
+    let min_periods = usize_param(params, "min_periods", span.ceil() as usize)?;
+    let mut output = vec![None; values.len()];
+    let indices = sorted_indices(entity, order);
+    for rows in entity_runs(entity, &indices) {
+        let mut state: Option<EwmaCorrelation> = None;
+        let mut pairs = 0;
+        for &idx in rows {
+            let (Some(x), Some(y)) = (finite(values[idx]), finite(other[idx])) else {
+                continue;
+            };
+            let next = at_row(
+                idx,
+                match state {
+                    Some(previous) => previous.update(x, y, alpha),
+                    None => EwmaCorrelation::first(x, y),
+                },
+            )?;
+            pairs += 1;
+            if pairs >= min_periods {
+                output[idx] = next.correlation();
+            }
+            state = Some(next);
+        }
+    }
+    Ok(output)
+}
+
+/// Fit a regression on named factors over a trailing window, entity by entity.
+///
+/// Each row gets the equal-weighted OLS fit of its window: the last `window`
+/// rows of its entity, missing ones included. The result has one column per
+/// output, aligned to `values`:
+///
+/// * `intercept`, unless `fit_intercept` is `false`;
+/// * `beta_<name>` for each factor, in the order given;
+/// * `r_squared`, about the mean, or about zero without an intercept. It is
+///   missing when the window's values do not vary;
+/// * `residual`, the row's own value less its fitted value. The row is part of
+///   its own fit.
+///
+/// A window with fewer than `min_periods` complete rows, fewer rows than
+/// coefficients or collinear factors is missing in every column. That is
+/// intentional and unlike [`neutralize`], which fails the call. The betas and
+/// `r_squared` are also given at a row whose own data are missing, as long as
+/// its window can be fitted; `residual` is not.
+///
+/// For one factor [`transform_timeseries_pairwise`] with
+/// [`PairwiseOp::RollingBeta`] gives the same beta faster. For one series
+/// without gaps, `econ::rolling_linear` adds standard errors.
+///
+/// # Arguments
+///
+/// * `values` - Row-aligned dependent observations, such as returns.
+/// * `factors` - Named explanatory columns, each aligned to `values`. A name
+///   must not be blank, `values` or repeated.
+/// * `entity` - Row-aligned entity identifiers; a window does not cross
+///   entities.
+/// * `order` - Row-aligned sortable keys that establish rolling chronology.
+///   Time order is lexicographic; use ISO-8601 for calendar chronology.
+/// * `params` - Optional JSON controls: `window` in rows (default 1),
+///   `min_periods` in complete rows (default `window`, and no larger) and
+///   `fit_intercept` (default `true`).
+///
+/// # Errors
+///
+/// Returns a validation error when input lengths differ, a factor name is
+/// blank, reserved or repeated, `factors` is empty with `fit_intercept = false`,
+/// parameters are malformed, or an output cannot be represented (the error
+/// names the row). Solver nonconvergence is a computation error.
+pub fn rolling_regression(
+    values: &[Option<f64>],
+    factors: &[PanelTransformColumn],
+    entity: &[String],
+    order: &[String],
+    params: Option<&Value>,
+) -> Result<PanelTransformResult> {
     validate_lengths(
         values.len(),
         &[("entity", entity.len()), ("order", order.len())],
     )?;
+    let mut names = BTreeSet::new();
+    for factor in factors {
+        check_name("factor", &factor.name, &mut names)?;
+        validate_lengths(values.len(), &[(factor.name.as_str(), factor.values.len())])?;
+    }
     reject_unknown_params(
         params,
-        "rolling_regression_residual",
+        "rolling_regression",
         &["window", "min_periods", "fit_intercept"],
     )?;
     let (window, min_periods) = window_params(params)?;
     let fit_intercept = bool_param(params, "fit_intercept", true)?;
-    if exposures.is_empty() && !fit_intercept {
+    if factors.is_empty() && !fit_intercept {
         return Err(Error::Validation(
-            "rolling_regression_residual OLS design must include at least one exposure column or fit_intercept=true"
-                .into(),
+            "rolling_regression needs at least one factor or fit_intercept=true".into(),
         ));
     }
-    let mut output = vec![None; values.len()];
+    let exposures = factors
+        .iter()
+        .map(|factor| factor.values.as_slice())
+        .collect::<Vec<_>>();
+    let n_rows = values.len();
+    let mut coefficients = vec![vec![None; n_rows]; factors.len() + usize::from(fit_intercept)];
+    let mut r_squared = vec![None; n_rows];
+    let mut residual = vec![None; n_rows];
     let indices = sorted_indices(entity, order);
     for entity_indices in entity_runs(entity, &indices) {
         for (idx, window_rows) in trailing_windows(entity_indices, window) {
-            let rows = complete_rows(values, exposures, window_rows);
+            let rows = complete_rows(values, &exposures, window_rows);
+            if rows.len() < min_periods {
+                continue;
+            }
+            let row_major = rows
+                .iter()
+                .flat_map(|&row| exposures.iter().filter_map(move |column| column[row]))
+                .collect::<Vec<_>>();
+            let Some(design) =
+                prepare_design(&row_major, rows.len(), exposures.len(), None, fit_intercept)?
+            else {
+                continue;
+            };
+            let targets = targets(values, &rows);
+            let fit = at_row(idx, design.solve(&targets))?;
+            for (column, &coefficient) in coefficients.iter_mut().zip(fit.coefficients()) {
+                column[idx] = Some(coefficient);
+            }
+            r_squared[idx] = fit.r_squared();
             // The window ends at the current row, so its residual is the last.
-            if rows.last() == Some(&idx) && rows.len() >= min_periods {
-                output[idx] = fit_residuals(values, exposures, &rows, fit_intercept, idx)?
-                    .and_then(|fit| fit.residuals.last().copied());
+            if rows.last() == Some(&idx) {
+                residual[idx] = at_row(idx, design.project_residuals(&targets))?
+                    .residuals
+                    .last()
+                    .copied();
             }
         }
     }
-    validate_output(&output)?;
-    Ok(output)
+    let columns = fit_intercept
+        .then(|| "intercept".to_string())
+        .into_iter()
+        .chain(factors.iter().map(|factor| format!("beta_{}", factor.name)))
+        .chain(["r_squared".to_string(), "residual".to_string()])
+        .zip(coefficients.into_iter().chain([r_squared, residual]))
+        .map(|(name, values)| {
+            validate_output(&values)?;
+            Ok(PanelTransformColumn { name, values })
+        })
+        .collect::<Result<_>>()?;
+    Ok(PanelTransformResult { columns })
 }
 
 /// Convert a signal to dollar-neutral inverse-risk-scaled weights per time key.
@@ -510,11 +696,14 @@ fn validate_exposures(primary_len: usize, exposures: &[Vec<Option<f64>>]) -> Res
 /// Rows of `indices` with a finite value and finite exposures.
 fn complete_rows(
     values: &[Option<f64>],
-    exposures: &[Vec<Option<f64>>],
+    exposures: &[impl AsRef<[Option<f64>]>],
     indices: &[usize],
 ) -> Vec<usize> {
     let complete = |idx: usize| {
-        finite(values[idx]).is_some() && exposures.iter().all(|col| finite(col[idx]).is_some())
+        finite(values[idx]).is_some()
+            && exposures
+                .iter()
+                .all(|column| finite(column.as_ref()[idx]).is_some())
     };
     indices
         .iter()
@@ -523,37 +712,27 @@ fn complete_rows(
         .collect()
 }
 
-/// Fit equal-weighted OLS on complete `rows`. `None` means that the design is
-/// singular or underdetermined. An unrepresentable residual is reported at
-/// `error_row`.
-fn fit_residuals(
-    values: &[Option<f64>],
-    exposures: &[Vec<Option<f64>>],
-    rows: &[usize],
+/// Finite observations at complete `rows`.
+fn targets(values: &[Option<f64>], rows: &[usize]) -> Vec<f64> {
+    rows.iter().filter_map(|&row| finite(values[row])).collect()
+}
+
+/// Factor a row-major design. `None` means that it is singular or has fewer
+/// rows than terms.
+fn prepare_design(
+    row_major: &[f64],
+    n_rows: usize,
+    n_columns: usize,
+    weights: Option<&[f64]>,
     fit_intercept: bool,
-    error_row: usize,
-) -> Result<Option<ProjectedResiduals>> {
-    let targets = rows
-        .iter()
-        .filter_map(|&row| finite(values[row]))
-        .collect::<Vec<_>>();
-    let row_major = rows
-        .iter()
-        .flat_map(|&row| exposures.iter().filter_map(move |column| column[row]))
-        .collect::<Vec<_>>();
-    let design = PreparedDesign::new(
-        &row_major,
-        rows.len(),
-        exposures.len(),
-        None,
-        DesignOptions {
-            intercept: fit_intercept,
-            rank_policy: DesignRankPolicy::ExplicitInterceptMaxDim,
-            allow_saturated: true,
-        },
-    );
-    match design {
-        Ok(design) => at_row(error_row, design.project_residuals(&targets)).map(Some),
+) -> Result<Option<PreparedDesign>> {
+    let options = DesignOptions {
+        intercept: fit_intercept,
+        rank_policy: DesignRankPolicy::ExplicitInterceptMaxDim,
+        allow_saturated: true,
+    };
+    match PreparedDesign::new(row_major, n_rows, n_columns, weights, options) {
+        Ok(design) => Ok(Some(design)),
         Err(err) if err.kind() == ErrorKind::Validation => Ok(None),
         Err(err) => Err(err),
     }
