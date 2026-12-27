@@ -4,6 +4,15 @@
 records delivered software and the specific verified comparisons. No
 grouped inventory row is certified across all applicable variants and hosts.
 
+Checked 2026-12-27: every milestone below is still open. All 338 inventory
+rows are `planned`, and that column is the frozen scope, not progress. No
+parity evidence has been added under `econ/tests/golden/` since the closeout.
+Recent Econ commits are numerical fixes outside this plan (`cd39be32f4`,
+`21979ab035`). For the Python exhibits in 13.7, plots belong on result
+classes as `.plot` methods. Whether Econ returns classes rather than
+dictionaries is decision D1 of the
+[Pythonic results spec](2026-12-27-pythonic-refactors.md).
+
 [First release, stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
 [Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
 [Coverage inventory](ECON-2026-12-13-COVERAGE.csv)
