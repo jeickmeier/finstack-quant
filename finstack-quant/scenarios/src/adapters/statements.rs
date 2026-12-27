@@ -497,6 +497,67 @@ mod tests {
     }
 
     #[test]
+    fn rate_binding_accepts_a_factor_whose_reciprocal_overflows() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use time::macros::date;
+
+        let base = date!(2025 - 01 - 01);
+        let periods = build_periods("2025Q1..Q1", None)
+            .expect("periods")
+            .into_periods();
+        let period = periods[0].id;
+        let mut model = FinancialModelSpec::new(
+            "test",
+            finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                periods,
+            )
+            .expect("valid period plan"),
+        );
+        model.nodes.insert(
+            "rate".into(),
+            NodeSpec::new("rate", NodeType::Value)
+                .with_values(IndexMap::from([(period, AmountOrScalar::Scalar(0.05))])),
+        );
+        let discount = DiscountCurve::builder("DISC")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 1e-310)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount");
+        let market = MarketContext::new().insert(discount).expect("insert curve");
+        let mut binding = RateBindingSpec {
+            node_id: "rate".into(),
+            curve_id: "DISC".into(),
+            tenor: "1Y".into(),
+            compounding: Compounding::Continuous,
+            day_count: None,
+        };
+        let rate = |model: &FinancialModelSpec| match model
+            .get_node("rate")
+            .expect("node")
+            .values
+            .as_ref()
+            .expect("values")[&period]
+        {
+            AmountOrScalar::Scalar(value) => value,
+            AmountOrScalar::Amount(_) => unreachable!(),
+        };
+        update_rate_from_binding(&binding, &mut model, &market, None).expect("continuous rate");
+        // 310 ln(10), from the factor 1e-310 over one ACT/365F year.
+        assert!((rate(&model) - 713.8013788281542).abs() < 1e-9);
+
+        // The simple rate over that year is about 1e310, which f64 cannot hold.
+        binding.compounding = Compounding::Simple;
+        update_rate_from_binding(&binding, &mut model, &market, None)
+            .expect_err("simple rate overflows");
+        assert!((rate(&model) - 713.8013788281542).abs() < 1e-9);
+    }
+
+    #[test]
     fn rate_binding_preserves_wrong_curve_type_for_hazard_curve() {
         use finstack_quant_core::InputError;
         use finstack_quant_core::dates::DayCount;
@@ -580,6 +641,30 @@ mod tests {
         )
         .expect_err("scalar overflow must fail");
         assert!(matches!(err, Error::Validation(_)));
+
+        // The smallest positive f64, read as a percentage, has no f64 fraction.
+        let err = apply_forecast_percent(
+            &mut model,
+            "huge_scalar",
+            f64::from_bits(1),
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+        )
+        .expect_err("a percentage without a fraction must fail");
+        assert!(matches!(
+            err,
+            Error::Validation(ref message)
+                if message.starts_with("Statement forecast value 1") && message.contains("after a 0.0")
+        ));
+        assert!(matches!(
+            model
+                .get_node("huge_scalar")
+                .expect("node")
+                .values
+                .as_ref()
+                .expect("values")[&periods[0].id],
+            AmountOrScalar::Scalar(1e308)
+        ));
 
         let base_money =
             Money::from_decimal_str("100000000000000000000", Currency::USD).expect("base money");

@@ -254,6 +254,15 @@
       "sha256": "d40f8f07a47e87f2680bd5cd6425c26ee113f9fc622d728763bbb0e594299abd"
     },
     {
+      "path": "finstack-quant/factor/src/credit/factor_id.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-004"
+      ],
+      "reason": "Canonical names of the generic and bucket factors, with formatting, parsing and segment rules.",
+      "sha256": "382007548b37745552a7661b8f3dc5fd297eafa059797687945089d995af7e2e"
+    },
+    {
       "path": "finstack-quant/factor/src/credit/forecast.rs",
       "classification": "algorithm",
       "records": [

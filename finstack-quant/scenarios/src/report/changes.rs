@@ -1,5 +1,7 @@
 //! Market targets and instruments a scenario changed, and the size of each shock.
 
+#[cfg(doc)]
+use crate::ApplicationReport;
 use crate::spec::CurveKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::types::{CurveId, PriceId};
