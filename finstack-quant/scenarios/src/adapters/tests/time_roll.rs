@@ -263,11 +263,7 @@ fn roll_dates(base_date: Date, period: &str, mode: TimeRollMode) -> (Date, i64) 
 fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
     use finstack_quant_core::market_data::context::MarketContextState;
 
-    for mode in [
-        TimeRollMode::Approximate,
-        TimeRollMode::CalendarDays,
-        TimeRollMode::BusinessDays,
-    ] {
+    for mode in [TimeRollMode::CalendarDays, TimeRollMode::BusinessDays] {
         let mut market = MarketContext::new();
         let before = serde_json::to_value(
             MarketContextState::try_from(&market).expect("coherent market snapshot"),
@@ -292,19 +288,6 @@ fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
             before
         );
     }
-}
-
-#[test]
-fn approximate_mode_preserves_core_month_rounding() {
-    let base_date = date!(2025 - 01 - 01);
-    assert_eq!(
-        roll_dates(base_date, "6M", TimeRollMode::Approximate).1,
-        183
-    );
-    assert_eq!(
-        roll_dates(base_date, "12M", TimeRollMode::Approximate).1,
-        365
-    );
 }
 
 /// `BusinessDays` must not silently degrade into `CalendarDays`.

@@ -628,13 +628,13 @@ pub enum OperationSpec {
     ///
     /// `period` uses tenor-style strings such as `"1D"`, `"1W"`, `"1M"`, and
     /// `"1Y"`. [`TimeRollMode`] controls whether the roll uses business-day-aware
-    /// date arithmetic, pure calendar arithmetic, or fixed approximate day counts.
+    /// date arithmetic or pure calendar arithmetic.
     ///
     /// This operation is handled in phase 0 of
     /// [`crate::ScenarioEngine::apply`], before market or statement
-    /// shocks. If `apply_shocks` is `false`, the engine stops after the time roll
-    /// and returns an [`crate::engine::ApplicationReport`] without applying the
-    /// remaining operations in the scenario.
+    /// shocks. If `apply_shocks` is `false`, this must be the sole operation in
+    /// the scenario; the engine returns an [`crate::engine::ApplicationReport`]
+    /// immediately after the time roll.
     ///
     /// # Example
     /// ```rust
@@ -649,10 +649,11 @@ pub enum OperationSpec {
     TimeRollForward {
         /// Period to roll forward (e.g., "1D", "1W", "1M", "1Y")
         period: String,
-        /// Whether to continue applying the remaining scenario operations after the roll.
+        /// Whether to continue applying scenario shocks after the roll.
         ///
-        /// When `false`, [`crate::ScenarioEngine::apply`] returns
-        /// immediately after the roll-forward step.
+        /// When `false`, this operation must be the sole operation in the
+        /// scenario and [`crate::ScenarioEngine::apply`] returns immediately
+        /// after the roll-forward step.
         #[serde(default = "finstack_quant_core::wire::default_true")]
         apply_shocks: bool,
         /// Roll mode controlling calendar vs business-day behaviour.

@@ -112,7 +112,7 @@ test('date-range overflow is a validation error in engine and horizon APIs', () 
     error.name === 'FinstackError' &&
     error.kind === 'validation' &&
     /supported date range/.test(error.message);
-  for (const mode of ['approximate', 'calendar_days', 'business_days']) {
+  for (const mode of ['calendar_days', 'business_days']) {
     const spec = JSON.stringify(
       scenarios.parseScenarioSpec({
         id: `date-range-${mode}`,

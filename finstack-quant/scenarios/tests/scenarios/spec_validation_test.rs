@@ -691,3 +691,61 @@ fn operation_validate_rejects_malformed_target_lists() {
         operation.validate().expect("valid target list");
     }
 }
+
+#[test]
+fn compose_rejects_roll_only_combined_with_other_operations() {
+    let roll_only = ScenarioSpec {
+        id: "roll_only".into(),
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "1M".into(),
+            apply_shocks: false,
+            roll_mode: TimeRollMode::BusinessDays,
+        }],
+        ..Default::default()
+    };
+    let shock = ScenarioSpec {
+        id: "shock".into(),
+        operations: vec![OperationSpec::EquityPricePct {
+            ids: vec!["SPY".into()],
+            pct: -5.0,
+        }],
+        ..Default::default()
+    };
+    let err = finstack_quant_scenarios::compose_scenarios(vec![roll_only, shock])
+        .expect_err("combining roll-only with shock must fail");
+    assert!(err.to_string().contains("sole operation"), "{err}");
+}
+
+#[test]
+fn duplicate_instrument_types_are_rejected() {
+    for op in [
+        OperationSpec::InstrumentPricePctByType {
+            instrument_types: vec![InstrumentType::Bond, InstrumentType::Bond],
+            pct: -5.0,
+        },
+        OperationSpec::InstrumentSpreadBpByType {
+            instrument_types: vec![InstrumentType::Bond, InstrumentType::Bond],
+            bp: 25.0,
+        },
+    ] {
+        let err = op
+            .validate()
+            .expect_err("duplicate instrument_types must fail")
+            .to_string();
+        assert!(err.contains("duplicate instrument_type"), "{err}");
+    }
+}
+
+#[test]
+fn duplicate_json_keys_are_rejected_by_scenario_spec_loaders() {
+    let json = r#"{"id":"a","id":"b","operations":[]}"#;
+    let err = ScenarioSpec::from_json(json)
+        .expect_err("duplicate JSON keys must be rejected by from_json")
+        .to_string();
+    assert!(err.contains("duplicate"), "{err}");
+
+    let report_err = finstack_quant_scenarios::validate_scenario_spec_json(json)
+        .expect_err("duplicate JSON keys must be rejected by validate_scenario_spec_json")
+        .to_string();
+    assert!(report_err.contains("duplicate"), "{report_err}");
+}

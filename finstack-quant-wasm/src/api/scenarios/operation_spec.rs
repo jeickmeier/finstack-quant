@@ -80,7 +80,7 @@ pub fn parallel_bp_many(
 /// `OperationSpec::time_roll_forward`).
 /// @param period - Tenor-style roll period such as `"1D"`, `"1W"`, `"1M"` or `"1Y"`; parsed when the operation is validated.
 /// @param applyShocks - Whether the remaining operations run after the roll; omit for the Rust default, `true`.
-/// @param rollMode - Optional roll semantics label: `"business_days"`, `"calendar_days"` or `"approximate"`; omit for the Rust default, `"business_days"`.
+/// @param rollMode - Optional roll semantics label: `"business_days"` or `"calendar_days"`; omit for the Rust default, `"business_days"`.
 /// @returns The `time_roll_forward` operation object.
 ///
 /// # Errors

@@ -1111,15 +1111,14 @@ An inflation curve's base CPI and a par-CDS curve's origin have no pillar
 to move.
 """
 
-TimeRollMode: TypeAlias = _host_TimeRollMode | Literal["business_days", "calendar_days", "approximate"]
+TimeRollMode: TypeAlias = _host_TimeRollMode | Literal["business_days", "calendar_days"]
 """
 Controls how time roll-forward periods are interpreted.
 
 Use [`TimeRollMode::BusinessDays`] when the scenario should respect holiday
 calendars and business-day adjustment rules. Use
 [`TimeRollMode::CalendarDays`] when the tenor should be added without a
-business-day adjustment. [`TimeRollMode::Approximate`] uses fixed day-count
-approximations aligned with the internal period-to-day conversion.
+business-day adjustment.
 
 # Reported day counts are always calendar days
 
@@ -1129,18 +1128,6 @@ adjusts the **target date**, not the unit of the count: a `1M` business-day
 roll whose target is carried from a Saturday to the following Monday reports
 33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F
 annualization depends on this.
-
-# Non-additivity of `Approximate`
-
-[`TimeRollMode::Approximate`] is **not additive across composed rolls**.
-Month periods round `months * 365 / 12` independently for each operation.
-For example, `6M`
-resolves to 183 days, so two `6M` approximate rolls produce 366 days while
-one `12M` or `1Y` roll resolves to 365 days. For chained horizons or
-scenario composition prefer
-[`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which
-both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
-additive modulo the chosen business-day convention.
 """
 
 class HorizonBreakevenDict(TypedDict):
@@ -1266,21 +1253,22 @@ class OperationSpecTimeRollForward(TypedDict):
 
     `period` uses tenor-style strings such as `"1D"`, `"1W"`, `"1M"`, and
     `"1Y"`. [`TimeRollMode`] controls whether the roll uses business-day-aware
-    date arithmetic, pure calendar arithmetic, or fixed approximate day counts.
+    date arithmetic or pure calendar arithmetic.
 
     This operation is handled in phase 0 of
     [`crate::ScenarioEngine::apply`], before market or statement
-    shocks. If `apply_shocks` is `false`, the engine stops after the time roll
-    and returns an [`crate::engine::ApplicationReport`] without applying the
-    remaining operations in the scenario.
+    shocks. If `apply_shocks` is `false`, this must be the sole operation in
+    the scenario; the engine returns an [`crate::engine::ApplicationReport`]
+    immediately after the time roll.
     """
 
     apply_shocks: NotRequired[bool]
     """
-    Whether to continue applying the remaining scenario operations after the roll.
+    Whether to continue applying scenario shocks after the roll.
 
-    When `false`, [`crate::ScenarioEngine::apply`] returns
-    immediately after the roll-forward step.
+    When `false`, this operation must be the sole operation in the
+    scenario and [`crate::ScenarioEngine::apply`] returns immediately
+    after the roll-forward step.
     """
     kind: Literal["time_roll_forward"]
     period: str

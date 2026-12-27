@@ -49,7 +49,16 @@ pub(crate) fn load_embedded_documents() -> Result<Vec<JsonTemplateDocument>> {
 }
 
 fn parse_embedded_document(file: &str, json: &str) -> Result<JsonTemplateDocument> {
-    let document: JsonTemplateDocument = serde_json::from_str(json).map_err(|error| {
+    let value = finstack_quant_core::contract::parse_json_value(
+        json.as_bytes(),
+        &finstack_quant_core::contract::LoadLimits::default(),
+    )
+    .map_err(|error| {
+        Error::Validation(format!(
+            "failed to parse embedded template '{file}': {error}"
+        ))
+    })?;
+    let document: JsonTemplateDocument = serde_json::from_value(value).map_err(|error| {
         Error::Validation(format!(
             "failed to parse embedded template '{file}': {error}"
         ))

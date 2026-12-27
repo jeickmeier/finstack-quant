@@ -208,7 +208,6 @@ class TestRoundTrips:
             TenorMatchMode.INTERPOLATE,
             TimeRollMode.BUSINESS_DAYS,
             TimeRollMode.CALENDAR_DAYS,
-            TimeRollMode.APPROXIMATE,
             WeightingScheme.VALUE_WEIGHT,
             WeightingScheme.NOTIONAL_WEIGHT,
             WeightingScheme.UNIT_SCALING,

@@ -797,22 +797,6 @@
    "mutates_instruments": false
   },
   {
-   "py": "time_roll_forward",
-   "args": [
-    "1M",
-    true,
-    "approximate"
-   ],
-   "expected": {
-    "kind": "time_roll_forward",
-    "period": "1M",
-    "apply_shocks": true,
-    "roll_mode": "approximate"
-   },
-   "requires_instruments": true,
-   "mutates_instruments": false
-  },
-  {
    "py": "commodity_curve_parallel_pct",
    "args": [
     "WTI",
@@ -968,8 +952,7 @@
   },
   "TimeRollMode": {
    "business_days": "business_days",
-   "calendar_days": "calendar_days",
-   "approximate": "approximate"
+   "calendar_days": "calendar_days"
   },
   "Compounding": {
    "simple": "simple",

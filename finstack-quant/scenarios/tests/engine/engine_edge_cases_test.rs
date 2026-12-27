@@ -437,25 +437,24 @@ fn test_time_roll_with_apply_shocks_false() {
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
     );
 
-    let scenario = ScenarioSpec {
-        id: "roll_only".into(),
+    let invalid = ScenarioSpec {
+        id: "roll_only_with_extra_op".into(),
         name: None,
         description: None,
         operations: vec![
             OperationSpec::TimeRollForward {
                 period: "1M".into(),
-                apply_shocks: false, // Should stop after roll
+                apply_shocks: false,
                 roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
             },
             OperationSpec::EquityPricePct {
                 ids: vec!["SPY".into()],
-                pct: -10.0, // Should NOT be applied
+                pct: -10.0,
             },
         ],
         priority: 0,
         resolution_mode: Default::default(),
     };
-
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
@@ -463,6 +462,27 @@ fn test_time_roll_with_apply_shocks_false() {
         instruments: None,
         calendar: None,
         as_of: base_date,
+    };
+    let err = engine
+        .apply(&invalid, &mut ctx)
+        .expect_err("roll-only scenario with trailing shock must be rejected");
+    assert!(
+        err.to_string().contains("sole operation"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(ctx.as_of, base_date, "rejected scenario must not roll date");
+
+    let scenario = ScenarioSpec {
+        id: "roll_only".into(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::TimeRollForward {
+            period: "1M".into(),
+            apply_shocks: false,
+            roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
     };
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
@@ -483,7 +503,7 @@ fn test_time_roll_with_apply_shocks_false() {
         .expect("SPY remains in market")
         .get_price()
         .expect("Expected Price scalar");
-    assert_eq!(spy.amount(), 100.0, "SPY shock must not be applied");
+    assert_eq!(spy.amount(), 100.0, "SPY price must remain unchanged");
 }
 
 #[test]

@@ -68,7 +68,7 @@ fn test_time_roll_negative_period_is_rejected() {
         operations: vec![OperationSpec::TimeRollForward {
             period: "-1M".into(),
             apply_shocks: false,
-            roll_mode: TimeRollMode::Approximate,
+            roll_mode: TimeRollMode::BusinessDays,
         }],
         priority: 0,
         resolution_mode: Default::default(),

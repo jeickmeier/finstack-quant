@@ -37,7 +37,14 @@ pub fn validate_scenario_spec_json(json: &str) -> crate::error::Result<ScenarioV
 }
 
 fn decode_spec(json: &str) -> crate::error::Result<ScenarioSpec> {
-    serde_json::from_str(json).map_err(|error| {
+    let value = finstack_quant_core::contract::parse_json_value(
+        json.as_bytes(),
+        &finstack_quant_core::contract::LoadLimits::default(),
+    )
+    .map_err(|error| {
+        crate::error::Error::Validation(format!("Failed to parse ScenarioSpec JSON: {error}"))
+    })?;
+    serde_json::from_value(value).map_err(|error| {
         crate::error::Error::Validation(format!("Failed to parse ScenarioSpec JSON: {error}"))
     })
 }
@@ -96,14 +103,15 @@ impl ScenarioSpec {
     /// # Returns
     ///
     /// `Ok(())` when the scenario has a non-empty identifier, contains at most
-    /// one [`OperationSpec::TimeRollForward`], and every contained operation
-    /// passes [`OperationSpec::validate`].
+    /// one [`OperationSpec::TimeRollForward`], does not pair a roll-only
+    /// operation (`apply_shocks = false`) with other operations, and every
+    /// contained operation passes [`OperationSpec::validate`].
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::Error::Validation`] if the scenario ID is empty,
-    /// more than one time-roll operation is present, or any contained operation
-    /// is invalid.
+    /// more than one time-roll operation is present, a roll-only operation is
+    /// combined with other operations, or any contained operation is invalid.
     pub fn validate(&self) -> crate::error::Result<()> {
         self.validation_errors().next().map_or(Ok(()), Err)
     }
@@ -126,6 +134,21 @@ impl ScenarioSpec {
                 "Scenario contains {time_roll_count} TimeRollForward operations; at most one is allowed"
             ))
         });
+        let has_roll_only = self.operations.iter().any(|op| {
+            matches!(
+                op,
+                OperationSpec::TimeRollForward {
+                    apply_shocks: false,
+                    ..
+                }
+            )
+        });
+        let roll_only_error = (has_roll_only && self.operations.len() > 1).then(|| {
+            Error::Validation(format!(
+                "TimeRollForward with apply_shocks = false must be the sole operation in a scenario (found {} operations)",
+                self.operations.len()
+            ))
+        });
         let operation_errors = self.operations.iter().enumerate().filter_map(|(i, op)| {
             op.validate()
                 .err()
@@ -134,6 +157,7 @@ impl ScenarioSpec {
         id_error
             .into_iter()
             .chain(roll_error)
+            .chain(roll_only_error)
             .chain(operation_errors)
     }
 }
@@ -157,7 +181,7 @@ impl OperationSpec {
     /// Returns [`crate::error::Error::Validation`] if any identifier is empty,
     /// any numeric field is non-finite, or the variant violates its own
     /// structural rules, which include an empty list of equity ids or
-    /// instrument types and an equity id listed twice. Returns
+    /// instrument types, and an equity id or instrument type listed twice. Returns
     /// [`crate::error::Error::InvalidTenor`] or
     /// [`crate::error::Error::InvalidPeriod`] for a node, bucket, binding or
     /// roll tenor that [`Tenor::parse`](finstack_quant_core::dates::Tenor::parse)
@@ -516,7 +540,7 @@ pub(super) fn check_tenor(tenor: &str) -> crate::error::Result<()> {
         .map_err(|error| crate::error::Error::InvalidTenor(error.to_string()))
 }
 
-/// Reject an empty type filter, which can match no instrument.
+/// Reject an empty or duplicate type filter.
 fn check_instrument_types(
     types: &[finstack_quant_valuations::pricer::InstrumentType],
 ) -> crate::error::Result<()> {
@@ -524,6 +548,14 @@ fn check_instrument_types(
         return Err(crate::error::Error::Validation(
             "instrument_types cannot be empty".into(),
         ));
+    }
+    let mut seen = finstack_quant_core::FxHashSet::default();
+    for &instrument_type in types {
+        if !seen.insert(instrument_type) {
+            return Err(crate::error::Error::Validation(format!(
+                "duplicate instrument_type '{instrument_type:?}': one operation targets each type once"
+            )));
+        }
     }
     Ok(())
 }

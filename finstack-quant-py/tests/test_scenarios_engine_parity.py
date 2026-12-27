@@ -708,7 +708,7 @@ def test_compute_horizon_return_missing_curve_is_key_error() -> None:
 def test_enum_wrappers_construct_from_labels_and_hash() -> None:
     assert CurveKind.from_name("par_cds") == CurveKind.PAR_CDS
     assert TenorMatchMode.from_name("interpolate") == TenorMatchMode.INTERPOLATE
-    assert TimeRollMode.from_name("approximate") == TimeRollMode.APPROXIMATE
+    assert TimeRollMode.from_name("calendar_days") == TimeRollMode.CALENDAR_DAYS
     assert Compounding("semi_annual") == Compounding.semi_annual()
     assert {CurveKind.from_name("discount"): 1}[CurveKind.DISCOUNT] == 1
     with pytest.raises(ValueError, match="zero"):

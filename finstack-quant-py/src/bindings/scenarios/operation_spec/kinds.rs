@@ -87,6 +87,5 @@ label_enum!(
     {
         BUSINESS_DAYS => BusinessDays,
         CALENDAR_DAYS => CalendarDays,
-        APPROXIMATE => Approximate,
     }
 );

@@ -667,10 +667,17 @@ impl ApplicationResult {
     /// # Errors
     ///
     /// Returns [`ApplicationEnvelopeError`] when the envelope or market is
-    /// malformed, an instrument cannot be materialized, or the model fails
-    /// strict contract validation.
+    /// malformed, exceeds contract load limits, contains duplicate JSON object
+    /// keys, an instrument cannot be materialized, or the model fails strict
+    /// contract validation.
     pub fn from_json(json: &str) -> Result<Self, ApplicationEnvelopeError> {
+        let limits = finstack_quant_core::contract::LoadLimits::default();
+        finstack_quant_core::contract::check_json_limits(json.as_bytes(), &limits)
+            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
         let wire: ApplicationEnvelopeWire<'_> = serde_json::from_str(json)?;
+        let model = decode_application_model(wire.model)?;
+        finstack_quant_core::contract::parse_json_value(json.as_bytes(), &limits)
+            .map_err(<serde_json::Error as serde::de::Error>::custom)?;
         let instruments = wire
             .instruments
             .map(|items| {
@@ -681,7 +688,6 @@ impl ApplicationResult {
             })
             .transpose()?;
         let market = serde_json::from_value(wire.market)?;
-        let model = decode_application_model(wire.model)?;
         Ok(Self {
             market,
             model,
@@ -799,5 +805,33 @@ mod tests {
         let err = serde_json::from_value::<ScenarioMarketTarget>(retired)
             .expect_err("retired price_id must be rejected");
         assert!(err.to_string().contains("price_id"), "{err}");
+    }
+
+    #[test]
+    fn duplicate_json_keys_are_rejected_by_application_result_from_json() {
+        let report_json = serde_json::to_string(&ApplicationReport {
+            operations_applied: 0,
+            user_operations: 0,
+            expanded_operations: 0,
+            changes: Default::default(),
+            applied_shocks: vec![],
+            warnings: vec![],
+            meta: None,
+            time_roll: None,
+        })
+        .expect("serializable report");
+        for json in [
+            format!(r#"{{"market":{{}},"market":{{}},"report":{report_json}}}"#),
+            format!(r#"{{"market":{{"prices":{{"SPY":1,"SPY":2}}}},"report":{report_json}}}"#),
+        ] {
+            let Err(err) = ApplicationResult::from_json(&json) else {
+                panic!("duplicate JSON keys must be rejected: {json}");
+            };
+            assert!(
+                matches!(err, ApplicationEnvelopeError::Json(_))
+                    && err.to_string().contains("duplicate"),
+                "{err}"
+            );
+        }
     }
 }

@@ -108,7 +108,8 @@ pub struct ScenarioSpec {
 /// when any input fails [`ScenarioSpec::validate`] (blank id, invalid or
 /// non-finite operation fields, more than one time roll), and a validation
 /// error when `scenarios` contain conflicting `resolution_mode` values or
-/// together contain more than one time-roll operation.
+/// together contain more than one time-roll operation or combine a roll-only
+/// operation (`apply_shocks = false`) with any other operation.
 pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<ScenarioSpec> {
     for scenario in &scenarios {
         scenario.validate().map_err(|error| {
@@ -180,6 +181,23 @@ pub fn compose_scenarios(mut scenarios: Vec<ScenarioSpec>) -> crate::Result<Scen
             "Compose would produce {time_roll_count} TimeRollForward operations; only \
              one is allowed per composed scenario. Merge the roll periods into a single \
              `TimeRollForward` (preferred) or remove the duplicates before calling compose."
+        )));
+    }
+    if all_operations.len() > 1
+        && all_operations.iter().any(|op| {
+            matches!(
+                op,
+                OperationSpec::TimeRollForward {
+                    apply_shocks: false,
+                    ..
+                }
+            )
+        })
+    {
+        return Err(crate::error::Error::Validation(format!(
+            "Compose would combine a TimeRollForward (apply_shocks = false) with {} total \
+             operations; a roll-only scenario must be the sole operation.",
+            all_operations.len()
         )));
     }
 

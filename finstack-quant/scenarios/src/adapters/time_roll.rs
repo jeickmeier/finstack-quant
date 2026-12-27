@@ -10,7 +10,7 @@ use crate::error::Result;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, HolidayCalendar, Tenor, WEEKENDS_ONLY,
+    BusinessDayConvention, Date, HolidayCalendar, Tenor, WEEKENDS_ONLY,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -30,11 +30,6 @@ pub(crate) fn resolve_roll_dates(
 
     let tenor = Tenor::parse(period_str).map_err(|e| Error::InvalidPeriod(e.to_string()))?;
     let (new_date, day_shift) = match mode {
-        TimeRollMode::Approximate => {
-            let days = tenor.to_days_approx();
-            let new_date = old_date.add_days(days)?;
-            (new_date, days)
-        }
         TimeRollMode::CalendarDays => {
             let target = tenor.add_to_date(old_date, None, BusinessDayConvention::Unadjusted)?;
             let days = (target - old_date).whole_days();
@@ -97,7 +92,7 @@ pub(crate) fn resolve_roll_dates(
 /// - `ctx`: Execution context providing the mutable valuation date, market data,
 ///   and optional instruments.
 /// - `period_str`: Period string such as `"1D"`, `"1W"`, `"1M"`, or `"1Y"`.
-/// - `mode`: Roll interpretation (business-day aware vs approximate days).
+/// - `mode`: Roll interpretation (business-day aware vs calendar days).
 /// - `hazard_rolls`: `(hazard, discount)` curve-id pairs whose hazard curve is
 ///   replayed on the rolled market in addition to every calibrated hazard curve
 ///   already in the market.

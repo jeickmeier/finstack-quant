@@ -996,8 +996,8 @@ class OperationSpec(_FactoryOnly):
             Whether to apply scenario shocks after the time roll. ``None`` uses
             the Rust default and applies shocks.
         roll_mode : TimeRollMode | str, optional
-            Calendar-vs-business-day roll mode (``"business_days"``,
-            ``"calendar_days"``, ``"approximate"``). Defaults to business days.
+            Calendar-vs-business-day roll mode (``"business_days"`` or
+            ``"calendar_days"``). Defaults to business days.
 
         Returns
         -------

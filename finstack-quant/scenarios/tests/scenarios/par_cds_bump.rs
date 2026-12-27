@@ -1126,24 +1126,19 @@ fn zero_day_business_rolls_preserve_recipes_and_allow_subsequent_shocks_without_
             } else {
                 ScenarioEngine::default()
             };
+            let mut ops = vec![OperationSpec::TimeRollForward {
+                period: "1D".into(),
+                apply_shocks,
+                roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
+            }];
+            if apply_shocks {
+                ops.push(OperationSpec::EquityPricePct {
+                    ids: vec!["SPOT".into()],
+                    pct: 10.0,
+                });
+            }
             let report = scenario_engine
-                .apply(
-                    &regression_scenario(
-                        "zero-day-roll",
-                        vec![
-                            OperationSpec::TimeRollForward {
-                                period: "1D".into(),
-                                apply_shocks,
-                                roll_mode: finstack_quant_scenarios::TimeRollMode::BusinessDays,
-                            },
-                            OperationSpec::EquityPricePct {
-                                ids: vec!["SPOT".into()],
-                                pct: 10.0,
-                            },
-                        ],
-                    ),
-                    &mut ctx,
-                )
+                .apply(&regression_scenario("zero-day-roll", ops), &mut ctx)
                 .expect("zero-day roll needs no replay");
             let roll = report.time_roll.expect("roll report");
             assert_eq!((roll.old_date, roll.new_date, roll.days), (base, base, 0));
