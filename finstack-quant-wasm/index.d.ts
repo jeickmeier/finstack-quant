@@ -14197,7 +14197,7 @@ export interface ScenariosNamespace {
    * execution order.
    * @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
    * @returns Structured composed scenario specification.
-   * @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message names the scenario), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
+   * @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
    */
   readonly composeScenarios: typeof wasm.composeScenarios;
   /**

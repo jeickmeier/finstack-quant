@@ -46,14 +46,7 @@ fn scale_money(
     money: finstack_quant_core::money::Money,
     pct: f64,
 ) -> Result<finstack_quant_core::money::Money> {
-    if pct.to_bits() == (-100.0_f64).to_bits() {
-        return Ok(finstack_quant_core::money::Money::zero(money.currency()));
-    }
-    if pct.abs() < 50.0 {
-        let delta = money.checked_mul_f64(pct / 100.0)?;
-        return Ok(money.checked_add(delta)?);
-    }
-    Ok(money.checked_mul_f64((100.0 + pct) / 100.0)?)
+    Ok(money.checked_scale_pct(pct)?)
 }
 
 /// Forecast periods of `node` a forecast shock rewrites: every forecast period
@@ -661,5 +654,43 @@ mod tests {
             .as_ref()
             .expect("values")[&periods[0].id];
         assert_eq!(updated, AmountOrScalar::Amount(expected_money));
+
+        for (base_str, pct, expected_str) in [
+            (
+                "0.0000000000000000000000000005",
+                30.0,
+                "0.0000000000000000000000000006",
+            ),
+            (
+                "0.0000000000000000000000000001",
+                10.0,
+                "0.0000000000000000000000000001",
+            ),
+        ] {
+            let base = Money::from_decimal_str(base_str, Currency::USD).expect("base");
+            let expected = Money::from_decimal_str(expected_str, Currency::USD).expect("expected");
+            model.nodes.insert(
+                "tiny_money".into(),
+                NodeSpec::new("tiny_money", NodeType::Value).with_values(IndexMap::from([(
+                    periods[0].id,
+                    AmountOrScalar::Amount(base),
+                )])),
+            );
+            apply_forecast_percent(
+                &mut model,
+                "tiny_money",
+                pct,
+                &MarketContext::new(),
+                date!(2025 - 01 - 01),
+            )
+            .expect("single-rounding scale succeeds");
+            let got = model
+                .get_node("tiny_money")
+                .expect("node")
+                .values
+                .as_ref()
+                .expect("values")[&periods[0].id];
+            assert_eq!(got, AmountOrScalar::Amount(expected));
+        }
     }
 }

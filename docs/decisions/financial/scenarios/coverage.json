@@ -97,7 +97,7 @@
         "SCENARIOS-010"
       ],
       "reason": "Converts detachment units, emits additive correlation bucket effects, and previews clipping/no-match warnings.",
-      "sha256": "17b1579398d366bd667457ef973e246dad9c5804ad58d38f4c41256a7ff96036"
+      "sha256": "b7db321c4f8bac2adf6913c6098576a095d33f27a1a4b2e90854b7b887140640"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/curves.rs",
@@ -109,7 +109,7 @@
         "SCENARIOS-008"
       ],
       "reason": "Dispatches curve kinds, resolves tenors and discounting, solves native node delivery, and constructs direct/replayed rate, commodity and index shocks.",
-      "sha256": "3c563f94aea267e03c26da133ff788506f62b82467c030cfe821eb6b04012bec"
+      "sha256": "d041c3caf9acd65272644ab69f02d437931eca473eed5f08325bbe856bc61d95"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/equity.rs",
@@ -118,7 +118,7 @@
         "SCENARIOS-004"
       ],
       "reason": "Resolves exact price-scalar IDs and chooses applied effects versus missing-equity warnings.",
-      "sha256": "7458c60d53ec2becbd2d412f09c9452da3b4e92db904fec1438e40c2cad5a4a0"
+      "sha256": "a856988d8a07ce4cd2ca074969f3fc97d40edd2a1dcc920e3a6bb8b3773af3f5"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/fx.rs",
@@ -127,7 +127,7 @@
         "SCENARIOS-004"
       ],
       "reason": "Creates pair/date percentage shocks and previews stored-cross consistency against the configured pivot.",
-      "sha256": "f4e3c738bdeb74bd864796ab2715a10aab63f6ea22da9c0cb13bebabeb541bda"
+      "sha256": "c09462cfefd752070967e7be3aa1343ec660e6ab9a2b2d84e470605de0a8eb78"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/instruments.rs",
@@ -136,7 +136,7 @@
         "SCENARIOS-011"
       ],
       "reason": "Matches types/attributes, compounds price and adds spread overrides, traverses composites, and chooses metadata fallback.",
-      "sha256": "122be928ab5c3a91c07ce1cf21af6a5646c5888beb052996ffe4cd503a52c538"
+      "sha256": "7fc64c047d77acff713cf8d0f245e974389f1b63f1c3f8ea82b3da6e8ff46ee6"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/mod.rs",
@@ -154,7 +154,29 @@
         "SCENARIOS-012"
       ],
       "reason": "Updates existing forecast cells, preserves money representation, converts discount/forward accumulation to bound rate conventions, and invokes evaluation.",
-      "sha256": "ae088967b49ad2d75ce97b2820119095b4fad93729bff5f8f1a32b0a20a4e785"
+      "sha256": "6ee1c5ccdacddd5d6d61cc9f90832e51036636f95d80637f3391543213c428b5"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/adapters/tests/curves.rs",
+      "classification": "test",
+      "records": [
+        "SCENARIOS-005",
+        "SCENARIOS-006",
+        "SCENARIOS-007",
+        "SCENARIOS-008"
+      ],
+      "reason": "Dedicated test module for curve shock resolution, node delivery, par-CDS replay, and error preservation.",
+      "sha256": "bfa52f931ac25fb018d9f5227cfae65eecd832b732008d98e4f588cfc38b9016"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/adapters/tests/time_roll.rs",
+      "classification": "test",
+      "records": [
+        "SCENARIOS-013",
+        "SCENARIOS-014"
+      ],
+      "reason": "Dedicated test module for time-roll dates, fixing projection errors, and carry aggregation including unregistered custom instruments.",
+      "sha256": "a6a69c8153d84ad5a8163e433b43d6bbf05b2174d71ea654ed62adf2f174609a"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/time_roll.rs",
@@ -164,7 +186,7 @@
         "SCENARIOS-014"
       ],
       "reason": "Resolves roll dates, projects fixings and replays calibrated hazards before commit; values carry and folds failure-isolated currency totals.",
-      "sha256": "00d2d7fdffc6596d6a2e9550c7070f7059a2be732605b2484b0247e9b6911025"
+      "sha256": "1780f730148723667ccfa6299472261b2ab7620a6913422dc0070a0cdda267ee"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/vol.rs",
@@ -173,7 +195,7 @@
         "SCENARIOS-009"
       ],
       "reason": "Resolves/snap-selects volatility buckets, previews quoted-vol bumps, rejects zero vols and diagnoses calendar total variance.",
-      "sha256": "834dada04f9b058abad713df5002f26d50b9f556ee03d70dc5274b4727cf3028"
+      "sha256": "0eebbfc7c0757d605e2b0a7680b8e52d1dfe84987d1c777a007c393eb9c69a3f"
     },
     {
       "path": "finstack-quant/scenarios/src/bin/gen_schemas.rs",
@@ -192,7 +214,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Dispatches operations, selects independent native replacement batches, commits ordered effects and records shock units/dirty targets.",
-      "sha256": "7a3968a1668e025486519a5cb4cc825ef1f4296841b7a0df110f77f3616a0aea"
+      "sha256": "633891fa235f2819efcd8f8f3afaffdb086024af5aadf977ad2c1f906eabd356"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/hierarchy.rs",
@@ -201,7 +223,7 @@
         "SCENARIOS-003"
       ],
       "reason": "Expands hierarchy selectors with typed collection checks, deepest-match precedence and cumulative overlap rules.",
-      "sha256": "b6a4880d9dc6a3b0d9ad6c1be5e1c0333847282610aaadc715e41078411b3c64"
+      "sha256": "497b271cba37f269722b5dda797cfb029a6f85d7faf3a73ee01aabcd9abbadbd"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/instrument_shocks.rs",
@@ -211,10 +233,19 @@
         "SCENARIOS-011"
       ],
       "reason": "Dispatches inventory shocks and applies model correlation changes with top-level selection, warning and count semantics.",
-      "sha256": "ccf041b84a46cd9b7b69c526d59f840d21f464d45fd5f25420be77a8d82756da"
+      "sha256": "b424a5d7e3d2d4c048c7caf77d8f34681f00b4231d29fe57c83b5633e46dfae2"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/mod.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-002"
+      ],
+      "reason": "Engine module declarations and crate-internal reexports only.",
+      "sha256": "8dba30436b05a9a3a784a268247ca01ddd8e31a86996433f6460cfa6532d7b0e"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/engine/runner.rs",
       "classification": "algorithm",
       "records": [
         "SCENARIOS-002",
@@ -222,8 +253,17 @@
         "SCENARIOS-012",
         "SCENARIOS-013"
       ],
-      "reason": "Defines execution phases, preflights inventory, retains hazard source markets and chooses warning-versus-error/early-return paths.",
-      "sha256": "9b6e1abdd4deb83eca03c8e16a9a2bc987400c094d29ddd23d0d658290ee1c1a"
+      "reason": "Defines execution phases, preflights inventory, retains hazard source markets, runs rate bindings and chooses warning-versus-error/early-return paths.",
+      "sha256": "3ea56748c9b56dd4fd654017f71d19d2e30b8fe3046ce832bad2bd6a3421bcc2"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/engine/tables.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-017"
+      ],
+      "reason": "Projects scenario reports, shock manifests, and warnings into canonical TableEnvelope views.",
+      "sha256": "a6dcd7f2b30003bdd8d2b1a210eaed2f86bd8d6a2690c74286244b6a319c93af"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/tests.rs",
@@ -236,7 +276,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Dedicated test module for composition, hierarchy, inventory validation, report units and model correlation routing.",
-      "sha256": "00a799a635f11bbde86e4cf5d71d03d9dd04b72af99637cba8f4f976e0d7be27"
+      "sha256": "1207c68b8445d5601e4b1d8fdc0fb71838866f06c43282d55a77a023d88f9df2"
     },
     {
       "path": "finstack-quant/scenarios/src/engine/types.rs",
@@ -245,17 +285,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Defines applied report semantics, deterministic dirty-set recording, effective date and complete canonical instrument-envelope conversion.",
-      "sha256": "262df59290cf6f236715e982f77a4ee6d832d11b7682d6ecf4e67deac8c9a181"
-    },
-    {
-      "path": "finstack-quant/scenarios/src/envelope.rs",
-      "classification": "algorithm",
-      "records": [
-        "SCENARIOS-001",
-        "SCENARIOS-017"
-      ],
-      "reason": "Selects strict versioned scenario decode followed by semantic validation, and delegates canonical content hashing.",
-      "sha256": "8e29902581083ce8fbd54c23d2a535df6c3b2da7c9eccc5251b87f42627b6b2e"
+      "sha256": "e4c9f83780c0cf6493838d3ae84b53eccca78d1a755e862e55796d9f592b7590"
     },
     {
       "path": "finstack-quant/scenarios/src/error.rs",
@@ -264,7 +294,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Structured error constructors and public category mapping; no financial calculation or fallback choice.",
-      "sha256": "c56e94fd167b37779f432e7a2114525d713874592ceb79c6bcacdd167729a53f"
+      "sha256": "d4ecfe2c4105e0b61f0ade317f369d410d0e4062df4386445643f6f80cac4ff7"
     },
     {
       "path": "finstack-quant/scenarios/src/horizon.rs",
@@ -274,7 +304,7 @@
         "SCENARIOS-015"
       ],
       "reason": "Builds projected horizon market, selects attribution request policy and computes guarded total/annualized/factor return ratios.",
-      "sha256": "167f55531156dca00d6df5124b30bfddb0815fcb865b57e98b479b2fcb3ca0c1"
+      "sha256": "e7a45f638030968d3f2db2444f71412733ec2094c0e2bb37a3e7acc95f57e0ff"
     },
     {
       "path": "finstack-quant/scenarios/src/lib.rs",
@@ -283,7 +313,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Crate lint attributes, module visibility and public reexports only.",
-      "sha256": "d0123f0a220e07a0b4e6397f493a3ce6d9905c0f2c34f6c070f415b5cd08e4c5"
+      "sha256": "57e264d5272b99f80b1ecc1a4853e07df5a02885870a21c4916437497745cb59"
     },
     {
       "path": "finstack-quant/scenarios/src/schema.rs",
@@ -292,16 +322,62 @@
         "SCENARIOS-017"
       ],
       "reason": "Publishes schema descriptors and illustrative examples, delegating schema mechanics to core; no scenario execution algorithm.",
-      "sha256": "99429182710dfa7940ce459f87e47b2ab9cffa42097fd7fdb7148c855b7bb1ba"
+      "sha256": "49dd0aa4afdeaf122fed7327e95d74577b0d49b9d411b6afaa37899b3d900600"
     },
     {
       "path": "finstack-quant/scenarios/src/spec/mod.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-001"
+      ],
+      "reason": "Specification module declarations, conventions prose, and crate-internal reexports only.",
+      "sha256": "026506f376778256e5c3881af969db5b6ba4db408fd77f6f2f51d4218e171a83"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/operations.rs",
       "classification": "algorithm",
       "records": [
         "SCENARIOS-001"
       ],
-      "reason": "Defines operation units/defaults, semantic input gates and stable-priority composition/overlap policy.",
-      "sha256": "723170aa765352b22a813adeff82b9ef3b7a63a6f40a55175d1749b1b07cd05f"
+      "reason": "Defines typed OperationSpec variants, units, defaults, instrument-mutation flags, and canonical constructors.",
+      "sha256": "1e3d6af340a8c11373f06258a03d34fdfa07c7bb98d9875771768abda5a616b5"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/scenario.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-001",
+        "SCENARIOS-017"
+      ],
+      "reason": "Defines ScenarioSpec, strict JSON parsing, content hashing, stable-priority composition, and target retargeting.",
+      "sha256": "d66d8abb1216dcb4f45d797f1317ddff0933ef5e53188eb69b26d967f5fe2fdf"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/tests.rs",
+      "classification": "test",
+      "records": [
+        "SCENARIOS-001"
+      ],
+      "reason": "Dedicated unit test module for specification parsing, constructors, and serialization.",
+      "sha256": "a5cd930b9668c59d99737b82ad4c4c272d6e9c411c08c92e62c7f17cf785d6d8"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/types.rs",
+      "classification": "support",
+      "records": [
+        "SCENARIOS-001"
+      ],
+      "reason": "Defines CurveKind, TenorMatchMode, TimeRollMode, and RateBindingSpec transport enums/structs.",
+      "sha256": "791bdd7e9861eb0ab9323bccee5a536f8d448d6a0187553c37bbbbea17f575cc"
+    },
+    {
+      "path": "finstack-quant/scenarios/src/spec/validation.rs",
+      "classification": "algorithm",
+      "records": [
+        "SCENARIOS-001"
+      ],
+      "reason": "Enforces semantic input gates including duplicate checks, finite/floor bounds, sole-op roll_only, and curve-kind requirements.",
+      "sha256": "4fde9a505f889acd0c9dcde2a19486fce35c5c5367488535482f00894e965d1c"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/json.rs",
@@ -310,7 +386,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Selects embedded stress documents and validates component identity/order, duplicate IDs and semantic scenario content.",
-      "sha256": "edd7722cabf2a6facd00126c33fface20323de82f9a16020f9b04032814fc48d"
+      "sha256": "115272dc1e284e64ea45e8847d798c16af05673a2dde448d3e27e556f30d9cff"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/metadata.rs",
@@ -319,7 +395,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Descriptive template metadata/enums and transport tests; no fitting or severity-calculation rule.",
-      "sha256": "166065085599ed38347671aacbca72ac1fa26e058dcedd6531f3ea311f717ea6"
+      "sha256": "fb34eea3b33eaed464b422ef65681da0e26aa51465b11c14472e495a9601e372"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/mod.rs",
@@ -328,7 +404,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Template module declarations/reexports only.",
-      "sha256": "c016ff3717c7dbdcd4690b66de8b7b0639fb2abb7d5510a3ba7399b3fed8daeb"
+      "sha256": "39a0bfc976d4cf8b75b86e47c4eb90ef515e699f304b33d827e8f9a0c9c02f2c"
     },
     {
       "path": "finstack-quant/scenarios/src/templates/registry.rs",
@@ -337,16 +413,7 @@
         "SCENARIOS-016"
       ],
       "reason": "Assembles fixed component-order composites with default policies, caches the registry result and resolves exact template/component selections.",
-      "sha256": "2750ff08115d1355f3904419b7f2f0e59756b5a57867746dfe5d56aa14c611bb"
-    },
-    {
-      "path": "finstack-quant/scenarios/src/utils.rs",
-      "classification": "algorithm",
-      "records": [
-        "SCENARIOS-006"
-      ],
-      "reason": "Computes bracketing interpolation weights, flat extrapolation and extrapolation-distance diagnostics.",
-      "sha256": "ceb3cad347474e3b5218e03349138d17c331889c71e54128a683e6a0d53b3be6"
+      "sha256": "cef24cd05d07759ccd48857c8268bcfb96f5d65844ff00384eef8658c8c62b21"
     },
     {
       "path": "finstack-quant/scenarios/src/warning.rs",
@@ -355,7 +422,7 @@
         "SCENARIOS-017"
       ],
       "reason": "Structured warning transport/display; financial warning conditions are owned by adapters and engine.",
-      "sha256": "0b8f30cd8ae2f2b194c7e9a50bafcb092d739929b39376089928f2902489bc82"
+      "sha256": "e50f1b7eb105cf4c06ef2a6a1e3d616e3b56768606a57ba490ed6c90599c49ff"
     }
   ]
 }

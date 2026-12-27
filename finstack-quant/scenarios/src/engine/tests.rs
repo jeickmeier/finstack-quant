@@ -656,7 +656,8 @@ fn equity_near_wipeout_preserves_factor_precision() {
     use finstack_quant_core::money::Money;
 
     let pct = (-100.0_f64).next_up();
-    let expected = 100.0 * ((100.0 + pct) / 100.0);
+    // Exact 2^-46 USD on USD 100 at (-100.0_f64).next_up().
+    const EXPECTED_USD: f64 = 1.4210854715202004e-14;
     let mut market = MarketContext::new().insert_price(
         "SPX",
         MarketScalar::price(Money::new(100.0, Currency::USD).expect("money")),
@@ -687,8 +688,8 @@ fn equity_near_wipeout_preserves_factor_precision() {
         .expect("price")
         .amount();
     assert!(
-        (after - expected).abs() < 1e-28,
-        "expected {expected:.17e}, got {after:.17e}"
+        (after - EXPECTED_USD).abs() < 1e-28,
+        "expected {EXPECTED_USD:.17e}, got {after:.17e}"
     );
 }
 

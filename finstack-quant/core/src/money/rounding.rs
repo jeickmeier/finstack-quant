@@ -199,6 +199,12 @@ pub(crate) fn repr_mul_f64(a: Decimal, rhs: f64) -> Result<Decimal, Error> {
     }
     let raw_scale = raw_scale as u32;
     let exact = BigInt::from(a.mantissa().unsigned_abs()) * BigInt::from(rhs_coeff);
+    round_exact_product(exact, negative, raw_scale)
+}
+
+/// Round `(-1)^negative * exact / 10^raw_scale` once, half-even, at the greatest
+/// fitting Decimal scale in `0..=28`.
+fn round_exact_product(exact: BigInt, negative: bool, raw_scale: u32) -> Result<Decimal, Error> {
     let max_target = Decimal::MAX_SCALE.min(raw_scale);
     for target in (0..=max_target).rev() {
         let drop = raw_scale - target;
@@ -227,6 +233,61 @@ pub(crate) fn repr_mul_f64(a: Decimal, rhs: f64) -> Result<Decimal, Error> {
         }
     }
     Err(InputError::ConversionOverflow.into())
+}
+
+/// Scale `a` by `(1 + pct / 100)` using `pct`'s shortest round-trip decimal text
+/// in `BigInt`, rounding once half-even at the greatest fitting scale in `0..=28`.
+pub(crate) fn repr_scale_pct(a: Decimal, pct: f64) -> Result<Decimal, Error> {
+    use num_bigint::Sign;
+
+    let (pct_neg, pct_coeff, pct_power) = shortest_parts(pct)?;
+    if a.is_zero() {
+        return Ok(Decimal::ZERO);
+    }
+    if pct_coeff == 0 {
+        return Ok(a);
+    }
+    let delta_power = pct_power - 2;
+    if delta_power >= 0 {
+        if delta_power > 60 {
+            return Err(InputError::ConversionOverflow.into());
+        }
+        let delta_int = BigInt::from(pct_coeff) * pow10(delta_power as u32);
+        let factor_signed = if pct_neg {
+            BigInt::from(1_u8) - delta_int
+        } else {
+            BigInt::from(1_u8) + delta_int
+        };
+        let (factor_sign, factor_mag) = factor_signed.into_parts();
+        if factor_sign == Sign::NoSign {
+            return Ok(Decimal::ZERO);
+        }
+        let negative = a.is_sign_negative() ^ (factor_sign == Sign::Minus);
+        let exact = BigInt::from(a.mantissa().unsigned_abs()) * BigInt::from(factor_mag);
+        return round_exact_product(exact, negative, a.scale());
+    }
+
+    let shift = (-delta_power) as u64;
+    if shift > 75 {
+        // |a| < 10^29 and |pct_coeff| < 10^17 => |a * pct / 100| < 10^-30 < 0.5e-28,
+        // so half-even rounding to any Decimal scale in 0..=28 leaves `a` unchanged.
+        return Ok(a);
+    }
+    let shift = shift as u32;
+    let unit = pow10(shift);
+    let delta_num = BigInt::from(pct_coeff);
+    let factor_signed = if pct_neg {
+        unit - delta_num
+    } else {
+        unit + delta_num
+    };
+    let (factor_sign, factor_mag) = factor_signed.into_parts();
+    if factor_sign == Sign::NoSign {
+        return Ok(Decimal::ZERO);
+    }
+    let negative = a.is_sign_negative() ^ (factor_sign == Sign::Minus);
+    let exact = BigInt::from(a.mantissa().unsigned_abs()) * BigInt::from(factor_mag);
+    round_exact_product(exact, negative, a.scale() + shift)
 }
 
 /// `f64` adapter for [`repr_div`]; `0.0` and `-0.0` are division by zero.

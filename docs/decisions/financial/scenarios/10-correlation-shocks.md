@@ -80,15 +80,13 @@
   change has row sum and eigenvalue `−.20`. Every coefficient
   lies in range and the matrix fails exact PSD admission.
 
-## Observed choice and rationale at the audit revision
+## Current bounds and base-correlation contract
 
-Observed choice: apply additive decimal correlation changes, with bounds enforced by clipping rather than rejection. Surface base correlations and portfolio-model correlations are separate targets with different clipping intervals and semantics. A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in [-2,2].
+Additive decimal correlation changes are applied strictly without silent clipping. Surface base correlations and structured-credit model correlations are separate targets with distinct valid domains (`[0.0, 1.0]` for base correlations; `[0.0, 0.99]` for flat/sectored model correlations and `[-0.99, 0.99]` for nonzero matrix off-diagonal bumps, with zero-delta validation leaving valid structures unchanged). A change of `0.01` is one correlation percentage point; the scenario spec allows finite changes in `[-2, 2]`.
 
-## Base-correlation algorithm and confirmed unit discrepancy
+## Base-correlation algorithm
 
-`BaseCorrParallelPts` passes no detachment filter; bucket operations convert each integer `detachment_bp` to `f64/10,000`, then emit a typed base-correlation bucket bump. Core selects exact detachment knots within absolute `1e-10`, adds points and clamps correlations to [0,1]. The adapter previews matching knots to warn on clipping, and warns when a **nonempty** requested filter matches nothing. Empty filters silently select nothing. A missing surface is ultimately an application error, not a price-scalar fallback.
-
-**Confirmed static unit mismatch:** core `BaseCorrelationCurve` documents detachment coordinates as **percent of pool notional**, supports [0,100], and tranche pricing queries `attach_pct`/`detach_pct`. A 7% tranche therefore queries 7.0. The scenario adapter maps 700 basis points to 0.07 rather than 7.0. Scenario bucket tests construct knots at 0.03/0.07/0.10 and label them 3%/7%/10%, so they demonstrate internally consistent fractional fixtures while missing the production convention. A bucket request can therefore warn/no-op against conventionally scaled curves. This is a reconciliation defect, not a new optional model convention; runtime impact has not been executed here.
+`BaseCorrParallelPts` passes no detachment filter; `BaseCorrBucketPts` converts each integer `detachment_bp` via `TrancheStrike::from_bp` to percentage of pool notional (`700 bp -> 7.0`), matching core `BaseCorrelationCurve`'s `[0, 100]` detachment coordinate and tranche pricing queries. Core `BaseCorrelationCurve::apply_bucket_bump` rejects unknown detachments, duplicate detachments, non-finite deltas, and resulting correlations outside `[0, 1]`, and `MarketContext` rebinds dependent credit indices atomically. Empty filters select no knots (no-op). Missing surfaces fail with a not-found error rather than falling back to a price scalar.
 
 ## Instrument correlation algorithm
 

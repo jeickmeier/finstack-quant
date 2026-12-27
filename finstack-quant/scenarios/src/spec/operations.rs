@@ -503,16 +503,21 @@ pub enum OperationSpec {
     // Structured Credit Correlation Operations
     /// Shock asset correlation for structured credit instruments.
     ///
-    /// Applies a parallel shift to asset correlation parameters. For flat
-    /// correlation structures, this bumps the single asset correlation. For
-    /// sectored structures, it bumps both intra-sector and inter-sector
-    /// correlations (inter-sector at half the rate).
+    /// Applies a parallel shift to asset correlation parameters without
+    /// clamping. For flat correlation structures, shifts `asset_correlation`
+    /// within `[0, 0.99]`. For sectored structures, shifts both `intra_sector`
+    /// and `inter_sector` by the full `delta_pts` (preserving their spread and
+    /// enforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix
+    /// structures, shifts all off-diagonal entries by `delta_pts` within
+    /// `[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`
+    /// of `0.0` validates the existing structure and leaves it unchanged.
     ///
     /// # Arguments
-    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)
+    /// - `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).
     ///
-    /// # Clamping
-    /// Asset correlation is clamped to [0, 0.99] after the shock.
+    /// # Errors
+    /// Out-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),
+    /// or non-PSD results are rejected with a validation error rather than clamped.
     ///
     /// # Example
     /// ```rust

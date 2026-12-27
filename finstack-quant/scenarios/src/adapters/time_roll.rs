@@ -15,6 +15,7 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::pricer::{Family, PricingError};
 use indexmap::IndexMap;
 use indexmap::map::Entry;
 use std::sync::{Arc, Mutex};
@@ -125,8 +126,6 @@ pub(crate) fn apply_time_roll_forward(
     pricing_options: &PricingOptions,
     extra_fixing_instrument: Option<&dyn Instrument>,
 ) -> Result<RollForwardReport> {
-    use crate::error::Error;
-
     let old_date = ctx.as_of;
     let (new_date, day_shift) = resolve_roll_dates(old_date, period_str, mode, ctx.calendar)?;
     if day_shift == 0 {
@@ -164,14 +163,7 @@ pub(crate) fn apply_time_roll_forward(
     // re-anchor onto `new_date` when committing `ctx.market`. FX spot and fixings stay static.
     let mut pre_roll_observations = Vec::new();
     let project_into = |instrument: &dyn Instrument, out: &mut Vec<_>| -> Result<()> {
-        let obs = instrument
-            .projected_fixing_observations(ctx.market, old_date)
-            .map_err(|error| {
-                Error::Validation(format!(
-                    "pre-roll fixing projection for '{}' failed: {error}",
-                    instrument.id()
-                ))
-            })?;
+        let obs = instrument.projected_fixing_observations(ctx.market, old_date)?;
         out.extend(obs);
         Ok(())
     };
@@ -358,12 +350,14 @@ impl RollMarkets<'_> {
         old_date: Date,
         end: Date,
     ) -> std::result::Result<Arc<MarketContext>, String> {
-        let mut cache = self
-            .capped_cache
-            .lock()
-            .map_err(|_| "capped market cache poisoned".to_string())?;
-        if let Some(cached) = cache.get(&end) {
-            return Ok(Arc::clone(cached));
+        {
+            let cache = self
+                .capped_cache
+                .lock()
+                .map_err(|_| "capped market cache poisoned".to_string())?;
+            if let Some(cached) = cache.get(&end) {
+                return Ok(Arc::clone(cached));
+            }
         }
         let mut capped = self
             .projected
@@ -371,9 +365,31 @@ impl RollMarkets<'_> {
             .map_err(|err| format!("market roll to last payment failed: {err}"))?;
         replay_hazard_rolls(self.provider, self.opening, &mut capped, self.hazard_rolls)
             .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
-        let arc = Arc::new(capped);
-        cache.insert(end, Arc::clone(&arc));
-        Ok(arc)
+        let mut cache = self
+            .capped_cache
+            .lock()
+            .map_err(|_| "capped market cache poisoned".to_string())?;
+        Ok(Arc::clone(
+            cache.entry(end).or_insert_with(|| Arc::new(capped)),
+        ))
+    }
+}
+
+fn price_for_carry(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: Date,
+    pricing_options: &PricingOptions,
+) -> finstack_quant_core::Result<Money> {
+    match instrument.price_with_metrics(market, as_of, &[], pricing_options.clone()) {
+        Ok(result) => Ok(result.value),
+        Err(PricingError::UnknownPricer { .. })
+            if pricing_options.registry.is_none()
+                && std::ptr::eq(instrument.family(), Family::unregistered()) =>
+        {
+            instrument.value(market, as_of)
+        }
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -398,15 +414,13 @@ fn instrument_carry(
     old_date: Date,
     new_date: Date,
 ) -> std::result::Result<Money, String> {
-    let pv_old = instrument
-        .price_with_metrics(
-            markets.opening,
-            old_date,
-            &[],
-            markets.pricing_options.clone(),
-        )
-        .map(|result| result.value)
-        .map_err(|err| format!("t0 valuation failed: {err}"))?;
+    let pv_old = price_for_carry(
+        instrument,
+        markets.opening,
+        old_date,
+        markets.pricing_options,
+    )
+    .map_err(|err| format!("t0 valuation failed: {err}"))?;
     let end = match instrument
         .last_payment_date(markets.opening, old_date)
         .map_err(|err| format!("last payment date failed: {err}"))?
@@ -426,10 +440,7 @@ fn instrument_carry(
         markets.rolled
     };
     let price = |priced: &dyn Instrument, market: &MarketContext, as_of: Date| {
-        priced
-            .price_with_metrics(market, as_of, &[], markets.pricing_options.clone())
-            .map(|result| result.value)
-            .map_err(finstack_quant_core::Error::from)
+        price_for_carry(priced, market, as_of, markets.pricing_options)
     };
     let pv_new = finstack_quant_valuations::metrics::sensitivities::theta::rolled_value(
         instrument,

@@ -1,6 +1,6 @@
 //! Scenario specification parsing, composition, validation, and template builders.
 
-use crate::utils::input::{from_js_json, invalid_type, js_string, json_text, opt_json_text};
+use crate::utils::input::{invalid_type, js_string, json_text, opt_json_text};
 use crate::utils::to_js_err;
 use wasm_bindgen::prelude::*;
 
@@ -47,7 +47,7 @@ pub fn parse_scenario_spec(
 /// execution order.
 /// @param specs - Array of ScenarioSpec objects or JSON documents to validate and compose in priority order.
 /// @returns Structured composed scenario specification.
-/// @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message names the scenario), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
+/// @throws FinstackError for a non-array argument, malformed or schema-incompatible specs, any input spec that fails `ScenarioSpec` validation (blank ID, non-finite numbers, invalid identifiers, tenors or operations; the message identifies the offending item), input specs with mixed `resolution_mode` values, composition that contains more than one time-roll operation, or serialization failure.
 #[wasm_bindgen(js_name = composeScenarios, unchecked_return_type = "ScenarioSpec")]
 pub fn compose_scenarios(
     #[wasm_bindgen(unchecked_param_type = "readonly (ScenarioSpec | string)[]")] specs: JsValue,
@@ -58,7 +58,15 @@ pub fn compose_scenarios(
     let specs = specs
         .iter()
         .enumerate()
-        .map(|(index, spec)| from_js_json(&spec, &format!("specs[{index}]")))
+        .map(|(index, spec)| {
+            let label = format!("specs[{index}]");
+            let json = json_text(&spec, &label)?;
+            finstack_quant_scenarios::ScenarioSpec::from_json(&json).map_err(|error| {
+                to_js_err(finstack_quant_scenarios::Error::Validation(format!(
+                    "{label}: {error}"
+                )))
+            })
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let composed = finstack_quant_scenarios::compose_scenarios(specs).map_err(to_js_err)?;
     crate::utils::to_js_value(&composed)

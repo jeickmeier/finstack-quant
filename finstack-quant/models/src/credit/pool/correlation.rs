@@ -206,6 +206,9 @@ impl CorrelationStructure {
     /// For matrix structures, bumps all off-diagonal elements by `delta` and
     /// checks positive semidefiniteness via
     /// [`finstack_quant_core::math::linalg::validate_correlation_matrix`].
+    /// When `delta == 0.0`, validates the existing structure and returns it
+    /// unchanged so a zero bump on any valid structure (including PSD matrices
+    /// with off-diagonal `1.0`) remains a no-op.
     ///
     /// # Arguments
     ///
@@ -215,10 +218,11 @@ impl CorrelationStructure {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] if `delta` is
-    /// non-finite, any bumped parameter leaves its valid range (`[0, 0.99]`
-    /// for flat/sectored, `[-0.99, 0.99]` for matrix off-diagonals), a
-    /// sectored bump yields `inter_sector > intra_sector`, or a matrix bump
-    /// fails symmetry, bounds, or positive-semidefiniteness validation.
+    /// non-finite, the existing structure is invalid when `delta == 0.0`, any
+    /// nonzero bumped parameter leaves its valid range (`[0, 0.99]` for
+    /// flat/sectored, `[-0.99, 0.99]` for matrix off-diagonals), a sectored
+    /// bump yields `inter_sector > intra_sector`, or a matrix bump fails
+    /// symmetry, bounds, or positive-semidefiniteness validation.
     pub fn bump_asset(&self, delta: f64) -> finstack_quant_core::Result<Self> {
         const LO: f64 = 0.0;
         const HI: f64 = 0.99;
@@ -226,6 +230,10 @@ impl CorrelationStructure {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Correlation bump delta must be finite, got {delta}"
             )));
+        }
+        if delta == 0.0 {
+            self.validate()?;
+            return Ok(self.clone());
         }
         match self {
             CorrelationStructure::Flat { asset_correlation } => {
@@ -500,5 +508,19 @@ mod tests {
         };
 
         assert!((corr.asset_correlation() - 0.4).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_bump_asset_zero_preserves_psd_unit_off_diagonal_matrix() {
+        let corr = CorrelationStructure::matrix(
+            vec![1.0, 1.0, 1.0, 1.0],
+            vec!["A".to_string(), "B".to_string()],
+        )
+        .expect("PSD matrix with unit off-diagonals is valid");
+        let unchanged = corr
+            .bump_asset(0.0)
+            .expect("zero delta must remain a no-op on valid PSD matrix");
+        assert_eq!(unchanged, corr);
+        assert!(corr.bump_asset(0.01).is_err());
     }
 }

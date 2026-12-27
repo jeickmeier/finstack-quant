@@ -64,15 +64,14 @@ fn fixing_projection_failure_leaves_market_and_date_unchanged() {
     };
     let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays)
         .expect_err("fixing projection must fail before committing the roll");
-    assert!(matches!(error, crate::Error::Validation(_)));
-    let message = error.to_string();
-    for detail in [
-        "pre-roll fixing projection",
-        "FRN-USD-SOFR-5Y",
-        "USD-SOFR-3M",
-    ] {
-        assert!(message.contains(detail), "{message}");
-    }
+    assert!(
+        matches!(
+            error,
+            crate::Error::Core(finstack_quant_core::Error::Validation(ref msg))
+                if msg.contains("USD-SOFR-3M") && msg.contains("FIXING:USD-SOFR-3M")
+        ),
+        "expected unwrapped Core::Validation for FIXING:USD-SOFR-3M, got: {error:?}"
+    );
     assert_eq!(ctx.as_of, origin);
     assert_eq!(
         serde_json::to_value(
@@ -407,4 +406,148 @@ fn apply_time_roll_forward_realizes_discount_forwards() {
             "{remaining}: {actual} vs {expected}"
         );
     }
+}
+
+#[derive(Clone)]
+struct CustomUnregisteredInstrument {
+    id: String,
+    attributes: Attributes,
+    start: Date,
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for CustomUnregisteredInstrument {
+    fn raw_cashflow_schedule(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+        CashFlowSchedule::from_flows(
+            Vec::new(),
+            Notional::par(100.0, Currency::USD)?,
+            DayCount::Act365F,
+            CashFlowMeta::default(),
+        )
+    }
+}
+
+impl Instrument for CustomUnregisteredInstrument {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        false
+    }
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
+        finstack_quant_valuations::pricer::InstrumentType::Bond
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+    fn attributes(&self) -> &Attributes {
+        &self.attributes
+    }
+    fn attributes_mut(&mut self) -> &mut Attributes {
+        &mut self.attributes
+    }
+    fn clone_box(&self) -> Box<dyn Instrument> {
+        Box::new(self.clone())
+    }
+    fn base_value(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        let elapsed_days = (as_of - self.start).whole_days() as f64;
+        Money::new(100.0 + elapsed_days, Currency::USD)
+    }
+    fn market_dependencies(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
+    {
+        Ok(finstack_quant_valuations::instruments::MarketDependencies::default())
+    }
+}
+
+#[test]
+fn custom_unregistered_instrument_computes_carry() {
+    let origin = date!(2025 - 01 - 01);
+    let mut market = MarketContext::new();
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(CustomUnregisteredInstrument {
+        id: "CUSTOM-1".into(),
+        attributes: Attributes::new(),
+        start: origin,
+    })];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: origin,
+    };
+    let report = roll(&mut ctx, "10D", TimeRollMode::CalendarDays).expect("time roll succeeds");
+    assert!(
+        report.failed_instruments.is_empty(),
+        "unexpected failures: {:?}",
+        report.failed_instruments
+    );
+    assert_eq!(report.instrument_carry.len(), 1);
+    assert_eq!(report.instrument_carry[0].0, "CUSTOM-1");
+    assert_eq!(report.instrument_carry[0].1.amount(), 10.0);
+}
+
+#[test]
+fn missing_projection_curve_preserves_not_found_error() {
+    use finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams;
+
+    let origin = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(origin)
+        .knots([(0.0, 1.0), (2.0, 0.96)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
+    let mut market = MarketContext::new()
+        .insert(curve)
+        .expect("insert discount curve");
+    let frn = Bond::floating(FloatingBondParams {
+        id: "FRN-UNSEASONED".into(),
+        notional: Money::from((100_i64, Currency::USD)),
+        forward_curve_id: "USD-SOFR-3M".into(),
+        spread_bp: finstack_quant_core::decimal::parse_decimal("100").expect("spread"),
+        issue_date: date!(2025 - 01 - 15),
+        maturity: date!(2027 - 01 - 01),
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        quote_compounding: finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ),
+        discount_curve_id: "USD-OIS".into(),
+    })
+    .expect("unseasoned FRN");
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(frn)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: origin,
+    };
+    let error = roll(&mut ctx, "6M", TimeRollMode::CalendarDays)
+        .expect_err("missing projection curve must fail");
+    assert!(
+        matches!(
+            error,
+            crate::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::NotFound { ref id }
+            )) if id == "forward curve 'USD-SOFR-3M' for USD-SOFR-3M reset on 2025-01-13"
+        ),
+        "expected NotFound for USD-SOFR-3M, got: {error:?}"
+    );
+    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::NotFound);
 }

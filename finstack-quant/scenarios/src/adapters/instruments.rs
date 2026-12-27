@@ -27,34 +27,41 @@ fn accumulate_optional_shock(current: Option<f64>, raw_value: f64, kind: ShockKi
     let current = current.unwrap_or(0.0);
     let result = match kind {
         ShockKind::Price => {
+            const MAX_RELATIVE_FACTOR_ERROR: f64 = 1e-9;
             let step_factor = (100.0 + raw_value) / 100.0;
-            if current == 0.0 {
+            let (target_factor, result) = if current == 0.0 {
+                let target_factor = step_factor;
                 let result = if raw_value.to_bits() == (-100.0_f64).to_bits() {
                     -1.0
                 } else {
                     raw_value / 100.0
                 };
-                if step_factor > 0.0 && 1.0 + result <= 0.0 {
-                    return Err(Error::Validation(format!(
-                        "price shock {raw_value}% collapses a positive price factor to -100%"
-                    )));
-                }
-                result
+                (target_factor, result)
             } else {
                 let cur_factor = 1.0 + current;
-                let composed_factor = cur_factor * step_factor;
-                let result = composed_factor - 1.0;
-                if cur_factor > 0.0
-                    && step_factor > 0.0
-                    && (composed_factor <= 0.0 || 1.0 + result <= 0.0)
+                let target_factor = cur_factor * step_factor;
+                let result = target_factor - 1.0;
+                if cur_factor <= 0.0 || step_factor <= 0.0 {
+                    (0.0, result)
+                } else {
+                    (target_factor, result)
+                }
+            };
+            if target_factor > 0.0 {
+                let reconstructed = 1.0 + result;
+                if !target_factor.is_finite()
+                    || reconstructed <= 0.0
+                    || (reconstructed - target_factor).abs()
+                        > MAX_RELATIVE_FACTOR_ERROR * target_factor
                 {
                     return Err(Error::Validation(format!(
-                        "accumulating price shock {raw_value}% onto {current} collapses a \
-                         positive residual factor to -100%"
+                        "price shock {raw_value}% onto {current} yields a residual price factor \
+                         ({target_factor:.17e}) that cannot be accurately represented in \
+                         scenario_price_shock_decimal"
                     )));
                 }
-                result
             }
+            result
         }
         ShockKind::Spread => current + raw_value,
     };
@@ -419,10 +426,11 @@ mod tests {
     #[test]
     fn shock_accumulation_rejects_wipeout_collapse_and_overflow() {
         let near_wipeout = (-100.0_f64).next_up();
-        let first = accumulate_optional_shock(None, near_wipeout, ShockKind::Price)
-            .expect("single near-wipeout stays strictly above -100%");
+        assert!(accumulate_optional_shock(None, near_wipeout, ShockKind::Price).is_err());
+        let first = accumulate_optional_shock(None, -99.9999, ShockKind::Price)
+            .expect("representable near-wipeout succeeds");
         assert!(1.0 + first > 0.0);
-        assert!(accumulate_optional_shock(Some(first), near_wipeout, ShockKind::Price).is_err());
+        assert!(accumulate_optional_shock(Some(first), -99.9999, ShockKind::Price).is_err());
         assert!(accumulate_optional_shock(Some(-0.65), near_wipeout, ShockKind::Price).is_err());
         assert_eq!(
             accumulate_optional_shock(None, -100.0, ShockKind::Price).expect("explicit wipeout"),
