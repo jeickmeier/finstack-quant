@@ -17,6 +17,13 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Example notebook: shock every curve that carries a tag
+
+- **New notebook `06_scenarios/tagged_curve_scenarios`.** It tags curves in the
+  market-data hierarchy, then widens all credit tagged `IG_HY = "IG"` and moves
+  the USD OIS, SOFR and basis curves together with one `currency = "USD"`
+  filter. It also shows how overlapping tag shocks combine.
+
 ### Feature transforms: exact caps, checked requests and one error kind
 
 Successful results are unchanged to the last bit, checked on 11,799 calls.
