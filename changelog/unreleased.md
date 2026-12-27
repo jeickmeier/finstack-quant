@@ -1104,7 +1104,7 @@ was derived outside the engine, unless it is marked as measured.
   placeholder identifiers to a market's. `HorizonResult.explain()` and
   `plots.horizon_returns` show every bucket, cross-factor included, and add up
   to the total.
-- **Plots.** `plots.tranche_scenarios` and `plots.factor_sensitivities` label
+- **Plots.** `ScenarioTable.plot()` and `plots.factor_sensitivities` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next
   business day**, on the bond's calendar. Accrued interest runs to the
@@ -1344,8 +1344,9 @@ Use the native check results and findings, the plain-text renderer, or
 
 ### Charts on the objects they draw (breaking)
 
-Market curves, volatility surfaces, calibration reports, fitted curves,
-`Performance` and `ValuationResult` draw themselves in Python. `curve.plot()`
+Market curves, volatility surfaces, calibration reports, fitted curves, cashflow
+schedules, instrument results, `Performance` and `ValuationResult` draw
+themselves in Python. `curve.plot()`
 draws the main chart and `curve.plot.discount_factors()` another one, so tab
 completion lists the charts an object has. Reading `plot` does not import
 Matplotlib.
@@ -1369,8 +1370,26 @@ These functions left `reporting.plots`:
 | `cumulative_returns(perf)` | `perf.plot()` |
 | `drawdown`, `monthly_returns`, `period_returns`, `return_distribution`, `risk_return`, `relative_performance`, `capture_ratios` | `perf.plot.<same name>()` |
 | `key_rate_dv01`, `bucketed_cs01`, `vega_heatmap`, `metric_buckets`, `theta_bridge`, `carry_bridge` | `result.plot.<same name>()` |
+| `cashflow_profile(flows)` | `flows.plot()` |
+| `cashflow_buckets(flows, periods)` | `flows.plot.buckets(periods)` |
+| `outstanding_balance`, `coupon_rates`, `leg_pv`, `inflation_index_ratio`, `prepayment_speed` | `flows.plot.<same name>()` |
+| `cashflow_ladder(flows)`, `cashflow_pv_bridge(flows)` | `flows.plot.ladder()`, `flows.plot.pv_bridge()` |
+| `accrued_interest(index, dates)` | `index.plot(dates)` |
+| `debt_service(debt)`, `facility_cashflows(projection)` | `debt.plot()`, `projection.plot()` |
+| `default_curve(model, months)` | `model.plot(months)` |
+| `pnl_distribution(risk, currency=...)` | `risk.plot(currency=...)` |
+| `workout_ladder(ladder)`, `breakeven_ladder(ladder)`, `convertible_ladder(ladder)` | `ladder.plot()` |
+| `expiry_payoff(option)` | `option.plot.expiry_payoff()` |
+| `fund_cashflows(fund)`, `property_cashflows(asset)` | `fund.plot.cashflows()`, `asset.plot.cashflows()` |
+| `basket_weights(basket)` | `basket.plot.weights()` |
+| `pool_balances`, `pool_factor`, `pool_credit_flows`, `excess_spread`, `coverage_cushion`, `credit_enhancement`, `payment_waterfall` | `diagnostics.plot.<same name>()` |
+| `pool_concentration(report)` | `report.plot()` |
+| `tranche_cashflows(flows)`, `tranche_scenarios(table)` | `flows.plot()`, `table.plot()` |
 
 `plots.cs01` takes a list of valuations only. Use `result.plot.cs01()` for one.
+
+`CashFlowSchedule.plot.buckets` has no `pv` option, because a contractual schedule
+has no present values. Use it on the result of `instrument_cashflows`.
 
 ### Instrument risk diagnostics
 
@@ -4888,7 +4907,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   (10.76875%, not 10.7688%); `plots.pricing_tree` writes node spot and value in currency
   units with thousands separators, and in marker mode enlarges action markers (exercise,
   call, put) with a dotted guide at each step where one occurs.
-- **reporting plots:** `plots.outstanding_balance` on an `InstrumentCashflowEnvelope`
+- **reporting plots:** `InstrumentCashflowEnvelope.plot.outstanding_balance()`
   starts from the balance outstanding before the first principal event (the event's
   `beginning_balance`, from the earliest accrual start), such as a revolver's opening draw.
 - **reporting tables:** `tables.show` writes `na_rep` (default an em dash) for `pd.NA` in

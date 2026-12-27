@@ -10,6 +10,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
+from finstack_quant.reporting.accessors import RealEstateAssetPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
 
@@ -160,6 +161,27 @@ class RealEstateAsset(_FactoryOnly):
         ------
         ValueError
             If the instrument cannot enumerate its dependencies.
+        """
+        ...
+
+    @property
+    def plot(self) -> RealEstateAssetPlots:
+        """
+        Charts of this property.
+
+        ``asset.plot.cashflows()`` draws net operating income and capital expenditure.
+        There is no main chart, so ``asset.plot()`` raises ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.RealEstateAssetPlots`.
+
+        Returns
+        -------
+        RealEstateAssetPlots
+            Chart helper bound to this property.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

@@ -1,6 +1,6 @@
 """Composable Matplotlib charts for ad hoc analysis of Finstack results.
 
-A market curve, calibration report, ``Performance`` or ``ValuationResult`` draws
+A market curve, cashflow schedule, ``Performance`` or ``ValuationResult`` draws
 itself, as in ``curve.plot()``: see :mod:`~finstack_quant.reporting.accessors`.
 The functions here draw everything else.
 
@@ -57,15 +57,7 @@ from ._econometrics import (
 from ._exposure import effective_exposure, exposure_profile, im_profile, xva_breakdown, xva_buckets
 from ._factor import factor_contributions, factor_pnl, factor_sensitivities, risk_budget
 from ._features import signal_heatmap, signal_history
-from ._fixed_income import (
-    breakeven_ladder,
-    convertible_ladder,
-    pik_toggle,
-    price_spread,
-    price_yield,
-    spread_duration,
-    workout_ladder,
-)
+from ._fixed_income import pik_toggle, price_spread, price_yield, spread_duration
 from ._fundamentals import (
     borrowing_coverage,
     capital_structure_cashflows,
@@ -86,12 +78,7 @@ from ._holdings import (
     portfolio_sensitivity,
     portfolio_weights,
 )
-from ._instruments import (
-    cashflow_profile,
-    debt_service,
-    metric_comparison,
-    outstanding_balance,
-)
+from ._instruments import metric_comparison
 from ._ladders import delta_ladder, gamma_ladder, pnl_ladder
 from ._margin import (
     frtb_charges,
@@ -106,27 +93,11 @@ from ._markets import sabr_smile
 from ._metrics import futures_curve, metric_grid, metric_history
 from ._models import conditional_variance, pca_loadings, pca_scree, regime_probability
 from ._option_diagnostics import exercise_values, payoff_distribution, pricing_tree
-from ._payments import accrued_interest, cashflow_buckets, coupon_rates, projected_fixings
-from ._portfolio import (
-    correlation_heatmap,
-    execution_cost,
-    pnl_distribution,
-    portfolio_loss,
-    risk_contributions,
-    stress_heatmap,
-)
-from ._pricing import cashflow_ladder, expiry_payoff, pnl_waterfall
-from ._private_markets import basket_weights, fund_cashflows, fund_multiples, property_cashflows, property_coverage
-from ._rates import cashflow_pv_bridge, inflation_index_ratio, leg_pv
-from ._regression import (
-    coefficients,
-    correlogram,
-    event_study,
-    influence,
-    metric_tests,
-    residuals,
-    rolling_coefficient,
-)
+from ._payments import projected_fixings
+from ._portfolio import correlation_heatmap, execution_cost, portfolio_loss, risk_contributions, stress_heatmap
+from ._pricing import pnl_waterfall
+from ._private_markets import fund_multiples, property_coverage
+from ._regression import coefficients, correlogram, event_study, influence, metric_tests, residuals, rolling_coefficient
 from ._research import (
     information_coefficient,
     quantile_returns,
@@ -144,69 +115,32 @@ from ._scenarios import (
     tornado,
     variance_bridge,
 )
-from ._securitized import (
-    default_curve,
-    excess_spread,
-    facility_cashflows,
-    pool_credit_flows,
-    prepayment_sensitivity,
-    prepayment_speed,
-    revolver_utilization,
-)
-from ._simulation import (
-    estimate_profile,
-    exercise_boundary,
-    mc_convergence,
-    simulated_paths,
-    terminal_distribution,
-)
-from ._structured import (
-    coverage_cushion,
-    credit_enhancement,
-    payment_waterfall,
-    pool_balances,
-    pool_concentration,
-    pool_factor,
-    tranche_cashflows,
-    tranche_scenarios,
-)
+from ._securitized import prepayment_sensitivity, revolver_utilization
+from ._simulation import estimate_profile, exercise_boundary, mc_convergence, simulated_paths, terminal_distribution
 from ._valuation import cs01
 
 __all__ = [
-    "accrued_interest",
-    "basket_weights",
     "borrowing_coverage",
     "breach_probability",
-    "breakeven_ladder",
     "brinson_attribution",
     "campisi_attribution",
     "capital_structure_cashflows",
-    "cashflow_buckets",
-    "cashflow_ladder",
-    "cashflow_profile",
-    "cashflow_pv_bridge",
     "cds_legs",
     "cds_option_smile",
     "cds_spread_curve",
     "check_summary",
     "coefficients",
     "conditional_variance",
-    "convertible_ladder",
     "correlation_heatmap",
     "correlogram",
-    "coupon_rates",
     "covenant_headroom",
     "covenant_test",
-    "coverage_cushion",
-    "credit_enhancement",
     "credit_ratios",
     "credit_scores",
     "cs01",
     "dcf_cashflows",
     "dcf_distribution",
     "dcf_grid",
-    "debt_service",
-    "default_curve",
     "delta_ladder",
     "ecl_profile",
     "ecl_scenarios",
@@ -214,13 +148,10 @@ __all__ = [
     "equity_bridge",
     "estimate_profile",
     "event_study",
-    "excess_spread",
     "execution_cost",
     "exercise_boundary",
     "exercise_values",
-    "expiry_payoff",
     "exposure_profile",
-    "facility_cashflows",
     "factor_betas",
     "factor_contributions",
     "factor_pnl",
@@ -232,7 +163,6 @@ __all__ = [
     "frtb_charges",
     "frtb_scenarios",
     "frtb_sensitivities",
-    "fund_cashflows",
     "fund_multiples",
     "futures_curve",
     "fx_forward_curve",
@@ -244,12 +174,10 @@ __all__ = [
     "im_breakdown",
     "im_profile",
     "impulse_response",
-    "inflation_index_ratio",
     "influence",
     "information_coefficient",
     "kalman_state",
     "lbo_exit_bridge",
-    "leg_pv",
     "lookback_returns",
     "margin_by_netting_set",
     "maturity_wall",
@@ -261,36 +189,27 @@ __all__ = [
     "normalization_walk",
     "option_profile",
     "output_decomposition",
-    "outstanding_balance",
     "path_events",
     "path_payoffs",
-    "payment_waterfall",
     "payoff_distribution",
     "pca_loadings",
     "pca_scree",
     "peer_multiples",
     "pik_toggle",
     "pnl_detail",
-    "pnl_distribution",
     "pnl_ladder",
     "pnl_waterfall",
-    "pool_balances",
-    "pool_concentration",
-    "pool_credit_flows",
-    "pool_factor",
     "portfolio_cashflows",
     "portfolio_loss",
     "portfolio_replay",
     "portfolio_sensitivity",
     "portfolio_weights",
     "prepayment_sensitivity",
-    "prepayment_speed",
     "price_profile",
     "price_spread",
     "price_yield",
     "pricing_tree",
     "projected_fixings",
-    "property_cashflows",
     "property_coverage",
     "quantile_calibration",
     "quantile_fan",
@@ -323,14 +242,11 @@ __all__ = [
     "stress_heatmap",
     "terminal_distribution",
     "tornado",
-    "tranche_cashflows",
     "tranche_losses",
-    "tranche_scenarios",
     "var_backtest",
     "variance_bridge",
     "variance_decomposition",
     "vm_calls",
-    "workout_ladder",
     "xva_breakdown",
     "xva_buckets",
     "yield_components",

@@ -27,7 +27,7 @@ def test_fund_schedule_keeps_gross_event_types_and_direction() -> None:
     fund = PrivateMarketsFund.example()
     ax = Figure().subplots()
     ax.set_title("Gross before carry")
-    assert plots.fund_cashflows(fund, ax=ax) is ax
+    assert fund.plot.cashflows(ax=ax) is ax
     assert ax.get_title() == "Gross before carry"
     calls, proceeds, distributions = ax.lines[:3]
     assert np.asarray(calls.get_xdata()).tolist() == [date(2024, 1, 15), date(2024, 6, 15)]
@@ -36,7 +36,7 @@ def test_fund_schedule_keeps_gross_event_types_and_direction() -> None:
     assert np.asarray(distributions.get_xdata()).tolist() == [date(2027, 1, 1)]
     assert np.asarray(distributions.get_ydata()).tolist() == [4_000_000]
     with pytest.raises(ValueError, match="no events"):
-        plots.fund_cashflows(fund.to_builder().events([]).build(), ax=ax)
+        fund.to_builder().events([]).build().plot.cashflows(ax=ax)
 
 
 def test_lp_multiples_keep_dated_marks_and_coincide_at_zero_nav() -> None:
@@ -66,12 +66,12 @@ def test_property_schedule_keeps_off_cycle_and_same_day_capex() -> None:
     costs: list[tuple[date | str, float]] = [(date(2026, 1, 1), 5_000.0), (date(2027, 4, 15), 11_000.0)]
     improved = asset.to_builder().capex_schedule(costs).build()
     left, right = Figure().subplots(1, 2)
-    assert plots.property_cashflows(improved, ax=left) is left
+    assert improved.plot.cashflows(ax=left) is left
     noi, capex = left.lines[:2]
     assert np.asarray(noi.get_ydata()).tolist() == [v for _, v in asset.noi_schedule]
     assert np.asarray(capex.get_xdata()).tolist() == [d for d, _ in costs]
     assert np.asarray(capex.get_ydata()).tolist() == [-5_000.0, -11_000.0]
-    assert plots.property_cashflows(asset, ax=right).get_legend_handles_labels()[1] == ["NOI"]
+    assert asset.plot.cashflows(ax=right).get_legend_handles_labels()[1] == ["NOI"]
 
 
 def test_property_coverage_uses_engine_minima_in_case_order() -> None:
@@ -103,7 +103,7 @@ def test_basket_weights_and_funded_shifts_keep_independent_units() -> None:
     market = MarketContext().insert_price("AAPL-SPOT", 185, "USD").insert_price("UST10Y-PRICE", 98.5, "USD")
     result = price_instrument(basket, market, "2025-01-01", metrics=["weight_risk", "basket_mark_shock"])
     weights, risks = Figure().subplots(1, 2)
-    assert plots.basket_weights(basket, ax=weights) is weights
+    assert basket.plot.weights(ax=weights) is weights
     assert [t.get_text() for t in weights.get_yticklabels()] == ["BOND-UST10", "EQ-AAPL"]
     assert [p.get_width() for p in weights.patches] == [0.4, 0.6]
     assert weights.xaxis.get_major_formatter().xmax == 1
@@ -113,4 +113,4 @@ def test_basket_weights_and_funded_shifts_keep_independent_units() -> None:
     constituents[0]["units"] = 10
     physical = basket.to_builder().constituents(constituents).build()
     with pytest.raises(ValueError, match="explicit units"):
-        plots.basket_weights(physical, ax=weights)
+        physical.plot.weights(ax=weights)

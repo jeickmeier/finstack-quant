@@ -14,9 +14,9 @@ history or override can produce a different set of results.
   For a sensitivity slice, pass a series of marks and `metric=` to
   `price_profile`. Use `metric_grid` for two independent scenario axes.
 - [Priced cashflows](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb).
-  Use `instrument_cashflows` and select one settlement currency in
-  `cashflow_profile`, `cashflow_ladder` or `cashflow_buckets`. For reporting
-  currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
+  Use `flows = instrument_cashflows(...)` and select one settlement currency in
+  `flows.plot()`, `flows.plot.ladder()` or `flows.plot.buckets(periods)`. For
+  reporting currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
   Event rows include noncash changes. Only settlement rows represent cash.
 - [Net schedules](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb).
   Use `aggregate_full_cashflows` on one position and pass the result to

@@ -27,6 +27,12 @@ py_typed_instrument!(
     example,
 );
 
+crate::bindings::macros::plot_accessor!(
+    PyRealEstateAsset,
+    "RealEstateAsset",
+    module = "finstack_quant.valuations.instruments._real_estate_asset"
+);
+
 py_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.valuations.instruments._real_estate_asset") |s| {
     currency -> String = s.inner.currency.to_string();
 

@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import PoolReportPlots
 from finstack_quant.valuations.instruments._structured_credit.asset_pool import AssetPool
 from finstack_quant.valuations.instruments._structured_credit.pool_stats import PoolStats
 
@@ -342,6 +343,26 @@ class PoolReport(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    @property
+    def plot(self) -> PoolReportPlots:
+        """
+        Charts of this pool report.
+
+        ``report.plot()`` ranks collateral exposures by industry, obligor or rating.
+        See :class:`~finstack_quant.reporting.accessors.PoolReportPlots`.
+
+        Returns
+        -------
+        PoolReportPlots
+            Chart helper bound to this pool report.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
+
     @property
     def total_balance(self) -> Money:
         """

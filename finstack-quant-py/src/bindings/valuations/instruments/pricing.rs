@@ -598,6 +598,12 @@ crate::bindings::macros::serde_getters!(
         }
 );
 
+crate::bindings::macros::plot_accessor!(
+    PyInstrumentCashflowEnvelope,
+    "InstrumentCashflowEnvelope",
+    module = "finstack_quant.valuations.instruments._pricing"
+);
+
 crate::bindings::macros::wire_methods!(
     PyInstrumentCashflowEnvelope,
     InstrumentCashflowEnvelope,

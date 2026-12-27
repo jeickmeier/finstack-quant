@@ -51,7 +51,7 @@ def test_mbs_speed_has_one_monthly_observation_per_payment_date(market: MarketCo
     flows = instrument_cashflows(AgencyMbsPassthrough.example(), market, AS_OF, "discounting")
     periods = {r["date"]: r["prepayment_smm"] for r in flows.flows}
     assert len(periods) < len(flows.flows)
-    ax = plots.prepayment_speed(flows, ax=Figure().subplots())
+    ax = flows.plot.prepayment_speed(ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), np.asarray(list(periods), dtype="datetime64[D]"))
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), list(periods.values()))
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
@@ -64,12 +64,12 @@ def test_mbs_speed_preserves_gaps_and_rejects_conflicting_rows(market: MarketCon
     for row in raw["flows"]:
         if row["date"] == raw["flows"][0]["date"]:
             row["prepayment_smm"] = None
-    ax = plots.prepayment_speed(InstrumentCashflowEnvelope.from_json(json.dumps(raw)), ax=Figure().subplots())
+    ax = InstrumentCashflowEnvelope.from_json(json.dumps(raw)).plot.prepayment_speed(ax=Figure().subplots())
     assert np.isnan(np.asarray(ax.lines[0].get_ydata())[0])
     raw["flows"][0]["prepayment_smm"] = 0.01
     raw["flows"][1]["prepayment_smm"] = 0.03
     with pytest.raises(ValueError, match="Conflicting"):
-        plots.prepayment_speed(InstrumentCashflowEnvelope.from_json(json.dumps(raw)), ax=ax)
+        InstrumentCashflowEnvelope.from_json(json.dumps(raw)).plot.prepayment_speed(ax=ax)
     assert len(ax.lines) == 1
 
 
@@ -111,15 +111,15 @@ def test_default_curve_keeps_original_balance_and_conditional_rates_separate() -
     model = DefaultModelSpec.constant_cdr(0.06)
     fig = Figure()
     left, right = fig.subplots(1, 2)
-    plots.default_curve(model, 6, ax=left)
-    plots.default_curve(loss, 6, cumulative=True, label="2024", ax=right)
+    model.plot(6, ax=left)
+    loss.plot(6, cumulative=True, label="2024", ax=right)
     np.testing.assert_array_equal(left.lines[0].get_xdata(), np.arange(1, 7))
     np.testing.assert_array_equal(left.lines[0].get_ydata(), [model.mdr(i) for i in range(1, 7)])
     np.testing.assert_array_equal(right.lines[0].get_xdata(), np.arange(7))
     np.testing.assert_array_equal(right.lines[0].get_ydata(), [loss.cumulative_default_fraction(i) for i in range(7)])
     assert right.get_legend_handles_labels()[1] == ["2024"]
     with pytest.raises(ValueError, match="Cumulative"):
-        plots.default_curve(model, 12, cumulative=True, ax=right)
+        model.plot(12, cumulative=True, ax=right)
     assert len(right.lines) == 1
     FigureCanvasAgg(fig).draw()
 
@@ -131,10 +131,10 @@ def test_credit_flows_keep_recovery_lags_and_annual_excess_spread(projection: Fa
     assert table["recoveries"][0] == 0
     assert max(table["recoveries"]) > 0
     left, right = Figure().subplots(1, 2)
-    assert plots.pool_credit_flows(data, ax=left) is left
+    assert data.plot.pool_credit_flows(ax=left) is left
     np.testing.assert_array_equal(left.lines[0].get_ydata(), table["defaults"])
     np.testing.assert_array_equal(left.lines[1].get_ydata(), table["recoveries"])
-    plots.excess_spread(data, ax=right)
+    data.plot.excess_spread(ax=right)
     np.testing.assert_array_equal(right.lines[-1].get_xdata(), left.lines[0].get_xdata())
     np.testing.assert_array_equal(right.lines[-1].get_ydata(), table["excess_spread"])
     assert isinstance(right.yaxis.get_major_formatter(), PercentFormatter)
@@ -142,7 +142,7 @@ def test_credit_flows_keep_recovery_lags_and_annual_excess_spread(projection: Fa
 
 def test_facility_uses_applied_draw_dates_and_signed_lender_total(projection: FacilityProjection) -> None:
     table = projection.to_arrow().to_dict()
-    ax = plots.facility_cashflows(projection, ax=Figure().subplots())
+    ax = projection.plot(ax=Figure().subplots())
     principal, advances = ax.containers
     assert isinstance(principal, BarContainer)
     assert isinstance(advances, BarContainer)

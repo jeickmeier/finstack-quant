@@ -8,7 +8,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::tag;
 use crate::bindings::json_bridge::{py_to_serde, serde_to_py};
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
@@ -40,6 +40,12 @@ impl PySculptedDebtResult {
         PyArrowTable::from_envelope(&table)
     }
 }
+
+plot_accessor!(
+    PySculptedDebtResult,
+    "SculptedDebtResult",
+    module = "finstack_quant.cashflows._sculpting"
+);
 
 wire_methods!(
     PySculptedDebtResult,

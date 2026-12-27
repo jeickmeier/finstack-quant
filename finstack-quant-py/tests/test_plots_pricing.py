@@ -32,7 +32,7 @@ def test_payoffs_overlay_per_unit_on_the_same_axes() -> None:
     call = EquityOption.example()
     put = call.to_builder().option_type("put").quantity(17).build()
     for option in (call, put):
-        assert plots.expiry_payoff(option, ax=ax) is ax
+        assert option.plot.expiry_payoff(ax=ax) is ax
         expected = vanilla_expiry_payoff_curve(option.strike, option.option_type == "call")
         np.testing.assert_array_equal(ax.lines[-2].get_xydata(), expected)
         assert ax.lines[-1].get_xdata() == [option.strike, option.strike]
@@ -64,7 +64,7 @@ def test_ladder_preserves_opening_outflow_and_stacks_same_sign_payments() -> Non
     flows = instrument_cashflows(bond, MarketContext().insert(curve), bond.issue_date, "discounting")
     rows = flows.calendar_year_ladder_by_currency()[0]["rows"]
     ax = Figure().subplots()
-    assert plots.cashflow_ladder(flows, ax=ax) is ax
+    assert flows.plot.ladder(ax=ax) is ax
     income, principal = ax.containers
     np.testing.assert_array_equal(income.datavalues, [row["non_principal"] for row in rows])
     np.testing.assert_array_equal(principal.datavalues, [row["principal"] for row in rows])
@@ -80,12 +80,12 @@ def test_ladder_requires_native_currency_and_does_not_use_translated_pv() -> Non
     ax = Figure().subplots()
     for code in (None, "CAD"):
         with pytest.raises(ValueError, match=r"EUR.*USD"):
-            plots.cashflow_ladder(flows, currency=code, ax=ax)
+            flows.plot.ladder(currency=code, ax=ax)
     assert not ax.has_data()
-    plots.cashflow_ladder(flows, currency="EUR", ax=ax)
+    flows.plot.ladder(currency="EUR", ax=ax)
     assert ax.get_ylabel() == "Amount (EUR)"
     np.testing.assert_array_equal(ax.collections[0].get_offsets(), [[2026, 9.0], [2027, 80.0]])
-    single = plots.cashflow_ladder(flows, currency="USD", ax=Figure().subplots())
+    single = flows.plot.ladder(currency="USD", ax=Figure().subplots())
     np.testing.assert_array_equal(single.get_xticks(), [2026])
 
 

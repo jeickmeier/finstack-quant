@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING, Literal
 
+from ._accessor import _ObjectPlots
 from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _heatmap, _legend, _money_axis, _scale
 
 if TYPE_CHECKING:
@@ -30,62 +31,72 @@ if TYPE_CHECKING:
     from finstack_quant.valuations import VarResult
 
 
-def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Axes | None = None) -> Axes:
-    """Show signed scenario P&L with the portfolio VaR and expected shortfall.
+class VarResultPlots(_ObjectPlots):
+    """Charts of a ``VarResult``, reached as ``risk.plot``.
 
-    Parameters
-    ----------
-    result : VarResult
-        Historical scenario distribution from valuations.calculate_var.
-        The confidence level and both signed thresholds come from that result.
-    currency : str
-        Reporting currency code for the P&L amounts. The result omits this
-        label. No FX conversion or sign reversal is performed.
-    bins : int
-        Positive histogram bin count. Defaults to 30, or a single bar if
-        every scenario gives identical P&L.
-    ax : Axes or None
-        Existing axes or None to create a new figure.
-
-    Returns:
-    -------
-    Axes
-        Scenario counts by P&L in whole currency units, with a single marker
-        if the two engine thresholds coincide.
-
-    Raises:
-    ------
-    ValueError
-        If bins is invalid or the scenario distribution or currency label is empty.
-    ImportError
-        If Matplotlib is unavailable.
+    ``risk.plot(currency=...)`` shows the scenario P&L with VaR and expected
+    shortfall.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations import VarResult
     >>> risk = VarResult.from_json(
     ...     '{"var": -8.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 4.0],'
     ...     ' "num_scenarios": 2, "confidence_level": 0.75, "tail_mass": 0.5}'
     ... )
-    >>> plots.pnl_distribution(risk, currency="USD", ax=Figure().subplots()).get_xlabel()
+    >>> risk.plot(currency="USD", ax=Figure().subplots()).get_xlabel()
     'P&L (USD)'
     """
-    if type(bins) is not int or bins < 1:
-        raise ValueError("bins must be a positive integer")
-    values = result.pnl_distribution
-    if not values or not currency.strip() or result.var is None or result.expected_shortfall is None:
-        raise ValueError("Supply a nonempty scenario distribution and currency label.")
-    factor, suffix = _scale(values)
-    ax = _axes(
-        ax,
-        title=f"Scenario risk at {result.confidence_level:.2%}",
-        xlabel=f"P&L ({currency}{suffix})",
-        ylabel="Scenarios",
-    )
-    _money_axis(ax, factor, axis="x")
-    return _tail_histogram(ax, values, bins, result.var, result.expected_shortfall, percent=False)
+
+    __slots__ = ()
+    _obj: VarResult
+
+    def __call__(self, *, currency: str, bins: int = 30, ax: Axes | None = None) -> Axes:
+        """Show signed scenario P&L with the portfolio VaR and expected shortfall.
+
+        The confidence level and both signed thresholds come from the result of
+        ``calculate_var``.
+
+        Parameters
+        ----------
+        currency : str
+            Reporting currency code for the P&L amounts. The result omits this
+            label. No FX conversion or sign reversal is performed.
+        bins : int
+            Positive histogram bin count. Defaults to 30, or a single bar if
+            every scenario gives identical P&L.
+        ax : Axes or None
+            Existing axes or None to create a new figure.
+
+        Returns:
+        -------
+        Axes
+            Scenario counts by P&L in whole currency units, with a single marker
+            if the two engine thresholds coincide.
+
+        Raises:
+        ------
+        ValueError
+            If bins is invalid or the scenario distribution or currency label is empty.
+        ImportError
+            If Matplotlib is unavailable.
+        """
+        result = self._obj
+        if type(bins) is not int or bins < 1:
+            raise ValueError("bins must be a positive integer")
+        values = result.pnl_distribution
+        if not values or not currency.strip() or result.var is None or result.expected_shortfall is None:
+            raise ValueError("Supply a nonempty scenario distribution and currency label.")
+        factor, suffix = _scale(values)
+        ax = _axes(
+            ax,
+            title=f"Scenario risk at {result.confidence_level:.2%}",
+            xlabel=f"P&L ({currency}{suffix})",
+            ylabel="Scenarios",
+        )
+        _money_axis(ax, factor, axis="x")
+        return _tail_histogram(ax, values, bins, result.var, result.expected_shortfall, percent=False)
 
 
 def _tail_histogram(ax: Axes, values: Sequence[float], bins: int, var: float, es: float, *, percent: bool) -> Axes:

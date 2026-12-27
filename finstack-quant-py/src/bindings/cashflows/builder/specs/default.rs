@@ -1,7 +1,7 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
 use crate::bindings::dataframe_utils::{integer, real, reals};
-use crate::bindings::macros::wire_methods;
+use crate::bindings::macros::{plot_accessor, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
 use pyo3::prelude::*;
@@ -19,6 +19,12 @@ pub struct PyDefaultModelSpec {
     /// Inner default model.
     pub(crate) inner: DefaultModelSpec,
 }
+
+plot_accessor!(
+    PyDefaultModelSpec,
+    "DefaultModelSpec",
+    module = "finstack_quant.cashflows.builder._specs.default"
+);
 
 wire_methods!(
     PyDefaultModelSpec,

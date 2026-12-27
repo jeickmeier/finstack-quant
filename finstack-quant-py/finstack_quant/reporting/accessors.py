@@ -21,6 +21,7 @@ True
 True
 """
 
+from .plots._cashflows import CashFlowSchedulePlots, InstrumentCashflowEnvelopePlots
 from .plots._curves import (
     DiagnosticsPlots,
     ForwardCurvePlots,
@@ -28,26 +29,51 @@ from .plots._curves import (
     PriceCurvePlots,
     PublishedCurvePlots,
 )
-from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots
+from .plots._fixed_income import BondBreakevenLadderPlots, BondWorkoutLadderPlots, ConvertibleSpotLadderPlots
+from .plots._instruments import BaseCorrelationCurvePlots, HazardCurvePlots, SculptedDebtResultPlots
 from .plots._markets import CalibrationReportPlots, DiscountCurvePlots, VolSurfacePlots
 from .plots._option_diagnostics import FxDeltaVolSurfacePlots
+from .plots._payments import AccrualIndexPlots
 from .plots._performance import PerformancePlots
+from .plots._portfolio import VarResultPlots
+from .plots._pricing import EquityOptionPlots
+from .plots._private_markets import BasketPlots, PrivateMarketsFundPlots, RealEstateAssetPlots
 from .plots._rates import VolCubeExpirySlicePlots, VolCubePlots
+from .plots._securitized import DefaultModelSpecPlots, FacilityProjectionPlots
+from .plots._structured import PoolReportPlots, ScenarioTablePlots, SimulationDiagnosticsPlots, TrancheCashflowsPlots
 from .plots._valuation import ValuationResultPlots
 
 __all__ = [
+    "AccrualIndexPlots",
     "BaseCorrelationCurvePlots",
+    "BasketPlots",
+    "BondBreakevenLadderPlots",
+    "BondWorkoutLadderPlots",
     "CalibrationReportPlots",
+    "CashFlowSchedulePlots",
+    "ConvertibleSpotLadderPlots",
+    "DefaultModelSpecPlots",
     "DiagnosticsPlots",
     "DiscountCurvePlots",
+    "EquityOptionPlots",
+    "FacilityProjectionPlots",
     "ForwardCurvePlots",
     "FxDeltaVolSurfacePlots",
     "HazardCurvePlots",
     "InflationCurvePlots",
+    "InstrumentCashflowEnvelopePlots",
     "PerformancePlots",
+    "PoolReportPlots",
     "PriceCurvePlots",
+    "PrivateMarketsFundPlots",
     "PublishedCurvePlots",
+    "RealEstateAssetPlots",
+    "ScenarioTablePlots",
+    "SculptedDebtResultPlots",
+    "SimulationDiagnosticsPlots",
+    "TrancheCashflowsPlots",
     "ValuationResultPlots",
+    "VarResultPlots",
     "VolCubeExpirySlicePlots",
     "VolCubePlots",
     "VolSurfacePlots",

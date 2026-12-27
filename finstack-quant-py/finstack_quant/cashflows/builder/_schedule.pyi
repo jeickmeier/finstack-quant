@@ -15,6 +15,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.cashflows.builder._orchestrator import CashFlowBuilder
 from finstack_quant.cashflows.builder._specs.amortization import Notional
+from finstack_quant.reporting.accessors import CashFlowSchedulePlots
 
 class CashFlowMeta:
     """
@@ -312,6 +313,29 @@ class CashFlowSchedule(_FactoryOnly):
     >>> len(schedule.get_flows())
     6
     """
+
+    @property
+    def plot(self) -> CashFlowSchedulePlots:
+        """
+        Charts of this schedule.
+
+        ``schedule.plot()`` draws each payment by date and kind,
+        ``schedule.plot.buckets(periods)`` groups them by period, and
+        ``schedule.plot.outstanding_balance()`` and ``schedule.plot.coupon_rates()``
+        trace principal and rates.
+        See :class:`~finstack_quant.reporting.accessors.CashFlowSchedulePlots`.
+
+        Returns
+        -------
+        CashFlowSchedulePlots
+            Chart helper bound to this schedule.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
+        """
+        ...
 
     @staticmethod
     def builder() -> CashFlowBuilder:

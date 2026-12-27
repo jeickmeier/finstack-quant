@@ -7,7 +7,6 @@ from datetime import date
 import matplotlib.pyplot as plt
 
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
 
 
@@ -73,7 +72,7 @@ def main() -> None:
     cashflows = instrument_cashflows(bond, mc, as_of, "discounting")
     fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
     result.plot.key_rate_dv01(ax=left)
-    plots.cashflow_ladder(cashflows, ax=right)
+    cashflows.plot.ladder(ax=right)
     fig.savefig("instrument.png", dpi=150)
 
 

@@ -9,6 +9,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
+from finstack_quant.reporting.accessors import ScenarioTablePlots
 from finstack_quant.valuations.instruments._structured_credit.deal import StructuredCredit
 from finstack_quant._wire.valuations import InstrumentEnvelope, OasConfig, ScenarioGrid
 
@@ -899,6 +900,27 @@ class ScenarioTable(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def plot(self) -> ScenarioTablePlots:
+        """
+        Charts of this scenario table.
+
+        ``table.plot()`` maps price, average life or writedown by prepayment and
+        default rate.
+        See :class:`~finstack_quant.reporting.accessors.ScenarioTablePlots`.
+
+        Returns
+        -------
+        ScenarioTablePlots
+            Chart helper bound to this scenario table.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

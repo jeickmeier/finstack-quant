@@ -1,12 +1,11 @@
-"""Plot native option payoffs, cashflows and P&L attribution.
+"""Plot native option payoffs and P&L attribution.
 
 Examples:
 --------
 >>> from matplotlib.figure import Figure
->>> from finstack_quant.reporting import plots
 >>> from finstack_quant.valuations.instruments import EquityOption
 >>> ax = Figure().subplots()
->>> plots.expiry_payoff(EquityOption.example(), ax=ax) is ax
+>>> EquityOption.example().plot.expiry_payoff(ax=ax) is ax
 True
 """
 
@@ -16,14 +15,15 @@ from typing import TYPE_CHECKING
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
-from ._style import _INK, _MUTED, _axes, _legend, _money_axis, _scale, _waterfall
+from ._accessor import _ObjectPlots
+from ._style import _axes, _legend, _money_axis, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant.attribution import PnlAttribution
     from finstack_quant.portfolio import PortfolioAttribution
-    from finstack_quant.valuations.instruments import EquityOption, InstrumentCashflowEnvelope
+    from finstack_quant.valuations.instruments import EquityOption
 
 
 # Canonical waterfall-order factor name -> (display label, PnlAttribution attribute).
@@ -48,123 +48,71 @@ _WF_TAIL: list[tuple[str, str]] = [
 ]
 
 
-def expiry_payoff(option: EquityOption, *, ax: Axes | None = None) -> Axes:
-    """Draw the gross expiry payoff of one long unit of a vanilla equity option.
+class EquityOptionPlots(_ObjectPlots):
+    """Charts of an ``EquityOption``, reached as ``option.plot``.
 
-    Parameters
-    ----------
-    option : EquityOption
-        Call or put whose strike determines the engine's 21-point spot grid,
-        from 60% through 140% of strike. Excludes premium, position quantity
-        and early exercise. Overlay options on the same underlying and currency.
-    ax : matplotlib.axes.Axes or None
-        Destination axes. Omit to create a figure with one panel.
-
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Spot and per-unit payoff in the option currency, with a strike marker.
-
-    Raises:
-    ------
-    ValueError
-        If the strike is nonpositive or nonfinite.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+    An option's terms have no single picture, so there is no main chart.
+    ``option.plot.expiry_payoff()`` shows the gross payoff at expiry.
 
     Examples:
     --------
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.reporting import plots
     >>> from finstack_quant.valuations.instruments import EquityOption
-    >>> ax = plots.expiry_payoff(EquityOption.example(), ax=Figure().subplots())
-    >>> len(ax.lines[0].get_xdata())
-    21
+    >>> EquityOption.example().plot.expiry_payoff(ax=Figure().subplots()).get_title()
+    'Gross payoff at expiry'
     """
-    from finstack_quant.models import vanilla_expiry_payoff_curve
 
-    points = vanilla_expiry_payoff_curve(option.strike, option.option_type == "call")
-    spots, payoff = zip(*points, strict=True)
-    ax = _axes(
-        ax,
-        title="Gross payoff at expiry",
-        xlabel=f"{option.underlying_ticker} spot ({option.currency})",
-        ylabel=f"Payoff per long unit ({option.currency})",
-    )
-    (line,) = ax.plot(spots, payoff, label=f"{option.option_type.title()} · K = {option.strike:g}")
-    ax.axvline(option.strike, color=line.get_color(), linestyle=":", linewidth=1)
-    ax.margins(y=0.15)
-    _legend(ax)
-    return ax
+    __slots__ = ()
+    _obj: EquityOption
 
+    def expiry_payoff(self, *, ax: Axes | None = None) -> Axes:
+        """Draw the gross expiry payoff of one long unit of a vanilla equity option.
 
-def cashflow_ladder(
-    cashflows: InstrumentCashflowEnvelope, *, currency: str | None = None, ax: Axes | None = None
-) -> Axes:
-    """Plot annual signed cashflows and native present values for one currency.
+        The strike sets the engine's 21-point spot grid, from 60% through 140% of
+        strike. Premium, position quantity and early exercise are excluded. Overlay
+        options on the same underlying and currency.
 
-    Parameters
-    ----------
-    cashflows : InstrumentCashflowEnvelope
-        Result of ``instrument_cashflows``. The engine groups cash by calendar year,
-        omitting PIK and write-downs. Native PV precedes FX conversion and
-        scenario price shocks and includes model recovery.
-    currency : str or None
-        Exact row currency code, such as "USD". Required for multiple currencies.
-        A single currency is selected automatically.
-    ax : matplotlib.axes.Axes or None
-        Destination axes. Omit to create a figure with one panel.
+        Parameters
+        ----------
+        ax : matplotlib.axes.Axes or None
+            Destination axes. Omit to create a figure with one panel.
 
-    Returns:
-    -------
-    matplotlib.axes.Axes
-        Principal and other cash stacked by sign, with markers for annual PV.
-        All amounts are expressed in whole units of the selected currency.
+        Returns:
+        -------
+        matplotlib.axes.Axes
+            Spot and per-unit payoff in the option currency, with a strike marker.
 
-    Raises:
-    ------
-    ValueError
-        If the choice of currency is ambiguous, no rows match, or a cash amount
-        or native PV is nonfinite.
-    ModuleNotFoundError
-        If Matplotlib is unavailable.
+        Raises:
+        ------
+        ValueError
+            If the strike is nonpositive or nonfinite.
+        ModuleNotFoundError
+            If Matplotlib is unavailable.
 
-    Examples:
-    --------
-    >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
-    >>> from finstack_quant.reporting import plots
-    >>> from finstack_quant.valuations.instruments import Bond, instrument_cashflows
-    >>> bond = Bond.example()
-    >>> curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, 0.04, "act_365f")
-    >>> flows = instrument_cashflows(bond, MarketContext().insert(curve), bond.issue_date, "discounting")
-    >>> plots.cashflow_ladder(flows, ax=Figure().subplots()).get_ylabel()
-    'Amount (USD m)'
-    """
-    ladders = {item["currency"]: item["rows"] for item in cashflows.calendar_year_ladder_by_currency()}
-    if currency is None and len(ladders) == 1:
-        currency = next(iter(ladders))
-    if currency is None or not (rows := ladders.get(currency)):
-        raise ValueError(f"Select one currency with cashflows. Available currencies: {list(ladders)}")
-    years = [row["year"] for row in rows]
-    other = [row["non_principal"] for row in rows]
-    principal = [row["principal"] for row in rows]
-    bottom = [v if (v >= 0) == (p >= 0) else 0.0 for v, p in zip(other, principal, strict=True)]
-    factor, suffix = _scale([*other, *principal])
-    ax = _axes(
-        ax,
-        title=f"Cashflows · {cashflows.instrument_id}",
-        xlabel="Calendar year",
-        ylabel=f"Amount ({currency}{suffix})",
-    )
-    _money_axis(ax, factor)
-    ax.set_xticks(years[:: max(1, (len(years) + 7) // 8)])
-    ax.axhline(0, color=_MUTED, linewidth=0.8)
-    ax.bar(years, other, label="Non-principal")
-    ax.bar(years, principal, bottom=bottom, label="Principal")
-    ax.scatter(years, [row["pv"] for row in rows], marker="D", s=22, color=_INK, label="Native PV", zorder=3)
-    _legend(ax)
-    return ax
+        Examples:
+        --------
+        >>> from matplotlib.figure import Figure
+        >>> from finstack_quant.valuations.instruments import EquityOption
+        >>> ax = EquityOption.example().plot.expiry_payoff(ax=Figure().subplots())
+        >>> len(ax.lines[0].get_xdata())
+        21
+        """
+        option = self._obj
+        from finstack_quant.models import vanilla_expiry_payoff_curve
+
+        points = vanilla_expiry_payoff_curve(option.strike, option.option_type == "call")
+        spots, payoff = zip(*points, strict=True)
+        ax = _axes(
+            ax,
+            title="Gross payoff at expiry",
+            xlabel=f"{option.underlying_ticker} spot ({option.currency})",
+            ylabel=f"Payoff per long unit ({option.currency})",
+        )
+        (line,) = ax.plot(spots, payoff, label=f"{option.option_type.title()} · K = {option.strike:g}")
+        ax.axvline(option.strike, color=line.get_color(), linestyle=":", linewidth=1)
+        ax.margins(y=0.15)
+        _legend(ax)
+        return ax
 
 
 def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axes | None = None) -> Axes:

@@ -8,6 +8,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.money import Money
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
+from finstack_quant.reporting.accessors import BasketPlots
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     BasketExpense,
@@ -169,6 +170,27 @@ class Basket(_FactoryOnly):
         ------
         ValueError
             If the instrument cannot enumerate its dependencies.
+        """
+        ...
+
+    @property
+    def plot(self) -> BasketPlots:
+        """
+        Charts of this basket.
+
+        ``basket.plot.weights()`` draws the contract weights. There is no main chart,
+        so ``basket.plot()`` raises ``TypeError``.
+        See :class:`~finstack_quant.reporting.accessors.BasketPlots`.
+
+        Returns
+        -------
+        BasketPlots
+            Chart helper bound to this basket.
+
+        Notes
+        -----
+        This accessor does not raise and does not import Matplotlib. Drawing a
+        chart does.
         """
         ...
 

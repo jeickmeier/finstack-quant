@@ -285,7 +285,7 @@ def test_pool_balances_draw_collateral_and_only_funded_accounts() -> None:
     deal = StructuredCredit.example()
     market = MarketContext().insert(DiscountCurve.flat(deal.discount_curve_id, deal.closing_date, 0.04, "act_365f"))
     diagnostics = deal.run_simulation(market, deal.closing_date).diagnostics
-    ax = plots.pool_balances(diagnostics, ax=Figure().subplots())
+    ax = diagnostics.plot.pool_balances(ax=Figure().subplots())
     table = diagnostics.to_arrow().to_dict()
     assert ax.lines[0].get_label() == "Collateral"
     assert list(ax.lines[0].get_ydata()) == table["pool_balance"]

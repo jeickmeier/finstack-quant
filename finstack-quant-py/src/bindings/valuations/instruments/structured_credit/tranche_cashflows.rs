@@ -4,7 +4,7 @@ use pyo3::prelude::*;
 
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::macros::{
-    py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
+    plot_accessor, py_getters, py_py_getters, serde_getters, tabular_methods, wire_methods,
 };
 use finstack_quant_valuations::instruments::fixed_income::structured_credit::TrancheCashflows;
 
@@ -19,6 +19,12 @@ pub struct PyTrancheCashflows {
     /// Inner canonical Rust cashflows.
     pub(crate) inner: TrancheCashflows,
 }
+
+plot_accessor!(
+    PyTrancheCashflows,
+    "TrancheCashflows",
+    module = "finstack_quant.valuations.instruments._structured_credit.tranche_cashflows"
+);
 
 wire_methods!(
     PyTrancheCashflows,

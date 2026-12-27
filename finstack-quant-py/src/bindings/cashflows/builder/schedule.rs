@@ -20,7 +20,7 @@ use crate::bindings::dataframe_utils::{
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{date_money_to_py, decimal_from_any};
 use crate::bindings::json_bridge::py_to_serde;
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::{plot_accessor, py_getters, wire_methods};
 use crate::errors::{core_to_py, serde_json_to_py};
 
 use super::orchestrator::PyCashFlowBuilder;
@@ -116,6 +116,12 @@ impl PyCashFlowSchedule {
         Self { inner }
     }
 }
+
+plot_accessor!(
+    PyCashFlowSchedule,
+    "CashFlowSchedule",
+    module = "finstack_quant.cashflows.builder._schedule"
+);
 
 wire_methods!(
     PyCashFlowSchedule,

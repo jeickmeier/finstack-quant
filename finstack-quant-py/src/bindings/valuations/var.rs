@@ -78,6 +78,12 @@ pub(crate) struct PyVarResult {
     pub(crate) inner: VarResult,
 }
 
+crate::bindings::macros::plot_accessor!(
+    PyVarResult,
+    "VarResult",
+    module = "finstack_quant.valuations._var"
+);
+
 crate::bindings::macros::wire_methods!(
     PyVarResult,
     VarResult,

@@ -99,11 +99,11 @@ def test_cashflow_profile_requires_native_currency_and_preserves_payment_dates()
     envelope = InstrumentCashflowEnvelope.from_json(json.dumps(fixture["envelope"]))
     ax = Figure().subplots()
     with pytest.raises(ValueError, match=r"EUR.*USD"):
-        plots.cashflow_profile(envelope, ax=ax)
+        envelope.plot(ax=ax)
     with pytest.raises(ValueError, match="matching"):
-        plots.cashflow_profile(envelope, kind="fee", currency="USD", ax=ax)
+        envelope.plot(kind="fee", currency="USD", ax=ax)
     assert not ax.has_data()
-    plots.cashflow_profile(envelope, currency="EUR", kind="fixed", ax=ax)
+    envelope.plot(currency="EUR", kind="fixed", ax=ax)
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [date(2026, 1, 15)])
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [10.0])
 
@@ -115,15 +115,15 @@ def test_schedule_and_sculpting_use_distinct_economic_dates(case: str) -> None:
     data = result.to_arrow().to_dict()
     fig = Figure(figsize=(12, 7))
     (cash, principal), (service, coverage) = fig.subplots(2, 2)
-    plots.cashflow_profile(result.schedule, ax=cash)
+    result.schedule.plot(ax=cash)
     assert "Pik" not in cash.get_legend_handles_labels()[1]
     balance = result.schedule.outstanding_by_date()
-    plots.outstanding_balance(result.schedule, ax=principal)
+    result.schedule.plot.outstanding_balance(ax=principal)
     assert principal.lines[0].get_drawstyle() == "steps-post"
     np.testing.assert_array_equal(principal.lines[0].get_xdata(), [day for day, _ in balance])
     np.testing.assert_array_equal(principal.lines[0].get_ydata(), [m.amount for _, m in balance])
-    plots.debt_service(result, ax=service)
-    plots.debt_service(result, coverage=True, ax=coverage)
+    result.plot(ax=service)
+    result.plot(coverage=True, ax=coverage)
     for panel, fields in [(service, ("cfads", "total_debt_service")), (coverage, ("actual_dscr", "target_dscr"))]:
         for line, key in zip(panel.lines, fields, strict=True):
             np.testing.assert_array_equal(line.get_xdata(), data["accrual_end"])
@@ -191,13 +191,13 @@ def test_scenario_distribution_uses_portfolio_thresholds_without_return_formatti
         '{"var": -8.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 4.0],'
         ' "num_scenarios": 2, "confidence_level": 0.75, "tail_mass": 0.5}'
     )
-    ax = plots.pnl_distribution(risk, currency="CAD", bins=2, ax=Figure().subplots())
+    ax = risk.plot(currency="CAD", bins=2, ax=Figure().subplots())
     assert [p.get_height() for p in ax.patches if isinstance(p, Rectangle)] == [1, 1]
     assert [np.asarray(line.get_xdata())[0] for line in ax.lines] == [risk.var, risk.expected_shortfall]
     assert ax.get_xlabel() == "P&L (CAD)"
     assert not isinstance(ax.xaxis.get_major_formatter(), PercentFormatter)
     with pytest.raises(ValueError, match="positive integer"):
-        plots.pnl_distribution(risk, currency="CAD", bins=0, ax=ax)
+        risk.plot(currency="CAD", bins=0, ax=ax)
 
 
 def test_parallel_cs01_uses_scalar_once_and_preserves_sign(value: ValuationResult) -> None:
@@ -252,6 +252,6 @@ def test_outstanding_balance_starts_from_the_balance_drawn_before_the_first_even
         "ending_balance": 7_000_000.0,
     }
     envelope = InstrumentCashflowEnvelope.from_json(json.dumps({**fixture, "flows": [interest, draw]}))
-    ax = plots.outstanding_balance(envelope, ax=Figure().subplots())
+    ax = envelope.plot.outstanding_balance(ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [date(2025, 1, 15), date(2025, 4, 15)])
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), [4_000_000.0, 7_000_000.0])

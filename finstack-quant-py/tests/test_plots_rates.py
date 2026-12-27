@@ -27,7 +27,6 @@ from finstack_quant.core.market_data import (
 )
 from finstack_quant.core.money import Money
 from finstack_quant.models.volatility import materialize_cube_expiry_slice
-from finstack_quant.reporting import plots
 from finstack_quant.valuations.instruments import (
     Bond,
     FxForward,
@@ -61,7 +60,7 @@ def test_fx_reconciliation_uses_signed_translated_pvs(market: MarketContext) -> 
     figure = Figure()
     for instrument, ax in zip((FxForward.example(), FxSwap.example()), figure.subplots(1, 2), strict=True):
         result = instrument_cashflows(instrument, market, _DAY, "discounting")
-        assert plots.cashflow_pv_bridge(result, ax=ax) is ax
+        assert result.plot.pv_bridge(ax=ax) is ax
         payments = result.flows
         assert payments[0]["currency"] == "EUR"
         assert payments[0]["pv"] != float(payments[0]["native_pv"]["amount"])
@@ -79,7 +78,7 @@ def test_bridge_preserves_recoveries_and_rejects_a_failed_reconciliation(market:
     bond = bond.to_builder().credit_curve_id("ISSUER").build()
     result = instrument_cashflows(bond, market, _DAY, "hazard_rate")
     full, failed = Figure().subplots(1, 2)
-    plots.cashflow_pv_bridge(result, ax=full)
+    result.plot.pv_bridge(ax=full)
     assert result.flows[0]["native_pv"] is None  # Excluded issue-date funding.
     assert len(full.patches) == len(result.flows[1:]) + len(result.recovery) + 1
     assert full.patches[0].get_height() == result.recovery[0]["pv"]
@@ -87,7 +86,7 @@ def test_bridge_preserves_recoveries_and_rejects_a_failed_reconciliation(market:
     payload = json.loads(result.to_json())
     payload["reconciles_with_base_value"] = False
     with pytest.raises(ValueError, match="does not reconcile"):
-        plots.cashflow_pv_bridge(InstrumentCashflowEnvelope.from_json(json.dumps(payload)), ax=failed)
+        InstrumentCashflowEnvelope.from_json(json.dumps(payload)).plot.pv_bridge(ax=failed)
     assert not failed.has_data()
 
 
@@ -95,9 +94,9 @@ def test_leg_pv_preserves_each_payment_across_currencies_and_kinds(market: Marke
     swap, xccy, missing = Figure().subplots(1, 3)
     fixed_float = instrument_cashflows(InterestRateSwap.example(), market, _DAY, "discounting")
     floating = instrument_cashflows(XccySwap.example(), market, _DAY, "discounting")
-    assert plots.leg_pv(fixed_float, ax=swap) is swap
+    assert fixed_float.plot.leg_pv(ax=swap) is swap
     assert {line.get_label() for line in swap.lines[1:]} == {"USD · fixed", "USD · floating"}
-    plots.leg_pv(floating, kind="floating", ax=xccy)
+    floating.plot.leg_pv(kind="floating", ax=xccy)
     series = {line.get_label(): line for line in xccy.lines[1:]}
     assert set(series) == {"EUR · floating", "USD · floating"}
     assert xccy.get_ylabel() == "Payment PV (USD)"
@@ -107,9 +106,9 @@ def test_leg_pv_preserves_each_payment_across_currencies_and_kinds(market: Marke
         np.testing.assert_array_equal(line.get_ydata(), [row["pv"] for row in rows])
         np.testing.assert_array_equal(line.get_xdata(), np.array([row["date"] for row in rows], dtype="datetime64[D]"))
     with pytest.raises(ValueError, match="No priced payments"):
-        plots.leg_pv(floating, kind="fixed", ax=missing)
+        floating.plot.leg_pv(kind="fixed", ax=missing)
     with pytest.raises(ValueError, match="inflation index ratio"):
-        plots.inflation_index_ratio(fixed_float, ax=missing)
+        fixed_float.plot.inflation_index_ratio(ax=missing)
     assert not missing.has_data()
 
 
@@ -124,7 +123,7 @@ def test_inflation_ratio_keeps_the_coupon_and_principal_on_maturity(market: Mark
     bond = InflationLinkedBond.example().to_builder().deflation_protection("none").build()
     result = instrument_cashflows(bond, market, _DAY, "discounting")
     ax = Figure().subplots()
-    assert plots.inflation_index_ratio(result, ax=ax) is ax
+    assert result.plot.inflation_index_ratio(ax=ax) is ax
     line = ax.lines[-1]
     dates = np.asarray(line.get_xdata())
     assert dates[-1] == dates[-2]

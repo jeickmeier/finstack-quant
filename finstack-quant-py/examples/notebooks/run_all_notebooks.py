@@ -27,7 +27,7 @@ from traitlets.config import Config
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
 
 # Public charts that no notebook draws yet. A full run fails if this set is out of date.
-CHARTS_WITHOUT_EXAMPLE = {"ValuationResult.plot.cs01"}
+CHARTS_WITHOUT_EXAMPLE = {"CashFlowSchedule.plot.buckets", "ValuationResult.plot.cs01"}
 
 # Runs in the kernel. Logs the first start of each function under finstack_quant/reporting.
 _CHART_RECORDER = """
