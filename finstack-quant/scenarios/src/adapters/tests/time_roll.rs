@@ -3,7 +3,8 @@ use super::*;
 fn roll(ctx: &mut ExecutionContext, period: &str, mode: TimeRollMode) -> Result<RollForwardReport> {
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
-    apply_time_roll_forward(ctx, period, mode, &[], &provider)
+    let options = finstack_quant_valuations::instruments::PricingOptions::default();
+    apply_time_roll_forward(ctx, period, mode, &[], &provider, &options, None)
 }
 use crate::TimeRollMode;
 use crate::engine::ExecutionContext;
@@ -13,11 +14,10 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_statements::types::FinancialModelSpec;
+use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
 use time::Month;
 use time::macros::date;
 
@@ -64,15 +64,14 @@ fn fixing_projection_failure_leaves_market_and_date_unchanged() {
     };
     let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays)
         .expect_err("fixing projection must fail before committing the roll");
-    assert!(matches!(error, crate::Error::Validation(_)));
-    let message = error.to_string();
-    for detail in [
-        "pre-roll fixing projection",
-        "FRN-USD-SOFR-5Y",
-        "USD-SOFR-3M",
-    ] {
-        assert!(message.contains(detail), "{message}");
-    }
+    assert!(
+        matches!(
+            error,
+            crate::Error::Core(finstack_quant_core::Error::Validation(ref msg))
+                if msg.contains("USD-SOFR-3M") && msg.contains("FIXING:USD-SOFR-3M")
+        ),
+        "expected unwrapped Core::Validation for FIXING:USD-SOFR-3M, got: {error:?}"
+    );
     assert_eq!(ctx.as_of, origin);
     assert_eq!(
         serde_json::to_value(
@@ -118,12 +117,15 @@ fn cashflow_failure_excludes_instrument_from_carry() {
     let rolled = market.condition(end).expect("condition");
     let provider =
         finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
+    let pricing_options = PricingOptions::default();
     let markets = RollMarkets {
         opening: &market,
         projected: &market,
         rolled: &rolled,
         hazard_rolls: &[],
         provider: &provider,
+        pricing_options: &pricing_options,
+        capped_cache: Mutex::new(FxHashMap::default()),
     };
     let (instrument_carry, total_carry, failed_instruments) =
         calculate_instrument_pnl(&instruments, &markets, start, end);
@@ -161,116 +163,6 @@ fn roll_forward_report_keeps_only_live_fields() {
         6
     );
     assert_eq!(report.days, 31);
-}
-
-#[test]
-fn apply_time_roll_forward_reports_bond_carry() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid base date");
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("valid discount curve");
-
-    let mut market = MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("BOND1".into())
-            .notional(Money::from((100_i64, Currency::USD)))
-            .issue_date(base_date)
-            .maturity(time::macros::date!(2027 - 01 - 01))
-            .cashflow_spec(
-                CashflowSpec::fixed(0.05, Tenor::annual(), DayCount::Thirty360)
-                    .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new())
-            .build()
-            .expect("valid bond"),
-    )];
-
-    let pv_base = instruments
-        .first()
-        .expect("bond instrument")
-        .as_ref()
-        .value(&market, base_date)
-        .expect("pv at base as_of before roll")
-        .amount();
-
-    // 2025-01-01 + 1M lands on Saturday 2025-02-01; ModifiedFollowing under
-    // the weekends-only fallback carries it to Monday 2025-02-03.
-    let expected_date = time::macros::date!(2025 - 02 - 03);
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: Some(&mut instruments),
-        calendar: None,
-        as_of: base_date,
-    };
-
-    let report = roll(&mut ctx, "1M", TimeRollMode::BusinessDays).expect("time roll succeeds");
-    assert_eq!(ctx.as_of, expected_date);
-    assert_eq!(report.new_date, expected_date);
-    assert_eq!(report.days, 33);
-    assert!(
-        !report.instrument_carry.is_empty(),
-        "expected instrument carry to be populated"
-    );
-
-    let bond_carry = report
-        .instrument_carry
-        .iter()
-        .find(|(id, _)| id == "BOND1")
-        .expect("BOND1 should have carry entry");
-    assert_eq!(
-        bond_carry.1.currency(),
-        Currency::USD,
-        "bond carry is in the bond's PV currency"
-    );
-    assert!(
-        report.total_carry.get(&Currency::USD).is_some(),
-        "total carry should have USD entry"
-    );
-
-    let rolled = instruments
-        .first()
-        .expect("bond instrument")
-        .as_ref()
-        .price_with_metrics(
-            &market,
-            report.new_date,
-            &[MetricId::Theta],
-            PricingOptions::default(),
-        )
-        .expect("metrics at rolled as_of");
-    // Independent discounted 5 and 105 USD cash flows at 1y and 2y under
-    // Hagan-West (cubic log discounts here), conditioned on calendar day 33.
-    // No intervening cash. Tolerance covers floating-point discounting.
-    assert!((pv_base - 105.68995841315838).abs() < 1e-10);
-    assert!((rolled.value.amount() - 105.88215057954622).abs() < 1e-10);
-    assert!((rolled.measures["theta"] - 0.005829996716286701).abs() < 1e-10);
-    assert!(report.failed_instruments.is_empty());
-    assert_eq!(report.instrument_carry.len(), 1);
-    assert!((bond_carry.1.amount() - 0.19219216638784076).abs() < 1e-10);
-    assert!((report.total_carry[&Currency::USD].amount() - 0.19219216638784076).abs() < 1e-10);
 }
 
 /// Realized-forward theta: carry uses PV on the rolled market at t1,
@@ -370,11 +262,7 @@ fn roll_dates(base_date: Date, period: &str, mode: TimeRollMode) -> (Date, i64) 
 fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
     use finstack_quant_core::market_data::context::MarketContextState;
 
-    for mode in [
-        TimeRollMode::Approximate,
-        TimeRollMode::CalendarDays,
-        TimeRollMode::BusinessDays,
-    ] {
+    for mode in [TimeRollMode::CalendarDays, TimeRollMode::BusinessDays] {
         let mut market = MarketContext::new();
         let before = serde_json::to_value(
             MarketContextState::try_from(&market).expect("coherent market snapshot"),
@@ -399,19 +287,6 @@ fn time_roll_rejects_out_of_range_dates_without_mutating_context() {
             before
         );
     }
-}
-
-#[test]
-fn approximate_mode_preserves_core_month_rounding() {
-    let base_date = date!(2025 - 01 - 01);
-    assert_eq!(
-        roll_dates(base_date, "6M", TimeRollMode::Approximate).1,
-        183
-    );
-    assert_eq!(
-        roll_dates(base_date, "12M", TimeRollMode::Approximate).1,
-        365
-    );
 }
 
 /// `BusinessDays` must not silently degrade into `CalendarDays`.
@@ -531,4 +406,177 @@ fn apply_time_roll_forward_realizes_discount_forwards() {
             "{remaining}: {actual} vs {expected}"
         );
     }
+}
+
+#[derive(Clone)]
+struct UnregisteredBondWrapper {
+    bond: Bond,
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for UnregisteredBondWrapper {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.bond.raw_cashflow_schedule(market, as_of)
+    }
+}
+
+impl Instrument for UnregisteredBondWrapper {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        self.bond.includes_valuation_date_cashflows()
+    }
+    fn id(&self) -> &str {
+        self.bond.id()
+    }
+    fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
+        self.bond.key()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+    fn attributes(&self) -> &Attributes {
+        self.bond.attributes()
+    }
+    fn attributes_mut(&mut self) -> &mut Attributes {
+        self.bond.attributes_mut()
+    }
+    fn clone_box(&self) -> Box<dyn Instrument> {
+        Box::new(self.clone())
+    }
+    fn base_value(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        self.bond.base_value(market, as_of)
+    }
+    fn market_dependencies(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
+    {
+        self.bond.market_dependencies()
+    }
+}
+
+#[test]
+fn custom_unregistered_instrument_computes_carry() {
+    let base_date = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("valid discount curve");
+    let mut market = MarketContext::new()
+        .insert(curve)
+        .expect("insert market curve");
+    let bond = Bond::builder()
+        .id("BOND1".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(base_date)
+        .maturity(date!(2027 - 01 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.05, Tenor::annual(), DayCount::Thirty360)
+                .expect("finite test coupon"),
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+        .credit_curve_id_opt(None)
+        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .attributes(Attributes::new())
+        .build()
+        .expect("valid bond");
+    let wrapper = UnregisteredBondWrapper { bond };
+    assert!(std::ptr::eq(wrapper.family(), Family::unregistered()));
+    assert!(matches!(
+        wrapper.price_with_metrics(&market, base_date, &[], PricingOptions::default()),
+        Err(PricingError::UnknownPricer { .. })
+    ));
+
+    let expected_carry = 0.18053327502791205;
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(wrapper)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: base_date,
+    };
+    let report = roll(&mut ctx, "1M", TimeRollMode::CalendarDays).expect("time roll succeeds");
+    assert!(
+        report.failed_instruments.is_empty(),
+        "unexpected failures: {:?}",
+        report.failed_instruments
+    );
+    assert_eq!(report.instrument_carry.len(), 1);
+    assert_eq!(report.instrument_carry[0].0, "BOND1");
+    assert!((report.instrument_carry[0].1.amount() - expected_carry).abs() < 1e-10);
+    let total_usd = report
+        .total_carry
+        .get(&Currency::USD)
+        .expect("USD carry")
+        .amount();
+    assert!((total_usd - expected_carry).abs() < 1e-10);
+}
+
+#[test]
+fn missing_projection_curve_preserves_not_found_error() {
+    use finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams;
+
+    let origin = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(origin)
+        .knots([(0.0, 1.0), (2.0, 0.96)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
+    let mut market = MarketContext::new()
+        .insert(curve)
+        .expect("insert discount curve");
+    let frn = Bond::floating(FloatingBondParams {
+        id: "FRN-UNSEASONED".into(),
+        notional: Money::from((100_i64, Currency::USD)),
+        forward_curve_id: "USD-SOFR-3M".into(),
+        spread_bp: finstack_quant_core::decimal::parse_decimal("100").expect("spread"),
+        issue_date: date!(2025 - 01 - 15),
+        maturity: date!(2027 - 01 - 01),
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        quote_compounding: finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ),
+        discount_curve_id: "USD-OIS".into(),
+    })
+    .expect("unseasoned FRN");
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(frn)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: origin,
+    };
+    let error = roll(&mut ctx, "6M", TimeRollMode::CalendarDays)
+        .expect_err("missing projection curve must fail");
+    assert!(
+        matches!(
+            error,
+            crate::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::NotFound { ref id }
+            )) if id == "forward curve 'USD-SOFR-3M' for USD-SOFR-3M reset on 2025-01-13"
+        ),
+        "expected NotFound for USD-SOFR-3M, got: {error:?}"
+    );
+    assert_eq!(error.kind(), finstack_quant_core::ErrorKind::NotFound);
 }

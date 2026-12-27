@@ -90,8 +90,7 @@ pub enum TenorMatchMode {
 /// Use [`TimeRollMode::BusinessDays`] when the scenario should respect holiday
 /// calendars and business-day adjustment rules. Use
 /// [`TimeRollMode::CalendarDays`] when the tenor should be added without a
-/// business-day adjustment. [`TimeRollMode::Approximate`] uses fixed day-count
-/// approximations aligned with the internal period-to-day conversion.
+/// business-day adjustment.
 ///
 /// # Reported day counts are always calendar days
 ///
@@ -101,18 +100,6 @@ pub enum TenorMatchMode {
 /// roll whose target is carried from a Saturday to the following Monday reports
 /// 33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F
 /// annualization depends on this.
-///
-/// # Non-additivity of `Approximate`
-///
-/// [`TimeRollMode::Approximate`] is **not additive across composed rolls**.
-/// Month periods round `months * 365 / 12` independently for each operation.
-/// For example, `6M`
-/// resolves to 183 days, so two `6M` approximate rolls produce 366 days while
-/// one `12M` or `1Y` roll resolves to 365 days. For chained horizons or
-/// scenario composition prefer
-/// [`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which
-/// both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
-/// additive modulo the chosen business-day convention.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, schemars::JsonSchema,
 )]
@@ -131,11 +118,6 @@ pub enum TimeRollMode {
     BusinessDays,
     /// Pure calendar-day addition (no business-day adjustment even if a calendar exists).
     CalendarDays,
-    /// Explicit approximate mode using fixed day counts and rounded `365 / 12` months.
-    ///
-    /// See the enum-level "Non-additivity" note: composed rolls in this mode
-    /// do not commute with calendar arithmetic (`6M + 6M = 366d != 1Y`).
-    Approximate,
 }
 
 /// Configuration for rate binding between curves and statement nodes.
@@ -227,7 +209,8 @@ impl RateBindingSpec {
     ///
     /// This standalone check is also used by [`OperationSpec::validate`] so
     /// callers validating a binding before embedding it receive identical
-    /// tenor and day-count diagnostics.
+    /// identifier and tenor diagnostics (`day_count` is validated at decode time
+    /// by serde).
     ///
     /// # Errors
     ///

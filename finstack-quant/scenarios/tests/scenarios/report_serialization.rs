@@ -44,3 +44,23 @@ fn test_roll_forward_report_roundtrip() {
         failed_instruments: vec![("LOAN_B".to_string(), "missing carry inputs".to_string())],
     });
 }
+
+#[test]
+fn test_roll_forward_report_rejects_unknown_fields() {
+    let mut value = serde_json::to_value(RollForwardReport {
+        old_date: date!(2025 - 01 - 01),
+        new_date: date!(2025 - 02 - 01),
+        days: 31,
+        instrument_carry: vec![],
+        total_carry: IndexMap::new(),
+        failed_instruments: vec![],
+    })
+    .expect("serialization should succeed");
+    value
+        .as_object_mut()
+        .expect("object")
+        .insert("unexpected".into(), serde_json::json!(1));
+    let err = serde_json::from_value::<RollForwardReport>(value)
+        .expect_err("unknown field must be rejected");
+    assert!(err.to_string().contains("unexpected"), "{err}");
+}

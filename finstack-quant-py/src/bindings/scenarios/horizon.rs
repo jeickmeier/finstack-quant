@@ -40,16 +40,11 @@ pub(crate) fn compute_horizon_return<'py>(
     // Run analysis with the GIL released: horizon attribution revalues the
     // instrument multiple times (potentially rayon-parallel) and can run for
     // seconds on large books.
-    enum HorizonComputeError {
-        Core(finstack_quant_core::Error),
-        Scenario(finstack_quant_scenarios::Error),
-    }
-
     let result = py
         .detach(|| {
             let boxed = instrument
                 .into_parsed(None, None)
-                .map_err(HorizonComputeError::Core)?;
+                .map_err(finstack_quant_scenarios::Error::from)?;
             let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
                 Arc::from(boxed.into_boxed());
             finstack_quant_scenarios::compute_horizon_return(
@@ -61,12 +56,8 @@ pub(crate) fn compute_horizon_return<'py>(
                 config,
                 calendar_id,
             )
-            .map_err(HorizonComputeError::Scenario)
         })
-        .map_err(|error| match error {
-            HorizonComputeError::Core(err) => core_to_py(err),
-            HorizonComputeError::Scenario(err) => scenarios_to_py(err),
-        })?;
+        .map_err(scenarios_to_py)?;
 
     Ok(PyHorizonResult { inner: result })
 }
@@ -198,6 +189,18 @@ wire_methods!(
     module = "finstack_quant.scenarios._horizon"
 );
 
+impl PyHorizonBreakeven {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
+    }
+}
+
+tabular_methods!(
+    PyHorizonBreakeven,
+    "HorizonBreakeven",
+    module = "finstack_quant.scenarios._horizon"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "horizon_breakeven")]
 #[pyfunction]
 #[pyo3(signature = (instrument, market, as_of, scenario, shift, config = None, calendar_id = None))]
@@ -215,14 +218,12 @@ pub(crate) fn horizon_breakeven<'py>(
     let date = crate::bindings::date_utils::py_to_date(as_of)?;
     let config = config.map(|config| config.inner.clone());
     let (market, scenario, shift) = (&market.inner, &scenario.inner, &shift.inner);
-    let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-        std::sync::Arc::from(
-            instrument
-                .into_parsed(None, None)
-                .map_err(core_to_py)?
-                .into_boxed(),
-        );
     py.detach(|| {
+        let boxed = instrument
+            .into_parsed(None, None)
+            .map_err(finstack_quant_scenarios::Error::from)?;
+        let instrument: std::sync::Arc<dyn finstack_quant_valuations::instruments::Instrument> =
+            std::sync::Arc::from(boxed.into_boxed());
         finstack_quant_scenarios::horizon_breakeven(
             &instrument,
             market,

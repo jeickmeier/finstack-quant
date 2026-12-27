@@ -106,7 +106,7 @@ are tracked separately from performance measurements.
 | `inflation_pricing` | `rates` | Inflation swaps and inflation cap/floor PV |
 | `inflation_linked_bond_pricing` | `fixed-income` | Inflation-linked bond (TIPS) PV, real yield/duration, and metrics |
 | `commodity_pricing` | `exotics` | Forwards/swaps, Black-76 options/swaptions, arithmetic moment-matching and geometric Asian pricing, and Kirk spread approximation |
-| `bucketed_risk` | umbrella | Bond/swap parallel and bucketed DV01, CDS parallel and bucketed CS01, and combined metrics |
+| `bucketed_risk` | umbrella | Bond/swap parallel and bucketed DV01, CDS parallel and bucketed CS01, historical credit quote replay (`10bp` cached/fresh), and combined metrics |
 | `metrics` | `fixed-income` | Bond metric packages, requested-metric scaling, and sequential metrics across five bonds |
 | `fx_pricing` | `fx` | FX spot, forward, swap, NDF, vanilla option PV, and option Greeks |
 | `fx_exotics_pricing` | `fx` | Analytical barriers/touch/digital/quanto options and variance-swap replication |

@@ -2115,7 +2115,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Shock asset correlation for structured credit instruments.\n\nApplies a parallel shift to asset correlation parameters. For flat\ncorrelation structures, this bumps the single asset correlation. For\nsectored structures, it bumps both intra-sector and inter-sector\ncorrelations (inter-sector at half the rate).\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02)\n\n# Clamping\nAsset correlation is clamped to [0, 0.99] after the shock.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::AssetCorrelationPts {\n    delta_pts: 0.02, // +0.02 decimal correlation\n};\n```",
+          "description": "Shock asset correlation for structured credit instruments.\n\nApplies a parallel shift to asset correlation parameters without\nclamping. For flat correlation structures, shifts `asset_correlation`\nwithin `[0, 0.99]`. For sectored structures, shifts both `intra_sector`\nand `inter_sector` by the full `delta_pts` (preserving their spread and\nenforcing `0 <= inter_sector <= intra_sector <= 0.99`). For matrix\nstructures, shifts all off-diagonal entries by `delta_pts` within\n`[-0.99, 0.99]` and validates positive semidefiniteness. A `delta_pts`\nof `0.0` validates the existing structure and leaves it unchanged.\n\n# Arguments\n- `delta_pts`: Additive shock in decimal correlation (`0.02` = +0.02).\n\n# Errors\nOut-of-range, non-finite, inverted sectored (`inter_sector > intra_sector`),\nor non-PSD results are rejected with a validation error rather than clamped.\n\n# Example\n```rust\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::AssetCorrelationPts {\n    delta_pts: 0.02, // +0.02 decimal correlation\n};\n```",
           "properties": {
             "delta_pts": {
               "description": "Additive shock in decimal correlation (`0.02` = +0.02).",
@@ -2323,11 +2323,11 @@
         },
         {
           "additionalProperties": false,
-          "description": "Roll the valuation horizon forward before any later scenario operations run.\n\n`period` uses tenor-style strings such as `\"1D\"`, `\"1W\"`, `\"1M\"`, and\n`\"1Y\"`. [`TimeRollMode`] controls whether the roll uses business-day-aware\ndate arithmetic, pure calendar arithmetic, or fixed approximate day counts.\n\nThis operation is handled in phase 0 of\n[`crate::ScenarioEngine::apply`], before market or statement\nshocks. If `apply_shocks` is `false`, the engine stops after the time roll\nand returns an [`crate::engine::ApplicationReport`] without applying the\nremaining operations in the scenario.\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, TimeRollMode};\n\nlet op = OperationSpec::TimeRollForward {\n    period: \"1M\".into(),\n    apply_shocks: true,\n    roll_mode: TimeRollMode::BusinessDays,\n};\n```",
+          "description": "Roll the valuation horizon forward before any later scenario operations run.\n\n`period` uses tenor-style strings such as `\"1D\"`, `\"1W\"`, `\"1M\"`, and\n`\"1Y\"`. [`TimeRollMode`] controls whether the roll uses business-day-aware\ndate arithmetic or pure calendar arithmetic.\n\nThis operation is handled in phase 0 of\n[`crate::ScenarioEngine::apply`], before market or statement\nshocks. If `apply_shocks` is `false`, this must be the sole operation in\nthe scenario; the engine returns an [`crate::engine::ApplicationReport`]\nimmediately after the time roll.\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, TimeRollMode};\n\nlet op = OperationSpec::TimeRollForward {\n    period: \"1M\".into(),\n    apply_shocks: true,\n    roll_mode: TimeRollMode::BusinessDays,\n};\n```",
           "properties": {
             "apply_shocks": {
               "default": true,
-              "description": "Whether to continue applying the remaining scenario operations after the roll.\n\nWhen `false`, [`crate::ScenarioEngine::apply`] returns\nimmediately after the roll-forward step.",
+              "description": "Whether to continue applying scenario shocks after the roll.\n\nWhen `false`, this operation must be the sole operation in the\nscenario and [`crate::ScenarioEngine::apply`] returns immediately\nafter the roll-forward step.",
               "type": "boolean"
             },
             "kind": {
@@ -2676,7 +2676,7 @@
       ]
     },
     "TimeRollMode": {
-      "description": "Controls how time roll-forward periods are interpreted.\n\nUse [`TimeRollMode::BusinessDays`] when the scenario should respect holiday\ncalendars and business-day adjustment rules. Use\n[`TimeRollMode::CalendarDays`] when the tenor should be added without a\nbusiness-day adjustment. [`TimeRollMode::Approximate`] uses fixed day-count\napproximations aligned with the internal period-to-day conversion.\n\n# Reported day counts are always calendar days\n\nEvery mode reports `RollForwardReport::days` (and `HorizonResult::horizon_days`)\nas the *calendar-day* span between the old and new as-of dates. `BusinessDays`\nadjusts the **target date**, not the unit of the count: a `1M` business-day\nroll whose target is carried from a Saturday to the following Monday reports\n33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F\nannualization depends on this.\n\n# Non-additivity of `Approximate`\n\n[`TimeRollMode::Approximate`] is **not additive across composed rolls**.\nMonth periods round `months * 365 / 12` independently for each operation.\nFor example, `6M`\nresolves to 183 days, so two `6M` approximate rolls produce 366 days while\none `12M` or `1Y` roll resolves to 365 days. For chained horizons or\nscenario composition prefer\n[`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which\nboth resolve the target date via [`finstack_quant_core::dates::Tenor`] and are\nadditive modulo the chosen business-day convention.",
+      "description": "Controls how time roll-forward periods are interpreted.\n\nUse [`TimeRollMode::BusinessDays`] when the scenario should respect holiday\ncalendars and business-day adjustment rules. Use\n[`TimeRollMode::CalendarDays`] when the tenor should be added without a\nbusiness-day adjustment.\n\n# Reported day counts are always calendar days\n\nEvery mode reports `RollForwardReport::days` (and `HorizonResult::horizon_days`)\nas the *calendar-day* span between the old and new as-of dates. `BusinessDays`\nadjusts the **target date**, not the unit of the count: a `1M` business-day\nroll whose target is carried from a Saturday to the following Monday reports\n33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F\nannualization depends on this.",
       "oneOf": [
         {
           "const": "business_days",
@@ -2686,11 +2686,6 @@
         {
           "const": "calendar_days",
           "description": "Pure calendar-day addition (no business-day adjustment even if a calendar exists).",
-          "type": "string"
-        },
-        {
-          "const": "approximate",
-          "description": "Explicit approximate mode using fixed day counts and rounded `365 / 12` months.\n\nSee the enum-level \"Non-additivity\" note: composed rolls in this mode\ndo not commute with calendar arithmetic (`6M + 6M = 366d != 1Y`).",
           "type": "string"
         }
       ]

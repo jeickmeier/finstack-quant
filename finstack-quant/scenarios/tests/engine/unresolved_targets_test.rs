@@ -151,6 +151,7 @@ fn instrument_type_filter_matching_nothing_is_unresolved() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert_eq!(warnings[0]["kind"], "unresolved_target");
     assert_eq!(warnings[0]["target_kind"], "instrument_types");
+    assert_eq!(warnings[0]["target"], "credit_default_swap");
 }
 
 /// A curve shock followed by a forecast shock on a missing node errors, and
@@ -183,7 +184,10 @@ fn unknown_statement_node_errors_before_the_market_changes() {
             &mut ctx,
         )
         .expect_err("a missing statement node is an error");
-    assert!(error.to_string().contains("Revenue"), "{error}");
+    assert!(
+        matches!(&error, finstack_quant_scenarios::Error::NodeNotFound { node_id } if node_id == "Revenue"),
+        "{error:?}"
+    );
     let df = market
         .get_discount("USD-OIS")
         .expect("curve")
@@ -219,7 +223,10 @@ fn rate_binding_to_missing_curve_errors() {
             &mut ctx,
         )
         .expect_err("a binding to a missing curve is an error");
-    assert!(error.to_string().contains("EUR-OIS"), "{error}");
+    assert!(
+        matches!(&error, finstack_quant_scenarios::Error::MarketDataNotFound { id } if id == "EUR-OIS"),
+        "{error:?}"
+    );
     assert_eq!(model.get_node("Rate").expect("node").values, before);
 }
 
@@ -235,7 +242,7 @@ fn statement_op_without_model_errors_before_the_market_changes() {
         calendar: None,
         as_of: as_of(),
     };
-    ScenarioEngine::default()
+    let error = ScenarioEngine::default()
         .apply(
             &spec(vec![
                 OperationSpec::CurveParallelBp {
@@ -252,6 +259,13 @@ fn statement_op_without_model_errors_before_the_market_changes() {
             &mut ctx,
         )
         .expect_err("a statement op needs a model");
+    assert!(
+        matches!(
+            error,
+            finstack_quant_scenarios::Error::MissingStatementModel { .. }
+        ),
+        "{error:?}"
+    );
     let df = market
         .get_discount("USD-OIS")
         .expect("curve")
@@ -272,5 +286,9 @@ fn padded_rate_binding_tenor_fails_validation() {
         compounding: Compounding::Continuous,
         day_count: None,
     };
-    assert!(binding.validate().is_err(), "' 1Y' must be rejected");
+    let error = binding.validate().expect_err("' 1Y' must be rejected");
+    assert!(
+        matches!(error, finstack_quant_scenarios::Error::Validation(_)),
+        "{error:?}"
+    );
 }

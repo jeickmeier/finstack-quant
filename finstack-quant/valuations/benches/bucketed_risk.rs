@@ -819,12 +819,82 @@ fn bench_quoted_credit_risk(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_historical_credit_quote_replay(c: &mut Criterion) {
+    use finstack_quant_calibration::{
+        api::{engine, schema::CalibrationEnvelope},
+        recalibration::CachedRecalibrationProvider,
+    };
+    use finstack_quant_valuations::metrics::risk::{
+        MarketScenario, RiskFactorShift, RiskFactorType, apply_market_scenario,
+    };
+
+    fn check_quotes(market: &MarketContext, id: &str, expected: &[f64]) {
+        let hazard = market.get_hazard(id).expect("hazard");
+        let recipe = hazard.hazard_calibration().expect("replay recipe");
+        let inputs = recipe.spread_risk_inputs();
+        assert_eq!(inputs.len(), expected.len());
+        for (input, target) in inputs.iter().zip(expected) {
+            let actual = input.quote["spread_bp"].as_f64().expect("par quote");
+            assert!((actual - target).abs() < 1e-9, "{id} {actual} vs {target}");
+        }
+    }
+
+    let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
+        "../../calibration/examples/market_bootstrap/03_single_name_hazard.json"
+    ))
+    .expect("calibration inputs");
+    let calibrated = engine::calibrate(&envelope).expect("source calibration");
+    let market = MarketContext::try_from(calibrated.result.final_market).expect("market");
+    let hazard = market.get_hazard("ISSUER-A-CDS").expect("hazard");
+    // Example 03 first IMM expiry June 20 2027, 408 ACT/360 days.
+    check_quotes(&market, "ISSUER-A-CDS", &[80., 110., 130., 145., 155.]);
+    let scenario = MarketScenario::new(
+        hazard.base_date(),
+        vec![RiskFactorShift {
+            factor: RiskFactorType::CreditSpread {
+                curve_id: "ISSUER-A-CDS".into(),
+                tenor_years: 1.1333333333333333,
+            },
+            shift: 0.001,
+        }],
+    );
+    let provider = CachedRecalibrationProvider::default();
+    // Prime the persistent provider, verify a cache hit and a fresh provider.
+    for source in [
+        &provider,
+        &provider,
+        &CachedRecalibrationProvider::default(),
+    ] {
+        let shocked =
+            apply_market_scenario(&scenario, &market, Some(source)).expect("exact quote replay");
+        check_quotes(&shocked, "ISSUER-A-CDS", &[90., 110., 130., 145., 155.]);
+    }
+    c.bench_function("historical_credit_quote_replay_10bp/cached_result", |b| {
+        b.iter(|| {
+            black_box(
+                apply_market_scenario(black_box(&scenario), black_box(&market), Some(&provider))
+                    .expect("exact quote replay"),
+            )
+        });
+    });
+    c.bench_function("historical_credit_quote_replay_10bp/fresh_provider", |b| {
+        b.iter(|| {
+            let provider = CachedRecalibrationProvider::default();
+            black_box(
+                apply_market_scenario(black_box(&scenario), black_box(&market), Some(&provider))
+                    .expect("uncached exact quote replay"),
+            )
+        });
+    });
+}
+
 // Criterion Configuration
 
 criterion_group!(
     benches,
     bench_bond_schedule_reuse,
     bench_quoted_credit_risk,
+    bench_historical_credit_quote_replay,
     bench_bond_bucketed_dv01,
     bench_swap_bucketed_dv01,
     bench_bond_bucketed_dv01_by_tenor,

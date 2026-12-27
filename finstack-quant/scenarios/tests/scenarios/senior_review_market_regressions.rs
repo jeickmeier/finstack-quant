@@ -173,7 +173,7 @@ fn absent_base_correlation_targets_do_not_bump_an_unrelated_price() {
         calendar: None,
         as_of: date!(2025 - 01 - 01),
     };
-    ScenarioEngine::default()
+    let err = ScenarioEngine::default()
         .apply(
             &scenario(vec![OperationSpec::BaseCorrParallelPts {
                 surface_id: "COLLISION".into(),
@@ -182,6 +182,15 @@ fn absent_base_correlation_targets_do_not_bump_an_unrelated_price() {
             &mut ctx,
         )
         .expect_err("base-correlation target must exist");
+    assert!(
+        matches!(
+            &err,
+            finstack_quant_scenarios::Error::Core(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::MissingCurve { requested, .. }
+            )) if requested == "COLLISION"
+        ),
+        "{err:?}"
+    );
     assert!(
         market
             .get_price("COLLISION")

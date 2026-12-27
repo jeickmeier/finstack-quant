@@ -263,7 +263,13 @@ fn retarget_rejects_a_blank_target() {
     let template = build_from_template("gfc_2008").unwrap_or_else(|error| panic!("{error}"));
     let bindings = indexmap::IndexMap::from([("USD-SOFR".to_string(), " ".to_string())]);
 
-    assert!(template.retarget(&bindings).is_err());
+    let Err(error) = template.retarget(&bindings) else {
+        panic!("a blank target must be rejected");
+    };
+    assert!(
+        matches!(error, finstack_quant_scenarios::Error::Validation(_)),
+        "{error:?}"
+    );
     // In the credit component the blank lands only on the discount curve.
     let credit = build_template_component("gfc_2008", "gfc_2008_credit")
         .unwrap_or_else(|error| panic!("{error}"));

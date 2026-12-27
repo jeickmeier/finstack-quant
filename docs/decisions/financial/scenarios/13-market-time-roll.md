@@ -102,15 +102,15 @@
 
 ## Observed choice and rationale at the audit revision
 
-Observed choice: horizon market evolution realizes curve forwards and projects crossed coupon observations before advancing curve origins. It is not an unchanged-curve lookup at a later valuation date. A completed roll can be followed by market shocks; `apply_shocks=false` terminates after this roll.
+Observed choice: horizon market evolution realizes curve forwards and projects crossed coupon observations before advancing curve origins. It is not an unchanged-curve lookup at a later valuation date. A completed roll can be followed by market shocks; `apply_shocks=false` is permitted only as the sole operation and terminates immediately after this roll.
 
 ## Date domain and ordered algorithm
 
-Parse the tenor. `CalendarDays` advances actual months/years/days without adjustment. `BusinessDays` advances the tenor then uses **ModifiedFollowing**, supplying the provided calendar or `WEEKENDS_ONLY`; it does not mean counting N business days for a tenor such as `1D`. `Approximate` converts tenor to approximate days and adds that integer. Reject any resolved negative day shift. A zero shift returns an empty carry report without fixing projection, market roll or hazard replay.
+Parse the tenor. `CalendarDays` advances actual months/years/days without adjustment. `BusinessDays` advances the tenor then uses **ModifiedFollowing**, supplying the provided calendar or `WEEKENDS_ONLY`; it does not mean counting N business days for a tenor such as `1D`. Reject any resolved negative day shift. A zero shift returns an empty carry report without fixing projection, market roll or hazard replay.
 
 For an advancing roll:
 
-1. Collect additional `(hazard,discount)` replay targets requested by upcoming solve-to-par ParCDS shocks. Also scan every calibrated hazard curve and read its recipe's `discount_curve_id`; reject missing recipe routing or missing discount data. Deduplicate hazard targets.
+1. Collect additional `(hazard,discount)` replay targets requested by upcoming solve-to-par ParCDS shocks. Also scan every calibrated hazard curve and read its discount curve via `provider.get_hazard_discount_curve_id(hazard)?`, validating through `curves::resolve_discount_curve_id`. Deduplicate hazard targets.
 2. If an inventory is supplied, collect every instrument's canonical pre-roll cashflow schedule. Any schedule failure aborts the roll before committing state. Materialize required coupon observations crossed in `[old_date,new_date]` against the pre-roll market; existing exact-date observations retain priority. Missing/conflicting projections error. This projection is not simulated future fixings.
 3. Call shared `MarketContext::roll_forward(day_shift)` on the projected market. Curve-specific clocks shift knots/base dates and realize forwards: discount curves renormalize by the starting DF, forward curves preserve future forward levels, inflation rebases CPI and price/index curves take spot from the old forward. Shared curve-roll details remain in [core market lifecycle](../core-market/context-lifecycle.md).
 4. Replay each calibrated/requested hazard using its original hazard and original source market, the rolled target market and resolved discount curve, with `TimeRollReplay`. Provider failure aborts before context assignment.

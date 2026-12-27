@@ -5,7 +5,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_scenarios::{ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec};
-use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -13,76 +12,66 @@ use finstack_quant_valuations::pricer::InstrumentType;
 use indexmap::IndexMap;
 use time::Month;
 
+fn test_bond(
+    id: &str,
+    base_date: Date,
+    notional: f64,
+    days: i64,
+    coupon: f64,
+    attributes: Attributes,
+) -> Bond {
+    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
+
+    Bond::builder()
+        .id(id.into())
+        .notional(
+            finstack_quant_core::money::Money::new(notional, Currency::USD)
+                .expect("valid money fixture"),
+        )
+        .issue_date(base_date)
+        .maturity(base_date + time::Duration::days(days))
+        .cashflow_spec(
+            CashflowSpec::fixed(
+                coupon,
+                finstack_quant_core::dates::Tenor::annual(),
+                finstack_quant_core::dates::DayCount::Thirty360,
+            )
+            .expect("finite test coupon"),
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+        .credit_curve_id_opt(None)
+        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .attributes(attributes)
+        .build()
+        .unwrap()
+}
+
 #[test]
 fn test_instrument_type_price_shock_matching() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     // Create test instruments
     let mut instruments: Vec<Box<dyn Instrument>> = vec![
-        Box::new(
-            Bond::builder()
-                .id("BOND1".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(365))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.05,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(Attributes::new())
-                .build()
-                .unwrap(),
-        ),
-        Box::new(
-            Bond::builder()
-                .id("BOND2".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(730))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.04,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(Attributes::new())
-                .build()
-                .unwrap(),
-        ),
+        Box::new(test_bond(
+            "BOND1",
+            base_date,
+            100.0,
+            365,
+            0.05,
+            Attributes::new(),
+        )),
+        Box::new(test_bond(
+            "BOND2",
+            base_date,
+            100.0,
+            730,
+            0.04,
+            Attributes::new(),
+        )),
     ];
 
     let scenario = ScenarioSpec {
@@ -100,7 +89,7 @@ fn test_instrument_type_price_shock_matching() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -122,7 +111,7 @@ fn test_instrument_type_price_shock_matching() {
             );
             let shock = overrides.scenario_price_shock_decimal.unwrap();
             assert!(
-                (shock - (-0.05)).abs() < 1e-6,
+                (shock - (-0.05)).abs() < 1e-12,
                 "Expected -0.05 decimal, got {}",
                 shock
             );
@@ -134,45 +123,17 @@ fn test_instrument_type_price_shock_matching() {
 
 #[test]
 fn test_instrument_type_spread_shock_matching() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("BOND1".into())
-            .notional(
-                finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                    .expect("valid money fixture"),
-            )
-            .issue_date(base_date)
-            .maturity(base_date + time::Duration::days(365))
-            .cashflow_spec(
-                CashflowSpec::fixed(
-                    0.05,
-                    finstack_quant_core::dates::Tenor::annual(),
-                    finstack_quant_core::dates::DayCount::Thirty360,
-                )
-                .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new())
-            .build()
-            .unwrap(),
-    )];
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(test_bond(
+        "BOND1",
+        base_date,
+        100.0,
+        365,
+        0.05,
+        Attributes::new(),
+    ))];
 
     let scenario = ScenarioSpec {
         id: "bond_spread_shock".into(),
@@ -189,7 +150,7 @@ fn test_instrument_type_spread_shock_matching() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -208,7 +169,7 @@ fn test_instrument_type_spread_shock_matching() {
         .scenario_spread_shock_bp
         .expect("spread shock should be stored in scenario overrides");
     assert!(
-        (stored - 100.0).abs() < 1e-6,
+        (stored - 100.0).abs() < 1e-12,
         "Expected 100.0 bp in scenario overrides, got {stored}"
     );
     assert!(
@@ -231,7 +192,6 @@ fn test_instrument_type_spread_shock_matching() {
 #[test]
 fn test_instrument_spread_shock_moves_bond_pv() {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
 
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let curve = DiscountCurve::builder("USD-OIS")
@@ -245,40 +205,15 @@ fn test_instrument_spread_shock_moves_bond_pv() {
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    let bond = Bond::builder()
-        .id("BOND1".into())
-        .notional(
-            finstack_quant_core::money::Money::new(1_000_000.0, Currency::USD)
-                .expect("valid money fixture"),
-        )
-        .issue_date(base_date)
-        .maturity(base_date + time::Duration::days(1825))
-        .cashflow_spec(
-            CashflowSpec::fixed(
-                0.05,
-                finstack_quant_core::dates::Tenor::annual(),
-                finstack_quant_core::dates::DayCount::Thirty360,
-            )
-            .expect("finite test coupon"),
-        )
-        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-            std::num::NonZeroU32::MIN,
-        ))
-        .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-        .credit_curve_id_opt(None)
-        .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-        .attributes(Attributes::new())
-        .build()
-        .unwrap();
+    let bond = test_bond(
+        "BOND1",
+        base_date,
+        1_000_000.0,
+        1825,
+        0.05,
+        Attributes::new(),
+    );
 
     let pv_base = bond.value(&market, base_date).expect("base PV").amount();
 
@@ -298,7 +233,7 @@ fn test_instrument_spread_shock_moves_bond_pv() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -329,81 +264,30 @@ fn test_instrument_spread_shock_moves_bond_pv() {
 
 #[test]
 fn test_instrument_attr_price_shock_matching() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let mut instruments: Vec<Box<dyn Instrument>> = vec![
-        Box::new(
-            Bond::builder()
-                .id("ENERGY_BBB".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(365))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.05,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(
-                    Attributes::new()
-                        .with_meta("sector", "Energy")
-                        .with_meta("rating", "BBB"),
-                )
-                .build()
-                .unwrap(),
-        ),
-        Box::new(
-            Bond::builder()
-                .id("TECH_AA".into())
-                .notional(
-                    finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                        .expect("valid money fixture"),
-                )
-                .issue_date(base_date)
-                .maturity(base_date + time::Duration::days(365))
-                .cashflow_spec(
-                    CashflowSpec::fixed(
-                        0.05,
-                        finstack_quant_core::dates::Tenor::annual(),
-                        finstack_quant_core::dates::DayCount::Thirty360,
-                    )
-                    .expect("finite test coupon"),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                    std::num::NonZeroU32::MIN,
-                ))
-                .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-                .credit_curve_id_opt(None)
-                .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-                .attributes(
-                    Attributes::new()
-                        .with_meta("sector", "Technology")
-                        .with_meta("rating", "AA"),
-                )
-                .build()
-                .unwrap(),
-        ),
+        Box::new(test_bond(
+            "ENERGY_BBB",
+            base_date,
+            100.0,
+            365,
+            0.05,
+            Attributes::new()
+                .with_meta("sector", "Energy")
+                .with_meta("rating", "BBB"),
+        )),
+        Box::new(test_bond(
+            "TECH_AA",
+            base_date,
+            100.0,
+            365,
+            0.05,
+            Attributes::new()
+                .with_meta("sector", "Technology")
+                .with_meta("rating", "AA"),
+        )),
     ];
 
     let mut attrs = IndexMap::new();
@@ -422,7 +306,7 @@ fn test_instrument_attr_price_shock_matching() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -444,45 +328,17 @@ fn test_instrument_attr_price_shock_matching() {
 
 #[test]
 fn test_instrument_attr_price_shock_no_matches() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("ENERGY_BBB".into())
-            .notional(
-                finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                    .expect("valid money fixture"),
-            )
-            .issue_date(base_date)
-            .maturity(base_date + time::Duration::days(365))
-            .cashflow_spec(
-                CashflowSpec::fixed(
-                    0.05,
-                    finstack_quant_core::dates::Tenor::annual(),
-                    finstack_quant_core::dates::DayCount::Thirty360,
-                )
-                .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new().with_meta("sector", "Energy"))
-            .build()
-            .unwrap(),
-    )];
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(test_bond(
+        "ENERGY_BBB",
+        base_date,
+        100.0,
+        365,
+        0.05,
+        Attributes::new().with_meta("sector", "Energy"),
+    ))];
 
     let mut attrs = IndexMap::new();
     attrs.insert("sector".into(), "Utilities".into());
@@ -499,7 +355,7 @@ fn test_instrument_attr_price_shock_no_matches() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -519,14 +375,6 @@ fn test_instrument_attr_price_shock_no_matches() {
 fn test_instrument_shock_empty_list() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let mut instruments: Vec<Box<dyn Instrument>> = vec![];
 
@@ -545,7 +393,7 @@ fn test_instrument_shock_empty_list() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -557,45 +405,17 @@ fn test_instrument_shock_empty_list() {
 
 #[test]
 fn test_instrument_shock_no_matching_types() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("BOND1".into())
-            .notional(
-                finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                    .expect("valid money fixture"),
-            )
-            .issue_date(base_date)
-            .maturity(base_date + time::Duration::days(365))
-            .cashflow_spec(
-                CashflowSpec::fixed(
-                    0.05,
-                    finstack_quant_core::dates::Tenor::annual(),
-                    finstack_quant_core::dates::DayCount::Thirty360,
-                )
-                .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new())
-            .build()
-            .unwrap(),
-    )];
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(test_bond(
+        "BOND1",
+        base_date,
+        100.0,
+        365,
+        0.05,
+        Attributes::new(),
+    ))];
 
     let scenario = ScenarioSpec {
         id: "no_match_shock".into(),
@@ -612,7 +432,7 @@ fn test_instrument_shock_no_matching_types() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -626,14 +446,6 @@ fn test_instrument_shock_no_matching_types() {
 fn test_instrument_shock_without_instruments_provided() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
     let scenario = ScenarioSpec {
         id: "no_instruments".into(),
@@ -650,7 +462,7 @@ fn test_instrument_shock_without_instruments_provided() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: None, // No instruments provided
         calendar: None,
         as_of: base_date,
@@ -723,14 +535,6 @@ fn test_empty_attr_filter_is_rejected() {
     // `InstrumentPricePctByType` when they mean "all instruments of type T".
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
     let mut instruments: Vec<Box<dyn Instrument>> = vec![];
 
     let scenario = ScenarioSpec {
@@ -748,7 +552,7 @@ fn test_empty_attr_filter_is_rejected() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,
@@ -762,45 +566,17 @@ fn test_empty_attr_filter_is_rejected() {
 
 #[test]
 fn test_attr_filter_ignores_tags_uses_meta_only() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut market = MarketContext::new();
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
 
-    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(
-        Bond::builder()
-            .id("TAGONLY".into())
-            .notional(
-                finstack_quant_core::money::Money::new(100.0, Currency::USD)
-                    .expect("valid money fixture"),
-            )
-            .issue_date(base_date)
-            .maturity(base_date + time::Duration::days(365))
-            .cashflow_spec(
-                CashflowSpec::fixed(
-                    0.05,
-                    finstack_quant_core::dates::Tenor::annual(),
-                    finstack_quant_core::dates::DayCount::Thirty360,
-                )
-                .expect("finite test coupon"),
-            )
-            .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
-                std::num::NonZeroU32::MIN,
-            ))
-            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
-            .credit_curve_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
-            .attributes(Attributes::new().with_tag("Energy"))
-            .build()
-            .unwrap(),
-    )];
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(test_bond(
+        "TAGONLY",
+        base_date,
+        100.0,
+        365,
+        0.05,
+        Attributes::new().with_tag("Energy"),
+    ))];
 
     let mut attrs = IndexMap::new();
     attrs.insert("sector".into(), "Energy".into());
@@ -817,7 +593,7 @@ fn test_attr_filter_ignores_tags_uses_meta_only() {
     let engine = ScenarioEngine::default();
     let mut ctx = ExecutionContext {
         market: &mut market,
-        model: Some(&mut model),
+        model: None,
         instruments: Some(&mut instruments),
         calendar: None,
         as_of: base_date,

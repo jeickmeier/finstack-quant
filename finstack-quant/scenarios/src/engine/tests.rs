@@ -566,59 +566,131 @@ fn compose_rejects_invalid_inputs_naming_the_scenario() {
 }
 
 #[test]
-fn correlation_shocks_update_inventory_and_report_clamping() {
+fn correlation_shocks_validate_bounds_and_skip_zero_delta() {
     use finstack_quant_models::credit::pool::CorrelationStructure;
     use finstack_quant_valuations::instruments::{
         Instrument, fixed_income::structured_credit::StructuredCredit,
     };
-    for (delta_pts, expected_asset, clamped) in [(0.05, 0.25, false), (0.90, 0.99, true)] {
-        let operation = OperationSpec::AssetCorrelationPts { delta_pts };
-        let mut instrument = StructuredCredit::example().expect("example");
-        instrument.credit_model.correlation_structure =
-            Some(CorrelationStructure::flat(0.20).expect("valid correlations"));
-        let mut inventory: Vec<Box<dyn Instrument>> = vec![Box::new(instrument)];
-        let mut market = MarketContext::new();
-        let mut ctx = ExecutionContext {
-            market: &mut market,
-            model: None,
-            instruments: Some(&mut inventory),
-            calendar: None,
-            as_of: date!(2025 - 01 - 01),
-        };
-        let report = ScenarioEngine::default()
-            .apply(&single_op_spec("correlation", operation), &mut ctx)
-            .expect("apply");
-        assert_eq!(report.operations_applied, 1);
-        assert_eq!(report.changes.changed_instrument_indices, vec![0]);
-        assert_eq!(
-            report.applied_shocks,
-            vec![AppliedShock {
-                applies_to: AppliedShockTarget::Instruments { indices: vec![0] },
-                shock: ShockMagnitude::Uniform {
-                    value: delta_pts,
-                    unit: ShockUnit::Absolute
+
+    // Valid parallel bump records the change.
+    let mut instrument = StructuredCredit::example().expect("example");
+    instrument.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.20).expect("valid correlations"));
+    let mut inventory: Vec<Box<dyn Instrument>> = vec![Box::new(instrument)];
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut inventory),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "correlation",
+                OperationSpec::AssetCorrelationPts { delta_pts: 0.05 },
+            ),
+            &mut ctx,
+        )
+        .expect("apply");
+    assert_eq!(report.operations_applied, 1);
+    assert_eq!(report.changes.changed_instrument_indices, vec![0]);
+    assert_eq!(
+        report.applied_shocks,
+        vec![AppliedShock {
+            applies_to: AppliedShockTarget::Instruments { indices: vec![0] },
+            shock: ShockMagnitude::Uniform {
+                value: 0.05,
+                unit: ShockUnit::Absolute
+            },
+            level_change: None,
+        }]
+    );
+    assert!(report.warnings.is_empty());
+    let deal = ctx.instruments.as_deref().expect("inventory")[0]
+        .as_any()
+        .downcast_ref::<StructuredCredit>()
+        .expect("structured credit");
+    let correlations = deal
+        .credit_model
+        .correlation_structure
+        .as_ref()
+        .expect("correlations");
+    assert!((correlations.asset_correlation() - 0.25).abs() < 1e-12);
+
+    // Zero delta matches the deal without counting a change or warning no-match.
+    let zero_report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "correlation-zero",
+                OperationSpec::AssetCorrelationPts { delta_pts: 0.0 },
+            ),
+            &mut ctx,
+        )
+        .expect("zero delta apply");
+    assert_eq!(zero_report.operations_applied, 0);
+    assert!(zero_report.changes.changed_instrument_indices.is_empty());
+    assert!(zero_report.warnings.is_empty());
+
+    // Out-of-range bump rejects instead of clamping.
+    let err = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "correlation-oob",
+                OperationSpec::AssetCorrelationPts { delta_pts: 0.90 },
+            ),
+            &mut ctx,
+        )
+        .expect_err("out-of-range correlation must fail");
+    assert!(matches!(
+        err,
+        crate::Error::Core(finstack_quant_core::Error::Validation(_))
+    ));
+}
+
+#[test]
+fn equity_near_wipeout_preserves_factor_precision() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::money::Money;
+
+    let pct = (-100.0_f64).next_up();
+    // Exact 2^-46 USD on USD 100 at (-100.0_f64).next_up().
+    const EXPECTED_USD: f64 = 1.4210854715202004e-14;
+    let mut market = MarketContext::new().insert_price(
+        "SPX",
+        MarketScalar::price(Money::new(100.0, Currency::USD).expect("money")),
+    );
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: None,
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "near-wipeout",
+                OperationSpec::EquityPricePct {
+                    ids: vec!["SPX".into()],
+                    pct,
                 },
-                level_change: None,
-            }]
-        );
-        assert_eq!(
-            report
-                .warnings
-                .iter()
-                .any(|w| matches!(w, Warning::CorrelationClamped { .. })),
-            clamped
-        );
-        let instrument = inventory[0]
-            .as_any()
-            .downcast_ref::<StructuredCredit>()
-            .expect("structured credit");
-        let correlations = instrument
-            .credit_model
-            .correlation_structure
-            .as_ref()
-            .expect("correlations");
-        assert!((correlations.asset_correlation() - expected_asset).abs() < 1e-12);
-    }
+            ),
+            &mut ctx,
+        )
+        .expect("apply near-wipeout");
+    let after = market
+        .get_price("SPX")
+        .expect("SPX")
+        .get_price()
+        .expect("price")
+        .amount();
+    assert!(
+        (after - EXPECTED_USD).abs() < 1e-28,
+        "expected {EXPECTED_USD:.17e}, got {after:.17e}"
+    );
 }
 
 #[test]

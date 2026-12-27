@@ -9,26 +9,14 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    Date, DayCount, DayCountContextState, Tenor, VolatilityClock, build_periods,
-};
+use finstack_quant_core::dates::{Date, DayCount, Tenor, build_periods};
 use finstack_quant_core::market_data::bumps::MarketDataTarget;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::hierarchy::MarketDataHierarchy;
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::surfaces::{
-    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
-};
-use finstack_quant_core::market_data::term_structures::{
-    BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
-    PriceCurveKind, Seniority,
-};
-use finstack_quant_core::math::Compounding;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve, Seniority};
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
-use finstack_quant_models::credit::pool::CorrelationStructure;
 use finstack_quant_scenarios::{
     ApplicationReport, ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec,
 };
@@ -36,24 +24,12 @@ use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit;
 use indexmap::IndexMap;
-use std::sync::Arc;
 use time::Month;
 use time::macros::date;
 
 pub const AS_OF: Date = date!(2025 - 01 - 01);
 pub const USD_SOFR: &str = "USD_SOFR";
-pub const EUR_ESTR: &str = "EUR_ESTR";
-pub const USD_SOFR_3M: &str = "USD_SOFR_3M";
-pub const USD_CPI: &str = "USD_CPI";
-pub const WTI: &str = "WTI";
-pub const VIX: &str = "VIX";
-pub const SPX_VOL: &str = "SPX_VOL";
-pub const CDX_IG_VOL: &str = "CDX_IG_VOL";
-pub const CDX_IG: &str = "CDX_IG";
-pub const CDX_IG_HAZARD: &str = "CDX_IG_HAZARD";
-pub const CDX_HY_HAZARD: &str = "CDX_HY_HAZARD";
 
 pub fn calibrate_hazard(
     base_date: Date,
@@ -173,142 +149,6 @@ pub fn lean_market() -> MarketContext {
     MarketContext::new()
         .insert(discount_curve(USD_SOFR))
         .expect("insert market curve")
-}
-
-fn vol_surface(id: &str, quotes: [[f64; 3]; 3]) -> VolSurface {
-    let clock =
-        VolatilityClock::new(AS_OF, DayCount::Act365F, DayCountContextState::default()).unwrap();
-    // ACT/365F for 3M, 6M and 1Y from January 1 2025.
-    let expiries = [0.2465753424657534, 0.4958904109589041, 1.0];
-    VolSurface::builder(id)
-        .expiries(&expiries)
-        .secondary_values(&[90.0, 100.0, 110.0])
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .expiry_clock(clock)
-        .row(&quotes[0])
-        .row(&quotes[1])
-        .row(&quotes[2])
-        .build()
-        .unwrap()
-}
-
-/// Full book-style market covering every adapter family the engine can shock.
-pub fn full_market() -> MarketContext {
-    let fx_provider = Arc::new({
-        let p = SimpleFxProvider::new();
-        p.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
-            .expect("valid rate");
-        p.set_quotes(&[(Currency::GBP, Currency::USD, 1.25)])
-            .expect("valid rate");
-        p.set_quotes(&[(Currency::JPY, Currency::USD, 0.0067)])
-            .expect("valid rate");
-        p
-    });
-
-    let usd_disc = discount_curve(USD_SOFR);
-    let hazard_ig = calibrate_hazard(
-        AS_OF,
-        &usd_disc,
-        CDX_IG_HAZARD,
-        0.40,
-        &[("1Y", 60.0), ("3Y", 90.0), ("5Y", 120.0), ("10Y", 150.0)],
-    );
-
-    let hazard_hy = calibrate_hazard(
-        AS_OF,
-        &usd_disc,
-        CDX_HY_HAZARD,
-        0.30,
-        &[("1Y", 350.0), ("3Y", 420.0), ("5Y", 490.0), ("10Y", 560.0)],
-    );
-
-    let forward = ForwardCurve::from_zero_rates(
-        USD_SOFR_3M,
-        AS_OF,
-        &[(1.0, 0.038), (2.0, 0.036), (5.0, 0.035)],
-        Compounding::Continuous,
-        DayCount::Act360,
-        InterpStyle::LogLinear,
-        ExtrapolationPolicy::Extend,
-    )
-    .unwrap();
-
-    let inflation = InflationCurve::builder(USD_CPI)
-        .base_date(AS_OF)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-        .knots([(0.0, 100.0), (1.0, 102.0), (5.0, 110.0), (10.0, 122.0)])
-        .interp(InterpStyle::Linear)
-        .build()
-        .unwrap();
-
-    let commodity = PriceCurve::builder(WTI)
-        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-        .base_date(AS_OF)
-        .knots([(0.0, 70.0), (1.0, 72.0), (2.0, 74.0), (5.0, 78.0)])
-        .build()
-        .unwrap();
-
-    let vol_index = PriceCurve::builder(VIX)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-        .kind(PriceCurveKind::VolIndex)
-        .base_date(AS_OF)
-        .knots([(0.0, 18.0), (0.25, 19.0), (1.0, 20.0), (2.0, 21.0)])
-        .build()
-        .unwrap();
-
-    MarketContext::new()
-        .insert(discount_curve(USD_SOFR))
-        .expect("insert market curve")
-        .insert(discount_curve(EUR_ESTR))
-        .expect("insert market curve")
-        .insert(forward)
-        .expect("insert market curve")
-        .insert(inflation)
-        .expect("insert market curve")
-        .insert(commodity)
-        .expect("insert market curve")
-        .insert(vol_index)
-        .expect("insert market curve")
-        .insert_fx(FxMatrix::new(fx_provider, None))
-        .insert_surface(vol_surface(
-            SPX_VOL,
-            [[0.25, 0.20, 0.22], [0.24, 0.19, 0.21], [0.23, 0.18, 0.20]],
-        ))
-        .insert_surface(vol_surface(
-            CDX_IG_VOL,
-            [[0.35, 0.30, 0.32], [0.34, 0.29, 0.31], [0.33, 0.28, 0.30]],
-        ))
-        .insert(
-            BaseCorrelationCurve::builder(CDX_IG)
-                .knots(vec![(3.0, 0.30), (7.0, 0.50), (10.0, 0.60)])
-                .build()
-                .unwrap(),
-        )
-        .expect("insert market curve")
-        .insert(hazard_ig)
-        .expect("insert market curve")
-        .insert(hazard_hy)
-        .expect("insert market curve")
-        .insert_price(
-            "SPY",
-            MarketScalar::price(Money::new(450.0, Currency::USD).expect("valid money fixture")),
-        )
-        .insert_price(
-            "QQQ",
-            MarketScalar::price(Money::new(380.0, Currency::USD).expect("valid money fixture")),
-        )
-        .insert_price(
-            "EWU",
-            MarketScalar::price(Money::new(32.0, Currency::USD).expect("valid money fixture")),
-        )
 }
 
 /// Hierarchy `{root}/USD/{id}` with one `target(id)` per leaf, loaded through serde.
@@ -467,13 +307,6 @@ pub fn boxed_bonds(bonds: &[Bond]) -> Vec<Box<dyn Instrument>> {
         .collect()
 }
 
-pub fn structured_credit_with_corr() -> StructuredCredit {
-    let mut deal = StructuredCredit::example().expect("example");
-    deal.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.20).expect("valid correlation"));
-    deal
-}
-
 pub fn compose_specs(count: usize) -> Vec<ScenarioSpec> {
     // Repeat ten valid market scenarios at each scale. Extending a
     // linear percentage sequence to 200 exceeded a complete equity loss.
@@ -597,24 +430,4 @@ pub fn check_discount(market: &MarketContext, id: &str, t: f64, expected: f64) {
         (actual - expected).abs() < 1e-12,
         "{id} {actual} vs {expected}"
     );
-}
-
-pub fn apply_with_mixed_instruments(
-    engine: &ScenarioEngine,
-    scenario: &ScenarioSpec,
-    market: &MarketContext,
-    bonds: &[Bond],
-    structured: &StructuredCredit,
-) -> ApplicationReport {
-    let mut market = market.clone();
-    let mut instruments = boxed_bonds(bonds);
-    instruments.push(Box::new(structured.clone()));
-    let mut ctx = ExecutionContext {
-        market: &mut market,
-        model: None,
-        instruments: Some(&mut instruments),
-        calendar: None,
-        as_of: AS_OF,
-    };
-    engine.apply(scenario, &mut ctx).expect("apply")
 }

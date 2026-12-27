@@ -285,7 +285,8 @@ test('crossed fixing projection reports a missing dependency before rolling the 
         undefined,
         JSON.stringify([instrument])
       ),
-    /pre-roll fixing projection|missing pre-roll projection/i
+    (error) =>
+      error?.kind === 'not_found' || /missing pre-roll projection/i.test(error?.message ?? '')
   );
   assert.equal(JSON.stringify(f.market), before);
 });

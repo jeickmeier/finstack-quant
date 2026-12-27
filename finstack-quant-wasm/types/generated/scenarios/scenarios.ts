@@ -904,10 +904,11 @@ export type OperationSpec =
     }
   | {
       /**
-       * Whether to continue applying the remaining scenario operations after the roll.
+       * Whether to continue applying scenario shocks after the roll.
        *
-       * When `false`, [`crate::ScenarioEngine::apply`] returns
-       * immediately after the roll-forward step.
+       * When `false`, this operation must be the sole operation in the
+       * scenario and [`crate::ScenarioEngine::apply`] returns immediately
+       * after the roll-forward step.
        */
       apply_shocks?: boolean;
       kind: "time_roll_forward";
@@ -953,8 +954,7 @@ export type TenorMatchMode = "exact" | "interpolate";
  * Use [`TimeRollMode::BusinessDays`] when the scenario should respect holiday
  * calendars and business-day adjustment rules. Use
  * [`TimeRollMode::CalendarDays`] when the tenor should be added without a
- * business-day adjustment. [`TimeRollMode::Approximate`] uses fixed day-count
- * approximations aligned with the internal period-to-day conversion.
+ * business-day adjustment.
  *
  * # Reported day counts are always calendar days
  *
@@ -964,20 +964,8 @@ export type TenorMatchMode = "exact" | "interpolate";
  * roll whose target is carried from a Saturday to the following Monday reports
  * 33 calendar days, not 31 and not a business-day tally. Downstream ACT/365F
  * annualization depends on this.
- *
- * # Non-additivity of `Approximate`
- *
- * [`TimeRollMode::Approximate`] is **not additive across composed rolls**.
- * Month periods round `months * 365 / 12` independently for each operation.
- * For example, `6M`
- * resolves to 183 days, so two `6M` approximate rolls produce 366 days while
- * one `12M` or `1Y` roll resolves to 365 days. For chained horizons or
- * scenario composition prefer
- * [`TimeRollMode::BusinessDays`] or [`TimeRollMode::CalendarDays`], which
- * both resolve the target date via [`finstack_quant_core::dates::Tenor`] and are
- * additive modulo the chosen business-day convention.
  */
-export type TimeRollMode = "business_days" | "calendar_days" | "approximate";
+export type TimeRollMode = "business_days" | "calendar_days";
 /**
  * Controls how shocks at multiple hierarchy levels combine for a single market target.
  */
@@ -1043,8 +1031,8 @@ export interface TagFilter {
  */
 export interface HorizonBreakeven {
   /**
-   * The horizon result at the breakeven move (its total P&L is zero within
-   * the solver tolerance).
+   * The horizon result at the breakeven move (the shift is solved to
+   * `1e-6 bp` x-tolerance, not a currency P&L residual tolerance).
    */
   result: HorizonResult;
   /**
