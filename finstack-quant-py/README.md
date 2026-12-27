@@ -122,15 +122,41 @@ for cashflows, valuation metrics, option trees and model paths. The
 cashflows from net schedules for each reference instrument.
 
 A curve, a volatility surface, a performance history or a valuation draws
-itself: try `curve.plot()`, or press Tab after `curve.plot.` for its other
-charts. For the remaining charts, use `from finstack_quant.reporting import plots`.
-The [chart guide](finstack_quant/reporting/README.md#notebook-plots) explains both.
+itself. `curve.plot()` is its main chart. Press Tab after `curve.plot.` for the others.
+
+```python
+from datetime import date
+
+import matplotlib.pyplot as plt
+
+from finstack_quant.core.market_data import DiscountCurve
+
+curve = DiscountCurve(
+    "USD-OIS",
+    date(2025, 1, 15),
+    [(0.0, 1.0), (1.0, 0.958), (2.0, 0.921), (5.0, 0.818), (10.0, 0.655)],
+    day_count="act_365f",
+    interp="monotone_convex",
+    extrapolation="extend",
+)
+
+fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+curve.plot(ax=left)
+curve.plot.discount_factors(ax=right)
+plt.show()
+```
+
 Each chart returns a Matplotlib Axes. Omit `ax` to get a new figure, or
 pass a panel to build your own layout. Keep working with the returned axes
 to add reference lines, annotations or another series.
 
+Several objects, a plain dictionary or a table use a function in `plots`. The
+[chart index](finstack_quant/reporting/README.md#chart-index) lists every chart of
+both kinds with an example notebook.
+
 ```python
 import matplotlib.pyplot as plt
+
 from finstack_quant import econ
 from finstack_quant.reporting import plots
 

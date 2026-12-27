@@ -122,140 +122,230 @@ beside `report.plot()` for a statement check suite.
 
 ## Chart index
 
-Follow a notebook link to see how to build each input and combine the panels.
-In Jupyter, use `curve.plot.discount_factors?` or `plots.metric_grid?` for
-conventions, arguments and an independent example.
+Every chart is listed once and links a notebook that draws it. In Jupyter, use
+`curve.plot.discount_factors?` or `plots.metric_grid?` for conventions, arguments
+and an independent example.
 
-| Notebook | Charts demonstrated |
-|---|---|
-| [Put one day's market in one place](../../examples/notebooks/01_foundations/market_data_and_curves.ipynb) | `DiscountCurve.plot()`, `ForwardCurve.plot()`, `HazardCurve.plot.survival`, `PriceCurve.plot()` |
-| [Turn a quoted rate into a present value](../../examples/notebooks/01_foundations/market_data/discount_curves.ipynb) | `DiscountCurve.plot()` |
-| [Project a floating rate](../../examples/notebooks/01_foundations/market_data/forward_curves.ipynb) | `ForwardCurve.plot()` |
-| [Read default risk from credit spreads](../../examples/notebooks/01_foundations/market_data/hazard_curves.ipynb) | `HazardCurve.plot()`, `HazardCurve.plot.survival` |
-| [Fit an inflation curve to swap quotes](../../examples/notebooks/01_foundations/market_data/inflation_curves.ipynb) | `InflationCurve.plot()` |
-| [Read commodity and volatility-index forward curves](../../examples/notebooks/01_foundations/market_data/price_and_vix_curves.ipynb) | `PriceCurve.plot()` |
-| [Read an option volatility surface](../../examples/notebooks/01_foundations/market_data/vol_surfaces.ipynb) | `FxDeltaVolSurface.plot()`, `VolSurface.plot()`, `VolSurface.plot.smile` |
-| [Fit a SABR smile to option quotes](../../examples/notebooks/01_foundations/market_data/sabr_volatility.ipynb) | `SabrSmile.plot()` |
-| [Forecast a yield curve and build curve scenarios](../../examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb) | `YieldForecast.plot()`, `YieldPca.plot()` |
-| [Fit a curve to market quotes and see what moves it](../../examples/notebooks/01_foundations/market_bootstrap_tour.ipynb) | `CalibrationReport.plot()`, `CalibrationReport.plot.jacobian`, `DiscountCurve.plot()`, `DiscountCurve.plot.discount_factors` |
-| [Change a library default without changing code](../../examples/notebooks/01_foundations/registry_defaults_and_overrides.ipynb) | `ValuationResult.plot.metric_buckets` |
-| [Price a trade and read its result](../../examples/notebooks/02_pricing/pricing_fundamentals.ipynb) | `ValuationResult.plot.metric_buckets`, `price_profile` |
-| [Price a swap, a CDS, two options and a commodity forward with one call](../../examples/notebooks/02_pricing/pricing_across_asset_classes.ipynb) | `cds_legs`, `metric_comparison` |
-| [Read a measure across dates and market moves](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | `ValuationResult.plot.metric_buckets`, `futures_curve`, `metric_comparison`, `metric_grid`, `metric_history` |
-| [Shock spot and rates step by step and read the risk at each step](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `delta_ladder`, `gamma_ladder`, `pnl_ladder` |
-| [Explain a day's P&L factor by factor](../../examples/notebooks/02_pricing/pnl_attribution.ipynb) | `PnlAttribution.plot()`, `PnlAttribution.plot.detail` |
-| [Size a bond hedge and see what it does to carry and tail risk](../../examples/notebooks/02_pricing/composite_risk.ipynb) | `ValuationResult.plot.carry_bridge`, `ValuationResult.plot.theta_bridge`, `VarResult.plot()` |
-| [Find how far the market can move before carry is gone](../../examples/notebooks/02_pricing/breakeven.ipynb) | `BondBreakevenLadder.plot()` |
-| [Read a bond quote: what you pay and what you earn](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | `BondBreakevenLadder.plot()`, `price_spread`, `price_yield`, `spread_duration` |
-| [Estimate a bond's loss when rates move](../../examples/notebooks/02_pricing/fixed_income/bond_risk.ipynb) | `ValuationResult.plot.key_rate_dv01`, `pnl_ladder`, `price_spread` |
-| [Price a bond that can default, be called or pay in kind](../../examples/notebooks/02_pricing/fixed_income/credit_and_pik_bonds.ipynb) | `ValuationResult.plot.bucketed_cs01`, `ValuationResult.plot.cs01`, `pik_toggle`, `price_profile` |
-| [Build the cashflows of a bond with PIK, a step-up, amortization and calls](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb) | `AccrualIndex.plot()`, `CashFlowSchedule.plot.buckets`, `CashFlowSchedule.plot.coupon_rates`, `CashFlowSchedule.plot.outstanding_balance`, `InstrumentCashflowEnvelope.plot.buckets`, `InstrumentCashflowEnvelope.plot.outstanding_balance`, `projected_fixings` |
-| [Price a callable bond and find where the issuer calls](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb) | `BondWorkoutLadder.plot()`, `TreeDataset.plot()`, `TreeDataset.plot.exercise_values`, `price_profile` |
-| [Price an inflation-linked bond and read the inflation priced in](../../examples/notebooks/02_pricing/fixed_income/inflation_linked.ipynb) | `InflationCurve.plot()`, `InstrumentCashflowEnvelope.plot.inflation_index_ratio`, `InstrumentCashflowEnvelope.plot.leg_pv`, `InstrumentCashflowEnvelope.plot.pv_bridge`, `price_profile` |
-| [Finance a bond position with a term repo](../../examples/notebooks/02_pricing/fixed_income/repo_and_financing.ipynb) | `price_profile` |
-| [Price an interest rate swap and hedge a bond sleeve with it](../../examples/notebooks/02_pricing/rates/swaps.ipynb) | `ForwardCurve.plot()`, `InstrumentCashflowEnvelope.plot.buckets`, `InstrumentCashflowEnvelope.plot.leg_pv`, `ValuationResult.plot.key_rate_dv01` |
-| [Price caps, floors and swaptions](../../examples/notebooks/02_pricing/rates/caps_and_swaptions.ipynb) | `ValuationResult.plot.theta_bridge`, `VolCube.plot()`, `VolCubeExpirySlice.plot()`, `metric_comparison`, `price_profile` |
-| [Price structured rate notes and a Bermudan swaption](../../examples/notebooks/02_pricing/rates/exotic_rates.ipynb) | `price_profile` |
-| [Price a Treasury future and hedge a bond with it](../../examples/notebooks/02_pricing/rates/bond_futures.ipynb) | `ValuationResult.plot.carry_bridge`, `price_profile` |
-| [Price FX forwards, swaps and options on one market](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb) | `FxDeltaVolSurface.plot()`, `InstrumentCashflowEnvelope.plot.pv_bridge`, `fx_forward_curve` |
-| [Read commodity forward curves and value linear contracts](../../examples/notebooks/02_pricing/fx_commodity/commodity_curves.ipynb) | `InstrumentCashflowEnvelope.plot()`, `PriceCurve.plot()` |
-| [Price commodity options: vanilla, average and spread](../../examples/notebooks/02_pricing/fx_commodity/commodity_options.ipynb) | `price_profile` |
-| [Price a credit default swap and hedge a bond with it](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | `ValuationResult.plot.bucketed_cs01`, `cds_legs`, `cds_spread_curve`, `cs01`, `metric_comparison` |
-| [Split a distressed company's value and judge an exchange offer](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) | `RecoveryWaterfallResult.plot()` |
-| [Price a credit index, its options and tranches, and hedge a CLO note with them](../../examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb) | `ValuationResult.plot.theta_bridge`, `cds_option_smile`, `price_profile`, `tranche_losses` |
-| [Price a leveraged term loan, its quotes, covenant events and delayed draws](../../examples/notebooks/02_pricing/credit/term_loans.ipynb) | `InstrumentCashflowEnvelope.plot.coupon_rates`, `InstrumentCashflowEnvelope.plot.outstanding_balance`, `price_spread` |
-| [Price a revolving credit facility and its undrawn exposure](../../examples/notebooks/02_pricing/credit/revolvers.ipynb) | `InstrumentCashflowEnvelope.plot.buckets`, `InstrumentCashflowEnvelope.plot.outstanding_balance`, `PathDataset.plot.payoff_distribution`, `PathDataset.plot.revolver_utilization` |
-| [Fit base correlation to index tranche quotes](../../examples/notebooks/02_pricing/credit/index_tranches_and_base_correlation.ipynb) | `BaseCorrelationCurve.plot()`, `PortfolioLossResult.plot()`, `metric_comparison` |
-| [Price a CLO tranche through its waterfall](../../examples/notebooks/02_pricing/structured/clo.ipynb) | `PoolReport.plot()`, `ScenarioTable.plot()`, `SimulationDiagnostics.plot.coverage_cushion`, `SimulationDiagnostics.plot.credit_enhancement`, `SimulationDiagnostics.plot.payment_waterfall`, `SimulationDiagnostics.plot.pool_factor`, `TrancheCashflows.plot()`, `ValuationResult.plot.bucketed_cs01`, `cs01` |
-| [Charge CLO fees, reinvest principal and read collateral quality](../../examples/notebooks/02_pricing/structured/clo_fees_and_reinvestment.ipynb) | `SimulationDiagnostics.plot.coverage_cushion`, `SimulationDiagnostics.plot.payment_waterfall`, `SimulationDiagnostics.plot.pool_factor` |
-| [Price a seasoned CLO note and a conduit CMBS](../../examples/notebooks/02_pricing/structured/seasoned_clo_and_cmbs.ipynb) | `SimulationDiagnostics.plot.pool_factor`, `TrancheCashflows.plot()` |
-| [Read the principal rules of auto ABS, RMBS and a warehouse facility](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb) | `FacilityProjection.plot()`, `SimulationDiagnostics.plot.credit_enhancement`, `SimulationDiagnostics.plot.excess_spread`, `SimulationDiagnostics.plot.pool_credit_flows`, `SimulationDiagnostics.plot.pool_factor`, `TrancheCashflows.plot()` |
-| [Price the draw option of a revolver inside a securitization](../../examples/notebooks/02_pricing/structured/loan_pool_tranching.ipynb) | `PathDataset.plot.payoff_distribution`, `SimulationDiagnostics.plot.pool_balances` |
-| [Price an agency mortgage pool and a TBA forward](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) | `DefaultModelSpec.plot()`, `InstrumentCashflowEnvelope.plot.prepayment_speed`, `ValuationResult.plot.carry_bridge`, `metric_comparison`, `prepayment_sensitivity` |
-| [Price an equity option, read its Greeks and hedge it](../../examples/notebooks/02_pricing/equity/equity_options.ipynb) | `Basket.plot.weights`, `DeltaHedgeLedger.plot()`, `EquityOption.plot.expiry_payoff`, `OptionMarketParams.plot.profile`, `TreeDataset.plot()`, `TreeDataset.plot.exercise_values`, `ValuationResult.plot.metric_buckets`, `ValuationResult.plot.vega_heatmap`, `VolSurface.plot.smile`, `price_profile` |
-| [Price index futures and the options listed on them](../../examples/notebooks/02_pricing/equity/listed_options.ipynb) | `futures_curve` |
-| [Price options under jumps and fat tails with Fourier methods](../../examples/notebooks/02_pricing/equity/fourier_pricing.ipynb) | `VolSurface.plot.smile` |
-| [Price a convertible bond and size its equity hedge](../../examples/notebooks/02_pricing/equity/convertible_bonds.ipynb) | `ConvertibleSpotLadder.plot()` |
-| [Read what an equity-linked note pays and what it is worth](../../examples/notebooks/02_pricing/equity/equity_linked_notes.ipynb) | `price_profile` |
-| [Trade volatility: price a variance swap and read the VIX curve](../../examples/notebooks/02_pricing/equity/variance_and_vix.ipynb) | `PriceCurve.plot()`, `VolSurface.plot.smile`, `price_profile` |
-| [Price an equity total return swap and read its financing spread](../../examples/notebooks/02_pricing/equity/total_return_swaps.ipynb) | `InstrumentCashflowEnvelope.plot.pv_bridge`, `price_profile` |
-| [Value a fund stake and a levered property](../../examples/notebooks/02_pricing/private/private_markets.ipynb) | `InstrumentCashflowEnvelope.plot()`, `PrivateMarketsFund.plot.cashflows`, `RealEstateAsset.plot.cashflows`, `ValuationResult.plot.carry_bridge`, `ValuationResult.plot.theta_bridge`, `fund_multiples`, `metric_comparison`, `metric_history`, `property_coverage` |
-| [Measure a fund's performance from its daily returns](../../examples/notebooks/03_analytics/performance_analytics.ipynb) | `CorrelationResult.plot()`, `DatedSeries.plot()`, `Performance.plot()`, `Performance.plot.drawdown`, `Performance.plot.return_distribution` |
-| [Measure a fund's market exposure, its style factors and its tail risk](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `MultiFactorResult.plot()`, `RollingGreeks.plot()`, `correlogram`, `influence`, `residuals`, `rolling_coefficient`, `var_backtest` |
-| [Explain active return: sector bets, stock picks and bond carry](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) | `BrinsonPeriodResult.plot()`, `CarinoLinkedAttribution.plot()`, `FiAttributionResult.plot()`, `FiCarinoLinkedResult.plot()` |
-| [Break a month's return into names, sectors and styles](../../examples/notebooks/03_analytics/return_contribution.ipynb) | `ReturnContributionResult.plot()` |
-| [Find the rate risk a DV01-flat book still carries](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) | `FactorPnlProfile.plot()`, `RiskDecomposition.plot()`, `SensitivityMatrix.plot()` |
-| [Turn a panel of credit spreads into comparable signals](../../examples/notebooks/03_analytics/feature_transforms.ipynb) | `PanelTransformResult.plot()`, `PanelTransformResult.plot.heatmap` |
-| [Fit a spread curve for each rating from a table of bonds](../../examples/notebooks/03_analytics/curve_fitting.ipynb) | `Diagnostics.plot()`, `PublishedCurve.plot()` |
-| [Build a quarterly P&L you can audit line by line](../../examples/notebooks/04_statement_modeling/statement_modeling.ipynb) | `StatementResult.plot()` |
-| [Model a borrower's three statements and prove they tie](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) | `CheckReport.plot()`, `StatementResult.plot()` |
-| [Turn a borrower's annual report into standard line items](../../examples/notebooks/04_statement_modeling/source_to_standard.ipynb) | `CreditAssessment.plot()` |
-| [Stress, test and check a forecast](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `CheckReport.plot()`, `MonteCarloResults.plot()`, `VarianceReport.plot()`, `tornado` |
-| [Link the income statement, balance sheet and cash flow](../../examples/notebooks/04_statement_modeling/models/three_statement_model.ipynb) | `StatementResult.plot()` |
-| [Walk from reported to adjusted EBITDA](../../examples/notebooks/04_statement_modeling/models/normalization_and_adjustments.ipynb) | `NormalizationResult.plot()` |
-| [Build a property's cash flow from its leases](../../examples/notebooks/04_statement_modeling/models/real_estate_and_roll_forward_templates.ipynb) | `StatementResult.plot()` |
-| [Value a borrower from its free cash flow](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) | `CorporateValuationResult.plot()`, `CorporateValuationResult.plot.cashflows`, `DcfDistributionResult.plot()`, `DcfSensitivityGridResult.plot()`, `DcfShockReport.plot()` |
-| [Judge whether a bond is rich or cheap against its peers](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) | `RelativeValueDimension.plot()`, `RelativeValueReport.plot()` |
-| [Size a buyout's equity and read the sponsor's return](../../examples/notebooks/04_statement_modeling/models/lbo_analysis.ipynb) | `LboResult.plot()` |
-| [Read a borrower's credit ratios and test its covenants](../../examples/notebooks/04_statement_modeling/models/credit_analysis.ipynb) | `CreditAssessment.plot()` |
-| [Test a borrower's covenants on reported and forecast quarters](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb) | `CovenantForecast.plot.headroom`, `StatementCovenantAssessment.plot()` |
-| [Pay a borrower's debt in order, and split its value in a default](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) | `CapitalStructureCashflows.plot()`, `RecoveryWaterfallReport.plot()` |
-| [Measure a loan-loss allowance under IFRS 9 and CECL](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | `WeightedEclResult.plot()`, `WeightedEclResult.plot.profile` |
-| [Build a book and roll it up to USD](../../examples/notebooks/05_portfolio/portfolio_construction_and_valuation.ipynb) | `PortfolioValuation.plot()` |
-| [Add up a book's risk and its cashflows](../../examples/notebooks/05_portfolio/portfolio_risk_and_cashflows.ipynb) | `PortfolioCashflows.plot()`, `PortfolioMetrics.plot()` |
-| [Split a book's VaR by position and check its risk budget](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) | `PositionRiskDecomposition.plot()`, `RiskBudgetResult.plot()`, `WeightAllocationResult.plot()` |
-| [Reweight a bond book for yield under rating limits](../../examples/notebooks/05_portfolio/portfolio_optimization.ipynb) | `PortfolioOptimizationResult.plot()` |
-| [Measure how fast a stock position can be sold, and at what cost](../../examples/notebooks/05_portfolio/liquidity_risk.ipynb) | `execution_cost` |
-| [Split credit spread moves into market, rating, region and issuer parts](../../examples/notebooks/05_portfolio/credit_factor_hierarchy.ipynb) | `PnlAttribution.plot()`, `PnlAttribution.plot.detail` |
-| [Replay a book through a week of market history](../../examples/notebooks/05_portfolio/historical_replay.ipynb) | `ReplayResult.plot()` |
-| [Run a calibration, a price, a book and a stress from JSON documents](../../examples/notebooks/05_portfolio/json_workflows.ipynb) | `PortfolioAttribution.plot()` |
-| [Value, risk and one-day P&L for a multi-asset book](../../examples/notebooks/05_portfolio/portfolio_at_scale.ipynb) | `PortfolioAttribution.plot()`, `PortfolioMetrics.plot()` |
-| [Write a stress scenario and reprice a book under it](../../examples/notebooks/06_scenarios/scenarios_and_stress_testing.ipynb) | `DiscountCurve.plot()`, `ScenarioPnl.plot()`, `scenario_comparison` |
-| [Shape a rate shock: parallel shifts, steepeners and inversions](../../examples/notebooks/06_scenarios/rate_scenarios.ipynb) | `DiscountCurve.plot()`, `ForwardCurve.plot()` |
-| [Stress credit spreads and read the effect on default risk and protection](../../examples/notebooks/06_scenarios/credit_scenarios.ipynb) | `HazardCurve.plot.survival` |
-| [Combine rates, credit and FX shocks into one stress](../../examples/notebooks/06_scenarios/composite_stress_tests.ipynb) | `scenario_comparison` |
-| [Explain a stress P&L by risk factor](../../examples/notebooks/06_scenarios/scenario_impact_analysis.ipynb) | `PortfolioAttribution.plot()` |
-| [Replay historical crises on a book](../../examples/notebooks/06_scenarios/historical_stress.ipynb) | `PortfolioAttribution.plot()`, `ScenarioPnl.plot()`, `scenario_comparison` |
-| [Project a bond's total return over a holding period](../../examples/notebooks/06_scenarios/horizon_total_return.ipynb) | `HorizonResult.plot()`, `horizon_sweep` |
-| [Price an option by simulation and read its error bar](../../examples/notebooks/07_advanced_quant/monte_carlo_simulation.ipynb) | `LsmcResult.plot()`, `PathDataset.plot()`, `PathDataset.plot.payoff_distribution`, `PathDataset.plot.terminal_distribution`, `mc_convergence` |
-| [Simulate the processes behind the pricers and read their paths](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb) | `PathDataset.plot()`, `PathDataset.plot.events`, `PathDataset.plot.payoffs`, `PathDataset.plot.state_distribution`, `PathSummary.plot()`, `PathSummary.plot.state_distribution`, `PathSummary.plot.state_phase`, `PathSummary.plot.terminal_distribution` |
-| [Choose a time-stepping scheme and measure its error](../../examples/notebooks/07_advanced_quant/monte_carlo/discretization_schemes.ipynb) | `PathSummary.plot.state_distribution` |
-| [Compute option Greeks three ways: formula, bump and simulation](../../examples/notebooks/07_advanced_quant/monte_carlo/option_greeks_by_method.ipynb) | `estimate_profile` |
-| [Price Asian, barrier and lookback options and see what their observation dates do](../../examples/notebooks/07_advanced_quant/monte_carlo/path_dependent_options.ipynb) | `PathDataset.plot()`, `PathDataset.plot.events`, `metric_comparison`, `price_profile` |
-| [Price an American put by least-squares Monte Carlo and test its exercise rule](../../examples/notebooks/07_advanced_quant/monte_carlo/american_options.ipynb) | `LsmcResult.plot()`, `OptionMarketParams.plot.profile`, `estimate_profile`, `mc_convergence`, `price_profile` |
-| [Price a quanto option: a euro index paid in dollars](../../examples/notebooks/07_advanced_quant/monte_carlo/quanto_options.ipynb) | `price_profile` |
-| [Look inside a pricing run: paths, exercise decisions and the tree](../../examples/notebooks/07_advanced_quant/monte_carlo/pricing_capture.ipynb) | `PathDataset.plot()`, `PathDataset.plot.events`, `PathDataset.plot.payoff_distribution`, `PathDataset.plot.state_phase`, `TreeDataset.plot()` |
-| [Simulate default losses on a loan book and read its tail](../../examples/notebooks/07_advanced_quant/correlation/portfolio_default_simulation.ipynb) | `PortfolioLossResult.plot()` |
-| [Stress a loan book when recoveries fall with defaults](../../examples/notebooks/07_advanced_quant/correlation/recovery_modeling.ipynb) | `PortfolioLossResult.plot()` |
-| [Read tranche losses from a simulated loan pool](../../examples/notebooks/07_advanced_quant/correlation/clo_tranche_modeling.ipynb) | `PortfolioLossResult.plot()` |
-| [Read default risk from a firm's balance sheet](../../examples/notebooks/07_advanced_quant/correlation/structural_credit_models.ipynb) | `HazardCurve.plot.survival`, `SimulatedPaths.plot()` |
-| [Read a derivatives book's exposure, margin and capital](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | `EadResult.plot()`, `ExposureProfile.plot()`, `FrtbSbaResult.plot()`, `FrtbSbaResult.plot.scenarios`, `ImProfile.plot()`, `ImResult.plot()`, `PortfolioMarginResult.plot()`, `XvaResult.plot()`, `XvaResult.plot.buckets`, `XvaResult.plot.effective_exposure`, `vm_calls` |
-| [Work out collateral calls and initial margin](../../examples/notebooks/07_advanced_quant/collateral_and_initial_margin.ipynb) | `ImResult.plot()`, `scenario_comparison` |
-| [Price counterparty credit and funding into a trade](../../examples/notebooks/07_advanced_quant/xva.ipynb) | `ExposureProfile.plot()`, `ImProfile.plot()`, `XvaResult.plot()`, `XvaResult.plot.effective_exposure` |
-| [Size the capital and margin a trading book needs](../../examples/notebooks/07_advanced_quant/regulatory_capital.ipynb) | `EadResult.plot()`, `FrtbSbaResult.plot()`, `FrtbSbaResult.plot.scenarios`, `ImResult.plot()` |
-| [Measure FRTB deltas from the quotes you trade](../../examples/notebooks/07_advanced_quant/frtb_from_quotes.ipynb) | `FrtbSbaResult.plot()`, `FrtbSensitivities.plot()`, `ValuationResult.plot.key_rate_dv01` |
-| [Separate a borrower's revenue miss from its sector's slowdown](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) | `pca_loadings`, `pca_scree` |
-| [Estimate a borrower's default risk and its downside cash flow](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | `coefficients`, `influence` |
-| [Check a borrower's cash-flow budget against an independent forecast](../../examples/notebooks/08_econometrics/quarterly_borrower.ipynb) | `quantile_fan` |
-| [Choose a cash-flow forecast for a borrower, and know when you cannot](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | `forecast_errors`, `quantile_calibration` |
-| [Decide whether an issuer's spread gap to its sector will close](../../examples/notebooks/08_econometrics/credit_relative_value.ipynb) | `spread_history`, `spread_zscore` |
-| [Measure the equity risk inside a credit portfolio](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | `conditional_variance`, `regime_probability`, `var_backtest` |
-| [Tell skill from luck after screening eight managers](../../examples/notebooks/08_econometrics/manager_selection.ipynb) | `metric_tests`, `pca_loadings`, `pca_scree` |
-| [Test whether a ranking could have been traded](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | `information_coefficient`, `quantile_returns`, `signal_decay` |
-| [Nowcast a monthly figure as the releases arrive](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `forecast_path`, `forecast_revision`, `impulse_response`, `kalman_state`, `variance_decomposition` |
-| [Separate the effect of credit from the borrower's prospects](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | `coefficients` |
-| [Measure a policy's effect when it starts at different times or at a cutoff](../../examples/notebooks/08_econometrics/policy_effects.ipynb) | `event_study` |
-| [Trace a demand shock through a supply chain to one borrower's decision](../../examples/notebooks/08_econometrics/sector_scenarios.ipynb) | `output_decomposition` |
-| [Report a fund's performance against its benchmark](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) | `DatedSeries.plot()`, `LookbackReturns.plot()`, `MultiFactorResult.plot()`, `Performance.plot()`, `Performance.plot.capture_ratios`, `Performance.plot.drawdown`, `Performance.plot.monthly_returns`, `Performance.plot.period_returns`, `Performance.plot.relative_performance`, `Performance.plot.return_distribution`, `Performance.plot.risk_return`, `RollingGreeks.plot()` |
-| [Report where a book's value and rate risk sit](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) | `FactorPnlProfile.plot()`, `PortfolioCashflows.plot()`, `PortfolioMetrics.plot()`, `PortfolioValuation.plot()`, `PositionRiskDecomposition.plot()`, `ReplayResult.plot()`, `RiskBudgetResult.plot()`, `RiskDecomposition.plot()`, `SensitivityMatrix.plot()`, `StressAttribution.plot()` |
-| [Review three notes' rate risk and explain a month's P&L](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | `CashFlowSchedule.plot()`, `CashFlowSchedule.plot.outstanding_balance`, `InstrumentCashflowEnvelope.plot()`, `InstrumentCashflowEnvelope.plot.ladder`, `PnlAttribution.plot()`, `PnlAttribution.plot.detail`, `SculptedDebtResult.plot()`, `ValuationResult.plot.key_rate_dv01`, `VarResult.plot()`, `metric_comparison` |
-| [Report a borrower's earnings, debt service and covenant room](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | `CapitalStructureSummary.plot()`, `CovenantForecast.plot()`, `CovenantForecast.plot.breach_probability`, `CreditAssessment.plot()`, `CreditContextReport.plot()`, `StatementCovenantAssessment.plot()`, `StatementResult.plot()`, `VarianceReport.plot()`, `credit_scores` |
-| [Value a company by DCF, stress its plan and shock a bond](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) | `BridgeChart.plot()`, `CorporateValuationResult.plot()`, `CorporateValuationResult.plot.cashflows`, `DcfDistributionResult.plot()`, `DcfSensitivityGridResult.plot()`, `DcfShockReport.plot()`, `HorizonResult.plot()`, `MonteCarloBreachResult.plot()`, `MonteCarloResults.plot()`, `VarianceReport.plot()`, `scenario_comparison`, `tornado` |
-| [Write a one-page risk brief for the PM](../../examples/notebooks/09_reporting/pm_decisions.ipynb) | `CovenantForecast.plot()`, `Performance.plot()`, `PortfolioValuation.plot()`, `PositionRiskDecomposition.plot()`, `scenario_comparison` |
-| [Take a book from market inputs to a PM recommendation](../../examples/notebooks/10_capstone/portfolio_workflow.ipynb) | `PortfolioValuation.plot()`, `VarResult.plot()`, `scenario_comparison` |
-| [Stress a credit sleeve: a CLO note, a revolver and a convertible](../../examples/notebooks/10_capstone/credit_extension.ipynb) | `ScenarioTable.plot()`, `scenario_comparison` |
-| [Stress a volatility book: a variance swap, Treasury futures and an oil spread](../../examples/notebooks/10_capstone/volatility_extension.ipynb) | `VolSurface.plot.smile`, `metric_history`, `scenario_comparison` |
-| [Review a borrower and size a loan: Juniper Packaging](../../examples/notebooks/10_capstone/credit_review.ipynb) | `forecast_errors`, `scenario_comparison` |
+### Charts of one object
+
+Find the class of the object you hold. `obj.plot()` draws the main chart and
+`obj.plot.<name>()` each of the others. A dash means the class has named charts only.
+
+#### Market data and calibration
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `DiscountCurve` | [Zero yields and the forwards between pillars](../../examples/notebooks/01_foundations/market_data/discount_curves.ipynb) | [`discount_factors`](../../examples/notebooks/01_foundations/market_bootstrap_tour.ipynb) |
+| `ForwardCurve` | [Projection forwards by date](../../examples/notebooks/01_foundations/market_data/forward_curves.ipynb) |  |
+| `HazardCurve` | [Default intensity in each interval](../../examples/notebooks/01_foundations/market_data/hazard_curves.ipynb) | [`survival`](../../examples/notebooks/01_foundations/market_data/hazard_curves.ipynb) |
+| `InflationCurve` | [Annualized inflation to each maturity](../../examples/notebooks/01_foundations/market_data/inflation_curves.ipynb) |  |
+| `PriceCurve` | [Forward strip of a commodity or volatility index](../../examples/notebooks/01_foundations/market_data/price_and_vix_curves.ipynb) |  |
+| `BaseCorrelationCurve` | [Base correlation by detachment](../../examples/notebooks/02_pricing/credit/index_tranches_and_base_correlation.ipynb) |  |
+| `VolSurface` | [Volatility by expiry and strike or tenor](../../examples/notebooks/01_foundations/market_data/vol_surfaces.ipynb) | [`smile`](../../examples/notebooks/01_foundations/market_data/vol_surfaces.ipynb) |
+| `FxDeltaVolSurface` | [FX smiles at the market delta pillars](../../examples/notebooks/01_foundations/market_data/vol_surfaces.ipynb) |  |
+| `VolCube` | [A SABR parameter or the forward rate across the cube](../../examples/notebooks/02_pricing/rates/caps_and_swaptions.ipynb) |  |
+| `VolCubeExpirySlice` | [Swaption smiles by tenor at one expiry](../../examples/notebooks/02_pricing/rates/caps_and_swaptions.ipynb) |  |
+| `SabrSmile` | [Fitted smile with its market quotes](../../examples/notebooks/01_foundations/market_data/sabr_volatility.ipynb) |  |
+| `CalibrationReport` | [Calibration errors against the acceptance limit](../../examples/notebooks/01_foundations/market_bootstrap_tour.ipynb) | [`jacobian`](../../examples/notebooks/01_foundations/market_bootstrap_tour.ipynb) |
+| `PublishedCurve` | [Fitted base curves by cohort](../../examples/notebooks/03_analytics/curve_fitting.ipynb) |  |
+| `Diagnostics` | [Rows and effective sample size behind each fitted curve](../../examples/notebooks/03_analytics/curve_fitting.ipynb) |  |
+| `YieldForecast` | [Diebold-Li forecast with its 95% band](../../examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb) |  |
+| `YieldPca` | [Yield change along each principal component](../../examples/notebooks/01_foundations/market_data/dynamic_term_structure.ipynb) |  |
+
+#### Cashflows and payment terms
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `InstrumentCashflowEnvelope` | [Dated settlements of a priced instrument](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | [`buckets`](../../examples/notebooks/02_pricing/rates/swaps.ipynb), [`outstanding_balance`](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb), [`coupon_rates`](../../examples/notebooks/02_pricing/credit/term_loans.ipynb), [`ladder`](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb), [`leg_pv`](../../examples/notebooks/02_pricing/rates/swaps.ipynb), [`pv_bridge`](../../examples/notebooks/02_pricing/fixed_income/inflation_linked.ipynb), [`inflation_index_ratio`](../../examples/notebooks/02_pricing/fixed_income/inflation_linked.ipynb), [`prepayment_speed`](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) |
+| `CashFlowSchedule` | [Dated settlements of a contractual schedule](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) | [`buckets`](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb), [`outstanding_balance`](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb), [`coupon_rates`](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb) |
+| `AccrualIndex` | [Accrued interest by settlement date](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb) |  |
+| `SculptedDebtResult` | [Debt service against available cash, or DSCR](../../examples/notebooks/09_reporting/instrument_and_attribution.ipynb) |  |
+| `DefaultModelSpec` | [Default rates by seasoning month](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) |  |
+
+#### Pricing results and instruments
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `ValuationResult` | — | [`key_rate_dv01`](../../examples/notebooks/02_pricing/fixed_income/bond_risk.ipynb), [`cs01`](../../examples/notebooks/02_pricing/fixed_income/credit_and_pik_bonds.ipynb), [`bucketed_cs01`](../../examples/notebooks/02_pricing/fixed_income/credit_and_pik_bonds.ipynb), [`vega_heatmap`](../../examples/notebooks/02_pricing/equity/equity_options.ipynb), [`metric_buckets`](../../examples/notebooks/02_pricing/instrument_metrics.ipynb), [`theta_bridge`](../../examples/notebooks/02_pricing/composite_risk.ipynb), [`carry_bridge`](../../examples/notebooks/02_pricing/composite_risk.ipynb) |
+| `VarResult` | [P&L by historical scenario with VaR and ES](../../examples/notebooks/02_pricing/composite_risk.ipynb) |  |
+| `BondBreakevenLadder` | [Yield or spread move that offsets carry](../../examples/notebooks/02_pricing/breakeven.ipynb) |  |
+| `BondWorkoutLadder` | [Yield or I-spread to each exit, worst marked](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb) |  |
+| `ConvertibleSpotLadder` | [Price, conversion value and bond floor by stock price](../../examples/notebooks/02_pricing/equity/convertible_bonds.ipynb) |  |
+| `EquityOption` | — | [`expiry_payoff`](../../examples/notebooks/02_pricing/equity/equity_options.ipynb) |
+| `Basket` | — | [`weights`](../../examples/notebooks/02_pricing/equity/equity_options.ipynb) |
+| `PrivateMarketsFund` | — | [`cashflows`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) |
+| `RealEstateAsset` | — | [`cashflows`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) |
+
+#### Structured credit
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `SimulationDiagnostics` | — | [`pool_balances`](../../examples/notebooks/02_pricing/structured/loan_pool_tranching.ipynb), [`pool_factor`](../../examples/notebooks/02_pricing/structured/clo.ipynb), [`pool_credit_flows`](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb), [`excess_spread`](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb), [`coverage_cushion`](../../examples/notebooks/02_pricing/structured/clo.ipynb), [`credit_enhancement`](../../examples/notebooks/02_pricing/structured/clo.ipynb), [`payment_waterfall`](../../examples/notebooks/02_pricing/structured/clo.ipynb) |
+| `TrancheCashflows` | [Interest and principal paid on each date](../../examples/notebooks/02_pricing/structured/clo.ipynb) |  |
+| `ScenarioTable` | [Tranche result by prepayment and default rate](../../examples/notebooks/02_pricing/structured/clo.ipynb) |  |
+| `PoolReport` | [Largest exposures as a share of the pool](../../examples/notebooks/02_pricing/structured/clo.ipynb) |  |
+| `FacilityProjection` | [Advances, collections and net cash to the lender](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb) |  |
+
+#### Models and simulation
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `OptionMarketParams` | — | [`profile`](../../examples/notebooks/02_pricing/equity/equity_options.ipynb) |
+| `DeltaHedgeLedger` | [Daily hedged P&L against its gamma-theta estimate](../../examples/notebooks/02_pricing/equity/equity_options.ipynb) |  |
+| `TreeDataset` | [Pricing lattice with branches and exercise decisions](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb) | [`exercise_values`](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb) |
+| `PathDataset` | [Paths captured from a pricing run](../../examples/notebooks/07_advanced_quant/monte_carlo/pricing_capture.ipynb) | [`terminal_distribution`](../../examples/notebooks/07_advanced_quant/monte_carlo_simulation.ipynb), [`state_distribution`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb), [`state_phase`](../../examples/notebooks/07_advanced_quant/monte_carlo/pricing_capture.ipynb), [`payoffs`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb), [`events`](../../examples/notebooks/07_advanced_quant/monte_carlo/pricing_capture.ipynb), [`payoff_distribution`](../../examples/notebooks/07_advanced_quant/monte_carlo/pricing_capture.ipynb), [`revolver_utilization`](../../examples/notebooks/02_pricing/credit/revolvers.ipynb) |
+| `PathSummary` | [Paths from `simulate_paths`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb) | [`terminal_distribution`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb), [`state_distribution`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb), [`state_phase`](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb) |
+| `SimulatedPaths` | [Asset-value paths of a structural credit model](../../examples/notebooks/07_advanced_quant/correlation/structural_credit_models.ipynb) |  |
+| `LsmcResult` | [Exercise boundary fitted by least-squares Monte Carlo](../../examples/notebooks/07_advanced_quant/monte_carlo/american_options.ipynb) |  |
+| `PortfolioLossResult` | [Loss distribution with VaR and ES](../../examples/notebooks/07_advanced_quant/correlation/portfolio_default_simulation.ipynb) |  |
+
+#### Performance and signals
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `Performance` | [Compounded returns by ticker](../../examples/notebooks/03_analytics/performance_analytics.ipynb) | [`drawdown`](../../examples/notebooks/03_analytics/performance_analytics.ipynb), [`monthly_returns`](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb), [`period_returns`](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb), [`return_distribution`](../../examples/notebooks/03_analytics/performance_analytics.ipynb), [`risk_return`](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb), [`relative_performance`](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb), [`capture_ratios`](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) |
+| `DatedSeries` | [A rolling return, volatility, Sharpe or Sortino](../../examples/notebooks/03_analytics/performance_analytics.ipynb) |  |
+| `LookbackReturns` | [Month, quarter and year-to-date returns](../../examples/notebooks/09_reporting/performance_and_benchmark.ipynb) |  |
+| `RollingGreeks` | [Rolling alpha or beta](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) |  |
+| `MultiFactorResult` | [Factor betas of a fitted portfolio](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) |  |
+| `CorrelationResult` | [Correlation matrix of the common sample](../../examples/notebooks/03_analytics/performance_analytics.ipynb) |  |
+| `PanelTransformResult` | [A transformed signal through time by entity](../../examples/notebooks/03_analytics/feature_transforms.ipynb) | [`heatmap`](../../examples/notebooks/03_analytics/feature_transforms.ipynb) |
+
+#### Portfolio, risk and attribution
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `PortfolioValuation` | [Positions ranked by absolute value](../../examples/notebooks/05_portfolio/portfolio_construction_and_valuation.ipynb) |  |
+| `PortfolioMetrics` | [One sensitivity by entity or risk coordinate](../../examples/notebooks/05_portfolio/portfolio_risk_and_cashflows.ipynb) |  |
+| `PortfolioCashflows` | [Net cash by date in one currency](../../examples/notebooks/05_portfolio/portfolio_risk_and_cashflows.ipynb) |  |
+| `PortfolioOptimizationResult` | [Current and optimized weights](../../examples/notebooks/05_portfolio/portfolio_optimization.ipynb) |  |
+| `WeightAllocationResult` | [Capital weight of each strategy](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) |  |
+| `ReplayResult` | [Marks or P&L through a historical replay](../../examples/notebooks/05_portfolio/historical_replay.ipynb) |  |
+| `RiskBudgetResult` | [VaR used against each position's budget](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) |  |
+| `PositionRiskDecomposition` | [Component VaR and ES by position](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) |  |
+| `RiskDecomposition` | [Risk contributions by factor, with the residual](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) |  |
+| `SensitivityMatrix` | [Position sensitivities by factor](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) |  |
+| `FactorPnlProfile` | [Repriced P&L across one factor's shocks](../../examples/notebooks/03_analytics/factor_sensitivity.ipynb) |  |
+| `StressAttribution` | [Position P&L in the tail scenarios](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb) |  |
+| `PnlAttribution` | [One instrument's P&L by factor](../../examples/notebooks/02_pricing/pnl_attribution.ipynb) | [`detail`](../../examples/notebooks/02_pricing/pnl_attribution.ipynb) |
+| `PortfolioAttribution` | [The book's P&L by factor](../../examples/notebooks/05_portfolio/portfolio_at_scale.ipynb) |  |
+| `ReturnContributionResult` | [Return contribution by instrument, group or factor](../../examples/notebooks/03_analytics/return_contribution.ipynb) |  |
+| `BrinsonPeriodResult` | [Allocation, selection and interaction in one period](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) |  |
+| `CarinoLinkedAttribution` | [The same effects linked across periods](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) |  |
+| `FiAttributionResult` | [Active bond return through the Campisi effects](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) |  |
+| `FiCarinoLinkedResult` | [The Campisi effects linked across periods](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) |  |
+| `ScenarioPnl` | [One scenario's P&L by position](../../examples/notebooks/06_scenarios/scenarios_and_stress_testing.ipynb) |  |
+| `HorizonResult` | [Holding-period return by source](../../examples/notebooks/06_scenarios/horizon_total_return.ipynb) |  |
+
+#### Margin, XVA and capital
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `ExposureProfile` | [Expected positive and negative exposure with marks](../../examples/notebooks/07_advanced_quant/xva.ipynb) |  |
+| `XvaResult` | [Credit and funding adjustments up to the total](../../examples/notebooks/07_advanced_quant/xva.ipynb) | [`buckets`](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb), [`effective_exposure`](../../examples/notebooks/07_advanced_quant/xva.ipynb) |
+| `ImProfile` | [Expected posted initial margin over the horizon](../../examples/notebooks/07_advanced_quant/xva.ipynb) |  |
+| `ImResult` | [Initial margin by component](../../examples/notebooks/07_advanced_quant/collateral_and_initial_margin.ipynb) |  |
+| `PortfolioMarginResult` | [Initial and variation margin by netting set](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) |  |
+| `FrtbSbaResult` | [Sensitivity, default and residual risk charges](../../examples/notebooks/07_advanced_quant/frtb_from_quotes.ipynb) | [`scenarios`](../../examples/notebooks/07_advanced_quant/regulatory_capital.ipynb) |
+| `FrtbSensitivities` | [One risk class's sensitivities before weighting](../../examples/notebooks/07_advanced_quant/frtb_from_quotes.ipynb) |  |
+| `EadResult` | [SA-CCR add-on by asset class](../../examples/notebooks/07_advanced_quant/regulatory_capital.ipynb) |  |
+
+#### Statements and credit
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `StatementResult` | [Chosen lines by fiscal period](../../examples/notebooks/04_statement_modeling/statement_modeling.ipynb) |  |
+| `VarianceReport` | [Comparison case less its baseline](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) |  |
+| `BridgeChart` | [Baseline to comparison value, driver by driver](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) |  |
+| `CheckReport` | [Check outcomes, with missing evidence kept apart](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) |  |
+| `NormalizationResult` | [Reported to adjusted value through each add-back](../../examples/notebooks/04_statement_modeling/models/normalization_and_adjustments.ipynb) |  |
+| `MonteCarloResults` | [Median forecast with its simulated band](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) |  |
+| `CapitalStructureCashflows` | [Interest, principal and equity distributions by period](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) |  |
+| `CapitalStructureSummary` | [Debt outstanding by maturity year](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) |  |
+| `CreditAssessment` | [Leverage and interest coverage through time](../../examples/notebooks/04_statement_modeling/models/credit_analysis.ipynb) |  |
+| `CreditContextReport` | [One borrowing's debt service, coverage or collateral ratio](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) |  |
+| `CovenantForecast` | [Projected metric against its limit at each test](../../examples/notebooks/09_reporting/pm_decisions.ipynb) | [`headroom`](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb), [`breach_probability`](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) |
+| `StatementCovenantAssessment` | [A covenant's cushion through time](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb) |  |
+| `MonteCarloBreachResult` | [Simulated breach probability by period](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) |  |
+| `WeightedEclResult` | [Expected loss by scenario and its weighted share](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | [`profile`](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) |
+| `RecoveryWaterfallReport` | [Recovery and shortfall by tranche](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) |  |
+| `RecoveryWaterfallResult` | [Recovery and shortfall by claim](../../examples/notebooks/02_pricing/credit/credit_events_and_restructuring.ipynb) |  |
+
+#### Company valuation
+
+| Object | `obj.plot()` | `obj.plot.<name>()` |
+|---|---|---|
+| `CorporateValuationResult` | [Enterprise value to equity value](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) | [`cashflows`](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) |
+| `DcfSensitivityGridResult` | [Enterprise value by WACC and terminal assumption](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) |  |
+| `DcfDistributionResult` | [Company value across simulated forecasts](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) |  |
+| `DcfShockReport` | [Enterprise value change for each low and high input](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) |  |
+| `LboResult` | [Exit enterprise value to the sponsor's equity](../../examples/notebooks/04_statement_modeling/models/lbo_analysis.ipynb) |  |
+| `RelativeValueDimension` | [The subject against its peers and the fitted line](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) |  |
+| `RelativeValueReport` | [The subject's multiple against the peer range](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) |  |
+
+### Charts of several objects, a dictionary or a table
+
+Import these with `from finstack_quant.reporting import plots`. A mark is the
+`ValuationResult` of `price_instrument`. The `econ` functions return dictionaries.
+
+| Function | Takes | Shows |
+|---|---|---|
+| [`plots.metric_comparison`](../../examples/notebooks/02_pricing/pricing_across_asset_classes.ipynb) | Marks of several instruments | One reported measure by instrument |
+| [`plots.metric_history`](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | Marks of one instrument by date | One measure through time |
+| [`plots.price_profile`](../../examples/notebooks/02_pricing/pricing_fundamentals.ipynb) | Marks by scenario level | Value or a measure along one input |
+| [`plots.metric_grid`](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | Marks by pair of levels | Value or a measure across two inputs |
+| [`plots.pnl_ladder`](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `risk_ladder` table | P&L at each shock |
+| [`plots.delta_ladder`](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `risk_ladder` table | Delta at each shock |
+| [`plots.gamma_ladder`](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `risk_ladder` table | Gamma at each shock |
+| [`plots.scenario_comparison`](../../examples/notebooks/06_scenarios/scenarios_and_stress_testing.ipynb) | Levels or P&L by scenario | One value for each named scenario |
+| [`plots.horizon_sweep`](../../examples/notebooks/06_scenarios/horizon_total_return.ipynb) | Horizon returns by shock | Holding-period return along a scenario shock |
+| [`plots.tornado`](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `TornadoEntry` sequence | Target change for each low and high input |
+| [`plots.quantile_fan`](../../examples/notebooks/08_econometrics/quarterly_borrower.ipynb) | Periods and quantiles | Median forecast with a quantile band |
+| [`plots.price_yield`](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | Bond quotes or marks by price | Clean price by yield |
+| [`plots.price_spread`](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | Bond quotes or marks by price | Clean price by spread |
+| [`plots.spread_duration`](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | Marks of several bonds | Spread against duration or average life |
+| [`plots.projected_fixings`](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb) | Fixings kept by a schedule | Projected rate at each future fixing date |
+| [`plots.pik_toggle`](../../examples/notebooks/02_pricing/fixed_income/credit_and_pik_bonds.ipynb) | Merton results by input | PIK election and default rates of a toggle bond |
+| [`plots.prepayment_sensitivity`](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) | Marks by CPR | Mortgage value or measure by prepayment speed |
+| [`plots.cds_spread_curve`](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | CDS contracts and marks | Par spread by maturity |
+| [`plots.cds_legs`](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | CDS marks | Premium and protection legs with the net value |
+| [`plots.cs01`](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | Marks of several instruments | Value change for 1 bp wider spreads |
+| [`plots.cds_option_smile`](../../examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb) | CDS options and marks | Implied volatility by strike |
+| [`plots.tranche_losses`](../../examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb) | Index tranches and marks | Expected loss by tranche |
+| [`plots.fx_forward_curve`](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb) | FX forwards | Outright forward by maturity |
+| [`plots.futures_curve`](../../examples/notebooks/02_pricing/equity/listed_options.ipynb) | Futures contracts and marks | Futures price by expiry |
+| [`plots.fund_multiples`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) | Fund marks by date | DPI and TVPI |
+| [`plots.property_coverage`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) | Levered property marks | Minimum DSCR by financing case |
+| [`plots.credit_scores`](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) | Scores from one model | Credit scores and risk zones through time |
+| [`plots.vm_calls`](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | Margin calls | Variation margin by settlement date |
+| [`plots.mc_convergence`](../../examples/notebooks/07_advanced_quant/monte_carlo_simulation.ipynb) | Estimates by path count | Price estimate as paths are added |
+| [`plots.estimate_profile`](../../examples/notebooks/07_advanced_quant/monte_carlo/option_greeks_by_method.ipynb) | Estimates by input level | Estimates with 95% confidence intervals |
+| [`plots.execution_cost`](../../examples/notebooks/05_portfolio/liquidity_risk.ipynb) | Cost estimates by horizon | Expected impact cost against timing risk |
+| [`plots.coefficients`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | `econ.linear`, `econ.iv` | Coefficients with confidence intervals |
+| [`plots.residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `econ.linear` | Residuals in row order |
+| [`plots.influence`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | `econ.linear` | Leverage, residual and Cook's distance |
+| [`plots.rolling_coefficient`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `econ.rolling_linear` | One coefficient through time with its band |
+| [`plots.correlogram`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `econ.correlogram` | Autocorrelation by lag |
+| [`plots.event_study`](../../examples/notebooks/08_econometrics/policy_effects.ipynb) | `econ.did` | Effect before and after adoption |
+| [`plots.metric_tests`](../../examples/notebooks/08_econometrics/manager_selection.ipynb) | `econ.metric_test` by label | Estimates with bootstrap intervals |
+| [`plots.conditional_variance`](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | `econ.garch` | Fitted variance with its forecast |
+| [`plots.regime_probability`](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | `econ.regime` | Probability of one regime |
+| [`plots.pca_scree`](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) | `econ.pca` | Variance share of each component |
+| [`plots.pca_loadings`](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) | `econ.pca` | Component loadings by series |
+| [`plots.kalman_state`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `econ.kalman` | State before and after each update |
+| [`plots.forecast_path`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `econ.arima`, `econ.var` | Mean forecast after the history |
+| [`plots.impulse_response`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `econ.var` | Response to a one-standard-deviation shock |
+| [`plots.variance_decomposition`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `econ.var` | Share of forecast error by shock |
+| [`plots.forecast_errors`](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | A summary from `econ.evaluate_forecasts` | Bias, MAE and RMSE by model |
+| [`plots.quantile_calibration`](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | A summary from `econ.evaluate_forecasts` | Observed against nominal coverage |
+| [`plots.forecast_revision`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | `econ.explain_forecast` | What changed between two forecasts |
+| [`plots.output_decomposition`](../../examples/notebooks/08_econometrics/sector_scenarios.ipynb) | `econ.decompose` | Technology and demand effects by sector |
+| [`plots.information_coefficient`](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | `econ.signal_study` | Information coefficient by date |
+| [`plots.quantile_returns`](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | `econ.signal_study` | Mean return by signal quantile |
+| [`plots.signal_decay`](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | `econ.signal_study` | Information coefficient by execution delay |
+| [`plots.spread_history`](../../examples/notebooks/08_econometrics/credit_relative_value.ipynb) | `econ.spread_study` | Spread in training and holdout |
+| [`plots.spread_zscore`](../../examples/notebooks/08_econometrics/credit_relative_value.ipynb) | `econ.spread_study` | Holdout z-scores |
+| [`plots.var_backtest`](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | `econ.risk_replay` | Outcomes against forecast VaR and ES |
 
 ## Instrument diagnostics
 
@@ -264,7 +354,8 @@ for each of the 79 reference cases. Use the following entry points when
 building an analysis in a notebook.
 
 - **Metrics.** Check `result.metrics` and `result.metric_units()`. Use an exact
-  key in `metric_history`, `metric_comparison`, `price_profile` or `metric_grid`.
+  key in `plots.metric_history`, `plots.metric_comparison`, `plots.price_profile` or
+  `plots.metric_grid`.
   Use `result.plot.metric_buckets` for all coordinates under a base such as `delta`.
   A single unknown unit is marked explicitly. Supply a common `unit=` to
   compare unknowns after confirming the contract conventions. This changes
@@ -279,8 +370,8 @@ building an analysis in a notebook.
 - **Shock ladders.** Pass a one-factor repricing function to
   `valuations.instruments.risk_ladder`. Apply each shock independently to the
   original market. Set `spot=` for percentage shocks or omit it for additive
-  basis points. Reuse the resulting table for `pnl_ladder`, `delta_ladder`
-  and `gamma_ladder`. The chart units distinguish curvature per unit of the
+  basis points. Reuse the resulting table for `plots.pnl_ladder`,
+  `plots.delta_ladder` and `plots.gamma_ladder`. The chart units distinguish curvature per unit of the
   underlying squared from curvature per bp squared. Check the factor, bump
   size and sampling noise before interpreting a small gamma.
 - **Credit spreads.** Request `cs01` for a parallel widening and use
@@ -311,8 +402,8 @@ and [option calculator](https://www.cmegroup.com/tools-information/quikstrike/op
 
 The ten former HTML layouts are now examples of combinations you can change
 in a cell. Start with one result, choose the relevant panels and keep numerical
-detail in native tables or DataFrames. Each row below uses a notebook in the
-index above.
+detail in native tables or DataFrames. The [chart index](#chart-index) links a
+notebook for each panel named below.
 
 | Analysis | Suggested panels | Evidence to keep alongside |
 |---|---|---|
@@ -341,11 +432,11 @@ For a deeper attribution example, inspect the
 - `CalibrationReport.plot()` uses signed step residuals in the displayed units and
   absolute tolerance ratios for a whole plan. It labels thresholds outside the
   visible range. Pass `max_quotes=None` to inspect every quote.
-- `var_backtest` compares the realized outcome to the pre-issued VaR and ES,
+- `plots.var_backtest` compares the realized outcome to the pre-issued VaR and ES,
   following the [market risk disclosure comparison](https://www.bis.org/committees/bcbs/basel-framework/standard/dis/50/inforce/2023-01-01/published/2020-03-27).
   Use `currency="USD"` for signed dollar P&L. Failed forecasts leave gaps and
   the Rust replay supplies breach flags. A tie does not count as a breach.
-- `influence` sizes points by Cook's distance and labels the most influential
+- `plots.influence` sizes points by Cook's distance and labels the most influential
   row. Residuals retain outcome units. Inspect the underlying fit for warnings
   and unavailable statistics. For background, see the
   [regression diagnostics examples](https://www.statsmodels.org/stable/examples/notebooks/generated/regression_diagnostics.html).
@@ -403,21 +494,47 @@ does not create paths or quantiles from a scalar.
 
 ## Adding a chart
 
-Keep financial calculations in the Rust engine. Use the existing axes, date,
-interval and waterfall helpers in `plots/_style.py`. Import Matplotlib locally
-so that ordinary engine use has no plotting dependency.
+First choose where the chart belongs. A chart of one engine object is a method on
+that object's `plot`. A chart of several objects, a plain dictionary or a table is a
+function in `plots`. No chart is offered both ways
+([ADR 0050](../../../docs/decisions/standards/0050-charts-on-the-objects-they-draw.md)).
 
-- **A chart of one object** is a method of that class's helper, such as
-  `DiscountCurvePlots`. `__call__` is the main chart. A class without a helper
-  also needs `plot_accessor!` beside its `#[pymethods]`, a `plot` property in
-  its stub and an export in `accessors.py`.
-- **A chart of several objects, a dictionary or a table** is a function
-  exported from `plots/__init__.py`.
+**For a chart of one object**, add a method to the helper class of its engine class,
+such as `DiscountCurvePlots` in `plots/_markets.py`:
 
-List a new helper class or function in both places of
-[`parity_contract.toml`](../../parity_contract.toml). Include a runnable example,
-a numerical test against the native result, and a call in the linked notebook.
-The main chart's example belongs on the helper class, any other chart's on its
-method.
-The suite checks the public surface and the examples. A full run of the notebook
-runner fails if no notebook draws a public chart.
+- `__call__` is the main chart, the one that answers "show me this object". Leave it
+  out when the class has no such chart.
+- Every other chart is a named method. Leave out what the object already says:
+  `payoffs`, not `path_payoffs`.
+- Take only the options that apply to this class.
+
+An engine class that has no helper yet also needs four things:
+
+1. A `<Class>Plots` helper class, exported from `accessors.py`.
+2. A `plot_accessor!` call beside the class's `#[pymethods]` in the binding.
+3. A `plot` property in the class's stub.
+4. A rebuilt extension: `mise run python-build`.
+
+**For a function**, define it in the module of its subject under `plots/` and export
+it from `plots/__init__.py`.
+
+Both kinds follow the same rules:
+
+- Read engine results and calculate nothing. A missing number belongs in the Rust
+  engine first.
+- Draw into one axes, accept `ax=` and return the axes. Use the axis, date, interval
+  and waterfall helpers in `plots/_style.py`.
+- Import Matplotlib inside the function, so reading `obj.plot` does not load it.
+- List a new helper class or function in both places of
+  [`parity_contract.toml`](../../parity_contract.toml).
+
+Then give the chart its evidence:
+
+- A runnable example. The main chart's example belongs on the helper class, any other
+  chart's on its method.
+- A test that compares the drawn numbers with the native result.
+- A call in an example notebook, and an entry in the [chart index](#chart-index) that
+  links it.
+
+The test suite checks the public surface, the examples and the index. A full run of the
+notebook runner fails if no notebook draws a public chart.

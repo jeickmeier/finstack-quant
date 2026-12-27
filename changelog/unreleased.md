@@ -1380,7 +1380,11 @@ themselves in Python.
 one, so tab completion lists the charts an object has. Reading `plot` does not
 import Matplotlib.
 
-These functions left `reporting.plots`:
+The 56 functions left in `reporting.plots` draw several objects, a plain dictionary
+or a table. The [chart index](../finstack-quant-py/finstack_quant/reporting/README.md#chart-index)
+lists every chart by object and links an example notebook.
+
+These 137 functions left `reporting.plots`:
 
 | Before | Now |
 | --- | --- |
