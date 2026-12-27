@@ -295,7 +295,7 @@
       "sha256": "99429182710dfa7940ce459f87e47b2ab9cffa42097fd7fdb7148c855b7bb1ba"
     },
     {
-      "path": "finstack-quant/scenarios/src/spec.rs",
+      "path": "finstack-quant/scenarios/src/spec/mod.rs",
       "classification": "algorithm",
       "records": [
         "SCENARIOS-001"

@@ -31,13 +31,13 @@ instrument effects — live in `finstack-quant-statements-analytics` instead.
 | `ApplicationReport` | Operation counters, `ScenarioChangeManifest`, `Warning`s, `ResultsMeta` stamp, optional `RollForwardReport` |
 | `ApplicationEnvelope` | JSON envelope of the mutated market/model plus the report (used by bindings) |
 | `RateBindingSpec` | Links a statement `NodeId` to a curve tenor, used by `OperationSpec::RateBinding` |
-| `compute_horizon_return` / `HorizonResult` | Scenario + attribution for one instrument's decomposed total return |
+| `compute_horizon_return` / `HorizonResult` / `horizon_breakeven` / `HorizonBreakeven` | Scenario + attribution for one instrument's decomposed total return and parallel-shift breakeven |
 | `templates` | `TemplateMetadata`, `list_builtin_template_metadata`, `build_from_template`, `build_template_component` |
 | `Warning`, `Error`, `Result` | Structured non-fatal warnings and the crate error type |
 
 Supporting types at the crate root: `CurveKind` (`Discount`, `Forward`,
 `ParCDS`, `Inflation`, `Commodity`), `TimeRollMode` (`BusinessDays`,
-`CalendarDays`, `Approximate`) and `TenorMatchMode` (`Exact`, `Interpolate`).
+`CalendarDays`) and `TenorMatchMode` (`Exact`, `Interpolate`).
 Operation fields also use types this crate does not re-export; import them from
 their owning crate: `Compounding` from `finstack_quant_core::math`,
 `HierarchyTarget` from `finstack_quant_core::market_data::hierarchy`,
@@ -91,7 +91,7 @@ application goes through `ScenarioEngine::apply` (or `apply_scenario`).
 | Phase | Work |
 |-------|------|
 | −1 | Expand hierarchy-targeted operations into exact typed market identifiers using the opening hierarchy snapshot. Missing paths, zero matching targets, and missing or wrong-kind active targets return `Err` without partial market mutation. |
-| 0 | `TimeRollForward`, if present. With `apply_shocks = false` the engine returns immediately after this phase. |
+| 0 | `TimeRollForward`, if present. With `apply_shocks = false` (must be the sole operation in the scenario), the engine returns immediately after this phase. |
 | 1 | Market data. `MarketBump` effects are queued in a `Vec<MarketBump>` per operation and flushed before the next operation. |
 | 2 | Statement operations in operation order: forecast adjustments and `RateBinding` updates. The engine does not re-evaluate the statement model. |
 
@@ -103,9 +103,11 @@ more at the end of Phase 1, so every adapter reads a fully applied prior state
 `bump`, so a scenario with N market operations performs up to N rebuilds, not
 one.
 
-`validate()` enforces a non-empty `id`, at most one `TimeRollForward`, and each
-operation's own invariants. Statement operations against a `None` model return a
-typed error rather than silently no-op'ing.
+`validate()` enforces a non-empty `id`, at most one `TimeRollForward`, the
+sole-operation rule for `apply_shocks = false`, and each operation's own
+invariants (including unique `instrument_types` and equity IDs). Statement
+operations against a `None` model return a typed error rather than silently
+no-op'ing.
 
 **A failed application changes nothing.** Phases −1 to 1 run on private copies
 of the market, the date and, when an operation shocks instruments, the
@@ -119,8 +121,9 @@ fails leaves its node unchanged and is reported as a warning.
 `compose_scenarios` merges specs with a stable sort on `priority`
 (lower runs first), concatenates their operations, joins ids with `+`, and
 returns a validation error if the merge would produce more than one
-`TimeRollForward`. `resolution_mode` is preserved when all inputs agree and
-returns `Err(Error::Validation(...))` when they disagree.
+`TimeRollForward` or combine `apply_shocks = false` with any other operation.
+`resolution_mode` is preserved when all inputs agree and returns
+`Err(Error::Validation(...))` when they disagree.
 
 ## Change manifest and invalidation
 

@@ -88,7 +88,7 @@ Observed choice: apply operations to the caller's mutable market/model/inventory
 ## Ordered algorithm and controls
 
 1. Validate the spec and reject missing instrument inventory for any instrument-mutating operation before changing state. Expand all hierarchy targets against the opening market.
-2. Execute the sole time roll first wherever it appears in the list. If `apply_shocks=false`, return its report immediately; other market and statement operations are skipped, although initial validation and hierarchy expansion have already run.
+2. Execute the sole time roll first wherever it appears in the list. If `apply_shocks=false` (validated as the sole operation in the scenario), return its report immediately after committing the rolled market and date.
 3. Traverse expanded operations, deferring forecast and inline rate-binding operations. Flush pending `MarketBump`s before every market operation. Price writes and curve replacements also flush before committing. Adjacent effects within an operation can share a batch; separate user operations observe prior completed changes.
 4. Apply existing context rate bindings against the final shocked market. Map key must equal `binding.node_id`; mismatch is a hard error. Binding errors otherwise become warnings.
 5. Apply deferred inline bindings and forecast operations in their original relative order. An inline binding updates the context map only when a map already exists, and immediately assigns its calculated rate. Successful assignments/adjustments count; missing-node or calculation failures warn and execution continues.
