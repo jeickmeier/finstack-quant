@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import BrinsonPeriodConfig
+from finstack_quant._wire.portfolio import AttributionPeriodConfig
 from finstack_quant.core.table import ArrowTable
 
 class BrinsonPeriodResult(_FactoryOnly):
@@ -633,7 +633,7 @@ class CarinoLinkedAttribution(_FactoryOnly):
 
 def brinson_fachler(
     sectors: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
-    config: BrinsonPeriodConfig,
+    config: AttributionPeriodConfig,
 ) -> BrinsonPeriodResult:
     """
     Compute single-period Brinson-Fachler attribution over exact decimal weights.
@@ -646,8 +646,8 @@ def brinson_fachler(
         ``portfolio_return``, and ``benchmark_return`` columns. Weights are
         exact decimal strings (or ``decimal.Decimal``) summing exactly to
         ``1`` on each side. Zero-weight sides must omit their return (``None``).
-    config : BrinsonPeriodConfig
-        ``BrinsonPeriodConfig`` dictionary with ``start``, ``end``, ``currency``,
+    config : AttributionPeriodConfig
+        ``AttributionPeriodConfig`` dictionary with ``start``, ``end``, ``currency``,
         and nonblank ``basis`` fields.
 
     Returns
@@ -777,7 +777,7 @@ def brinson_linked(
     | pd.DataFrame
     | pl.DataFrame
     | Any,
-    configs: Sequence[BrinsonPeriodConfig] | dict[str, BrinsonPeriodConfig] | None = None,
+    configs: Sequence[AttributionPeriodConfig] | dict[str, AttributionPeriodConfig] | None = None,
 ) -> CarinoLinkedAttribution:
     """
     Attribute each period with Brinson-Fachler and Carino-link the results.
@@ -788,11 +788,11 @@ def brinson_linked(
     ----------
     periods : sequence[dict] | list[list[dict]] | sequence[DataFrame] | pd.DataFrame | pl.DataFrame | Any
         Either a chronological sequence of ``BrinsonAttributionSource`` dicts
-        (each ``{"config": BrinsonPeriodConfig, "sectors": list[SectorPeriod]}``
+        (each ``{"config": AttributionPeriodConfig, "sectors": list[SectorPeriod]}``
         when ``configs`` is ``None``), or per-period sector sequences / a tidy
         DataFrame with a ``period`` column paired with ``configs``.
-    configs : sequence[BrinsonPeriodConfig] | dict[str, BrinsonPeriodConfig] | None, default None
-        Period configurations (`BrinsonPeriodConfig`) matching each period in
+    configs : sequence[AttributionPeriodConfig] | dict[str, AttributionPeriodConfig] | None, default None
+        Period configurations (`AttributionPeriodConfig`) matching each period in
         ``periods`` when ``periods`` omits inline ``config`` wrappers, or keyed
         by ``period`` label for a tidy DataFrame.
 

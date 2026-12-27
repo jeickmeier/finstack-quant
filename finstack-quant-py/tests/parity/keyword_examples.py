@@ -478,7 +478,7 @@ def _portfolio(calls: _Calls) -> None:
     calls(metrics.get_total, "dv01")
     calls(metrics.require_total, "dv01")
     calls(metrics.get_position_metrics, "P1")
-    calls(metrics.bucketed_table, "bucketed_dv01")
+    calls(metrics.to_bucketed_table, "bucketed_dv01", orient="long")
     flows = p.aggregate_full_cashflows(pf, _market())
     calls(flows.net_in_currency_by_date, "USD")
     calls(flows.collapse_to_base_by_date_kind, _market(), "USD", AS_OF, {"USD": "USD-OIS"})

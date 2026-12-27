@@ -373,7 +373,7 @@ impl DependencyIndex {
         keys: &[MarketFactorKey],
         opening: &MarketContext,
         target: &MarketContext,
-    ) -> finstack_quant_core::Result<Vec<usize>> {
+    ) -> crate::Result<Vec<usize>> {
         let mut changed = self.affected_positions(keys, target)?;
         if !self.credit_indices.is_empty() || !opening.get_overnight_projections().is_empty() {
             changed.extend(self.affected_positions(keys, opening)?);
@@ -604,7 +604,7 @@ impl DependencyIndex {
         &self,
         keys: &[MarketFactorKey],
         market: &MarketContext,
-    ) -> finstack_quant_core::Result<Vec<usize>> {
+    ) -> crate::Result<Vec<usize>> {
         let expanded;
         let keys = if market.get_overnight_projections().is_empty() {
             keys

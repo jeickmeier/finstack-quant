@@ -10,7 +10,7 @@
 
 use super::{DeltaBasedEngine, FactorPnlProfile, FullRepricingEngine};
 use crate::Portfolio;
-use finstack_quant_core::Result;
+use crate::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, SensitivityMatrix};
@@ -81,7 +81,7 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// Returns [`crate::Error::InvalidInput`] for a credit hierarchy
 /// factor, an empty factor mapping, a multiplicative shock that leaves a
 /// non-positive spot, price-curve, or FX level, or a non-finite position
 /// weight, PV, or weighted sensitivity. Propagates market-bump,
@@ -152,7 +152,7 @@ pub fn compute_factor_sensitivities(
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] for a credit hierarchy
+/// Returns [`crate::Error::InvalidInput`] for a credit hierarchy
 /// factor, an invalid scenario grid, a grid whose largest move reaches 100% of
 /// an equity spot, price curve, or FX rate, or a non-finite weight, PV, or
 /// P&L. Propagates market-bump, instrument-pricing, and FX-conversion failures.
@@ -203,7 +203,6 @@ mod tests {
     use crate::factor_model::FactorModel;
     use crate::position::{Position, PositionUnit};
     use crate::types::DUMMY_ENTITY_ID;
-    use finstack_quant_core::Error;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
@@ -397,7 +396,7 @@ mod tests {
             compute_pnl_profiles(&book, &factors, &market, as_of(), None, None).err(),
         ] {
             let err = err.expect("hierarchy credit factor must be rejected");
-            assert!(matches!(err, Error::Validation(_)), "{err}");
+            assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
             assert!(err.to_string().contains("credit::generic"), "{err}");
         }
     }

@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 /// per (cell, sector) in widened rational arithmetic.
 /// @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) with decimal-string weights summing exactly to `"1"`.
 /// @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same exact weight-sum requirement.
-/// @param config - `GridAttributionConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
+/// @param config - `AttributionPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
 ///
 /// # Errors
 ///
@@ -26,14 +26,14 @@ pub fn grid_attribution(
     portfolio: JsValue,
     #[wasm_bindgen(unchecked_param_type = "generated.portfolio.GridPosition[] | string")]
     benchmark: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.GridAttributionConfig | string")]
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.AttributionPeriodConfig | string")]
     config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let portfolio: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         from_js_json(&portfolio, "portfolio")?;
     let benchmark: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         from_js_json(&benchmark, "benchmark")?;
-    let config: finstack_quant_portfolio::grid_attribution::GridAttributionConfig =
+    let config: finstack_quant_portfolio::attribution::AttributionPeriodConfig =
         from_js_json(&config, "config")?;
     let result = finstack_quant_portfolio::grid_attribution::grid_attribution(
         &portfolio, &benchmark, &config,

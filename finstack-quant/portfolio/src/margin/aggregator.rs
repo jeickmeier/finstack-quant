@@ -698,13 +698,13 @@ impl MarginRun<'_> {
                     Error::valuation(position.position_id.clone(), e.kind(), e.to_string())
                 })?;
             position.scale_value(unit_mtm).map_err(|err| match err {
-                finstack_quant_core::Error::CurrencyMismatch { expected, actual } => {
+                Error::Core(finstack_quant_core::Error::CurrencyMismatch { expected, actual }) => {
                     Error::invalid_input(format!(
                         "position '{}' notional currency {expected} does not match VM currency {actual}",
                         position.position_id
                     ))
                 }
-                other => Error::Core(other),
+                other => other,
             })
         } else {
             Ok(Money::zero(self.base_currency))

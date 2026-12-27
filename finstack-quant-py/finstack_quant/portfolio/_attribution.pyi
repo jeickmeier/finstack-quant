@@ -885,3 +885,176 @@ def attribute_portfolio_pnl(
     True
     """
     ...
+
+class ReportingBasis:
+    """Common valuation and realized-return conventions for an attribution period.
+
+    Examples
+    --------
+    >>> from finstack_quant.portfolio import ReportingBasis
+    >>> basis = ReportingBasis("portfolio", "benchmark", "reinvested", "dirty-settlement", "USD-close", "net-of-fees")
+    """
+
+    def __init__(
+        self, portfolio_series_id: str, benchmark_series_id: str, return_policy: str, valuation: str, fx: str, fees: str
+    ) -> None:
+        """Identify the same reporting conventions for both sides.
+
+        Parameters
+        ----------
+        portfolio_series_id : str
+            Nonempty identifier of the portfolio realized return series.
+        benchmark_series_id : str
+            Nonempty identifier of the benchmark realized return series.
+        return_policy : str
+            Named total-return convention, including reinvestment.
+        valuation : str
+            Named valuation cut, settlement and observed price convention.
+        fx : str
+            Named FX translation policy and basis.
+        fees : str
+            Named fee inclusion and treatment policy.
+
+        Raises
+        ------
+        TypeError
+            If any convention is not supplied as text.
+        """
+        ...
+
+    @property
+    def portfolio_series_id(self) -> str:
+        """Identifier of the portfolio realized return series.
+
+        Returns
+        -------
+        str
+            Nonempty series label identifying the portfolio return history.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def benchmark_series_id(self) -> str:
+        """Identifier of the benchmark realized return series.
+
+        Returns
+        -------
+        str
+            Nonempty series label identifying the benchmark return history.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def return_policy(self) -> str:
+        """Total-return calculation and cashflow reinvestment convention.
+
+        Returns
+        -------
+        str
+            Policy label describing how realized total returns are constructed.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def valuation(self) -> str:
+        """Valuation cut, settlement convention, and observed price basis.
+
+        Returns
+        -------
+        str
+            Policy label identifying how holdings are priced at period boundaries.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def fx(self) -> str:
+        """Foreign-exchange translation policy shared by both sides.
+
+        Returns
+        -------
+        str
+            FX translation convention label for multi-currency conversion.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def fees(self) -> str:
+        """Fee inclusion and treatment convention for reported returns.
+
+        Returns
+        -------
+        str
+            Policy label indicating gross-of-fees or net-of-fees reporting.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this ReportingBasis to canonical JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON recording the portfolio and benchmark series identifiers and their reporting conventions.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ReportingBasis:
+        """Restore a ReportingBasis from its canonical JSON.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by the corresponding `to_json()` method.
+
+        Returns
+        -------
+        ReportingBasis
+            Reconstructed value retaining the portfolio and benchmark series identifiers and their reporting conventions.
+
+        Raises
+        ------
+        ValueError
+            If the JSON is malformed or its fields do not match the wire types.
+
+        Examples
+        --------
+        >>> from finstack_quant.portfolio import ReportingBasis
+        >>> basis = ReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
+        >>> ReportingBasis.from_json(basis.to_json()).to_json() == basis.to_json()
+        True
+        """
+        ...
+
+    def __reduce__(self) -> tuple[Any, tuple[str]]:
+        """Pickle this value using its canonical ReportingBasis JSON."""
+        ...

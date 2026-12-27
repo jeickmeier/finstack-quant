@@ -131,8 +131,9 @@ tabular_methods!(
     module = "finstack_quant.portfolio._fi_attribution"
 );
 
+use crate::bindings::portfolio::attribution::PyReportingBasis;
 use finstack_quant_portfolio::fi_attribution::{
-    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, FiReportingBasis,
+    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg,
 };
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiQuote")]
@@ -213,55 +214,6 @@ impl PyFiQuoteLeg {
     }
 }
 
-#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiReportingBasis")]
-#[pyclass(name = "FiReportingBasis", module = "finstack_quant.portfolio", frozen)]
-struct PyFiReportingBasis {
-    inner: FiReportingBasis,
-}
-
-crate::bindings::macros::serde_repr!(PyFiReportingBasis, "FiReportingBasis");
-
-wire_methods!(
-    PyFiReportingBasis,
-    FiReportingBasis,
-    "FiReportingBasis",
-    module = "finstack_quant.portfolio._fi_attribution"
-);
-
-py_getters!(PyFiReportingBasis("FiReportingBasis", module = "finstack_quant.portfolio._fi_attribution") |s| {
-    portfolio_series_id -> String = s.inner.portfolio_series_id.clone();
-    benchmark_series_id -> String = s.inner.benchmark_series_id.clone();
-    return_policy -> String = s.inner.return_policy.clone();
-    valuation -> String = s.inner.valuation.clone();
-    fx -> String = s.inner.fx.clone();
-    fees -> String = s.inner.fees.clone();
-});
-
-#[pymethods]
-impl PyFiReportingBasis {
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiReportingBasis.__init__")]
-    #[new]
-    fn new(
-        portfolio_series_id: String,
-        benchmark_series_id: String,
-        return_policy: String,
-        valuation: String,
-        fx: String,
-        fees: String,
-    ) -> Self {
-        Self {
-            inner: FiReportingBasis {
-                portfolio_series_id,
-                benchmark_series_id,
-                return_policy,
-                valuation,
-                fx,
-                fees,
-            },
-        }
-    }
-}
-
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiAttributionConfig")]
 #[pyclass(
     name = "FiAttributionConfig",
@@ -283,7 +235,7 @@ wire_methods!(
 
 py_getters!(PyFiAttributionConfig("FiAttributionConfig", module = "finstack_quant.portfolio._fi_attribution") |s| {
     currency -> String = s.inner.currency.to_string();
-    basis -> PyFiReportingBasis = PyFiReportingBasis {
+    basis -> PyReportingBasis = PyReportingBasis {
         inner: s.inner.basis.clone(),
     };
     sectors -> Vec<String> = s.inner.sectors.clone();
@@ -302,7 +254,7 @@ impl PyFiAttributionConfig {
         start: &Bound<'_, PyAny>,
         end: &Bound<'_, PyAny>,
         currency: &Bound<'_, PyAny>,
-        basis: &PyFiReportingBasis,
+        basis: &PyReportingBasis,
         sectors: Vec<String>,
     ) -> PyResult<Self> {
         let start = crate::bindings::date_utils::py_to_date(start)?;
@@ -455,7 +407,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFiPositionSnapshot>()?;
     m.add_class::<PyFiQuote>()?;
     m.add_class::<PyFiQuoteLeg>()?;
-    m.add_class::<PyFiReportingBasis>()?;
     m.add_class::<PyFiCarinoLinkedResult>()?;
     m.add_function(wrap_pyfunction!(campisi_attribution, m)?)?;
     m.add_function(wrap_pyfunction!(campisi_carino_link, m)?)?;

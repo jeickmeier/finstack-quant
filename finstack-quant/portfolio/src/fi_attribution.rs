@@ -7,7 +7,7 @@
 //! component differences. Exact signed weights and intermediate reconciliation
 //! precede projection to binary64.
 
-use crate::attribution::ReconciliationReport;
+use crate::attribution::{ReconciliationReport, ReportingBasis};
 use crate::carino::{
     CarinoExactPeriod, carino_link_exact, check_net_weight, checked_size, decimal_to_rational,
     exact_f64, project_f64, validate_contiguous_periods, validate_period_config,
@@ -25,26 +25,8 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::collections::HashSet;
 
-/// The common return, valuation, FX and fee conventions for the two sides.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct FiReportingBasis {
-    /// Identifier of the portfolio realized return series.
-    pub portfolio_series_id: String,
-    /// Identifier of the benchmark realized return series.
-    pub benchmark_series_id: String,
-    /// Identifier of the common total-return policy, including reinvestment.
-    pub return_policy: String,
-    /// Identifier of the common valuation clock, settlement and price basis.
-    pub valuation: String,
-    /// Identifier of the common FX conversion policy.
-    pub fx: String,
-    /// Identifier of the common fee treatment.
-    pub fees: String,
-}
-
 /// Effective interval and common valuation policy for both sides of a Campisi report.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FiAttributionConfig {
     /// Opening valuation date whose observable holdings and rates set the attribution basis.
@@ -56,7 +38,7 @@ pub struct FiAttributionConfig {
     /// Reporting currency of returns, opening marks and annual cash coupon income.
     pub currency: Currency,
     /// Declared common observation, price, FX and fee basis.
-    pub basis: FiReportingBasis,
+    pub basis: ReportingBasis,
     /// Unique, explicitly ordered sector labels. Include any cash and financing buckets.
     pub sectors: Vec<String>,
 }
@@ -701,7 +683,7 @@ mod tests {
             start: date!(2025 - 01 - 01),
             end: date!(2025 - 03 - 15),
             currency: Currency::USD,
-            basis: FiReportingBasis {
+            basis: ReportingBasis {
                 portfolio_series_id: "portfolio".into(),
                 benchmark_series_id: "benchmark".into(),
                 return_policy: "reinvested_net_total_return".into(),

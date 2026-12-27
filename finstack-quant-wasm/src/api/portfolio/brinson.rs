@@ -6,10 +6,10 @@ use wasm_bindgen::prelude::*;
 
 /// Compute a single-period Brinson-Fachler attribution from sector JSON.
 ///
-/// Accepts an array of `SectorPeriod` objects and a `BrinsonPeriodConfig`
+/// Accepts an array of `SectorPeriod` objects and an `AttributionPeriodConfig`
 /// reporting window/basis, and returns a structured `BrinsonPeriodResult`.
 /// @param sectors - Array (or JSON text) of `SectorPeriod` objects with decimal-string weights summing exactly to `"1"` on each side.
-/// @param config - `BrinsonPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
+/// @param config - `AttributionPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
 ///
 /// # Errors
 ///
@@ -21,12 +21,12 @@ use wasm_bindgen::prelude::*;
 pub fn brinson_fachler(
     #[wasm_bindgen(unchecked_param_type = "generated.portfolio.SectorPeriod[] | string")]
     sectors: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.BrinsonPeriodConfig | string")]
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.AttributionPeriodConfig | string")]
     config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let sectors: Vec<finstack_quant_portfolio::brinson::SectorPeriod> =
         from_js_json(&sectors, "sectors")?;
-    let config: finstack_quant_portfolio::brinson::BrinsonPeriodConfig =
+    let config: finstack_quant_portfolio::attribution::AttributionPeriodConfig =
         from_js_json(&config, "config")?;
     let result =
         finstack_quant_portfolio::brinson::brinson_fachler(&sectors, &config).map_err(to_js_err)?;

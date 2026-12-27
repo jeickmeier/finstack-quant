@@ -14,7 +14,7 @@ from finstack_quant.portfolio import (
     FiPositionSnapshot,
     FiQuote,
     FiQuoteLeg,
-    FiReportingBasis,
+    ReportingBasis,
     PortfolioError,
     campisi_attribution,
     campisi_carino_link,
@@ -30,7 +30,7 @@ def _config(
         date.fromisoformat(start),
         date.fromisoformat(end),
         "USD",
-        FiReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "USD native", "net of fees"),
+        ReportingBasis("portfolio", "benchmark", "reinvested", "dirty settlement", "USD native", "net of fees"),
         sectors,
     )
 
@@ -178,7 +178,7 @@ def test_reconciliation_requires_valid_absolute_tolerance(tolerance: float) -> N
 
 def test_authored_fi_values_preserve_types_and_exact_amounts_when_pickled() -> None:
     """Preserve wire units and exact Decimal amounts in authored inputs."""
-    basis = FiReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
+    basis = ReportingBasis("P", "B", "reinvested", "dirty", "USD", "net")
     config = FiAttributionConfig("2025-01-01", "2025-03-15", "USD", basis, ["Core"])
     opening = FiQuote("UST 5Y par", 0.03)
     leg = FiQuoteLeg("UST 5Y par", 5.0, opening, FiQuote("UST 5Y par", 0.031))

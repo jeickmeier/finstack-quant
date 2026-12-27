@@ -108,21 +108,31 @@ impl PyPortfolioMetrics {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.metric_series(&base))
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_table")]
-    fn bucketed_table(&self, base: &str) -> PyResult<PyArrowTable> {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.to_bucketed_table")]
+    #[pyo3(signature = (base, orient = "long"), text_signature = "($self, base, orient='long')")]
+    fn to_bucketed_table(&self, base: &str, orient: &str) -> PyResult<PyArrowTable> {
         let base = base.parse().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&self.inner.bucketed_table(&base).map_err(core_to_py)?)
+        let table = match orient {
+            "long" => self
+                .inner
+                .to_bucketed_table_long(&base)
+                .map_err(core_to_py)?,
+            "wide" => self
+                .inner
+                .to_bucketed_table_wide(&base)
+                .map_err(core_to_py)?,
+            other => {
+                return Err(crate::errors::value_error(format!(
+                    "invalid orient '{other}': expected 'long' or 'wide'"
+                )));
+            }
+        };
+        PyArrowTable::from_envelope(&table)
     }
 
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.bucketed_wide_table")]
-    fn bucketed_wide_table(&self, base: &str) -> PyResult<PyArrowTable> {
-        let base = base.parse().map_err(core_to_py)?;
-        PyArrowTable::from_envelope(&self.inner.bucketed_wide_table(&base).map_err(core_to_py)?)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.position_metrics_table")]
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._metrics", "PortfolioMetrics.to_position_metrics_table")]
     #[pyo3(signature = (metrics))]
-    fn position_metrics_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
+    fn to_position_metrics_table(&self, metrics: Vec<String>) -> PyResult<PyArrowTable> {
         let metric_ids = metrics
             .iter()
             .map(|metric| metric.parse())
@@ -131,7 +141,7 @@ impl PyPortfolioMetrics {
         PyArrowTable::from_envelope(
             &self
                 .inner
-                .position_metrics_table(&metric_ids)
+                .to_position_metrics_table(&metric_ids)
                 .map_err(core_to_py)?,
         )
     }

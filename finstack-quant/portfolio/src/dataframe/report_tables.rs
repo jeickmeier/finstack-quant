@@ -1131,7 +1131,7 @@ impl PortfolioMetrics {
     ///
     /// Returns an error if a metric key repeats or the resulting columns fail
     /// table validation.
-    pub fn position_metrics_table(&self, metric_ids: &[MetricId]) -> Result<TableEnvelope> {
+    pub fn to_position_metrics_table(&self, metric_ids: &[MetricId]) -> Result<TableEnvelope> {
         let positions = &self.by_position;
         let mut columns = vec![
             text_column("position_id", positions.keys().map(ToString::to_string)),
@@ -1175,7 +1175,7 @@ impl PortfolioMetrics {
     ///
     /// Returns an error if a text cell cannot be encoded or the resulting
     /// columns fail table validation.
-    pub fn bucketed_table(&self, base: &MetricId) -> Result<TableEnvelope> {
+    pub fn to_bucketed_table_long(&self, base: &MetricId) -> Result<TableEnvelope> {
         let rows = self.metric_series(base);
         let width = rows
             .iter()
@@ -1262,7 +1262,7 @@ impl PortfolioMetrics {
     ///
     /// Returns an error if two buckets share a row and column, a shock label
     /// cannot be encoded, or the columns fail table validation.
-    pub fn bucketed_wide_table(&self, base: &MetricId) -> Result<TableEnvelope> {
+    pub fn to_bucketed_table_wide(&self, base: &MetricId) -> Result<TableEnvelope> {
         let mut rows: IndexMap<(String, String), IndexMap<String, f64>> = IndexMap::new();
         let mut labels: IndexSet<String> = IndexSet::new();
         for entry in self.metric_series(base) {
@@ -1439,7 +1439,7 @@ impl PortfolioOptimizationResult {
     /// # Errors
     ///
     /// Returns an error if the resulting columns fail table validation.
-    pub fn weights_table(&self) -> Result<TableEnvelope> {
+    pub fn to_weights_table(&self) -> Result<TableEnvelope> {
         let mut positions: IndexSet<&PositionId> = IndexSet::new();
         for map in [
             &self.current_weights,
@@ -1499,7 +1499,7 @@ impl Portfolio {
     ///
     /// Returns an error if a position unit cannot be encoded or column
     /// validation fails.
-    pub fn positions_table(&self) -> Result<TableEnvelope> {
+    pub fn to_positions_table(&self) -> Result<TableEnvelope> {
         let positions = self.positions();
         let position_ids = positions
             .iter()

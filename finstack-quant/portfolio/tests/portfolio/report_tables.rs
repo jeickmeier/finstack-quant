@@ -27,10 +27,10 @@ use finstack_quant_margin::regulatory::frtb::FrtbSensitivities;
 use finstack_quant_margin::types::{ImMethodology, NettingSetId};
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::allocation::{WeightAllocationSpec, allocate_weights};
+use finstack_quant_portfolio::attribution::{AttributionPeriodConfig, ReportingBasis};
 use finstack_quant_portfolio::book::Book;
 use finstack_quant_portfolio::brinson::{
-    BrinsonPeriodConfig, BrinsonPeriodResult, SectorEffect, SectorPeriod, brinson_fachler,
-    carino_link,
+    BrinsonPeriodResult, SectorEffect, SectorPeriod, brinson_fachler, carino_link,
 };
 use finstack_quant_portfolio::cashflows::{
     CashflowAggregationOptions, CashflowExtractionIssue, aggregate_full_cashflows,
@@ -43,15 +43,15 @@ use finstack_quant_portfolio::factor_model::{
     CreditVolReport, FactorModel, LevelVolContribution, PositionChange, PositionVolContribution,
 };
 use finstack_quant_portfolio::fi_attribution::{
-    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, FiReportingBasis,
-    campisi_attribution, campisi_carino_link,
+    FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, campisi_attribution,
+    campisi_carino_link,
 };
 use finstack_quant_portfolio::frtb::{
     CsrQuoteDelta, GirrQuoteDelta, PortfolioFrtbConfig, PortfolioFrtbSensitivitiesResult,
     portfolio_frtb_sensitivities,
 };
 use finstack_quant_portfolio::grid_attribution::{
-    GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
+    GridPosition, grid_attribution, grid_carino_link,
 };
 use finstack_quant_portfolio::margin::{NettingSetMargin, PortfolioMarginResult};
 use finstack_quant_portfolio::materialization::{MaterializationPhases, MaterializationReport};
@@ -260,7 +260,7 @@ fn positions_table_lists_positions_with_units_and_books() {
         .build()
         .expect("portfolio");
 
-    let table = portfolio.positions_table().expect("positions table");
+    let table = portfolio.to_positions_table().expect("positions table");
     assert_shape(
         &table,
         &[
@@ -856,7 +856,7 @@ fn optimization_tables_export_trades_and_joined_weights() {
     result
         .optimal_weights
         .insert(PositionId::new("POS_NEW"), 0.0);
-    let weights = result.weights_table().expect("weights table");
+    let weights = result.to_weights_table().expect("weights table");
     assert_shape(
         &weights,
         &[
@@ -1240,8 +1240,8 @@ fn credit_vol_tables_export_levels_and_optional_positions() {
 
 const BRINSON_COLUMNS: [&str; 5] = ["sector", "allocation", "selection", "interaction", "total"];
 
-fn brinson_basis() -> FiReportingBasis {
-    FiReportingBasis {
+fn brinson_basis() -> ReportingBasis {
+    ReportingBasis {
         portfolio_series_id: "PORT".to_owned(),
         benchmark_series_id: "BENCH".to_owned(),
         return_policy: "total_return".to_owned(),
@@ -1304,13 +1304,13 @@ fn assert_sector_table(table: &TableEnvelope, rows: &[SectorEffect]) {
 
 #[test]
 fn brinson_tables_export_period_and_linked_sector_effects() {
-    let c1 = BrinsonPeriodConfig {
+    let c1 = AttributionPeriodConfig {
         start: date!(2025 - 01 - 01),
         end: date!(2025 - 04 - 01),
         currency: Currency::USD,
         basis: brinson_basis(),
     };
-    let c2 = BrinsonPeriodConfig {
+    let c2 = AttributionPeriodConfig {
         start: date!(2025 - 04 - 01),
         end: date!(2025 - 07 - 01),
         currency: Currency::USD,
@@ -1357,8 +1357,14 @@ fn factor_brinson_tables_export_factor_and_asset_contributions() {
         asset_returns: vec![0.012, 0.018],
         exposures: vec![1.0, 0.0, 0.0, 1.0],
         factor_names: vec!["VALUE".to_owned(), "MOMENTUM".to_owned()],
-        portfolio_weights: vec![0.7, 0.3],
-        benchmark_weights: vec![0.5, 0.5],
+        portfolio_weights: vec![
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(7, 1)),
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(3, 1)),
+        ],
+        benchmark_weights: vec![
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
+        ],
     };
     let result = factor_brinson_attribution(&input, &[0.012, 0.018]).expect("factor brinson");
 
@@ -1434,7 +1440,7 @@ fn campisi_config(start: Date, end: Date) -> FiAttributionConfig {
         start,
         end,
         currency: Currency::USD,
-        basis: FiReportingBasis {
+        basis: ReportingBasis {
             portfolio_series_id: "portfolio".into(),
             benchmark_series_id: "benchmark".into(),
             return_policy: "reinvested".into(),
@@ -1570,13 +1576,13 @@ fn grid_tables_export_cells_sectors_and_linked_totals() {
         position("3-7", "GOVT", 3, 0.015),
         position("3-7", "CORP", 3, 0.022),
     ];
-    let c1 = GridAttributionConfig {
+    let c1 = AttributionPeriodConfig {
         start: date!(2025 - 01 - 01),
         end: date!(2025 - 04 - 01),
         currency: Currency::USD,
         basis: brinson_basis(),
     };
-    let c2 = GridAttributionConfig {
+    let c2 = AttributionPeriodConfig {
         start: date!(2025 - 04 - 01),
         end: date!(2025 - 07 - 01),
         currency: Currency::USD,
@@ -1703,13 +1709,13 @@ fn excess_return_tables_export_cells_and_positions() {
     let positions = [
         ExcessReturnPosition {
             id: "Bond1".to_owned(),
-            weight: 0.5,
+            weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
             duration: 0.4,
             total_return: 0.02,
         },
         ExcessReturnPosition {
             id: "Bond2".to_owned(),
-            weight: 0.5,
+            weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
             duration: 2.4,
             total_return: 0.07,
         },
@@ -1852,7 +1858,7 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     };
 
     let table = metrics
-        .bucketed_table(&MetricId::BucketedDv01)
+        .to_bucketed_table_long(&MetricId::BucketedDv01)
         .expect("bucketed table");
     assert_shape(
         &table,
@@ -1886,7 +1892,7 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     // The ladder pivots tenors into columns, shortest first, whatever the
     // order the buckets were aggregated in.
     let wide = metrics
-        .bucketed_wide_table(&MetricId::BucketedDv01)
+        .to_bucketed_table_wide(&MetricId::BucketedDv01)
         .expect("ladder");
     assert_shape(&wide, &["component_1", "shock", "2y", "10y"], 1);
     assert_eq!(text(&wide, "component_1"), ["USD-OIS"]);
@@ -1895,12 +1901,12 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     let mut reordered = metrics.clone();
     reordered.aggregated.reverse();
     let wide = reordered
-        .bucketed_wide_table(&MetricId::BucketedDv01)
+        .to_bucketed_table_wide(&MetricId::BucketedDv01)
         .expect("reordered ladder");
     assert_shape(&wide, &["component_1", "shock", "2y", "10y"], 1);
 
     let none = metrics
-        .bucketed_table(&MetricId::custom("bucketed_vega"))
+        .to_bucketed_table_long(&MetricId::custom("bucketed_vega"))
         .expect("unmatched base");
     assert_shape(
         &none,
@@ -2171,7 +2177,7 @@ fn position_metrics_table_has_one_column_per_requested_metric() {
         ..Default::default()
     };
     let table = metrics
-        .position_metrics_table(&[MetricId::custom("dv01"), MetricId::custom("cs01")])
+        .to_position_metrics_table(&[MetricId::custom("dv01"), MetricId::custom("cs01")])
         .expect("table");
     assert_shape(&table, &["position_id", "currency", "dv01", "cs01"], 2);
     assert_eq!(text(&table, "position_id"), ["BOND", "SWAP"]);

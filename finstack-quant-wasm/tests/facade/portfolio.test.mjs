@@ -1111,11 +1111,11 @@ test('portfolio.cellReturnsFromReference + excessReturns reproduce the Lehman Fi
   assert.equal(table.cells[0].label, '0.0-0.5');
 
   const positions = JSON.stringify([
-    { id: 'Colombia', weight: 0.2, duration: 5.16, total_return: 0.0225 },
-    { id: 'RiteAid', weight: 0.2, duration: 6.71, total_return: 0.0172 },
-    { id: 'NewsAM', weight: 0.2, duration: 9.58, total_return: 0.0182 },
-    { id: 'Delta', weight: 0.2, duration: 9.81, total_return: 0.0102 },
-    { id: 'Quebec', weight: 0.2, duration: 11.08, total_return: 0.0185 },
+    { id: 'Colombia', weight: '0.2', duration: 5.16, total_return: 0.0225 },
+    { id: 'RiteAid', weight: '0.2', duration: 6.71, total_return: 0.0172 },
+    { id: 'NewsAM', weight: '0.2', duration: 9.58, total_return: 0.0182 },
+    { id: 'Delta', weight: '0.2', duration: 9.81, total_return: 0.0102 },
+    { id: 'Quebec', weight: '0.2', duration: 11.08, total_return: 0.0185 },
   ]);
   const result = assertStructured(
     portfolio.excessReturns(positions, JSON.stringify(table)),
@@ -1136,13 +1136,13 @@ test('portfolio.excessReturns fails closed on a duration outside the table range
     portfolio.cellReturnsFromReference(LEHMAN_B1_REFERENCE, 'UST', lehmanCellConfig)
   );
   const farPosition = JSON.stringify([
-    { id: 'X', weight: 1.0, duration: 99.0, total_return: 0.01 },
+    { id: 'X', weight: '1.0', duration: 99.0, total_return: 0.01 },
   ]);
   assert.throws(() => portfolio.excessReturns(farPosition, tableJson), /X/);
 });
 
 test('portfolio.excessReturns validates hand-built duration cell tables', () => {
-  const positions = JSON.stringify([{ id: 'P', weight: 1.0, duration: 0.75, total_return: 0.03 }]);
+  const positions = JSON.stringify([{ id: 'P', weight: '1.0', duration: 0.75, total_return: 0.03 }]);
   const overlapping = JSON.stringify({
     base_label: 'CUSTOM',
     cells: [
@@ -1154,7 +1154,7 @@ test('portfolio.excessReturns validates hand-built duration cell tables', () => 
 });
 
 test('portfolio.excessReturns rejects empty and duplicate inbound cell labels', () => {
-  const positions = JSON.stringify([{ id: 'P', weight: 1.0, duration: 0.25, total_return: 0.03 }]);
+  const positions = JSON.stringify([{ id: 'P', weight: '1.0', duration: 0.25, total_return: 0.03 }]);
   const table = (labels) =>
     JSON.stringify({
       base_label: 'CUSTOM',
@@ -1399,8 +1399,8 @@ const FACTOR_BRINSON_INPUT = JSON.stringify({
   asset_returns: [0.05, 0.02, 0.01],
   exposures: [0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
   factor_names: ['Energy', 'Healthcare'],
-  portfolio_weights: [1.25, -0.3, 0.05],
-  benchmark_weights: [0.6, 0.3, 0.1],
+  portfolio_weights: ['1.25', '-0.3', '0.05'],
+  benchmark_weights: ['0.6', '0.3', '0.1'],
 });
 const FACTOR_BRINSON_F_B = [0.02, 0.31 / 7.0];
 
@@ -1484,6 +1484,7 @@ test('constrainedLeastSquares output satisfies factorBrinsonAttribution complete
   const exposures = [1.2, -0.8, 0.5, 1.2, -0.7, 0.7];
   const returns = [0.05, 0.02, 0.01];
   const benchmarkWeights = [0.6, 0.3, 0.1];
+  const benchmarkWeightsWire = ['0.6', '0.3', '0.1'];
   const fB = analytics.constrainedLeastSquares(exposures, 2, returns, benchmarkWeights);
 
   const input = JSON.stringify({
@@ -1491,8 +1492,8 @@ test('constrainedLeastSquares output satisfies factorBrinsonAttribution complete
     asset_returns: returns,
     exposures,
     factor_names: ['Energy', 'Healthcare'],
-    portfolio_weights: [1.25, -0.3, 0.05],
-    benchmark_weights: benchmarkWeights,
+    portfolio_weights: ['1.25', '-0.3', '0.05'],
+    benchmark_weights: benchmarkWeightsWire,
   });
   const result = portfolio.factorBrinsonAttribution(input, fB);
   assert.ok(Math.abs(result.allocation - 0.00977) < 1e-4);

@@ -191,7 +191,9 @@ fn series_record() -> Value {
     .expect_err("official fixings must never be shocked by the factor engine");
     assert!(matches!(
         rejected,
-        finstack_quant_core::Error::Input(finstack_quant_core::InputError::UnsupportedBump { reason })
+        finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Input(
+            finstack_quant_core::InputError::UnsupportedBump { reason }
+        ))
             if reason.contains("SPX-CLOSE")
     ));
     let matrix = compute_factor_sensitivities(

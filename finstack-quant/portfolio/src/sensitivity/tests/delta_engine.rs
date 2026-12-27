@@ -143,7 +143,7 @@ fn equity_spot_converts_any_unit_to_fractional_multiplier() -> Result<()> {
                 spec,
             } => spec,
             other => {
-                return Err(Error::Validation(format!(
+                return Err(Error::invalid_input(format!(
                     "expected UnitlessScalar bump, got {other:?}"
                 )));
             }
@@ -186,7 +186,7 @@ fn multiplicative_bumps_reject_non_positive_multipliers_across_spot_price_curve_
     ] {
         let err = mapping_to_market_bumps(&market, &equity_mapping, size, units, as_of)
             .expect_err("non-positive or non-finite equity multiplier must fail");
-        assert!(matches!(err, Error::Validation(_)), "{err}");
+        assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
     }
     let valid_equity =
         mapping_to_market_bumps(&market, &equity_mapping, -99.0, BumpUnits::Percent, as_of)?;
@@ -208,7 +208,7 @@ fn multiplicative_bumps_reject_non_positive_multipliers_across_spot_price_curve_
             as_of,
         )
         .expect_err("non-positive or non-finite price-curve multiplier must fail");
-        assert!(matches!(err, Error::Validation(_)), "{err}");
+        assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
         assert!(err.to_string().contains("WTI"), "{err}");
     }
 
@@ -223,7 +223,7 @@ fn multiplicative_bumps_reject_non_positive_multipliers_across_spot_price_curve_
     ] {
         let err = mapping_to_market_bumps(&market, &fx_mapping, size, units, as_of)
             .expect_err("non-positive or overflowing FX multiplier must fail");
-        assert!(matches!(err, Error::Validation(_)), "{err}");
+        assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");
     }
 
     Ok(())

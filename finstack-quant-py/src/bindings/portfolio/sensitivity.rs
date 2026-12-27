@@ -9,7 +9,7 @@ use crate::bindings::extract::extract_records;
 use crate::bindings::macros::{py_getters, serde_repr, tabular_methods, wire_methods};
 use crate::bindings::models::factor::sensitivity::PySensitivityMatrix;
 use crate::bindings::portfolio::container::PyPortfolio;
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, portfolio_to_py};
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile")]
@@ -104,7 +104,7 @@ fn compute_factor_sensitivities(
         )
     })
     .map(|matrix| PySensitivityMatrix::from_inner(matrix, base_currency))
-    .map_err(core_to_py)
+    .map_err(portfolio_to_py)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "compute_pnl_profiles")]
@@ -140,7 +140,7 @@ fn compute_pnl_profiles(
             .map(PyFactorPnlProfile::from_inner)
             .collect()
     })
-    .map_err(core_to_py)
+    .map_err(portfolio_to_py)
 }
 
 /// Register factor-model functions on the portfolio submodule.

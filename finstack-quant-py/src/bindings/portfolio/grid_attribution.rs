@@ -135,7 +135,7 @@ fn grid_attribution(
         extract_records(py, portfolio, "portfolio")?;
     let benchmark: Vec<finstack_quant_portfolio::grid_attribution::GridPosition> =
         extract_records(py, benchmark, "benchmark")?;
-    let config: finstack_quant_portfolio::grid_attribution::GridAttributionConfig =
+    let config: finstack_quant_portfolio::attribution::AttributionPeriodConfig =
         crate::bindings::json_bridge::py_to_serde(py, config, "config")?;
     Ok(PyGridAttributionResult {
         inner: py.detach(move || {

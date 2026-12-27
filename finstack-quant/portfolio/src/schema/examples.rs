@@ -100,8 +100,8 @@ pub(super) fn materialization_report() -> Result<Vec<Value>> {
 // Brinson-Fachler
 // ---------------------------------------------------------------------------
 
-fn brinson_basis() -> crate::fi_attribution::FiReportingBasis {
-    crate::fi_attribution::FiReportingBasis {
+fn brinson_basis() -> crate::attribution::ReportingBasis {
+    crate::attribution::ReportingBasis {
         portfolio_series_id: "PORT".into(),
         benchmark_series_id: "BENCH".into(),
         return_policy: "reinvested_total_return".into(),
@@ -111,8 +111,12 @@ fn brinson_basis() -> crate::fi_attribution::FiReportingBasis {
     }
 }
 
-pub(super) fn brinson_period_config() -> Result<Vec<Value>> {
-    example(&crate::brinson::BrinsonPeriodConfig {
+pub(super) fn reporting_basis() -> Result<Vec<Value>> {
+    example(&brinson_basis())
+}
+
+pub(super) fn attribution_period_config() -> Result<Vec<Value>> {
+    example(&crate::attribution::AttributionPeriodConfig {
         start: date!(2025 - 01 - 01),
         end: date!(2025 - 04 - 01),
         currency: Currency::USD,
@@ -122,7 +126,7 @@ pub(super) fn brinson_period_config() -> Result<Vec<Value>> {
 
 pub(super) fn brinson_attribution_source() -> Result<Vec<Value>> {
     example(&crate::brinson::BrinsonAttributionSource {
-        config: crate::brinson::BrinsonPeriodConfig {
+        config: crate::attribution::AttributionPeriodConfig {
             start: date!(2025 - 01 - 01),
             end: date!(2025 - 04 - 01),
             currency: Currency::USD,
@@ -165,13 +169,13 @@ pub(super) fn sector_period() -> Result<Vec<Value>> {
 
 /// Two periods of [`sector_period`]-style inputs, attributed and linked.
 pub(super) fn carino_linked_attribution() -> Result<Vec<Value>> {
-    let c1 = crate::brinson::BrinsonPeriodConfig {
+    let c1 = crate::attribution::AttributionPeriodConfig {
         start: date!(2025 - 01 - 01),
         end: date!(2025 - 04 - 01),
         currency: Currency::USD,
         basis: brinson_basis(),
     };
-    let c2 = crate::brinson::BrinsonPeriodConfig {
+    let c2 = crate::attribution::AttributionPeriodConfig {
         start: date!(2025 - 04 - 01),
         end: date!(2025 - 07 - 01),
         currency: Currency::USD,
@@ -216,13 +220,13 @@ fn excess_return_positions() -> Vec<crate::excess_return::ExcessReturnPosition> 
     vec![
         crate::excess_return::ExcessReturnPosition {
             id: "ACME 4.25 2030".to_string(),
-            weight: 0.6,
+            weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(6, 1)),
             duration: 4.6,
             total_return: 0.0112,
         },
         crate::excess_return::ExcessReturnPosition {
             id: "GLOBEX 5.5 2034".to_string(),
-            weight: 0.4,
+            weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(4, 1)),
             duration: 7.4,
             total_return: 0.0131,
         },
@@ -319,7 +323,7 @@ fn fi_config_value() -> crate::fi_attribution::FiAttributionConfig {
         start: date!(2025 - 01 - 02),
         end: date!(2025 - 02 - 03),
         currency: Currency::USD,
-        basis: crate::fi_attribution::FiReportingBasis {
+        basis: crate::attribution::ReportingBasis {
             portfolio_series_id: "portfolio".into(),
             benchmark_series_id: "benchmark".into(),
             return_policy: "gross-reinvested-total-return".to_owned(),
@@ -362,18 +366,9 @@ pub(super) fn fi_carino_linked_result() -> Result<Vec<Value>> {
 // Curve x sector grid attribution
 // ---------------------------------------------------------------------------
 
-pub(super) fn grid_attribution_config() -> Result<Vec<Value>> {
-    example(&crate::grid_attribution::GridAttributionConfig {
-        start: date!(2025 - 01 - 01),
-        end: date!(2025 - 04 - 01),
-        currency: Currency::USD,
-        basis: brinson_basis(),
-    })
-}
-
 pub(super) fn grid_attribution_source() -> Result<Vec<Value>> {
     example(&crate::grid_attribution::GridAttributionSource {
-        config: crate::grid_attribution::GridAttributionConfig {
+        config: crate::attribution::AttributionPeriodConfig {
             start: date!(2025 - 01 - 01),
             end: date!(2025 - 04 - 01),
             currency: Currency::USD,
@@ -405,13 +400,13 @@ pub(super) fn grid_position() -> Result<Vec<Value>> {
 }
 
 pub(super) fn grid_carino_linked_result() -> Result<Vec<Value>> {
-    let c1 = crate::grid_attribution::GridAttributionConfig {
+    let c1 = crate::attribution::AttributionPeriodConfig {
         start: date!(2025 - 01 - 01),
         end: date!(2025 - 04 - 01),
         currency: Currency::USD,
         basis: brinson_basis(),
     };
-    let c2 = crate::grid_attribution::GridAttributionConfig {
+    let c2 = crate::attribution::AttributionPeriodConfig {
         start: date!(2025 - 04 - 01),
         end: date!(2025 - 07 - 01),
         currency: Currency::USD,
@@ -441,8 +436,14 @@ fn factor_brinson_input_value() -> crate::factor_brinson::FactorBrinsonInput {
         // Row-major assets x factors.
         exposures: vec![1.2, 0.0, 0.8, 1.0],
         factor_names: vec!["market".to_string(), "energy".to_string()],
-        portfolio_weights: vec![0.7, 0.3],
-        benchmark_weights: vec![0.5, 0.5],
+        portfolio_weights: vec![
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(7, 1)),
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(3, 1)),
+        ],
+        benchmark_weights: vec![
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
+            finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(5, 1)),
+        ],
     }
 }
 

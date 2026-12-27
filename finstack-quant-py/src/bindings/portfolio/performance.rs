@@ -13,7 +13,7 @@ use crate::bindings::extract::extract_records;
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
-use crate::errors::core_to_py;
+use crate::errors::{core_to_py, portfolio_to_py};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "LinkedReturn")]
 #[pyclass(name = "LinkedReturn", module = "finstack_quant.portfolio", frozen)]
@@ -59,7 +59,7 @@ tabular_methods!(
 fn twrr_modified_dietz(py: Python<'_>, period: &Bound<'_, PyAny>) -> PyResult<f64> {
     let period = extract_records(py, period, "period")?;
     py.detach(move || {
-        finstack_quant_portfolio::performance::twrr_modified_dietz(&period).map_err(core_to_py)
+        finstack_quant_portfolio::performance::twrr_modified_dietz(&period).map_err(portfolio_to_py)
     })
 }
 
@@ -98,7 +98,8 @@ fn twrr_linked(
     let dates = crate::bindings::date_utils::dates_from_py(&date_items)?;
     Ok(PyLinkedReturn {
         inner: py.detach(move || {
-            finstack_quant_portfolio::performance::twrr_linked(&returns, &dates).map_err(core_to_py)
+            finstack_quant_portfolio::performance::twrr_linked(&returns, &dates)
+                .map_err(portfolio_to_py)
         })?,
     })
 }
@@ -128,7 +129,9 @@ fn mwr_xirr(py: Python<'_>, cashflows: &Bound<'_, PyAny>) -> PyResult<f64> {
     } else {
         extract_dated_cashflows(py, cashflows)?
     };
-    py.detach(move || finstack_quant_portfolio::performance::mwr_xirr(&flows).map_err(core_to_py))
+    py.detach(move || {
+        finstack_quant_portfolio::performance::mwr_xirr(&flows).map_err(portfolio_to_py)
+    })
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._performance", "mwr_xirr_from_period")]
@@ -137,7 +140,8 @@ fn mwr_xirr(py: Python<'_>, cashflows: &Bound<'_, PyAny>) -> PyResult<f64> {
 fn mwr_xirr_from_period(py: Python<'_>, period: &Bound<'_, PyAny>) -> PyResult<f64> {
     let period = extract_records(py, period, "period")?;
     py.detach(move || {
-        finstack_quant_portfolio::performance::mwr_xirr_from_period(&period).map_err(core_to_py)
+        finstack_quant_portfolio::performance::mwr_xirr_from_period(&period)
+            .map_err(portfolio_to_py)
     })
 }
 

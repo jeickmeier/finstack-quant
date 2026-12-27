@@ -712,7 +712,7 @@ fn full_repricing_engine_directly_rejects_factors_without_exposure() -> Result<(
     let err = compute_pnl_profiles(&empty, &credit_hierarchy, &market, as_of, None, Some(5))
         .expect_err("assignment-driven credit factor must be rejected directly by engine");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_))
+        matches!(err, finstack_quant_portfolio::Error::InvalidInput(_))
             && err.to_string().contains("credit::generic"),
         "{err}"
     );
@@ -729,8 +729,10 @@ fn full_repricing_engine_directly_rejects_factors_without_exposure() -> Result<(
     let err = compute_pnl_profiles(&empty, &empty_bucketed, &market, as_of, None, Some(5))
         .expect_err("empty bucketed mapping must be rejected directly by engine");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_))
-            && err.to_string().contains("empty-bucket"),
+        matches!(
+            err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Validation(_))
+        ) && err.to_string().contains("empty-bucket"),
         "{err}"
     );
     Ok(())
@@ -770,7 +772,7 @@ fn full_repricing_engine_rejects_full_multiplicative_move_on_price_curve() -> Re
         .expect_err("±100% commodity price curve grid must be rejected");
     let msg = err.to_string();
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_))
+        matches!(err, finstack_quant_portfolio::Error::InvalidInput(_))
             && msg.contains("commodity::wti")
             && msg.contains("100%"),
         "{msg}"

@@ -616,8 +616,8 @@ WEIGHT_ALLOCATION = {
     },
 }
 EXCESS_RETURN_POSITIONS = [
-    {"id": "B1", "weight": 0.5, "duration": 0.5, "total_return": 0.03},
-    {"id": "B2", "weight": 0.5, "duration": 1.5, "total_return": 0.025},
+    {"id": "B1", "weight": "0.5", "duration": 0.5, "total_return": 0.03},
+    {"id": "B2", "weight": "0.5", "duration": 1.5, "total_return": 0.025},
 ]
 
 

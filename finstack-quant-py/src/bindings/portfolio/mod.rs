@@ -121,7 +121,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "FiPositionSnapshot",
         "FiQuote",
         "FiQuoteLeg",
-        "FiReportingBasis",
+        "ReportingBasis",
         "FiCarinoLinkedResult",
         "DurationCellTable",
         "ExcessReturnResult",

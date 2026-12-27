@@ -210,7 +210,7 @@ fn valuation_options(
         metrics: finstack_quant_portfolio::valuation::RequestedMetrics::try_from_metric_names(
             metrics,
         )
-        .map_err(core_to_py)?,
+        .map_err(portfolio_to_py)?,
         ..Default::default()
     };
     if let Some(strict_risk) = strict_risk {

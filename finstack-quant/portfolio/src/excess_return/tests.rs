@@ -1,6 +1,11 @@
 use super::engine::*;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::wire::DecimalWire;
 use time::macros::date;
+
+fn dec(value: &str) -> DecimalWire {
+    DecimalWire(value.parse().expect("valid decimal test literal"))
+}
 
 /// Builds a [`DiscountCurve`] from exact `(t, df)` knots for curve-snapshot
 /// tests. The brief's helper omitted `.base_date(..)`; `DiscountCurveBuilder::build`
@@ -379,31 +384,31 @@ fn lehman_figure_b2_excess_returns_reproduce_exactly() {
     let positions = vec![
         ExcessReturnPosition {
             id: "Colombia".into(),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 5.16,
             total_return: 0.0225,
         },
         ExcessReturnPosition {
             id: "RiteAid".into(),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 6.71,
             total_return: 0.0172,
         },
         ExcessReturnPosition {
             id: "NewsAM".into(),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 9.58,
             total_return: 0.0182,
         },
         ExcessReturnPosition {
             id: "Delta".into(),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 9.81,
             total_return: 0.0102,
         },
         ExcessReturnPosition {
             id: "Quebec".into(),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 11.08,
             total_return: 0.0185,
         },
@@ -489,7 +494,7 @@ fn portfolio_excess_return_avoids_catastrophic_cancellation() {
         .enumerate()
         .map(|(i, &total_return)| ExcessReturnPosition {
             id: format!("P{i}"),
-            weight: 0.2,
+            weight: dec("0.2"),
             duration: 0.25 + i as f64 * 0.5,
             total_return,
         })
@@ -522,23 +527,24 @@ fn excess_returns_validation() {
     // duration beyond table
     let far = vec![ExcessReturnPosition {
         id: "X".into(),
-        weight: 1.0,
+        weight: dec("1.0"),
         duration: 99.0,
         total_return: 0.01,
     }];
     let err = excess_returns(&far, &table).unwrap_err();
     assert!(err.to_string().contains('X'), "{err}");
-    // weight tolerance pinned both directions
-    let mk = |w: f64| {
+    // exact Decimal::ONE weight sum required
+    let mk = |w: &str| {
         vec![ExcessReturnPosition {
             id: "A".into(),
-            weight: w,
+            weight: dec(w),
             duration: 1.0,
             total_return: 0.01,
         }]
     };
-    assert!(excess_returns(&mk(1.0 + 5e-7), &table).is_ok());
-    assert!(excess_returns(&mk(1.0 + 2e-6), &table).is_err());
+    assert!(excess_returns(&mk("1.0"), &table).is_ok());
+    assert!(excess_returns(&mk("1.0000005"), &table).is_err());
+    assert!(excess_returns(&mk("1.000002"), &table).is_err());
 }
 
 fn cell(label: &str, lower: f64, upper: f64, base_return: f64) -> CellReturn {
@@ -554,7 +560,7 @@ fn cell(label: &str, lower: f64, upper: f64, base_return: f64) -> CellReturn {
 fn single_position(duration: f64) -> Vec<ExcessReturnPosition> {
     vec![ExcessReturnPosition {
         id: "P".into(),
-        weight: 1.0,
+        weight: dec("1.0"),
         duration,
         total_return: 0.03,
     }]
@@ -690,7 +696,7 @@ fn excess_return_result_serde_round_trip() {
     let table = lehman_b1_table();
     let positions = vec![ExcessReturnPosition {
         id: "Colombia".into(),
-        weight: 1.0,
+        weight: dec("1.0"),
         duration: 5.16,
         total_return: 0.0225,
     }];
@@ -749,7 +755,7 @@ fn non_dyadic_width_tables_pass_downstream_validation() {
         }
         let positions = vec![ExcessReturnPosition {
             id: "P".into(),
-            weight: 1.0,
+            weight: dec("1.0"),
             duration: 0.5 * width,
             total_return: 0.02,
         }];
@@ -783,7 +789,7 @@ fn reference_bucketing_agrees_with_position_lookup_at_grid_edges() {
         .expect("table construction");
     let positions = vec![ExcessReturnPosition {
         id: "AT_REF".into(),
-        weight: 1.0,
+        weight: dec("1.0"),
         duration: 4.3, // exactly the reference Treasury's duration
         total_return: 0.055,
     }];
@@ -809,7 +815,7 @@ fn reference_bucketing_agrees_with_position_lookup_at_grid_edges() {
 
 #[test]
 fn excess_return_position_denies_unknown_fields() {
-    let json = r#"{"id": "A", "weight": 1.0, "duration": 1.0, "total_return": 0.01, "extra": 1}"#;
+    let json = r#"{"id": "A", "weight": "1.0", "duration": 1.0, "total_return": 0.01, "extra": 1}"#;
     let result: std::result::Result<ExcessReturnPosition, _> = serde_json::from_str(json);
     assert!(result.is_err());
 }
@@ -1024,7 +1030,7 @@ fn compute_num_cells_covers_ieee754_top_boundary_durations_for_reference_and_cur
         let res = excess_returns(
             &[ExcessReturnPosition {
                 id: "EXACT_REF".into(),
-                weight: 1.0,
+                weight: dec("1.0"),
                 duration: d,
                 total_return: 0.06,
             }],
@@ -1075,7 +1081,7 @@ fn compute_num_cells_covers_ieee754_top_boundary_durations_for_reference_and_cur
     let exact_lookup = excess_returns(
         &[ExcessReturnPosition {
             id: "EXACT_09".into(),
-            weight: 1.0,
+            weight: dec("1.0"),
             duration: 0.9,
             total_return: 0.06,
         }],

@@ -26,8 +26,8 @@ class FactorBrinsonResult(_FactoryOnly):
     ...     "asset_returns": [0.02],
     ...     "exposures": [1.0],
     ...     "factor_names": ["Market"],
-    ...     "portfolio_weights": [1.0],
-    ...     "benchmark_weights": [1.0],
+    ...     "portfolio_weights": ["1.0"],
+    ...     "benchmark_weights": ["1.0"],
     ... }
     >>> factor_brinson_attribution(inputs, [0.02]).active_return
     0.0
@@ -313,8 +313,8 @@ def factor_brinson_attribution(
         ``FactorBrinsonInput`` with ``asset_ids``, ``asset_returns``,
         ``exposures`` (row-major ``n_assets x n_factors``), ``factor_names``,
         ``portfolio_weights`` and ``benchmark_weights``. Each weight vector
-        must sum to ``1.0`` within ``1e-6``; weights may be negative (short
-        positions).
+        uses exact decimal strings (or ``decimal.Decimal``) that must sum
+        exactly to ``"1"``; weights may be negative (short positions).
     factor_returns : Sequence[float] | numpy.ndarray | pandas.Series | polars.Series | Any
         Caller-supplied benchmark factor returns ``f_b``, length
         ``input.factor_names``. Typically fit with
@@ -335,7 +335,7 @@ def factor_brinson_attribution(
         ``n_factors``, either ``n_assets`` or ``n_factors`` is zero,
         ``asset_ids`` or ``factor_names`` contain blank or duplicate labels,
         any input value is non-finite, portfolio or benchmark weights don't sum
-        to ``1.0`` within tolerance, or the Jeet-Partani completeness residual
+        exactly to ``"1"``, or the Jeet-Partani completeness residual
         (checked against both ``|h_b'eps_b|`` and ``|r_b - (h_b' X) f_b|``)
         exceeds tolerance — meaning the supplied ``factor_returns`` do not
         fully explain the benchmark return. The error directs callers to
@@ -358,8 +358,8 @@ def factor_brinson_attribution(
     ...     "asset_returns": [0.02],
     ...     "exposures": [1.0],
     ...     "factor_names": ["Market"],
-    ...     "portfolio_weights": [1.0],
-    ...     "benchmark_weights": [1.0],
+    ...     "portfolio_weights": ["1.0"],
+    ...     "benchmark_weights": ["1.0"],
     ... }
     >>> factor_brinson_attribution(inputs, [0.02]).active_return
     0.0

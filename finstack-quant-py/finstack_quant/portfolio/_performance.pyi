@@ -298,10 +298,13 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
 
     Raises
     ------
+    PortfolioError
+        A ``ValueError`` subclass raised if ``end`` is not after ``start``, a
+        cashflow is dated outside the period, the Dietz denominator is
+        non-positive, the return is below ``-1``, or an exact loss has nonzero
+        closing value.
     ValueError
-        If the period is malformed or has unknown keys, ``end`` is not after
-        ``start``, a cashflow is dated outside the period, the Dietz denominator is non-positive, the return
-        is below ``-1``, or an exact loss has nonzero closing value.
+        If the period is malformed or has unknown keys.
     RuntimeError
         If a partial loss rounds to ``-1`` or a nonzero return cannot be
         represented as a finite nonzero scalar.
@@ -356,9 +359,11 @@ def twrr_linked(
 
     Raises
     ------
+    PortfolioError
+        A ``ValueError`` subclass raised if ``returns`` is empty or
+        ``valuation_dates`` has the wrong length or is not strictly increasing.
     ValueError
-        If ``returns`` is empty or malformed, ``valuation_dates`` has the wrong
-        length or is not strictly increasing, any sub-period return is invalid or
+        If ``returns`` is malformed, or any sub-period return is invalid or
         non-final ``-1.0``.
     RuntimeError
         If compounded or annualised growth overflows, or a nonzero
@@ -462,10 +467,11 @@ def mwr_xirr_from_period(period: TwrrPeriod) -> float:
 
     Raises
     ------
+    PortfolioError
+        A ``ValueError`` subclass raised if ``end`` is not after ``start`` or a
+        flow is dated outside ``(start, end]``.
     ValueError
-        If ``end`` is not after ``start``, a flow is dated outside
-        ``(start, end]``, the period is malformed, or no rate solves the
-        investor flows.
+        If the period is malformed or no rate solves the investor flows.
     RuntimeError
         If the numerical solver fails to converge within the valid return bracket.
 

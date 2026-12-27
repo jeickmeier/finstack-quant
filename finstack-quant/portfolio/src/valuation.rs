@@ -293,12 +293,11 @@ impl RequestedMetrics {
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::UnknownMetric`] when a name is
-    /// neither a standard metric identifier nor registered in the standard
-    /// metric registry; the error lists the closest standard ids.
-    pub fn try_from_metric_names(
-        metrics: Option<Vec<String>>,
-    ) -> finstack_quant_core::Result<Self> {
+    /// Returns [`crate::Error::Core`] wrapping
+    /// [`finstack_quant_core::Error::UnknownMetric`] when a name is neither a
+    /// standard metric identifier nor registered in the standard metric
+    /// registry; the error lists the closest standard ids.
+    pub fn try_from_metric_names(metrics: Option<Vec<String>>) -> crate::Result<Self> {
         match metrics {
             None => Ok(Self::Standard),
             Some(names) => Ok(Self::Only(

@@ -335,7 +335,7 @@ fn delta_engine_directly_rejects_factors_without_exposure() -> Result<()> {
     let err = compute_factor_sensitivities(&portfolio, &credit_hierarchy, &market, as_of, None)
         .expect_err("assignment-driven credit factor must be rejected directly by engine");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_))
+        matches!(err, finstack_quant_portfolio::Error::InvalidInput(_))
             && err.to_string().contains("credit::generic"),
         "{err}"
     );
@@ -349,8 +349,10 @@ fn delta_engine_directly_rejects_factors_without_exposure() -> Result<()> {
     let err = compute_factor_sensitivities(&portfolio, &empty_equity, &market, as_of, None)
         .expect_err("empty equity mapping must be rejected directly by engine");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_))
-            && err.to_string().contains("empty-eq"),
+        matches!(
+            err,
+            finstack_quant_portfolio::Error::Core(finstack_quant_core::Error::Validation(_))
+        ) && err.to_string().contains("empty-eq"),
         "{err}"
     );
     Ok(())
@@ -393,7 +395,7 @@ fn delta_engine_rejects_hundred_percent_equity_and_price_curve_bumps() -> Result
     )
     .expect_err("100% down equity bump must fail");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_)),
+        matches!(err, finstack_quant_portfolio::Error::InvalidInput(_)),
         "{err}"
     );
 
@@ -410,7 +412,8 @@ fn delta_engine_rejects_hundred_percent_equity_and_price_curve_bumps() -> Result
         compute_factor_sensitivities(&portfolio, &cmdty_factor, &market, as_of, Some(bump_config))
             .expect_err("100% down price-curve bump must fail");
     assert!(
-        matches!(err, finstack_quant_core::Error::Validation(_)) && err.to_string().contains("WTI"),
+        matches!(err, finstack_quant_portfolio::Error::InvalidInput(_))
+            && err.to_string().contains("WTI"),
         "{err}"
     );
     Ok(())

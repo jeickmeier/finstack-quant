@@ -93,9 +93,11 @@
 //!   Quantitative Special Issue 2023, 216-223. `docs/REFERENCES.md#jeet-partani-2023`
 //!
 
-use crate::carino::check_weights_sum;
 use crate::error::{Error, Result};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::wire::DecimalWire;
+use num_traits::ToPrimitive;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -109,10 +111,10 @@ const COMPLETENESS_TOLERANCE: f64 = 1e-7;
 const CLOSURE_TOLERANCE: f64 = 1e-7;
 
 /// Inputs to [`factor_brinson_attribution`]: per-asset returns, a factor
-/// exposure matrix, and portfolio/benchmark weights.
+/// exposure matrix, and exact portfolio/benchmark weights.
 ///
 /// Weights may be negative (short positions); each side's weights must sum
-/// to `1.0` within `WEIGHT_TOLERANCE`.
+/// exactly to `1` in decimal arithmetic.
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorBrinsonInput {
@@ -125,10 +127,12 @@ pub struct FactorBrinsonInput {
     pub exposures: Vec<f64>,
     /// Factor names, length `n_factors` (defines `n_factors`).
     pub factor_names: Vec<String>,
-    /// Portfolio weight per asset, length `n_assets`. Must sum to `1.0`.
-    pub portfolio_weights: Vec<f64>,
-    /// Benchmark weight per asset, length `n_assets`. Must sum to `1.0`.
-    pub benchmark_weights: Vec<f64>,
+    /// Exact portfolio weight per asset (decimal string on the wire), length
+    /// `n_assets`. Must sum to `1`.
+    pub portfolio_weights: Vec<DecimalWire>,
+    /// Exact benchmark weight per asset (decimal string on the wire), length
+    /// `n_assets`. Must sum to `1`.
+    pub benchmark_weights: Vec<DecimalWire>,
 }
 
 /// One factor's contribution to the factor (allocation) effect.
@@ -278,8 +282,6 @@ pub fn factor_brinson_attribution(
 
     for (name, values) in [
         ("asset_returns", input.asset_returns.as_slice()),
-        ("portfolio_weights", input.portfolio_weights.as_slice()),
-        ("benchmark_weights", input.benchmark_weights.as_slice()),
         ("exposures", input.exposures.as_slice()),
         ("factor_returns", factor_returns),
     ] {
@@ -294,29 +296,43 @@ pub fn factor_brinson_attribution(
         ("Portfolio", &input.portfolio_weights),
         ("Benchmark", &input.benchmark_weights),
     ] {
-        let mut acc = NeumaierAccumulator::new();
-        for &w in weights {
-            acc.add(w).map_err(|_| {
-                Error::invalid_input(format!(
-                    "{side_name} weights sum overflowed finite f64 range"
-                ))
+        let mut total = Decimal::ZERO;
+        for w in weights {
+            total = total.checked_add(w.0).ok_or_else(|| {
+                Error::numerical_range(format!("{side_name} weights sum overflowed Decimal range"))
             })?;
         }
-        let total = acc.get_total().map_err(|_| {
-            Error::invalid_input(format!(
-                "{side_name} weights sum overflowed finite f64 range"
-            ))
-        })?;
-        check_weights_sum(side_name, total)?;
+        if total != Decimal::ONE {
+            return Err(Error::invalid_input(format!(
+                "{side_name} weights must sum to 1 (got {total})"
+            )));
+        }
     }
+
+    let project_weight = |w: DecimalWire, label: &str| -> Result<f64> {
+        checked_finite(
+            w.0.to_f64()
+                .ok_or_else(|| Error::numerical_range(format!("{label} outside binary64 range")))?,
+            label,
+        )
+    };
+    let portfolio_weights: Vec<f64> = input
+        .portfolio_weights
+        .iter()
+        .map(|&w| project_weight(w, "portfolio_weight"))
+        .collect::<Result<_>>()?;
+    let benchmark_weights: Vec<f64> = input
+        .benchmark_weights
+        .iter()
+        .map(|&w| project_weight(w, "benchmark_weight"))
+        .collect::<Result<_>>()?;
 
     // Portfolio / benchmark total returns: r_p = h_p'r, r_b = h_b'r.
     let mut acc_rp = NeumaierAccumulator::new();
     let mut acc_rb = NeumaierAccumulator::new();
-    for ((&hp_i, &hb_i), &r_i) in input
-        .portfolio_weights
+    for ((&hp_i, &hb_i), &r_i) in portfolio_weights
         .iter()
-        .zip(input.benchmark_weights.iter())
+        .zip(benchmark_weights.iter())
         .zip(input.asset_returns.iter())
     {
         add_checked_term(&mut acc_rp, hp_i * r_i, "portfolio_return")?;
@@ -326,12 +342,23 @@ pub fn factor_brinson_attribution(
     let benchmark_return = finish_checked_sum(acc_rb, "benchmark_return")?;
     let active_return = checked_finite(portfolio_return - benchmark_return, "active_return")?;
 
-    // Active weight h_p - h_b, per asset.
+    // Active weight h_p - h_b, computed exactly in Decimal before projection.
     let active_weight: Vec<f64> = input
         .portfolio_weights
         .iter()
         .zip(input.benchmark_weights.iter())
-        .map(|(&hp_i, &hb_i)| checked_finite(hp_i - hb_i, "active_weight"))
+        .map(|(hp_i, hb_i)| {
+            let diff = hp_i
+                .0
+                .checked_sub(hb_i.0)
+                .ok_or_else(|| Error::numerical_range("active_weight overflowed Decimal range"))?;
+            checked_finite(
+                diff.to_f64().ok_or_else(|| {
+                    Error::numerical_range("active_weight outside binary64 range")
+                })?,
+                "active_weight",
+            )
+        })
         .collect::<Result<_>>()?;
 
     // Active factor loadings w = X'(h_p - h_b): one Neumaier accumulator
@@ -381,7 +408,7 @@ pub fn factor_brinson_attribution(
     // (see module docs). Checking both paths prevents catastrophic cancellation
     // in per-asset residuals eps_b = r - X f_b from masking an incomplete fit.
     let mut acc_completeness = NeumaierAccumulator::new();
-    for (&hb_i, &eps_i) in input.benchmark_weights.iter().zip(specific_return.iter()) {
+    for (&hb_i, &eps_i) in benchmark_weights.iter().zip(specific_return.iter()) {
         add_checked_term(&mut acc_completeness, hb_i * eps_i, "completeness residual")?;
     }
     let completeness_residual = finish_checked_sum(acc_completeness, "completeness residual")?;
@@ -390,7 +417,7 @@ pub fn factor_brinson_attribution(
     for (row, &hb_i) in input
         .exposures
         .chunks_exact(n_factors)
-        .zip(input.benchmark_weights.iter())
+        .zip(benchmark_weights.iter())
     {
         for (acc, &x_ij) in acc_bm_loadings.iter_mut().zip(row.iter()) {
             add_checked_term(acc, hb_i * x_ij, "benchmark factor loading")?;
@@ -570,14 +597,18 @@ mod tests {
         );
     }
 
+    fn dec(value: &str) -> DecimalWire {
+        DecimalWire(value.parse().expect("valid decimal test literal"))
+    }
+
     fn base_input(exposures: Vec<f64>) -> FactorBrinsonInput {
         FactorBrinsonInput {
             asset_ids: vec!["A".into(), "B".into(), "C".into()],
             asset_returns: vec![0.05, 0.02, 0.01],
             exposures,
             factor_names: vec!["Energy".into(), "Healthcare".into()],
-            portfolio_weights: vec![1.25, -0.30, 0.05],
-            benchmark_weights: vec![0.60, 0.30, 0.10],
+            portfolio_weights: vec![dec("1.25"), dec("-0.30"), dec("0.05")],
+            benchmark_weights: vec![dec("0.60"), dec("0.30"), dec("0.10")],
         }
     }
 
@@ -627,11 +658,11 @@ mod tests {
                 benchmark_return: Some(0.31 / 7.0),
             },
         ];
-        let cfg = crate::brinson::BrinsonPeriodConfig {
+        let cfg = crate::attribution::AttributionPeriodConfig {
             start: time::macros::date!(2025 - 01 - 01),
             end: time::macros::date!(2025 - 04 - 01),
             currency: finstack_quant_core::currency::Currency::USD,
-            basis: crate::fi_attribution::FiReportingBasis {
+            basis: crate::attribution::ReportingBasis {
                 portfolio_series_id: "PORT".into(),
                 benchmark_series_id: "BENCH".into(),
                 return_policy: "total_return".into(),
@@ -832,8 +863,8 @@ mod tests {
             asset_returns: vec![6.0, 4.0],
             exposures: vec![1.0, 1.0],
             factor_names: vec!["F".into()],
-            portfolio_weights: vec![0.5, 0.5],
-            benchmark_weights: vec![0.5, 0.5],
+            portfolio_weights: vec![dec("0.5"), dec("0.5")],
+            benchmark_weights: vec![dec("0.5"), dec("0.5")],
         };
         let f_b = [5.0 - 3e-7];
         let r = factor_brinson_attribution(&input, &f_b).expect(
@@ -897,32 +928,30 @@ mod tests {
 
         // Portfolio weights sum to 1 + 2e-6: rejected.
         let mut bad = input.clone();
-        bad.portfolio_weights[0] += 2e-6;
+        bad.portfolio_weights[0] = DecimalWire(bad.portfolio_weights[0].0 + dec("0.000002").0);
         let err = factor_brinson_attribution(&bad, &f_b).expect_err("1 + 2e-6 must be rejected");
         assert!(err.to_string().contains("Portfolio weights"), "{err}");
 
-        // Portfolio weights sum to 1 + 5e-7: accepted.
-        let mut ok = input.clone();
-        ok.portfolio_weights[0] += 5e-7;
-        assert!(
-            factor_brinson_attribution(&ok, &f_b).is_ok(),
-            "1 + 5e-7 must be accepted at a 1e-6 tolerance"
-        );
+        // Portfolio weights sum to 1 + 5e-7: rejected (exact Decimal::ONE required).
+        let mut bad = input.clone();
+        bad.portfolio_weights[0] = DecimalWire(bad.portfolio_weights[0].0 + dec("0.0000005").0);
+        let err = factor_brinson_attribution(&bad, &f_b)
+            .expect_err("1 + 5e-7 must be rejected under exact Decimal::ONE");
+        assert!(err.to_string().contains("Portfolio weights"), "{err}");
 
         // Benchmark weights sum to 1 + 2e-6: rejected.
         let mut bad = input.clone();
-        bad.benchmark_weights[0] += 2e-6;
+        bad.benchmark_weights[0] = DecimalWire(bad.benchmark_weights[0].0 + dec("0.000002").0);
         let err = factor_brinson_attribution(&bad, &f_b)
             .expect_err("benchmark 1 + 2e-6 must be rejected");
         assert!(err.to_string().contains("Benchmark weights"), "{err}");
 
-        // Benchmark weights sum to 1 + 5e-7: accepted.
-        let mut ok = input;
-        ok.benchmark_weights[0] += 5e-7;
-        assert!(
-            factor_brinson_attribution(&ok, &f_b).is_ok(),
-            "benchmark 1 + 5e-7 must be accepted at a 1e-6 tolerance"
-        );
+        // Benchmark weights sum to 1 + 5e-7: rejected (exact Decimal::ONE required).
+        let mut bad = input;
+        bad.benchmark_weights[0] = DecimalWire(bad.benchmark_weights[0].0 + dec("0.0000005").0);
+        let err = factor_brinson_attribution(&bad, &f_b)
+            .expect_err("benchmark 1 + 5e-7 must be rejected under exact Decimal::ONE");
+        assert!(err.to_string().contains("Benchmark weights"), "{err}");
     }
 
     /// Negative (short) weights must be supported on the *benchmark* side
@@ -951,10 +980,10 @@ mod tests {
             asset_returns: vec![0.05, 0.02, 0.01],
             exposures: vec![0.0, 1.0, 1.0, 0.0, 0.0, 1.0],
             factor_names: vec!["Energy".into(), "Healthcare".into()],
-            portfolio_weights: vec![1.25, -0.30, 0.05],
-            benchmark_weights: vec![0.9, -0.2, 0.3],
+            portfolio_weights: vec![dec("1.25"), dec("-0.30"), dec("0.05")],
+            benchmark_weights: vec![dec("0.9"), dec("-0.2"), dec("0.3")],
         };
-        assert!(input.benchmark_weights.iter().any(|&w| w < 0.0));
+        assert!(input.benchmark_weights.iter().any(|w| w.0 < Decimal::ZERO));
         let f_b = [0.02, 0.04];
         let r = factor_brinson_attribution(&input, &f_b).expect("valid inputs");
 
@@ -1021,8 +1050,8 @@ mod tests {
             "asset_returns": [0.05],
             "exposures": [1.0],
             "factor_names": ["F"],
-            "portfolio_weights": [1.0],
-            "benchmark_weights": [1.0]
+            "portfolio_weights": ["1.0"],
+            "benchmark_weights": ["1.0"]
         }"#;
         let parsed: FactorBrinsonInput = serde_json::from_str(json).expect("stable names parse");
         assert_eq!(parsed.asset_ids[0], "A");
@@ -1032,8 +1061,8 @@ mod tests {
             "asset_returns": [0.05],
             "exposures": [1.0],
             "factor_names": ["F"],
-            "portfolio_weights": [1.0],
-            "benchmark_weights": [1.0],
+            "portfolio_weights": ["1.0"],
+            "benchmark_weights": ["1.0"],
             "surprise": 1.0
         }"#;
         assert!(
@@ -1096,21 +1125,29 @@ mod tests {
             asset_returns: vec![1e308, -1e308],
             exposures: vec![1.0, 1.0],
             factor_names: vec!["F".into()],
-            portfolio_weights: vec![1.0, 0.0],
-            benchmark_weights: vec![0.0, 1.0],
+            portfolio_weights: vec![dec("1.0"), dec("0.0")],
+            benchmark_weights: vec![dec("0.0"), dec("1.0")],
         };
         let err = factor_brinson_attribution(&active_overflow, &[-1e308])
             .expect_err("active_return overflow must fail");
         assert!(matches!(err, Error::NumericalRange(_)), "{err:?}");
 
-        // (b) active_weight[0] = 1e308 - (-1e308) -> +inf despite valid weight sums of 1.0.
+        // (b) active_weight[0] = Decimal::MAX - (-Decimal::MAX) overflows Decimal despite valid sums of 1.
         let weight_overflow = FactorBrinsonInput {
             asset_ids: vec!["A".into(), "B".into(), "C".into()],
             asset_returns: vec![0.0, 0.0, 0.0],
             exposures: vec![1.0, 1.0, 1.0],
             factor_names: vec!["F".into()],
-            portfolio_weights: vec![1e308, -1e308, 1.0],
-            benchmark_weights: vec![-1e308, 1e308, 1.0],
+            portfolio_weights: vec![
+                DecimalWire(Decimal::MAX),
+                DecimalWire(-Decimal::MAX),
+                DecimalWire(Decimal::ONE),
+            ],
+            benchmark_weights: vec![
+                DecimalWire(-Decimal::MAX),
+                DecimalWire(Decimal::MAX),
+                DecimalWire(Decimal::ONE),
+            ],
         };
         let err = factor_brinson_attribution(&weight_overflow, &[0.0])
             .expect_err("active_weight overflow must fail");
@@ -1122,8 +1159,8 @@ mod tests {
             asset_returns: vec![1e308, 0.0],
             exposures: vec![1.0, 0.0],
             factor_names: vec!["F".into()],
-            portfolio_weights: vec![0.5, 0.5],
-            benchmark_weights: vec![0.0, 1.0],
+            portfolio_weights: vec![dec("0.5"), dec("0.5")],
+            benchmark_weights: vec![dec("0.0"), dec("1.0")],
         };
         let err = factor_brinson_attribution(&specific_overflow, &[-1e308])
             .expect_err("specific_return overflow must fail");
@@ -1140,8 +1177,8 @@ mod tests {
             asset_returns: vec![0.05, 0.0],
             exposures: vec![1e18, 0.0],
             factor_names: vec!["F".into()],
-            portfolio_weights: vec![0.5, 0.5],
-            benchmark_weights: vec![0.0, 1.0],
+            portfolio_weights: vec![dec("0.5"), dec("0.5")],
+            benchmark_weights: vec![dec("0.0"), dec("1.0")],
         };
         let err = factor_brinson_attribution(&input, &[1.0])
             .expect_err("catastrophic cancellation breaking closure must fail");
@@ -1167,8 +1204,8 @@ mod tests {
                 asset_returns: vec![r, r],
                 exposures: vec![exposure, -exposure],
                 factor_names: vec!["F".into()],
-                portfolio_weights: vec![0.6, 0.4],
-                benchmark_weights: vec![0.5, 0.5],
+                portfolio_weights: vec![dec("0.6"), dec("0.4")],
+                benchmark_weights: vec![dec("0.5"), dec("0.5")],
             };
             let err = factor_brinson_attribution(&input, &[1.0])
                 .expect_err("zero-explanation factor return must fail completeness");

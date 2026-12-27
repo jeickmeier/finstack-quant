@@ -860,10 +860,12 @@ impl FactorModel {
 /// A credit-spread bump's invalid input (a hazard curve with no calibration
 /// recipe, unparsable recipe parameters) is a portfolio validation error on
 /// the factor-model path; other core failures keep their own kind.
-fn credit_spread_error(error: finstack_quant_core::Error) -> Error {
+fn credit_spread_error(error: Error) -> Error {
     match error {
-        finstack_quant_core::Error::Validation(message) => Error::invalid_input(message),
-        other => Error::Core(other),
+        Error::Core(finstack_quant_core::Error::Validation(message)) => {
+            Error::invalid_input(message)
+        }
+        other => other,
     }
 }
 
