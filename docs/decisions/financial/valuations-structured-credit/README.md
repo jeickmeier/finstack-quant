@@ -64,13 +64,10 @@ records document independent calculations and pending runtime qualification.
 [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions)
 redefined the core `months_until` as completed months from the original
 anchor and made a reversed range an error. Per owner resolution O13, the
-structured-credit sites below do not adopt that measure automatically. Each
-site's meaning is stated here; every site currently uses the named site-local
-`ClampedMonths::clamped_months_until` (`structured_credit/utils/months.rs`),
-which keeps the pre-007 count: `(Y₂-Y₁)·12 + (M₂-M₁)`, minus one when the
-start day exceeds the end day unless both are month-ends, and zero for a
-reversed range. No accepted structured-credit record selects a measure for
-any of these meanings, so none has been migrated.
+structured-credit sites below were not to adopt that measure automatically,
+but the site-local pre-007 count (`ClampedMonths`) was removed on 2026-11-22
+and every site now calls the core `months_until`. No accepted
+structured-credit record has yet selected that measure for these meanings.
 
 | Site | Meaning | Measure needed (unsettled) |
 | --- | --- | --- |
