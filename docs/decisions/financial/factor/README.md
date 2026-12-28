@@ -2,7 +2,7 @@
 
 **Decision status:** All 19 records, FACTOR-001 through FACTOR-019, were accepted on 2026-11-17.
 
-**Implementation status:** All 39 assigned Rust source paths inspected at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. The source ledger contains 33 algorithm files, 6 support files and 1 dedicated test file, with `credit/factor_id.rs` added on 2026-12-27; no path is deferred or blocked.
+**Implementation status:** All 39 assigned Rust source paths inspected at `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. The source ledger contains 35 algorithm files, 7 support files and 2 dedicated test files, with `credit/factor_id.rs` and the split `credit/hierarchy/` files added on 2026-12-27; no path is deferred or blocked.
 
 **Validation status:** All 343 Factor Rust tests passed on 2026-11-17 against the observed implementation. Accepted-contract reconciliation and independent numerical and host qualification remain open.
 
