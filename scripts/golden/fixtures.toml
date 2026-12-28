@@ -28,6 +28,12 @@ files = [
     "finstack-quant/core/tests/golden/data/money_decimal.json",
 ]
 
+[cited_formula.irr_reference]
+script = "scripts/golden/academic/irr_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/irr_reference.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [
