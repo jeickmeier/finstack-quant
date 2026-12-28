@@ -76,7 +76,6 @@ def _compare(quarter_ends, target, unit, scenario, paths, outcomes):
         })
     result = econ.evaluate_forecasts({
         "as_of": quarter_ends[-1],
-        "frequency": "quarterly",
         "policy": "first",
         "models": list(paths),
         "schedule": schedule,

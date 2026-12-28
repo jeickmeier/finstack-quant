@@ -3,7 +3,7 @@
 #![cfg(target_arch = "wasm32")]
 
 use crate::js_object;
-use finstack_quant_wasm::api::econ::linear;
+use finstack_quant_wasm::api::econ::regression::linear;
 use serde_json::json;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;

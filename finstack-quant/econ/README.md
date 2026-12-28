@@ -395,13 +395,13 @@ must forecast Q3 to reach Q4, even though the target is only one fiscal
 quarter ahead. Inspect the [Rust kernel tests](tests/forecast/kernels.rs)
 or run the
 [Python](../../finstack-quant-py/examples/scripts/quarterly_borrower.py) or
-[JavaScript](../../finstack-quant-wasm/examples/quarterly_borrower.mjs)
+[JavaScript](../../finstack-quant-wasm/examples/quarterly-borrower.mjs)
 example from the workspace root with matching local builds.
 
 ```sh
 mise run rust-test-integration -- finstack-quant-econ econ
 uv run --no-sync python finstack-quant-py/examples/scripts/quarterly_borrower.py
-node finstack-quant-wasm/examples/quarterly_borrower.mjs
+node finstack-quant-wasm/examples/quarterly-borrower.mjs
 ```
 
 The short host examples select FCF from 2023 onward and use 49
@@ -566,20 +566,23 @@ records that comparison snapshot, not the current feature list.
 
 ### Source map
 
-The public Rust API is re-exported from [the crate root](src/lib.rs).
-Implementation and integration tests are organized by domain:
+The public Rust API is re-exported from [the crate root](src/lib.rs), which
+declares all 36 crate modules (plus the schema-generation binary in
+[`src/bin/gen_schemas.rs`](src/bin/gen_schemas.rs)):
 
-| Implementation | Integration tests | Responsibility |
-| --- | --- | --- |
-| [Regression](src/regression/) | [Regression tests](tests/regression/) | Regression fits, covariance, prediction and coefficient tables |
-| [Panel](src/panel/) | [Panel tests](tests/panel/) | Dated sample selection, fixed effects and residual dependence |
-| [Causal](src/causal/) | [Causal tests](tests/causal/) | IV, GMM, DiD and RD |
-| [Series](src/series/) | [Series tests](tests/series/) | Transforms, time-series diagnostics, VAR, ARIMA, Kalman and PCA |
-| [Forecast](src/forecast/) | [Forecast tests](tests/forecast/) | Decision replay, borrower and macro projections, simulation and attribution |
-| [Evaluation](src/evaluation/) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs) | Matching releases, scoring forecasts and evaluating event policies |
-| [Economic systems](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | Sector accounts, linear equilibrium and dynamic programming |
+| Domain / layer | Modules under `src/` | Tests | Responsibility |
+| --- | --- | --- | --- |
+| Shared infrastructure | [`checks.rs`](src/checks.rs), [`scale.rs`](src/scale.rs), [`optimize.rs`](src/optimize.rs), [`tables.rs`](src/tables.rs) | inline unit tests | Work/workspace bounds, name and finiteness checks, scaling, BFGS optimization, and all table export adapters |
+| Regression | [`regression/`](src/regression/) | [Regression tests](tests/regression/), [HAC tests](tests/hac.rs) | OLS/WLS, HC/HAC/CR covariance, logit, quantile, Huber, bootstrap, overlap, design, and prediction |
+| Panel and hierarchical | [`panel/`](src/panel/), [`dynamic_panel.rs`](src/dynamic_panel.rs), [`hierarchical.rs`](src/hierarchical.rs) | [Panel tests](tests/panel/), inline unit tests | Dated sample selection, fixed effects, dependence checks, Arellano–Bond dynamic panels, and REML mixed effects |
+| Causal | [`causal/`](src/causal/) | [Causal tests](tests/causal/), [coverage](tests/coverage.rs) | IV, Anderson–Rubin, GMM, DiD, and RD |
+| Series and cointegration | [`series/`](src/series/), [`persistence/`](src/persistence/), [`cointegration.rs`](src/cointegration.rs), [`correction.rs`](src/correction.rs), [`diagnostic.rs`](src/diagnostic.rs), [`structural_change/`](src/structural_change/) | [Series tests](tests/series/), [persistence](tests/persistence.rs), [cointegration](tests/cointegration.rs), [diagnostic](tests/diagnostic.rs) | Transforms, ADF/KPSS/VR/Hurst/OU, ARIMA, correlogram, VAR, Kalman, PCA, Sharpe/metric tests, Johansen, VECM/ECM, NARDL, and structural breaks |
+| Forecasting and nowcasting | [`forecast/`](src/forecast/) (incl. [`nowcast/tests.rs`](src/forecast/nowcast/tests.rs)), [`factors/`](src/factors/), [`projection.rs`](src/projection.rs), [`bayesian.rs`](src/bayesian.rs) | [Forecast tests](tests/forecast/), inline unit tests | ARDL, scenarios, simulation, attribution, combination, bridge/factor nowcasts, DFM EM/news, local projections, and BVAR |
+| Evaluation and calibration | [`evaluation/`](src/evaluation/) (incl. [`types.rs`](src/evaluation/types.rs), [`tests.rs`](src/evaluation/tests.rs)), [`calibration/`](src/calibration/), [`regularization.rs`](src/regularization.rs), [`selection.rs`](src/selection.rs), [`joint.rs`](src/joint.rs), [`signal_evaluation.rs`](src/signal_evaluation.rs) | [Forecast scoring](tests/forecast/forecast_inference.rs), [event scoring](tests/regression/logit.rs), [selection](tests/selection.rs), [joint](tests/joint.rs), [applied coverage](tests/applied_coverage.rs) | Forecast alignment/scoring/cohorts/events, recalibration, MCS, encompassing, elastic net, RC/SPA/DSR, joint bootstrap, and signal evaluation |
+| Finance, volatility and credit | [`signals/`](src/signals/), [`returns/`](src/returns/), [`risk/`](src/risk/), [`fit/`](src/fit/), [`volatility.rs`](src/volatility.rs), [`correlation.rs`](src/correlation.rs), [`switching/`](src/switching/), [`migration/`](src/migration/), [`survival/`](src/survival/) | [Signals](tests/signals.rs), [risk](tests/risk.rs), [fit](tests/fit.rs), [volatility](tests/volatility.rs), [qualification](tests/qualification.rs) | Forward returns, signal/event studies, predictive regression, VaR backtest/replay, ARCH/distribution/regime fits, GARCH/EGARCH/GJR, DCC, switching/TAR, rating migration, and competing-risks survival |
+| Economic systems | [`macro_econ/`](src/macro_econ/) | [Economic systems tests](tests/macro_econ/) | Input-output accounts, RAS/GRAS balancing, structural decomposition, linear equilibrium, and Bellman DP |
+| Schemas and wire examples | [`schema/`](src/schema/) (`causal.rs`, `credit.rs`, `evaluation.rs`, `finance.rs`, `forecast.rs`, `macro_econ.rs`, `mod.rs`, `registry.rs`, `regression.rs`, `series.rs`) | [Schema registry tests](src/schema/finance.rs) | Published JSON schemas and canonical wire examples |
 
-The [schema registry](src/schema/) owns the published wire examples.
 The [method decisions](../../docs/decisions/financial/econ/README.md) explain
 estimator choices, conventions and reference comparisons.
 
@@ -649,8 +652,9 @@ intervals. The following results are from the initial native run.
 
 The two panel rows use identical draws. CR1 counts absorbed effects in
 the full rank of 304. With 300 clusters its standard errors exceed CR0 by
-the factor `sqrt((300 / 299) × (1199 / 896))`, about 1.16. Coverage is
-specific to these data-generating processes.
+the exact theoretical factor `sqrt((300 / 299) × (1199 / 896)) = 1.1587256476890972`
+(+15.87%, pinned as `PANEL_IV_CR1_SCALE` in [`tests/coverage.rs`](tests/coverage.rs)).
+Coverage is specific to these data-generating processes.
 
 For the [Criterion benchmark](benches/econ.rs), run
 `mise run rust-bench-crate -- finstack-quant-econ econ`. The first local
@@ -659,16 +663,8 @@ entities and 20 periods, and 127 ms after dropping about one row in
 eleven. The balanced panel took one sweep of the fixed effects. The
 90,909-row unbalanced panel took nine. Both retained rank 5,029.
 
-The matching Python benchmark includes input conversion and result
-construction. After building the extension, run
-`uv run --no-sync pytest finstack-quant-py/benchmarks/bench_bindings.py -k TestEconBenchmarks --benchmark-only`.
-The installed CPython 3.14 release wheel took 65 and 149 ms respectively
-at the median after compilation finished. The local development extension
-took 109 and 209 ms during concurrent compilation. In a separate macOS process
-the balanced predictors and response occupied 8.8 MB of NumPy buffers.
-The process high-water mark rose from 79.0 MiB after input construction
-to 142.4 MiB after the first fit, measured with `getrusage`. This includes
-the interpreter, Python objects and native allocations.
+There is currently no Python `econ` benchmark class in
+`finstack-quant-py/benchmarks/bench_bindings.py`.
 
 With the optimized web build, run
 `node finstack-quant-wasm/benchmarks/econ.mjs balanced_fe` and repeat

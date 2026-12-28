@@ -154,12 +154,14 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
     }
     let left = Side::fit(&mut sides[0], "left")?;
     let right = Side::fit(&mut sides[1], "right")?;
-    let outcome_jump = checked(right.linear.y - left.linear.y)?;
+    let outcome_jump =
+        crate::ensure_finite_computation(right.linear.y - left.linear.y, FINITE_ERROR)?;
     let fuzzy = treatment.is_some();
     let denominator = if fuzzy {
-        let jump = checked(right.linear.d - left.linear.d)?;
+        let jump = crate::ensure_finite_computation(right.linear.d - left.linear.d, FINITE_ERROR)?;
         // Guard cancellation relative to the scale of the first-stage smoother.
-        let scale = checked(left.linear.scale + right.linear.scale)?;
+        let scale =
+            crate::ensure_finite_computation(left.linear.scale + right.linear.scale, FINITE_ERROR)?;
         if jump.abs() <= 64.0 * f64::EPSILON * scale {
             return Err(Error::Validation(
                 "Fuzzy RD treatment jump is numerically zero".into(),
@@ -169,12 +171,15 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
     } else {
         1.0
     };
-    let estimate = checked(outcome_jump / denominator)?;
+    let estimate = crate::ensure_finite_computation(outcome_jump / denominator, FINITE_ERROR)?;
     let ratio = if fuzzy { estimate } else { 0.0 };
     // The CCT fuzzy correction uses the gradient of the original ratio,
     // never a ratio of separately bias-corrected jumps.
-    let bias = checked((right.bias(ratio) - left.bias(ratio)) / denominator)?;
-    let bias_corrected = checked(estimate - bias)?;
+    let bias = crate::ensure_finite_computation(
+        (right.bias(ratio) - left.bias(ratio)) / denominator,
+        FINITE_ERROR,
+    )?;
+    let bias_corrected = crate::ensure_finite_computation(estimate - bias, FINITE_ERROR)?;
     let mut std_error = 0.0_f64;
     let mut robust_std_error = 0.0_f64;
     let mut first_stage = 0.0_f64;
@@ -183,13 +188,22 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
             let corrected = (-side.moment).mul_add(pilot.weight, main.weight);
             std_error = elementary::hypot(
                 std_error,
-                checked(main.weight * main.residual(ratio) / denominator)?,
+                crate::ensure_finite_computation(
+                    main.weight * main.residual(ratio) / denominator,
+                    FINITE_ERROR,
+                )?,
             );
             robust_std_error = elementary::hypot(
                 robust_std_error,
-                checked(corrected * pilot.residual(ratio) / denominator)?,
+                crate::ensure_finite_computation(
+                    corrected * pilot.residual(ratio) / denominator,
+                    FINITE_ERROR,
+                )?,
             );
-            first_stage = elementary::hypot(first_stage, checked(main.weight * main.d)?);
+            first_stage = elementary::hypot(
+                first_stage,
+                crate::ensure_finite_computation(main.weight * main.d, FINITE_ERROR)?,
+            );
         }
     }
     let (lower, upper) = interval(estimate, std_error, critical)?;
@@ -206,7 +220,9 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
         outcome_jump,
         treatment_jump: fuzzy.then_some(denominator),
         treatment_std_error: fuzzy.then_some(first_stage),
-        weak_treatment: fuzzy && denominator.abs() <= checked(critical * first_stage)?,
+        weak_treatment: fuzzy
+            && denominator.abs()
+                <= crate::ensure_finite_computation(critical * first_stage, FINITE_ERROR)?,
         cutoff: spec.cutoff,
         bandwidth: spec.bandwidth,
         bias_bandwidth: spec.bias_bandwidth,
@@ -224,20 +240,12 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
     })
 }
 
-fn checked(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Internal(
-            "RD arithmetic exceeded finite range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "RD arithmetic exceeded finite range";
 
 fn interval(value: f64, se: f64, critical: f64) -> Result<(f64, f64)> {
     Ok((
-        checked((-critical).mul_add(se, value))?,
-        checked(critical.mul_add(se, value))?,
+        crate::ensure_finite_computation((-critical).mul_add(se, value), FINITE_ERROR)?,
+        crate::ensure_finite_computation(critical.mul_add(se, value), FINITE_ERROR)?,
     ))
 }
 
@@ -355,7 +363,7 @@ impl Local {
         for (coef, row) in receipt.iter_mut().zip(influence.chunks_exact(n)) {
             *coef = neumaier_sum(row.iter().zip(&treatment).map(|(a, d)| a * (d - origin)))?;
         }
-        receipt[0] = checked(receipt[0] + origin)?;
+        receipt[0] = crate::ensure_finite_computation(receipt[0] + origin, FINITE_ERROR)?;
         let target = if pilot { 2 } else { 0 };
         let beta = fit.coefficients();
         let scale = neumaier_sum(
@@ -376,7 +384,10 @@ impl Local {
             } else if pilot {
                 (
                     0.0,
-                    checked(p.y - beta[2].mul_add(p.x, beta[1]).mul_add(p.x, beta[0]))?,
+                    crate::ensure_finite_computation(
+                        p.y - beta[2].mul_add(p.x, beta[1]).mul_add(p.x, beta[0]),
+                        FINITE_ERROR,
+                    )?,
                 )
             } else {
                 scores.push(Score {
@@ -386,7 +397,10 @@ impl Local {
                 });
                 continue;
             };
-            let d = checked(p.d - receipt[2].mul_add(p.x, receipt[1]).mul_add(p.x, receipt[0]))?;
+            let d = crate::ensure_finite_computation(
+                p.d - receipt[2].mul_add(p.x, receipt[1]).mul_add(p.x, receipt[0]),
+                FINITE_ERROR,
+            )?;
             scores.push(Score { weight, y, d });
         }
         Ok(Self {

@@ -23,6 +23,8 @@ use crate::currency::Currency;
 /// - **MetricNotApplicable**: Metric cannot be computed for given instrument type
 /// - **MetricCalculationFailed**: Metric computation encountered an error
 /// - **CircularDependency**: Circular dependency detected in metric dependency graph
+/// - **ExpressionEvaluation**: Scalar expression undefined for a row
+/// - **Computation**: Numerical, convergence, overflow, precision, or residual failure
 /// - **Internal**: Unexpected system-level failures
 ///
 /// # Examples
@@ -44,6 +46,7 @@ use crate::currency::Currency;
 ///         Error::Calibration { message, .. } => format!("Calibration failed: {}", message),
 ///         Error::Validation(msg) => format!("Validation error: {}", msg),
 ///         Error::UnknownMetric { metric_id, .. } => format!("Unknown metric: {}", metric_id),
+///         Error::Computation(message) => format!("Computation error: {}", message),
 ///         Error::Internal(message) => format!("Internal error: {}", message),
 ///         _ => "Unknown error".to_string(), // Non-exhaustive enum
 ///     }
@@ -140,6 +143,10 @@ pub enum Error {
         message: String,
     },
 
+    /// Numerical, convergence, overflow, precision, or residual failure.
+    #[error("Computation error: {0}")]
+    Computation(String),
+
     /// Catch-all for unexpected internal failures.
     #[error("Internal system error: {0}")]
     Internal(String),
@@ -224,7 +231,8 @@ impl Error {
     ///
     /// - Lookup misses (`InputError::{MissingCurve, NotFound, CalendarNotFound,
     ///   FxTriangulationFailed}`) → [`ErrorKind::NotFound`]
-    /// - `Calibration`, `Internal`, `CircularDependency`, and
+    /// - `Calibration`, `Computation`, `ExpressionEvaluation`, `Internal`,
+    ///   `CircularDependency`, and
     ///   `InputError::{SolverConvergenceFailed, VolatilityConversionFailed}`
     ///   → [`ErrorKind::Computation`]
     /// - `MetricCalculationFailed` preserves its cause's category recursively
@@ -239,6 +247,7 @@ impl Error {
                 | InputError::FxTriangulationFailed { .. },
             ) => ErrorKind::NotFound,
             Error::Calibration { .. }
+            | Error::Computation(_)
             | Error::ExpressionEvaluation { .. }
             | Error::Internal(_)
             | Error::CircularDependency { .. }

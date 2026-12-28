@@ -51,8 +51,19 @@ enforces.
 | `models/factor/risk.rs`                 | `models.factor.risk`                | `positionRiskReport`, `evaluateRiskBudget`, `evaluateRiskBudgetFromDecomposition`, `buildStressAttribution`, `positionComponentVar`, `decomposeFactors`                                                                                                                                                                                                |
 | `curve_fit/fit.rs`                      | `curve_fit`                         | `fit` (facade name of `curveFit`), `FittedModel` (`predict`, `getDiagnostics`)                                                                                                                                                                                                                                                                         |
 | `curve_fit/spec.rs`                     | `curve_fit`                         | `modelSpecNew`: the checked `ModelSpec` factory (strict loader on JSON text)                                                                                                                                                                                                                                                                           |
-| `econ/regression.rs`                    | `econ`                              | Regression and prediction, coefficient tables, fixed effects, instruments, GMM, differences in differences and score cutoffs                                                                                                                                                                                                                           |
-| `econ/macro_models.rs`                  | `econ`                              | Transforms, correlograms, VAR, ARIMA, Kalman, input-output, equilibrium and Bellman models. The facade exposes the raw `econVar` function as `econ.var` because `var` is a JavaScript keyword                                                                                                                                                          |
+| `econ/credit.rs`                        | `econ`                              | Survival, competing risks, facility paths, rating migration and evaluation (`survival`, `competingRisks`, `predictSurvival`, `facilityPath`, `evaluateSurvival`, `migration`, `predictMigration`, `evaluateMigration`)                                                                                                                                 |
+| `econ/dynamics.rs`                      | `econ`                              | `bvar`, `dcc`, `dynamicFactor`, `dynamicRegression`, `ecm`, `factorNowcast`, `localProjection`, `news`, `panelProjection`, `regime`, `threshold`, `vecm` and their table exports                                                                                                                                                                       |
+| `econ/evaluation.rs`                    | `econ`                              | `sample`, `ardl`, `predictArdl`, `nowcast`, `conditionalVar`, `spliceDrivers`, `combineForecasts`, `simulateArdl`, `explainForecast`, `evaluateForecasts`, `evaluateEvents` and their table exports; `keyed_result` helper for open-key outputs                                                                                                        |
+| `econ/fundamentals.rs`                  | `econ`                              | `breaks`, `dynamicPanel`, `mixedEffects`, `nardl`, `predictMixed`, `mixedEffectsTable`                                                                                                                                                                                                                                                                 |
+| `econ/input.rs`                         | —                                   | Private conversion helpers shared by `econ/*` (`object`, `table`, `specification`, `check_size`, `numeric_length`, `numbers`, `nullable_numbers`, `integers`, `bool_vector`, `usize_vector`, `prediction_inputs`, `matrix`)                                                                                                                            |
+| `econ/macro_models.rs`                  | `econ`                              | PCA, transforms, correlograms, VAR, lag selection, ARIMA, metric/Sharpe tests, ADF, Hurst, mean reversion, balance, decomposition, Bellman, Kalman, Leontief, equilibrium and their table exports. The facade exposes the raw `econVar` function as `econ.var` because `var` is a JavaScript keyword                                                   |
+| `econ/markets.rs`                       | `econ`                              | `evaluateSignals`, `signalsTable`, `eventStudy`, `predictive`, `predictiveTable`, `eventStudyTable`                                                                                                                                                                                                                                                    |
+| `econ/mod.rs`                           | —                                   | Declares `pub mod` for all 11 binding modules and private `mod input`; no `pub use` re-exports                                                                                                                                                                                                                                                         |
+| `econ/regression.rs`                    | `econ`                              | Linear, logit, quantile, robust, fixed effects, panel dependence, IV, Anderson–Rubin, GMM, DiD, RD, Wald/Chow/CUSUM, rolling linear, predictions and coefficient/quantile tables. The facade exposes the raw `econQuantile` function as `econ.quantile` because `core/math.rs` owns `quantile`                                                         |
+| `econ/research.rs`                      | `econ`                              | `jointMetricTest`, `adjustPValues`, `deflatedSharpe`, `trialStdDev`, `realityCheck`, `spaTest`, `forwardReturns`, `signalStudy`, `famaMacbeth` and their table exports                                                                                                                                                                                 |
+| `econ/risk.rs`                          | `econ`                              | `archLm`, `distributionFit`, `garch`, `volatilityForecast`, `riskBacktest`, `riskReplay`                                                                                                                                                                                                                                                               |
+| `econ/spreads.rs`                       | `econ`                              | `kpss`, `varianceRatio`, `halfLifeInterval`, `ouFit`, `engleGranger`, `johansen`, `reversionReport`, `spreadStudy` and their table exports                                                                                                                                                                                                             |
+| `econ/validation.rs`                    | `econ`                              | `encompassing`, `folds`, `modelConfidenceSet`, `penalized`, `predictPenalized`, `recalibrate` and their table exports                                                                                                                                                                                                                                  |
 | `features/mod.rs`                       | `features`                          | Signal cleaning, neutralization, weighting, timeseries / cross-sectional / panel transforms                                                                                                                                                                                                                                                            |
 | `margin/mod.rs`                         | `margin`                            | CSA presets and validation, `VmCalculator.calculate`, `computeBilateralXva`, `computeCva`, `computeDva`, `computeFva`                                                                                                                                                                                                                                  |
 | `models/monte_carlo.rs`                 | `models.monteCarlo`                 | European / Asian / American / Heston pricers plus Black-Scholes helpers                                                                                                                                                                                                                                                                                |
@@ -165,11 +176,15 @@ marked `skip_typescript` so it is not declared.
 
 ## Structural rules
 
-- **No glob re-exports in `mod.rs`, and `../lib.rs` does not `pub use api::*`.**
+- **No glob re-exports in `src/api/mod.rs`, and `../lib.rs` does not `pub use api::*`.**
   A glob would pull `api::core` into the crate root and shadow `std::core`. This is
-  why no `core_ns` rename is needed anywhere. The only `pub use` lines in this tree
-  are the five narrow ones in `analytics/mod.rs`, `statements/mod.rs` and
-  `statements_analytics/mod.rs`.
+  why no `core_ns` rename is needed anywhere. `econ/mod.rs` likewise exposes its
+  binding submodules directly as `pub mod` with no `pub use` lines (keeping private
+  `mod input`). Several other domain and nested `mod.rs` files (`analytics`,
+  `attribution`, `calibration`, `cashflows`, `core/dates`, `curve_fit`, `features`,
+  `margin`, `models/{correlation,credit,volatility}`, `portfolio`, `scenarios`,
+  `statements`, `statements_analytics`, and `valuations/{pricing,typed/*}`) use
+  `pub use` to flatten their own submodules within their module path.
   (The "Module Initialization" snippet in
   [`../../../.agents/rules/wasm/code-standards.md`](../../../.agents/rules/wasm/code-standards.md)
   still shows `pub use api::*` — the real `lib.rs` does not, and must not.)
@@ -192,16 +207,16 @@ marked `skip_typescript` so it is not declared.
 - **Serialize only through `crate::utils::to_js_value`.** Raw
   `serde_wasm_bindgen::to_value` serializes Rust maps as ES2015 `Map`s, which
   `JSON.stringify` silently drops, and the shape then disagrees with `index.d.ts`
-  and with the dicts the Python bindings return. `to_js_value` uses the
-  `json_compatible` serializer so maps become plain objects. `mise run wasm-lint`
-  greps for offenders and fails the build; the only legal call site is inside
-  `../utils/mod.rs`.
+  and with the dicts the Python bindings return. `to_js_value` uses
+  `serde_wasm_bindgen::Serializer::json_compatible()` so maps become plain
+  objects. `mise run wasm-lint` greps for offenders and fails the build; the
+  serializer helper lives in `../utils/serialize.rs`.
 
 - **Errors go through `to_js_err`**, which throws a real `Error` named
   `FinstackError` whose `kind` is the Rust error's own `kind()` (`not_found` /
   `validation` / `computation`) and whose optional `code` is its `code()`. The
   binding never chooses a kind: a new typed error implements `IntoJsError` in
-  `../utils/mod.rs` by delegating to `kind()` or to its fold into
+  `../utils/error.rs` by delegating to `kind()` or to its fold into
   `finstack_quant_core::Error`. Portfolio materialization uses
   `materialization_to_js_error`, which names the error `ContractValidationError`
   and attaches `error.report` for structured diagnostics.
@@ -261,8 +276,12 @@ marked `skip_typescript` so it is not declared.
 ## Adding a binding
 
 1. Add the item to the right `src/api/<domain>/` file; create a new file and a
-   `pub mod` line if the domain warrants a split (only `core`, `analytics`,
-   `portfolio`, `statements_analytics`, and `valuations` are split today).
+   `pub mod` line if the domain warrants a split (16 domain directories are
+   split under `src/api/` today: `analytics`, `attribution`, `calibration`,
+   `cashflows`, `core`, `covenants`, `curve_fit`, `econ`, `features`, `margin`,
+   `models`, `portfolio`, `scenarios`, `statements`, `statements_analytics`,
+   and `valuations`; only `schema.rs`, `macros.rs`, and `mod.rs` sit at the
+   top level).
 2. Give it a `js_name` matching the canonical Rust name, `///` docs with `@param`
    per input, `unchecked_*_type` on each `JsValue`, a camelCase `js_name` on each
    snake_case parameter, `to_js_value` for structured returns, and `to_js_err`

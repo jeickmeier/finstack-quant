@@ -134,7 +134,10 @@ pub fn facility_path(spec: &FacilityPathSpec) -> Result<FacilityPathFit> {
         || borrower.scenario != exits.scenario
         || n == 0
         || n != exits.curve.len()
-        || borrower.as_of.checked_add_unsigned(n as u32).is_none()
+        || u32::try_from(n)
+            .ok()
+            .and_then(|len| borrower.as_of.checked_add_unsigned(len))
+            .is_none()
     {
         return Err(invalid(
             "facility and borrower paths require a common owner, scenario, origin, horizon and valid loan age",
@@ -174,40 +177,10 @@ pub fn facility_path(spec: &FacilityPathSpec) -> Result<FacilityPathFit> {
     })
 }
 
-pub(crate) fn facility_path_example() -> FacilityPathSpec {
-    let mut borrower = PredictSurvivalFit {
-        population: RiskPopulation::Borrower,
-        causes: vec![ExitCause::Default],
-        as_of: 10,
-        scenario: "base".into(),
-        curve: vec![],
-    };
-    let mut conditional = PredictSurvivalFit {
-        population: RiskPopulation::Facility,
-        causes: vec![ExitCause::Refinancing, ExitCause::Prepayment],
-        as_of: 10,
-        scenario: "base".into(),
-        curve: vec![],
-    };
-    for (q, d) in [(1, 0.1), (2, 0.2), (3, 0.3)] {
-        append(&mut borrower.curve, q, vec![d], 1. - d);
-        append(&mut conditional.curve, q, vec![0.25, 0.15], 0.6);
-    }
-    FacilityPathSpec {
-        issuer: "Juniper".into(),
-        owner: "Juniper".into(),
-        facility: "loan-1".into(),
-        start: 10,
-        entry: 2,
-        maturity_age: 3,
-        borrower,
-        conditional,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::credit::facility_path_example;
 
     fn close(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-13, "{a} != {b}");
@@ -216,7 +189,7 @@ mod tests {
     #[test]
     fn facility_matches_independent_absorbing_transition_matrices() -> Result<()> {
         let mut request = facility_path_example();
-        let mut grades = crate::migration::predict_migration_example();
+        let mut grades = crate::schema::credit::predict_migration_example();
         grades.fit.as_of = request.borrower.as_of;
         grades.default_risk = request.borrower.clone();
         grades.x.resize(3, vec![]);

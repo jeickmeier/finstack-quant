@@ -384,7 +384,7 @@ fn summarize(
     let expected = neumaier_sum(observations().map(|row| row.probability))?;
     let observed_to_expected = (expected > 0.0).then(|| observed as f64 / expected);
     if observed_to_expected.is_some_and(|value| !value.is_finite()) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "observed to expected ratio exceeds finite range".into(),
         ));
     }
@@ -490,38 +490,10 @@ pub fn evaluate_events(spec: &EventEvaluationSpec) -> Result<EventEvaluation> {
     })
 }
 
-pub(crate) fn event_example() -> EventEvaluationSpec {
-    let day = |ordinal| Date::from_ordinal_date(2025, ordinal).expect("valid January example day");
-    let trial = |entity: &str, probability, policy_flag, event_date| EventObservation {
-        entity: entity.into(),
-        decision: day(1),
-        maturity: day(31),
-        trained_through: None,
-        segment: "trade".into(),
-        vintage: "2025Q1".into(),
-        grade: None,
-        probability,
-        policy_flag,
-        event_date,
-        override_flag: None,
-        override_reason: None,
-        outcome_available: None,
-        censored: false,
-    };
-    EventEvaluationSpec {
-        as_of: day(31),
-        capacity: 1,
-        outcome: "deterioration".into(),
-        rows: vec![
-            trial("A", 0.8, false, Some(day(11))),
-            trial("B", 0.2, true, None),
-        ],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::evaluation::event_example;
 
     fn close(a: Option<f64>, b: f64) {
         assert!(
@@ -532,7 +504,7 @@ mod tests {
 
     #[test]
     fn group_labels_are_exact_json_keys() {
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         let labels = ["__proto__", "constructor", "toString", "東京"];
         spec.rows = labels
             .map(|label| EventObservation {
@@ -555,7 +527,7 @@ mod tests {
 
     #[test]
     fn scores_and_review_workloads_use_the_same_book() {
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         spec.rows[0].grade = Some("CCC".into());
         spec.rows[1].grade = Some("BBB".into());
         spec.rows[1].segment = "other".into();
@@ -584,7 +556,7 @@ mod tests {
 
     #[test]
     fn ranking_precedes_maturity_and_outcomes_never_reassign_capacity() {
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         spec.rows[0].outcome_available = spec.as_of.next_day();
         let early = evaluate_events(&spec).unwrap();
         assert_eq!(early.overall.count, 1);
@@ -614,7 +586,7 @@ mod tests {
 
     #[test]
     fn discrimination_credits_ties_and_daily_capacity_breaks_ties_by_entity() {
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         spec.rows[1].probability = 0.8;
         spec.rows.reverse();
         let tied = evaluate_events(&spec).unwrap();
@@ -637,7 +609,7 @@ mod tests {
     fn rare_non_event_preserves_the_log_loss_below_unit_spacing() {
         // A certain event and a non-event at p=1e-17. The mean negative
         // log likelihood rounds to 5e-18 (120-digit decimal reference).
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         spec.rows[0].probability = 1.0;
         spec.rows[1].probability = 1e-17;
         let result = evaluate_events(&spec).unwrap();
@@ -646,7 +618,7 @@ mod tests {
 
     #[test]
     fn certain_forecasts_have_exact_scores_or_explicit_infinite_loss() {
-        let mut spec = event_example();
+        let mut spec = event_example().unwrap();
         spec.rows[0].probability = 1.;
         spec.rows[1].probability = 0.;
         let perfect = evaluate_events(&spec).unwrap().overall;
@@ -668,7 +640,7 @@ mod tests {
     #[test]
     fn rejects_invalid_probabilities_dates_overrides_and_duplicate_decisions() {
         let reject = |change: fn(&mut EventEvaluationSpec)| {
-            let mut spec = event_example();
+            let mut spec = event_example().unwrap();
             change(&mut spec);
             assert!(matches!(evaluate_events(&spec), Err(Error::Validation(_))));
         };
@@ -689,7 +661,7 @@ mod tests {
 
     #[test]
     fn wire_dates_round_trip_and_unknown_fields_are_rejected() {
-        let spec = event_example();
+        let spec = event_example().unwrap();
         let mut value = serde_json::to_value(&spec).unwrap();
         assert_eq!(value["as_of"], "2025-01-31");
         assert_eq!(

@@ -40,7 +40,6 @@ function score(data, nowcasts, initialModels) {
   }));
   const report = econ.evaluateForecasts({
     as_of: days[3],
-    frequency: 'monthly',
     policy: 'first',
     models: initialModels.map(({ model }) => model),
     schedule,

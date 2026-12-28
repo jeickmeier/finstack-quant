@@ -265,7 +265,7 @@ pub fn balance(spec: &BalanceSpec) -> Result<BalanceFit> {
             return Ok(fit);
         }
         if fit.iterations == limit {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "Input-output balancing failed after {limit} sweeps, relative margin error {}",
                 fit.max_error
             )));
@@ -364,7 +364,7 @@ fn multiplier(
         )));
     };
     if !factor.is_finite() || (factor == 0.0 && (signed || target != 0.0)) {
-        return Err(Error::Internal(format!(
+        return Err(Error::Computation(format!(
             "Unrepresentable scaling factor for {label}"
         )));
     }
@@ -378,7 +378,7 @@ fn scaled(value: f64, factor: f64) -> Result<f64> {
         value * factor
     };
     if !result.is_finite() || (result == 0.0 && value != 0.0 && factor != 0.0) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Unrepresentable balanced flow or cumulative multiplier".into(),
         ));
     }
@@ -395,7 +395,7 @@ fn discrepancy(values: impl Iterator<Item = f64>, target: f64, residual: &mut f6
     let scale = gross.get_total()?.max(target.abs());
     *residual = sum.get_total()? - target;
     if !residual.is_finite() {
-        return Err(Error::Internal("Margin residual overflow".into()));
+        return Err(Error::Computation("Margin residual overflow".into()));
     }
     Ok(if scale == 0.0 {
         0.0
@@ -440,7 +440,9 @@ impl BalanceFit {
 /// * `spec` - Two balanced accounts and an optional ordered list of factors.
 ///   Both periods must use the same monetary scale and basis. If supplied,
 ///   metadata must cover both periods with strictly increasing years.
-///   Scenario shocks in the tables do not enter baseline attribution.
+///   Scenario shocks in the tables do not enter baseline attribution, though
+///   `demand_shock`, `cost_shock` and `tax_shock` are still validated for
+///   length and finiteness when loading each baseline account.
 ///
 /// # Errors
 ///
@@ -524,7 +526,7 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
                     ));
                 }
                 *effect += if ratios {
-                    0.5 * (elementary::log(b) - elementary::log(a))
+                    0.5 * finstack_quant_core::math::stable_positive_log_ratio(b, a)?
                 } else {
                     0.5 * (b - a)
                 };
@@ -536,7 +538,7 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
         for effect in effects.iter_mut().flatten() {
             *effect = elementary::exp(*effect);
             if !effect.is_finite() || *effect == 0.0 {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Decomposition ratio outside the finite positive range".into(),
                 ));
             }
@@ -571,7 +573,7 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
             a.max(b).max(tech.abs()).max(demand.abs())
         };
         if !error.is_finite() || (ratios && observed == 0.0) || error.abs() > 1e-9 * scale {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "Output effects fail to reconcile in sector {}",
                 labels[i]
             )));

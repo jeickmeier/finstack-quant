@@ -53,7 +53,10 @@ impl RiskTest {
         Ok(Self {
             statistic: Some(statistic),
             df,
-            p_value: Some(chi_squared_survival(statistic, df)?),
+            p_value: Some(
+                chi_squared_survival(statistic, df)
+                    .map_err(|err| crate::map_core_numeric("VaR backtest p-value failed", err))?,
+            ),
             unavailable: None,
         })
     }
@@ -227,12 +230,12 @@ pub(super) fn score(rows: &[Observation], spec: RiskSpec) -> Result<RiskBacktest
         if row.breached() {
             values.push(row.actual);
             gaps.push(row.var - row.actual);
-        } else if row.actual == row.var {
+        } else if row.actual.partial_cmp(&row.var) == Some(std::cmp::Ordering::Equal) {
             ties += 1;
         }
     }
     if gaps.iter().any(|d| !d.is_finite()) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "VaR breach severity exceeds the numerical range".into(),
         ));
     }
@@ -248,8 +251,12 @@ pub(super) fn score(rows: &[Observation], spec: RiskSpec) -> Result<RiskBacktest
         expected_breaches,
         ties,
         transitions,
-        mean_breach_actual: mean(&values)?,
-        mean_exceedance: mean(&gaps)?,
+        mean_breach_actual: mean(&values).map_err(|err| {
+            crate::map_core_numeric("VaR backtest breach mean cannot be represented", err)
+        })?,
+        mean_exceedance: mean(&gaps).map_err(|err| {
+            crate::map_core_numeric("VaR backtest exceedance mean cannot be represented", err)
+        })?,
         kupiec: RiskTest::identified(lr, 1)?,
         independence,
         conditional_coverage,
@@ -300,8 +307,16 @@ fn joint_calibration(rows: &[Observation], spec: RiskSpec, breaches: usize) -> R
         false,
     )?;
     let moments = [
-        mean(&hit)?.unwrap_or_default(),
-        mean(&severity)?.unwrap_or_default(),
+        mean(&hit)
+            .map_err(|err| {
+                crate::map_core_numeric("VaR backtest hit mean cannot be represented", err)
+            })?
+            .unwrap_or_default(),
+        mean(&severity)
+            .map_err(|err| {
+                crate::map_core_numeric("VaR backtest severity mean cannot be represented", err)
+            })?
+            .unwrap_or_default(),
     ];
     match quadratic(&moments, &omega)? {
         Some(value) => RiskTest::identified(n as f64 * value, 2),

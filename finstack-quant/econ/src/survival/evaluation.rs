@@ -2,8 +2,14 @@
 //! van Geloven et al. (2022), <https://doi.org/10.1136/bmj-2021-069249>.
 
 use super::{ExitCause, RiskPopulation, check_entity, invalid};
-use crate::check_workspace;
-use finstack_quant_core::{Result, math::summation::NeumaierAccumulator};
+use crate::{check_workspace, checks::map_core_numeric};
+use finstack_quant_core::{
+    Result,
+    math::{
+        elementary,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,6 +73,8 @@ pub struct EvaluateSurvivalFit {
     /// Weighted concordance of cases versus all known controls, half credit for ties.
     pub auc: Option<f64>,
     /// Delete-issuer jackknife standard error of cumulative incidence.
+    /// Withheld alongside `auc_se` when the full-sample or any delete-issuer
+    /// replicate lacks a defined AUC (missing target exits or controls).
     pub observed_se: Option<f64>,
     /// Delete-issuer jackknife standard error of the Brier score.
     pub brier_se: Option<f64>,
@@ -131,7 +139,9 @@ fn complete_scores(
     let cases = rows.iter().filter(|r| r.event == Some(cause)).count();
     let mut total = Totals::default();
     let mut groups = BTreeMap::<&str, Cluster>::new();
-    for tied in rows.chunk_by(|a, b| a.probability == b.probability) {
+    for tied in rows.chunk_by(|a, b| {
+        a.probability.partial_cmp(&b.probability) == Some(std::cmp::Ordering::Equal)
+    }) {
         // Controls precede cases in each sorted tie block.
         let controls = tied.partition_point(|r| r.event != Some(cause));
         let events = tied.len() - controls;
@@ -141,7 +151,7 @@ fn complete_scores(
             let group = groups.entry(&row.issuer).or_default();
             let p = row.probability;
             let case = row.event == Some(cause);
-            let loss = (p - f64::from(case)).powi(2);
+            let loss = elementary::powi(p - f64::from(case), 2);
             total.loss.add(loss)?;
             group.totals.loss.add(loss)?;
             if case {
@@ -178,26 +188,18 @@ fn complete_scores(
     Ok((total.without(&Totals::default())?, scores))
 }
 
-// Rows arrive sorted by probability. Exit ascertainment precedes censoring
-// at the same close. Inverse survival of censoring thus changes *after*
-// scoring exits, using the risk set that remained at that close.
-fn score(
-    spec: &EvaluateSurvivalSpec,
-    rows: &[&SurvivalForecast],
-    omit: Option<&str>,
-) -> Option<Score> {
-    let records = rows
-        .iter()
-        .copied()
-        .filter(|r| Some(r.issuer.as_str()) != omit);
+fn build_censoring_weights<'a>(
+    horizon: u32,
+    records: impl Iterator<Item = &'a SurvivalForecast>,
+) -> Option<(usize, BTreeMap<u32, AtTime>)> {
     let mut at_time = BTreeMap::<u32, AtTime>::new();
     let mut n = 0;
-    for r in records.clone() {
+    for r in records {
         n += 1;
         let at = at_time.entry(r.observed).or_default();
         if r.event.is_some() {
             at.exits += 1;
-        } else if r.observed < spec.horizon {
+        } else if r.observed < horizon {
             at.censored += 1;
         }
     }
@@ -217,52 +219,111 @@ fn score(
             risk -= at.censored;
         }
     }
-    let mut positive = 0.;
-    let mut negative = 0.;
-    let mut brier = 0.;
-    let mut concordant = 0.;
-    let mut equal_negative = 0.;
-    let mut previous = None;
+    Some((n, at_time))
+}
+
+struct WeightedAccumulators {
+    positive: NeumaierAccumulator,
+    negative: NeumaierAccumulator,
+    brier: NeumaierAccumulator,
+    concordant: NeumaierAccumulator,
+    equal_negative: NeumaierAccumulator,
+    previous: Option<f64>,
+}
+
+impl WeightedAccumulators {
+    fn new() -> Self {
+        Self {
+            positive: NeumaierAccumulator::new(),
+            negative: NeumaierAccumulator::new(),
+            brier: NeumaierAccumulator::new(),
+            concordant: NeumaierAccumulator::new(),
+            equal_negative: NeumaierAccumulator::new(),
+            previous: None,
+        }
+    }
+
+    fn flush_ties(&mut self) -> Option<()> {
+        self.negative
+            .add(self.equal_negative.get_total().ok()?)
+            .ok()?;
+        self.equal_negative = NeumaierAccumulator::new();
+        Some(())
+    }
+
+    fn observe(&mut self, row: &SurvivalForecast, cause: ExitCause, weight: f64) -> Option<()> {
+        let p = row.probability;
+        if self.previous != Some(p) {
+            self.flush_ties()?;
+            self.previous = Some(p);
+        }
+        if row.event == Some(cause) {
+            self.positive.add(weight).ok()?;
+            self.brier.add(weight * elementary::powi(1. - p, 2)).ok()?;
+            self.concordant
+                .add(
+                    weight
+                        * (self.negative.get_total().ok()?
+                            + 0.5 * self.equal_negative.get_total().ok()?),
+                )
+                .ok()?;
+        } else {
+            self.equal_negative.add(weight).ok()?;
+            self.brier.add(weight * p * p).ok()?;
+        }
+        Some(())
+    }
+
+    fn finalize(mut self, n: usize) -> Option<Score> {
+        self.flush_ties()?;
+        let positive = self.positive.get_total().ok()?;
+        let negative = self.negative.get_total().ok()?;
+        let brier = self.brier.get_total().ok()?;
+        let concordant = self.concordant.get_total().ok()?;
+        let auc = (positive > 0. && negative > 0.).then(|| concordant / (positive * negative));
+        Some(Score {
+            observed: positive / n as f64,
+            brier: brier / n as f64,
+            auc,
+        })
+    }
+}
+
+// Rows arrive sorted by probability. Exit ascertainment precedes censoring
+// at the same close. Inverse survival of censoring thus changes *after*
+// scoring exits, using the risk set that remained at that close.
+fn score(
+    spec: &EvaluateSurvivalSpec,
+    rows: &[&SurvivalForecast],
+    omit: Option<&str>,
+) -> Option<Score> {
+    let records = rows
+        .iter()
+        .copied()
+        .filter(|r| Some(r.issuer.as_str()) != omit);
+    let (n, at_time) = build_censoring_weights(spec.horizon, records.clone())?;
+    let mut totals = WeightedAccumulators::new();
     for row in records {
         if row.event.is_none() && row.observed < spec.horizon {
             continue;
         }
-        let w = at_time[&row.observed].weight;
-        let p = row.probability;
-        if previous != Some(p) {
-            negative += equal_negative;
-            equal_negative = 0.;
-            previous = Some(p);
-        }
-        if row.event == Some(spec.cause) {
-            positive += w;
-            brier += w * (1. - p).powi(2);
-            concordant += w * (negative + 0.5 * equal_negative);
-        } else {
-            equal_negative += w;
-            brier += w * p * p;
-        }
+        totals.observe(row, spec.cause, at_time[&row.observed].weight)?;
     }
-    negative += equal_negative;
-    let auc = (positive > 0. && negative > 0.).then(|| concordant / (positive * negative));
-    Some(Score {
-        observed: positive / n as f64,
-        brier: brier / n as f64,
-        auc,
-    })
+    totals.finalize(n)
 }
 
 fn jackknife(scores: &[Score], metric: impl Fn(&Score) -> Option<f64>) -> Option<f64> {
     let count = scores.len() as f64;
     let values = scores.iter().map(metric).collect::<Option<Vec<_>>>()?;
-    let avg = values.iter().sum::<f64>() / count;
+    let avg = neumaier_sum(values.iter().copied()).ok()? / count;
     // Repeating a non-dyadic value can move the computed mean by a few
     // ulps. Such roundoff is not evidence of cross-issuer variation.
     let resolution = 8. * count * f64::EPSILON * avg.abs();
     if values.iter().all(|v| (v - avg).abs() <= resolution) {
         return None;
     }
-    let se = ((count - 1.) / count * values.iter().map(|v| (v - avg).powi(2)).sum::<f64>()).sqrt();
+    let ssd = neumaier_sum(values.iter().map(|v| elementary::powi(v - avg, 2))).ok()?;
+    let se = ((count - 1.) / count * ssd).sqrt();
     (se > 0. && se.is_finite()).then_some(se)
 }
 
@@ -360,7 +421,9 @@ pub fn evaluate_survival(spec: &EvaluateSurvivalSpec) -> Result<EvaluateSurvival
         censored,
         issuers: issuers.len(),
         expected: (count > 0)
-            .then(|| rows.iter().map(|r| r.probability).sum::<f64>() / count as f64),
+            .then(|| neumaier_sum(rows.iter().map(|r| r.probability)).map(|s| s / count as f64))
+            .transpose()
+            .map_err(|err| map_core_numeric("Expected survival probability sum overflowed", err))?,
         observed: None,
         brier: None,
         auc: None,
@@ -384,7 +447,7 @@ pub fn evaluate_survival(spec: &EvaluateSurvivalSpec) -> Result<EvaluateSurvival
         let elements = count
             .saturating_mul(40)
             .saturating_add(issuers.len().saturating_mul(10));
-        let scores = if visits > 1_000_000_000 || check_workspace(elements).is_err() {
+        let scores = if visits > crate::checks::MAX_WORK || check_workspace(elements).is_err() {
             omitted_for_cost = true;
             None
         } else {
@@ -418,39 +481,10 @@ pub fn evaluate_survival(spec: &EvaluateSurvivalSpec) -> Result<EvaluateSurvival
     Ok(fit)
 }
 
-pub(crate) fn evaluate_survival_example() -> EvaluateSurvivalSpec {
-    EvaluateSurvivalSpec {
-        population: RiskPopulation::Facility,
-        cause: ExitCause::Default,
-        horizon: 2,
-        as_of: 12,
-        rows: [
-            (1, Some(ExitCause::Default), 0.8),
-            (1, Some(ExitCause::Prepayment), 0.4),
-            (1, None, 0.5),
-            (2, None, 0.2),
-            (2, Some(ExitCause::Default), 0.3),
-            (2, None, 0.1),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (observed, event, probability))| SurvivalForecast {
-            issuer: format!("issuer-{i}"),
-            facility: Some("loan".into()),
-            origin: 10,
-            trained_through: 9,
-            probability,
-            observed,
-            event,
-            available: 10 + observed as i32,
-        })
-        .collect(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::credit::evaluate_survival_example;
 
     fn compare(a: Option<f64>, b: Option<f64>) {
         assert!(

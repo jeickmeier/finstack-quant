@@ -1,7 +1,7 @@
 use crate::{
     PValueAdjustment, adjust_p_values, check_workspace,
     regression::linear::negligible_residual,
-    scaled_levels,
+    scale::scaled_levels,
     series::correlogram::bartlett_hac,
     series::reversion::{ar1_fit, ar1_log_decay},
 };
@@ -122,7 +122,9 @@ pub fn kpss(y: &[f64], spec: &KpssSpec) -> Result<KpssTest> {
     let sum = squares.get_total()?;
     let statistic = sum / elementary::powi(n as f64, 2) / variance;
     if !statistic.is_finite() || statistic <= 0.0 {
-        return Err(Error::Internal("Unresolved KPSS long-run variance".into()));
+        return Err(Error::Computation(
+            "Unresolved KPSS long-run variance".into(),
+        ));
     }
     let probabilities = [0.10, 0.05, 0.025, 0.01];
     let (p_value, p_bound) = if statistic < table[0] {
@@ -282,11 +284,11 @@ pub(super) fn centered(y: &[f64]) -> Result<Vec<f64>> {
     }
     check_workspace(y.len().saturating_mul(64))?;
     let (mut x, _) = scaled_levels(y)?;
-    let first = x[0];
-    let shift = neumaier_sum(x.iter().map(|v| v - first))? / x.len() as f64;
+    let (origin, _) = crate::scale::origin_span(&x)?;
+    let shift = neumaier_sum(x.iter().map(|v| v - origin))? / x.len() as f64;
     let mut scale = 0.0_f64;
     for v in &mut x {
-        *v = (*v - first) - shift;
+        *v = (*v - origin) - shift;
         scale = scale.max(v.abs());
     }
     if scale == 0.0 {
@@ -358,7 +360,7 @@ pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
         .iter()
         .any(|v| !v.is_finite() || *v <= 0.0)
     {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "OU parameters exceed the finite range".into(),
         ));
     }

@@ -1,3 +1,4 @@
+use finstack_quant_core::Error;
 use finstack_quant_econ::{
     GarchModel, GarchSpec, VolatilityDistribution, VolatilityMean, VolatilitySpec, garch,
     volatility_forecast,
@@ -189,6 +190,42 @@ fn simulated_egarch_matches_the_exact_two_step_gaussian_moment() {
 }
 
 #[test]
+fn simulated_egarch_preserves_horizon_prefixes() {
+    let case = reference();
+    let spec = GarchSpec {
+        model: GarchModel::Egarch,
+        ..GarchSpec::default()
+    };
+    let fit = garch(&case.y, &spec).unwrap();
+    let short = volatility_forecast(&fit, &forecast(2)).unwrap();
+    let long = volatility_forecast(&fit, &forecast(4)).unwrap();
+    assert_eq!(short.paths, 1000);
+    assert_eq!(long.paths, 1000);
+    assert_eq!(
+        short
+            .variance
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        long.variance[..2]
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        short
+            .volatility
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>(),
+        long.volatility[..2]
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn forecast_uses_the_last_shock_once() {
     // Independent R simplex fit on the volatility.json returns, zero mean
     // and sample mean square backcast. Compare both levels in native units
@@ -310,4 +347,51 @@ fn extreme_scale_and_constant_mean_rejection() {
     }
 
     assert!(garch(&[5.0; 12], &spec).is_err());
+
+    // Representable extreme constant-mean scale (variance ~4.36e305 < f64::MAX).
+    let fit = garch(&y.map(|v| v * 1e153), &spec).unwrap();
+    compare(fit.alpha, 0.7227155084437791);
+    compare(fit.beta, 0.);
+    assert!((fit.mean - 1.259_503_000_296_691_8e152).abs() < 1e149);
+    assert!((fit.next_variance - 4.357_201_814_684_386e305).abs() < 1e302);
+
+    // Genuine variance overflow (> f64::MAX) and exp = 1024 ranges must return
+    // Error::Computation cleanly without NaN, panic, or premature exponent overflow.
+    assert!(matches!(
+        garch(&y.map(|v| v * 1e155), &spec),
+        Err(Error::Computation(_))
+    ));
+    let extreme_nonneg = [
+        0.0, 1e308, 0.0, 1e308, 0.5e308, 1e308, 0.0, 0.2e308, 1e308, 0.0, 0.8e308, 1e308,
+    ];
+    let extreme_sym = [
+        -1e308, 1e308, -0.5e308, 1e308, -1e308, 0.2e308, -1e308, 1e308, -0.8e308, 1e308, -1e308,
+        0.4e308,
+    ];
+    assert!(matches!(
+        garch(&extreme_nonneg, &spec),
+        Err(Error::Computation(_))
+    ));
+    assert!(matches!(
+        garch(&extreme_sym, &spec),
+        Err(Error::Computation(_))
+    ));
+}
+
+#[test]
+fn zero_mean_gjr_rejects_one_signed_in_sample_shocks() {
+    let spec = GarchSpec {
+        model: GarchModel::GjrGarch,
+        mean: VolatilityMean::Zero,
+        ..GarchSpec::default()
+    };
+    let nonneg_in_sample = [0.0, 1.0, 2.0, 1.5, 3.0, 0.5, 2.5, 1.0, 4.0, 0.2, 1.8, -5.0];
+    let nonpos_in_sample = [
+        0.0, -1.0, -2.0, -1.5, -3.0, -0.5, -2.5, -1.0, -4.0, -0.2, -1.8, 5.0,
+    ];
+    for series in [nonneg_in_sample, nonpos_in_sample] {
+        let err = garch(&series, &spec).unwrap_err();
+        assert!(matches!(err, Error::Validation(_)), "got {err:?}");
+        assert!(err.to_string().contains("positive and negative residuals"));
+    }
 }

@@ -328,7 +328,6 @@
   },
   "evaluate_forecasts": {
     "as_of": 20499,
-    "frequency": "quarterly",
     "policy": "first",
     "models": ["challenger", "management", "seasonal"],
     "schedule": [

@@ -59,8 +59,9 @@ fn gaussian_likelihood_and_omnibus_statistics_match_scipy() {
     close(fit.log_likelihood, -79.30464550049655, 1e-12);
     close(fit.ks, 0.18968612550742792, 1e-14);
     close(fit.ad, 0.9201989313503134, 1e-13);
-    close(fit.aic, 4. - 2. * fit.log_likelihood, 1e-12);
-    close(fit.bic, 2. * 24_f64.ln() - 2. * fit.log_likelihood, 1e-12);
+    // Independent 80-digit Python Decimal Normal MLE (k=2, n=24, ll=-79.304645500496548).
+    close(fit.aic, 162.609_291_000_993_1, 1e-12);
+    close(fit.bic, 164.965_398_661_689, 1e-12);
     let scaled = distribution_fit(&RESIDUALS.map(|x| 10.0 + 2.0 * x), &spec).unwrap();
     close(
         scaled.log_likelihood,
@@ -206,7 +207,7 @@ fn rejects_inadequate_support_and_invalid_specifications() {
 
 #[test]
 fn arch_score_size_and_power_on_seeded_gaussian_innovations() {
-    use finstack_quant_core::math::random::Pcg64Rng;
+    use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
     // Predeclared 512 independent streams of 128 periods. At 5% nominal
     // size allow four binomial standard errors and require >50% power
     // against ARCH(1) with coefficient 0.75 and unit unconditional variance.
@@ -215,7 +216,7 @@ fn arch_score_size_and_power_on_seeded_gaussian_innovations() {
     let spec = ArchLmSpec { lags: 1, fit_df: 0 };
     let (mut null, mut alternative) = (0usize, 0usize);
     for stream in 0..TRIALS {
-        let mut rng = Pcg64Rng::new(421, stream as u64);
+        let mut rng = Pcg64Rng::new(421, path_stream(stream as u64));
         let mut noise = [0.; 128];
         let mut arch = [0.; 128];
         let mut previous: f64 = 0.;

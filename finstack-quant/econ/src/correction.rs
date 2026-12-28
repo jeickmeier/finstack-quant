@@ -86,7 +86,19 @@ pub fn ecm(spec: &EcmSpec) -> Result<EcmFit> {
             "ECM needs finite scenarios and positive residual degrees of freedom".into(),
         ));
     }
-    check_work(n, 2 * q + 3, spec.future_x.len())?;
+    let width = 2 * q + 3;
+    let horizon = spec.future_x.len();
+    crate::checks::check_work(
+        n.saturating_mul(width)
+            .saturating_mul(width)
+            .saturating_add(horizon.saturating_mul(width)),
+        "Error-correction",
+    )?;
+    check_workspace(
+        n.saturating_mul(width)
+            .saturating_mul(16)
+            .saturating_add(horizon.saturating_mul(4)),
+    )?;
     let relation = engle_granger(&spec.y, &spec.x, &spec.relation)?;
     let mut path = spec.y.clone();
     let mut hedge = spec.x.clone();
@@ -147,23 +159,6 @@ pub fn ecm(spec: &EcmSpec) -> Result<EcmFit> {
         forecasts,
         unavailable,
     })
-}
-
-fn check_work(n: usize, width: usize, horizon: usize) -> Result<()> {
-    if n.saturating_mul(width)
-        .saturating_mul(width)
-        .saturating_add(horizon.saturating_mul(width))
-        > 1_000_000_000
-    {
-        return Err(Error::Validation(
-            "Error-correction work limit exceeded".into(),
-        ));
-    }
-    check_workspace(
-        n.saturating_mul(width)
-            .saturating_mul(16)
-            .saturating_add(horizon.saturating_mul(4)),
-    )
 }
 
 fn next_level(last: f64, constant: f64, coefficients: &[f64], row: &[f64]) -> Result<f64> {
@@ -255,7 +250,7 @@ fn transitory_radius(beta: &[Vec<f64>], rows: &[Vec<f64>], scales: &[f64]) -> Re
         for (a, &s) in row.iter_mut().zip(&scale) {
             *a = *a * s / scale[i];
             if !a.is_finite() {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "VECM transition exceeds the finite range".into(),
                 ));
             }
@@ -264,23 +259,28 @@ fn transitory_radius(beta: &[Vec<f64>], rows: &[Vec<f64>], scales: &[f64]) -> Re
     companion_eigenvalues(matrix, width)
 }
 
-/// Estimate a vector error-correction system at a declared cointegration rank.
-///
-/// Fit all changes to the same lagged Johansen relations and lagged changes.
-/// Deterministic terms are unrestricted in the change equations. Report
-/// estimates at the supplied rank even if the sequential 5% trace decision
-/// differs. Forecasts require trace support and stable transitory roots.
-///
-/// # Arguments
-///
-/// * `spec` - Complete levels in column order, a Johansen system with p − 1
-///   lagged changes, a prespecified reduced rank and a forecast length.
-///
-/// # Errors
-///
-/// Rejects invalid systems, zero or full rank, ties across the rank boundary,
-/// singular innovation covariance, excessive work and numerical failure.
-pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
+struct ValidatedVecm {
+    k: usize,
+    p: usize,
+    r: usize,
+    levels: Vec<f64>,
+    relation: JohansenTest,
+    width: usize,
+    cols: usize,
+    constant: bool,
+    trend: bool,
+}
+
+struct VecmEquations {
+    residuals: Vec<f64>,
+    covariance: Vec<f64>,
+    intercept: Vec<f64>,
+    slopes: Vec<f64>,
+    equations: Vec<Vec<f64>>,
+    scales: Vec<f64>,
+}
+
+fn prepare_vecm(spec: &VecmSpec) -> Result<ValidatedVecm> {
     let k = spec.system.names.len();
     let p = spec.system.lags;
     let r = spec.rank;
@@ -301,63 +301,62 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
     let trend = spec.system.regression == AdfRegression::Trend;
     let constant = spec.system.regression != AdfRegression::None;
     let cols = width + usize::from(trend);
-    check_work(n, cols, spec.horizon.saturating_mul(k))?;
+    let horizon = spec.horizon.saturating_mul(k);
+    crate::checks::check_work(
+        n.saturating_mul(cols)
+            .saturating_mul(cols)
+            .saturating_add(horizon.saturating_mul(cols)),
+        "Error-correction",
+    )?;
+    check_workspace(
+        n.saturating_mul(cols)
+            .saturating_mul(16)
+            .saturating_add(horizon.saturating_mul(4)),
+    )?;
     if relation.eigenvalues[r - 1] - relation.eigenvalues[r] <= 64. * f64::EPSILON * n as f64 {
         return Err(Error::Validation(
             "VECM rank cuts a tied canonical subspace".into(),
         ));
     }
-    let beta = &relation.vectors[..r];
-    let mut design = Vec::with_capacity(n * cols);
-    // With an intercept, translate before multiplying by beta. Otherwise
-    // a large common base can destroy variation in fitted spreads.
-    let origin = if constant { &levels[..k] } else { &[] };
-    let mut path: Vec<_> = levels
-        .iter()
-        .enumerate()
-        .map(|(i, &v)| v - origin.get(i % k).copied().unwrap_or_default())
-        .collect();
-    let append = |row: &mut Vec<f64>, t: usize, y: &[f64]| -> Result<()> {
-        let last = &y[(t - 1) * k..t * k];
-        for weights in beta {
-            row.push(neumaier_sum(last.iter().zip(weights).map(|(v, w)| v * w))?);
-        }
-        for lag in 1..p {
-            let start = (t - lag) * k;
-            for j in start..start + k {
-                row.push(y[j] - y[j - k]);
-            }
-        }
-        if trend {
-            row.push((t + 1) as f64);
-        }
-        Ok(())
-    };
-    for t in p..n + p {
-        append(&mut design, t, &path)?;
+    Ok(ValidatedVecm {
+        k,
+        p,
+        r,
+        levels,
+        relation,
+        width,
+        cols,
+        constant,
+        trend,
+    })
+}
+
+fn append_vecm_row(
+    row: &mut Vec<f64>,
+    t: usize,
+    y: &[f64],
+    beta: &[Vec<f64>],
+    k: usize,
+    p: usize,
+    trend: bool,
+) -> Result<()> {
+    let last = &y[(t - 1) * k..t * k];
+    for weights in beta {
+        row.push(neumaier_sum(last.iter().zip(weights).map(|(v, w)| v * w))?);
     }
-    let prepared = PreparedDesign::new(&design, n, cols, None, DesignOptions::core_ols(constant))?;
-    let mut residuals = vec![0.; n * k];
-    let mut intercept = vec![0.; k];
-    let mut slopes = vec![0.; k];
-    let mut equations = Vec::with_capacity(k);
-    for j in 0..k {
-        let y: Vec<f64> = (p..n + p)
-            .map(|t| path[t * k + j] - path[(t - 1) * k + j])
-            .collect();
-        let fit = prepared.solve(&y)?;
-        for (row, e) in residuals.chunks_exact_mut(k).zip(fit.residuals()) {
-            row[j] = *e;
+    for lag in 1..p {
+        let start = (t - lag) * k;
+        for j in start..start + k {
+            row.push(y[j] - y[j - k]);
         }
-        let b = fit.coefficients();
-        if constant {
-            intercept[j] = b[0];
-        }
-        if trend {
-            slopes[j] = b[cols];
-        }
-        equations.push(b[usize::from(constant)..usize::from(constant) + width].to_vec());
     }
+    if trend {
+        row.push((t + 1) as f64);
+    }
+    Ok(())
+}
+
+fn vecm_covariance(residuals: &[f64], k: usize) -> Result<(Vec<f64>, Vec<f64>)> {
     let mut residual_scales = vec![0.0_f64; k];
     for (j, scale) in residual_scales.iter_mut().enumerate() {
         *scale = residuals
@@ -371,18 +370,155 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         }
     }
     let covariance =
-        crate::series::var::scaled_innovation_covariance(&residuals, k, &residual_scales)?;
-    if DMatrix::from_row_slice(k, k, &covariance)
+        crate::series::var::scaled_innovation_covariance(residuals, k, &residual_scales)?;
+    let impact = DMatrix::from_row_slice(k, k, &covariance)
         .cholesky()
-        .is_none()
-    {
+        .ok_or_else(|| {
+            Error::Validation("VECM residual covariance must be positive definite".into())
+        })?
+        .l();
+    if (0..k).any(|i| {
+        impact[(i, i)] <= (16.0 * f64::EPSILON * k as f64).sqrt() * covariance[i * k + i].sqrt()
+    }) {
         return Err(Error::Validation(
             "VECM residual covariance must be positive definite".into(),
         ));
     }
-    let scales: Vec<_> = (0..k).map(|j| covariance[j * k + j].sqrt()).collect();
-    let transitory_radius = transitory_radius(beta, &equations, &scales)?;
-    let unavailable = if relation.trace_rank != r {
+    let scales = (0..k).map(|j| covariance[j * k + j].sqrt()).collect();
+    Ok((covariance, scales))
+}
+
+fn estimate_vecm_equations(
+    state: &ValidatedVecm,
+    path: &[f64],
+    design: &mut Vec<f64>,
+) -> Result<VecmEquations> {
+    let n = state.relation.n_obs;
+    let beta = &state.relation.vectors[..state.r];
+    for t in state.p..n + state.p {
+        append_vecm_row(design, t, path, beta, state.k, state.p, state.trend)?;
+    }
+    let prepared = PreparedDesign::new(
+        design,
+        n,
+        state.cols,
+        None,
+        DesignOptions::core_ols(state.constant),
+    )?;
+    let mut residuals = vec![0.; n * state.k];
+    let mut intercept = vec![0.; state.k];
+    let mut slopes = vec![0.; state.k];
+    let mut equations = Vec::with_capacity(state.k);
+    for j in 0..state.k {
+        let y: Vec<f64> = (state.p..n + state.p)
+            .map(|t| path[t * state.k + j] - path[(t - 1) * state.k + j])
+            .collect();
+        let fit = prepared.solve(&y)?;
+        for (row, e) in residuals.chunks_exact_mut(state.k).zip(fit.residuals()) {
+            row[j] = *e;
+        }
+        let b = fit.coefficients();
+        if state.constant {
+            intercept[j] = b[0];
+        }
+        if state.trend {
+            slopes[j] = b[state.cols];
+        }
+        equations.push(
+            b[usize::from(state.constant)..usize::from(state.constant) + state.width].to_vec(),
+        );
+    }
+    let (covariance, scales) = vecm_covariance(&residuals, state.k)?;
+    Ok(VecmEquations {
+        residuals,
+        covariance,
+        intercept,
+        slopes,
+        equations,
+        scales,
+    })
+}
+
+fn forecast_vecm(
+    state: &ValidatedVecm,
+    est: &VecmEquations,
+    path: &mut Vec<f64>,
+    design: &mut Vec<f64>,
+    origin: &[f64],
+    horizon: usize,
+) -> Result<Vec<f64>> {
+    let n = state.relation.n_obs;
+    let beta = &state.relation.vectors[..state.r];
+    for t in n + state.p..n + state.p + horizon {
+        design.clear();
+        append_vecm_row(design, t, path, beta, state.k, state.p, state.trend)?;
+        for (j, row) in est.equations.iter().enumerate() {
+            let drift = est.intercept[j] + est.slopes[j] * (t + 1) as f64;
+            path.push(next_level(path[(t - 1) * state.k + j], drift, row, design)?);
+        }
+    }
+    let mut values = path.split_off(state.levels.len());
+    for row in values.chunks_exact_mut(state.k) {
+        for (value, start) in row.iter_mut().zip(origin) {
+            *value = neumaier_sum([*value, *start])?;
+        }
+    }
+    Ok(values)
+}
+
+fn adjust_vecm_intercepts(
+    intercept: &mut [f64],
+    equations: &[Vec<f64>],
+    beta: &[Vec<f64>],
+    origin: &[f64],
+) -> Result<()> {
+    let offsets = beta
+        .iter()
+        .map(|b| neumaier_sum(b.iter().zip(origin).map(|(w, x)| w * x)))
+        .collect::<Result<Vec<_>>>()?;
+    for (c, row) in intercept.iter_mut().zip(equations) {
+        *c =
+            neumaier_sum(std::iter::once(*c).chain(row.iter().zip(&offsets).map(|(a, z)| -a * z)))?;
+    }
+    Ok(())
+}
+
+/// Estimate a vector error-correction system at a declared cointegration rank.
+///
+/// Fit all changes to the same lagged Johansen relations and lagged changes.
+/// Deterministic terms are unrestricted in the change equations. Report
+/// estimates at the supplied rank even if the sequential 5% trace decision
+/// differs. Forecasts require trace support and stable transitory roots.
+///
+/// # Arguments
+///
+/// * `spec` - Complete levels in column order, a Johansen system with p − 1
+///   lagged changes, a prespecified reduced rank and a forecast length.
+///
+/// # Errors
+///
+/// Rejects invalid systems, zero or full rank, ties across the rank boundary,
+/// singular innovation covariance, excessive work and numerical failure.
+pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
+    let state = prepare_vecm(spec)?;
+    let beta = &state.relation.vectors[..state.r];
+    let mut design = Vec::with_capacity(state.relation.n_obs * state.cols);
+    // With an intercept, translate before multiplying by beta. Otherwise
+    // a large common base can destroy variation in fitted spreads.
+    let origin = if state.constant {
+        &state.levels[..state.k]
+    } else {
+        &[]
+    };
+    let mut path: Vec<_> = state
+        .levels
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| v - origin.get(i % state.k).copied().unwrap_or_default())
+        .collect();
+    let mut est = estimate_vecm_equations(&state, &path, &mut design)?;
+    let transitory_radius = transitory_radius(beta, &est.equations, &est.scales)?;
+    let unavailable = if state.relation.trace_rank != state.r {
         Some("Imposed rank differs from sequential 5% trace rank".into())
     } else if transitory_radius >= ROOT_LIMIT {
         Some("Unstable transitory component".into())
@@ -390,99 +526,48 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         None
     };
     let forecasts = if unavailable.is_none() {
-        for t in n + p..n + p + spec.horizon {
-            design.clear();
-            append(&mut design, t, &path)?;
-            for (j, row) in equations.iter().enumerate() {
-                let drift = intercept[j] + slopes[j] * (t + 1) as f64;
-                path.push(next_level(path[(t - 1) * k + j], drift, row, &design)?);
-            }
-        }
-        let mut values = path.split_off(levels.len());
-        for row in values.chunks_exact_mut(k) {
-            for (value, start) in row.iter_mut().zip(origin) {
-                *value = neumaier_sum([*value, *start])?;
-            }
-        }
-        Some(values)
+        Some(forecast_vecm(
+            &state,
+            &est,
+            &mut path,
+            &mut design,
+            origin,
+            spec.horizon,
+        )?)
     } else {
         None
     };
-    if constant {
-        let offsets = beta
-            .iter()
-            .map(|b| neumaier_sum(b.iter().zip(origin).map(|(w, x)| w * x)))
-            .collect::<Result<Vec<_>>>()?;
-        for (c, row) in intercept.iter_mut().zip(&equations) {
-            *c = neumaier_sum(
-                std::iter::once(*c).chain(row.iter().zip(&offsets).map(|(a, z)| -a * z)),
-            )?;
-        }
+    if state.constant {
+        adjust_vecm_intercepts(&mut est.intercept, &est.equations, beta, origin)?;
     }
+    let r = state.r;
     Ok(VecmFit {
-        relation,
+        relation: state.relation,
         rank: r,
-        adjustment: equations
+        adjustment: est
+            .equations
             .iter()
             .flat_map(|row| row[..r].iter().copied())
             .collect(),
-        short_run: equations
+        short_run: est
+            .equations
             .iter()
             .flat_map(|row| row[r..].iter().copied())
             .collect(),
-        intercept,
-        trend: slopes,
-        residuals,
-        covariance,
+        intercept: est.intercept,
+        trend: est.slopes,
+        residuals: est.residuals,
+        covariance: est.covariance,
         transitory_radius,
         forecasts,
         unavailable,
     })
 }
 
-pub(crate) fn ecm_example() -> EcmSpec {
-    let mut y = Vec::new();
-    let mut x = Vec::new();
-    let mut base = 100;
-    for t in 1..=48 {
-        base += (17 * t * t + 53 * t) % 101 - 47;
-        x.push(f64::from(base));
-        y.push(f64::from(2 * base + 30 + (11 * t * t + 7 * t) % 41 - 20));
-    }
-    EcmSpec {
-        y,
-        x,
-        relation: EngleGrangerSpec {
-            lags: 1,
-            regression: AdfRegression::Constant,
-        },
-        lags: 1,
-        future_x: vec![397., 398., 396.],
-    }
-}
-
-pub(crate) fn vecm_example() -> VecmSpec {
-    let pair = ecm_example();
-    VecmSpec {
-        levels: pair
-            .y
-            .iter()
-            .zip(pair.x)
-            .map(|(&y, x)| vec![y, x])
-            .collect(),
-        system: JohansenSpec {
-            names: vec!["issuer".into(), "index".into()],
-            lags: 2,
-            regression: AdfRegression::Constant,
-        },
-        rank: 1,
-        horizon: 3,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::series::{ecm_example, vecm_example};
 
     // Inputs and independently computed values from tests/golden/correction.R.
     // Reference vectors and loadings are in the native normalization,
@@ -624,11 +709,11 @@ mod tests {
 
     #[test]
     fn random_walk_false_positives_and_stationary_spread_recovery() -> Result<()> {
-        use finstack_quant_core::math::random::Pcg64Rng;
+        use finstack_quant_core::math::random::{Pcg64Rng, path_stream};
         const SAMPLES: usize = 400;
         let mut rejected = [0; 2];
         for stream in 0..SAMPLES {
-            let mut rng = Pcg64Rng::new(73201, stream as u64);
+            let mut rng = Pcg64Rng::new(73201, path_stream(stream as u64));
             let mut spec = ecm_example();
             spec.lags = 0;
             spec.relation.lags = 0;

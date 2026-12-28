@@ -142,6 +142,8 @@ def signals_table(fit: EvaluateSignalsFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``EvaluateSignalsFit`` schema.
 
@@ -173,6 +175,8 @@ def predictive_table(fit: PredictiveFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``PredictiveFit`` schema.
 
@@ -210,6 +214,8 @@ def event_study_table(fit: EventStudyFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``EventStudyFit`` schema.
 

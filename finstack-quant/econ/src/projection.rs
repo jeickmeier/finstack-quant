@@ -20,6 +20,7 @@ use crate::{
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         random::Pcg64Rng,
         special_functions::norm_cdf_unchecked,
         stats::{LeastSquares, mean},
@@ -52,7 +53,7 @@ pub struct ProjectionRow {
 /// Horizon grid, conditioning and uncertainty for a local projection.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ProjectionOptions {
+pub struct ProjectionSpec {
     /// Unique nonnegative horizons in calendar periods. Zero includes impact.
     pub horizons: Vec<u32>,
     /// Number of consecutive past periods of the outcome and shock to control for.
@@ -77,7 +78,7 @@ pub struct LocalProjectionSpec {
     /// Distinct dates in any order, with consistent instrument, state and control columns.
     pub rows: Vec<ProjectionRow>,
     /// Which horizons, lag controls and confidence bands to estimate.
-    pub options: ProjectionOptions,
+    pub spec: ProjectionSpec,
 }
 
 /// Dated shock and outcome observations for an unbalanced issuer panel.
@@ -89,7 +90,7 @@ pub struct PanelProjectionSpec {
     /// Integer entity codes aligned with the rows. Each entity gets its own intercept.
     pub entities: Vec<i32>,
     /// Which horizons, lag controls and confidence bands to estimate.
-    pub options: ProjectionOptions,
+    pub spec: ProjectionSpec,
 }
 
 /// Two-sided interval in outcome units per unit of shock.
@@ -138,7 +139,7 @@ pub struct ProjectionResponse {
 #[serde(deny_unknown_fields)]
 pub struct ProjectionFit {
     /// Analysis settings, including any external identification assumption.
-    pub options: ProjectionOptions,
+    pub spec: ProjectionSpec,
     /// True when estimating one endogenous shock with one excluded instrument.
     pub instrumented: bool,
     /// Responses with their own dated estimation samples.
@@ -167,10 +168,10 @@ pub struct ProjectionFit {
 ///
 /// # Errors
 ///
-/// Rejects invalid keys, inconsistent columns, nonfinite numbers and invalid options.
+/// Rejects invalid keys, inconsistent columns, nonfinite numbers and invalid settings.
 /// Missing support affects only the corresponding estimates and any joint band.
 pub fn local_projection(spec: &LocalProjectionSpec) -> Result<ProjectionFit> {
-    estimate(&spec.rows, None, &spec.options)
+    estimate(&spec.rows, None, &spec.spec)
 }
 
 /// Estimate issuer fixed-effects local projections with time-dependent errors.
@@ -189,7 +190,7 @@ pub fn local_projection(spec: &LocalProjectionSpec) -> Result<ProjectionFit> {
 ///
 /// Rejects malformed panel keys and all invalid inputs to [`local_projection`].
 pub fn panel_projection(spec: &PanelProjectionSpec) -> Result<ProjectionFit> {
-    estimate(&spec.rows, Some(&spec.entities), &spec.options)
+    estimate(&spec.rows, Some(&spec.entities), &spec.spec)
 }
 
 type Calendar = BTreeMap<(i32, i32), usize>;
@@ -198,7 +199,7 @@ type Scores = BTreeMap<i32, f64>;
 fn validate(
     rows: &[ProjectionRow],
     entities: Option<&[i32]>,
-    opt: &ProjectionOptions,
+    opt: &ProjectionSpec,
 ) -> Result<Calendar> {
     crate::check_level(opt.level)?;
     let n = rows.len();
@@ -218,12 +219,7 @@ fn validate(
         ),
     )?;
     if opt.horizons.is_empty()
-        || {
-            let mut sorted_h = opt.horizons.clone();
-            sorted_h.sort_unstable();
-            sorted_h.dedup();
-            sorted_h.len() != opt.horizons.len()
-        }
+        || sorted_unique(&opt.horizons).len() != opt.horizons.len()
         || opt
             .identification
             .as_ref()
@@ -249,11 +245,7 @@ fn validate(
         let steps = opt.horizons.iter().fold(0usize, |total, &h| {
             total.saturating_add(n.min((h as usize).saturating_add(1)))
         });
-        if n.saturating_mul(steps) > 1_000_000_000 {
-            return Err(Error::Validation(
-                "Excessive cumulative projection work".into(),
-            ));
-        }
+        crate::checks::check_work(n.saturating_mul(steps), "Cumulative projection")?;
     }
     let mut calendar = BTreeMap::new();
     for (i, r) in rows.iter().enumerate() {
@@ -278,7 +270,7 @@ fn validate(
 fn estimate(
     rows: &[ProjectionRow],
     entities: Option<&[i32]>,
-    opt: &ProjectionOptions,
+    opt: &ProjectionSpec,
 ) -> Result<ProjectionFit> {
     let calendar = validate(rows, entities, opt)?;
     let states: &[Option<bool>] = if rows[0].state.is_some() {
@@ -287,7 +279,7 @@ fn estimate(
         &[None]
     };
     let mut fit = ProjectionFit {
-        options: opt.clone(),
+        spec: opt.clone(),
         instrumented: rows[0].instrument.is_some(),
         responses: Vec::new(),
         critical_value: None,
@@ -311,7 +303,7 @@ fn estimate(
                 unavailable: None,
             };
             let mut sample = Sample::collect(rows, opt, &calendar, &mut response, None)?;
-            match sample.solve(&mut response, entities.is_some(), opt.level) {
+            match sample.estimate_response(&mut response, entities.is_some(), opt.level) {
                 Ok(column) => scores.push(column),
                 Err(err) => response.unavailable = Some(err.to_string()),
             }
@@ -345,7 +337,7 @@ fn estimate(
 fn common_support(
     rows: &[ProjectionRow],
     panel: bool,
-    opt: &ProjectionOptions,
+    opt: &ProjectionSpec,
     calendar: &Calendar,
     responses: &[ProjectionResponse],
     states: &[Option<bool>],
@@ -353,9 +345,7 @@ fn common_support(
     for &state in states {
         let mut family = responses.iter().filter(|r| r.state == state);
         let Some(first) = family.next() else { continue };
-        let mut common: Vec<usize> = first.rows.clone();
-        common.sort_unstable();
-        common.dedup();
+        let mut common = sorted_unique(&first.rows);
         let mut scratch = Vec::new();
         for r in family {
             scratch.clear();
@@ -415,7 +405,7 @@ struct Sample {
 impl Sample {
     fn collect(
         rows: &[ProjectionRow],
-        opt: &ProjectionOptions,
+        opt: &ProjectionSpec,
         calendar: &Calendar,
         response: &mut ProjectionResponse,
         retained: Option<&[usize]>,
@@ -552,18 +542,12 @@ impl Sample {
         if !panel && width == 0 {
             return self.scalar_support();
         }
-        let mut dates = self.dates.clone();
-        dates.sort_unstable();
-        dates.dedup();
+        let dates = sorted_unique(&self.dates);
         let work = dates
             .len()
             .saturating_mul(self.y.len())
             .saturating_mul((width + 2).saturating_pow(2));
-        if work > 1_000_000_000 {
-            return Err(Error::Validation(
-                "Date deletion work limit exceeded".into(),
-            ));
-        }
+        crate::checks::check_work(work, "Date deletion")?;
         let instrumented = !self.instrument.is_empty();
         let mut x = Vec::with_capacity(self.y.len() * (width + 1));
         let mut shock = Vec::with_capacity(self.y.len());
@@ -627,7 +611,7 @@ impl Sample {
         Ok(())
     }
 
-    fn solve(
+    fn estimate_response(
         &mut self,
         response: &mut ProjectionResponse,
         panel: bool,
@@ -644,12 +628,7 @@ impl Sample {
         } else {
             1
         };
-        response.dates = {
-            let mut sorted = self.dates.clone();
-            sorted.sort_unstable();
-            sorted.dedup();
-            sorted.len()
-        };
+        response.dates = sorted_unique(&self.dates).len();
         let n = self.y.len();
         if n <= width + absorbed + 1 {
             return Err(Error::Validation("No residual degrees of freedom".into()));
@@ -700,7 +679,7 @@ impl Sample {
                 .map(|(_, se)| se)
             };
             response.first_stage_wald = hac(&self.shock, first.residuals())
-                .map(|se| (scale / se).powi(2))
+                .map(|se| elementary::powi(scale / se, 2))
                 .filter(|v| v.is_finite());
             response.ar_p_value = hac(&self.y, reduced.residuals())
                 .map(|se| 2. * norm_cdf_unchecked(-(slope / se).abs()));
@@ -796,14 +775,16 @@ fn bounds(point: f64, se: f64, critical: f64) -> Result<ProjectionBand> {
     let lower = point - width;
     let upper = point + width;
     if !lower.is_finite() || !upper.is_finite() {
-        return Err(Error::Internal("Projection interval overflow".into()));
+        return Err(Error::Computation("Projection interval overflow".into()));
     }
     Ok(ProjectionBand { lower, upper })
 }
 
 // Addition-only disjoint-chunk suffix/prefix decomposition computes every
-// circular block sum of length `len` in O(n * width) work and O(width) scratch
-// with no subtractions (avoiding catastrophic cancellation).
+// circular block sum of length `len` in O(n * width) work and O(width) scratch.
+// This avoids sliding-window prefix-sum subtraction (`P[j] - P[i]`), though
+// signed standardized influence scores within a block are accumulated with
+// plain `+=` rather than compensated summation.
 fn circular_block_sums(data: &[f64], n: usize, width: usize, len: usize) -> Vec<f64> {
     let mut out = vec![0.0_f64; n * width];
     let mut acc = vec![0.0_f64; width];
@@ -840,6 +821,110 @@ fn circular_block_sums(data: &[f64], n: usize, width: usize, len: usize) -> Vec<
     out
 }
 
+fn sorted_unique<T: Ord + Copy>(values: &[T]) -> Vec<T> {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted
+}
+
+struct BlockLayout {
+    n: usize,
+    width: usize,
+    block_len: usize,
+    full_blocks: usize,
+    tail_len: usize,
+}
+
+enum BlockSource<'a> {
+    Direct(&'a [f64]),
+    Precomputed { full: &'a [f64], tail: &'a [f64] },
+}
+
+fn add_row(sums: &mut [f64], table: &[f64], row: usize, width: usize) {
+    let src = &table[row * width..(row + 1) * width];
+    for (total, &score) in sums.iter_mut().zip(src) {
+        *total += score;
+    }
+}
+
+impl BlockSource<'_> {
+    fn add_block(&self, sums: &mut [f64], start: usize, is_tail: bool, layout: &BlockLayout) {
+        match self {
+            Self::Precomputed { full, tail } => {
+                let table = if is_tail { tail } else { full };
+                add_row(sums, table, start, layout.width);
+            }
+            Self::Direct(data) => {
+                let len = if is_tail {
+                    layout.tail_len
+                } else {
+                    layout.block_len
+                };
+                for offset in 0..len {
+                    add_row(sums, data, (start + offset) % layout.n, layout.width);
+                }
+            }
+        }
+    }
+}
+
+fn fill_score_grid(scores: &[Scores], first: i32, cells: usize, width: usize) -> Vec<f64> {
+    let mut data = vec![0.; cells];
+    for (j, column) in scores.iter().enumerate() {
+        for (&date, &weight) in column {
+            data[(i64::from(date) - i64::from(first)) as usize * width + j] = weight;
+        }
+    }
+    data
+}
+
+fn should_use_block_sums(
+    layout: &BlockLayout,
+    cells: usize,
+    replications: usize,
+    baseline_work: usize,
+) -> bool {
+    let has_tail = layout.tail_len > 0;
+    let extra_buffers = 1 + usize::from(has_tail);
+    let total_workspace = cells
+        .saturating_mul(1 + extra_buffers)
+        .saturating_add(replications)
+        .saturating_add(layout.width);
+    let precompute_work = cells.saturating_mul(4 * extra_buffers);
+    let resample_work = replications
+        .saturating_mul(layout.full_blocks.saturating_add(usize::from(has_tail)))
+        .saturating_mul(layout.width);
+    let block_sum_work = precompute_work.saturating_add(resample_work);
+    layout.block_len > 1
+        && replications > 4
+        && check_workspace(total_workspace).is_ok()
+        && block_sum_work <= baseline_work
+        && block_sum_work <= crate::checks::MAX_WORK
+}
+
+fn sample_maxima(
+    source: &BlockSource<'_>,
+    layout: &BlockLayout,
+    boot: &ForecastBootstrap,
+) -> Vec<f64> {
+    let sampler = Pcg64Rng::index_sampler(layout.n);
+    let mut rng = Pcg64Rng::new(boot.seed.into(), 0);
+    let mut sums = vec![0_f64; layout.width];
+    let mut maxima = Vec::with_capacity(boot.replications);
+    for _ in 0..boot.replications {
+        sums.fill(0.);
+        for _ in 0..layout.full_blocks {
+            source.add_block(&mut sums, sampler.sample(&mut rng), false, layout);
+        }
+        if layout.tail_len > 0 {
+            source.add_block(&mut sums, sampler.sample(&mut rng), true, layout);
+        }
+        maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
+    }
+    maxima
+}
+
 // Each series already contains the standardized influence of the original
 // dates. Resample the same calendar blocks across the entire family, including
 // zero influence where a date was missing. No pseudo lags cross a block join.
@@ -856,95 +941,34 @@ fn simultaneous(
     let width = scores.len();
     let cells = n.saturating_mul(width);
     check_workspace(cells.saturating_add(boot.replications))?;
-    metric::check_blocks(n, boot.block_length, boot.replications, fit.options.level)?;
+    metric::check_blocks(n, boot.block_length, boot.replications, fit.spec.level)?;
     let baseline_work = cells.saturating_mul(boot.replications);
-    if baseline_work > 1_000_000_000 {
-        return Err(Error::Validation(
-            "Excessive joint projection bootstrap work".into(),
-        ));
-    }
-    let mut data = vec![0.; cells];
-    for (j, column) in scores.iter().enumerate() {
-        for (&date, &weight) in column {
-            data[(i64::from(date) - i64::from(first)) as usize * width + j] = weight;
-        }
-    }
+    crate::checks::check_work(baseline_work, "Joint projection bootstrap")?;
+    let data = fill_score_grid(scores, first, cells, width);
     let block_len = boot.block_length.min(n);
-    let full_blocks = n / block_len;
-    let tail_len = n % block_len;
-    let has_tail = tail_len > 0;
-    let extra_buffers = 1 + usize::from(has_tail);
-    let total_workspace = cells
-        .saturating_mul(1 + extra_buffers)
-        .saturating_add(boot.replications)
-        .saturating_add(width);
-    let precompute_work = cells.saturating_mul(4 * extra_buffers);
-    let resample_work = boot
-        .replications
-        .saturating_mul(full_blocks.saturating_add(usize::from(has_tail)))
-        .saturating_mul(width);
-    let block_sum_work = precompute_work.saturating_add(resample_work);
-    let use_block_sums = block_len > 1
-        && boot.replications > 4
-        && check_workspace(total_workspace).is_ok()
-        && block_sum_work <= baseline_work
-        && block_sum_work <= 1_000_000_000;
-    let sampler = Pcg64Rng::index_sampler(n);
-    let mut rng = Pcg64Rng::new(boot.seed.into(), 0);
-    let mut sums = vec![0_f64; width];
-    let mut maxima = Vec::with_capacity(boot.replications);
-    if use_block_sums {
+    let layout = BlockLayout {
+        n,
+        width,
+        block_len,
+        full_blocks: n / block_len,
+        tail_len: n % block_len,
+    };
+    let mut maxima = if should_use_block_sums(&layout, cells, boot.replications, baseline_work) {
         let full_sums = circular_block_sums(&data, n, width, block_len);
-        let tail_sums = if has_tail {
-            circular_block_sums(&data, n, width, tail_len)
+        let tail_sums = if layout.tail_len > 0 {
+            circular_block_sums(&data, n, width, layout.tail_len)
         } else {
             Vec::new()
         };
-        for _ in 0..boot.replications {
-            sums.fill(0.);
-            for _ in 0..full_blocks {
-                let start = sampler.sample(&mut rng);
-                let src = &full_sums[start * width..(start + 1) * width];
-                for (total, &score) in sums.iter_mut().zip(src) {
-                    *total += score;
-                }
-            }
-            if has_tail {
-                let start = sampler.sample(&mut rng);
-                let src = &tail_sums[start * width..(start + 1) * width];
-                for (total, &score) in sums.iter_mut().zip(src) {
-                    *total += score;
-                }
-            }
-            maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
-        }
+        let source = BlockSource::Precomputed {
+            full: &full_sums,
+            tail: &tail_sums,
+        };
+        sample_maxima(&source, &layout, boot)
     } else {
-        for _ in 0..boot.replications {
-            sums.fill(0.);
-            for _ in 0..full_blocks {
-                let start = sampler.sample(&mut rng);
-                for offset in 0..block_len {
-                    let row = (start + offset) % n;
-                    let src = &data[row * width..(row + 1) * width];
-                    for (total, &score) in sums.iter_mut().zip(src) {
-                        *total += score;
-                    }
-                }
-            }
-            if has_tail {
-                let start = sampler.sample(&mut rng);
-                for offset in 0..tail_len {
-                    let row = (start + offset) % n;
-                    let src = &data[row * width..(row + 1) * width];
-                    for (total, &score) in sums.iter_mut().zip(src) {
-                        *total += score;
-                    }
-                }
-            }
-            maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
-        }
-    }
-    let critical = metric::critical_value(&mut maxima, fit.options.level);
+        sample_maxima(&BlockSource::Direct(&data), &layout, boot)
+    };
+    let critical = metric::critical_value(&mut maxima, fit.spec.level);
     if critical <= 0. || !critical.is_finite() {
         fit.band_unavailable = Some("Unresolved joint critical value".into());
         return Ok(());
@@ -958,57 +982,11 @@ fn simultaneous(
     Ok(())
 }
 
-pub(crate) fn local_projection_example() -> LocalProjectionSpec {
-    LocalProjectionSpec {
-        rows: [1., 3., 4., 5., 2., 6., 1., 8., 4., 2., 7., 3.]
-            .into_iter()
-            .enumerate()
-            .map(|(i, outcome)| ProjectionRow {
-                period: i as i32,
-                outcome,
-                shock: ((i * 5) % 7) as f64 - 3.,
-                controls: vec![],
-                instrument: None,
-                state: None,
-            })
-            .collect(),
-        options: ProjectionOptions {
-            horizons: vec![0, 1],
-            lags: 1,
-            cumulative: false,
-            level: 0.95,
-            bandwidth: 1,
-            bootstrap: Some(ForecastBootstrap {
-                seed: 42,
-                replications: 99,
-                block_length: 2,
-            }),
-            identification: None,
-        },
-    }
-}
-
-pub(crate) fn panel_projection_example() -> PanelProjectionSpec {
-    let spec = local_projection_example();
-    let mut rows = spec.rows.clone();
-    rows.extend(spec.rows.into_iter().map(|mut row| {
-        row.outcome += 20. + f64::from(row.period % 3);
-        row
-    }));
-    let entities = rows
-        .iter()
-        .map(|row| i32::from(row.outcome > 10.))
-        .collect();
-    PanelProjectionSpec {
-        rows,
-        entities,
-        options: spec.options,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::causal::{local_projection_example, panel_projection_example};
+    use finstack_quant_core::math::random::path_stream;
 
     // R 4.6.1, see tests/golden/projection.R. Independent QR with explicit
     // issuer dummies and a dense date-pair kernel, including IV residuals.
@@ -1047,9 +1025,9 @@ mod tests {
 
     fn impact(periods: i32) -> LocalProjectionSpec {
         let mut spec = local_projection_example();
-        spec.options.horizons = vec![0];
-        spec.options.lags = 0;
-        spec.options.bandwidth = 0;
+        spec.spec.horizons = vec![0];
+        spec.spec.lags = 0;
+        spec.spec.bandwidth = 0;
         spec.rows = (0..periods)
             .map(|t| ProjectionRow {
                 period: t,
@@ -1085,7 +1063,7 @@ mod tests {
             check(local.responses[0].effect, 1.);
             unsupported(&local);
             let panel = panel_projection(&PanelProjectionSpec {
-                options: spec.options.clone(),
+                spec: spec.spec.clone(),
                 rows: [spec.rows.clone(), spec.rows.clone()].concat(),
                 entities: (0..202).map(|i| i / 101).collect(),
             })?;
@@ -1106,7 +1084,7 @@ mod tests {
         unsupported(&local_projection(&spec)?);
         // One short issuer provides the sole conditional movement.
         let mut panel = panel_projection_example();
-        panel.options = spec.options;
+        panel.spec = spec.spec;
         panel.rows.truncate(14);
         panel.entities.truncate(14);
         for r in &mut panel.rows[..12] {
@@ -1139,8 +1117,8 @@ mod tests {
             r.shock = f64::from(matches!(r.period, 0 | 6 | 7 | 9 | 10));
             r.outcome = (r.period * r.period % 13) as f64;
         }
-        spec.options.horizons = vec![1, 2];
-        spec.options.bootstrap.as_mut().unwrap().block_length = 3;
+        spec.spec.horizons = vec![1, 2];
+        spec.spec.bootstrap.as_mut().unwrap().block_length = 3;
         let fit = local_projection(&spec)?;
         assert!(
             fit.responses
@@ -1171,7 +1149,7 @@ mod tests {
                 fit.critical_value.unwrap(),
             );
         }
-        spec.options.cumulative = true;
+        spec.spec.cumulative = true;
         let cumulative = local_projection(&spec)?;
         check(cumulative.responses[1].effect, -0.54748691929602);
         check(cumulative.responses[1].std_error, 0.2919482803812107);
@@ -1233,8 +1211,8 @@ mod tests {
     #[test]
     fn states_use_only_the_previous_observation_and_allow_sparse_support() -> Result<()> {
         let mut spec = local_projection_example();
-        spec.options.horizons = vec![0];
-        spec.options.lags = 0;
+        spec.spec.horizons = vec![0];
+        spec.spec.lags = 0;
         for (i, r) in spec.rows.iter_mut().enumerate() {
             r.state = Some(i % 2 == 1);
             r.outcome = 1. + r.shock * if i % 2 == 1 { 3. } else { -2. };
@@ -1258,14 +1236,14 @@ mod tests {
     #[test]
     fn time_gaps_and_unsupported_horizons_are_visible() -> Result<()> {
         let mut spec = local_projection_example();
-        spec.options.bootstrap = None;
-        spec.options.horizons = vec![2, 1000];
+        spec.spec.bootstrap = None;
+        spec.spec.horizons = vec![2, 1000];
         spec.rows.remove(4);
         let levels = local_projection(&spec)?;
         assert!(levels.responses[0].rows.contains(&3));
         assert!(!levels.responses[0].rows.contains(&4)); // missing lag at t=5
         assert!(levels.responses[1].unavailable.is_some());
-        spec.options.cumulative = true;
+        spec.spec.cumulative = true;
         let cumulative = local_projection(&spec)?;
         assert!(!cumulative.responses[0].rows.contains(&3));
         assert_eq!(cumulative.responses[0].bandwidth, 2);
@@ -1281,12 +1259,12 @@ mod tests {
         let mut covered = [0; 4];
         let mut effects = [Vec::new(), Vec::new(), Vec::new()];
         for stream in 0..SAMPLES {
-            let mut rng = Pcg64Rng::new(20261215, stream as u64);
+            let mut rng = Pcg64Rng::new(20261215, path_stream(stream as u64));
             let mut spec = local_projection_example();
             spec.rows.clear();
-            spec.options.horizons = vec![0, 1, 2];
-            spec.options.lags = 0;
-            spec.options.bootstrap = Some(ForecastBootstrap {
+            spec.spec.horizons = vec![0, 1, 2];
+            spec.spec.lags = 0;
+            spec.spec.bootstrap = Some(ForecastBootstrap {
                 seed: 61100 + stream as u32,
                 block_length: 4,
                 replications: 199,
@@ -1334,12 +1312,12 @@ mod tests {
             let mut coverage = [0; 4];
             let mut available = 0;
             for stream in 0..2000 {
-                let mut rng = Pcg64Rng::new(904040 + design, stream);
+                let mut rng = Pcg64Rng::new(904040 + design, path_stream(stream));
                 let mut spec = local_projection_example();
                 spec.rows.clear();
-                spec.options.horizons = vec![0, 1, 2];
-                spec.options.lags = 0;
-                spec.options.bootstrap = Some(ForecastBootstrap {
+                spec.spec.horizons = vec![0, 1, 2];
+                spec.spec.lags = 0;
+                spec.spec.bootstrap = Some(ForecastBootstrap {
                     seed: 61100 + stream as u32,
                     block_length: 4,
                     replications: 399,
@@ -1388,7 +1366,7 @@ mod tests {
         spec.rows[0].instrument = Some(2.);
         assert!(local_projection(&spec).is_err());
         spec.rows[0].instrument = None;
-        spec.options.bootstrap.as_mut().unwrap().block_length = 1;
+        spec.spec.bootstrap.as_mut().unwrap().block_length = 1;
         assert!(local_projection(&spec).is_err());
         let mut spec = panel_projection_example();
         spec.entities[0] = spec.entities[12];
@@ -1447,5 +1425,44 @@ mod tests {
             let got = circular_block_sums(data, n, WIDTH, len);
             assert_eq!(got.as_slice(), expected, "mismatch for n={n}, len={len}");
         }
+    }
+
+    #[test]
+    fn unknown_options_field_is_rejected_by_serde() -> Result<()> {
+        let with_options = |mut value: serde_json::Value| {
+            let inner = value.as_object().unwrap()["spec"].clone();
+            value
+                .as_object_mut()
+                .unwrap()
+                .insert("options".into(), inner);
+            value
+        };
+
+        let local = with_options(serde_json::to_value(local_projection_example()).unwrap());
+        let err = serde_json::from_value::<LocalProjectionSpec>(local)
+            .expect_err("removed options field must be rejected on LocalProjectionSpec");
+        assert!(
+            err.to_string().contains("unknown field `options`"),
+            "unexpected error: {err}"
+        );
+
+        let panel = with_options(serde_json::to_value(panel_projection_example()).unwrap());
+        let err = serde_json::from_value::<PanelProjectionSpec>(panel)
+            .expect_err("removed options field must be rejected on PanelProjectionSpec");
+        assert!(
+            err.to_string().contains("unknown field `options`"),
+            "unexpected error: {err}"
+        );
+
+        let fit = with_options(
+            serde_json::to_value(local_projection(&local_projection_example())?).unwrap(),
+        );
+        let err = serde_json::from_value::<ProjectionFit>(fit)
+            .expect_err("removed options field must be rejected on ProjectionFit");
+        assert!(
+            err.to_string().contains("unknown field `options`"),
+            "unexpected error: {err}"
+        );
+        Ok(())
     }
 }

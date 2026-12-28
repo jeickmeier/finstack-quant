@@ -3,8 +3,9 @@
 use std::sync::OnceLock;
 
 use crate::{
-    Covariance, LinearFit, LinearSpec, LogitSpec, PcaFit, PcaSpec, QuantileFit, QuantileSpec,
-    RobustFit, RobustSpec,
+    Covariance, FoldRow, FoldsSpec, LinearFit, LinearSpec, LogitSpec, MixedEffectsSpec,
+    MixedObservation, PcaFit, PcaSpec, PenalizedSpec, PenaltyModel, PredictMixedSpec,
+    PredictPenalizedSpec, QuantileFit, QuantileSpec, RobustFit, RobustSpec, mixed_effects,
 };
 use finstack_quant_core::Result;
 
@@ -88,4 +89,75 @@ pub(super) fn pca_fit() -> Result<PcaFit> {
     // Unequal variances on orthogonal axes give an exactly representable
     // loading vector even after the schema publisher rounds the example.
     crate::pca(&[-2., 0., 2., 0., 0., -1., 0., 1.], &pca_spec())
+}
+
+pub(crate) fn folds_example() -> FoldsSpec {
+    FoldsSpec {
+        rows: (0..8)
+            .map(|period| FoldRow {
+                entity: "A".into(),
+                period,
+                through: period + 1,
+                available: Some(period + 1),
+            })
+            .collect(),
+        origins: vec![5, 7],
+        as_of: 8,
+        window: None,
+        gap: 0,
+        holdouts: vec![],
+    }
+}
+
+pub(crate) fn penalized_example() -> PenalizedSpec {
+    let signal = [-1., 1., -1., 1., -1., 1., -1., 1.];
+    PenalizedSpec {
+        splits: folds_example(),
+        names: vec!["signal".into()],
+        x: signal.iter().map(|&v| vec![Some(v)]).collect(),
+        y: signal.iter().map(|&v| Some(2. + 3. * v)).collect(),
+        alpha: 0.5,
+        lambdas: vec![0.8, 0.2],
+        impute: false,
+    }
+}
+
+pub(crate) fn predict_penalized_example() -> PredictPenalizedSpec {
+    let names = vec!["signal".to_string()];
+    PredictPenalizedSpec {
+        model: PenaltyModel {
+            names: names.clone(),
+            intercept: 2.,
+            coefficients: vec![29. / 11.],
+            imputation: None,
+        },
+        names,
+        x: vec![vec![Some(1.)]],
+    }
+}
+
+pub(crate) fn mixed_effects_example() -> MixedEffectsSpec {
+    MixedEffectsSpec {
+        names: vec![],
+        interactions: vec![],
+        rows: [("A", 1.), ("A", 3.), ("B", 5.), ("B", 7.)]
+            .into_iter()
+            .map(|(issuer, y)| MixedObservation {
+                issuer: issuer.into(),
+                sector: "Food".into(),
+                x: vec![],
+                y,
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn predict_mixed_example() -> Result<PredictMixedSpec> {
+    Ok(PredictMixedSpec {
+        fit: mixed_effects(&mixed_effects_example())?,
+        names: vec![],
+        issuer: "A".into(),
+        sector: "Food".into(),
+        x: vec![],
+    })
 }

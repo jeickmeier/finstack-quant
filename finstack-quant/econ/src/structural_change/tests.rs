@@ -1,4 +1,5 @@
 use super::*;
+use crate::schema::series::{breaks_example, nardl_example};
 use finstack_quant_core::math::random::Pcg64Rng;
 
 fn close(actual: f64, expected: f64) {
@@ -25,7 +26,10 @@ fn segmented_means_and_first_detection_match_exhaustive_r() {
     {
         close(*v, expected);
     }
-    assert!(fit.p_value > 0. && fit.p_value <= 1.);
+    // Independent Python PCG64 XSL-RR (seed=8, stream=0) Box-Muller bootstrap
+    // over 49 null draws: 0 draws >= 17.8481848 (max null sup-F 15.266112),
+    // giving (0 + 1) / (49 + 1) = 0.02.
+    close(fit.p_value, 0.02);
     let alarm = fit.alarm.unwrap();
     assert_eq!(
         (

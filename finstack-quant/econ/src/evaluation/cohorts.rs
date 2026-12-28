@@ -3,14 +3,11 @@
 use crate::{
     ForecastBootstrap, ForecastEvaluationSpec, ForecastIntervalScore, ForecastLoss, ForecastMatch,
     ForecastPoint, ForecastQuantileScore,
-    evaluation::scoring::{ReportingDepth, Variation, distribution, pinball},
+    evaluation::scoring::{ReportingDepth, Variation, distribution, mean_checked, pinball},
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{
-        random::Pcg64Rng,
-        stats::{mean, quantile_sorted},
-    },
+    math::{elementary, random::Pcg64Rng, stats::quantile_sorted, summation::neumaier_sum},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -118,15 +115,15 @@ pub(crate) fn cohorts(
             horizon: row.horizon,
             post_close: row.post_close,
         };
-        let points = row
-            .forecast_rows
-            .iter()
-            .map(|i| i.and_then(|j| spec.forecasts.get(j)).ok_or_else(missing))
-            .collect::<Result<Vec<_>>>()?;
+        let points = row.matched_forecasts(&spec.forecasts, "Unmatched cohort forecast")?;
         let data = Observation {
             issuer: &row.schedule.issuer,
             origin: row.schedule.origin,
-            actual: spec.actuals[row.actual_row.ok_or_else(missing)?].value,
+            actual: spec
+                .actuals
+                .get(row.actual_index()?)
+                .ok_or_else(missing)?
+                .value,
             origin_end: row.schedule.origin_end,
             period: row.schedule.period,
             period_end: row.schedule.period_end,
@@ -222,7 +219,7 @@ fn value(point: &ForecastPoint, level: Option<f64>) -> Option<f64> {
 }
 
 fn average(values: &[f64]) -> Result<f64> {
-    mean(values)?.ok_or_else(|| Error::Internal("Empty matched loss sample".into()))
+    mean_checked(values, "Empty matched loss sample")
 }
 
 // Keep the paired difference even when the observation is much larger than
@@ -233,6 +230,7 @@ fn paired_losses(
     first: f64,
     second: f64,
     actual: f64,
+    variation: &mut Variation,
 ) -> Result<[f64; 3]> {
     if let Some(q) = level {
         let a = pinball(q, first, actual)?;
@@ -241,6 +239,18 @@ fn paired_losses(
             q * (second - first)
         } else if first >= actual && second >= actual {
             (1. - q) * (first - second)
+        } else if q.total_cmp(&0.5).is_eq() && first + second == 0.0 {
+            if first < actual { actual } else { -actual }
+        } else if first.signum() != second.signum() && actual.abs() < first.abs().min(second.abs())
+        {
+            let (sign, p_first, p_second) = if first < actual {
+                (1.0, q, 1.0 - q)
+            } else {
+                (-1.0, 1.0 - q, q)
+            };
+            sign * neumaier_sum([actual, -p_first * first, -p_second * second]).map_err(|err| {
+                crate::map_core_numeric("Quantile loss difference overflowed", err)
+            })?
         } else {
             a - b
         };
@@ -248,12 +258,12 @@ fn paired_losses(
     } else {
         let [a, b] = [first, second].map(|forecast| match loss {
             ForecastLoss::Absolute => (forecast - actual).abs(),
-            ForecastLoss::Squared => (forecast - actual).powi(2),
+            ForecastLoss::Squared => elementary::powi(forecast - actual, 2),
         });
         if !a.is_finite() || !b.is_finite() {
-            return Err(Error::Internal("Cohort forecast loss overflowed".into()));
+            return Err(Error::Computation("Cohort forecast loss overflowed".into()));
         }
-        Ok([a, b, Variation::new().loss(loss, first, second, actual)?])
+        Ok([a, b, variation.loss(loss, first, second, actual)?])
     }
 }
 
@@ -268,6 +278,7 @@ fn compare(
     let mut dates: BTreeMap<i32, Vec<f64>> = BTreeMap::new();
     let mut issuer = [Vec::new(), Vec::new(), Vec::new()];
     let mut depth = ReportingDepth::default();
+    let mut variation = Variation::new();
     let mut calendar = BTreeMap::new();
     let mut aligned = true;
     for batch in rows.chunk_by(|a, b| a.issuer == b.issuer) {
@@ -286,7 +297,14 @@ fn compare(
                 value(point, level)
                     .ok_or_else(|| Error::Internal("Missing matched loss input".into()))
             });
-            let losses = paired_losses(spec.loss, level, first?, second?, row.actual)?;
+            let losses = paired_losses(
+                spec.loss,
+                level,
+                first?,
+                second?,
+                row.actual,
+                &mut variation,
+            )?;
             dates.entry(row.origin_end).or_default().push(losses[2]);
             for (values, loss) in series.iter_mut().zip(losses) {
                 values.push(loss);
@@ -330,6 +348,8 @@ fn compare(
         } else if dates.values().any(|v| v.len() != group.issuers) {
             comparison.unavailable =
                 Some("All issuers must be observed together for block inference".into());
+        } else if level.is_none() && !variation.resolved() {
+            comparison.unavailable = Some("The paired loss difference has zero variance".into());
         } else {
             // On balanced support, averaging the entire cross section first
             // is equivalent to drawing every issuer together for each date.
@@ -394,9 +414,7 @@ fn block_bounds(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        ForecastActual, ForecastFrequency, ForecastSchedule, ReleasePolicy, evaluate_forecasts,
-    };
+    use crate::{ForecastActual, ForecastSchedule, ReleasePolicy, evaluate_forecasts};
 
     fn panel() -> ForecastEvaluationSpec {
         panel_with_dates(4)
@@ -407,7 +425,6 @@ mod tests {
             as_of: (n + 2) * 90,
             models: vec!["pulse".into(), "constant".into(), "point".into()],
             loss: ForecastLoss::Absolute,
-            frequency: ForecastFrequency::Quarterly,
             policy: ReleasePolicy::Latest,
             bootstrap: Some(ForecastBootstrap {
                 seed: 7,
@@ -602,6 +619,17 @@ mod tests {
     fn blocks_require_common_verified_depth_even_with_sufficient_length() {
         let mut spec = panel_with_dates(6);
         spec.bootstrap.as_mut().unwrap().block_length = 3;
+        // Vary `point` across dates so constant-vs-point retains resolvable variation
+        // while still isolating pulse's depth mismatch from comparisons[2].
+        for p in &mut spec.forecasts {
+            if p.model == "point" {
+                p.value = Some(if p.schedule_id.ends_with(['1', '2', '3']) {
+                    5.0
+                } else {
+                    6.0
+                });
+            }
+        }
         let point = &mut spec.forecasts[3];
         point.base_period = Some(0);
         point.base_id = Some("actual-A0".into());
@@ -644,5 +672,71 @@ mod tests {
         );
         let isolated = [(1, 1.), (2, -1.), (4, -1.), (6, 1.)];
         assert_eq!(block_bounds(&isolated, &opts, &mut 0).unwrap(), None);
+    }
+
+    #[test]
+    fn point_comparison_withholds_bounds_when_variation_is_unresolved() {
+        let mut spec = panel();
+        for p in &mut spec.forecasts {
+            if p.model == "pulse" {
+                p.value = Some(6.0);
+            }
+        }
+        let g = evaluate_forecasts(&spec).unwrap().cohorts.remove(0);
+        let pair = &g.comparisons[0];
+        assert_eq!(pair.mean_difference, 2.0);
+        assert!(pair.lower.is_none() && pair.upper.is_none());
+        assert_eq!(
+            pair.unavailable.as_deref(),
+            Some("The paired loss difference has zero variance")
+        );
+    }
+
+    #[test]
+    fn quantile_straddle_loss_difference_preserves_small_actual() {
+        let mut variation = Variation::new();
+        let median = paired_losses(
+            ForecastLoss::Absolute,
+            Some(0.5),
+            -1e16,
+            1e16,
+            1.0,
+            &mut variation,
+        )
+        .unwrap();
+        assert_eq!(median[2], 1.0);
+
+        let reversed = paired_losses(
+            ForecastLoss::Absolute,
+            Some(0.5),
+            1e16,
+            -1e16,
+            1.0,
+            &mut variation,
+        )
+        .unwrap();
+        assert_eq!(reversed[2], -1.0);
+
+        let shifted = paired_losses(
+            ForecastLoss::Absolute,
+            Some(0.1),
+            -9e16,
+            1e16 + 10.0,
+            1.0,
+            &mut variation,
+        )
+        .unwrap();
+        assert_eq!(shifted[2], -8.0);
+
+        let same_side_origin = paired_losses(
+            ForecastLoss::Absolute,
+            Some(0.1),
+            1e16 - 2.0,
+            1e16 + 2.0,
+            1e16,
+            &mut variation,
+        )
+        .unwrap();
+        assert!((same_side_origin[2] - (-1.6)).abs() < 1e-12);
     }
 }

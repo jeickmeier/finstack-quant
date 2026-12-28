@@ -19,7 +19,6 @@ libm = { workspace = true }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 schemars = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 
 # rayon has no working thread pool on single-threaded wasm32; parallel
 # code paths are cfg-gated to native targets, so the dependency is too.
@@ -29,6 +28,7 @@ rayon = "1.12"
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }
+serde_json = { workspace = true }
 
 [[bin]]
 name = "gen_econ_schemas"

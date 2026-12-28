@@ -11,7 +11,7 @@ use finstack_quant_core::{
 use std::collections::BTreeMap;
 
 pub(super) fn calculation_error() -> Error {
-    Error::Internal("linear inference cannot be represented in finite precision".into())
+    Error::Computation("linear inference cannot be represented in finite precision".into())
 }
 
 pub(super) struct Estimate {
@@ -153,7 +153,7 @@ pub(super) fn estimate(
             Error::Validation(message) => {
                 Error::Validation(format!("invalid HAC covariance: {message}"))
             }
-            other => other,
+            other => crate::map_core_numeric("invalid HAC covariance", other),
         })?;
         let variance_bound = columns
             .iter()
@@ -214,7 +214,9 @@ pub(super) fn estimate(
     for (i, row) in estimate.matrix.iter_mut().enumerate() {
         for (j, value) in row.iter_mut().enumerate() {
             let components = [*value, b.matrix[i][j], -joint.matrix[i][j]];
-            *value = neumaier_sum(components)?;
+            *value = neumaier_sum(components).map_err(|err| {
+                crate::map_core_numeric("two-way cluster covariance sum overflowed", err)
+            })?;
             if i == j {
                 let scale = components.into_iter().map(f64::abs).fold(0.0, f64::max);
                 estimate.variance_bound[i] +=
@@ -234,7 +236,7 @@ pub(super) fn estimate(
         Error::Validation(message) => {
             Error::Validation(format!("invalid two-way cluster covariance: {message}"))
         }
-        other => other,
+        other => crate::map_core_numeric("invalid two-way cluster covariance", other),
     })?;
     Ok(estimate)
 }
@@ -283,7 +285,10 @@ fn component<K: Ord>(
             group_errors[group] += error + relative * score.abs();
         }
         for sum in sums {
-            grouped.push(sum.get_total()?);
+            grouped.push(
+                sum.get_total()
+                    .map_err(|err| crate::map_core_numeric("cluster score sum overflowed", err))?,
+            );
         }
     }
     let correction = adjust.map_or(1.0, |df_factor| {

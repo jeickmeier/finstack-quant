@@ -25,6 +25,24 @@ pub(crate) fn check_work(work: usize, label: &str) -> Result<()> {
     Ok(())
 }
 
+/// Remap `core::math`'s legacy numerical `Error::Internal` failures to
+/// `Error::Computation` at the `econ` ↔ `core` boundary until `core::math`
+/// migrates off `Error::Internal`.
+pub(crate) fn map_core_numeric(context: &'static str, error: Error) -> Error {
+    match error {
+        Error::Internal(message) => Error::Computation(format!("{context}: {message}")),
+        other => other,
+    }
+}
+
+pub(crate) fn ensure_finite_computation(value: f64, msg: &str) -> Result<f64> {
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(Error::Computation(msg.to_string()))
+    }
+}
+
 pub(crate) fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<()> {
     for &value in values {
         if !value.is_finite() {
@@ -36,6 +54,8 @@ pub(crate) fn check_finite<'a>(values: impl IntoIterator<Item = &'a f64>) -> Res
     Ok(())
 }
 
+/// Prepends `"intercept"` when `intercept` is true, preserving each supplied
+/// name verbatim (untrimmed) to match caller-supplied column lookups.
 pub(crate) fn with_intercept_name(names: &[String], intercept: bool) -> Vec<String> {
     let mut out = Vec::with_capacity(names.len() + usize::from(intercept));
     if intercept {
@@ -70,6 +90,8 @@ pub(crate) fn normal_critical(level: f64) -> Result<f64> {
     Ok(-standard_normal_inv_cdf((1.0 - level) * 0.5)?)
 }
 
+/// Rejects empty, duplicate, or `"intercept"` names after trimming whitespace,
+/// while leaving the caller's original strings untrimmed for downstream storage.
 pub(crate) fn check_names(names: &[String], intercept: bool) -> Result<()> {
     let mut unique = BTreeSet::new();
     if intercept {
@@ -113,7 +135,79 @@ mod tests {
         assert!(check_finite(&[1.0, -2.5]).is_ok());
         assert!(check_finite(&[1.0, f64::NAN]).is_err());
         assert!(check_finite(&[f64::INFINITY]).is_err());
+        assert_eq!(ensure_finite_computation(2.5, "overflow").unwrap(), 2.5);
+        assert!(matches!(
+            ensure_finite_computation(f64::INFINITY, "overflow"),
+            Err(Error::Computation(msg)) if msg == "overflow"
+        ));
+        assert!(matches!(
+            ensure_finite_computation(f64::NAN, "nan"),
+            Err(Error::Computation(msg)) if msg == "nan"
+        ));
         assert_eq!(max_abs(&[-3.0, 2.0]), 3.0);
         assert!(max_abs(&[1.0, f64::NAN]).is_nan());
+    }
+
+    #[test]
+    fn check_workspace_and_check_work_enforce_exact_limits() {
+        let max_elements = MAX_WORKSPACE_BYTES / size_of::<f64>();
+        assert!(check_workspace(0).is_ok());
+        assert!(check_workspace(1).is_ok());
+        assert!(check_workspace(max_elements).is_ok());
+        assert!(matches!(
+            check_workspace(max_elements + 1),
+            Err(Error::Validation(_))
+        ));
+        assert!(matches!(
+            check_workspace(usize::MAX),
+            Err(Error::Validation(_))
+        ));
+
+        assert!(check_work(0, "test op").is_ok());
+        assert!(check_work(MAX_WORK, "test op").is_ok());
+        assert!(matches!(
+            check_work(MAX_WORK + 1, "test op"),
+            Err(Error::Validation(msg)) if msg.contains("test op")
+        ));
+        assert!(matches!(
+            check_work(usize::MAX, "test op"),
+            Err(Error::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn check_level_and_normal_critical_validate_boundaries_and_quantiles() {
+        for valid in [0.05, 0.5, 0.95, 1.0 - f64::EPSILON] {
+            assert!(check_level(valid).is_ok(), "level {valid}");
+        }
+        for invalid in [
+            0.0,
+            -0.1,
+            1e-20, // (1.0 - level) * 0.5 rounds to 0.5
+            1.0 - f64::EPSILON / 4.0,
+            1.0,
+            1.5,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(
+                matches!(check_level(invalid), Err(Error::Validation(_))),
+                "expected Validation error for level {invalid}"
+            );
+            assert!(
+                matches!(normal_critical(invalid), Err(Error::Validation(_))),
+                "expected Validation error for normal_critical({invalid})"
+            );
+        }
+        // Independent 80-digit Python Decimal normal CDF bisection references.
+        for (level, expected) in [
+            (0.90, 1.644_853_626_951_472_6),
+            (0.95, 1.959_963_984_540_054_3),
+            (0.99, 2.575_829_303_548_901),
+        ] {
+            let z = normal_critical(level).expect("valid confidence level");
+            assert!((z - expected).abs() < 1e-14, "{level}: {z} vs {expected}");
+        }
     }
 }

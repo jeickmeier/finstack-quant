@@ -3,8 +3,8 @@
 //! forecast superiority or the precision of an estimate on an actual portfolio.
 use finstack_quant_econ::{
     self as econ, EventEvaluationSpec, FeSpec, ForecastActual, ForecastEvaluationSpec,
-    ForecastFrequency, ForecastLoss, ForecastPoint, ForecastSchedule, ForecastSummary, LinearSpec,
-    LogitSpec, PcaSpec, QuantileSpec, ReleasePolicy, RobustSpec,
+    ForecastLoss, ForecastPoint, ForecastSchedule, ForecastSummary, LinearSpec, LogitSpec, PcaSpec,
+    QuantileSpec, ReleasePolicy, RobustSpec,
 };
 use serde::Deserialize;
 
@@ -126,7 +126,6 @@ fn compare(
     }
     let result = econ::evaluate_forecasts(&ForecastEvaluationSpec {
         as_of: *quarter_ends.last().ok_or("no quarter ends")?,
-        frequency: ForecastFrequency::Quarterly,
         policy: ReleasePolicy::First,
         models: paths.iter().map(|(model, _)| (*model).into()).collect(),
         loss: ForecastLoss::Absolute,

@@ -1,3 +1,23 @@
+#![forbid(unsafe_code)]
+#![warn(clippy::float_cmp)]
+#![deny(clippy::unwrap_used)]
+#![deny(clippy::expect_used)]
+#![deny(clippy::panic)]
+#![deny(clippy::unreachable)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::indexing_slicing,
+        clippy::float_cmp,
+    )
+)]
+// Allow expect() in doc tests (they are test code)
+#![doc(test(attr(allow(clippy::expect_used))))]
+
 //! Econometric estimation for labelled cross sections, panels and time series,
 //! with point-in-time forecasting and evaluation.
 //!
@@ -17,8 +37,6 @@
 //! estimate hedge weights before the evaluation period. For dated research,
 //! [`forward_returns()`] prepares the sample for [`signal_study()`] and
 //! [`fama_macbeth()`]. [`risk_replay()`] scores one-period risk forecasts.
-#![forbid(unsafe_code)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::panic))]
 
 mod bayesian;
 mod calibration;
@@ -58,10 +76,9 @@ mod tables;
 mod volatility;
 
 pub(crate) use checks::{
-    MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace, max_abs,
-    normal_critical, with_intercept_name,
+    MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace,
+    ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
 };
-pub(crate) use scale::scaled_levels;
 
 pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};
 pub use calibration::{
@@ -90,12 +107,11 @@ pub use evaluation::events::{
     EventDecision, EventEvaluation, EventEvaluationSpec, EventMetrics, EventObservation,
     ReviewMetrics, evaluate_events,
 };
-pub use evaluation::forecast::{
+pub use evaluation::{
     ForecastActual, ForecastAdjustment, ForecastBootstrap, ForecastCalibration, ForecastComparison,
     ForecastCounts, ForecastEvaluation, ForecastEvaluationSpec, ForecastExclusion,
-    ForecastFrequency, ForecastIntervalScore, ForecastLoss, ForecastMatch, ForecastPoint,
-    ForecastQuantileScore, ForecastSchedule, ForecastScore, ForecastSummary, ReleasePolicy,
-    evaluate_forecasts,
+    ForecastIntervalScore, ForecastLoss, ForecastMatch, ForecastPoint, ForecastQuantileScore,
+    ForecastSchedule, ForecastScore, ForecastSummary, ReleasePolicy, evaluate_forecasts,
 };
 pub use factors::{
     DynamicFactorFit, DynamicFactorSpec, FactorAggregation, FactorNowcastFit, FactorNowcastSpec,
@@ -162,8 +178,8 @@ pub use persistence::{
     VarianceRatio, VarianceRatioTest, half_life_interval, kpss, ou_fit, variance_ratio,
 };
 pub use projection::{
-    LocalProjectionSpec, PanelProjectionSpec, ProjectionBand, ProjectionFit, ProjectionOptions,
-    ProjectionResponse, ProjectionRow, local_projection, panel_projection,
+    LocalProjectionSpec, PanelProjectionSpec, ProjectionBand, ProjectionFit, ProjectionResponse,
+    ProjectionRow, ProjectionSpec, local_projection, panel_projection,
 };
 pub use regression::bootstrap::{BootstrapFit, BootstrapSpec};
 pub use regression::inference::{

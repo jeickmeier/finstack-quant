@@ -1,7 +1,10 @@
 //! Independent cross-method references and repeated-sample finance checks.
 //! The designs and acceptance thresholds are in tests/golden/finance.md.
 
-use finstack_quant_core::{Result, math::random::Pcg64Rng};
+use finstack_quant_core::{
+    Result,
+    math::random::{Pcg64Rng, path_stream},
+};
 use finstack_quant_econ::{
     AdfRegression, AdfSpec, Alternative, ArchLmSpec, Covariance, EngleGrangerSpec, HacKernel,
     HalfLifeSpec, JohansenSpec, JointMetricSpec, KpssRegression, KpssSpec, LinearSpec,
@@ -185,7 +188,7 @@ fn romano_wolf_controls_joint_rejections_with_a_shared_benchmark() -> Result<()>
     let mut rejected = [0; 2];
     let mut covered = 0;
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(61001, stream as u64);
+        let mut rng = Pcg64Rng::new(61001, path_stream(stream as u64));
         // Both observations have independent unit-variance noise and a
         // shared unit-variance Gaussian benchmark shock at each date.
         let mut data = Vec::with_capacity(2 * N);
@@ -237,7 +240,7 @@ fn hac_detects_a_mean_shift_and_covers_the_true_ma_mean() -> Result<()> {
     let mut standard_errors = Vec::with_capacity(SAMPLES);
     let spec = regression(&[], 10);
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(61002, stream as u64);
+        let mut rng = Pcg64Rng::new(61002, path_stream(stream as u64));
         let mut prev = rng.normal(0., 1.)?;
         let mut response = Vec::with_capacity(N);
         for _ in 0..N {
@@ -274,7 +277,7 @@ fn stationarity_and_random_walk_tests_distinguish_opposite_nulls() -> Result<()>
     let mut kpss_counts = [0; 2];
     let mut vr = [0; 2];
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(61003, stream as u64);
+        let mut rng = Pcg64Rng::new(61003, path_stream(stream as u64));
         let noise = (0..400)
             .map(|_| rng.normal(0., 1.))
             .collect::<Result<Vec<_>>>()?;
@@ -317,7 +320,7 @@ fn risk_tests_detect_distinct_frequency_timing_and_severity_failures() -> Result
     let mut independence = [0; 2];
     let mut calibration = [0; 2];
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(61004, stream as u64);
+        let mut rng = Pcg64Rng::new(61004, path_stream(stream as u64));
         let draws: Vec<_> = (0..N).map(|_| 2. * rng.uniform() - 1.).collect();
         let good = risk_backtest(&draws, &[-0.6; N], Some(&[-0.8; N]), &spec)?;
         kupiec[0] += usize::from(good.kupiec.p_value.unwrap() <= 0.05);
@@ -353,7 +356,7 @@ fn half_life_intervals_cover_stable_and_persistent_shocks() -> Result<()> {
     for (phi, truth) in [(0.5, 1.), (0.98, 34.309618491520645)] {
         let mut covered = 0;
         for stream in 0..SAMPLES {
-            let mut rng = Pcg64Rng::new(61005, stream as u64);
+            let mut rng = Pcg64Rng::new(61005, path_stream(stream as u64));
             let mut y = [0.; 96];
             for i in 1..y.len() {
                 y[i] = phi * y[i - 1] + rng.normal(0., 1.)?;

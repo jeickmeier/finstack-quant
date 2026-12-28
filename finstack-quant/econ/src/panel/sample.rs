@@ -344,7 +344,7 @@ impl Sample {
                 let (lead, lead_reason) = shifted(next, j);
                 let difference = current.zip(lag).map(|(now, before)| now - before);
                 if difference.is_some_and(|v| !v.is_finite()) {
-                    return Err(Error::Internal(format!(
+                    return Err(Error::Computation(format!(
                         "Sample difference out of range for row {} column {}",
                         row.id, self.names[j]
                     )));
@@ -373,41 +373,10 @@ impl Sample {
     }
 }
 
-pub(crate) fn sample_example() -> SampleSpec {
-    SampleSpec {
-        names: vec!["sales".into()],
-        units: vec!["USD".into()],
-        peers: vec!["A".into()],
-        data_cutoff: 30,
-        as_of: 32,
-        lag: 1,
-        lead: 1,
-        rows: vec![
-            SampleRow {
-                id: "r2".into(),
-                entity: "A".into(),
-                period: 2,
-                period_end: 30,
-                available: 32,
-                revision: 1,
-                values: vec![Some(12.)],
-            },
-            SampleRow {
-                id: "r1".into(),
-                entity: "A".into(),
-                period: 1,
-                period_end: 15,
-                available: 16,
-                revision: 1,
-                values: vec![Some(10.)],
-            },
-        ],
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Sample, SampleReason, SampleRow, SampleSpec, sample, sample_example};
+    use super::{Sample, SampleReason, SampleRow, SampleSpec, sample};
+    use crate::schema::causal::sample_example;
     use finstack_quant_core::Error;
 
     #[test]
@@ -559,7 +528,7 @@ mod tests {
         assert_eq!(wide.leads[0], [Some(12.)]);
         spec.rows[0].values[0] = Some(f64::MAX);
         spec.rows[1].values[0] = Some(-f64::MAX);
-        assert!(matches!(sample(&spec), Err(Error::Internal(_))));
+        assert!(matches!(sample(&spec), Err(Error::Computation(_))));
     }
 
     #[test]

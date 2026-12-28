@@ -7,6 +7,7 @@
 use crate::regression::linear::{self, residual_tolerance};
 use crate::{Covariance, LinearFit, LinearSpec, PanelIndex, PanelSummary, panel};
 use finstack_quant_core::math::{
+    elementary,
     special_functions::{chi_squared_survival, f_survival},
     stats::LeastSquares,
     summation::neumaier_sum,
@@ -153,7 +154,7 @@ pub fn anderson_rubin(
         .map(|(&y, &d)| (-null).mul_add(d, y))
         .collect();
     if adjusted.iter().any(|v| !v.is_finite()) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Anderson–Rubin adjusted outcome overflowed".into(),
         ));
     }
@@ -458,7 +459,9 @@ pub(crate) fn structural_fit(
         projected.push(d[i] - first.residuals()[i]);
     }
     if projected.iter().any(|x| !x.is_finite()) {
-        return Err(Error::Internal("IV projected treatment overflowed".into()));
+        return Err(Error::Computation(
+            "IV projected treatment overflowed".into(),
+        ));
     }
     let second = LeastSquares::fit(&projected, p + 1, y, intercept, None)?;
     let beta = second.coefficients()[p + usize::from(intercept)];
@@ -470,7 +473,9 @@ pub(crate) fn structural_fit(
         .map(|(&e, &v)| (-beta).mul_add(v, e))
         .collect();
     if structural.iter().any(|e| !e.is_finite()) {
-        return Err(Error::Internal("IV structural residual overflowed".into()));
+        return Err(Error::Computation(
+            "IV structural residual overflowed".into(),
+        ));
     }
     Ok((second, structural))
 }
@@ -503,14 +508,14 @@ fn resolved_moment(
 }
 
 fn partial_r2(restricted: &[f64], full: &[f64], scale: f64) -> Result<f64> {
-    let denominator = neumaier_sum(restricted.iter().map(|x| (x / scale).powi(2)))?;
+    let denominator = neumaier_sum(restricted.iter().map(|x| elementary::powi(x / scale, 2)))?;
     let numerator = neumaier_sum(
         restricted
             .iter()
             .zip(full)
-            .map(|(r, f)| (r / scale - f / scale).powi(2)),
+            .map(|(r, f)| elementary::powi(r / scale - f / scale, 2)),
     )
-    .map_err(|_| Error::Internal("IV partial R² cannot be represented".into()))?;
+    .map_err(|_| Error::Computation("IV partial R² cannot be represented".into()))?;
     let ratio = numerator / denominator;
     let tol = 8.0 * f64::EPSILON * restricted.len() as f64;
     if ratio <= tol * tol {
@@ -519,7 +524,7 @@ fn partial_r2(restricted: &[f64], full: &[f64], scale: f64) -> Result<f64> {
         ));
     }
     if !ratio.is_finite() || ratio > 1.0 + tol {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "IV nested first-stage projections are inconsistent".into(),
         ));
     }

@@ -1,6 +1,5 @@
 //! Empirical quantile recalibration on prior released forecast errors.
 
-use super::encompassing_example;
 use crate::{
     ForecastEvaluationSpec, ForecastMatch, ForecastPoint, ForecastSchedule, check_workspace,
     evaluation::forecast::{align, alignment_workspace},
@@ -192,15 +191,21 @@ pub fn recalibrate(spec: &RecalibrateSpec) -> Result<RecalibrateFit> {
         result.unavailable = Some("Require a successful forecast, verified reporting depth and uncrossed tails or neither tail".into());
         return Ok(result);
     };
+    let current_evidence = evidence
+        .get(current.id.as_str())
+        .ok_or_else(|| Error::Internal("Missing calibration vintage for current row".into()))?;
     let mut errors = [Vec::new(), Vec::new()];
     for row in history.iter().rev().filter(|r| comparable(current, r)) {
         let Some((i, j)) = row.forecast_rows[0].zip(row.actual_row) else {
             continue;
         };
         let prior = &archive.forecasts[i];
+        let row_evidence = evidence.get(row.schedule.id.as_str()).ok_or_else(|| {
+            Error::Internal("Missing calibration vintage for historical row".into())
+        })?;
         if prior.steps != point.steps
             || prior.p10.is_some() != point.p10.is_some()
-            || evidence[row.schedule.id.as_str()] != evidence[current.id.as_str()]
+            || row_evidence != current_evidence
         {
             continue;
         }
@@ -210,7 +215,7 @@ pub fn recalibrate(spec: &RecalibrateSpec) -> Result<RecalibrateFit> {
         for (sample, endpoint) in errors.iter_mut().zip(pair) {
             let error = archive.actuals[j].value - endpoint;
             if !error.is_finite() {
-                return Err(Error::Internal("Calibration error overflowed".into()));
+                return Err(Error::Computation("Calibration error overflowed".into()));
             }
             sample.push(error);
         }
@@ -233,7 +238,7 @@ pub fn recalibrate(spec: &RecalibrateSpec) -> Result<RecalibrateFit> {
         *endpoint += quantile_sorted(values, q)?
             .ok_or_else(|| Error::Internal("Missing calibration quantile".into()))?;
         if !endpoint.is_finite() {
-            return Err(Error::Internal("Calibration endpoint overflowed".into()));
+            return Err(Error::Computation("Calibration endpoint overflowed".into()));
         }
     }
     adjusted.p10 = Some(endpoints[0]);
@@ -246,30 +251,4 @@ pub fn recalibrate(spec: &RecalibrateSpec) -> Result<RecalibrateFit> {
         result.adjusted = Some(adjusted);
     }
     Ok(result)
-}
-
-pub(crate) fn recalibrate_example() -> RecalibrateSpec {
-    let mut archive = encompassing_example().evaluation;
-    archive.as_of = 899;
-    archive.models.truncate(1);
-    archive.forecasts.retain(|p| p.model == "analyst");
-    let vintages = archive
-        .schedule
-        .iter()
-        .map(|s| CalibrationVintage {
-            schedule_id: s.id.clone(),
-            feeds: vec![CalibrationFeed {
-                name: "orders".into(),
-                months: [true, true, false],
-                lag: 1,
-            }],
-        })
-        .collect();
-    RecalibrateSpec {
-        archive,
-        schedule_id: "review-10".into(),
-        vintages,
-        window: 8,
-        min_errors: 6,
-    }
 }

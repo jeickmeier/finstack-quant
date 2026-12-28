@@ -3,10 +3,16 @@
 
 use super::{
     CompetingRisksFit, CompetingRisksSpec, ExitCause, Exposure, PredictSurvivalFit,
-    PredictSurvivalSpec, append, check_causes, invalid,
+    PredictSurvivalSpec, append, check_causes, curves::MAX_CAUSES, invalid,
 };
-use crate::{LogitSpec, check_names, check_workspace, logit, optimize, scale::Standardized};
-use finstack_quant_core::{Result, math::summation::neumaier_sum};
+use crate::{
+    LogitSpec, check_names, check_workspace, checks::map_core_numeric, logit, optimize,
+    scale::Standardized,
+};
+use finstack_quant_core::{
+    Result,
+    math::{elementary, summation::neumaier_sum},
+};
 
 fn labels(names: &[String], duration: bool, ridge: f64) -> Result<Vec<String>> {
     if !ridge.is_finite() || ridge < 0. {
@@ -27,19 +33,19 @@ fn probabilities(scores: &mut [f64], outcome: usize) -> f64 {
     let observed = scores[outcome] - max;
     let mut z = 0.;
     for score in &mut *scores {
-        *score = libm::exp(*score - max);
+        *score = elementary::exp(*score - max);
         z += *score;
     }
     for p in scores {
         *p /= z;
     }
-    observed - libm::log(z)
+    observed - elementary::log(z)
 }
 
 fn features(x: &[f64], age: u32, duration: bool) -> impl Iterator<Item = f64> + '_ {
     std::iter::once(1.)
         .chain(x.iter().copied())
-        .chain(duration.then(|| libm::log(f64::from(age))))
+        .chain(duration.then(|| elementary::log(f64::from(age))))
 }
 
 struct Multinomial<'a> {
@@ -53,42 +59,49 @@ struct Multinomial<'a> {
 impl Multinomial<'_> {
     // Fit in centered coordinates. The original units of a penalized slope
     // are essential because the likelihood is summed and ridge is not standardized.
-    fn standardize(&mut self) -> Result<()> {
+    fn standardize_columns(&mut self, divide: bool) -> Result<bool> {
         let width = self.scales.len();
+        let mut has_variation = false;
         for j in 1..width {
             let raw = self.design[j..]
                 .iter()
                 .step_by(width)
                 .copied()
                 .collect::<Vec<_>>();
-            if raw.iter().all(|v| *v == raw[0]) {
+            if raw
+                .iter()
+                .all(|v| v.partial_cmp(&raw[0]) == Some(std::cmp::Ordering::Equal))
+            {
                 self.centers[j] = raw[0];
                 for x in self.design[j..].iter_mut().step_by(width) {
                     *x = 0.;
                 }
             } else {
+                has_variation = true;
                 let column = Standardized::new(&raw)?;
                 self.centers[j] = column.location;
                 self.scales[j] = column.scale;
-                for (x, v) in self.design[j..]
+                for ((x, v), r) in self.design[j..]
                     .iter_mut()
                     .step_by(width)
                     .zip(column.values)
+                    .zip(raw)
                 {
-                    *x = v;
+                    *x = if divide { v } else { r - column.location };
                 }
             }
         }
-        Ok(())
+        Ok(has_variation)
     }
 
     // Binary logit already scales its QR columns (including penalty rows).
     // Pass centered raw predictors to preserve its single raw ridge parameter.
     fn binary(&self, names: Vec<String>, ridge: f64) -> Result<(Vec<f64>, usize)> {
+        let width = self.scales.len();
         let x = self
             .design
-            .chunks_exact(self.scales.len())
-            .flat_map(|row| row[1..].iter().zip(&self.scales[1..]).map(|(z, s)| z * s))
+            .chunks_exact(width)
+            .flat_map(|row| row[1..].iter().copied())
             .collect::<Vec<_>>();
         let y = self
             .rows
@@ -104,13 +117,7 @@ impl Multinomial<'_> {
                 ridge,
             },
         )?;
-        let scaled = fit
-            .coefficients
-            .iter()
-            .zip(&self.scales)
-            .map(|(b, s)| b * s)
-            .collect();
-        Ok((scaled, fit.iterations))
+        Ok((fit.coefficients, fit.iterations))
     }
 
     // Verify the public model on raw rows. Center each raw score against
@@ -120,15 +127,19 @@ impl Multinomial<'_> {
         beta: &[f64],
         duration: bool,
         ridge: f64,
+        scaled: bool,
     ) -> Result<(Vec<Vec<f64>>, f64)> {
         let k = self.scales.len();
         let mut coefficients = Vec::with_capacity(self.causes);
         for b in beta.chunks_exact(k) {
-            let mut raw = b
-                .iter()
-                .zip(&self.scales)
-                .map(|(b, s)| b / s)
-                .collect::<Vec<_>>();
+            let mut raw = if scaled {
+                b.iter()
+                    .zip(&self.scales)
+                    .map(|(b, s)| b / s)
+                    .collect::<Vec<_>>()
+            } else {
+                b.to_vec()
+            };
             raw[0] = neumaier_sum(
                 std::iter::once(raw[0]).chain(raw.iter().zip(&self.centers).map(|(b, c)| -b * c)),
             )?;
@@ -136,18 +147,22 @@ impl Multinomial<'_> {
         }
         let mut score = vec![0.; beta.len()];
         let mut likelihood = 0.;
-        let mut expected = [0.; 5];
-        let mut reported = [0.; 5];
+        let mut expected = [0.; MAX_CAUSES + 1];
+        let mut reported = [0.; MAX_CAUSES + 1];
         for (row, z) in self.rows.iter().zip(self.design.chunks_exact(k)) {
             expected[0] = 0.;
             reported[0] = 0.;
             for (j, (b, raw)) in beta.chunks_exact(k).zip(&coefficients).enumerate() {
-                expected[j + 1] = z.iter().zip(b).map(|(z, b)| z * b).sum();
+                expected[j + 1] =
+                    neumaier_sum(z.iter().zip(b).map(|(z, b)| z * b)).map_err(|err| {
+                        map_core_numeric("Hazard linear predictor sum overflowed", err)
+                    })?;
                 reported[j + 1] = neumaier_sum(
                     features(row.x, row.age, duration)
                         .zip(raw)
                         .map(|(x, b)| x * b),
-                )?;
+                )
+                .map_err(|err| map_core_numeric("Hazard linear predictor sum overflowed", err))?;
             }
             probabilities(&mut expected[..=self.causes], row.outcome);
             likelihood += probabilities(&mut reported[..=self.causes], row.outcome);
@@ -173,8 +188,9 @@ impl Multinomial<'_> {
         for (gradient, raw) in score.chunks_exact(k).zip(&coefficients) {
             for (j, &g) in gradient.iter().enumerate() {
                 let residual = g + if j == 0 { 0. } else { ridge * raw[j] };
-                // The optimizer allows a normalized gradient of 5e-7 and
-                // initial per-row loss up to log(5) for this model.
+                // The optimizer stalls at `5e-7 * initial_norm.min(1.0)` (or up to
+                // the per-coordinate FD noise floor `(eps / step_i) * |cost|`), with
+                // initial per-row loss up to `log(MAX_CAUSES + 1)` for this model.
                 let relative = residual / self.scales[j] / self.rows.len() as f64;
                 if !relative.is_finite() || relative.abs() > 1e-6 {
                     return Err(invalid(
@@ -190,7 +206,7 @@ impl Multinomial<'_> {
     }
 
     fn likelihood(&self, beta: &[f64], ridge: f64, mut margins: Option<&mut [f64]>) -> f64 {
-        let mut scores = [0.; 5];
+        let mut scores = [0.; MAX_CAUSES + 1];
         let scores = &mut scores[..=self.causes];
         let mut value = 0.;
         let width = self.scales.len();
@@ -202,7 +218,7 @@ impl Multinomial<'_> {
         {
             scores[0] = 0.;
             for (s, b) in scores[1..].iter_mut().zip(beta.chunks_exact(width)) {
-                *s = x.iter().zip(b).map(|(x, b)| x * b).sum();
+                *s = neumaier_sum(x.iter().zip(b).map(|(x, b)| x * b)).unwrap_or(f64::NAN);
             }
             value -= probabilities(scores, row.outcome);
             if let Some(matrix) = margins.as_deref_mut() {
@@ -226,7 +242,7 @@ impl Multinomial<'_> {
         if ridge > 0. {
             for b in beta.chunks_exact(width) {
                 for (slope, scale) in b[1..].iter().zip(&self.scales[1..]) {
-                    value += 0.5 * (ridge.sqrt() * (slope / scale)).powi(2);
+                    value += 0.5 * elementary::powi(ridge.sqrt() * (slope / scale), 2);
                 }
             }
         }
@@ -300,10 +316,11 @@ pub(super) fn fit(
             "training requires continued exposure and each declared exit",
         ));
     }
-    if m > 1 && (m * k > 32 || (spec.ridge == 0. && rows.len() <= k)) {
-        return Err(invalid(
-            "multinomial model needs at most 32 coefficients and sufficient training intervals",
-        ));
+    if m > 1 && (m * k > optimize::MAX_PARAMETERS || (spec.ridge == 0. && rows.len() <= k)) {
+        return Err(invalid(&format!(
+            "multinomial model needs at most {} coefficients and sufficient training intervals",
+            optimize::MAX_PARAMETERS
+        )));
     }
     let mut model = Multinomial {
         rows: &rows,
@@ -312,21 +329,30 @@ pub(super) fn fit(
         centers: vec![0.; k],
         causes: m,
     };
-    model.standardize()?;
-    let (beta, iterations) = if m == 1 {
+    let scaled = m > 1;
+    let has_variation = model.standardize_columns(scaled)?;
+    let (beta, iterations) = if !scaled {
         model.binary(names, spec.ridge)?
     } else {
         let mut start = vec![0.; m * k];
         for (b, count) in start.chunks_exact_mut(k).zip(&counts[1..]) {
-            b[0] = libm::log(*count as f64 / counts[0] as f64);
+            b[0] = elementary::log(*count as f64 / counts[0] as f64);
         }
-        let opt = optimize::minimize(&start, |b| model.likelihood(b, spec.ridge, None))?;
+        // Ridge penalizes only slopes b[1..], and constant columns are centered to 0.0,
+        // so `start` is already the exact global closed-form MLE when `!has_variation`.
+        let (beta, iterations) = if has_variation {
+            let opt = optimize::minimize(&start, |b| model.likelihood(b, spec.ridge, None))?;
+            (opt.point, opt.iterations)
+        } else {
+            (start, 0)
+        };
         if spec.ridge == 0. {
-            model.check_overlap(&opt.point)?;
+            model.check_overlap(&beta)?;
         }
-        (opt.point, opt.iterations)
+        (beta, iterations)
     };
-    let (coefficients, log_likelihood) = model.original_units(&beta, spec.duration, spec.ridge)?;
+    let (coefficients, log_likelihood) =
+        model.original_units(&beta, spec.duration, spec.ridge, scaled)?;
     if let Some(index) = scheduled {
         counts[0] -= paid;
         counts.insert(index + 1, paid);

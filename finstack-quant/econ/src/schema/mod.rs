@@ -1,11 +1,13 @@
 //! Published econometric specifications, results and examples.
 
-mod causal;
-mod finance;
-mod forecast;
+pub(crate) mod causal;
+pub(crate) mod credit;
+pub(crate) mod evaluation;
+pub(crate) mod finance;
+pub(crate) mod forecast;
 mod macro_econ;
 mod registry;
-mod regression;
-mod series;
+pub(crate) mod regression;
+pub(crate) mod series;
 
 pub use registry::ARTIFACTS;

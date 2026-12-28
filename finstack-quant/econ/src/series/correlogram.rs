@@ -7,6 +7,7 @@
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         special_functions::chi_squared_survival,
         stats::mean,
         summation::{NeumaierAccumulator, neumaier_sum},
@@ -30,7 +31,7 @@ impl HacKernel {
         match self {
             Self::Bartlett => 1.0 - u,
             Self::Parzen if u <= 0.5 => 1.0 - 6.0 * u * u * (1.0 - u),
-            Self::Parzen => 2.0 * (1.0 - u).powi(3),
+            Self::Parzen => 2.0 * elementary::powi(1.0 - u, 3),
         }
     }
 }
@@ -178,9 +179,12 @@ pub fn correlogram(y: &[f64], spec: &CorrelogramSpec) -> Result<CorrelogramFit> 
             Some("Ljung–Box requires consecutive periods".into()),
         )
     } else {
-        let sum = neumaier_sum((1..=m).map(|h| acf[h].powi(2) / (n - h) as f64))?;
+        let sum = neumaier_sum((1..=m).map(|h| elementary::powi(acf[h], 2) / (n - h) as f64))
+            .map_err(|err| crate::map_core_numeric("Ljung-Box sum overflowed", err))?;
         let q = n as f64 * (n + 2) as f64 * sum;
-        (Some(q), Some(chi_squared_survival(q, df)?), None)
+        let p = chi_squared_survival(q, df)
+            .map_err(|err| crate::map_core_numeric("Ljung-Box p-value failed", err))?;
+        (Some(q), Some(p), None)
     };
     Ok(CorrelogramFit {
         n_obs: n,
@@ -232,14 +236,16 @@ impl Series {
             for v in &mut values {
                 *v -= origin;
             }
-            let center = mean(&values)?.ok_or_else(|| Error::Validation("Empty series".into()))?;
+            let center = mean(&values)
+                .map_err(|err| crate::map_core_numeric("Series mean cannot be represented", err))?
+                .ok_or_else(|| Error::Validation("Empty series".into()))?;
             for v in &mut values {
                 *v -= center;
             }
         }
         let scale = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
         if !scale.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Centering overflowed the range of a series".into(),
             ));
         }
@@ -255,7 +261,7 @@ impl Series {
 fn rescale(sum: f64, divisor: f64, a: &Series, b: &Series) -> Result<f64> {
     let value = sum / divisor * a.scale.max(b.scale) * a.scale.min(b.scale);
     if !value.is_finite() || (value == 0.0 && sum != 0.0) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Lag moment outside floating-point range".into(),
         ));
     }
@@ -318,21 +324,22 @@ pub(crate) fn lag_counts(dates: &[i64], horizon: usize) -> Vec<usize> {
 fn products(dates: &[i64], y: &Series, x: Option<&Series>, lag: usize) -> Result<Lag> {
     let mut sums = [NeumaierAccumulator::new(); 4];
     let mut count = 0;
+    let map_err = |err| crate::map_core_numeric("Lag product sum overflowed", err);
     for (i, j) in pairs(dates, lag) {
         count += 1;
-        sums[0].add(y.values[i] * y.values[j])?;
+        sums[0].add(y.values[i] * y.values[j]).map_err(map_err)?;
         if let Some(x) = x {
-            sums[1].add(y.values[i] * x.values[j])?;
-            sums[2].add(x.values[i] * y.values[j])?;
-            sums[3].add(x.values[i] * x.values[j])?;
+            sums[1].add(y.values[i] * x.values[j]).map_err(map_err)?;
+            sums[2].add(x.values[i] * y.values[j]).map_err(map_err)?;
+            sums[3].add(x.values[i] * x.values[j]).map_err(map_err)?;
         }
     }
     Ok(Lag {
         count,
-        yy: sums[0].get_total()?,
-        yx: sums[1].get_total()?,
-        xy: sums[2].get_total()?,
-        xx: sums[3].get_total()?,
+        yy: sums[0].get_total().map_err(map_err)?,
+        yx: sums[1].get_total().map_err(map_err)?,
+        xy: sums[2].get_total().map_err(map_err)?,
+        xx: sums[3].get_total().map_err(map_err)?,
     })
 }
 
@@ -386,14 +393,15 @@ fn hac_weighted_sum(
     kernel: HacKernel,
     mut lag_pair_sum: impl FnMut(usize) -> Result<f64>,
 ) -> Result<f64> {
+    let map_err = |err| crate::map_core_numeric("HAC weighted sum overflowed", err);
     let mut total = NeumaierAccumulator::new();
     let lag0 = lag_pair_sum(0)?;
-    total.add(lag0)?;
+    total.add(lag0).map_err(map_err)?;
     for h in 1..=bandwidth {
         let weight = kernel.weight(h as f64 / (bandwidth + 1) as f64);
-        total.add(weight * lag_pair_sum(h)?)?;
+        total.add(weight * lag_pair_sum(h)?).map_err(map_err)?;
     }
-    total.get_total()
+    total.get_total().map_err(map_err)
 }
 
 fn long_run_scaled(
@@ -433,14 +441,15 @@ fn long_run_scaled(
     for (a, left) in scaled.iter().enumerate() {
         for (b, right) in scaled.iter().enumerate().skip(a) {
             let total = hac_weighted_sum(bandwidth, kernel, |h| {
+                let map_err = |err| crate::map_core_numeric("HAC lag sum overflowed", err);
                 let mut sum = NeumaierAccumulator::new();
                 for (i, j) in pairs(dates, h) {
-                    sum.add(left.values[i] * right.values[j])?;
+                    sum.add(left.values[i] * right.values[j]).map_err(map_err)?;
                     if h > 0 {
-                        sum.add(left.values[j] * right.values[i])?;
+                        sum.add(left.values[j] * right.values[i]).map_err(map_err)?;
                     }
                 }
-                sum.get_total()
+                sum.get_total().map_err(map_err)
             })?;
             let entry = rescale(total, divisor, left, right)?;
             cov[a][b] = entry;
@@ -488,10 +497,11 @@ fn partial_correlations(acf: &[f64]) -> Result<Vec<f64>> {
     let mut pacf = vec![1.0; acf.len()];
     let mut variance = 1.0;
     for k in 1..acf.len() {
-        let prediction = neumaier_sum((1..k).map(|j| coefficients[j] * acf[k - j]))?;
+        let prediction = neumaier_sum((1..k).map(|j| coefficients[j] * acf[k - j]))
+            .map_err(|err| crate::map_core_numeric("PACF sum overflowed", err))?;
         let r = (acf[k] - prediction) / variance;
         if !r.is_finite() || r.abs() >= 1.0 {
-            return Err(Error::Internal("Singular Yule–Walker recursion".into()));
+            return Err(Error::Computation("Singular Yule–Walker recursion".into()));
         }
         for j in 1..=k / 2 {
             let (left, right) = (coefficients[j], coefficients[k - j]);

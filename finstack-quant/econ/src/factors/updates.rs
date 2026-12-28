@@ -6,8 +6,11 @@ use super::{
     invalid,
     model::quarterly_cells,
 };
-use crate::{KalmanFit, kalman};
-use finstack_quant_core::{Error, Result};
+use crate::{KalmanFit, checks::map_core_numeric, kalman};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{NeumaierAccumulator, neumaier_sum},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -68,11 +71,13 @@ fn weight(old: &Estimated, v: &Vintage<'_>, target: usize, index: usize) -> Resu
     let k = path.states;
     let j = target % v.width;
     let t = target / v.width;
-    let gain: f64 = old.system.observation[j * k..(j + 1) * k]
-        .iter()
-        .zip(&path.smoothed_mean[t * k..(t + 1) * k])
-        .map(|(a, b)| a * b)
-        .sum();
+    let gain = neumaier_sum(
+        old.system.observation[j * k..(j + 1) * k]
+            .iter()
+            .zip(&path.smoothed_mean[t * k..(t + 1) * k])
+            .map(|(a, b)| a * b),
+    )
+    .map_err(|err| map_core_numeric("Dynamic factor news gain sum overflowed", err))?;
     Ok(gain * old.scales[j] / old.scales[index % v.width])
 }
 
@@ -152,8 +157,22 @@ pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
     let (revised, updated, conditioned) = freeze(&old, &before, &after)?;
     let pre_news = old.moments(&revised, target, &updated)?.0;
     let post_news = old.moments(&after, target, &conditioned)?.0;
+    let changed = after
+        .cells
+        .iter()
+        .zip(&before.cells)
+        .filter(|(after_cell, before_cell)| after_cell.is_some() && *after_cell != *before_cell)
+        .count();
+    let k = old.fit.states;
+    let work = changed
+        .saturating_mul(after.months)
+        .saturating_mul(k)
+        .saturating_mul(k)
+        .saturating_mul(k);
+    crate::check_work(work, "Dynamic factor news")?;
     let mut contributions = Vec::new();
-    let mut sums = [0.; 2];
+    let map_sum = |err| map_core_numeric("Dynamic factor news sum overflowed", err);
+    let mut sums = [NeumaierAccumulator::new(); 2];
     for (index, cell) in after.cells.iter().enumerate() {
         let Some(row) = cell else { continue };
         let previous = before.cells[index];
@@ -168,7 +187,9 @@ pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
         let surprise = row.value - baseline;
         let weight = weight(&old, mask, target, index)?;
         let impact = weight * surprise;
-        sums[usize::from(previous.is_none())] += impact;
+        sums[usize::from(previous.is_none())]
+            .add(impact)
+            .map_err(map_sum)?;
         contributions.push(ReleaseContribution {
             id: row.id.clone(),
             previous_id: previous.map(|r| r.id.clone()),
@@ -177,6 +198,10 @@ pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
             impact,
         });
     }
+    let sums = [
+        sums[0].get_total().map_err(map_sum)?,
+        sums[1].get_total().map_err(map_sum)?,
+    ];
     let new = em::estimate(model, &after)?;
     let current = new.moments(&after, target, &new.fit)?.0;
     let refit = current - post_news;
@@ -185,11 +210,10 @@ pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
         .max(pre_news.abs())
         .max(post_news.abs());
     if !refit.is_finite()
-        || sums.iter().any(|x| !x.is_finite())
         || (pre_news - prior - sums[0]).abs() > 1e-8 * scale
         || (post_news - pre_news - sums[1]).abs() > 1e-8 * scale
     {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Dynamic factor news failed to reconcile".into(),
         ));
     }
@@ -201,19 +225,4 @@ pub fn news(spec: &NewsSpec) -> Result<NewsFit> {
         current,
         contributions,
     })
-}
-
-pub(crate) fn news_example() -> NewsSpec {
-    let mut nowcast = super::factor_nowcast_example();
-    nowcast.model.releases.push(super::FactorRelease {
-        id: "revised-orders".into(),
-        name: "orders".into(),
-        month: 12,
-        available: 505,
-        value: 1.5,
-    });
-    NewsSpec {
-        nowcast,
-        previous_cutoff: 500,
-    }
 }

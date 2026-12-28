@@ -5,6 +5,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Maximum number of mutually exclusive exit causes supported in one survival model.
+pub(crate) const MAX_CAUSES: usize = 4;
+
 /// Risk set. Never pool issuer and loan records in one sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -129,7 +132,7 @@ pub(super) fn check_entity(
 
 pub(super) fn check_causes(population: RiskPopulation, causes: &[ExitCause]) -> Result<()> {
     if causes.is_empty()
-        || causes.len() > 4
+        || causes.len() > MAX_CAUSES
         || causes
             .iter()
             .enumerate()
@@ -412,69 +415,4 @@ pub struct PredictSurvivalFit {
 /// Rejects malformed saved fits, predictor misalignment and nonfinite scores.
 pub fn predict_survival(spec: &PredictSurvivalSpec) -> Result<PredictSurvivalFit> {
     hazards::project(spec)
-}
-
-pub(crate) fn survival_example() -> SurvivalSpec {
-    SurvivalSpec {
-        population: RiskPopulation::Facility,
-        causes: vec![ExitCause::Default, ExitCause::Refinancing],
-        as_of: 2,
-        histories: [
-            (1, Some(ExitCause::Default)),
-            (1, Some(ExitCause::Refinancing)),
-            (1, None),
-            (2, Some(ExitCause::Default)),
-            (2, Some(ExitCause::Refinancing)),
-            (2, None),
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (end, exit))| SurvivalHistory {
-            issuer: format!("issuer-{i}"),
-            facility: Some("loan".into()),
-            entry: 1,
-            quarters: (1..=end)
-                .map(|period| SurvivalQuarter {
-                    period,
-                    available: period,
-                    known: period - 1,
-                    x: vec![],
-                    event: if period == end { exit } else { None },
-                })
-                .collect(),
-        })
-        .collect(),
-    }
-}
-
-pub(crate) fn competing_risks_example() -> CompetingRisksSpec {
-    CompetingRisksSpec {
-        sample: survival_example(),
-        names: vec![],
-        duration: false,
-        maturity_age: None,
-        ridge: 0.,
-    }
-}
-
-pub(crate) fn predict_survival_example() -> PredictSurvivalSpec {
-    PredictSurvivalSpec {
-        fit: CompetingRisksFit {
-            population: RiskPopulation::Borrower,
-            causes: vec![ExitCause::Default],
-            as_of: 10,
-            names: vec!["stress".into()],
-            duration: false,
-            maturity_age: None,
-            ridge: 0.,
-            coefficients: vec![vec![-9f64.ln(), (9f64 / 4.).ln()]],
-            counts: vec![17, 3],
-            log_likelihood: -8.254854,
-            iterations: 5,
-        },
-        scenario: "downside".into(),
-        names: vec!["stress".into()],
-        entry: 1,
-        x: vec![vec![0.], vec![1.]],
-    }
 }

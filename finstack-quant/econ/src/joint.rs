@@ -88,16 +88,20 @@ pub fn adjust_p_values(p_values: &[f64], adjustment: PValueAdjustment) -> Result
         ));
     }
     if adjustment == PValueAdjustment::Bonferroni {
-        return Ok(p_values.iter().map(|p| (p * n as f64).min(1.0)).collect());
+        return Ok(p_values
+            .iter()
+            .map(|p| (p * n as f64).min(1.0) + 0.0)
+            .collect());
     }
+    let normalized = |i: usize| p_values[i] + 0.0;
     let mut order: Vec<_> = (0..n).collect();
-    order.sort_unstable_by(|&i, &j| p_values[i].total_cmp(&p_values[j]));
+    order.sort_unstable_by(|&i, &j| normalized(i).total_cmp(&normalized(j)));
     let mut adjusted = vec![0.0; n];
     if adjustment == PValueAdjustment::Holm {
         let mut largest = 0.0_f64;
         for (rank, i) in order.into_iter().enumerate() {
-            largest = largest.max(p_values[i] * (n - rank) as f64);
-            adjusted[i] = largest.min(1.0);
+            largest = largest.max(normalized(i) * (n - rank) as f64);
+            adjusted[i] = largest.min(1.0) + 0.0;
         }
     } else {
         let correction = if adjustment == PValueAdjustment::BenjaminiYekutieli {
@@ -107,8 +111,8 @@ pub fn adjust_p_values(p_values: &[f64], adjustment: PValueAdjustment) -> Result
         };
         let mut smallest = 1.0_f64;
         for (rank, i) in order.into_iter().enumerate().rev() {
-            smallest = smallest.min(p_values[i] * (n as f64 / (rank + 1) as f64) * correction);
-            adjusted[i] = smallest;
+            smallest = smallest.min(normalized(i) * (n as f64 / (rank + 1) as f64) * correction);
+            adjusted[i] = smallest + 0.0;
         }
     }
     Ok(adjusted)
@@ -211,15 +215,7 @@ impl MetricValues {
     }
 }
 
-fn finite(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Internal(
-            "Joint metric arithmetic exceeded the finite range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "Joint metric arithmetic exceeded the finite range";
 
 fn bounds(
     estimate: f64,
@@ -261,9 +257,9 @@ fn summarize(
         let null_value = spec.null_values.get(&name).copied().unwrap_or_default();
         let scale_i = scales[i];
         let scaled_var = variance(&scaled_errors[i])?.unwrap_or_default();
-        let var = finite((scaled_var * scale_i) * scale_i)?;
+        let var = crate::ensure_finite_computation((scaled_var * scale_i) * scale_i, FINITE_ERROR)?;
         let std_error = check_bootstrap_resolution(
-            finite(scaled_var.sqrt() * scale_i)?,
+            crate::ensure_finite_computation(scaled_var.sqrt() * scale_i, FINITE_ERROR)?,
             resolution_scales[i],
             &format!("No resolvable bootstrap variation for metric {name}"),
         )?;
@@ -271,7 +267,10 @@ fn summarize(
         for j in 0..i {
             let scaled_cross = covariance(&scaled_errors[i], &scaled_errors[j])?
                 .ok_or_else(|| Error::Internal("Missing joint metric covariance".into()))?;
-            let cross = finite((scaled_cross * scale_i) * scales[j])?;
+            let cross = crate::ensure_finite_computation(
+                (scaled_cross * scale_i) * scales[j],
+                FINITE_ERROR,
+            )?;
             matrix[j][i] = cross;
             matrix[i][j] = cross;
         }
@@ -280,7 +279,10 @@ fn summarize(
             estimate,
             null_value,
             std_error,
-            statistic: finite((estimate - null_value) / std_error)?,
+            statistic: crate::ensure_finite_computation(
+                (estimate - null_value) / std_error,
+                FINITE_ERROR,
+            )?,
             p_value: 0.0,
             adjusted_p_value: 0.0,
             lower: None,
@@ -448,7 +450,10 @@ pub fn joint_metric_test(
             .zip(observed.values())
         {
             *res_scale = res_scale.max(draw.abs());
-            column.push(finite(draw - estimate)?);
+            column.push(crate::ensure_finite_computation(
+                draw - estimate,
+                FINITE_ERROR,
+            )?);
         }
     }
     let mut result = summarize(observed, &errors, &resolution_scales, spec, n_obs)?;

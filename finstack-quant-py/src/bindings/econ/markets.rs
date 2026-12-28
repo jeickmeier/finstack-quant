@@ -19,12 +19,14 @@ pub(super) fn evaluate_signals<'py>(
 #[pyfunction]
 pub(super) fn signals_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
-    let fit: econ::EvaluateSignalsFit =
-        crate::bindings::json_bridge::py_to_serde(py, fit, "EvaluateSignalsFit")?;
-    let table = fit.to_table().map_err(crate::errors::core_to_py)?;
-    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    super::input::table(
+        py,
+        fit,
+        "EvaluateSignalsFit",
+        econ::EvaluateSignalsFit::to_table,
+    )
 }
 
 #[doc = pydoc!("finstack_quant.econ._markets", "event_study")]
@@ -49,7 +51,7 @@ pub(super) fn predictive<'py>(
 #[pyfunction]
 pub(super) fn predictive_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "PredictiveFit", econ::PredictiveFit::to_table)
 }
@@ -58,7 +60,7 @@ pub(super) fn predictive_table(
 #[pyfunction]
 pub(super) fn event_study_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "EventStudyFit", econ::EventStudyFit::to_table)
 }

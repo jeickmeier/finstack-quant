@@ -1,12 +1,15 @@
 use crate::{
     ExitCause, PredictSurvivalFit, RiskPopulation, check_names, check_workspace,
-    optimize::minimize, scale::Standardized,
+    checks::map_core_numeric,
+    optimize::{MAX_PARAMETERS, minimize},
+    scale::Standardized,
 };
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
-        summation::neumaier_sum,
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use schemars::JsonSchema;
@@ -170,14 +173,15 @@ fn cutpoints(params: &[f64]) -> Vec<f64> {
     let mut previous = params[0];
     cuts.push(previous);
     for delta in &params[1..] {
-        previous += libm::exp(*delta);
+        previous += elementary::exp(*delta);
         cuts.push(previous);
     }
     cuts
 }
 
-fn index(row: &[f64], slopes: &[f64]) -> f64 {
-    row.iter().zip(slopes).map(|(x, b)| x * b).sum()
+fn index(row: &[f64], slopes: &[f64]) -> Result<f64> {
+    neumaier_sum(row.iter().zip(slopes).map(|(x, b)| x * b))
+        .map_err(|err| map_core_numeric("Migration linear index sum overflowed", err))
 }
 
 // Stack the two signed boundary scores for each interior category. A
@@ -188,7 +192,7 @@ fn require_overlap(x: &[f64], y: &[usize], beta: &[f64], cuts: &[f64]) -> Result
     let width = beta.len() + cuts.len();
     let mut scores = Vec::with_capacity(y.len() * width * 2);
     for (row, &grade) in x.chunks_exact(beta.len()).zip(y) {
-        let (lo, hi, p) = interval(cuts, grade, index(row, beta));
+        let (lo, hi, p) = interval(cuts, grade, index(row, beta)?);
         for (boundary, weight) in [
             (grade.checked_sub(1), -norm_pdf_unchecked(lo) / p),
             (
@@ -234,10 +238,10 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
     check_names(&spec.names, true)?;
     let k = spec.grades.len();
     let p = spec.names.len() + 1;
-    if p + k - 1 > 32 || !spec.ridge.is_finite() || spec.ridge < 0.0 {
-        return Err(Error::Validation(
-            "migration needs at most 32 parameters and finite nonnegative ridge".into(),
-        ));
+    if p + k - 1 > MAX_PARAMETERS || !spec.ridge.is_finite() || spec.ridge < 0.0 {
+        return Err(Error::Validation(format!(
+            "migration needs at most {MAX_PARAMETERS} parameters and finite nonnegative ridge"
+        )));
     }
     check_workspace(spec.rows.len().saturating_mul(16 * (k + p)))?;
     check_history(
@@ -303,29 +307,43 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
         total += count;
         let z = standard_normal_inv_cdf(total as f64 / n as f64)?;
         start.push(if let Some(last) = previous {
-            libm::log(z - last)
+            elementary::log(z - last)
         } else {
             z
         });
         previous = Some(z);
     }
-    let log_likelihood = |slopes: &[f64], cuts: &[f64]| {
-        x.chunks_exact(p)
-            .zip(&y)
-            .map(|(row, &grade)| libm::log(interval(cuts, grade, index(row, slopes)).2))
-            .sum::<f64>()
+    let log_likelihood = |slopes: &[f64], cuts: &[f64]| -> Result<f64> {
+        let map_sum = |err| map_core_numeric("Migration log-likelihood sum overflowed", err);
+        let mut sum = NeumaierAccumulator::new();
+        for (row, &grade) in x.chunks_exact(p).zip(&y) {
+            let eta = index(row, slopes)?;
+            sum.add(elementary::log(interval(cuts, grade, eta).2))
+                .map_err(map_sum)?;
+        }
+        sum.get_total().map_err(map_sum)
     };
     let optimum = minimize(&start, |params| {
         let (slopes, gaps) = params.split_at(p);
-        let penalty = 0.5 * spec.ridge * slopes.iter().map(|v| v * v).sum::<f64>();
-        penalty - log_likelihood(slopes, &cutpoints(gaps))
+        let penalty = if spec.ridge == 0.0 {
+            0.0
+        } else {
+            let Ok(norm_sq) = neumaier_sum(slopes.iter().map(|v| v * v)) else {
+                return f64::INFINITY;
+            };
+            0.5 * spec.ridge * norm_sq
+        };
+        match log_likelihood(slopes, &cutpoints(gaps)) {
+            Ok(ll) => penalty - ll,
+            Err(_) => f64::INFINITY,
+        }
     })?;
     let (beta, gaps) = optimum.point.split_at(p);
     let cuts = cutpoints(gaps);
     if spec.ridge == 0.0 {
         require_overlap(&x, &y, beta, &cuts)?;
     }
-    let likelihood = log_likelihood(beta, &cuts);
+    let likelihood = log_likelihood(beta, &cuts)?;
     let coefficients: Vec<_> = beta
         .iter()
         .zip(&scales)
@@ -356,7 +374,7 @@ pub fn migration(spec: &MigrationSpec) -> Result<MigrationFit> {
     for ((&i, &grade), row) in fit.training_rows.iter().zip(&y).zip(x.chunks_exact(p)) {
         let source = &spec.rows[i];
         let eta = fit.score(source.start, &source.x)?;
-        let scaled = interval(&cuts, grade, index(row, beta)).2;
+        let scaled = interval(&cuts, grade, index(row, beta)?).2;
         let reported = interval(&fit.cutpoints, grade, eta).2;
         if (scaled - reported).abs() > f64::EPSILON.sqrt() * scaled {
             return Err(Error::Validation(
@@ -430,7 +448,8 @@ pub struct PredictMigrationFit {
 }
 
 pub(super) fn probability_mass(p: &[f64]) -> bool {
-    p.iter().all(|v| (0.0..=1.0).contains(v)) && (p.iter().sum::<f64>() - 1.0).abs() < 1e-10
+    p.iter().all(|v| (0.0..=1.0).contains(v))
+        && neumaier_sum(p.iter().copied()).is_ok_and(|sum| (sum - 1.0).abs() < 1e-10)
 }
 
 /// Project grade probabilities under a common path of borrower default hazards.
@@ -512,7 +531,7 @@ pub fn predict_migration(spec: &PredictMigrationSpec) -> Result<PredictMigration
                 }
             }
             if !probability_mass(&probabilities) {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "migration probability mass was lost".into(),
                 ));
             }
@@ -530,64 +549,14 @@ pub fn predict_migration(spec: &PredictMigrationSpec) -> Result<PredictMigration
     })
 }
 
-pub(crate) fn migration_example() -> MigrationSpec {
-    MigrationSpec {
-        grades: vec!["A".into(), "B".into()],
-        names: vec![],
-        as_of: 5,
-        ridge: 0.,
-        rows: [0, 0, 0, 1, 0, 1, 1, 1]
-            .into_iter()
-            .enumerate()
-            .map(|(i, end)| MigrationRow {
-                issuer: format!("Issuer{i}"),
-                origin: 4,
-                start: i / 4,
-                x: vec![],
-                end: Some(end),
-                available: Some(5),
-            })
-            .collect(),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub(crate) fn predict_migration_example() -> PredictMigrationSpec {
-    PredictMigrationSpec {
-        fit: MigrationFit {
-            grades: vec!["A".into(), "B".into()],
-            names: vec![],
-            as_of: 5,
-            coefficients: vec![1.3489795003921634],
-            cutpoints: vec![0.6744897501960817],
-            training_rows: (0..8).collect(),
-            defaults: 0,
-            unavailable: 0,
-            ridge: 0.,
-            log_likelihood: -4.498681156950466,
-            iterations: 6,
-        },
-        names: vec![],
-        scenario: "base".into(),
-        x: vec![vec![], vec![]],
-        default_risk: PredictSurvivalFit {
-            as_of: 5,
-            scenario: "base".into(),
-            population: RiskPopulation::Borrower,
-            causes: vec![ExitCause::Default],
-            curve: vec![
-                crate::SurvivalPoint {
-                    quarter: 1,
-                    hazards: vec![0.1],
-                    incidence: vec![0.1],
-                    survival: 0.9,
-                },
-                crate::SurvivalPoint {
-                    quarter: 2,
-                    hazards: vec![0.2],
-                    incidence: vec![0.28],
-                    survival: 0.72,
-                },
-            ],
-        },
+    #[test]
+    fn index_compensates_catastrophic_cancellation() -> Result<()> {
+        let value = index(&[1.0e16, 1.0, -1.0e16], &[1.0, 1.0, 1.0])?;
+        assert_eq!(value, 1.0);
+        Ok(())
     }
 }

@@ -614,6 +614,8 @@ def signal_study_table(study: SignalStudy) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``study`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``study`` does not match the ``SignalStudy`` schema.
 
@@ -652,6 +654,8 @@ def fama_macbeth_table(fit: FamaMacBethFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``FamaMacBethFit`` schema.
 
@@ -688,6 +692,8 @@ def joint_metric_table(fit: JointMetricTest) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``JointMetricTest`` schema.
 

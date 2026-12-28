@@ -80,7 +80,6 @@ function compare(target, unit, scenario, paths, outcomes) {
   }));
   const result = econ.evaluateForecasts({
     as_of: ends.at(-1),
-    frequency: 'quarterly',
     policy: 'first',
     models: Object.keys(paths),
     schedule,

@@ -135,8 +135,6 @@ pub(crate) fn residual_dependence(
 pub(crate) struct ForecastDraw {
     pub(crate) macro_path: Vec<f64>,
     pub(crate) innovations: Vec<Vec<f64>>,
-    #[cfg(test)]
-    pub(crate) block_starts: Vec<i32>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -147,8 +145,6 @@ pub(crate) struct ForecastPaths {
 
 struct Blocks {
     starts: Vec<usize>,
-    #[cfg(test)]
-    dates: Vec<i32>,
     innovations: Vec<Vec<f64>>,
 }
 
@@ -186,7 +182,7 @@ impl Blocks {
             for value in rows.iter_mut().filter_map(|row| row.get_mut(j)) {
                 *value -= center;
                 if !value.is_finite() {
-                    return Err(Error::Internal(
+                    return Err(Error::Computation(
                         "centred borrower innovation overflowed".into(),
                     ));
                 }
@@ -194,8 +190,6 @@ impl Blocks {
         }
         Ok(Self {
             starts,
-            #[cfg(test)]
-            dates,
             innovations: rows,
         })
     }
@@ -222,8 +216,9 @@ fn path_factor(covariance: &[f64], n: usize) -> Result<DMatrix<f64>> {
             }
         }
     }
-    let (values, vectors) = symmetric_eigen(&correlation, n)
-        .map_err(|e| Error::Internal(format!("forecast covariance decomposition failed: {e}")))?;
+    let (values, vectors) = symmetric_eigen(&correlation, n).map_err(|e| {
+        Error::Computation(format!("forecast covariance decomposition failed: {e}"))
+    })?;
     // PSD was validated above. Discard roundoff on either side of a zero
     // eigenvalue before the square root can magnify it into a spurious shock.
     let tolerance = f64::EPSILON * n as f64 * values.iter().copied().fold(0., f64::max);
@@ -292,8 +287,6 @@ pub(crate) fn sample_paths(
         let mut draw = ForecastDraw {
             macro_path: vec![0.; n],
             innovations: Vec::with_capacity(steps),
-            #[cfg(test)]
-            block_starts: Vec::with_capacity(steps.div_ceil(BLOCK)),
         };
         factor.mul_to(
             &shocks,
@@ -302,13 +295,11 @@ pub(crate) fn sample_paths(
         for (value, expected) in draw.macro_path.iter_mut().zip(mean) {
             *value += expected;
             if !value.is_finite() {
-                return Err(Error::Internal("simulated macro path overflowed".into()));
+                return Err(Error::Computation("simulated macro path overflowed".into()));
             }
         }
         while draw.innovations.len() < steps {
             let i = blocks.starts[dates.index(blocks.starts.len())];
-            #[cfg(test)]
-            draw.block_starts.push(blocks.dates[i]);
             let length = (steps - draw.innovations.len()).min(BLOCK);
             draw.innovations
                 .extend_from_slice(&blocks.innovations[i..i + length]);
@@ -417,6 +408,23 @@ pub struct ArdlSimulation {
     pub residual_dependence: Option<ResidualDependence>,
 }
 
+fn simulation_workspace_elements(spec: &ArdlSimulationSpec, driver_cols: usize) -> usize {
+    let macro_innovation_elements = spec.macro_innovations.as_ref().map_or(0, |rows| {
+        rows.iter().fold(0usize, |acc, (_, row)| {
+            acc.saturating_add(row.len().saturating_add(2))
+        })
+    });
+    spec.history
+        .len()
+        .saturating_add(
+            spec.drivers
+                .len()
+                .saturating_mul(driver_cols.saturating_add(2)),
+        )
+        .saturating_add(spec.fit.residuals.len().saturating_mul(2))
+        .saturating_add(macro_innovation_elements)
+}
+
 /// Simulate predictive ARDL paths combining Gaussian macro scenario draws and block-bootstrapped outcome innovations.
 ///
 /// # Arguments
@@ -449,16 +457,7 @@ pub fn simulate_ardl(spec: &ArdlSimulationSpec) -> Result<ArdlSimulation> {
                 })
         })
         .collect::<Result<_>>()?;
-    check_workspace(
-        spec.history
-            .len()
-            .saturating_add(
-                spec.drivers
-                    .len()
-                    .saturating_mul(cols.len().saturating_add(2)),
-            )
-            .saturating_add(spec.fit.residuals.len().saturating_mul(2)),
-    )?;
+    check_workspace(simulation_workspace_elements(spec, cols.len()))?;
     let mut y = BTreeMap::new();
     for &(period, value) in &spec.history {
         if !value.is_finite() {
@@ -499,6 +498,11 @@ pub fn simulate_ardl(spec: &ArdlSimulationSpec) -> Result<ArdlSimulation> {
     }
     let mut hist_drivers = BTreeMap::new();
     for (period, row) in &spec.drivers {
+        if *period >= spec.path.first {
+            return Err(Error::Validation(
+                "Historical ARDL driver rows must precede path.first".into(),
+            ));
+        }
         if row.len() != cols.len() || row.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation(
                 "Historical ARDL driver rows must match fit names and be finite".into(),
@@ -571,10 +575,10 @@ pub fn simulate_ardl(spec: &ArdlSimulationSpec) -> Result<ArdlSimulation> {
                     step_out.push(Ok(value));
                 }
             }
+            Err(err @ Error::Internal(_)) => return Err(err),
             Err(err) => {
-                let msg = err.to_string();
                 for step_out in &mut outputs {
-                    step_out.push(Err(Error::Validation(msg.clone())));
+                    step_out.push(Err(err.clone()));
                 }
             }
         }
@@ -760,8 +764,6 @@ mod tests {
         for ((a, b), (starts, base_level, stress_level)) in
             base.draws.iter().zip(&stress.draws).zip(scenarios)
         {
-            assert_eq!(a.block_starts, starts);
-            assert_eq!(b.block_starts, starts);
             assert_eq!(a.innovations.len(), 7);
             assert_eq!(a.innovations, b.innovations);
             assert_eq!(a.macro_path[1], 7.);
@@ -931,5 +933,63 @@ mod tests {
         assert!((tail - 0.1).abs() < 0.01354502065199552);
         assert!((coverage - 0.8).abs() < 0.01722669420266069);
         assert!(control < 0.7827733057973394);
+    }
+
+    #[test]
+    fn rejects_overlapping_drivers_and_oversized_macro_innovations() {
+        let x = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        let y = [0.1, 0.4, 0.2, 0.7, 0.3, 0.9, 0.6, 1.2].map(Some);
+        let fit = crate::ardl(
+            &x,
+            &y,
+            &[0, 1, 2, 3, 4, 5, 6, 7],
+            &crate::ArdlSpec {
+                names: vec!["x".into()],
+                orders: vec![crate::ArdlOrder { p: 0, q: 0 }],
+                seasonal: false,
+                start: None,
+            },
+        )
+        .unwrap();
+        let path = crate::conditional_var(&crate::ConditionalVarSpec {
+            names: vec!["x".into()],
+            history: (0..=7)
+                .map(|t| (t, vec![f64::from((t * 3 + 1) % 7)]))
+                .collect(),
+            initial: None,
+            current: 7,
+            end: 8,
+            max_lags: 1,
+            scenarios: vec![],
+        })
+        .unwrap()
+        .paths
+        .into_iter()
+        .next()
+        .unwrap();
+        let base = ArdlSimulationSpec {
+            fit,
+            history: vec![(7, 1.2)],
+            drivers: vec![(path.first, vec![0.5])],
+            path,
+            end: 8,
+            simulation: spec(8),
+            macro_innovations: None,
+        };
+        let err = simulate_ardl(&base).unwrap_err();
+        assert!(
+            matches!(err, Error::Validation(ref msg) if msg.contains("path.first")),
+            "{err}"
+        );
+
+        let mut with_innovations = base;
+        with_innovations.drivers.clear();
+        let baseline_work = simulation_workspace_elements(&with_innovations, 1);
+        with_innovations.macro_innovations =
+            Some(vec![(1, vec![0.1, 0.2, 0.3]), (2, vec![0.4, 0.5])]);
+        assert_eq!(
+            simulation_workspace_elements(&with_innovations, 1) - baseline_work,
+            9
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Independent R comparisons for paired accuracy and calibration on matched dates.
 use finstack_quant_econ::{
-    ForecastActual, ForecastAdjustment, ForecastEvaluationSpec, ForecastFrequency, ForecastLoss,
-    ForecastPoint, ForecastSchedule, ReleasePolicy, evaluate_forecasts,
+    ForecastActual, ForecastAdjustment, ForecastEvaluationSpec, ForecastLoss, ForecastPoint,
+    ForecastSchedule, ReleasePolicy, evaluate_forecasts,
 };
 use finstack_quant_test_utils::golden::load_suite_from_str;
 use serde::Deserialize;
@@ -102,7 +102,6 @@ impl Case {
             as_of: actuals.last().unwrap().available,
             models: self.models.clone(),
             loss: self.loss,
-            frequency: ForecastFrequency::Quarterly,
             policy: ReleasePolicy::First,
             bootstrap: None,
             schedule,

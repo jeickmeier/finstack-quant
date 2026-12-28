@@ -181,7 +181,7 @@ pub fn fixed_effects(x: &[f64], y: &[f64], spec: &FeSpec) -> Result<FeFit> {
                 .map(|(x, beta)| (x * beta).abs())
                 .fold(y.abs(), f64::max);
             if !scale.is_finite() {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Unrepresentable panel residual scale".into(),
                 ));
             }
@@ -425,7 +425,7 @@ fn demean(values: &mut [f64], groups: &[Vec<usize>], work: &mut Vec<f64>) -> Res
         for (&i, &x) in group.iter().zip(work.iter()) {
             values[i] = x - shift;
             if !values[i].is_finite() {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Fixed-effect centering exceeded the finite numeric range".into(),
                 ));
             }
@@ -478,7 +478,8 @@ fn project(
             values.fill(0.0);
             return Ok((sweep, 0.0));
         }
-        error = group_error(&step, units, scale, &mut work)?;
+        error = group_error(&step, units, scale, &mut work)?
+            .max(group_error(&step, dates, scale, &mut work)?);
         if error <= TOLERANCE {
             values.copy_from_slice(&step);
             return Ok((sweep, error));
@@ -527,7 +528,7 @@ fn project(
         prev_g = step;
         prev_r = r;
     }
-    Err(Error::Internal(format!(
+    Err(Error::Computation(format!(
         "Fixed effects did not converge after {limit} sweeps (relative mean {error:e})"
     )))
 }
@@ -541,7 +542,9 @@ mod tests {
         let groups = vec![vec![0, 1], vec![2, 3, 4], vec![0, 2], vec![1, 3], vec![4]];
         let mut values = [1.0, 3.0, 4.0, 2.0, 8.0];
         let error = project(&mut values, &groups, 2, 1).unwrap_err();
-        assert!(matches!(error, Error::Internal(message) if message.contains("did not converge")));
+        assert!(
+            matches!(error, Error::Computation(message) if message.contains("did not converge"))
+        );
     }
 
     #[test]

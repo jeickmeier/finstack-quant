@@ -1765,7 +1765,7 @@
   "CollateralSpec": ["collateral_type", "instrument_id", "market_value_id", "quantity"],
   "CollateralType": [],
   "ColumnBasis": [],
-  "Combination": ["distribution", "method", "models", "window"],
+  "Combination": ["method", "models", "window"],
   "CombinationFit": ["decisions", "excluded", "models", "mse", "reason", "weights"],
   "CombinationHistory": ["actual", "decision", "forecasts"],
   "CombinationMethod": [],
@@ -3267,6 +3267,7 @@
   "EncompassingGroup": ["sample", "tests"],
   "EncompassingSpec": ["evaluation"],
   "EncompassingTest": [
+    "adjusted_p_value",
     "baseline",
     "challenger",
     "intercept",
@@ -4178,7 +4179,6 @@
     "cohorts",
     "counts",
     "excluded",
-    "frequency",
     "loss",
     "matched",
     "models",
@@ -4191,7 +4191,6 @@
     "as_of",
     "bootstrap",
     "forecasts",
-    "frequency",
     "loss",
     "models",
     "policy",
@@ -4208,7 +4207,6 @@
     "update"
   ],
   "ForecastFadeShape": [],
-  "ForecastFrequency": [],
   "ForecastIntervalScore": ["count", "coverage", "score", "width"],
   "ForecastLoss": [],
   "ForecastMatch": [
@@ -5722,7 +5720,7 @@
   "LoanCall": ["call_type", "date", "price_pct_of_par"],
   "LoanCallSchedule": ["calls"],
   "LoanCallType": [],
-  "LocalProjectionSpec": ["options", "rows"],
+  "LocalProjectionSpec": ["rows", "spec"],
   "LocalVolGridKind": [],
   "LocalVolParams": ["q", "r", "surface"],
   "LocalVolSurface": ["calibration_forwards", "expiries", "kind", "local_vols", "strikes"],
@@ -6567,7 +6565,7 @@
   "PanelIndex": ["entities", "periods", "time_effects"],
   "PanelOperation": ["family", "input", "name", "op", "params"],
   "PanelPair": ["correlation", "left", "overlap", "reason", "right"],
-  "PanelProjectionSpec": ["entities", "options", "rows"],
+  "PanelProjectionSpec": ["entities", "rows", "spec"],
   "PanelSeriesKind": [],
   "PanelSpace": [],
   "PanelSummary": [
@@ -7244,16 +7242,7 @@
   "ProcessSpec": ["type"],
   "ProjectedFixing": ["date", "series_id", "value"],
   "ProjectionBand": ["lower", "upper"],
-  "ProjectionFit": ["band_unavailable", "critical_value", "instrumented", "options", "responses"],
-  "ProjectionOptions": [
-    "bandwidth",
-    "bootstrap",
-    "cumulative",
-    "horizons",
-    "identification",
-    "lags",
-    "level"
-  ],
+  "ProjectionFit": ["band_unavailable", "critical_value", "instrumented", "responses", "spec"],
   "ProjectionPath": ["drivers", "history", "last_period"],
   "ProjectionResponse": [
     "ar_p_value",
@@ -7270,6 +7259,15 @@
     "unavailable"
   ],
   "ProjectionRow": ["controls", "instrument", "outcome", "period", "shock", "state"],
+  "ProjectionSpec": [
+    "bandwidth",
+    "bootstrap",
+    "cumulative",
+    "horizons",
+    "identification",
+    "lags",
+    "level"
+  ],
   "PropertyTemplateNodes": [
     "capex_total_node",
     "egi_node",

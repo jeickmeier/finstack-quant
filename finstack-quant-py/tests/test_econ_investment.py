@@ -133,7 +133,7 @@ def test_single_shock_null_replay() -> None:
     """Check coefficient availability for an unsupported one-date shock."""
     rng = random.Random(6)
     spec = json.loads(econ.schema.get("local_projection_spec.schema.json"))["examples"][0]
-    spec["options"].update(horizons=[0], bootstrap=None, bandwidth=0, lags=0)
+    spec["spec"].update(horizons=[0], bootstrap=None, bandwidth=0, lags=0)
     estimates = []
     for _ in range(2000):
         spec["rows"] = [
@@ -149,6 +149,24 @@ def test_single_shock_null_replay() -> None:
     assert [estimates[0], estimates[999], estimates[1999]] == pytest.approx(
         [0.49413078788539533, 0.19797140382033143, 0.2596444624467597], abs=1e-12, rel=0
     )
+
+
+def test_projection_rejects_removed_options_field() -> None:
+    """Reject the removed options field on local/panel projection specs and fit schema."""
+    local = json.loads(econ.schema.get("local_projection_spec.schema.json"))["examples"][0]
+    with pytest.raises(ValueError, match="options"):
+        econ.local_projection({**local, "options": local["spec"]})
+    panel = json.loads(econ.schema.get("panel_projection_spec.schema.json"))["examples"][0]
+    with pytest.raises(ValueError, match="options"):
+        econ.panel_projection({**panel, "options": panel["spec"]})
+    fit = json.loads(econ.schema.get("projection_fit.schema.json"))["examples"][0]
+    errors = json.loads(
+        econ.schema.validate(
+            "projection_fit.schema.json",
+            json.dumps({**fit, "options": fit["spec"]}, allow_nan=False),
+        )
+    )
+    assert any("options" in err.get("message", "") for err in errors)
 
 
 def test_perfect_benchmark_and_trackers_keep_descriptive_results() -> None:

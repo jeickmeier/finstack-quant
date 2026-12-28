@@ -19,6 +19,10 @@ use serde::{Deserialize, Serialize};
 
 const CHECK_TOLERANCE: f64 = 1e-8;
 
+fn clarabel_tolerance(tau: f64) -> f64 {
+    (1e-3 * tau.min(1.0 - tau)).clamp(1e-13, 1e-11)
+}
+
 /// Linear conditional quantiles on a common estimation sample.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -98,21 +102,25 @@ fn check_loss(residuals: &[f64], tau: f64) -> Result<f64> {
 // With just a constant the solution is an order statistic. If the minimizers
 // span an interval, choose its midpoint. Sorting in original units preserves
 // distinctions between small values even with an arbitrarily large outlier.
+fn empirical_estimate(sorted: &[f64], tau: f64) -> f64 {
+    let index = tau * sorted.len() as f64;
+    let rounded = index.round();
+    let nearest = rounded as usize;
+    if nearest > 0
+        && nearest < sorted.len()
+        && (index - rounded).abs() <= 16.0 * f64::EPSILON * rounded
+    {
+        sorted[nearest - 1].midpoint(sorted[nearest])
+    } else {
+        sorted[(index.floor() as usize).min(sorted.len() - 1)]
+    }
+}
+
 fn empirical(y: &[f64], fit: &mut QuantileFit) -> Result<()> {
     let mut sorted = y.to_vec();
     sorted.sort_unstable_by(f64::total_cmp);
     for &tau in &fit.quantiles {
-        let index = tau * y.len() as f64;
-        let rounded = index.round();
-        let nearest = rounded as usize;
-        let estimate = if nearest > 0
-            && nearest < y.len()
-            && (index - rounded).abs() <= 16.0 * f64::EPSILON * rounded
-        {
-            sorted[nearest - 1].midpoint(sorted[nearest])
-        } else {
-            sorted[(index.floor() as usize).min(y.len() - 1)]
-        };
+        let estimate = empirical_estimate(&sorted, tau);
         let residuals: Vec<_> = y.iter().map(|v| v - estimate).collect();
         fit.objectives.push(check_loss(&residuals, tau)?);
         fit.coefficients.push(vec![estimate]);
@@ -130,19 +138,7 @@ fn empirical_coefficients(y: &[f64], quantiles: &[f64]) -> Vec<f64> {
     sorted.sort_unstable_by(f64::total_cmp);
     quantiles
         .iter()
-        .map(|&tau| {
-            let index = tau * y.len() as f64;
-            let rounded = index.round();
-            let nearest = rounded as usize;
-            if nearest > 0
-                && nearest < y.len()
-                && (index - rounded).abs() <= 16.0 * f64::EPSILON * rounded
-            {
-                sorted[nearest - 1].midpoint(sorted[nearest])
-            } else {
-                sorted[(index.floor() as usize).min(y.len() - 1)]
-            }
-        })
+        .map(|&tau| empirical_estimate(&sorted, tau))
         .collect()
 }
 
@@ -186,7 +182,7 @@ struct Problem {
 }
 
 /// Solve a symmetric positive-definite `k × k` system `A x = b` via Cholesky
-/// factorization, with closed-form paths for `k == 1` and `k == 2`.
+/// factorization, with a closed-form path for `k == 1`.
 struct SymFactor {
     k: usize,
     /// Lower-triangular Cholesky factor stored row-major (`k × k`).
@@ -203,19 +199,6 @@ impl SymFactor {
             return Some(Self {
                 k,
                 chol: vec![d.sqrt()],
-            });
-        }
-        if k == 2 {
-            let a00 = a[0];
-            let a10 = a[2];
-            let a11 = a[3];
-            let det = a00 * a11 - a10 * a10;
-            if !(a00 > 0.0 && a11 > 0.0 && det > 0.0 && det.is_finite()) {
-                return None;
-            }
-            return Some(Self {
-                k,
-                chol: vec![a00, a10, a11, det],
             });
         }
         let mut chol = vec![0.0_f64; k * k];
@@ -249,12 +232,6 @@ impl SymFactor {
             out[0] = v;
             return v.is_finite();
         }
-        if k == 2 {
-            let (a00, a10, a11, det) = (self.chol[0], self.chol[1], self.chol[2], self.chol[3]);
-            out[0] = (a11 * b[0] - a10 * b[1]) / det;
-            out[1] = (a00 * b[1] - a10 * b[0]) / det;
-            return out[0].is_finite() && out[1].is_finite();
-        }
         for i in 0..k {
             let mut sum = b[i];
             for p in 0..i {
@@ -282,6 +259,84 @@ struct RawQuantileSolution<'a> {
     r_dual: f64,
     obj_val: f64,
     obj_val_dual: f64,
+    iterations: u32,
+}
+
+fn row_dot(row: &[f64], vec: &[f64]) -> f64 {
+    let mut sum = 0.0_f64;
+    for j in 0..row.len() {
+        sum += row[j] * vec[j];
+    }
+    sum
+}
+
+fn max_step(vals: &[f64], deltas: &[f64], neg_deltas: bool) -> f64 {
+    let mut alpha = 1.0_f64;
+    for (&val, &del) in vals.iter().zip(deltas) {
+        let step = if neg_deltas { -del } else { del };
+        if step < 0.0 {
+            alpha = alpha.min(-val / step);
+        }
+    }
+    alpha
+}
+
+struct FrischNewtonState {
+    tau: f64,
+    one_minus_tau: f64,
+    target_d: Vec<f64>,
+    beta: Vec<f64>,
+    u: Vec<f64>,
+    v: Vec<f64>,
+    d: Vec<f64>,
+    s: Vec<f64>,
+    w: Vec<f64>,
+    f_vec: Vec<f64>,
+    h: Vec<f64>,
+    rhs: Vec<f64>,
+    r_a: Vec<f64>,
+    d_beta: Vec<f64>,
+    d_d_aff: Vec<f64>,
+    d_u_aff: Vec<f64>,
+    d_v_aff: Vec<f64>,
+    d_d: Vec<f64>,
+    d_u: Vec<f64>,
+    d_v: Vec<f64>,
+}
+
+impl FrischNewtonState {
+    fn advance(&mut self, step_damp: f64) -> Option<()> {
+        let ap = (step_damp
+            * max_step(&self.u, &self.d_u, false).min(max_step(&self.v, &self.d_v, false)))
+        .min(1.0);
+        let ad = (step_damp
+            * max_step(&self.d, &self.d_d, false).min(max_step(&self.s, &self.d_d, true)))
+        .min(1.0);
+        if !(ap > 0.0 && ad > 0.0 && ap.is_finite() && ad.is_finite()) {
+            return None;
+        }
+        for j in 0..self.beta.len() {
+            self.beta[j] += ap * self.d_beta[j];
+        }
+        for i in 0..self.u.len() {
+            self.u[i] += ap * self.d_u[i];
+            self.v[i] += ap * self.d_v[i];
+            self.d[i] += ad * self.d_d[i];
+            self.s[i] -= ad * self.d_d[i];
+            if !(self.u[i] > 0.0 && self.v[i] > 0.0 && self.d[i] > 0.0 && self.s[i] > 0.0) {
+                return None;
+            }
+        }
+        Some(())
+    }
+}
+
+struct IterMetrics {
+    r_dual_norm: f64,
+    mu: f64,
+    rel_gap: f64,
+    p_obj: f64,
+    d_obj: f64,
     iterations: u32,
 }
 
@@ -366,7 +421,7 @@ impl Problem {
             )?;
         }
         if coefficients.iter().any(|v| !v.is_finite()) {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "quantile coefficients exceed finite range".into(),
             ));
         }
@@ -392,7 +447,7 @@ impl Problem {
             let slack = (residual * (raw.dual_a[i] - bound)).abs();
             let scale = (y[i] - self.center).abs().max(self.typical);
             if slack > CHECK_TOLERANCE * scale {
-                return Err(Error::Internal(format!(
+                return Err(Error::Computation(format!(
                     "quantile {tau} has unresolved complementary slackness at row {i}"
                 )));
             }
@@ -415,7 +470,7 @@ impl Problem {
             || feasibility > CHECK_TOLERANCE
             || !(gap * self.response.span).is_finite()
         {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "quantile {tau} failed feasibility or duality checks"
             )));
         }
@@ -443,26 +498,27 @@ impl Problem {
     ) -> Option<SolvedQuantile> {
         const MAX_ITERS: usize = 60;
         const STEP_DAMP: f64 = 0.9995;
-        let n = self.y_norm.len();
+        let tol = 1e-11_f64.min(1e-3 * tau.min(1.0 - tau));
         let k = self.predictors.len();
-        let x = &self.scaled;
-        let y_n = &self.y_norm;
-        let one_minus_tau = 1.0 - tau;
-        let tol = 1e-11_f64.min(1e-3 * tau.min(one_minus_tau));
+        let mut state = self.initial_state(tau)?;
 
-        let mut x_sum = vec![0.0_f64; k];
-        for row in x.chunks_exact(k) {
-            for j in 0..k {
-                x_sum[j] += row[j];
+        for iter in 1..=MAX_ITERS {
+            let metrics = self.update_weights(&mut state, iter as u32)?;
+            if metrics.mu <= tol && metrics.r_dual_norm <= tol && metrics.rel_gap <= tol {
+                return self.verify_frisch_newton(&state, rows, y, intercept, &metrics);
             }
+            self.build_normal_matrix(&mut state);
+            let factor = SymFactor::factor(&state.h, k)?;
+            self.solve_direction(&mut state, &factor, metrics.mu)?;
+            state.advance(STEP_DAMP)?;
         }
-        let target_d: Vec<f64> = x_sum.iter().map(|&s| one_minus_tau * s).collect();
+        None
+    }
 
-        // Warm-start beta from unweighted OLS via normal equations.
-        let mut h = vec![0.0_f64; k * k];
-        let mut rhs = vec![0.0_f64; k];
-        for (i, row) in x.chunks_exact(k).enumerate() {
-            let yi = y_n[i];
+    fn warm_start_beta(&self, h: &mut [f64], rhs: &mut [f64]) -> Option<Vec<f64>> {
+        let k = self.predictors.len();
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let yi = self.y_norm[i];
             for j in 0..k {
                 let xij = row[j];
                 rhs[j] += xij * yi;
@@ -472,21 +528,34 @@ impl Problem {
             }
         }
         let mut beta = vec![0.0_f64; k];
-        if !SymFactor::factor(&h, k)?.solve(&rhs, &mut beta) {
+        if !SymFactor::factor(h, k)?.solve(rhs, &mut beta) {
             return None;
         }
+        Some(beta)
+    }
+
+    fn initial_state(&self, tau: f64) -> Option<FrischNewtonState> {
+        let n = self.y_norm.len();
+        let k = self.predictors.len();
+        let one_minus_tau = 1.0 - tau;
+        let mut x_sum = vec![0.0_f64; k];
+        for row in self.scaled.chunks_exact(k) {
+            for j in 0..k {
+                x_sum[j] += row[j];
+            }
+        }
+        let target_d: Vec<f64> = x_sum.iter().map(|&s| one_minus_tau * s).collect();
+
+        // Warm-start beta from unweighted OLS via normal equations.
+        let mut h = vec![0.0_f64; k * k];
+        let mut rhs = vec![0.0_f64; k];
+        let beta = self.warm_start_beta(&mut h, &mut rhs)?;
 
         let pad = 0.01_f64;
         let mut u = vec![0.0_f64; n];
         let mut v = vec![0.0_f64; n];
-        let mut d = vec![one_minus_tau; n];
-        let mut s = vec![tau; n];
-        for (i, row) in x.chunks_exact(k).enumerate() {
-            let mut xb = 0.0_f64;
-            for j in 0..k {
-                xb += row[j] * beta[j];
-            }
-            let r = y_n[i] - xb;
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let r = self.y_norm[i] - row_dot(row, &beta);
             if r >= 0.0 {
                 u[i] = r + pad;
                 v[i] = pad;
@@ -496,212 +565,209 @@ impl Problem {
             }
         }
 
-        let mut w = vec![0.0_f64; n];
-        let mut f_vec = vec![0.0_f64; n];
-        let mut r_a = vec![0.0_f64; k];
-        let mut d_beta = vec![0.0_f64; k];
-        let mut d_d_aff = vec![0.0_f64; n];
-        let mut d_u_aff = vec![0.0_f64; n];
-        let mut d_v_aff = vec![0.0_f64; n];
-        let mut d_d = vec![0.0_f64; n];
-        let mut d_u = vec![0.0_f64; n];
-        let mut d_v = vec![0.0_f64; n];
+        Some(FrischNewtonState {
+            tau,
+            one_minus_tau,
+            target_d,
+            beta,
+            u,
+            v,
+            d: vec![one_minus_tau; n],
+            s: vec![tau; n],
+            w: vec![0.0_f64; n],
+            f_vec: vec![0.0_f64; n],
+            h,
+            rhs,
+            r_a: vec![0.0_f64; k],
+            d_beta: vec![0.0_f64; k],
+            d_d_aff: vec![0.0_f64; n],
+            d_u_aff: vec![0.0_f64; n],
+            d_v_aff: vec![0.0_f64; n],
+            d_d: vec![0.0_f64; n],
+            d_u: vec![0.0_f64; n],
+            d_v: vec![0.0_f64; n],
+        })
+    }
 
-        let max_step = |vals: &[f64], deltas: &[f64], neg_deltas: bool| -> f64 {
-            let mut alpha = 1.0_f64;
-            for (&val, &del) in vals.iter().zip(deltas) {
-                let step = if neg_deltas { -del } else { del };
-                if step < 0.0 {
-                    alpha = alpha.min(-val / step);
-                }
-            }
-            alpha
-        };
+    fn update_weights(
+        &self,
+        state: &mut FrischNewtonState,
+        iterations: u32,
+    ) -> Option<IterMetrics> {
+        let n = self.y_norm.len();
+        let k = self.predictors.len();
+        let mut gap_sum = 0.0_f64;
+        let mut p_obj = 0.0_f64;
+        let mut d_obj = 0.0_f64;
+        state.r_a.copy_from_slice(&state.target_d);
+        state.h.fill(0.0);
+        state.rhs.fill(0.0);
 
-        for iter in 1..=MAX_ITERS {
-            let mut gap_sum = 0.0_f64;
-            let mut p_obj = 0.0_f64;
-            let mut d_obj = 0.0_f64;
-            r_a.copy_from_slice(&target_d);
-            h.fill(0.0);
-            rhs.fill(0.0);
-
-            for (i, row) in x.chunks_exact(k).enumerate() {
-                let ui = u[i];
-                let vi = v[i];
-                let di = d[i];
-                let si = s[i];
-                let wi = 1.0 / (ui / si + vi / di);
-                if !wi.is_finite() || wi <= 0.0 {
-                    return None;
-                }
-                w[i] = wi;
-                gap_sum += ui * si + vi * di;
-                p_obj += tau * ui + one_minus_tau * vi;
-                d_obj += y_n[i] * (di - one_minus_tau);
-                for j in 0..k {
-                    r_a[j] -= row[j] * di;
-                }
-            }
-            let r_dual_norm = r_a.iter().fold(0.0_f64, |m, &val| m.max(val.abs()));
-            let mu = gap_sum / (2.0 * n as f64);
-            let rel_gap = (p_obj - d_obj).abs() / (1.0 + p_obj.abs());
-            if mu <= tol && r_dual_norm <= tol && rel_gap <= tol {
-                let dual_a: Vec<f64> = d.iter().map(|&di| di - one_minus_tau).collect();
-                let mut r_prim_max = 0.0_f64;
-                for (i, row) in x.chunks_exact(k).enumerate() {
-                    let mut xb = 0.0_f64;
-                    for j in 0..k {
-                        xb += row[j] * beta[j];
-                    }
-                    r_prim_max = r_prim_max.max((y_n[i] - xb - (u[i] - v[i])).abs());
-                }
-                return self
-                    .verify_solution(
-                        tau,
-                        rows,
-                        y,
-                        intercept,
-                        RawQuantileSolution {
-                            beta_scaled: &beta,
-                            dual_a: &dual_a,
-                            pos: &u,
-                            neg: &v,
-                            r_prim: r_prim_max,
-                            r_dual: r_dual_norm,
-                            obj_val: -d_obj,
-                            obj_val_dual: -p_obj,
-                            iterations: iter as u32,
-                        },
-                    )
-                    .ok();
-            }
-
-            // Build H = Xᵀ W X and affine RHS = Xᵀ W (y - X beta) - r_a.
-            for (i, row) in x.chunks_exact(k).enumerate() {
-                let wi = w[i];
-                let mut xb = 0.0_f64;
-                for j in 0..k {
-                    xb += row[j] * beta[j];
-                }
-                let fi = y_n[i] - xb;
-                f_vec[i] = fi;
-                let wfi = wi * fi;
-                for j in 0..k {
-                    let xij = row[j];
-                    rhs[j] += xij * wfi;
-                    let wxij = wi * xij;
-                    for m in 0..=j {
-                        h[j * k + m] += wxij * row[m];
-                    }
-                }
-            }
-            for j in 0..k {
-                rhs[j] -= r_a[j];
-            }
-            let factor = SymFactor::factor(&h, k)?;
-            if !factor.solve(&rhs, &mut d_beta) {
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let ui = state.u[i];
+            let vi = state.v[i];
+            let di = state.d[i];
+            let si = state.s[i];
+            let wi = 1.0 / (ui / si + vi / di);
+            if !wi.is_finite() || wi <= 0.0 {
                 return None;
             }
-            for (i, row) in x.chunks_exact(k).enumerate() {
-                let mut xdb = 0.0_f64;
-                for j in 0..k {
-                    xdb += row[j] * d_beta[j];
-                }
-                let ddi = w[i] * (f_vec[i] - xdb);
-                d_d_aff[i] = ddi;
-                d_u_aff[i] = u[i] * (ddi / s[i] - 1.0);
-                d_v_aff[i] = -v[i] * (ddi / d[i] + 1.0);
+            state.w[i] = wi;
+            gap_sum += ui * si + vi * di;
+            p_obj += state.tau * ui + state.one_minus_tau * vi;
+            d_obj += self.y_norm[i] * (di - state.one_minus_tau);
+            for j in 0..k {
+                state.r_a[j] -= row[j] * di;
             }
-            let ap_aff = max_step(&u, &d_u_aff, false)
-                .min(max_step(&v, &d_v_aff, false))
-                .min(1.0);
-            let ad_aff = max_step(&d, &d_d_aff, false)
-                .min(max_step(&s, &d_d_aff, true))
-                .min(1.0);
-            let mut aff_gap = 0.0_f64;
-            for i in 0..n {
-                let un = u[i] + ap_aff * d_u_aff[i];
-                let vn = v[i] + ap_aff * d_v_aff[i];
-                let dn = d[i] + ad_aff * d_d_aff[i];
-                let sn = s[i] - ad_aff * d_d_aff[i];
-                aff_gap += un * sn + vn * dn;
-            }
-            let mu_aff = aff_gap / (2.0 * n as f64);
-            let ratio = if mu > 0.0 {
-                (mu_aff / mu).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let sigma_mu = ratio * ratio * ratio * mu;
+        }
+        let r_dual_norm = state.r_a.iter().fold(0.0_f64, |m, &val| m.max(val.abs()));
+        let mu = gap_sum / (2.0 * n as f64);
+        let rel_gap = (p_obj - d_obj).abs() / (1.0 + p_obj.abs());
+        Some(IterMetrics {
+            r_dual_norm,
+            mu,
+            rel_gap,
+            p_obj,
+            d_obj,
+            iterations,
+        })
+    }
 
-            // Corrector step reusing the same Cholesky factor.
-            rhs.fill(0.0);
-            for (i, row) in x.chunks_exact(k).enumerate() {
-                let mut xb = 0.0_f64;
-                for j in 0..k {
-                    xb += row[j] * beta[j];
-                }
-                // delta_s_aff = -delta_d_aff
-                let cu = sigma_mu + d_u_aff[i] * d_d_aff[i];
-                let cv = sigma_mu - d_v_aff[i] * d_d_aff[i];
-                let fi = (y_n[i] - xb) - cu / s[i] + cv / d[i];
-                f_vec[i] = fi;
-                let wfi = w[i] * fi;
-                for j in 0..k {
-                    rhs[j] += row[j] * wfi;
-                }
-            }
+    fn verify_frisch_newton(
+        &self,
+        state: &FrischNewtonState,
+        rows: &[f64],
+        y: &[f64],
+        intercept: bool,
+        metrics: &IterMetrics,
+    ) -> Option<SolvedQuantile> {
+        let k = self.predictors.len();
+        let dual_a: Vec<f64> = state.d.iter().map(|&di| di - state.one_minus_tau).collect();
+        let mut r_prim_max = 0.0_f64;
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let xb = row_dot(row, &state.beta);
+            r_prim_max = r_prim_max.max((self.y_norm[i] - xb - (state.u[i] - state.v[i])).abs());
+        }
+        self.verify_solution(
+            state.tau,
+            rows,
+            y,
+            intercept,
+            RawQuantileSolution {
+                beta_scaled: &state.beta,
+                dual_a: &dual_a,
+                pos: &state.u,
+                neg: &state.v,
+                r_prim: r_prim_max,
+                r_dual: metrics.r_dual_norm,
+                obj_val: -metrics.d_obj,
+                obj_val_dual: -metrics.p_obj,
+                iterations: metrics.iterations,
+            },
+        )
+        .ok()
+    }
+
+    // Build H = Xᵀ W X and affine RHS = Xᵀ W (y - X beta) - r_a.
+    fn build_normal_matrix(&self, state: &mut FrischNewtonState) {
+        let k = self.predictors.len();
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let wi = state.w[i];
+            let fi = self.y_norm[i] - row_dot(row, &state.beta);
+            state.f_vec[i] = fi;
+            let wfi = wi * fi;
             for j in 0..k {
-                rhs[j] -= r_a[j];
-            }
-            if !factor.solve(&rhs, &mut d_beta) {
-                return None;
-            }
-            for (i, row) in x.chunks_exact(k).enumerate() {
-                let mut xdb = 0.0_f64;
-                for j in 0..k {
-                    xdb += row[j] * d_beta[j];
-                }
-                let ddi = w[i] * (f_vec[i] - xdb);
-                d_d[i] = ddi;
-                let cu = sigma_mu + d_u_aff[i] * d_d_aff[i];
-                let cv = sigma_mu - d_v_aff[i] * d_d_aff[i];
-                d_u[i] = (cu - u[i] * s[i] + u[i] * ddi) / s[i];
-                d_v[i] = (cv - v[i] * d[i] - v[i] * ddi) / d[i];
-            }
-            let ap =
-                (STEP_DAMP * max_step(&u, &d_u, false).min(max_step(&v, &d_v, false))).min(1.0);
-            let ad = (STEP_DAMP * max_step(&d, &d_d, false).min(max_step(&s, &d_d, true))).min(1.0);
-            if !(ap > 0.0 && ad > 0.0 && ap.is_finite() && ad.is_finite()) {
-                return None;
-            }
-            for j in 0..k {
-                beta[j] += ap * d_beta[j];
-            }
-            for i in 0..n {
-                u[i] += ap * d_u[i];
-                v[i] += ap * d_v[i];
-                d[i] += ad * d_d[i];
-                s[i] -= ad * d_d[i];
-                if !(u[i] > 0.0 && v[i] > 0.0 && d[i] > 0.0 && s[i] > 0.0) {
-                    return None;
+                let xij = row[j];
+                state.rhs[j] += xij * wfi;
+                let wxij = wi * xij;
+                for m in 0..=j {
+                    state.h[j * k + m] += wxij * row[m];
                 }
             }
         }
-        None
+        for j in 0..k {
+            state.rhs[j] -= state.r_a[j];
+        }
     }
 
-    fn solve_coefficients(
+    // Compute the Mehrotra affine predictor, centering term, and corrector step
+    // reusing the Cholesky factor of H = Xᵀ W X.
+    fn solve_direction(
+        &self,
+        state: &mut FrischNewtonState,
+        factor: &SymFactor,
+        mu: f64,
+    ) -> Option<()> {
+        let n = self.y_norm.len();
+        let k = self.predictors.len();
+        if !factor.solve(&state.rhs, &mut state.d_beta) {
+            return None;
+        }
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let ddi = state.w[i] * (state.f_vec[i] - row_dot(row, &state.d_beta));
+            state.d_d_aff[i] = ddi;
+            state.d_u_aff[i] = state.u[i] * (ddi / state.s[i] - 1.0);
+            state.d_v_aff[i] = -state.v[i] * (ddi / state.d[i] + 1.0);
+        }
+        let ap_aff = max_step(&state.u, &state.d_u_aff, false)
+            .min(max_step(&state.v, &state.d_v_aff, false))
+            .min(1.0);
+        let ad_aff = max_step(&state.d, &state.d_d_aff, false)
+            .min(max_step(&state.s, &state.d_d_aff, true))
+            .min(1.0);
+        let mut aff_gap = 0.0_f64;
+        for i in 0..n {
+            let un = state.u[i] + ap_aff * state.d_u_aff[i];
+            let vn = state.v[i] + ap_aff * state.d_v_aff[i];
+            let dn = state.d[i] + ad_aff * state.d_d_aff[i];
+            let sn = state.s[i] - ad_aff * state.d_d_aff[i];
+            aff_gap += un * sn + vn * dn;
+        }
+        let mu_aff = aff_gap / (2.0 * n as f64);
+        let ratio = if mu > 0.0 {
+            (mu_aff / mu).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let sigma_mu = ratio * ratio * ratio * mu;
+
+        state.rhs.fill(0.0);
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            // delta_s_aff = -delta_d_aff
+            let cu = sigma_mu + state.d_u_aff[i] * state.d_d_aff[i];
+            let cv = sigma_mu - state.d_v_aff[i] * state.d_d_aff[i];
+            let fi =
+                (self.y_norm[i] - row_dot(row, &state.beta)) - cu / state.s[i] + cv / state.d[i];
+            state.f_vec[i] = fi;
+            let wfi = state.w[i] * fi;
+            for j in 0..k {
+                state.rhs[j] += row[j] * wfi;
+            }
+        }
+        for j in 0..k {
+            state.rhs[j] -= state.r_a[j];
+        }
+        if !factor.solve(&state.rhs, &mut state.d_beta) {
+            return None;
+        }
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            let ddi = state.w[i] * (state.f_vec[i] - row_dot(row, &state.d_beta));
+            state.d_d[i] = ddi;
+            let cu = sigma_mu + state.d_u_aff[i] * state.d_d_aff[i];
+            let cv = sigma_mu - state.d_v_aff[i] * state.d_d_aff[i];
+            state.d_u[i] = (cu - state.u[i] * state.s[i] + state.u[i] * ddi) / state.s[i];
+            state.d_v[i] = (cv - state.v[i] * state.d[i] - state.v[i] * ddi) / state.d[i];
+        }
+        Some(())
+    }
+
+    fn solve_clarabel(
         &self,
         tau: f64,
         rows: &[f64],
         y: &[f64],
         intercept: bool,
     ) -> Result<SolvedQuantile> {
-        if let Some(solved) = self.try_frisch_newton(tau, rows, y, intercept) {
-            return Ok(solved);
-        }
         let n = y.len();
         let k = self.predictors.len();
         let constraints = self.build_clarabel_constraints(n, k);
@@ -712,7 +778,7 @@ impl Problem {
             SupportedConeT::ZeroConeT(k),
             SupportedConeT::NonnegativeConeT(2 * n),
         ];
-        let tol = 1e-11_f64.min(1e-3 * tau.min(1.0 - tau));
+        let tol = clarabel_tolerance(tau);
         let settings = DefaultSettingsBuilder::default()
             .verbose(false)
             .tol_gap_abs(tol)
@@ -728,7 +794,7 @@ impl Problem {
             &cones,
             settings,
         )
-        .map_err(|e| Error::Internal(format!("quantile solver initialization failed: {e}")))?;
+        .map_err(|e| Error::Computation(format!("quantile solver initialization failed: {e}")))?;
         solver.solve();
         let result = &solver.solution;
         if result.status != SolverStatus::Solved
@@ -742,7 +808,7 @@ impl Problem {
             .iter()
             .all(|v| v.is_finite())
         {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "quantile {tau} has no finite optimum ({:?})",
                 result.status
             )));
@@ -765,6 +831,19 @@ impl Problem {
                 iterations: result.iterations,
             },
         )
+    }
+
+    fn solve_coefficients(
+        &self,
+        tau: f64,
+        rows: &[f64],
+        y: &[f64],
+        intercept: bool,
+    ) -> Result<SolvedQuantile> {
+        if let Some(solved) = self.try_frisch_newton(tau, rows, y, intercept) {
+            return Ok(solved);
+        }
+        self.solve_clarabel(tau, rows, y, intercept)
     }
 
     fn solve(&self, tau: f64, rows: &[f64], y: &[f64], fit: &mut QuantileFit) -> Result<()> {
@@ -823,7 +902,12 @@ fn workspace_per_row(k: usize, n_quantiles: usize) -> usize {
         .saturating_add(8usize.saturating_mul(n_quantiles))
 }
 
-fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
+fn prepare_design<'a>(
+    x: &'a [f64],
+    y: &[f64],
+    spec: &QuantileSpec,
+    storage: &'a mut Vec<f64>,
+) -> Result<(usize, usize, usize, &'a [f64])> {
     let n = y.len();
     let width = spec.names.len();
     let k = width + usize::from(spec.intercept);
@@ -833,7 +917,13 @@ fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
         ));
     }
     check_workspace(n.saturating_mul(workspace_per_row(k, spec.quantiles.len())))?;
-    let rows = regression::design(x, n, width, spec.intercept)?;
+    let rows = regression::design::design_into(x, n, width, spec.intercept, storage)?;
+    Ok((n, width, k, rows))
+}
+
+fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
+    let mut storage = Vec::new();
+    let (n, width, k, rows) = prepare_design(x, y, spec, &mut storage)?;
     let mut fit = QuantileFit {
         names: crate::with_intercept_name(&spec.names, spec.intercept),
         intercept: spec.intercept,
@@ -852,9 +942,9 @@ fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
     if width == 0 {
         empirical(y, &mut fit)?;
     } else {
-        let problem = Problem::new(&rows, y, k, spec.intercept)?;
+        let problem = Problem::new(rows, y, k, spec.intercept)?;
         for &tau in &spec.quantiles {
-            problem.solve(tau, &rows, y, &mut fit)?;
+            problem.solve(tau, rows, y, &mut fit)?;
         }
     }
     fit.crossings = crossings(&fit.fitted, &fit)?;
@@ -867,16 +957,7 @@ fn estimate_coefficients(
     spec: &QuantileSpec,
     storage: &mut Vec<f64>,
 ) -> Result<Vec<f64>> {
-    let n = y.len();
-    let width = spec.names.len();
-    let k = width + usize::from(spec.intercept);
-    if k == 0 || n <= k || y.iter().any(|v| !v.is_finite()) {
-        return Err(Error::Validation(
-            "quantile regression needs at least one term and more finite outcomes than coefficients".into(),
-        ));
-    }
-    check_workspace(n.saturating_mul(workspace_per_row(k, spec.quantiles.len())))?;
-    let rows = regression::design::design_into(x, n, width, spec.intercept, storage)?;
+    let (_, width, k, rows) = prepare_design(x, y, spec, storage)?;
     if width == 0 {
         return Ok(empirical_coefficients(y, &spec.quantiles));
     }
@@ -994,5 +1075,80 @@ mod tests {
         for (got, expected) in solved.beta.iter().zip([1.018, 1.972, -0.468]) {
             assert!((got - expected).abs() < 1e-7, "{got} != {expected}");
         }
+    }
+
+    #[test]
+    fn clarabel_matches_r_quantreg_golden_fixture() {
+        #[derive(Deserialize)]
+        struct Suite {
+            cases: Vec<Case>,
+        }
+        #[derive(Deserialize)]
+        struct Case {
+            spec: QuantileSpec,
+            x: Vec<f64>,
+            y: Vec<f64>,
+            coefficients: Vec<Vec<f64>>,
+            fitted: Vec<Vec<f64>>,
+            objectives: Vec<f64>,
+        }
+
+        let suite: Suite =
+            serde_json::from_str(include_str!("../../tests/golden/quantile.json")).unwrap();
+        assert_eq!(suite.cases.len(), 2);
+        for case in suite.cases {
+            let k = case.spec.names.len() + usize::from(case.spec.intercept);
+            let rows = regression::design(
+                &case.x,
+                case.y.len(),
+                case.spec.names.len(),
+                case.spec.intercept,
+            )
+            .unwrap();
+            let problem = Problem::new(&rows, &case.y, k, case.spec.intercept).unwrap();
+            for (j, &tau) in case.spec.quantiles.iter().enumerate() {
+                let solved = problem
+                    .solve_clarabel(tau, &rows, &case.y, case.spec.intercept)
+                    .unwrap();
+                for (&got, &expected) in solved.beta.iter().zip(&case.coefficients[j]) {
+                    assert!(
+                        (got - expected).abs() <= 1e-10 + 1e-8 * expected.abs(),
+                        "beta mismatch at tau={tau}: {got} vs {expected}"
+                    );
+                }
+                for (&got, &expected) in solved.fitted.iter().zip(&case.fitted[j]) {
+                    assert!(
+                        (got - expected).abs() <= 1e-10 + 1e-8 * expected.abs(),
+                        "fitted mismatch at tau={tau}: {got} vs {expected}"
+                    );
+                }
+                let obj = case.objectives[j];
+                assert!(
+                    (solved.loss - obj).abs() <= 1e-10 + 1e-8 * obj.abs(),
+                    "objective mismatch at tau={tau}: {} vs {obj}",
+                    solved.loss
+                );
+                assert!(solved.feasibility <= CHECK_TOLERANCE);
+                assert!(solved.duality_gap < CHECK_TOLERANCE * (1.0 + obj));
+            }
+        }
+    }
+
+    #[test]
+    fn clarabel_tolerance_floors_extreme_tails() {
+        assert_eq!(clarabel_tolerance(0.5), 1e-11);
+        assert!((clarabel_tolerance(1e-9) - 1e-12).abs() <= 1e-26);
+        assert_eq!(clarabel_tolerance(1e-15), 1e-13);
+        assert_eq!(clarabel_tolerance(1.0 - 1e-15), 1e-13);
+    }
+
+    #[test]
+    fn sym_factor_handles_large_two_by_two_diagonals_without_overflow() {
+        let a = [1e160, 0.0, 0.0, 1e160];
+        let b = [2e160, -3e160];
+        let factor = SymFactor::factor(&a, 2).expect("Cholesky handles 1e160 diagonal");
+        let mut out = [0.0; 2];
+        assert!(factor.solve(&b, &mut out));
+        assert_eq!(out, [2.0, -3.0]);
     }
 }

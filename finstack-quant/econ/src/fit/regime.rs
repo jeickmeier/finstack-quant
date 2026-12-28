@@ -1,8 +1,14 @@
 //! Two-state hidden Markov model with stationary initialization.
 
 use crate::optimize::minimize;
-use finstack_quant_core::{Error, Result, math::special_functions::logistic};
-use libm::{exp, log};
+use finstack_quant_core::{
+    Error, Result,
+    math::{
+        elementary::{self, exp, log},
+        special_functions::logistic,
+        summation::neumaier_sum,
+    },
+};
 use std::f64::consts::TAU;
 
 #[derive(Clone, Copy)]
@@ -72,7 +78,8 @@ impl Chain {
         for (t, &v) in y.iter().enumerate() {
             let offset = offsets(t);
             let d = [0, 1].map(|i| {
-                constants[i] - 0.5 * (v - self.means[i] - offset[i]).powi(2) / self.variances[i]
+                constants[i]
+                    - 0.5 * elementary::powi(v - self.means[i] - offset[i], 2) / self.variances[i]
             });
             let high = d[0].max(d[1]);
             let weights = [0, 1].map(|i| prior[i] * exp(d[i] - high));
@@ -122,16 +129,18 @@ impl Chain {
             }
             let counts = self.smooth(&filtered, &mut smoothed);
             for (i, row) in counts.iter().enumerate() {
-                let mass = smoothed.iter().map(|p| p[i]).sum::<f64>();
+                let mass = neumaier_sum(smoothed.iter().map(|p| p[i])).ok()?;
                 if mass < 1.0 {
                     return None;
                 }
-                let mean = y.iter().zip(&smoothed).map(|(v, p)| v * p[i]).sum::<f64>() / mass;
-                let variance = y
-                    .iter()
-                    .zip(&smoothed)
-                    .map(|(v, p)| (v - mean).powi(2) * p[i])
-                    .sum::<f64>()
+                let mean =
+                    neumaier_sum(y.iter().zip(&smoothed).map(|(v, p)| v * p[i])).ok()? / mass;
+                let variance = neumaier_sum(
+                    y.iter()
+                        .zip(&smoothed)
+                        .map(|(v, p)| elementary::powi(v - mean, 2) * p[i]),
+                )
+                .ok()?
                     / mass;
                 self.means[i] = mean;
                 self.variances[i] = variance;
@@ -179,7 +188,7 @@ pub(crate) fn fit_intercept_only(path: &[f64]) -> Result<(Chain, usize)> {
             best = Some((candidate, optimum.iterations));
         }
     }
-    best.ok_or_else(|| Error::Internal("No identified, converged two-state Markov fit".into()))
+    best.ok_or_else(|| Error::Computation("No identified, converged two-state Markov fit".into()))
 }
 
 #[cfg(test)]

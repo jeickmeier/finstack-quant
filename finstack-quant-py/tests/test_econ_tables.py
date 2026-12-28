@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 
+import numpy as np
 import pytest
 
 from finstack_quant import econ
@@ -161,6 +162,63 @@ def test_variance_ratio_and_reversion_tables() -> None:
     assert row["hurst"] == report["hurst"]["exponent"]
 
 
+def test_encompassing_table_projects_adjusted_p_values_verbatim() -> None:
+    # Distinct pre-set adjusted_p_value values verify pure projection without recomputing Holm.
+    empty_sample = {"first_row": 0, "rows": [], "excluded": 0, "tested_depth": None}
+    fit = {
+        "groups": [
+            {
+                "sample": empty_sample,
+                "tests": [
+                    {
+                        "baseline": "a",
+                        "challenger": "other",
+                        "intercept": None,
+                        "slope": None,
+                        "std_error": None,
+                        "p_value": 0.04,
+                        "adjusted_p_value": 0.17,
+                        "unavailable": None,
+                    },
+                    {
+                        "baseline": "b",
+                        "challenger": "other",
+                        "intercept": None,
+                        "slope": None,
+                        "std_error": None,
+                        "p_value": None,
+                        "adjusted_p_value": None,
+                        "unavailable": "no variance",
+                    },
+                ],
+            },
+            {
+                "sample": empty_sample,
+                "tests": [
+                    {
+                        "baseline": "c",
+                        "challenger": "other",
+                        "intercept": None,
+                        "slope": None,
+                        "std_error": None,
+                        "p_value": 0.01,
+                        "adjusted_p_value": 0.09,
+                        "unavailable": None,
+                    },
+                ],
+            },
+        ]
+    }
+    table = econ.encompassing_table(fit).to_pandas()
+    assert table["group"].tolist() == [0, 0, 1]
+    assert table["p_value"].iloc[0] == 0.04
+    assert table["p_value"].isna().tolist() == [False, True, False]
+    assert table["p_value"].iloc[2] == 0.01
+    assert table["adjusted_p_value"].iloc[0] == 0.17
+    assert table["adjusted_p_value"].isna().tolist() == [False, True, False]
+    assert table["adjusted_p_value"].iloc[2] == 0.09
+
+
 def test_signal_and_premia_tables_by_delay() -> None:
     # Outcomes rise one for one with the signal: IC 1, premium 0.01 per unit.
     rows = [
@@ -314,3 +372,482 @@ def test_trial_std_dev_is_zero_for_scaled_copies() -> None:
     assert econ.trial_std_dev(returns) == 0.0
     with pytest.raises(ValueError, match="two trials"):
         econ.trial_std_dev([[0.01], [0.02], [0.03], [0.04]])
+
+
+TABLE_EXPORTS = sorted(name for name in econ.__all__ if name.endswith("_table"))
+
+
+def _example(name: str) -> dict:
+    return json.loads(econ.schema.get(f"{name}.schema.json"))["examples"][0]
+
+
+def test_balance_table_lays_out_balanced_flows() -> None:
+    table = econ.balance_table(_example("balance_fit")).to_pandas()
+    assert table.columns.tolist() == ["sector", "Energy", "Industry", "row_target", "row_residual"]
+    assert len(table) == 2
+    assert table.values.tolist() == [
+        ["Energy", 1.5, 0.5, 2.0, 0.0],
+        ["Industry", 4.5, 1.5, 6.0, 0.0],
+    ]
+
+
+def test_coefficient_table_projects_linear_fit_terms() -> None:
+    fit = _example("linear_fit")
+    fit.update({
+        "names": ["intercept", "x"],
+        "coefficients": [2.0, 1.5],
+        "std_errors": [0.5, 0.25],
+        "statistics": [4.0, 6.0],
+        "p_values": [0.01, 0.001],
+        "lower": [1.0, 1.0],
+        "upper": [3.0, 2.0],
+        "level": 0.95,
+    })
+    table = econ.coefficient_table(fit).to_pandas()
+    assert table.columns.tolist() == [
+        "term",
+        "estimate",
+        "std_error",
+        "statistic",
+        "p_value",
+        "lower",
+        "upper",
+        "level",
+    ]
+    assert len(table) == 2
+    assert table.values.tolist() == [
+        ["intercept", 2.0, 0.5, 4.0, 0.01, 1.0, 3.0, 0.95],
+        ["x", 1.5, 0.25, 6.0, 0.001, 1.0, 2.0, 0.95],
+    ]
+
+
+def test_dynamic_factor_table_unstacks_monthly_release_ids() -> None:
+    fit = _example("dynamic_factor_fit")
+    fit.update({
+        "names": ["orders", "output"],
+        "first_month": 10,
+        "source_ids": ["o-10", None, "o-11", "y-11"],
+    })
+    table = econ.dynamic_factor_table(fit).to_pandas()
+    assert table.columns.tolist() == ["month", "orders", "output"]
+    assert len(table) == 2
+    assert table["month"].tolist() == [10, 11]
+    assert table["orders"].tolist() == ["o-10", "o-11"]
+    assert table["output"].isna().tolist() == [True, False]
+    assert table["output"].iloc[1] == "y-11"
+
+
+def test_explain_forecast_table_stacks_update_and_error_rows() -> None:
+    fit = {
+        "target": "revenue",
+        "period": 4,
+        "decision": 10,
+        "forecast": 9.2,
+        "contributions": [],
+        "update": {
+            "decision": 15,
+            "forecast": 9.7,
+            "change": 0.5,
+            "revisions": 0.1,
+            "news": 0.2,
+            "assumptions": 0.3,
+            "refit": -0.1,
+            "reweight": 0.0,
+            "membership": 0.0,
+        },
+        "error": {
+            "first_day": 20,
+            "first_error": 5.2,
+            "latest_day": None,
+            "latest_error": None,
+            "driver_error": 0.2,
+            "residual_error": 0.3,
+            "unattributed": 4.7,
+            "revision": None,
+        },
+    }
+    table = econ.explain_forecast_table(fit).to_pandas()
+    assert table.columns.tolist() == ["section", "component", "value"]
+    assert len(table) == 13
+    assert table["section"].tolist() == ["update"] * 7 + ["error"] * 6
+    assert table["component"].tolist() == [
+        "change",
+        "revisions",
+        "news",
+        "assumptions",
+        "refit",
+        "reweight",
+        "membership",
+        "first_error",
+        "latest_error",
+        "driver_error",
+        "residual_error",
+        "unattributed",
+        "revision",
+    ]
+    assert table["value"].isna().tolist() == [False] * 8 + [True, False, False, False, True]
+    assert table["value"].dropna().tolist() == [
+        0.5,
+        0.1,
+        0.2,
+        0.3,
+        -0.1,
+        0.0,
+        0.0,
+        5.2,
+        0.2,
+        0.3,
+        4.7,
+    ]
+
+
+def test_joint_metric_table_projects_metrics_and_bounds() -> None:
+    fit = _example("joint_metric_test")
+    fit["metrics"] = [
+        {
+            "name": "alpha",
+            "estimate": 0.02,
+            "null_value": 0.0,
+            "std_error": 0.01,
+            "statistic": 2.0,
+            "p_value": 0.05,
+            "adjusted_p_value": 0.1,
+            "lower": 0.0,
+            "upper": 0.04,
+            "simultaneous_lower": -0.01,
+            "simultaneous_upper": 0.05,
+        },
+        {
+            "name": "beta",
+            "estimate": -0.01,
+            "null_value": 0.0,
+            "std_error": 0.02,
+            "statistic": -0.5,
+            "p_value": 0.6,
+            "adjusted_p_value": 0.6,
+            "lower": None,
+            "upper": 0.03,
+            "simultaneous_lower": None,
+            "simultaneous_upper": 0.04,
+        },
+    ]
+    table = econ.joint_metric_table(fit).to_pandas()
+    assert table.columns.tolist() == [
+        "name",
+        "estimate",
+        "null_value",
+        "std_error",
+        "statistic",
+        "p_value",
+        "adjusted_p_value",
+        "lower",
+        "upper",
+        "simultaneous_lower",
+        "simultaneous_upper",
+    ]
+    assert len(table) == 2
+    assert table["name"].tolist() == ["alpha", "beta"]
+    assert table["estimate"].tolist() == [0.02, -0.01]
+    assert table["null_value"].tolist() == [0.0, 0.0]
+    assert table["std_error"].tolist() == [0.01, 0.02]
+    assert table["statistic"].tolist() == [2.0, -0.5]
+    assert table["p_value"].tolist() == [0.05, 0.6]
+    assert table["adjusted_p_value"].tolist() == [0.1, 0.6]
+    assert table["lower"].isna().tolist() == [False, True]
+    assert table["lower"].iloc[0] == 0.0
+    assert table["upper"].tolist() == [0.04, 0.03]
+    assert table["simultaneous_lower"].isna().tolist() == [False, True]
+    assert table["simultaneous_lower"].iloc[0] == -0.01
+    assert table["simultaneous_upper"].tolist() == [0.05, 0.04]
+
+
+def test_mixed_effects_table_lists_issuer_effects() -> None:
+    table = econ.mixed_effects_table(_example("mixed_effects_fit")).to_pandas()
+    assert table.columns.tolist() == ["issuer", "sector", "count", "weight", "offset"]
+    assert len(table) == 2
+    assert table.values.tolist() == [
+        ["A", "Food", 2, 0.875, -1.75],
+        ["B", "Food", 2, 0.875, 1.75],
+    ]
+
+
+def test_model_confidence_set_table_lists_elimination_steps() -> None:
+    sample = {"first_row": 0, "rows": [], "excluded": 0, "tested_depth": None}
+    fit = {
+        "groups": [
+            {
+                "sample": sample,
+                "retained": ["a", "b"],
+                "unavailable": None,
+                "tests": [
+                    {"statistic": 3.5, "p_value": 0.01, "adjusted_p_value": 0.01, "eliminated": "flat"},
+                    {"statistic": 0.9, "p_value": 0.4, "adjusted_p_value": 0.4, "eliminated": None},
+                ],
+            },
+            {
+                "sample": sample,
+                "retained": ["a"],
+                "unavailable": None,
+                "tests": [
+                    {"statistic": 2.5, "p_value": 0.03, "adjusted_p_value": 0.03, "eliminated": "b"},
+                ],
+            },
+        ]
+    }
+    table = econ.model_confidence_set_table(fit).to_pandas()
+    assert table.columns.tolist() == ["group", "step", "statistic", "p_value", "adjusted_p_value", "eliminated"]
+    assert len(table) == 3
+    assert table["group"].tolist() == [0, 0, 1]
+    assert table["step"].tolist() == [1, 2, 1]
+    assert table["statistic"].tolist() == [3.5, 0.9, 2.5]
+    assert table["p_value"].tolist() == [0.01, 0.4, 0.03]
+    assert table["adjusted_p_value"].tolist() == [0.01, 0.4, 0.03]
+    assert table["eliminated"].isna().tolist() == [False, True, False]
+    assert table["eliminated"].iloc[0] == "flat"
+    assert table["eliminated"].iloc[2] == "b"
+
+
+def test_news_table_lists_release_contributions() -> None:
+    fit = {
+        "prior": 10.0,
+        "revision": 0.25,
+        "news": 0.5,
+        "refit": -0.1,
+        "current": 10.65,
+        "contributions": [
+            {"id": "o-2", "previous_id": "o-1", "surprise": 0.5, "weight": 0.5, "impact": 0.25},
+            {"id": "s-2", "previous_id": None, "surprise": 2.0, "weight": 0.25, "impact": 0.5},
+        ],
+    }
+    table = econ.news_table(fit).to_pandas()
+    assert table.columns.tolist() == ["id", "previous_id", "surprise", "weight", "impact"]
+    assert len(table) == 2
+    assert table["id"].tolist() == ["o-2", "s-2"]
+    assert table["previous_id"].isna().tolist() == [False, True]
+    assert table["previous_id"].iloc[0] == "o-1"
+    assert table["surprise"].tolist() == [0.5, 2.0]
+    assert table["weight"].tolist() == [0.5, 0.25]
+    assert table["impact"].tolist() == [0.25, 0.5]
+
+
+def test_nowcast_table_projects_targets_and_covariance_diag() -> None:
+    fit = _example("nowcast_fit")
+    eq_template = fit["rows"][0]["equations"][0]
+    fit["covariance"] = [0.25, 0.0, 0.0, 0.0]
+    fit["rows"] = [
+        {
+            "period": 8,
+            "target": "output",
+            "observed_id": None,
+            "value": 3.5,
+            "reason": None,
+            "update": None,
+            "update_reason": None,
+            "equations": [
+                {**eq_template, "mask": [True, False, False]},
+                {**eq_template, "mask": [True, True, False]},
+            ],
+        },
+        {
+            "period": 7,
+            "target": "output",
+            "observed_id": "q-7",
+            "value": 2.25,
+            "reason": "closed",
+            "update": None,
+            "update_reason": None,
+            "equations": [],
+        },
+    ]
+    table = econ.nowcast_table(fit).to_pandas()
+    assert table.columns.tolist() == [
+        "period",
+        "target",
+        "value",
+        "observed",
+        "months_observed",
+        "std_error",
+        "reason",
+    ]
+    assert len(table) == 2
+    assert table["period"].tolist() == [8, 7]
+    assert table["target"].tolist() == ["output", "output"]
+    assert table["value"].tolist() == [3.5, 2.25]
+    assert table["observed"].tolist() == [False, True]
+    assert table["months_observed"].isna().tolist() == [False, True]
+    assert table["months_observed"].iloc[0] == 2
+    assert table["std_error"].tolist() == [0.5, 0.0]
+    assert table["reason"].isna().tolist() == [True, False]
+    assert table["reason"].iloc[1] == "closed"
+
+
+def test_pca_table_lists_component_loadings() -> None:
+    fit = _example("pca_fit")
+    fit.update({
+        "names": ["first", "second"],
+        "components": 2,
+        "loadings": [[0.6, -0.8], [0.8, 0.6]],
+    })
+    table = econ.pca_table(fit).to_pandas()
+    assert table.columns.tolist() == ["name", "pc1", "pc2"]
+    assert len(table) == 2
+    assert table.values.tolist() == [
+        ["first", 0.6, -0.8],
+        ["second", 0.8, 0.6],
+    ]
+
+
+def test_penalized_table_lists_penalty_path_and_slopes() -> None:
+    fit = _example("penalized_fit")
+    fit["model"]["names"] = ["x1", "x2"]
+    fit["selected"] = 1
+    fit["path"] = [
+        {
+            "lambda": 1.0,
+            "coefficients": [0.5, 0.0],
+            "intercept": 2.0,
+            "objective": 3.0,
+            "validation_mse": None,
+            "fold_mse": [],
+            "iterations": 1,
+            "kkt_error": 0.0,
+        },
+        {
+            "lambda": 0.2,
+            "coefficients": [1.5, -0.5],
+            "intercept": 1.0,
+            "objective": 1.5,
+            "validation_mse": 0.25,
+            "fold_mse": [0.25],
+            "iterations": 2,
+            "kkt_error": 0.0,
+        },
+    ]
+    table = econ.penalized_table(fit).to_pandas()
+    assert table.columns.tolist() == [
+        "lambda",
+        "selected",
+        "validation_mse",
+        "objective",
+        "intercept",
+        "x1",
+        "x2",
+    ]
+    assert len(table) == 2
+    assert table["lambda"].tolist() == [1.0, 0.2]
+    assert table["selected"].tolist() == [False, True]
+    assert table["validation_mse"].isna().tolist() == [True, False]
+    assert table["validation_mse"].iloc[1] == 0.25
+    assert table["objective"].tolist() == [3.0, 1.5]
+    assert table["intercept"].tolist() == [2.0, 1.0]
+    assert table["x1"].tolist() == [0.5, 1.5]
+    assert table["x2"].tolist() == [0.0, -0.5]
+
+
+def test_signals_table_lists_horizons_and_delays() -> None:
+    fit = _example("evaluate_signals_fit")
+    horizon_template = fit["horizons"][0]
+    delay_template = horizon_template["study"]["delays"][0]
+    stat_template = delay_template["ic"]
+
+    def _stat(mean: float | None, p_value: float | None = None, n_dates: int = 2) -> dict:
+        return {**stat_template, "mean": mean, "p_value": p_value, "n_dates": n_dates}
+
+    fit["horizons"] = [
+        {
+            **horizon_template,
+            "horizon": 1,
+            "study": {
+                **horizon_template["study"],
+                "delays": [
+                    {
+                        **delay_template,
+                        "delay": 0,
+                        "ic": _stat(0.5),
+                        "rank_ic": _stat(0.6),
+                        "quantiles": [_stat(-0.2), _stat(0.0), _stat(0.4)],
+                        "spread": _stat(0.6, 0.04, 3),
+                    },
+                ],
+            },
+        },
+        {
+            **horizon_template,
+            "horizon": 4,
+            "study": {
+                **horizon_template["study"],
+                "delays": [
+                    {
+                        **delay_template,
+                        "delay": 1,
+                        "ic": _stat(None),
+                        "rank_ic": _stat(0.2),
+                        "quantiles": [_stat(-0.1), _stat(0.1)],
+                        "spread": _stat(0.2, None, 2),
+                    },
+                ],
+            },
+        },
+    ]
+    table = econ.signals_table(fit).to_pandas()
+    assert table.columns.tolist() == [
+        "horizon",
+        "delay",
+        "dates",
+        "ic",
+        "rank_ic",
+        "bottom",
+        "top",
+        "spread",
+        "spread_p_value",
+    ]
+    assert len(table) == 2
+    assert table["horizon"].tolist() == [1, 4]
+    assert table["delay"].tolist() == [0, 1]
+    assert table["dates"].tolist() == [3, 2]
+    assert table["ic"].isna().tolist() == [False, True]
+    assert table["ic"].iloc[0] == 0.5
+    assert table["rank_ic"].tolist() == [0.6, 0.2]
+    assert table["bottom"].tolist() == [-0.2, -0.1]
+    assert table["top"].tolist() == [0.4, 0.1]
+    assert table["spread"].tolist() == [0.6, 0.2]
+    assert table["spread_p_value"].isna().tolist() == [False, True]
+    assert table["spread_p_value"].iloc[0] == 0.04
+
+
+def test_table_exports_enumeration_matches_live_surface() -> None:
+    assert len(TABLE_EXPORTS) == 29
+
+
+@pytest.mark.parametrize("name", TABLE_EXPORTS)
+@pytest.mark.parametrize("bad_input", ["{}", [], 1])
+def test_table_exports_reject_non_dict_inputs(name: str, bad_input: object) -> None:
+    with pytest.raises(TypeError):
+        getattr(econ, name)(bad_input)
+
+
+class _HookedMasked(np.ma.MaskedArray):
+    def to_dict(self) -> dict[str, object]:
+        raise AssertionError("to_dict must not run before active-mask rejection")
+
+    def to_json(self) -> str:
+        raise AssertionError("to_json must not run before active-mask rejection")
+
+
+@pytest.mark.parametrize(
+    ("name", "payload_key"),
+    [
+        ("signals_table", "horizons"),
+        ("nowcast_table", "covariance"),
+        ("coefficient_table", "coefficients"),
+        ("quantile_table", "quantiles"),
+    ],
+)
+def test_table_exports_reject_masked_arrays_before_hooks(name: str, payload_key: str) -> None:
+    fn = getattr(econ, name)
+    plain = np.ma.array([1.0, 2.0], mask=[False, True])
+    with pytest.raises(ValueError, match="masked"):
+        fn({payload_key: plain})
+    hooked = np.ma.array([1.0, 2.0], mask=[False, True]).view(_HookedMasked)
+    with pytest.raises(ValueError, match="masked"):
+        fn({payload_key: hooked})

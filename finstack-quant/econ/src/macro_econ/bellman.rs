@@ -5,6 +5,7 @@ use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         stats::exact::{rational, rational_to_f64},
         summation::{NeumaierAccumulator, neumaier_sum},
     },
@@ -172,23 +173,32 @@ impl BellmanSpec {
                     continue;
                 }
                 let index = s * k + a;
+                let map_overflow =
+                    |error| crate::checks::map_core_numeric("Bellman update overflowed", error);
                 let mut score = NeumaierAccumulator::new();
-                score.add(self.rewards[index])?;
+                score.add(self.rewards[index]).map_err(map_overflow)?;
                 for (&p, &v) in self.row(index).iter().zip(values) {
                     // Recover both product errors before the rounded terms
                     // cancel against the starting value.
                     let flow = p * v;
                     let discounted = flow * self.discount;
-                    score.add(discounted)?;
-                    score.add(flow.mul_add(self.discount, -discounted))?;
-                    score.add(p.mul_add(v, -flow) * self.discount)?;
+                    score.add(discounted).map_err(map_overflow)?;
+                    score
+                        .add(flow.mul_add(self.discount, -discounted))
+                        .map_err(map_overflow)?;
+                    score
+                        .add(p.mul_add(v, -flow) * self.discount)
+                        .map_err(map_overflow)?;
                 }
-                let candidate = score.get_total()?;
-                score.add(-values[s])?;
-                let gain = score.get_total()?;
+                let candidate = score.get_total().map_err(map_overflow)?;
+                score.add(-values[s]).map_err(map_overflow)?;
+                let gain = score.get_total().map_err(map_overflow)?;
                 // When the prior value dwarfs both candidates, subtraction
                 // can round distinct gains to the same number.
-                if gain > best_gain || (gain == best_gain && candidate > next[s]) {
+                if gain > best_gain
+                    || (gain.partial_cmp(&best_gain) == Some(std::cmp::Ordering::Equal)
+                        && candidate > next[s])
+                {
                     best_gain = gain;
                     next[s] = candidate;
                     choice = a;
@@ -211,7 +221,7 @@ impl BellmanSpec {
         // First-order product and summation errors are compensated. Allow
         // second-order growth, final rounding and subnormal terms.
         let terms = (3 * values.len() + 2) as f64;
-        8. * (terms * f64::EPSILON).powi(2) * scale
+        8. * elementary::powi(terms * f64::EPSILON, 2) * scale
             + residual * f64::EPSILON
             + terms * f64::from_bits(1)
     }
@@ -249,11 +259,12 @@ impl BellmanSpec {
             }
         }
         if largest > rational(self.tolerance)? {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Bellman residual exceeds the requested tolerance at numerical resolution".into(),
             ));
         }
         rational_to_f64(&largest)
+            .map_err(|err| crate::map_core_numeric("Bellman residual cannot be represented", err))
     }
 
     fn evaluate(&self, policy: &[usize], values: &mut [f64]) -> Result<()> {
@@ -273,7 +284,9 @@ impl BellmanSpec {
             .solve_mut(&mut DVectorViewMut::from_slice(values, n))
             || values.iter().any(|v| !v.is_finite())
         {
-            return Err(Error::Internal("Bellman policy evaluation failed".into()));
+            return Err(Error::Computation(
+                "Bellman policy evaluation failed".into(),
+            ));
         }
         Ok(())
     }
@@ -358,6 +371,7 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
                         residual,
                     });
                 }
+                Err(error @ Error::Internal(_)) => return Err(error),
                 Err(error) if residual <= spec.tolerance => return Err(error),
                 Err(_) => {}
             }
@@ -367,12 +381,12 @@ pub fn bellman(spec: &BellmanSpec) -> Result<BellmanFit> {
             BellmanMethod::PolicyIteration => !changed,
         };
         if stalled {
-            return Err(Error::Internal(format!(
+            return Err(Error::Computation(format!(
                 "Bellman iteration stalled at numerical resolution with absolute residual {residual}"
             )));
         }
     }
-    Err(Error::Internal(format!(
+    Err(Error::Computation(format!(
         "Bellman iteration did not converge within {} iterations",
         spec.max_iterations
     )))

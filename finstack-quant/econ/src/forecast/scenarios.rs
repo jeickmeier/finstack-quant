@@ -360,7 +360,8 @@ fn condition(
             .iter()
             .position(|name| name == &r.driver)
             .ok_or_else(|| Error::Validation("Unknown restricted driver".into()))?;
-        let row = (i64::from(period) - i64::from(base.first)) as usize;
+        let row = usize::try_from(i64::from(period) - i64::from(base.first))
+            .map_err(|_| Error::Validation("Restriction precedes the forecast horizon".into()))?;
         if row >= d / base.names.len() {
             return Err(Error::Validation(
                 "Restriction beyond the forecast horizon".into(),
@@ -421,7 +422,7 @@ fn condition(
             if (path.mean[index] - target).abs() > 1e-10 * scale
                 || path.covariance[index * d + index].sqrt() > 1e-10 * sd
             {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Hard scenario restriction failed numerical verification".into(),
                 ));
             }
@@ -434,7 +435,7 @@ fn condition(
         }
         let residual = path.mean[index] - target;
         if !residual.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Scenario residual is not representable".into(),
             ));
         }

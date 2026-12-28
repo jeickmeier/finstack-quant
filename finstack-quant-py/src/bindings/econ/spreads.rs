@@ -132,7 +132,7 @@ pub(super) fn spread_study<'py>(
 #[pyfunction]
 pub(super) fn variance_ratio_table(
     py: Python<'_>,
-    test: &Bound<'_, PyAny>,
+    test: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,
@@ -146,7 +146,7 @@ pub(super) fn variance_ratio_table(
 #[pyfunction]
 pub(super) fn reversion_table(
     py: Python<'_>,
-    report: &Bound<'_, PyAny>,
+    report: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,

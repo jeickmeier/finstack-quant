@@ -156,7 +156,7 @@ impl Ar1Series {
         }
         let sd = scaled_rms(&self.residuals)?;
         if !sd.is_finite() || sd <= 0.0 {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Unresolved stationary spread dispersion".into(),
             ));
         }
@@ -178,7 +178,7 @@ impl Ar1Series {
             .mul_scaled(ScaledFloat::new(self.scale))
             .to_f64()?;
         if !sd.is_finite() || sd <= 0.0 {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Unresolved stationary spread dispersion".into(),
             ));
         }
@@ -186,12 +186,17 @@ impl Ar1Series {
     }
 }
 
-pub(crate) fn ar1_residuals(y: &[f64], phi: f64) -> Result<Vec<f64>> {
+fn centered_ar1_residuals(y: &[f64], phi: f64) -> Result<(Vec<f64>, f64)> {
     let mut residuals: Vec<_> = y.windows(2).map(|w| (-phi).mul_add(w[0], w[1])).collect();
-    let shift = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
+    let offset = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
     for e in &mut residuals {
-        *e -= shift;
+        *e -= offset;
     }
+    Ok((residuals, offset))
+}
+
+pub(crate) fn ar1_residuals(y: &[f64], phi: f64) -> Result<Vec<f64>> {
+    let (residuals, _) = centered_ar1_residuals(y, phi)?;
     if negligible_residual(&residuals, &y[1..], true) {
         return Err(Error::Validation(
             "AR(1) innovations have negligible variation".into(),
@@ -208,7 +213,7 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
     }
     crate::check_workspace(y.len().saturating_mul(SLOPE_WORKSPACE_PER_PAIR))?;
     let n_obs = y.len() - 1;
-    let (scaled, scale) = crate::scaled_levels(y)?;
+    let (scaled, scale) = crate::scale::scaled_levels(y)?;
     // A distant first level can make distinct responses identical after
     // translation. Fit the original pair so Core centers each axis separately.
     // Only shift innovations, using zero whenever the levels span it.
@@ -224,18 +229,11 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
 
     // Center residuals in origin-shifted coordinates so separate rounded means
     // cannot erase small fluctuations around a large common level.
-    let mut residuals: Vec<_> = shifted
-        .windows(2)
-        .map(|w| (-phi).mul_add(w[0], w[1]))
-        .collect();
-    let offset = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
-    for e in &mut residuals {
-        *e -= offset;
-    }
+    let (residuals, offset) = centered_ar1_residuals(&shifted, phi)?;
     let unscaled_intercept = (1.0 - phi).mul_add(origin, offset);
     let intercept = unscaled_intercept * scale;
     if !intercept.is_finite() || (intercept == 0.0 && unscaled_intercept != 0.0) {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "AR(1) intercept outside floating-point range".into(),
         ));
     }
@@ -243,7 +241,7 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
         let unscaled_center = offset / (1.0 - phi) + origin;
         let center = unscaled_center * scale;
         if !center.is_finite() || (center == 0.0 && unscaled_center != 0.0) {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "AR(1) equilibrium outside floating-point range".into(),
             ));
         }

@@ -4,11 +4,6 @@
       "additionalProperties": false,
       "description": "Models combined on the same target, horizon, update slot and outcome convention.",
       "properties": {
-        "distribution": {
-          "default": false,
-          "description": "Combine full predictive samples by their probability masses. Defaults to false.",
-          "type": "boolean"
-        },
         "method": {
           "$ref": "#/$defs/CombinationMethod",
           "description": "Rule for the point estimate and, when requested, the empirical mixture."
@@ -92,7 +87,6 @@
   "examples": [
     {
       "combination": {
-        "distribution": true,
         "method": "inverse_mse",
         "models": [
           "m1",

@@ -1,10 +1,11 @@
 //! Fixed-parameter linear Gaussian models. Kalman (1960), Joseph covariance
 //! updates and Rauch, Tung & Striebel (1965) fixed-interval smoothing.
 
-use crate::check_workspace;
+use crate::{check_workspace, checks::map_core_numeric};
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         linalg::{
             cholesky_pivoted, cholesky_solve_many, covariance_from_correlation,
             solve_lower_triangular, validate_covariance_matrix,
@@ -291,12 +292,12 @@ struct Moments {
 impl Moments {
     fn checked(mean: DVector<f64>, mut covariance: DMatrix<f64>) -> Result<Self> {
         if !mean.iter().chain(covariance.iter()).all(|v| v.is_finite()) {
-            return Err(Error::Internal("Kalman moments overflowed".into()));
+            return Err(Error::Computation("Kalman moments overflowed".into()));
         }
         // In a rank-deficient projection, separate dot products can put
         // |cov(i,j)| a few ulps past the Cauchy bound. Only reconcile
         // roundoff in computed moments. Input matrices are checked unchanged.
-        let invalid = |error| Error::Internal(format!("Invalid Kalman covariance: {error}"));
+        let invalid = |error| Error::Computation(format!("Invalid Kalman covariance: {error}"));
         for i in 0..mean.len() {
             for j in 0..i {
                 // A product of separately rounded standard deviations can
@@ -339,10 +340,15 @@ fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> Resu
     let projected = weights * &cross;
     let k = weights.ncols();
     let sd = covariance.diagonal().map(f64::sqrt);
-    let cancellation = weights.row_iter().enumerate().any(|(i, row)| {
-        let scale = row.iter().zip(&sd).map(|(w, s)| w.abs() * s).sum::<f64>();
-        scale > 0. && projected[(i, i)] <= f64::EPSILON.sqrt() * k as f64 * scale * scale
-    });
+    let mut cancellation = false;
+    for (i, row) in weights.row_iter().enumerate() {
+        let scale = neumaier_sum(row.iter().zip(&sd).map(|(w, s)| w.abs() * s))
+            .map_err(|err| map_core_numeric("Kalman projection scale sum overflowed", err))?;
+        if scale > 0. && projected[(i, i)] <= f64::EPSILON.sqrt() * k as f64 * scale * scale {
+            cancellation = true;
+            break;
+        }
+    }
     if !cancellation {
         return Ok(Projection {
             cross,
@@ -385,11 +391,11 @@ fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> Resu
                 let term = w * v;
                 magnitude += term.abs();
                 sum.add(term)?;
-                sum.add(libm::fma(w, v, -term))?;
+                sum.add(w.mul_add(v, -term))?;
             }
             let value = sum.get_total()?;
             if !magnitude.is_finite() {
-                return Err(Error::Internal("Unresolved Kalman projection".into()));
+                return Err(Error::Computation("Unresolved Kalman projection".into()));
             }
             if exact || value.abs() > 4. * k as f64 * f64::EPSILON * magnitude {
                 image[(i, j)] = value;
@@ -446,7 +452,7 @@ impl Equation {
                 mean[i] = neumaier_sum(
                     row.iter()
                         .zip(&state.mean)
-                        .flat_map(|(&w, &v)| [w * v, libm::fma(w, v, -(w * v))])
+                        .flat_map(|(&w, &v)| [w * v, w.mul_add(v, -(w * v))])
                         .chain([self.offset[i]]),
                 )?;
             }
@@ -513,7 +519,7 @@ impl Equation {
         });
         normalized.fill_upper_triangle_with_lower_triangle();
         let pivot = cholesky_pivoted(normalized.as_slice(), n)
-            .map_err(|err| Error::Internal(format!("Kalman factorization failed: {err}")))?;
+            .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))?;
         // E.g. standardizing two exact copies with variance two can leave
         // an apparent second pivot of one ulp after the square roots.
         let tolerance = n as f64 * f64::EPSILON;
@@ -576,19 +582,30 @@ impl Equation {
         let Some(residual) = innovation else {
             return Ok((gain, 0.0));
         };
-        let scaled: Vec<_> = order.iter().map(|&i| residual[i] / scale[i]).collect();
-        let mut whitened = vec![0.0; n];
-        solve_lower_triangular(&factor, &scaled, &mut whitened)?;
-        let mut term = NeumaierAccumulator::new();
-        for (i, &value) in whitened.iter().enumerate() {
-            term.add(
-                -0.5 * (libm::log(std::f64::consts::TAU) + value * value)
-                    - libm::log(scale[order[i]])
-                    - libm::log(factor[i * n + i]),
-            )?;
-        }
-        Ok((gain, term.get_total()?))
+        let likelihood = innovation_log_likelihood(&factor, order, scale.as_slice(), residual)?;
+        Ok((gain, likelihood))
     }
+}
+
+fn innovation_log_likelihood(
+    factor: &[f64],
+    order: &[usize],
+    scale: &[f64],
+    residual: &DVector<f64>,
+) -> Result<f64> {
+    let r = order.len();
+    let scaled: Vec<_> = order.iter().map(|&i| residual[i] / scale[i]).collect();
+    let mut whitened = vec![0.0; r];
+    solve_lower_triangular(factor, &scaled, &mut whitened)?;
+    let mut term = NeumaierAccumulator::new();
+    for (i, &value) in whitened.iter().enumerate() {
+        term.add(
+            -0.5 * (elementary::log(std::f64::consts::TAU) + value * value)
+                - elementary::log(scale[order[i]])
+                - elementary::log(factor[i * r + i]),
+        )?;
+    }
+    term.get_total()
 }
 
 fn smooth(fit: &mut KalmanFit, dynamics: &Equation, last_observed: usize) -> Result<()> {
@@ -659,6 +676,20 @@ mod tests {
         for report in [false, true] {
             assert!(filter(&[Some(1.), None, Some(3.)], &spec, Some(&x), report).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn innovation_log_likelihood_uses_rank_stride_when_r_differs_from_n() -> Result<()> {
+        // n = 3, r = 2, pivoted order [2, 0], L = [[1.0, 0.0], [0.6, 0.8]].
+        // scaled = [4.0 / 4.0, 1.6 / 2.0] = [1.0, 0.8] -> whitened = [1.0, 0.25].
+        // Exact total: -ln(2*pi) - 0.5 * (1.0 + 0.0625) - ln(4.0 * 1.0 * 2.0 * 0.8).
+        let factor = [1.0, 0.0, 0.6, 0.8];
+        let order = [2, 0];
+        let scale = [2.0, 10.0, 4.0];
+        let residual = DVector::from_vec(vec![1.6, 999.0, 4.0]);
+        let ll = innovation_log_likelihood(&factor, &order, &scale, &residual)?;
+        assert!((ll - (-4.225425056774972)).abs() < 1e-14, "got {ll}");
         Ok(())
     }
 }

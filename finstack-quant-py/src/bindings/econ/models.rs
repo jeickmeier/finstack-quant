@@ -1,6 +1,6 @@
 //! Principal component, time-series, input-output and equilibrium model adapters.
 
-use super::input::{matrix, model_rows, opt_vector, py_to_serde, vector};
+use super::input::{estimate, matrix, model_rows, opt_vector, py_to_serde, vector};
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::json_bridge::serde_to_py;
 use crate::bindings::pydoc::pydoc;
@@ -108,9 +108,7 @@ pub(super) fn balance<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::BalanceSpec = py_to_serde(py, spec, "BalanceSpec")?;
-    let fit = py.detach(|| econ::balance(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "BalanceSpec", econ::balance)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "bellman")]
@@ -119,9 +117,7 @@ pub(super) fn bellman<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::BellmanSpec = py_to_serde(py, spec, "BellmanSpec")?;
-    let fit = py.detach(|| econ::bellman(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "BellmanSpec", econ::bellman)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "correlogram")]
@@ -145,9 +141,7 @@ pub(super) fn decompose<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::DecompositionSpec = py_to_serde(py, spec, "DecompositionSpec")?;
-    let fit = py.detach(|| econ::decompose(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "DecompositionSpec", econ::decompose)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "kalman")]
@@ -169,9 +163,7 @@ pub(super) fn leontief<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::IoSpec = py_to_serde(py, spec, "IoSpec")?;
-    let fit = py.detach(|| econ::leontief(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "IoSpec", econ::leontief)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "equilibrium")]
@@ -180,9 +172,7 @@ pub(super) fn equilibrium<'py>(
     py: Python<'py>,
     spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let spec: econ::EconomySpec = py_to_serde(py, spec, "EconomySpec")?;
-    let fit = py.detach(|| econ::equilibrium(&spec)).map_err(core_to_py)?;
-    serde_to_py(py, &fit)
+    estimate(py, spec, "EconomySpec", econ::equilibrium)
 }
 
 #[doc = pydoc!("finstack_quant.econ._models", "transform")]
@@ -215,7 +205,7 @@ pub(super) fn inverse_transform(
 #[pyfunction]
 pub(super) fn var_fevd_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "VarFit", econ::VarFit::to_fevd_table)
 }
@@ -224,7 +214,7 @@ pub(super) fn var_fevd_table(
 #[pyfunction]
 pub(super) fn pca_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "PcaFit", econ::PcaFit::to_table)
 }
@@ -233,7 +223,7 @@ pub(super) fn pca_table(
 #[pyfunction]
 pub(super) fn equilibrium_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "EquilibriumFit", econ::EquilibriumFit::to_table)
 }
@@ -242,7 +232,7 @@ pub(super) fn equilibrium_table(
 #[pyfunction]
 pub(super) fn balance_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "BalanceFit", econ::BalanceFit::to_table)
 }

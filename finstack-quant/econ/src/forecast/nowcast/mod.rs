@@ -4,6 +4,8 @@
 
 mod bridge;
 mod factor;
+#[cfg(test)]
+mod tests;
 
 use bridge::{Archive, Slot};
 

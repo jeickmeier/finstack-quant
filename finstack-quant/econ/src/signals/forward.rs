@@ -241,7 +241,7 @@ pub(crate) fn holding_return(
             ));
         };
         window.push(x);
-        if x == -1.0 {
+        if x.total_cmp(&-1.0).is_eq() {
             return Ok((Some(-1.0), None));
         }
     }

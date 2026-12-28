@@ -243,6 +243,12 @@ fn half_life_interval_requires_eight_levels_and_skips_rare_degenerate_draws() {
         replications: 99,
         level: 0.9,
     };
+    // Independent Python PCG64 XSL-RR (seed=7, stream=0, 99 draws, 12 bisection steps)
+    // grid-t bootstrap reference; matches close() 1e-11 relative tolerance.
     let interval = half_life_interval(&sparse, &spec).unwrap();
-    assert!(interval.phi_lower <= interval.phi_upper);
+    close(interval.phi_lower, -1.0);
+    close(interval.phi_upper, -0.970_319_441_568_044_1);
+    close(interval.lower.unwrap(), 23.005_262_180_258_21);
+    assert_eq!(interval.upper, None);
+    assert!(interval.unbounded);
 }
