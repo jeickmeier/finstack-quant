@@ -16,11 +16,15 @@ golden/
 ├── mod.rs                          declares the fixture suites
 ├── calendar_quantlib_tests.rs
 ├── daycount_quantlib_tests.rs
+├── fx_forward_quantlib_tests.rs
+├── fx_quote_units_tests.rs
 ├── schedule_quantlib_tests.rs
 ├── variance_tests.rs
 └── data/
     ├── calendar_quantlib.json      10 cases
     ├── daycount_quantlib.json      37 cases
+    ├── fx_forward_quantlib.json     3 cases (4,160 rows)
+    ├── fx_quote_units.json         cited-formula FX quote units
     ├── schedule_quantlib.json      14 cases
     └── realized_variance.json       4 cases
 ```
@@ -144,6 +148,27 @@ and 28-day tenors, and the Following, Modified Following and Preceding
 conventions. QuantLib forms a long stub only from an explicit `firstDate` or
 `nextToLastDate`; the generator reads those from QuantLib's own short-stub
 schedule of the same leg.
+
+### `fx_forward_quantlib.json` — 3 cases
+
+FX forward value dates, driven by `fx_forward_quantlib_tests.rs` through the
+public `fx_forward_date` (record CORE-CONVENTIONS-011 #7–#10). Regenerate with
+`uv run --no-sync python finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py`.
+The script runs QuantLib's `Calendar.adjust` (natural branch) and `Calendar.advance` with
+`endOfMonth` (business month-end preservation) on `target2`, `target2+usny`
+and a bespoke weekends-plus-closures calendar the test rebuilds. Each row is
+`[spot, tenor, convention, preserve, expected]`. A `null` expected is a result
+the record rejects (closed, not after spot, or a preserved month end outside a
+wholly closed target month); `fx_forward_date` must fail with a validation error.
+The generator's docstring explains the `Unadjusted` preserved rows, where
+QuantLib's `advance` uses the calendar month end.
+
+### `fx_quote_units.json`
+
+FX rate points (`pips * pip_size`) and reciprocals (`1 / rate`), written by
+`scripts/golden/academic/fx_quote_units_reference.py` with exact decimal
+arithmetic, and the inputs record 011 rejects. `fx_quote_units_tests.rs` calls
+`FxPairConvention` and `invert_fx_rate`; results must be within four ulps.
 
 ### `realized_variance.json` — 4 cases
 

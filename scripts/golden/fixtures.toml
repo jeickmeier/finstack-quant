@@ -10,6 +10,12 @@ files = [
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json",
 ]
 
+[cited_formula.fx_quote_units_reference]
+script = "scripts/golden/academic/fx_quote_units_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/fx_quote_units.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [
@@ -34,6 +40,12 @@ files = [
 script = "finstack-quant/core/tests/golden/generate_daycount_quantlib.py"
 files = [
     "finstack-quant/core/tests/golden/data/daycount_quantlib.json",
+]
+
+[external_generator.core_fx_forward_quantlib]
+script = "finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/fx_forward_quantlib.json",
 ]
 
 [external_generator.core_schedule_quantlib]

@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-011: Explicit FX quote metadata and value-date conventions
 
 - Decision status: **Accepted — complete FX quote/date package, 2026-11-07**.
-- Implementation status: **Runtime reconciled 2026-11-13** (status F5): explicit validated `FxPairConvention(base, quote, pip_size)`; `FxQuoteConvention`, `fx_pair_convention`, `fx_spot_date`, `fx_standard_settlement_days` and `add_fx_standard_tenor` removed in Rust, Python and WASM; `fx_forward_date(spot, tenor, bdc, preserve_business_eom, calendar)` implements #7–#10; FX spot/forward/swap/NDF and XCCY calibration own an explicit joint-calendar spot rule (stated lag and calendars, no inference); `with_forward_pips` takes the matching convention. Independent qualification pending.
+- Implementation status: **Runtime reconciled 2026-11-13** (status F5): explicit validated `FxPairConvention(base, quote, pip_size)`; `FxQuoteConvention`, `fx_pair_convention`, `fx_spot_date`, `fx_standard_settlement_days` and `add_fx_standard_tenor` removed in Rust, Python and WASM; `fx_forward_date(spot, tenor, bdc, preserve_business_eom, calendar)` implements #7–#10; FX spot/forward/swap/NDF and XCCY calibration own an explicit joint-calendar spot rule (stated lag and calendars, no inference); `with_forward_pips` takes the matching convention. Forward value dates, quote units and reciprocals independently qualified 2026-12-28 (see [Independent qualification](#independent-qualification-2026-12-28)); product callers and host errors remain.
 - Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent quote/unit/reciprocal/calendar examples passed; production Rust/host tests, pricing and current pair/venue qualification were not executed for this review.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -193,6 +193,41 @@ as the final calendar unless stated otherwise.
 | Natural Following with every date in the target month closed, but a later month open | The 006 roll may reach that later month; the preserved-EOM same-month requirement does not apply to Natural. |
 | A required extra USD final calendar, or one deliberately absent under an adopted product convention | Caller supplies the exact final composite; no currency-label inference adds or removes it. |
 | Invalid calendar ID, missing required data, unrepresentable target or invalid host date | Explicit error through the canonical mapping. |
+
+## Independent qualification, 2026-12-28
+
+The public Rust operations are now checked against two independent references.
+Tests are in [fx_forward_quantlib_tests.rs](../../../../finstack-quant/core/tests/golden/fx_forward_quantlib_tests.rs)
+and [fx_quote_units_tests.rs](../../../../finstack-quant/core/tests/golden/fx_quote_units_tests.rs).
+
+- **Forward value dates (QuantLib 1.44.1).**
+  [fx_forward_quantlib.json](../../../../finstack-quant/core/tests/golden/data/fx_forward_quantlib.json)
+  holds 4,160 rows from [generate_fx_forward_quantlib.py](../../../../finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py).
+  - Natural rows use QuantLib `Calendar.adjust(spot + tenor)`. Preserved rows use `Calendar.advance(..., endOfMonth=True)`, which applies the business month-end test and returns the last business day of the target month.
+  - Each row is a spot on the last or second-to-last business day of a month: 2024–2025 on `target2` (TARGET) and `target2+usny` (joint TARGET and Federal Reserve). It covers tenors 1D, 1W, 1M, 3M and 1Y, all five conventions, and both preservation flags for month and year tenors.
+  - A weekends-only bespoke calendar closes 29–30 September and all of November 2025. On it, a preserved month end lands on 26 September and a Natural Following roll crosses the closed month into December.
+  - `fx_forward_date` returns QuantLib's date on every admitted row. It also fails with a validation error on every row #10 rejects: 292 rows that are closed, not after spot, or a preserved month end QuantLib moves out of a wholly closed target month.
+  - The rows include the record's August 29/28 examples: September 29 natural, September 30 preserved, and September 26 under the bespoke closures.
+  - With `Unadjusted`, QuantLib's `advance` tests the calendar month end, which #9 removes. Those rows are built from the same QuantLib calls (`isEndOfMonth`, `endOfMonth`) that `advance` uses for the other conventions.
+- **Admission and limits.** On built-in calendars, the test checks that each of these fails:
+  - a preserved 1D or 1W tenor;
+  - a closed spot (25 December on `target2`), which is not pre-rolled;
+  - a `jpto` target past its 2150 coverage, which reports the uncovered date;
+  - a 1D tenor from `Date::MAX`.
+- **Quote units and reciprocals (cited formula).**
+  [fx_quote_units.json](../../../../finstack-quant/core/tests/golden/data/fx_quote_units.json) is written by
+  [fx_quote_units_reference.py](../../../../scripts/golden/academic/fx_quote_units_reference.py). It uses exact decimal arithmetic on #1–#4, the CME quotation convention and Clark (2011, ch. 1).
+  - Five rate-point cases include EUR/USD +50 pips at 0.0001 = 0.005 and a negative USD/JPY case. The supplied order is preserved. Each result is within four ulps of the exact value.
+  - Five reciprocals include 1/150.
+  - Same-currency and non-positive or non-finite pip sizes are rejected with validation errors, as are non-finite or overflowing rate points.
+  - `invert_fx_rate` gives a validation error for zero, a negative rate, and 5e-324, whose reciprocal overflows. It gives `InputError::NonFiniteValue` for NaN and infinity.
+
+Remaining:
+
+- `fx_forward_date` has no Python or WASM binding, so its host errors cannot be checked there. Host errors for `FxPairConvention` and `invert_fx_rate` are asserted by existing host tests (`test_core_parity.py`, `test_error_kinds.py`, `core_namespace.test.mjs`) but have no independent fixture.
+- The product callers (FX spot/forward/swap/NDF, XCCY) and their spot-lag policies are not checked against a current pair, product or venue source.
+- The ANZ and EBS PDFs are cited, not pinned.
+- Calendars other than `target2`, `usny` and the bespoke closures are not covered by the QuantLib rows.
 
 ## Observed algorithm: quotation and pip conventions
 

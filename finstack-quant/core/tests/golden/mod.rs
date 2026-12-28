@@ -9,9 +9,13 @@
 //!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
 //! - `daycount_quantlib_tests`: QuantLib parity tests for day count conventions
 //! - `calendar_quantlib_tests`: QuantLib parity tests for holiday calendars
+//! - `fx_forward_quantlib_tests`: QuantLib parity tests for FX forward value dates
+//! - `fx_quote_units_tests`: cited-formula tests for FX pips and reciprocals
 //! - `schedule_quantlib_tests`: QuantLib parity tests for coupon schedule generation
 
 mod calendar_quantlib_tests;
 mod daycount_quantlib_tests;
+mod fx_forward_quantlib_tests;
+mod fx_quote_units_tests;
 mod schedule_quantlib_tests;
 mod variance_tests;
