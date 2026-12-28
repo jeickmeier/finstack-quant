@@ -4,7 +4,7 @@
 //! market instruments using the Levenberg-Marquardt optimizer.
 
 use crate::CalibrationReport;
-use crate::api::schema::ParametricCurveParams;
+use crate::api::schema::{ParametricCurveParams, ParametricTauBounds, ParametricTauRange};
 use crate::build::RatesBuildCtx;
 use crate::build::prepared::{PreparedQuote, prepare_rate_quotes};
 use crate::config::CalibrationConfig;
@@ -31,14 +31,63 @@ pub(crate) struct ParametricCurveTargetParams {
     pub(crate) curve_id: CurveId,
     /// NS or NSS variant.
     pub(crate) variant: NsVariant,
-    /// Optional initial parameter guesses.
+    /// Required initial parameter seed.
     pub(crate) initial_params: NelsonSiegelModel,
+    /// Explicit decay-horizon bounds matching `variant`.
+    pub(crate) tau_bounds: ParametricTauBounds,
     /// Residual normalization notional (used to scale PV residuals to per-unit notional).
     ///
     /// Calibration tolerances are interpreted in **per-notional** residual units, so
     /// a realistic notional can be used for instrument construction without making
     /// solver tolerances unrealistically tight in absolute currency terms.
     pub(crate) residual_notional: f64,
+}
+
+pub(crate) fn validate_fit_controls(params: &ParametricCurveParams) -> Result<()> {
+    if params.initial_params.variant() != params.model {
+        return Err(finstack_quant_core::Error::Validation(
+            "Parametric model variant must match the initial parameter seed".into(),
+        ));
+    }
+
+    let parameter_values = params.initial_params.to_params_vec();
+    let (tau_ranges, tau_offset): (Vec<ParametricTauRange>, usize) =
+        match (&params.model, &params.tau_bounds) {
+            (NsVariant::Ns, ParametricTauBounds::Ns { tau }) => (vec![*tau], 3),
+            (NsVariant::Nss, ParametricTauBounds::Nss { tau1, tau2 }) => {
+                if !(tau1.upper < tau2.lower || tau2.upper < tau1.lower) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "NSS tau1 and tau2 bounds must be finite and non-overlapping".into(),
+                    ));
+                }
+                (vec![*tau1, *tau2], 4)
+            }
+            _ => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Parametric tau bounds variant must match the selected model".into(),
+                ));
+            }
+        };
+
+    for (index, range) in tau_ranges.iter().enumerate() {
+        if !range.lower.is_finite()
+            || !range.upper.is_finite()
+            || range.lower <= 0.0
+            || range.lower >= range.upper
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Parametric tau range {index} must have finite bounds with 0 < lower < upper"
+            )));
+        }
+        let seed = parameter_values[tau_offset + index];
+        if !seed.is_finite() || seed < range.lower || seed > range.upper {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Parametric tau seed {seed} is outside its configured range [{}, {}]",
+                range.lower, range.upper
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Calibration target for parametric (NS/NSS) curves.
@@ -62,29 +111,16 @@ impl ParametricCurveTarget {
     /// Clamp NS/NSS parameters to feasible region. Used by both solver-curve and
     /// final-curve builders so the reported curve matches what was priced.
     fn clamp_params(&self, params: &[f64]) -> Vec<f64> {
-        const TAU_LO: f64 = 0.01;
-        const TAU_HI: f64 = 30.0;
-        const TAU_MIN_SEPARATION: f64 = 0.01;
         let mut p = params.to_vec();
-        match self.params.variant {
-            NsVariant::Ns => {
-                if p.len() == 4 {
-                    p[3] = p[3].clamp(TAU_LO, TAU_HI);
-                }
+        match self.params.tau_bounds {
+            ParametricTauBounds::Ns { tau } if p.len() == 4 => {
+                p[3] = p[3].clamp(tau.lower, tau.upper);
             }
-            NsVariant::Nss => {
-                if p.len() == 6 {
-                    p[4] = p[4].clamp(TAU_LO, TAU_HI);
-                    p[5] = p[5].clamp(TAU_LO, TAU_HI);
-                    if (p[4] - p[5]).abs() < TAU_MIN_SEPARATION {
-                        // Push tau2 above tau1, but stay inside [TAU_LO, TAU_HI].
-                        p[5] = (p[4] + 0.5).min(TAU_HI);
-                        if (p[4] - p[5]).abs() < TAU_MIN_SEPARATION {
-                            p[4] = (p[5] - 0.5).max(TAU_LO);
-                        }
-                    }
-                }
+            ParametricTauBounds::Nss { tau1, tau2 } if p.len() == 6 => {
+                p[4] = p[4].clamp(tau1.lower, tau1.upper);
+                p[5] = p[5].clamp(tau2.lower, tau2.upper);
             }
+            _ => {}
         }
         p
     }
@@ -96,6 +132,7 @@ impl ParametricCurveTarget {
         context: &MarketContext,
         global_config: &CalibrationConfig,
     ) -> Result<(ParametricCurve, CalibrationReport)> {
+        validate_fit_controls(schema_params)?;
         let residual_notional: f64 = 1_000_000.0;
         let discount_id = &schema_params.curve_id;
         let projection = schema_params.forward_curve_id.as_ref();
@@ -150,21 +187,14 @@ impl ParametricCurveTarget {
             }
         }
 
-        let initial_params = schema_params.initial_params.clone().map_or_else(
-            || match schema_params.model {
-                NsVariant::Ns => NelsonSiegelModel::ns(0.03, -0.02, 0.01, 1.5),
-                NsVariant::Nss => NelsonSiegelModel::nss(0.03, -0.02, 0.01, 0.01, 1.5, 5.0),
-            },
-            Ok,
-        )?;
-
         let config = global_config.clone();
         let target = Self::new(
             ParametricCurveTargetParams {
                 base_date: schema_params.base_date,
                 curve_id: schema_params.curve_id.clone(),
                 variant: schema_params.model,
-                initial_params,
+                initial_params: schema_params.initial_params.clone(),
+                tau_bounds: schema_params.tau_bounds,
                 residual_notional,
             },
             context.clone(),
@@ -236,16 +266,139 @@ impl GlobalSolveTarget for ParametricCurveTarget {
     }
 
     fn lower_bounds(&self) -> Option<Vec<f64>> {
-        Some(match self.params.variant {
-            NsVariant::Ns => vec![-2.0, -2.0, -2.0, 0.01],
-            NsVariant::Nss => vec![-2.0, -2.0, -2.0, -2.0, 0.01, 0.01],
-        })
+        let mut bounds = match self.params.variant {
+            NsVariant::Ns => vec![-2.0, -2.0, -2.0],
+            NsVariant::Nss => vec![-2.0, -2.0, -2.0, -2.0],
+        };
+        match self.params.tau_bounds {
+            ParametricTauBounds::Ns { tau } => bounds.push(tau.lower),
+            ParametricTauBounds::Nss { tau1, tau2 } => {
+                bounds.push(tau1.lower);
+                bounds.push(tau2.lower);
+            }
+        }
+        Some(bounds)
     }
 
     fn upper_bounds(&self) -> Option<Vec<f64>> {
-        Some(match self.params.variant {
-            NsVariant::Ns => vec![2.0, 2.0, 2.0, 30.0],
-            NsVariant::Nss => vec![2.0, 2.0, 2.0, 2.0, 30.0, 30.0],
-        })
+        let mut bounds = match self.params.variant {
+            NsVariant::Ns => vec![2.0, 2.0, 2.0],
+            NsVariant::Nss => vec![2.0, 2.0, 2.0, 2.0],
+        };
+        match self.params.tau_bounds {
+            ParametricTauBounds::Ns { tau } => bounds.push(tau.upper),
+            ParametricTauBounds::Nss { tau1, tau2 } => {
+                bounds.push(tau1.upper);
+                bounds.push(tau2.upper);
+            }
+        }
+        Some(bounds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ParametricCurveTarget, ParametricCurveTargetParams, ParametricTauBounds,
+        ParametricTauRange, validate_fit_controls,
+    };
+    use crate::api::schema::ParametricCurveParams;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, NsVariant};
+    use finstack_quant_core::types::CurveId;
+    use time::Month;
+
+    fn nss_params(tau1: ParametricTauRange, tau2: ParametricTauRange) -> ParametricCurveParams {
+        ParametricCurveParams {
+            currency: Currency::USD,
+            forward_curve_id: None,
+            curve_id: CurveId::new("USD-NS"),
+            base_date: Date::from_calendar_date(2025, Month::January, 2).expect("base date"),
+            model: NsVariant::Nss,
+            initial_params: NelsonSiegelModel::nss(0.03, -0.02, 0.01, 0.01, 0.05, 0.5)
+                .expect("valid NSS seed"),
+            tau_bounds: ParametricTauBounds::Nss { tau1, tau2 },
+        }
+    }
+
+    #[test]
+    fn nss_controls_require_disjoint_bounds_containing_each_seed() {
+        let valid = nss_params(
+            ParametricTauRange {
+                lower: 0.01,
+                upper: 0.1,
+            },
+            ParametricTauRange {
+                lower: 0.11,
+                upper: 1.0,
+            },
+        );
+        assert!(validate_fit_controls(&valid).is_ok());
+
+        let overlapping = nss_params(
+            ParametricTauRange {
+                lower: 0.01,
+                upper: 0.2,
+            },
+            ParametricTauRange {
+                lower: 0.15,
+                upper: 1.0,
+            },
+        );
+        assert!(
+            validate_fit_controls(&overlapping)
+                .expect_err("overlapping NSS ranges are invalid")
+                .to_string()
+                .contains("non-overlapping")
+        );
+
+        let excludes_seed = nss_params(
+            ParametricTauRange {
+                lower: 0.01,
+                upper: 0.04,
+            },
+            ParametricTauRange {
+                lower: 0.11,
+                upper: 1.0,
+            },
+        );
+        assert!(
+            validate_fit_controls(&excludes_seed)
+                .expect_err("seed outside bounds is invalid")
+                .to_string()
+                .contains("outside its configured range")
+        );
+    }
+
+    #[test]
+    fn nss_candidate_uses_the_elected_non_overlapping_decay_ranges() {
+        let target = ParametricCurveTarget::new(
+            ParametricCurveTargetParams {
+                base_date: Date::from_calendar_date(2025, Month::January, 2)
+                    .expect("valid base date"),
+                curve_id: CurveId::new("USD-NS"),
+                variant: NsVariant::Nss,
+                initial_params: NelsonSiegelModel::nss(0.03, -0.02, 0.01, 0.01, 1.5, 5.0)
+                    .expect("valid NSS seed"),
+                tau_bounds: ParametricTauBounds::Nss {
+                    tau1: ParametricTauRange {
+                        lower: 0.01,
+                        upper: 3.0,
+                    },
+                    tau2: ParametricTauRange {
+                        lower: 3.01,
+                        upper: 30.0,
+                    },
+                },
+                residual_notional: 1_000_000.0,
+            },
+            MarketContext::new(),
+        );
+
+        let candidate = target.clamp_params(&[0.03, -0.02, 0.01, 0.01, 1.5, 1.5]);
+        assert_eq!(candidate[4], 1.5);
+        assert_eq!(candidate[5], 3.01);
     }
 }

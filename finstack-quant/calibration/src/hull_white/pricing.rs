@@ -142,12 +142,10 @@ pub(crate) fn scheduled_cap_floor_implied_normal_vol(
     BrentSolver::new(1e-14, 100)?.solve_in_bracket(residual, 0.0, hi)
 }
 
-/// Caplet periods `(t_start, t_end, accrual)` for a spot-start cap quote.
+/// Full synthetic caplet grid `(t_start, t_end, accrual)`.
 ///
-/// The first (spot-start) caplet is **excluded**: its rate fixes at `t = 0`,
-/// so it carries no optionality, and standard market cap quotes exclude it.
-/// Both the market (Bachelier) and model (HW1F) legs use this iterator, so
-/// the convention is applied consistently to both sides of the calibration.
+/// The quote's first-coupon convention is applied once when preparing the
+/// schedule, so this grid retains the period beginning at time zero.
 pub(super) fn cap_floor_periods(
     maturity: f64,
     frequency: SwapFrequency,
@@ -156,7 +154,7 @@ pub(super) fn cap_floor_periods(
         .round()
         .max(1.0) as usize;
     let accrual = maturity / periods as f64;
-    (1..periods).map(move |idx| {
+    (0..periods).map(move |idx| {
         let start = idx as f64 * accrual;
         let end = (idx + 1) as f64 * accrual;
         (start, end, accrual)

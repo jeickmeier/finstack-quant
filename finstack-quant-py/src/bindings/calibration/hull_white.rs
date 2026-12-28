@@ -68,17 +68,27 @@ pub struct PyCapFloorQuote {
 impl PyCapFloorQuote {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration.hull_white", "CapFloorQuote.__init__")]
     #[new]
-    #[pyo3(text_signature = "(maturity, strike, volatility, is_cap, is_normal_vol)")]
+    #[pyo3(
+        text_signature = "(maturity, strike, volatility, is_cap, include_first_coupon, is_normal_vol)"
+    )]
     fn new(
         maturity: f64,
         strike: f64,
         volatility: f64,
         is_cap: bool,
+        include_first_coupon: bool,
         is_normal_vol: bool,
     ) -> PyResult<Self> {
-        CapFloorQuote::new(maturity, strike, volatility, is_cap, is_normal_vol)
-            .map(|inner| Self { inner })
-            .map_err(core_to_py)
+        CapFloorQuote::new(
+            maturity,
+            strike,
+            volatility,
+            is_cap,
+            include_first_coupon,
+            is_normal_vol,
+        )
+        .map(|inner| Self { inner })
+        .map_err(core_to_py)
     }
 }
 
@@ -87,6 +97,7 @@ py_getters!(PyCapFloorQuote("CapFloorQuote", module = "finstack_quant.calibratio
     strike -> f64 = s.inner.strike;
     volatility -> f64 = s.inner.volatility;
     is_cap -> bool = s.inner.is_cap;
+    include_first_coupon -> bool = s.inner.include_first_coupon;
     is_normal_vol -> bool = s.inner.is_normal_vol;
 });
 

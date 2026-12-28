@@ -60,7 +60,7 @@
     },
     {
       "id": "CALIBRATION-FRAMEWORK-012",
-      "title": "Weighted Levenberg–Marquardt and bound projection",
+      "title": "Weighted Levenberg\u2013Marquardt and bound projection",
       "path": "12-weighted-global-solve.md"
     },
     {
@@ -90,7 +90,7 @@
     },
     {
       "id": "CALIBRATION-FRAMEWORK-018",
-      "title": "Dated Hull–White quote preparation and persisted output",
+      "title": "Dated Hull\u2013White quote preparation and persisted output",
       "path": "18-hull-white-market-adapter.md"
     },
     {
@@ -127,7 +127,7 @@
         "CALIBRATION-FRAMEWORK-001"
       ],
       "reason": "Quote validation, step-map defaults and typed authoring precedence",
-      "sha256": "dcf6ae68c53fbf59835042c039c51a89daa918bbebf40df4be6efbb6d415b22b"
+      "sha256": "c6d7779bf7d0dbabba4b8b30ad5f966502e31468669e38be3fddd2740ae02681"
     },
     {
       "path": "finstack-quant/calibration/src/api/context_builder.rs",
@@ -197,7 +197,7 @@
       "sha256": "43b002a54afcbbbafcc3e81c16ac032b183a1c86894094c93bd74cbfae9e3ff4"
     },
     {
-      "path": "finstack-quant/calibration/src/api/schema.rs",
+      "path": "finstack-quant/calibration/src/api/schema/envelope.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-FRAMEWORK-001",
@@ -207,7 +207,25 @@
         "CALIBRATION-FRAMEWORK-018"
       ],
       "reason": "Strict versioned envelopes, step defaults, validation handoff and nested result market loading",
-      "sha256": "9c047b70348300626cefc67a72bac21a649bb3a13e8c13c813984131ed9ba7af"
+      "sha256": "1f98ceba35571e09e897cc1143818b881ba2c0d839030ad011df41fa3a6589a8"
+    },
+    {
+      "path": "finstack-quant/calibration/src/api/schema/mod.rs",
+      "classification": "support",
+      "records": [
+        "CALIBRATION-FRAMEWORK-001"
+      ],
+      "reason": "Schema module declarations and public contract type exports",
+      "sha256": "17cb01410173691e7ccfc521d5f8c0b27e2814985ad2b2e0740d509fae8d57c9"
+    },
+    {
+      "path": "finstack-quant/calibration/src/api/schema/steps.rs",
+      "classification": "support",
+      "records": [
+        "CALIBRATION-FRAMEWORK-001"
+      ],
+      "reason": "Strict persisted step parameter types, including required parametric model seeds and tau bounds",
+      "sha256": "1bc75f9bd409d9c190eb8eed114c395316a0e6f84fe949d856dc38b0f17179c3"
     },
     {
       "path": "finstack-quant/calibration/src/api/validate.rs",
@@ -262,7 +280,25 @@
       "sha256": "cc681b966e8f6257d65ab9f410b1bb23b5999fa33b8afde0e25d26c176939005"
     },
     {
-      "path": "finstack-quant/calibration/src/build/helpers.rs",
+      "path": "finstack-quant/calibration/src/build/cds.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-007"
+      ],
+      "reason": "CDS quote convention, accrual start, maturity and instrument construction",
+      "sha256": "61be06608e58e153d258c340d8c090d1da49f10c1c3cd9fa7bde4ac8e156a297"
+    },
+    {
+      "path": "finstack-quant/calibration/src/build/cds_tranche.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-008"
+      ],
+      "reason": "Tranche notional, date regime, schedule and instrument construction",
+      "sha256": "67edf188ac85e1d9f03d495def6db5c5dcb28656338014b932ef3ed6427415f3"
+    },
+    {
+      "path": "finstack-quant/calibration/src/build/spot_date.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-FRAMEWORK-004",
@@ -272,7 +308,7 @@
         "CALIBRATION-FRAMEWORK-008",
         "CALIBRATION-FRAMEWORK-009"
       ],
-      "reason": "Calendar, tenor/date and maturity resolution shared by quote builders",
+      "reason": "Calendar-qualified settlement-date calculation shared by quote builders",
       "sha256": "36a5a1ec7107b628c7dd16b188c3496265db01a978215274c66fac8f549a4b92"
     },
     {
@@ -354,13 +390,13 @@
       "sha256": "ebd4c5a0b8973bdb21123054023e1afc30596506a81a2a2d87801da711579ca6"
     },
     {
-      "path": "finstack-quant/calibration/src/build/xccy.rs",
+      "path": "finstack-quant/calibration/src/build/xccy/builder.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-FRAMEWORK-009"
       ],
       "reason": "Cross-currency convention lookup, maturity adjustment and basis-spread leg selection",
-      "sha256": "56c9a389e30a6674937479d6b8c78fadc2e0119a5fa1002dbf6fb60e3e039241"
+      "sha256": "d5a533560f2eadeb3ed3c1b3affeb51392c2e8efc7dd5aa735318cabf4997811"
     },
     {
       "path": "finstack-quant/calibration/src/config.rs",
@@ -384,13 +420,13 @@
       "sha256": "43efab69bfd09a67c956449ed988d4a9c291a37c3ff78a40fb7b9f0b82099e4f"
     },
     {
-      "path": "finstack-quant/calibration/src/json_schema.rs",
+      "path": "finstack-quant/calibration/src/schema.rs",
       "classification": "support",
       "records": [
         "CALIBRATION-FRAMEWORK-001"
       ],
       "reason": "Schema artifact catalogue and illustrative envelope generation",
-      "sha256": "b3fe8efebad3be0ff2839b0c2c88e06270a6b9d61a88a17ab21de80d126afaaf"
+      "sha256": "046cedb741672d8bcf36302a55085899839bbafc32316a525e8706dedc87feb3"
     },
     {
       "path": "finstack-quant/calibration/src/lib.rs",
@@ -446,15 +482,44 @@
       "sha256": "36eea59e9f77fac52d033d3851ba810e49b0ae2a9d082757629457f9975af8f0"
     },
     {
-      "path": "finstack-quant/calibration/src/recalibration/rates.rs",
+      "path": "finstack-quant/calibration/src/recalibration/rates/discount.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-019",
+        "CALIBRATION-FRAMEWORK-023"
+      ],
+      "reason": "Discount quote reconstruction, source-factor verification, curve overlay and recalibration-cache identity",
+      "sha256": "e43ce5cf610477c924e5b21e14a4112dec1d178e6841818e868e8b9e0df5d0eb"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/rates/forward_ois.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-FRAMEWORK-019",
         "CALIBRATION-FRAMEWORK-020",
         "CALIBRATION-FRAMEWORK-023"
       ],
-      "reason": "Approximate tenor shocks, source-grid overlays, OIS linkage, clock conversion and cache identity",
-      "sha256": "5760edf2c6b434a0791a3fc33d4ba2b0262141efb9e50c269b8737fd1deb9288"
+      "reason": "Forward quote shocks, linked single-curve OIS replay, clock conversion and cached market reconstruction",
+      "sha256": "20eb63dcc535aba4eca1fdcb16cb7be47022ea4ad37c324b1f21ef84056f1cc4"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/rates/short_rate.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-019",
+        "CALIBRATION-FRAMEWORK-023"
+      ],
+      "reason": "Short-rate quote shocks and dependent curve reconstruction",
+      "sha256": "8ac4d0912720700e89693725cdac29a2b0ffe8fbaa224debd48b119ea69c2f6c"
+    },
+    {
+      "path": "finstack-quant/calibration/src/recalibration/rates/short_strip.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-019"
+      ],
+      "reason": "Joint short-cash and forward quote fit for short-rate replay",
+      "sha256": "ef17a0659b449295ad36f64a111f3a1db7cc40672748c9706127640b52a6c04f"
     },
     {
       "path": "finstack-quant/calibration/src/recalibration/tests/rates_review.rs",
@@ -498,23 +563,31 @@
       "sha256": "7db2635b778da6b0da725765ed5f508786aa5bb1a42fc1ff4b473eda3faf3c8a"
     },
     {
-      "path": "finstack-quant/calibration/src/solver/global.rs",
+      "path": "finstack-quant/calibration/src/solver/global/diagnostics.rs",
       "classification": "algorithm",
       "records": [
-        "CALIBRATION-FRAMEWORK-012",
         "CALIBRATION-FRAMEWORK-015"
       ],
-      "reason": "Weighted least squares, bound clamps, analytical/numerical Jacobians, final acceptance and diagnostics",
-      "sha256": "6e23dd847523a577ee20f65bc258c3cf5b71c075803f869fb57086e07e350afe"
+      "reason": "Global-solver Jacobian conditioning and sensitivity diagnostics",
+      "sha256": "f0a84fb139f470df29aacab86280c94769226f85895138335f1f6b1e22ce8e1b"
     },
     {
-      "path": "finstack-quant/calibration/src/solver/helpers.rs",
+      "path": "finstack-quant/calibration/src/solver/global/optimize.rs",
+      "classification": "algorithm",
+      "records": [
+        "CALIBRATION-FRAMEWORK-012"
+      ],
+      "reason": "Weighted least squares, bound handling, Jacobians, final candidate gates and fit reporting",
+      "sha256": "259a24061bae8b611e1a652e6e608f43bc26dff813b57066606e04c874c1ccc3"
+    },
+    {
+      "path": "finstack-quant/calibration/src/solver/bracketing/bracket.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-FRAMEWORK-011"
       ],
       "reason": "Bounds-clipped exponential scans, custom scalar refinements and minimum-absolute-residual search",
-      "sha256": "a9cb9450adb1508907ce7fb81cdbde0b1cf63c959213feeccb9f66278b89460c"
+      "sha256": "511168e445d6e37d5dbc6483c1793d4bfdd1704296f84637d72322b50578ab8f"
     },
     {
       "path": "finstack-quant/calibration/src/solver/multi_start.rs",
@@ -536,14 +609,14 @@
       "sha256": "8372b049389d5e26ee4569e5a057cdb4b13e48e35db3a8256c54dc261fabfb9d"
     },
     {
-      "path": "finstack-quant/calibration/src/solver.rs",
+      "path": "finstack-quant/calibration/src/solver/mod.rs",
       "classification": "support",
       "records": [
         "CALIBRATION-FRAMEWORK-010",
         "CALIBRATION-FRAMEWORK-012"
       ],
       "reason": "Shared solver module declarations and exports",
-      "sha256": "8484615a6e15511ad93edd8322a6096d55b526b19cb703adb695af6361142117"
+      "sha256": "b333b5889d02e4284511a98259c94471dd002909899d853dae7a7098bdc0652a"
     },
     {
       "path": "finstack-quant/calibration/src/step_runtime.rs",
@@ -556,17 +629,7 @@
         "CALIBRATION-FRAMEWORK-018"
       ],
       "reason": "Thirteen target runtime dispatches, prepared quotes, post-fit validation, model adaptation and outputs",
-      "sha256": "ccde312ff0ef93e7c5190a7d701e588542dadd03eb3c1ac1939ab146661ef749"
-    },
-    {
-      "path": "finstack-quant/calibration/src/test_support.rs",
-      "classification": "test",
-      "records": [
-        "CALIBRATION-FRAMEWORK-001",
-        "CALIBRATION-FRAMEWORK-003"
-      ],
-      "reason": "Shared test-only flat-market and envelope fixtures",
-      "sha256": "00a74a8ca8d71c84aa5abec4e849ce736676f44722042c19941c87999942f219"
+      "sha256": "31d6ca62ce251891ba3058f936d36da519b58bb3eca89b15bba69279edc0e42b"
     },
     {
       "path": "finstack-quant/calibration/src/validation/config.rs",
@@ -615,7 +678,7 @@
         "CALIBRATION-FRAMEWORK-018"
       ],
       "reason": "Runtime typed dependency, base-date, quote convention and model-prerequisite checks",
-      "sha256": "1df483b33a83bafbe30c251250b7b6ed3185ac876e6c9ec8d33bb4d8176a72e5"
+      "sha256": "1af56c2b6574edae4c8db7c6e0bd28a10bc22617cfa29cfbcc441ecea61db4b9"
     },
     {
       "path": "finstack-quant/calibration/src/validation/surfaces.rs",

@@ -1,7 +1,7 @@
 # CALIBRATION-FRAMEWORK-016: Sampled curve shape, plausibility and bounds
 
 - Decision status: **Accepted 2026-11-15 — complete structural, coverage, economic-check and publication package**.
-- Implementation status: **Observed.** Reconciliation to the accepted package is pending.
+- Implementation status: **Observed.** No default hazard cap is configured; the generic negative-rate switch and other differences from the accepted package remain.
 - Validation status: **Independent curve examples verified.** Production evaluator, calibration, replay and host qualification remain pending.
 - Audit date: **2026-11-05**; source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` (see [scope and coverage](README.md)).
 
@@ -116,13 +116,13 @@
 - Inflation: positive CPI on 0–20y grid; annualized growth `(CPI(t)/CPI(0))^(1/t)−1` on 1–10y grid; one-year forward ratio `CPI(t+1)/CPI(t)−1` on 1–30y grid. These are growth/plausibility checks, not literal CPI monotonicity.
 - Base correlation: enforce matching vector lengths, nondecreasing correlation across stored detachments within tolerance when arbitrage enabled, and values in [0,1]. The separate monotonicity method is a no-op. Nondecreasing base correlation alone does not prove nonnegative tranche losses or spreads.
 
-Defaults: forward range [-0.01,0.50], tolerance1e-10, max hazard0.50, annual CPI growth[-0.10,0.50], forward inflation[-0.20,0.50], max vol5, negative rates disabled. Recovery consistency tolerance1e-12 and minimum LGD for hazard guess1e-6 are separate controls. See `points.rs` for exact grids.
+Defaults: forward range `[-0.01,0.50]`, tolerance `1e-10`, no default hazard cap (`max_hazard_rate=None`), annual CPI growth `[-0.10,0.50]`, forward inflation `[-0.20,0.50]`, maximum volatility `5`, and negative rates disabled. `RateBounds.max_rate=0.50` is a calibration search bound, not a hazard-validation cap; `ValidationConfig.max_forward_rate=0.50` is the separate sampled forward/zero-rate bound. Recovery consistency tolerance `1e-12` and minimum LGD for hazard guesses `1e-6` are separate controls. See `points.rs` for exact grids.
 
 ## Observed selection, limitations and alternatives
 
 Discount/forward/hazard/inflation/base-correlation and XCCY discount outputs use the runtime validator; target-local checks may add constraints. Parametric outputs are not passed through this generic trait by runtime. Warn adds one warning without changing validation status; Error marks failure for the engine gate. Direct trait submethods do not themselves all validate config.
 
-Most grids omit arbitrary interior extrema, and forward/hazard/inflation probes can extrapolate beyond supplied support. Several scalar comparisons do not explicitly reject NaN, relying on the curve builder/evaluator invariant; discount no-arbitrage skips invalid DF pairs. Search hazard cap10 versus validator cap0.5 and currency-specific rate bounds versus default negative-rate prohibition are intentionally separate implemented policies, not one consistent permitted domain.
+Most grids omit arbitrary interior extrema, and forward/hazard/inflation probes can extrapolate beyond supplied support. Several scalar comparisons do not explicitly reject NaN, relying on the curve builder/evaluator invariant; discount no-arbitrage skips invalid DF pairs. Search hazard cap 10 and an explicitly configured optional validation cap are separate; neither is the `RateBounds` rate-search bound. Currency-specific rate bounds and the default negative-rate prohibition remain separate policies, not one consistent permitted domain.
 
 Analytic segment checks or adaptive dense extrema searches would provide stronger coverage but require interpolation-specific contracts.
 

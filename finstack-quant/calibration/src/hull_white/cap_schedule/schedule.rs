@@ -32,7 +32,7 @@ pub(crate) struct CapletSchedule {
 
 /// Contractual live term-index coupons underlying one flat cap/floor quote.
 ///
-/// The already-fixed first coupon is excluded, as in market cap quotes.
+/// Periods are prepared with the quote's explicit first-coupon convention.
 /// Periods must be ordered and non-overlapping; the final accrual-period end
 /// must equal the associated quote's maturity on the model clock.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,8 +42,12 @@ pub(crate) struct CapFloorSchedule {
 }
 
 impl CapFloorSchedule {
-    pub(crate) fn synthetic(maturity: f64, frequency: SwapFrequency) -> Self {
-        Self {
+    pub(crate) fn synthetic(
+        maturity: f64,
+        frequency: SwapFrequency,
+        include_first_coupon: bool,
+    ) -> Self {
+        let mut schedule = Self {
             periods: cap_floor_periods(maturity, frequency)
                 .map(|(start_time, end_time, accrual)| CapletSchedule {
                     fixing_time: start_time,
@@ -56,13 +60,21 @@ impl CapFloorSchedule {
                     accrual,
                 })
                 .collect(),
+        };
+        schedule.apply_first_coupon_convention(include_first_coupon);
+        schedule
+    }
+
+    fn apply_first_coupon_convention(&mut self, include_first_coupon: bool) {
+        if !include_first_coupon && !self.periods.is_empty() {
+            self.periods.remove(0);
         }
     }
 
     fn validate(&self, maturity: f64) -> Result<()> {
         if self.periods.is_empty() {
             return Err(Error::Validation(
-                "cap/floor schedule has no live caplets after excluding the spot-start caplet"
+                "cap/floor schedule has no live caplets after applying the first-coupon convention"
                     .into(),
             ));
         }
@@ -135,8 +147,18 @@ pub(crate) fn prepare_cap_floor_schedules(
         .enumerate()
         .map(|(index, quote)| {
             let schedule = schedules.map_or_else(
-                || CapFloorSchedule::synthetic(quote.maturity, frequency),
-                |schedules| schedules[index].clone(),
+                || {
+                    CapFloorSchedule::synthetic(
+                        quote.maturity,
+                        frequency,
+                        quote.include_first_coupon,
+                    )
+                },
+                |schedules| {
+                    let mut schedule = schedules[index].clone();
+                    schedule.apply_first_coupon_convention(quote.include_first_coupon);
+                    schedule
+                },
             );
             schedule.validate(quote.maturity).map_err(|error| {
                 Error::Validation(format!(

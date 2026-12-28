@@ -1268,16 +1268,8 @@
               "description": "Independent index projection for swaps. When absent, eligible overnight\nobservations project from the fitted discount factors."
             },
             "initial_params": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/NelsonSiegelModel"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Optional initial parameter guesses."
+              "$ref": "#/$defs/NelsonSiegelModel",
+              "description": "Required finite seed model whose variant must match `model`."
             },
             "kind": {
               "const": "parametric",
@@ -1285,7 +1277,11 @@
             },
             "model": {
               "$ref": "#/$defs/NsVariant",
-              "description": "Nelson-Siegel variant (NS or NSS). Authoring defaults to NS."
+              "description": "Explicit Nelson-Siegel variant (NS or NSS)."
+            },
+            "tau_bounds": {
+              "$ref": "#/$defs/ParametricTauBounds",
+              "description": "Required positive decay ranges; use `Ns` with one range or `Nss` with\ntwo strictly non-overlapping ranges in either orientation."
             }
           },
           "required": [
@@ -1293,7 +1289,9 @@
             "currency",
             "curve_id",
             "base_date",
-            "model"
+            "model",
+            "initial_params",
+            "tau_bounds"
           ],
           "type": "object"
         }
@@ -3270,6 +3268,10 @@
                       "$ref": "#/$defs/QuoteId",
                       "description": "Unique identifier for the quote."
                     },
+                    "include_first_coupon": {
+                      "description": "Whether the quote convention includes the first contractual coupon.",
+                      "type": "boolean"
+                    },
                     "is_cap": {
                       "description": "`true` for cap, `false` for floor.",
                       "type": "boolean"
@@ -3295,7 +3297,8 @@
                     "strike",
                     "vol",
                     "quote_type",
-                    "is_cap"
+                    "is_cap",
+                    "include_first_coupon"
                   ],
                   "type": "object"
                 }
@@ -4007,6 +4010,75 @@
       "required": [
         "index_id",
         "projection_curve_id"
+      ],
+      "type": "object"
+    },
+    "ParametricTauBounds": {
+      "description": "Explicit decay-horizon ranges matching the selected parametric model.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One decay horizon for Nelson-Siegel.",
+          "properties": {
+            "tau": {
+              "$ref": "#/$defs/ParametricTauRange",
+              "description": "Range for `tau`."
+            },
+            "variant": {
+              "const": "ns",
+              "type": "string"
+            }
+          },
+          "required": [
+            "variant",
+            "tau"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two separately bounded, non-overlapping decay horizons for NSS.",
+          "properties": {
+            "tau1": {
+              "$ref": "#/$defs/ParametricTauRange",
+              "description": "Range for `tau1`, retaining the first-hump parameter label."
+            },
+            "tau2": {
+              "$ref": "#/$defs/ParametricTauRange",
+              "description": "Range for `tau2`, retaining the second-hump parameter label."
+            },
+            "variant": {
+              "const": "nss",
+              "type": "string"
+            }
+          },
+          "required": [
+            "variant",
+            "tau1",
+            "tau2"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ParametricTauRange": {
+      "additionalProperties": false,
+      "description": "Finite source-clock year interval for one NS/NSS decay horizon.",
+      "properties": {
+        "lower": {
+          "description": "Inclusive lower decay horizon in source-clock years; must be positive.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Inclusive upper decay horizon in source-clock years; must exceed `lower`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
       ],
       "type": "object"
     },

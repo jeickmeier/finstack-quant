@@ -1092,7 +1092,14 @@
     "strike",
     "vol_surface_id"
   ],
-  "CapFloorQuote": ["is_cap", "is_normal_vol", "maturity", "strike", "volatility"],
+  "CapFloorQuote": [
+    "include_first_coupon",
+    "is_cap",
+    "is_normal_vol",
+    "maturity",
+    "strike",
+    "volatility"
+  ],
   "CapFloorVolType": [],
   "CapitalFxPolicy": [],
   "CapitalStructureAdjustment": [
@@ -6589,8 +6596,11 @@
     "curve_id",
     "forward_curve_id",
     "initial_params",
-    "model"
+    "model",
+    "tau_bounds"
   ],
+  "ParametricTauBounds": ["variant"],
+  "ParametricTauRange": ["lower", "upper"],
   "PartialCalibrationStepFields": [],
   "PathDataset": [
     "as_of",

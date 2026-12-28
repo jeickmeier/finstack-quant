@@ -1134,7 +1134,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 247867
+            "bytes": 250357
           },
           {
             "path": "schemas/calibration/1/calibration_result.schema.json",
@@ -1162,7 +1162,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/hull_white_cap_floor_quote.schema.json",
             "type_name": "CapFloorQuote",
             "kind": "component",
-            "bytes": 1442
+            "bytes": 1660
           },
           {
             "path": "schemas/calibration/1/hull_white_piecewise_sigma_calibration_config.schema.json",
@@ -1183,7 +1183,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
             "type_name": "StepParams",
             "kind": "component",
-            "bytes": 63627
+            "bytes": 65864
           },
           {
             "path": "schemas/market/1/cds_quote.schema.json",
@@ -1225,7 +1225,7 @@
             "$id": "https://finstack_quant.dev/schemas/market/1/vol_quote.schema.json",
             "type_name": "VolQuote",
             "kind": "component",
-            "bytes": 8047
+            "bytes": 8268
           },
           {
             "path": "schemas/market/1/xccy_quote.schema.json",
@@ -1300,6 +1300,8 @@
           "NelsonSiegelModel",
           "NsVariant",
           "OvernightProjection",
+          "ParametricTauBounds",
+          "ParametricTauRange",
           "PiecewiseConstantCurve",
           "PiecewiseLinearAdjustment",
           "Pillar",
@@ -6246,7 +6248,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 247867
+            "bytes": 250357
           },
           {
             "domain": "calibration",
@@ -6278,7 +6280,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/hull_white_cap_floor_quote.schema.json",
             "type_name": "CapFloorQuote",
             "kind": "component",
-            "bytes": 1442
+            "bytes": 1660
           },
           {
             "domain": "calibration",
@@ -6302,7 +6304,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
             "type_name": "StepParams",
             "kind": "component",
-            "bytes": 63627
+            "bytes": 65864
           },
           {
             "domain": "calibration",
@@ -6350,7 +6352,7 @@
             "$id": "https://finstack_quant.dev/schemas/market/1/vol_quote.schema.json",
             "type_name": "VolQuote",
             "kind": "component",
-            "bytes": 8047
+            "bytes": 8268
           },
           {
             "domain": "calibration",

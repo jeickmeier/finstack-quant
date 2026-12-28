@@ -169,7 +169,7 @@
         "CALIBRATION-TARGETS-001"
       ],
       "reason": "Volatility/strike/date domain and quote-type contract.",
-      "sha256": "fc3037fc46abe4728c0f20af7ba5544a9a65f5ae305b3531ca4ae202eb7e2818"
+      "sha256": "0654b99b710e5d302b34cbd5f119815410a096687e122e1a7ada87de92e0e635"
     },
     {
       "path": "finstack-quant/calibration/src/quotes/xccy.rs",
@@ -237,7 +237,7 @@
         "CALIBRATION-TARGETS-006"
       ],
       "reason": "Month-lag reference anchors, observed-base precedence, CPI seeds/bounds and swap residuals.",
-      "sha256": "7bb0d39861c4fca9950ae5b3b31b4def564c47bf7652e6e7f0724c13adeba194"
+      "sha256": "165e7f45f0100949bae23f9b2a81992c6d4250f8bc2a3129bb76648eefd1e09c"
     },
     {
       "path": "finstack-quant/calibration/src/targets/mod.rs",
@@ -252,8 +252,8 @@
       "records": [
         "CALIBRATION-TARGETS-008"
       ],
-      "reason": "NS/NSS seeds/bounds/decay repair, daily exact-date adapter and global PV objective.",
-      "sha256": "01ba5863154635486ca839528b697f4f9f50674684aacc101fb44751573798aa"
+      "reason": "Required NS/NSS model seed and tau-bound validation, per-step solver bounds, daily exact-date adapter and global PV objective.",
+      "sha256": "bebee40fcb84c03acd50b06e02a46b1e0da66d2c58af660492df0c772b0898b3"
     },
     {
       "path": "finstack-quant/calibration/src/targets/rate_recipe.rs",
@@ -284,25 +284,27 @@
       "sha256": "6b5996a29446411f9a8a083539b6d4f1b77cc313fa17750db254cb3fd836f26c"
     },
     {
-      "path": "finstack-quant/calibration/src/targets/swaption.rs",
+      "path": "finstack-quant/calibration/src/targets/swaption/target.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-TARGETS-013",
         "CALIBRATION-TARGETS-014"
       ],
-      "reason": "Quote coordinates/schedules/forwards, SABR buckets, parameter interpolation/fallback and delivered-cube residuals; runtime after early test-only import inspected.",
-      "sha256": "abd35702b6aa6d47748fdc6898163c3519e27168f18d8330218699c19c3cfe85"
+      "reason": "SABR bucket calibration, volatility-budget conversion, parameter interpolation and delivered-cube acceptance.",
+      "sha256": "f7040a6740749fb653c97c55a7576d4470d459a5484a2bc00410118badb89509"
     },
     {
-      "path": "finstack-quant/calibration/src/targets/util.rs",
+      "path": "finstack-quant/calibration/src/targets/setup.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-TARGETS-002",
         "CALIBRATION-TARGETS-009",
-        "CALIBRATION-TARGETS-010"
+        "CALIBRATION-TARGETS-010",
+        "CALIBRATION-TARGETS-011",
+        "CALIBRATION-TARGETS-014"
       ],
-      "reason": "Rate preparation/clock selection, objective weights, knot sorting, equity carry, published residuals and total-variance interpolation.",
-      "sha256": "b53086bdb4b9434570ef56e11bba9bd23004b22fc364d13001d5c9ed1373ca7c"
+      "reason": "Shared quote preparation, equity-forward resolution, residual helpers, volatility-tolerance conversion and total-variance interpolation.",
+      "sha256": "d6200a0fbd1c49b52dae3f25d897d52c7eff4b98f7f8378050bf0b3d11b1dc10"
     },
     {
       "path": "finstack-quant/calibration/src/targets/vol.rs",
@@ -312,7 +314,7 @@
         "CALIBRATION-TARGETS-011"
       ],
       "reason": "Equity SABR slice selection, controls, total-variance materialization and artifact acceptance.",
-      "sha256": "3d10d4373215989c38544d859e70ff7e15713ebd9b7541b9c2c1cf663f4d7181"
+      "sha256": "abfc7596129d0c63e4217969b7e7a529553dc07cee5baeeab8ea8946d48c14c6"
     },
     {
       "path": "finstack-quant/calibration/src/targets/xccy_basis.rs",
@@ -321,7 +323,7 @@
         "CALIBRATION-TARGETS-007"
       ],
       "reason": "Merged foreign-curve bootstrap, spot precedence, solver/final policies and derived zero-spread byproduct.",
-      "sha256": "12d7d8f6ef6dcf7493697d79fa3391bec03f5a2e4082d9cd37a6fac96fbc3ad4"
+      "sha256": "4519b60d4127b0a1e7ab03797587d36f0a1b93a74c592b5fbd952066ef5d38d4"
     }
   ]
 }

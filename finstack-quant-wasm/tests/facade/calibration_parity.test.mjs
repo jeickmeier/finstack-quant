@@ -192,15 +192,22 @@ test('volQuoteSwaptionVol defaults the convention in Rust and requires the quote
 
 test('volQuoteCapFloorVol builds the Python VolQuote.cap_floor_vol object', () => {
   assert.deepEqual(
-    plain(calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', false)),
+    plain(
+      calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', false, false)
+    ),
     GOLDEN.quotes.cap_floor_vol
   );
   assert.equal(
-    calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal').cap_floor_vol
+    calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', false).cap_floor_vol
       .is_cap,
     true
   );
-  assert.throws(() => calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072));
+  assert.equal(
+    calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal', true).cap_floor_vol
+      .include_first_coupon,
+    true
+  );
+  assert.throws(() => calibration.volQuoteCapFloorVol('CF', '2027-05-08', 0.04, 0.0072, 'normal'));
 });
 
 test('rateBoundsForCurrency and rateBoundsEmergingMarkets return the Rust bounds', () => {
@@ -320,7 +327,24 @@ const STEPS = {
       fx_spot: 1.1,
       domestic_discount_id: 'USD-OIS',
     }),
-  parametric: () => calibration.calibrationStep('USD-NS', { kind: 'parametric', ...RATES }),
+  parametric: () =>
+    calibration.calibrationStep('USD-NS', {
+      kind: 'parametric',
+      ...RATES,
+      curve_id: 'USD-NS',
+      model: 'ns',
+      initial_params: {
+        variant: 'ns',
+        beta0: 0.03,
+        beta1: -0.02,
+        beta2: 0.01,
+        tau: 1.5,
+      },
+      tau_bounds: {
+        variant: 'ns',
+        tau: { lower: 0.01, upper: 30.0 },
+      },
+    }),
 };
 
 for (const [name, build] of Object.entries(STEPS)) {

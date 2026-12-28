@@ -661,6 +661,7 @@ class VolQuote(_FactoryOnly):
         strike: float,
         vol: float,
         quote_type: Literal["black_lognormal", "shifted_black_lognormal", "normal"],
+        include_first_coupon: bool,
         is_cap: bool | None = None,
     ) -> VolQuote:
         """Build a cap or floor volatility quote.
@@ -679,6 +680,10 @@ class VolQuote(_FactoryOnly):
             ``"normal"`` (Bachelier; ``vol`` is an absolute rate volatility) or
             ``"black_lognormal"`` (Black; ``vol`` is a relative volatility).
             Required: it decides the unit of ``vol``, so there is no default.
+        include_first_coupon : bool
+            Whether the quoted strip includes its first contractual coupon.
+            An included coupon must have a qualified positive fixing horizon;
+            a fixing at time zero is rejected during schedule preparation.
         is_cap : bool, optional
             True for a cap, False for a floor. ``None`` uses the Rust authoring
             default ``VolQuote::DEFAULT_IS_CAP`` (a cap).
@@ -697,7 +702,7 @@ class VolQuote(_FactoryOnly):
         Examples:
         --------
         >>> from finstack_quant.calibration import VolQuote
-        >>> VolQuote.cap_floor_vol("c1", "2031-01-15", 0.04, 0.0090, "normal").type
+        >>> VolQuote.cap_floor_vol("c1", "2031-01-15", 0.04, 0.0090, "normal", False).type
         'cap_floor_vol'
 
         """

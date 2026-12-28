@@ -35,7 +35,7 @@
     },
     {
       "id": "CALIBRATION-RATE-MODELS-007",
-      "title": "Fixed-κ cap/floor price least squares by segmented golden-section search",
+      "title": "Fixed-\u03ba cap/floor price least squares by segmented golden-section search",
       "path": "07-fixed-kappa-cap-fit.md"
     },
     {
@@ -60,16 +60,16 @@
         "CALIBRATION-RATE-MODELS-008"
       ],
       "reason": "Scalar cap branch selection, quote validation, SSE/golden search, report diagnostics and sequential last-fixing sigma bootstrap.",
-      "sha256": "e14686323369e996e01eaadda5d2c0f17af5dc524204630b72ac9aa735526f98"
+      "sha256": "6a50169ef82dd8e24cae6d5c3aad2feabc94939a815a97d5e8df5583f2cbd93f"
     },
     {
-      "path": "finstack-quant/calibration/src/hull_white/cap_schedule.rs",
+      "path": "finstack-quant/calibration/src/hull_white/cap_schedule/schedule.rs",
       "classification": "algorithm",
       "records": [
         "CALIBRATION-RATE-MODELS-002"
       ],
-      "reason": "Synthetic coupon generation, schedule alignment and financially material fixing/accrual/payment validation.",
-      "sha256": "1beb775a8e7ab4b49ce645ad0dd54df85dff1a0777cb32415dea4cb814ebdd10"
+      "reason": "Synthetic and supplied coupon schedules, explicit first-coupon treatment, maturity alignment and fixing/accrual/payment validation.",
+      "sha256": "c223d77960ddaea38433dbe340662495a116e5f09a43ee1ec4365d967f74aaed"
     },
     {
       "path": "finstack-quant/calibration/src/hull_white/cap_schedule/tests.rs",
@@ -80,7 +80,7 @@
         "CALIBRATION-RATE-MODELS-008"
       ],
       "reason": "Dedicated schedule, accrual/payment/fixing, sorting, early-payment and production-kernel repricing tests.",
-      "sha256": "b78135418f86dea8393ca42e6289d459446169bbcfc5a336df4f44036fd3ebaf"
+      "sha256": "f2d9b0e42134cc48c8e242ca35cb2989bc0919f1912a057a79bf876344c5d6f1"
     },
     {
       "path": "finstack-quant/calibration/src/hull_white/contractual_swaption.rs",
@@ -98,7 +98,7 @@
         "CALIBRATION-RATE-MODELS-001"
       ],
       "reason": "Direct curve normalization, model-clock adaptation, missing-projection default and synthetic schedule entry selection.",
-      "sha256": "46564ba37f1f46d20f63101c2c57f634249b9ba2dfb1f64f6be4239fede2dbde"
+      "sha256": "ceb8f75da49266f7f5959a0d5cfde09c1a0faaffc8b34af7ee3e9240c3ed5547"
     },
     {
       "path": "finstack-quant/calibration/src/hull_white/mod.rs",
@@ -116,7 +116,7 @@
         "CALIBRATION-RATE-MODELS-002"
       ],
       "reason": "Bachelier cap market prices/vegas, simple forwards, scheduled HW summation, cap quote inversion and synthetic periods.",
-      "sha256": "292df4496540a81c430116c61b3d2ca824d2bb1abbf9a98a2575bf9babd038b8"
+      "sha256": "94c14ead8c3c48efbd0e07638e6d155b1849fca55d82329998080c23bc1bb36d"
     },
     {
       "path": "finstack-quant/calibration/src/hull_white/quotes.rs",
@@ -126,7 +126,7 @@
         "CALIBRATION-RATE-MODELS-003"
       ],
       "reason": "Validated quote deserialization, ATM/Normal-only domain, schedule financial contracts and frequency/config defaults.",
-      "sha256": "e8b216016dfcdb9602b0beee6fd2387bf4ce354ac5492aa78692c1a17267d26b"
+      "sha256": "2c9ec9636f00d99bc2b1e9e296407a645150305586d96d2391fd05f3110e38e7"
     },
     {
       "path": "finstack-quant/calibration/src/hull_white/swaption.rs",
@@ -161,7 +161,7 @@
         "CALIBRATION-RATE-MODELS-008"
       ],
       "reason": "Dedicated scalar/piecewise fitting, parameter/domain, quote error, formula/parity, recovery and fallback regressions.",
-      "sha256": "e1db1b56bb0d47bbae4db4152f21b6ec9015f109e525e062c460551455ad6c42"
+      "sha256": "01f059af292396cf1e62bc13fb7e926528bd4a48828bc1b3bda8259e81a47d6a"
     },
     {
       "path": "finstack-quant/calibration/src/lmm.rs",

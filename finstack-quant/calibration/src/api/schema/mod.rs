@@ -21,7 +21,7 @@ pub use envelope::{
 };
 pub use steps::{
     DiscountCurveParams, ForwardCurveParams, HazardCurveParams, InflationCurveParams,
-    ParametricCurveParams, StepParams, XccyBasisParams,
+    ParametricCurveParams, ParametricTauBounds, ParametricTauRange, StepParams, XccyBasisParams,
 };
 pub use surface_steps::{
     BaseCorrelationParams, CapFloorHullWhiteStepParams, FittedExpiryExtrapolation,

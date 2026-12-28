@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
-      "bytes": 247867,
+      "bytes": 250357,
       "kind": "input",
       "path": "schemas/calibration/1/calibration.schema.json",
       "summary": "Build a market from quotes: a calibration plan, flat market data, and any pre-built curves or surfaces.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/hull_white_cap_floor_quote.schema.json",
-      "bytes": 1442,
+      "bytes": 1660,
       "kind": "component",
       "path": "schemas/calibration/1/hull_white_cap_floor_quote.schema.json",
       "summary": "Cap or floor volatility quote in year fractions for the direct Hull-White calibrators.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/calibration/1/step_params.schema.json",
-      "bytes": 63627,
+      "bytes": 65864,
       "kind": "component",
       "path": "schemas/calibration/1/step_params.schema.json",
       "summary": "Kind-tagged parameters of one calibration step, flattened into `CalibrationStep`.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/market/1/vol_quote.schema.json",
-      "bytes": 8047,
+      "bytes": 8268,
       "kind": "component",
       "path": "schemas/market/1/vol_quote.schema.json",
       "summary": "Option, swaption or cap/floor volatility quote.",

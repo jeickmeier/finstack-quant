@@ -463,6 +463,10 @@ class CapFloorQuoteDict(TypedDict):
     Cap or floor volatility quote in year fractions for the direct Hull-White calibrators.
     """
 
+    include_first_coupon: bool
+    """
+    Whether the quote convention includes the first contractual coupon.
+    """
     is_cap: bool
     """
     `true` for a cap, `false` for a floor.
@@ -1041,6 +1045,20 @@ NsVariant: TypeAlias = Literal["ns", "nss"]
 """
 Nelson-Siegel model variant selector.
 """
+
+class ParametricTauRange(TypedDict):
+    """
+    Finite source-clock year interval for one NS/NSS decay horizon.
+    """
+
+    lower: float
+    """
+    Inclusive lower decay horizon in source-clock years; must be positive.
+    """
+    upper: float
+    """
+    Inclusive upper decay horizon in source-clock years; must exceed `lower`.
+    """
 
 class PillarTenor(TypedDict):
     """
@@ -2398,38 +2416,6 @@ class StepParamsXccyBasis(TypedDict):
     Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
     """
 
-class StepParamsParametric(TypedDict):
-    """
-    Parametric (Nelson-Siegel / NSS) curve calibration.
-    """
-
-    base_date: DateWire
-    """
-    Base date for the curve.
-    """
-    currency: Currency
-    """
-    Currency shared by the source and all calibration instruments.
-    """
-    curve_id: Id
-    """
-    Identifier of the analytical discount source being fitted.
-    """
-    forward_curve_id: NotRequired[Id | None]
-    """
-    Independent index projection for swaps. When absent, eligible overnight
-    observations project from the fitted discount factors.
-    """
-    initial_params: NotRequired[NelsonSiegelModel | None]
-    """
-    Optional initial parameter guesses.
-    """
-    kind: Literal["parametric"]
-    model: NsVariant
-    """
-    Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
-    """
-
 class StrictLoadDiagnostic(TypedDict):
     """
     One structured finding from the bounded strict loader.
@@ -2696,6 +2682,10 @@ class CapFloorVol(TypedDict):
     id: QuoteId
     """
     Unique identifier for the quote.
+    """
+    include_first_coupon: bool
+    """
+    Whether the quote convention includes the first contractual coupon.
     """
     is_cap: bool
     """
@@ -3276,69 +3266,6 @@ class CalibrationStepXccyBasis(TypedDict):
     Collateral currency of each supplementary foreign rate quote, keyed by exact quote ID.
     Each deposit or swap must be collateralized in the domestic currency of the XCCY pair.
     """
-
-class CalibrationStepParametric(TypedDict):
-    """
-    Parametric (Nelson-Siegel / NSS) curve calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the curve.
-    """
-    currency: Currency
-    """
-    Currency shared by the source and all calibration instruments.
-    """
-    curve_id: Id
-    """
-    Identifier of the analytical discount source being fitted.
-    """
-    forward_curve_id: NotRequired[Id | None]
-    """
-    Independent index projection for swaps. When absent, eligible overnight
-    observations project from the fitted discount factors.
-    """
-    initial_params: NotRequired[NelsonSiegelModel | None]
-    """
-    Optional initial parameter guesses.
-    """
-    kind: Literal["parametric"]
-    model: NsVariant
-    """
-    Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
-    """
-
-CalibrationStep: TypeAlias = (
-    _host_CalibrationStep
-    | CalibrationStepDiscount
-    | CalibrationStepForward
-    | CalibrationStepHazard
-    | CalibrationStepInflation
-    | CalibrationStepVolSurface
-    | CalibrationStepSwaptionVol
-    | CalibrationStepBaseCorrelation
-    | CalibrationStepStudentT
-    | CalibrationStepHullWhite
-    | CalibrationStepCapFloorHullWhite
-    | CalibrationStepSviSurface
-    | CalibrationStepXccyBasis
-    | CalibrationStepParametric
-)
-"""
-A single step in the calibration process.
-
-Each step targets the construction or update of a specific market object
-(e.g., a yield curve) using a specified set of quotes.
-"""
 
 class CapFloorCalibrationConfigDict(TypedDict):
     """
@@ -4306,6 +4233,37 @@ Each variant is tagged via serde as `{"kind": "<snake_case_variant>", ...}`
 so callers can author flat heterogeneous lists in JSON/YAML.
 """
 
+class ParametricTauBoundsNs(TypedDict):
+    """
+    One decay horizon for Nelson-Siegel.
+    """
+
+    tau: ParametricTauRange
+    """
+    Range for `tau`.
+    """
+    variant: Literal["ns"]
+
+class ParametricTauBoundsNss(TypedDict):
+    """
+    Two separately bounded, non-overlapping decay horizons for NSS.
+    """
+
+    tau1: ParametricTauRange
+    """
+    Range for `tau1`, retaining the first-hump parameter label.
+    """
+    tau2: ParametricTauRange
+    """
+    Range for `tau2`, retaining the second-hump parameter label.
+    """
+    variant: Literal["nss"]
+
+ParametricTauBounds: TypeAlias = ParametricTauBoundsNs | ParametricTauBoundsNss
+"""
+Explicit decay-horizon ranges matching the selected parametric model.
+"""
+
 class PiecewiseSigmaCalibrationConfigDict(TypedDict):
     """
     Settings of the piecewise-constant Hull-White sigma bootstrap to cap/floor quotes.
@@ -4416,6 +4374,43 @@ class StepParamsSwaptionVol(TypedDict):
     market-appropriate tolerance (e.g., 10–20 normal vol bp), not machine epsilon.
     Normal quotes use decimal rate per square-root year; Black quotes use
     dimensionless annual volatility. Errors are never scaled by vega.
+    """
+
+class StepParamsParametric(TypedDict):
+    """
+    Parametric (Nelson-Siegel / NSS) curve calibration.
+    """
+
+    base_date: DateWire
+    """
+    Base date for the curve.
+    """
+    currency: Currency
+    """
+    Currency shared by the source and all calibration instruments.
+    """
+    curve_id: Id
+    """
+    Identifier of the analytical discount source being fitted.
+    """
+    forward_curve_id: NotRequired[Id | None]
+    """
+    Independent index projection for swaps. When absent, eligible overnight
+    observations project from the fitted discount factors.
+    """
+    initial_params: NelsonSiegelModel
+    """
+    Required finite seed model whose variant must match `model`.
+    """
+    kind: Literal["parametric"]
+    model: NsVariant
+    """
+    Explicit Nelson-Siegel variant (NS or NSS).
+    """
+    tau_bounds: ParametricTauBounds
+    """
+    Required positive decay ranges; use `Ns` with one range or `Nss` with
+    two strictly non-overlapping ranges in either orientation.
     """
 
 StepParams: TypeAlias = (
@@ -4578,37 +4573,6 @@ class CalibrationConfigDict(TypedDict):
     vol_surface: NotRequired[VolSurfaceSolveConfig]
     """
     Volatility-surface specific solver configuration (SABR and SVI).
-    """
-
-class CalibrationPlanDict(TypedDict):
-    """
-    A calibration plan containing quote sets and execution steps.
-
-    A plan organizes market data into named sets and defines a sequence of
-    [`CalibrationStep`] to be executed.
-    """
-
-    description: NotRequired[str | None]
-    """
-    Optional human-readable description of the plan's purpose.
-    """
-    id: str
-    """
-    Unique identifier for the calibration plan.
-    """
-    quote_sets: NotRequired[dict[str, list[QuoteId]]]
-    """
-    Named ID lists; each ID must resolve to a quote in `market_data`.
-    For equity and swaption smiles, the first listed quote ID at each strike
-    selects its optimizer observation. All listed companions retain native fit checks.
-    """
-    settings: NotRequired[CalibrationConfig]
-    """
-    Global settings for the calibration process.
-    """
-    steps: list[CalibrationStep]
-    """
-    Sequence of calibration steps to execute.
     """
 
 class CalibrationReportDict(TypedDict):
@@ -4785,6 +4749,74 @@ class CalibrationResultEnvelopeDict(TypedDict):
     Schema marker; current writers emit [`CALIBRATION_SCHEMA`].
     """
 
+class CalibrationStepParametric(TypedDict):
+    """
+    Parametric (Nelson-Siegel / NSS) curve calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the curve.
+    """
+    currency: Currency
+    """
+    Currency shared by the source and all calibration instruments.
+    """
+    curve_id: Id
+    """
+    Identifier of the analytical discount source being fitted.
+    """
+    forward_curve_id: NotRequired[Id | None]
+    """
+    Independent index projection for swaps. When absent, eligible overnight
+    observations project from the fitted discount factors.
+    """
+    initial_params: NelsonSiegelModel
+    """
+    Required finite seed model whose variant must match `model`.
+    """
+    kind: Literal["parametric"]
+    model: NsVariant
+    """
+    Explicit Nelson-Siegel variant (NS or NSS).
+    """
+    tau_bounds: ParametricTauBounds
+    """
+    Required positive decay ranges; use `Ns` with one range or `Nss` with
+    two strictly non-overlapping ranges in either orientation.
+    """
+
+CalibrationStep: TypeAlias = (
+    _host_CalibrationStep
+    | CalibrationStepDiscount
+    | CalibrationStepForward
+    | CalibrationStepHazard
+    | CalibrationStepInflation
+    | CalibrationStepVolSurface
+    | CalibrationStepSwaptionVol
+    | CalibrationStepBaseCorrelation
+    | CalibrationStepStudentT
+    | CalibrationStepHullWhite
+    | CalibrationStepCapFloorHullWhite
+    | CalibrationStepSviSurface
+    | CalibrationStepXccyBasis
+    | CalibrationStepParametric
+)
+"""
+A single step in the calibration process.
+
+Each step targets the construction or update of a specific market object
+(e.g., a yield curve) using a specified set of quotes.
+"""
+
 class CalibrationValidationReportDict(TypedDict):
     """
     Structural validation findings and the static step dependency graph.
@@ -4797,6 +4829,37 @@ class CalibrationValidationReportDict(TypedDict):
     errors: list[EnvelopeError]
     """
     All errors found in a single pass; empty if the envelope is valid.
+    """
+
+class CalibrationPlanDict(TypedDict):
+    """
+    A calibration plan containing quote sets and execution steps.
+
+    A plan organizes market data into named sets and defines a sequence of
+    [`CalibrationStep`] to be executed.
+    """
+
+    description: NotRequired[str | None]
+    """
+    Optional human-readable description of the plan's purpose.
+    """
+    id: str
+    """
+    Unique identifier for the calibration plan.
+    """
+    quote_sets: NotRequired[dict[str, list[QuoteId]]]
+    """
+    Named ID lists; each ID must resolve to a quote in `market_data`.
+    For equity and swaption smiles, the first listed quote ID at each strike
+    selects its optimizer observation. All listed companions retain native fit checks.
+    """
+    settings: NotRequired[CalibrationConfig]
+    """
+    Global settings for the calibration process.
+    """
+    steps: list[CalibrationStep]
+    """
+    Sequence of calibration steps to execute.
     """
 
 CalibrationEnvelopeDict = TypedDict(
@@ -4922,6 +4985,8 @@ __all__ = [
     "NelsonSiegelModel",
     "NsVariant",
     "OvernightProjection",
+    "ParametricTauBounds",
+    "ParametricTauRange",
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",
     "PiecewiseSigmaCalibrationConfig",

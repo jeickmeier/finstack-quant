@@ -5,6 +5,7 @@
   "description": "Cap or floor volatility quote in year fractions for the direct Hull-White calibrators.",
   "examples": [
     {
+      "include_first_coupon": false,
       "is_cap": true,
       "is_normal_vol": true,
       "maturity": 5.0,
@@ -13,6 +14,10 @@
     }
   ],
   "properties": {
+    "include_first_coupon": {
+      "description": "Whether the quote convention includes the first contractual coupon.",
+      "type": "boolean"
+    },
     "is_cap": {
       "description": "`true` for a cap, `false` for a floor.",
       "type": "boolean"
@@ -42,6 +47,7 @@
     "strike",
     "volatility",
     "is_cap",
+    "include_first_coupon",
     "is_normal_vol"
   ],
   "title": "Hull-White Cap/Floor Quote",

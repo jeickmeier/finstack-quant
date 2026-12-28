@@ -9,7 +9,25 @@ use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{from_js_json, js_string, json_text};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_calibration::CalibrationReport;
+use finstack_quant_calibration::api::validate::CalibrationValidationReport;
 use wasm_bindgen::prelude::*;
+
+/// Whether a calibration validation report contains no structural errors.
+///
+/// Free-function twin of Python `CalibrationValidationReport.is_valid`.
+/// @param report - Validation report returned by `calibration.dryRun`, as an object or JSON string.
+/// @returns `true` when `errors` is empty; otherwise `false`.
+/// @throws `TypeError` for an unsupported input type or `FinstackError` if the report does not match the validation-report schema.
+#[wasm_bindgen(js_name = calibrationValidationReportIsValid)]
+pub fn calibration_validation_report_is_valid(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.calibration.CalibrationValidationReport | string"
+    )]
+    report: JsValue,
+) -> Result<bool, JsValue> {
+    let report: CalibrationValidationReport = from_js_json(&report, "report")?;
+    Ok(report.is_valid())
+}
 
 /// Report of one calibration step, read from a calibration result.
 ///

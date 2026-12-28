@@ -49,9 +49,8 @@ pub(crate) fn preflight_step(
         StepParams::SwaptionVol(p) => validate_swaption_vol_step(p, context),
         StepParams::BaseCorrelation(p) => validate_base_correlation_step(p, quotes, context),
         StepParams::StudentT(p) => validate_student_t_step(p, quotes, context),
-        StepParams::HullWhite(_) | StepParams::CapFloorHullWhite(_) | StepParams::Parametric(_) => {
-            Ok(())
-        } // These validate at execution time
+        StepParams::Parametric(p) => crate::targets::parametric::validate_fit_controls(p),
+        StepParams::HullWhite(_) | StepParams::CapFloorHullWhite(_) => Ok(()), // These validate at execution time
         StepParams::SviSurface(p) => validate_svi_surface_step(p, context),
         StepParams::XccyBasis(p) => validate_xccy_basis_step(p, context),
     }
@@ -120,6 +119,7 @@ fn validate_xccy_basis_step(
     p: &crate::api::schema::XccyBasisParams,
     context: &MarketContext,
 ) -> Result<()> {
+    crate::targets::xccy_basis::validate_xccy_bootstrap_interpolation(p.interpolation)?;
     let _ = context.get_discounting(&p.domestic_discount_id)?;
     validate_f64_positive(p.fx_spot, "XCCY basis step fx_spot")?;
     Ok(())

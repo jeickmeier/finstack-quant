@@ -1423,8 +1423,9 @@ class _ParametricCurveParamsFields(TypedDict):
 
     curve_id: NotRequired[str]
     base_date: date | str
-    model: NotRequired[str]
-    initial_params: NotRequired[dict[str, object] | None]
+    model: Literal["ns", "nss"]
+    initial_params: dict[str, object]
+    tau_bounds: dict[str, object]
 
 class ParametricCurveParams:
     """Immutable parameters for parametric curve calibration.
@@ -1438,13 +1439,21 @@ class ParametricCurveParams:
     ...     currency="USD",
     ...     base_date="2026-05-08",
     ...     model="ns",
+    ...     initial_params={
+    ...         "variant": "ns",
+    ...         "beta0": 0.03,
+    ...         "beta1": -0.02,
+    ...         "beta2": 0.01,
+    ...         "tau": 1.5,
+    ...     },
+    ...     tau_bounds={"variant": "ns", "tau": {"lower": 0.01, "upper": 30.0}},
     ... )
     >>> json.loads(params.to_json())["curve_id"]
     'USD-NS'
     """
 
     def __init__(self, **fields: Unpack[_ParametricCurveParamsFields]) -> None:
-        """Read typed fields and supply the native defaults for omitted inputs.
+        """Read typed fields and require an explicit model seed and decay bounds.
 
         Parameters
         ----------
@@ -1453,8 +1462,9 @@ class ParametricCurveParams:
             `currency` identifies the common currency of the source and calibration instruments.
             `forward_curve_id` identifies the independent projection for swaps. Omit it to project eligible overnight coupons from the fitted discount factors.
             `base_date` specifies base date for the curve.
-            `model` specifies nelson-Siegel variant (NS or NSS).
-            `initial_params` specifies optional initial parameter guesses.
+            `model` selects the Nelson-Siegel variant: `ns` or `nss`.
+            `initial_params` supplies a seed mapping matching `model`; its beta loadings are decimal rates and each tau is in source-clock years.
+            `tau_bounds` supplies positive finite inclusive ranges in source-clock years. NS uses `{"variant": "ns", "tau": {"lower": ..., "upper": ...}}`; NSS uses separate `tau1` and `tau2` ranges that must not overlap. The seed tau values must lie inside their corresponding ranges.
 
         Raises
         ------
@@ -1501,7 +1511,9 @@ class ParametricCurveParams:
         --------
         >>> from finstack_quant.calibration import ParametricCurveParams
         >>> parsed = ParametricCurveParams.from_json(
-        ...     '{"base_date":"2026-05-08","curve_id":"USD-NS","currency":"USD","model":"ns"}'
+        ...     '{"base_date":"2026-05-08","curve_id":"USD-NS","currency":"USD","model":"ns",'
+        ...     '"initial_params":{"variant":"ns","beta0":0.03,"beta1":-0.02,"beta2":0.01,"tau":1.5},'
+        ...     '"tau_bounds":{"variant":"ns","tau":{"lower":0.01,"upper":30.0}}}'
         ... )
         >>> isinstance(parsed, ParametricCurveParams)
         True

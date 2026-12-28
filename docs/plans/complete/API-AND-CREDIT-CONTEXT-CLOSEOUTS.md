@@ -14,11 +14,12 @@ still contain implementation and qualification work.
   [Almgren–Chriss model](../../../finstack-quant/models/src/liquidity/almgren_chriss.rs).
   No current host exposes it. This does not qualify the remaining
   constructors or the separate convertible time-grid path.
-- [Calibration remainder](../todo/CALIBRATION-AUDIT-REMAINDER.md), item 4:
+- [Calibration audit closeout](CALIBRATION-AUDIT-REMAINDER.md), item 4:
   `40dfac26bd` removed the unread `allow_non_monotonic_final` option. The
   [Rust config](../../../finstack-quant/calibration/src/config.rs), generated
   calibration schemas and host declarations no longer expose it. This does
-  not close property parity or the calibration audit.
+  not certify the full calibration surface; see the closeout's scope boundary
+  and the accepted calibration follow-ups.
 - [Statements analytics remainder](../todo/STATEMENTS-ANALYTICS-REMAINDER.md),
   item 3: the
   [corporate valuation orchestrator](../../../finstack-quant/statements-analytics/src/analysis/valuation/orchestrator.rs)

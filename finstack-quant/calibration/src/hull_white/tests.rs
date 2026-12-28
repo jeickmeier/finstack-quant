@@ -2,6 +2,7 @@ use crate::solver::traits::GlobalSolveTarget;
 use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, HullWhiteParams};
 
 use super::cap_floor::solve_cap_floor_sigma_for_fixed_kappa;
+use super::cap_schedule::prepare_cap_floor_schedules;
 use super::pricing::{
     cap_floor_periods, normal_caplet_price, scheduled_bachelier_cap_floor_price,
     scheduled_forward_rate,
@@ -25,7 +26,7 @@ fn bachelier_cap_floor_price(
     scheduled_bachelier_cap_floor_price(
         discount_df,
         forward_df,
-        &CapFloorSchedule::synthetic(maturity, frequency),
+        &CapFloorSchedule::synthetic(maturity, frequency, false),
         strike,
         normal_vol,
         is_cap,
@@ -64,6 +65,7 @@ fn cap_floor_conflicting_quotes_keep_all_residuals_in_any_order() {
                 strike,
                 volatility,
                 is_cap: true,
+                include_first_coupon: false,
                 is_normal_vol: true,
             })
             .collect();
@@ -113,7 +115,7 @@ fn piecewise_cap_floor_bootstrap_recovers_synthetic_segments() {
     // converted to normal quotes by offline Bachelier inversion.
     let quotes =
         [(1.0, 0.009878244534837741), (1.25, 0.010892863311818761)].map(|(maturity, vol)| {
-            CapFloorQuote::new(maturity, 0.03, vol, true, true).expect("cap quote")
+            CapFloorQuote::new(maturity, 0.03, vol, true, false, true).expect("cap quote")
         });
     let (bootstrapped, report) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
         &discount,
@@ -139,7 +141,7 @@ fn piecewise_cap_floor_bootstrap_recovers_synthetic_segments() {
 #[test]
 fn piecewise_cap_floor_bootstrap_rejects_missing_live_fixing_horizon() {
     let df = flat_df(0.03);
-    let quote = CapFloorQuote::new(0.25, 0.03, 0.01, true, true).expect("quote");
+    let quote = CapFloorQuote::new(0.25, 0.03, 0.01, true, false, true).expect("quote");
     let error = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
         &df,
         &df,
@@ -464,6 +466,7 @@ fn cap_floor_hw1f_calibration_rejects_one_quote_without_fixed_kappa() {
         strike: 0.03,
         volatility: 0.0075,
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     }];
 
@@ -508,6 +511,7 @@ fn item7_cap_floor_fixed_kappa_minimises_norm_not_signed_sum() {
         strike: 0.035,
         volatility: 0.0, // unused for price-basket construction below
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     };
     let q_long = CapFloorQuote {
@@ -515,6 +519,7 @@ fn item7_cap_floor_fixed_kappa_minimises_norm_not_signed_sum() {
         strike: 0.035,
         volatility: 0.0,
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     };
     let quotes = [q_short, q_long];
@@ -530,8 +535,8 @@ fn item7_cap_floor_fixed_kappa_minimises_norm_not_signed_sum() {
         &quotes,
         &market,
         &[
-            CapFloorSchedule::synthetic(q_short.maturity, frequency),
-            CapFloorSchedule::synthetic(q_long.maturity, frequency),
+            CapFloorSchedule::synthetic(q_short.maturity, frequency, false),
+            CapFloorSchedule::synthetic(q_long.maturity, frequency, false),
         ],
     )
     .expect("fixed-kappa sigma calibration should succeed");
@@ -552,6 +557,7 @@ fn cap_floor_hw1f_calibration_solves_sigma_with_fixed_kappa() {
         // Independent semiannual bond-option strip, normal-vol equivalent.
         volatility: 0.009151290037618935,
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     }];
 
@@ -591,7 +597,7 @@ fn cap_floor_hw1f_calibration_recovers_two_parameters_on_synthetic_grid() {
         (7.0, 0.037, 0.010022718005157985),
         (5.0, 0.036, 0.010288615674957653),
     ]
-    .map(|(t, x, vol)| CapFloorQuote::new(t, x, vol, true, true).expect("cap quote"));
+    .map(|(t, x, vol)| CapFloorQuote::new(t, x, vol, true, false, true).expect("cap quote"));
     let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
         &df_fn,
         &df_fn,
@@ -854,7 +860,7 @@ fn convexity_adjustment_degenerate_inputs() {
 #[test]
 fn invalid_market_inputs_fail_before_quote_inversion() {
     use super::swaption::compute_swaption_market_price;
-    let schedule = CapFloorSchedule::synthetic(1.0, SwapFrequency::Quarterly);
+    let schedule = CapFloorSchedule::synthetic(1.0, SwapFrequency::Quarterly, false);
     let curve = flat_df(0.03);
     assert!(compute_swaption_market_price(1., -0.01, 1., 0.20, false).is_err());
     assert!(compute_swaption_market_price(1., -0.01, 1., 0.01, true).is_ok());
@@ -903,17 +909,28 @@ fn scheduled_forward_rate_propagates_bad_dfs() {
 /// excluded from cap decomposition, and caplet expiry is the fixing time
 /// `t_start`, not the payment time `t_end`.
 #[test]
-fn cap_floor_periods_exclude_spot_caplet_and_expiry_is_fixing_time() {
+fn cap_floor_period_grid_and_quote_convention_select_live_periods() {
     let periods: Vec<(f64, f64, f64)> = cap_floor_periods(1.0, SwapFrequency::Quarterly).collect();
     assert_eq!(
         periods.len(),
-        3,
-        "1y quarterly cap: 3 caplets, spot excluded"
+        4,
+        "raw 1y quarterly grid retains all four contractual periods"
     );
+    assert_eq!(periods[0].0, 0.0);
+
+    let excluded = CapFloorQuote::new(1.0, 0.03, 0.008, true, false, true).expect("quote");
+    let prepared =
+        prepare_cap_floor_schedules(&[excluded], None, SwapFrequency::Quarterly).expect("schedule");
+    assert_eq!(prepared[0].periods.len(), 3);
     assert!(
-        (periods[0].0 - 0.25).abs() < 1e-12,
+        (prepared[0].periods[0].fixing_time - 0.25).abs() < 1e-12,
         "first included caplet fixes at 0.25, got {}",
-        periods[0].0
+        prepared[0].periods[0].fixing_time
+    );
+    let included = CapFloorQuote::new(1.0, 0.03, 0.008, true, true, true).expect("quote");
+    assert!(
+        prepare_cap_floor_schedules(&[included], None, SwapFrequency::Quarterly).is_err(),
+        "the synthetic time-zero fixing is not a live first coupon"
     );
 
     // Expiry convention: a cap priced with vol accruing to t_start must be
@@ -942,6 +959,7 @@ fn cap_floor_single_period_quote_rejected() {
         strike: 0.03,
         volatility: 0.008,
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     };
     let config = CapFloorCalibrationConfig {
@@ -967,7 +985,7 @@ fn hw1f_cap_floor_zcb_option_parity() {
     let frequency = SwapFrequency::Quarterly;
     // Independent bond-ratio options on quarterly periods, unit notional.
     let model = HullWhiteParams::constant(kappa, sigma).expect("model");
-    let schedule = CapFloorSchedule::synthetic(maturity, frequency);
+    let schedule = CapFloorSchedule::synthetic(maturity, frequency, false);
     for (is_cap, expected) in [(true, 0.019803901371986433), (false, 0.04119792248507255)] {
         let price = scheduled_cap_floor_price(&model, &df_fn, &df_fn, &schedule, strike, is_cap)
             .expect("strip price");
@@ -983,7 +1001,7 @@ fn hw1f_zcb_option_caplet_prices_above_old_approximation() {
     let df_fn = flat_df(0.04);
     let (kappa, sigma) = (0.05, 0.012);
     let model = HullWhiteParams::constant(kappa, sigma).expect("model");
-    let schedule = CapFloorSchedule::synthetic(5., SwapFrequency::Annual);
+    let schedule = CapFloorSchedule::synthetic(5., SwapFrequency::Annual, false);
     // Annual ZCB puts. The old normal approximation misses this level.
     let exact =
         scheduled_cap_floor_price(&model, &df_fn, &df_fn, &schedule, 0.04, true).expect("cap");
@@ -1093,6 +1111,7 @@ fn cap_floor_fixed_kappa_out_of_band_rejected() {
         strike: 0.03,
         volatility: 0.008,
         is_cap: true,
+        include_first_coupon: false,
         is_normal_vol: true,
     };
     for bad_kappa in [2.0, 0.0005] {
@@ -1122,7 +1141,7 @@ fn quote_deserialization_validates() {
     assert!((q.expiry - 1.0).abs() < 1e-15);
     let c: CapFloorQuote = serde_json::from_str(
         r#"{"maturity": 5.0, "strike": 0.03, "volatility": 0.008,
-            "is_cap": true, "is_normal_vol": true}"#,
+            "is_cap": true, "include_first_coupon": false, "is_normal_vol": true}"#,
     )
     .expect("valid cap quote");
     assert!((c.maturity - 5.0).abs() < 1e-15);
@@ -1178,6 +1197,7 @@ fn m11_quote_fit_budget_controls_acceptance_without_changing_parameters() {
             strike,
             volatility,
             is_cap: true,
+            include_first_coupon: false,
             is_normal_vol: true,
         })
         .collect();

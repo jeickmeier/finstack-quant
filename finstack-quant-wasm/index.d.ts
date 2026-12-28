@@ -2137,6 +2137,15 @@ export interface CalibrationNamespace {
    */
   readonly calibrationReportQuoteRows: typeof wasm.calibrationReportQuoteRows;
   /**
+   * Whether a calibration validation report contains no structural errors.
+   *
+   * Free-function twin of Python `CalibrationValidationReport.is_valid`.
+   * @param report - Validation report returned by `calibration.dryRun`, as an object or JSON string.
+   * @returns `true` when `errors` is empty; otherwise `false`.
+   * @throws `TypeError` for an unsupported input type or `FinstackError` if the report does not match the validation-report schema.
+   */
+  readonly calibrationValidationReportIsValid: typeof wasm.calibrationValidationReportIsValid;
+  /**
    * Read the effective stopping tolerance of the report's numerical solver.
    * @param report - Calibration report as an object or JSON string. Omitted solver settings use the Rust defaults.
    * @returns Effective solver tolerance in the solver's residual units. This is distinct from the calibration acceptance tolerance.
@@ -2311,6 +2320,7 @@ export interface CalibrationNamespace {
    * @param strike - Strike rate as a decimal.
    * @param vol - Volatility: absolute rate volatility for normal quotes, annualized decimal for lognormal quotes.
    * @param quoteType - `"normal"` (`vol` is an absolute rate volatility) or `"black_lognormal"` (`vol` is a relative volatility); required, because it decides the unit of `vol`.
+   * @param includeFirstCoupon - Whether the quoted strip includes its first contractual coupon.
    * @param isCap - `true` for a cap, `false` for a floor; defaults to `true`.
    * @returns A validated `VolQuote` object tagged `cap_floor_vol`.
    *
@@ -2453,7 +2463,7 @@ export interface CalibrationNamespace {
    * Twin of Python `calibrate_hull_white_to_cap_floors` (Rust
    * `calibrate_hull_white_to_cap_floors`).
    * @param discount - Discounting curve; its base date is the valuation date.
-   * @param quotes - Array (or JSON) of `CapFloorQuote` objects: `maturity` in years, `strike` and `volatility` as decimals, `is_cap`, `is_normal_vol`. A single quote requires `config.fixed_kappa`.
+   * @param quotes - Array (or JSON) of `CapFloorQuote` objects: `maturity` in years, `strike` and `volatility` as decimals, `include_first_coupon` selects the first period for both market and model strips, and `is_cap`/`is_normal_vol`. An included fixing needs positive live horizon. A single quote requires `config.fixed_kappa`.
    * @param config - `CapFloorCalibrationConfig` object: required `fit_tolerance` (normal-vol units), optional `frequency` (default `"semi_annual"`), `fixed_kappa` and `initial_guess`.
    * @param forward - Curve projecting the caplet forwards; the published function defaults it to `discount`.
    * @returns `[params, report]`: the fitted `HullWhiteCalibrationParams` and the `CalibrationReport`.
@@ -2466,7 +2476,7 @@ export interface CalibrationNamespace {
    * Twin of Python `bootstrap_hull_white_sigma_schedule_to_cap_floors` (Rust
    * `bootstrap_hull_white_sigma_schedule_to_cap_floors`).
    * @param discount - Discounting curve; its base date is the valuation date.
-   * @param quotes - Array (or JSON) of `CapFloorQuote` objects with distinct maturities in years; each maturity adds one constant-sigma interval.
+   * @param quotes - Array (or JSON) of `CapFloorQuote` objects with distinct maturities in years; `include_first_coupon` selects the first period for both market and model strips and each maturity adds one constant-sigma interval. An included fixing needs positive live horizon.
    * @param config - `PiecewiseSigmaCalibrationConfig` object: `fixed_kappa`, `sigma_min`, `sigma_max` (absolute rate volatility), `fit_tolerance` and optional `frequency` (default `"semi_annual"`).
    * @param forward - Curve projecting the caplet forwards; the published function defaults it to `discount`.
    * @returns `[params, report]`: the piecewise `HullWhiteParams` handle (`models.rates.hullWhite.HullWhiteParams`) and the `CalibrationReport` object.

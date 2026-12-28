@@ -101,7 +101,7 @@ The public curve-based HW functions adapt market curves to a common model clock 
 
 ## Observed scope and input domain
 
-`SwaptionQuote` is ATM-only: finite positive expiry, tenor and volatility, with a Boolean Normal/Black convention and no strike field. `CapFloorQuote` requires finite positive maturity/volatility, finite strike of either sign, and Normal volatility; lognormal caps are rejected. Both wire types deny unknown fields and route deserialization through constructors; fit entry points revalidate publicly mutable quote fields. Normal volatility is an annual absolute rate volatility; Black volatility is annual relative volatility, both decimals.
+`SwaptionQuote` is ATM-only: finite positive expiry, tenor and volatility, with a Boolean Normal/Black convention and no strike field. `CapFloorQuote` requires finite positive maturity/volatility, finite strike of either sign, an explicit `include_first_coupon` convention, and Normal volatility; lognormal caps are rejected. The first coupon is selected consistently for market and model strips, and an included fixing must have positive live horizon. Both wire types deny unknown fields and route deserialization through constructors; fit entry points revalidate publicly mutable quote fields. Normal volatility is an annual absolute rate volatility; Black volatility is annual relative volatility, both decimals.
 
 `SwapFrequency` supports annual, semiannual and quarterly synthetic periods; semiannual is the default. Cap scalar config requires a finite positive quote-fit tolerance, with optional fixed κ and initial guess. Piecewise config requires fixed κ and explicit σ bounds. Configuration deserialization rejects unknown fields, but numerical config validation occurs when fitting.
 

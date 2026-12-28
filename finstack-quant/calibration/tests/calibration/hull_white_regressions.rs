@@ -46,6 +46,7 @@ fn cap_envelope(prior_market: Vec<PriorMarketObject>, dual_curve: bool) -> Calib
             vol: 0.01,
             quote_type: VolQuoteType::Normal,
             is_cap: true,
+            include_first_coupon: false,
         })],
         prior_market,
     )
@@ -192,6 +193,7 @@ fn cap_floor_plan_rejects_conflicting_quotes_in_any_order() {
                     vol,
                     quote_type: VolQuoteType::Normal,
                     is_cap: true,
+                    include_first_coupon: false,
                 })
             })
             .collect();

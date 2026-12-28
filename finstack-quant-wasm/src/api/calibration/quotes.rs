@@ -9,7 +9,7 @@
 //! `VolQuote::option_vol`. Rust supplies defaults and validates the quote.
 
 use crate::utils::input::{
-    from_js_json, invalid_type, js_f64, js_opt_bool, js_opt_f64, js_opt_string, js_string,
+    from_js_json, invalid_type, js_bool, js_f64, js_opt_bool, js_opt_f64, js_opt_string, js_string,
 };
 use crate::utils::{parse_iso_date, to_js_err, to_js_value};
 use finstack_quant_calibration::quotes::InflationQuote;
@@ -337,6 +337,7 @@ pub fn vol_quote_swaption_vol(
 /// @param strike - Strike rate as a decimal.
 /// @param vol - Volatility: absolute rate volatility for normal quotes, annualized decimal for lognormal quotes.
 /// @param quoteType - `"normal"` (`vol` is an absolute rate volatility) or `"black_lognormal"` (`vol` is a relative volatility); required, because it decides the unit of `vol`.
+/// @param includeFirstCoupon - Whether the quoted strip includes its first contractual coupon.
 /// @param isCap - `true` for a cap, `false` for a floor; defaults to `true`.
 /// @returns A validated `VolQuote` object tagged `cap_floor_vol`.
 ///
@@ -351,6 +352,8 @@ pub fn vol_quote_cap_floor_vol(
     #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
     #[wasm_bindgen(unchecked_param_type = "number")] vol: JsValue,
     #[wasm_bindgen(js_name = "quoteType", unchecked_param_type = "string")] quote_type: JsValue,
+    #[wasm_bindgen(js_name = "includeFirstCoupon", unchecked_param_type = "boolean")]
+    include_first_coupon: JsValue,
     #[wasm_bindgen(js_name = "isCap", unchecked_optional_param_type = "boolean | null")]
     is_cap: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -360,6 +363,7 @@ pub fn vol_quote_cap_floor_vol(
         js_f64(&strike, "strike")?,
         js_f64(&vol, "vol")?,
         &js_string(&quote_type, "quoteType")?,
+        js_bool(&include_first_coupon, "includeFirstCoupon")?,
         js_opt_bool(is_cap.as_ref(), "isCap")?,
     )
     .map_err(to_js_err)?;

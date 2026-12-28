@@ -63,7 +63,20 @@ def test_parametric_step_rejects_removed_separate_discount_option() -> None:
     with pytest.raises(ValueError, match="discount_curve_id"):
         CalibrationStep(
             "NS",
-            ParametricCurveParams(currency="USD", base_date="2026-05-08", discount_curve_id="USD-OIS"),
+            ParametricCurveParams(
+                currency="USD",
+                base_date="2026-05-08",
+                model="ns",
+                initial_params={
+                    "variant": "ns",
+                    "beta0": 0.03,
+                    "beta1": -0.02,
+                    "beta2": 0.01,
+                    "tau": 1.5,
+                },
+                tau_bounds={"variant": "ns", "tau": {"lower": 0.01, "upper": 30.0}},
+                discount_curve_id="USD-OIS",
+            ),
             quote_set="rates",
         )
 

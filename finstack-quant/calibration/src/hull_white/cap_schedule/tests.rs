@@ -82,7 +82,7 @@ fn config() -> CapFloorCalibrationConfig {
 #[test]
 fn contractual_act360_cap_reprices_in_production_term_kernel() {
     let df = flat_df(0.03);
-    let quote = CapFloorQuote::new(5.0, 0.03, 0.01, true, true).expect("valid quote");
+    let quote = CapFloorQuote::new(5.0, 0.03, 0.01, true, true, true).expect("valid quote");
     let schedule = quarterly_act360_schedule();
     let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
         &df,
@@ -144,7 +144,8 @@ fn contractual_fixings_payments_and_stub_accruals_survive_calibration() {
     let strike = 0.035;
     // Independent Bachelier strip, ACT/360, 2.5% discount and 4% projection.
     let expected_market = 0.0007969272356596456;
-    let quote = CapFloorQuote::new(1.1, strike, normal_vol, false, true).expect("valid quote");
+    let quote =
+        CapFloorQuote::new(1.1, strike, normal_vol, false, true, true).expect("valid quote");
     let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
         &discount_df,
         &forward_df,
@@ -209,7 +210,7 @@ fn off_the_money_cap_refits_when_lower_bracket_premiums_round_to_zero() {
     let trial = HullWhiteParams::constant(kappa, sigma_min).unwrap();
     let low = scheduled_cap_floor_price(&trial, &df, &df, &schedule, strike, true).unwrap();
     assert_eq!(low.to_bits(), 0.0_f64.to_bits());
-    let prior = CapFloorQuote::new(5.0, strike, 0.02, true, true).unwrap();
+    let prior = CapFloorQuote::new(5.0, strike, 0.02, true, true, true).unwrap();
     let (strip, report) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
         &df,
         &df,
@@ -225,7 +226,7 @@ fn off_the_money_cap_refits_when_lower_bracket_premiums_round_to_zero() {
     )
     .expect("piecewise cap bootstrap");
     assert!(report.success);
-    let quote = CapFloorQuote::new(5.0, strike, 0.01, true, true).unwrap();
+    let quote = CapFloorQuote::new(5.0, strike, 0.01, true, true, true).unwrap();
     let (params, report) = calibrate_hull_white_to_cap_floors_with_fn(
         &df,
         &df,
@@ -338,7 +339,7 @@ fn piecewise_bootstrap_sorts_quotes_with_contractual_schedules() {
         },
     ];
     let quotes = [(2., 0.010116986329864398), (1., 0.007793245838030063)]
-        .map(|(t, vol)| CapFloorQuote::new(t, 0.03, vol, true, true).expect("cap"));
+        .map(|(t, vol)| CapFloorQuote::new(t, 0.03, vol, true, true, true).expect("cap"));
     let (fitted, report) = bootstrap_hull_white_sigma_schedule_to_cap_floors_with_fn(
         &df,
         &df,
@@ -369,7 +370,7 @@ fn piecewise_bootstrap_sorts_quotes_with_contractual_schedules() {
 
 #[test]
 fn malformed_contractual_cap_schedules_fail_before_fitting() {
-    let quote = CapFloorQuote::new(1.0, 0.03, 0.01, true, true).expect("valid quote");
+    let quote = CapFloorQuote::new(1.0, 0.03, 0.01, true, true, true).expect("valid quote");
     let valid = CapFloorSchedule {
         periods: vec![
             aligned_caplet(0.25, 0.25, 0.5, 0.5, 0.2534722222222222),
@@ -417,7 +418,7 @@ fn term_caplet_allows_payment_before_unadjusted_accrual_end() {
             .expect("normal quote");
     let expected_vol = 0.011775865383238035;
     assert!((normal_vol - expected_vol).abs() < 1e-10);
-    let quote = CapFloorQuote::new(0.5, 0.03, expected_vol, true, true).expect("quote");
+    let quote = CapFloorQuote::new(0.5, 0.03, expected_vol, true, true, true).expect("quote");
     let (fitted, report) =
         calibrate_hull_white_to_cap_floors_with_fn(&df, &df, &[quote], Some(&[schedule]), config())
             .expect("valid early-payment calibration");

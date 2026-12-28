@@ -84,6 +84,21 @@ pub(crate) fn optimizer_smile(points: &[(f64, f64)]) -> (Vec<f64>, Vec<f64>) {
         .unzip()
 }
 
+pub(crate) fn relative_vol_tolerance(absolute_tolerance: f64, quote_vols: &[f64]) -> Result<f64> {
+    if !absolute_tolerance.is_finite() || absolute_tolerance <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "absolute volatility tolerance must be finite and positive".into(),
+        ));
+    }
+    if quote_vols.is_empty() || quote_vols.iter().any(|vol| !vol.is_finite() || *vol <= 0.0) {
+        return Err(finstack_quant_core::Error::Validation(
+            "SABR relative tolerance requires finite positive volatility quotes".into(),
+        ));
+    }
+    let max_quote = quote_vols.iter().copied().fold(0.0_f64, f64::max);
+    Ok(absolute_tolerance / max_quote)
+}
+
 /// Filter market quotes down to equity option volatility quotes for `underlying_ticker`.
 pub(crate) fn extract_equity_option_quotes<'a>(
     quotes: &'a [MarketQuote],
@@ -630,6 +645,24 @@ mod tests {
         )
         .expect_err("missing carry");
         assert!(error.to_string().contains("dividend"));
+    }
+
+    #[test]
+    fn relative_vol_tolerance_enforces_the_absolute_budget_at_the_largest_quote() {
+        let relative = relative_vol_tolerance(0.001, &[0.10, 0.40]).expect("valid quote budget");
+        // CALIBRATION-TARGETS-011: the 0.40 quote limits relative error to 0.25%.
+        assert!((relative - 0.0025).abs() <= 1e-15);
+    }
+
+    #[test]
+    fn relative_vol_tolerance_rejects_zero_quotes() {
+        let error = relative_vol_tolerance(0.001, &[0.0, 0.0])
+            .expect_err("SABR requires positive volatility quotes");
+        assert!(
+            error
+                .to_string()
+                .contains("finite positive volatility quotes")
+        );
     }
 
     #[test]

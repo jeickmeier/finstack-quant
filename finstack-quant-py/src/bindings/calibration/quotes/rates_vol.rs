@@ -306,19 +306,30 @@ impl PyVolQuote {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.cap_floor_vol")]
     #[staticmethod]
-    #[pyo3(signature = (id, expiry, strike, vol, quote_type, is_cap = None))]
-    #[pyo3(text_signature = "(id, expiry, strike, vol, quote_type, is_cap=None)")]
+    #[pyo3(signature = (id, expiry, strike, vol, quote_type, include_first_coupon, is_cap = None))]
+    #[pyo3(
+        text_signature = "(id, expiry, strike, vol, quote_type, include_first_coupon, is_cap=None)"
+    )]
     fn cap_floor_vol(
         id: &str,
         expiry: &Bound<'_, PyAny>,
         strike: f64,
         vol: f64,
         quote_type: &str,
+        include_first_coupon: bool,
         is_cap: Option<bool>,
     ) -> PyResult<Self> {
-        VolQuote::cap_floor_vol(id, py_to_date(expiry)?, strike, vol, quote_type, is_cap)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
+        VolQuote::cap_floor_vol(
+            id,
+            py_to_date(expiry)?,
+            strike,
+            vol,
+            quote_type,
+            include_first_coupon,
+            is_cap,
+        )
+        .map(Self::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote.type")]

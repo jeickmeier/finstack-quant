@@ -2,7 +2,7 @@
 
 - **Decision status:** Accepted 2026-11-15 — complete SABR swaption cube calibration, construction and publication package.
 - **Implementation status:** Observed. Reconciliation to the accepted package is pending.
-- **Validation status:** Independent native-error, parameter interpolation and delivered-quote calculations verified. Production fitting, market references, restoration and host qualification remain pending.
+- **Validation status:** The relative-tolerance conversion and zero-quote rejection have focused tests; the calibration crate suite exercises production targets. Independent dated smile and delivered-cube qualification remain pending.
 - **Audit date / source revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Scope and evidence boundaries: [README](README.md).
 
 ## Accepted decision for exact SABR swaption smiles and strict cube publication
@@ -34,6 +34,8 @@
    solver controls. Require every quote to pass a positive finite
    absolute native volatility cap before a candidate can win.
    Retire the default `.0015` and the cap divided by minimum quote.
+   The shared solver's relative tolerance is bounded from the absolute
+   budget using the maximum positive quote; final acceptance remains absolute.
    A failed required smile blocks publication.
 
 4. **Use genuine fitted support to construct requested nodes.**
@@ -95,7 +97,7 @@ Fit fixed-beta SABR independently by quoted expiry/tenor bucket and publish a pa
 ## Observed algorithm and controls
 
 1. Group swaption quotes by `(round(expiry*10000),round(tenor*10000))` cast to unsigned integers. Use exact contractual times for models and retained axes, but a representative quote supplies a bucket's forward. Mixed convention IDs in one rounded bucket error. Nonpositive expiries are not silently filtered as in equity targets; shared fit/domain checks can fail them.
-2. Quoted vols must be finite nonnegative decimal units and have exactly the quote type implied by plan convention. Require at least three strikes per bucket. Default absolute fit tolerance is `.0015` quoted-vol units, required positive/finite. Convert to shared relative fitting tolerance by dividing by minimum quote; final published-cube errors remain absolute and unscaled by vega.
+2. Quoted vols must be finite nonnegative decimal units and have exactly the quote type implied by plan convention. Require at least three strikes per bucket. Default absolute fit tolerance is `.0015` quoted-vol units, required positive/finite. Convert to the shared relative fitting tolerance by dividing by the maximum positive quote; zero or non-finite quotes fail SABR admission. Final published-cube errors remain absolute and unscaled by vega.
 3. Normal dispatch forces beta=0 and enables ATM pinning. Black uses configured beta (default .5) and explicitly no shift. Shifted Black requires finite positive fixed displacement and fits using that shift; shared SABR checks shifted forward/strike domains. Each fit receives global max iterations. Failure is saved per bucket and other buckets continue; success retains parameters, exact axes, calibration forward and diagnostics.
 4. Target nodes first use the rounded exact-key lookup. Otherwise bracket exact successful expiry/tenor axes, reject outside bounds by default or clamp when configured. Interpolate alpha and nu in log space after flooring endpoints at `1e-16`; rho linearly then clamp to `[-.999,.999]`; beta and shift inherit from the lower anchor. Bilinear interpolation is two successive 1D interpolations. Exact zero nu survives direct node lookup but becomes a positive floor in interpolation.
 5. Missing-corner fallback defaults false. If enabled, lower-left remains required; missing high-expiry/low-tenor and low-expiry/high-tenor use lower-left; missing high/high uses high-expiry/low-tenor after its fallback. The analogous 1D missing upper point uses lower. A missing required lower corner or unavailable target errors. Clamp counters and interpolated counts are reported.
@@ -114,7 +116,7 @@ Alternatives include quote-space/total-variance cube interpolation, globally con
 - Located inline tests for decimal quote types, normal ATM pinning, explicit shift, failed-bucket report, discarded interior smile and materialized coordinates. The inspected bilinear test checks positivity/rho bounds but does not assert a full independent numeric parameter grid. [Integration tests](../../../../finstack-quant/calibration/tests/calibration/swaption_vol.rs) locate Error/Clamp and pricing-type behavior.
 - [Hagan SABR reference](../../../REFERENCES.md#hagan-2002-sabr) supports model provenance only.
 
-No calibration execution was performed.
+Independent market calibration and delivered-cube execution have not been performed.
 
 ## Relationship to the accepted SABR source boundary
 

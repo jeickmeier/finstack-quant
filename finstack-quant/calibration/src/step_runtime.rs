@@ -261,8 +261,6 @@ fn prepare_hw_cap_schedule(
     let to_time = |date| model_time(params.base_date, date);
     let periods = periods
         .iter()
-        // Standard term cap quotes exclude the first spot-start coupon.
-        .skip(1)
         .map(|period| {
             let fixing = finstack_quant_cashflows::builder::term_reset_date(
                 params.index_id.as_str(),
@@ -490,6 +488,7 @@ fn execute_params(
                     vol,
                     quote_type,
                     is_cap,
+                    include_first_coupon,
                     ..
                 }) = quote
                 else {
@@ -506,6 +505,7 @@ fn execute_params(
                     strike: *strike,
                     volatility: *vol,
                     is_cap: *is_cap,
+                    include_first_coupon: *include_first_coupon,
                     is_normal_vol,
                 });
                 cap_floor_schedules.push(prepare_hw_cap_schedule(p, *expiry)?);

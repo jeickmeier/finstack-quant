@@ -161,6 +161,10 @@
               "$ref": "#/$defs/QuoteId",
               "description": "Unique identifier for the quote."
             },
+            "include_first_coupon": {
+              "description": "Whether the quote convention includes the first contractual coupon.",
+              "type": "boolean"
+            },
             "is_cap": {
               "description": "`true` for cap, `false` for floor.",
               "type": "boolean"
@@ -186,7 +190,8 @@
             "strike",
             "vol",
             "quote_type",
-            "is_cap"
+            "is_cap",
+            "include_first_coupon"
           ],
           "type": "object"
         }

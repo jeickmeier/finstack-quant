@@ -34,6 +34,7 @@ use crate::quotes::XccyQuote;
 use crate::solver::bootstrap;
 use crate::solver::traits::BootstrapTarget;
 use crate::targets::setup::ContextScratch;
+use crate::validation::RateBounds;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -98,6 +99,8 @@ pub(crate) struct XccyBasisTargetParams {
     pub(crate) solve_interp: InterpStyle,
     /// Extrapolation policy for the foreign curve.
     pub(crate) extrapolation: ExtrapolationPolicy,
+    /// Annual continuous zero-rate bounds for the calibrated currency.
+    pub(crate) rate_bounds: RateBounds,
 }
 
 /// Bootstrap target for cross-currency basis curve calibration.
@@ -133,9 +136,12 @@ impl XccyBasisTarget {
         context: &MarketContext,
         global_config: &CalibrationConfig,
     ) -> Result<(DiscountCurve, CalibrationReport)> {
+        validate_xccy_bootstrap_interpolation(schema_params.interpolation)?;
         let domestic_discount = context.get_discounting(&schema_params.domestic_discount_id)?;
 
         let config = global_config.clone();
+        let rate_bounds = config.effective_rate_bounds(schema_params.currency);
+        rate_bounds.validate()?;
 
         let rates_quotes: Vec<crate::quotes::RateQuote> = quotes.extract_quotes();
 
@@ -151,6 +157,12 @@ impl XccyBasisTarget {
         let registry =
             finstack_quant_valuations_core::market::conventions::ConventionRegistry::try_global()?;
         let first_pair = registry.require_xccy(&xccy_quotes[0].convention)?;
+        if first_pair.base_currency != schema_params.currency {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "XCCY calibrated currency {} must be the convention base currency {}",
+                schema_params.currency, first_pair.base_currency
+            )));
+        }
         for quote in &xccy_quotes {
             let pair = registry.require_xccy(&quote.convention)?;
             if [pair.base_index_id.as_str(), pair.quote_index_id.as_str()]
@@ -263,6 +275,7 @@ impl XccyBasisTarget {
                 domestic_discount: Arc::clone(&domestic_discount),
                 solve_interp: schema_params.interpolation,
                 extrapolation: schema_params.extrapolation,
+                rate_bounds,
             },
             context.clone(),
         );
@@ -327,17 +340,28 @@ impl BootstrapTarget for XccyBasisTarget {
     }
 
     fn validate_knot(&self, time: f64, value: f64) -> Result<()> {
-        if !value.is_finite() || value <= 0.0 || value > 1.5 {
+        let min_factor = (-self.params.rate_bounds.max_rate * time).exp();
+        let max_factor = (-self.params.rate_bounds.min_rate * time).exp();
+        if !value.is_finite() || value <= 0.0 || value < min_factor || value > max_factor {
             return Err(finstack_quant_core::Error::Calibration {
                 message: format!(
-                    "Foreign discount factor out of range for {} at t={:.6}: {:.8}",
-                    self.params.curve_id, time, value
+                    "Foreign discount factor out of rate bounds for {} at t={:.6}: {:.8} not in [{:.8}, {:.8}]",
+                    self.params.curve_id, time, value, min_factor, max_factor
                 ),
                 category: "xccy_basis".to_string(),
             });
         }
         Ok(())
     }
+}
+
+pub(crate) fn validate_xccy_bootstrap_interpolation(interpolation: InterpStyle) -> Result<()> {
+    if !matches!(interpolation, InterpStyle::Linear | InterpStyle::LogLinear) {
+        return Err(finstack_quant_core::Error::Validation(
+            "XCCY bootstrap requires local Linear or LogLinear interpolation".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -450,5 +474,79 @@ mod xccy_quote_calibration_tests {
         // linear EUR interpolation, payment lags and day-count effects.
         let df = calibrated.df(5.0).expect("5Y");
         assert!((df - 0.960875).abs() < 0.0025, "{df}");
+    }
+
+    #[test]
+    fn xccy_basis_knot_accepts_factor_above_one_point_five_within_rate_bounds() {
+        let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("base");
+        let context = build_market_context();
+        let target = XccyBasisTarget::new(
+            XccyBasisTargetParams {
+                base_date: as_of,
+                curve_day_count: DayCount::Act365F,
+                curve_id: CurveId::new("EUR-OIS"),
+                domestic_discount: context
+                    .get_discounting("USD-OIS")
+                    .expect("domestic discount curve"),
+                solve_interp: InterpStyle::LogLinear,
+                extrapolation: ExtrapolationPolicy::Flat,
+                rate_bounds: RateBounds::for_currency(Currency::EUR),
+            },
+            context,
+        );
+
+        assert!(target.validate_knot(10.0, 1.6).is_ok());
+        assert!(target.validate_knot(10.0, 1.7).is_err());
+        // A zero factor remains invalid even if the lower bound underflows.
+        assert!(target.validate_knot(2_000.0, 0.0).is_err());
+    }
+
+    #[test]
+    fn xccy_basis_rejects_calibrated_currency_outside_convention_base() {
+        let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("base");
+        let context = build_market_context();
+        let params = crate::api::schema::XccyBasisParams {
+            curve_id: CurveId::new("USD-OIS"),
+            currency: Currency::USD,
+            base_date: as_of,
+            fx_spot: 1.10,
+            domestic_discount_id: CurveId::new("EUR-OIS"),
+            rate_anchor_collateral: Default::default(),
+            interpolation: InterpStyle::Linear,
+            extrapolation: ExtrapolationPolicy::Flat,
+            conventions: crate::config::RatesStepConventions {
+                curve_day_count: Some(DayCount::Act365F),
+                ois_compounding: None,
+            },
+        };
+        let quote = MarketQuote::Xccy(XccyQuote {
+            id: QuoteId::new("EURUSD-XCCY-5Y"),
+            convention: XccyConventionId::new("EUR/USD-XCCY"),
+            far_pillar: Pillar::Tenor("5Y".parse::<Tenor>().expect("5Y tenor")),
+            basis_spread_bp: -10.0,
+            spot_fx: Some(1.10),
+        });
+
+        let error =
+            XccyBasisTarget::solve(&params, &[quote], &context, &CalibrationConfig::default())
+                .expect_err("the fitted currency must be the convention base");
+
+        assert!(
+            error
+                .to_string()
+                .contains("must be the convention base currency")
+        );
+    }
+
+    #[test]
+    fn xccy_basis_rejects_non_local_bootstrap_interpolation() {
+        let error = validate_xccy_bootstrap_interpolation(InterpStyle::MonotoneConvex)
+            .expect_err("non-local interpolation is not valid for sequential bootstrap");
+
+        assert!(
+            error
+                .to_string()
+                .contains("requires local Linear or LogLinear")
+        );
     }
 }

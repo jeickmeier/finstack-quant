@@ -154,9 +154,12 @@ pub(crate) fn solve(
             });
         }
 
-        let min_quote = vols.iter().copied().fold(f64::INFINITY, f64::min);
+        let relative_tolerance = crate::targets::setup::relative_vol_tolerance(
+            config.vol_surface.validation_tolerance,
+            &vols,
+        )?;
         let sabr_calibrator = SabrCalibrator::new()
-            .with_tolerance(config.vol_surface.validation_tolerance / min_quote)
+            .with_tolerance(relative_tolerance)
             .with_max_iterations(config.solver.max_iterations());
         let outcome = sabr_calibrator
             .calibrate(

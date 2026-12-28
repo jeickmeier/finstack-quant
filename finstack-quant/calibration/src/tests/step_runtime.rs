@@ -204,6 +204,7 @@ fn hull_white_quote_inputs_reject_shifted_black_without_a_displacement() {
         vol: 0.2,
         quote_type: VolQuoteType::ShiftedBlackLognormal,
         is_cap: true,
+        include_first_coupon: false,
     })];
     let context = MarketContext::new()
         .insert(discount)
@@ -378,6 +379,7 @@ fn cap_floor_hull_white_step_publishes_one_scalar_model() {
         vol,
         quote_type: VolQuoteType::Normal,
         is_cap: true,
+        include_first_coupon: false,
     })];
     let context = MarketContext::new()
         .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
@@ -434,6 +436,7 @@ fn cap_floor_hull_white_preserves_modified_following_month_end_payment() {
         vol: 0.00931268918454457,
         quote_type: VolQuoteType::Normal,
         is_cap: true,
+        include_first_coupon: false,
     })];
     let context = MarketContext::new()
         .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
@@ -459,9 +462,8 @@ fn term_cap_quote_uses_the_benchmark_publication_calendar_for_reset() {
         volatility_mode: HullWhiteVolatilityMode::Scalar,
     };
     let schedule = prepare_hw_cap_schedule(&params, date!(2025 - 05 - 14)).expect("USD term cap");
-    let [stub] = &schedule.periods[..] else {
-        unreachable!("one live stub coupon")
-    };
+    assert_eq!(schedule.periods.len(), 2);
+    let stub = schedule.periods.last().expect("final stub coupon");
     let time = |date| finstack_quant_models::rates::clock::model_time(params.base_date, date);
     // Good Friday is open on USNY and closed for the SOFR fixing. The coupon
     // starts Tuesday April 22, so its two-business-day reset is Thursday April 17.
@@ -519,6 +521,7 @@ fn piecewise_cap_floor_hull_white_step_persists_sigma_schedule() {
         vol,
         quote_type: VolQuoteType::Normal,
         is_cap: true,
+        include_first_coupon: false,
     })];
     let context = MarketContext::new()
         .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
