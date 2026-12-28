@@ -5,22 +5,28 @@
 //! contracts describe, typed by the generated `covenants` TypeScript
 //! declarations. The Rust constructors and methods are free functions here.
 
-use crate::utils::input::js_string;
+use crate::utils::input::{js_bool, js_int, js_string, json_text};
 use crate::utils::to_js_value;
 use crate::utils::wire::{js_date, js_wire};
-use finstack_quant_covenants::{Covenant, CovenantSpec, CovenantType, ThresholdSchedule};
+use finstack_quant_core::dates::Tenor;
+use finstack_quant_covenants::{
+    Covenant, CovenantScope, CovenantSpec, CovenantType, ThresholdSchedule,
+};
 use wasm_bindgen::prelude::*;
 
 // --- Covenant ----------------------------------------------------------------
 
-/// Create a covenant with the Rust defaults.
+/// Create a covenant with all operative agreement terms stated explicitly.
 ///
-/// Mirrors Rust `Covenant::new` (the Python `Covenant(...)` constructor): an
-/// active maintenance covenant with no cure period, consequences or
-/// springing condition.
+/// Mirrors Rust `Covenant::new` (the Python `Covenant(...)` constructor). No
+/// scope, cadence, activation flag, or cure period is defaulted.
 ///
-/// @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-/// @param label - Instance label; it is the report key and must be unique within an engine on a test date.
+/// @param covenantType - `CovenantType` wire value, for example `{ kind: "max_debt_to_ebitda", threshold: 4.5 }`.
+/// @param label - Non-blank instance label used as the report, waiver, and history key.
+/// @param scope - `"maintenance"` or `"incurrence"`.
+/// @param testFrequency - Agreement test cadence (`Tenor` wire object, e.g. `{ count: 3, unit: "months" }`).
+/// @param isActive - Whether the covenant is active in the agreement.
+/// @param curePeriodDays - Explicit calendar-day cure window (`>= 0`), or `null` for no cure period.
 /// @returns `Covenant` wire object.
 /// @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
 #[wasm_bindgen(js_name = covenantNew, unchecked_return_type = "generated.covenants.Covenant")]
@@ -31,11 +37,37 @@ pub fn covenant_new(
     )]
     covenant_type: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] label: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.covenants.CovenantScope")] scope: JsValue,
+    #[wasm_bindgen(
+        js_name = "testFrequency",
+        unchecked_param_type = "generated.core.Tenor"
+    )]
+    test_frequency: JsValue,
+    #[wasm_bindgen(js_name = "isActive", unchecked_param_type = "boolean")] is_active: JsValue,
+    #[wasm_bindgen(js_name = "curePeriodDays", unchecked_param_type = "number | null")]
+    cure_period_days: JsValue,
 ) -> Result<JsValue, JsValue> {
-    to_js_value(&Covenant::new(
-        js_wire::<CovenantType>(&covenant_type, "covenantType")?,
-        js_string(&label, "label")?,
-    ))
+    let covenant_type = CovenantType::from_json(&json_text(&covenant_type, "covenantType")?)
+        .map_err(crate::utils::to_js_err)?;
+    let label = js_string(&label, "label")?;
+    let scope = js_wire::<CovenantScope>(&scope, "scope")?;
+    let test_frequency = js_wire::<Tenor>(&test_frequency, "testFrequency")?;
+    let is_active = js_bool(&is_active, "isActive")?;
+    let cure_period_days = if cure_period_days.is_null() {
+        None
+    } else {
+        Some(js_int::<i32>(&cure_period_days, "curePeriodDays")?)
+    };
+    let covenant = Covenant::new(
+        covenant_type,
+        label,
+        scope,
+        test_frequency,
+        is_active,
+        cure_period_days,
+    );
+    covenant.validate().map_err(crate::utils::to_js_err)?;
+    to_js_value(&covenant)
 }
 
 /// Render the covenant type as a human-readable condition.
@@ -52,7 +84,11 @@ pub fn covenant_type_description(
     )]
     covenant_type: JsValue,
 ) -> Result<String, JsValue> {
-    Ok(js_wire::<CovenantType>(&covenant_type, "covenantType")?.to_string())
+    Ok(
+        CovenantType::from_json(&json_text(&covenant_type, "covenantType")?)
+            .map_err(crate::utils::to_js_err)?
+            .to_string(),
+    )
 }
 
 /// Read the stable covenant identifier used by the Rust engine.
@@ -68,9 +104,12 @@ pub fn covenant_type_id(
     )]
     covenant_type: JsValue,
 ) -> Result<String, JsValue> {
-    Ok(js_wire::<CovenantType>(&covenant_type, "covenantType")?
-        .covenant_id()
-        .to_string())
+    Ok(
+        CovenantType::from_json(&json_text(&covenant_type, "covenantType")?)
+            .map_err(crate::utils::to_js_err)?
+            .covenant_id()
+            .to_string(),
+    )
 }
 
 /// Read the comparison direction required by a monetary or ratio covenant.
@@ -86,17 +125,21 @@ pub fn covenant_type_bound_kind(
     )]
     covenant_type: JsValue,
 ) -> Result<JsValue, JsValue> {
-    to_js_value(&js_wire::<CovenantType>(&covenant_type, "covenantType")?.bound_kind())
+    to_js_value(
+        &CovenantType::from_json(&json_text(&covenant_type, "covenantType")?)
+            .map_err(crate::utils::to_js_err)?
+            .bound_kind(),
+    )
 }
 
-/// Read the numeric bound configured by a financial or basket covenant.
+/// Read the typed bound configured by a financial, monetary, custom, or basket covenant.
 ///
 /// @param covenantType - Covenant type as a tagged wire object. Ratios are
-/// expressed in turns and monetary limits are in the covenant's currency units.
-/// @returns The configured ratio, custom test value, or basket limit. Returns
-/// `null` for affirmative and negative operating covenants.
-/// @throws If `covenantType` cannot be decoded (kind `invalid_type` or `validation`).
-#[wasm_bindgen(js_name = covenantTypeGetThreshold, unchecked_return_type = "number | null")]
+/// expressed in turns and monetary limits as exact `Money` or `Decimal` wire values.
+/// @returns The configured `CovenantValue` (`number`, decimal `string`, or `Money` object), or
+/// `null` for affirmative and negative qualitative covenants.
+/// @throws If `covenantType` cannot be decoded or fails validation (kind `invalid_type` or `validation`).
+#[wasm_bindgen(js_name = covenantTypeGetThreshold, unchecked_return_type = "generated.covenants.CovenantValue | null")]
 pub fn covenant_type_get_threshold(
     #[wasm_bindgen(
         js_name = "covenantType",
@@ -104,62 +147,68 @@ pub fn covenant_type_get_threshold(
     )]
     covenant_type: JsValue,
 ) -> Result<JsValue, JsValue> {
-    to_js_value(&js_wire::<CovenantType>(&covenant_type, "covenantType")?.get_threshold())
+    to_js_value(
+        &CovenantType::from_json(&json_text(&covenant_type, "covenantType")?)
+            .map_err(crate::utils::to_js_err)?
+            .get_threshold(),
+    )
 }
 
 // --- CovenantSpec / ThresholdSchedule ----------------------------------------------
 
-/// Covenant specification that reads the covenant type's default metric.
+/// Covenant specification for a numeric covenant with an explicit metric ID.
 ///
-/// Mirrors Rust `CovenantSpec::new` (the Python `CovenantSpec(covenant)`
-/// constructor without a metric id): a net debt / EBITDA covenant also gets
-/// the default `"ebitda"` earnings denominator.
-///
-/// @param covenant - `Covenant` wire object.
-/// @returns `CovenantSpec` wire object with no `metric_id`; evaluation reads the covenant type's conventional metric (for example `"debt_to_ebitda"`) or the `metric` / `name` of a custom or basket covenant.
-/// @throws If `covenant` is not a `Covenant` (kind `validation`).
-#[wasm_bindgen(js_name = covenantSpecNew, unchecked_return_type = "generated.covenants.CovenantSpec")]
-pub fn covenant_spec_new(
-    #[wasm_bindgen(unchecked_param_type = "generated.covenants.Covenant")] covenant: JsValue,
-) -> Result<JsValue, JsValue> {
-    to_js_value(&CovenantSpec::new(js_wire::<Covenant>(
-        &covenant, "covenant",
-    )?))
-}
-
-/// Covenant specification that reads its test value from a named metric.
-///
-/// Mirrors Rust `CovenantSpec::with_metric` (the Python `CovenantSpec(...)`
-/// constructor with a metric id): a net debt / EBITDA covenant also gets the
-/// default `"ebitda"` earnings denominator.
+/// Mirrors Rust `CovenantSpec::with_metric`. Built-in leverage and coverage
+/// ratios also require an explicit `denominator_metric_id` before evaluation.
 ///
 /// @param covenant - `Covenant` wire object.
-/// @param metricId - Identifier of the metric the covenant tests, as supplied in the metric map, for example `"debt_to_ebitda"`.
+/// @param metricId - Exact identifier of the metric the covenant tests in the metric map.
 /// @returns `CovenantSpec` wire object.
-/// @throws If `covenant` is not a `Covenant` (kind `validation`) or `metricId` is not a string (kind `invalid_type`).
+/// @throws If `covenant` is invalid (kind `validation`) or `metricId` is not a string (kind `invalid_type`).
 #[wasm_bindgen(js_name = covenantSpecWithMetric, unchecked_return_type = "generated.covenants.CovenantSpec")]
 pub fn covenant_spec_with_metric(
     #[wasm_bindgen(unchecked_param_type = "generated.covenants.Covenant")] covenant: JsValue,
     #[wasm_bindgen(js_name = "metricId", unchecked_param_type = "string")] metric_id: JsValue,
 ) -> Result<JsValue, JsValue> {
+    let covenant =
+        Covenant::from_json(&json_text(&covenant, "covenant")?).map_err(crate::utils::to_js_err)?;
     to_js_value(&CovenantSpec::with_metric(
-        js_wire::<Covenant>(&covenant, "covenant")?,
+        covenant,
         js_string(&metric_id, "metricId")?,
     ))
 }
 
+/// Covenant specification for a qualitative (`negative` or `affirmative`) covenant.
+///
+/// Mirrors Rust `CovenantSpec::qualitative` with no metric, denominator, or threshold schedule.
+///
+/// @param covenant - Qualitative `Covenant` wire object.
+/// @returns `CovenantSpec` wire object.
+/// @throws If `covenant` is invalid or fails validation (kind `validation`).
+#[wasm_bindgen(js_name = covenantSpecQualitative, unchecked_return_type = "generated.covenants.CovenantSpec")]
+pub fn covenant_spec_qualitative(
+    #[wasm_bindgen(unchecked_param_type = "generated.covenants.Covenant")] covenant: JsValue,
+) -> Result<JsValue, JsValue> {
+    let covenant =
+        Covenant::from_json(&json_text(&covenant, "covenant")?).map_err(crate::utils::to_js_err)?;
+    let spec = CovenantSpec::qualitative(covenant);
+    spec.validate().map_err(crate::utils::to_js_err)?;
+    to_js_value(&spec)
+}
+
 /// Threshold in force on a test date.
 ///
-/// @param schedule - `ThresholdSchedule` wire value: `[isoDate, threshold]` pairs.
+/// @param schedule - `ThresholdSchedule` wire value: `[isoDate, CovenantValue]` pairs.
 /// @param testDate - ISO-8601 covenant test date.
-/// @returns The threshold of the latest entry effective on or before `testDate`, or `undefined` when the schedule starts later.
-/// @throws If `schedule` has a non-finite threshold or repeats a date (kind `validation`), or `testDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
-#[wasm_bindgen(js_name = thresholdScheduleThresholdFor)]
+/// @returns The effective `CovenantValue` on or before `testDate`, or `null` when the schedule starts later.
+/// @throws If `schedule` has invalid/mixed domains or repeats a date (kind `validation`), or `testDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
+#[wasm_bindgen(js_name = thresholdScheduleThresholdFor, unchecked_return_type = "generated.covenants.CovenantValue | null")]
 pub fn threshold_schedule_threshold_for(
     #[wasm_bindgen(unchecked_param_type = "generated.covenants.ThresholdSchedule")]
     schedule: JsValue,
     #[wasm_bindgen(js_name = "testDate", unchecked_param_type = "string")] test_date: JsValue,
-) -> Result<Option<f64>, JsValue> {
-    Ok(js_wire::<ThresholdSchedule>(&schedule, "schedule")?
-        .threshold_for(js_date(&test_date, "testDate")?))
+) -> Result<JsValue, JsValue> {
+    let schedule = ThresholdSchedule::from_json(&json_text(&schedule, "schedule")?)
+        .map_err(crate::utils::to_js_err)?;
+    to_js_value(&schedule.threshold_for(js_date(&test_date, "testDate")?))
 }

@@ -132,29 +132,31 @@ def test_cash_coverage_and_maturities_keep_borrowing_and_currency() -> None:
 
 
 def test_springing_covenant_keeps_gaps_and_threshold_schedule() -> None:
-    terms = Covenant(CovenantType.max_debt_to_ebitda(5), "Leverage").with_springing_condition(
-        SpringingCondition("utilization", "minimum", 0.35)
+    terms = Covenant(CovenantType.max_debt_to_ebitda(5), "Leverage", "maintenance", "3M", True, None)
+    terms = terms.with_springing_condition(SpringingCondition("utilization", "minimum", 0.35))
+    spec = (
+        CovenantSpec
+        .with_metric(terms, "ratio")
+        .with_denominator_metric("ebitda")
+        .with_threshold_schedule(ThresholdSchedule([("2026-07-01", 4.5)]))
     )
-    spec = CovenantSpec(terms, "ratio").with_threshold_schedule(ThresholdSchedule([("2026-07-01", 4.5)]))
     frame = pd.DataFrame(
-        {"ratio": [4.2, 4.9, 4.7], "utilization": [0.55, 0.2, 0.6]},
+        {"ratio": [4.2, 4.9, 4.7], "ebitda": [100.0, 100.0, 100.0], "utilization": [0.55, 0.2, 0.6]},
         index=pd.to_datetime(["2026-03-31", "2026-06-30", "2026-09-30"]),
     )
-    forecast = forecast_covenant(spec, frame)
+    forecast = forecast_covenant(spec, frame, CovenantForecastConfig.deterministic("maintenance"))
     fig = Figure()
     path, cushion, breach = fig.subplots(3, 1, sharex=True)
     assert forecast.plot(ax=path) is path
     np.testing.assert_allclose(path.lines[0].get_ydata(), [4.2, np.nan, 4.7])
-    np.testing.assert_allclose(path.lines[1].get_ydata(), forecast.thresholds)
+    np.testing.assert_allclose(path.lines[1].get_ydata(), np.asarray(forecast.thresholds, dtype=float))
     np.testing.assert_array_equal(path.lines[0].get_xdata(), np.asarray(forecast.test_dates, dtype="datetime64[D]"))
     forecast.plot.headroom(ax=cushion)
     np.testing.assert_allclose(cushion.lines[0].get_ydata(), [0.8, np.nan, -0.2])
     forecast.plot.breach_probability(ax=breach)
-    np.testing.assert_allclose(breach.lines[0].get_ydata(), [0, np.nan, 1])
+    np.testing.assert_allclose(breach.lines[0].get_ydata(), [0.0, np.nan, 1.0])
     assert isinstance(breach.yaxis.get_major_formatter(), PercentFormatter)
-    config = CovenantForecastConfig(
-        stochastic=True, volatility=0.2, reference_date="2025-12-31", num_paths=512, random_seed=42
-    )
+    config = CovenantForecastConfig.monte_carlo("maintenance", 0.2, "2025-12-31", 512, 42, False, 0.05)
     simulated = forecast_covenant(spec, frame, config)
     simulated.plot.breach_probability(ax=breach)
     np.testing.assert_allclose(
@@ -167,16 +169,21 @@ def test_springing_covenant_keeps_gaps_and_threshold_schedule() -> None:
 def test_assessed_covenant_preserves_missing_evidence() -> None:
     b = ModelBuilder("credit").periods("2025..2027").source_snapshot("forecast")
     b.value("icr", [("2025", 3.0), ("2027", 2.0)])
+    b.value("interest", [("2025", 10.0), ("2026", 10.0), ("2027", 10.0)])
     model = b.build()
     cutoff = "2024-12-31"
     results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    engine = CovenantEngine([CovenantSpec(Covenant(CovenantType.min_interest_coverage(2.5), "Coverage"), "icr")])
+    cov = Covenant(CovenantType.min_interest_coverage(2.5), "Coverage", "maintenance", "1Y", True, None)
+    engine = CovenantEngine([CovenantSpec.with_metric(cov, "icr").with_denominator_metric("interest")])
     scope = StatementCovenantSpec(
         scope="maintenance",
         covenant_ids=["Coverage"],
         periods=["2025", "2026", "2027"],
         observed_through=cutoff,
-        bindings={"icr": {"node": "icr", "unit": {"kind": "ratio"}}},
+        bindings={
+            "icr": {"node": "icr", "unit": {"kind": "ratio"}},
+            "interest": {"node": "interest", "unit": {"kind": "ratio"}},
+        },
     )
     assessment = assess_statement_covenants(engine, model, results, scope)
     ax = assessment.plot(ax=Figure().subplots())
@@ -201,13 +208,19 @@ def test_statement_breach_distinguishes_period_and_horizon_probabilities() -> No
 
 @pytest.mark.parametrize("values", [[3.2, -1.0, 4.8], [-1.0, -2.0]])
 def test_breaches_survive_undefined_leverage(values: list[float]) -> None:
-    spec = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage"), "ratio")
-    frame = pd.DataFrame({"ratio": values}, index=pd.date_range("2026-03-31", periods=len(values), freq="QE"))
-    forecast = forecast_covenant(spec, frame)
+    cov = Covenant(
+        CovenantType.max_debt_to_ebitda(4.5), "Leverage", "maintenance", "3M", True, None
+    ).with_indeterminate_policy("contractual_breach")
+    spec = CovenantSpec.with_metric(cov, "ratio").with_denominator_metric("ebitda")
+    frame = pd.DataFrame(
+        {"ratio": values, "ebitda": [-10.0] * len(values)},
+        index=pd.date_range("2026-03-31", periods=len(values), freq="QE"),
+    )
+    forecast = forecast_covenant(spec, frame, CovenantForecastConfig.deterministic("maintenance"))
     assert None in forecast.projected_values
-    ax = forecast.plot.breach_probability(ax=Figure().subplots())
-    np.testing.assert_allclose(ax.lines[0].get_ydata(), forecast.breach_probability)
-    assert ax.lines[0].get_ydata()[1] == 1.0
+    assert forecast.outcomes[1] == "breached"
+    with pytest.raises(ValueError, match="No active covenant tests"):
+        forecast.plot.breach_probability(ax=Figure().subplots())
 
 
 @pytest.mark.parametrize(("cash_interest", "expected"), [(None, 6.0), (5.0, 12.0)])

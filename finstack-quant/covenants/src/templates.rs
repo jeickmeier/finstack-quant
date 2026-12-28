@@ -1,77 +1,148 @@
-//! Covenant package templates for common deal structures.
+//! Deal-package assembly helpers built exclusively from explicit agreement terms.
 //!
-//! A [`CovenantTemplate`] names one standard covenant package used across
-//! lending markets and carries its thresholds; [`covenant_template`] validates
-//! them and returns the `Vec<CovenantSpec>` ready for insertion into a
-//! [`crate::CovenantEngine`].
+//! No cure periods, margin increases, cash-sweep fractions, metric names, or
+//! denominators are defaulted by these helpers.
 
-use super::engine::{
-    Covenant, CovenantConsequence, CovenantScope, CovenantSpec, CovenantType, ThresholdTest,
+use crate::engine::{
+    ComparisonRounding, ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantEngine,
+    CovenantScope, CovenantSpec, CovenantType, CovenantValue, IndeterminatePolicy,
+    SpringingCondition,
 };
+use crate::wire::{parse_strict_json, to_canonical_json_string};
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-/// One standard covenant package and its thresholds.
-///
-/// Ratios are in turns (`5.0` is 5.0x), yields and loan-to-value are decimal
-/// fractions (`0.10` is 10%), and capex and liquidity are amounts in the
-/// caller's reporting currency. Every threshold must be finite and
-/// non-negative.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// Shared operative terms explicitly supplied by the credit agreement for one template entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateCovenantTerms {
+    /// Exact non-blank instance label used in reports, history, and waivers.
+    pub label: String,
+    /// Maintenance or incurrence scope.
+    pub scope: CovenantScope,
+    /// Nominal agreement testing frequency (caller owns actual test dates).
+    pub test_frequency: Tenor,
+    /// Whether the covenant is active in the agreement.
+    pub is_active: bool,
+    /// Explicit calendar-day cure period, or `None` for no cure period.
+    pub cure_period_days: Option<i32>,
+    /// Explicit ordered breach consequences (may be empty `[]`).
+    pub consequences: Vec<CovenantConsequence>,
+    /// Optional springing activation trigger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub springing_condition: Option<SpringingCondition>,
+    /// Policy for invalid ratio domains.
+    #[serde(default)]
+    pub indeterminate_policy: IndeterminatePolicy,
+    /// Optional comparison rounding rule specified by the agreement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison_rounding: Option<ComparisonRounding>,
+}
+
+/// Explicit agreement inputs for a built-in ratio covenant inside a template.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RatioTemplateTerm {
+    /// Operative covenant terms (label, scope, cadence, activation, cure, consequences).
+    pub terms: TemplateCovenantTerms,
+    /// Finite non-negative ratio threshold (turns or decimal fraction per variant).
+    pub threshold: f64,
+    /// Exact metric identifier supplying the ratio.
+    pub metric_id: String,
+    /// Exact metric identifier supplying the same-period denominator.
+    pub denominator_metric_id: String,
+}
+
+/// Explicit agreement inputs for a monetary covenant (`MaxCapex` / `MinLiquidity`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MonetaryTemplateTerm {
+    /// Operative covenant terms.
+    pub terms: TemplateCovenantTerms,
+    /// Exact non-negative `Money` or `Decimal` threshold.
+    pub threshold: CovenantValue,
+    /// Exact metric identifier supplying the monetary observation.
+    pub metric_id: String,
+}
+
+/// Explicit agreement inputs for a qualitative (`Negative` / `Affirmative`) covenant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QualitativeTemplateTerm {
+    /// Operative covenant terms.
+    pub terms: TemplateCovenantTerms,
+    /// Non-blank description of the restriction or requirement.
+    pub description: String,
+}
+
+/// Paired project-finance DSCR tiers sharing one explicit DSCR definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFinanceDscrTiers {
+    /// Exact metric identifier shared by both default and lock-up DSCR tests.
+    pub metric_id: String,
+    /// Exact denominator metric identifier shared by both tests.
+    pub denominator_metric_id: String,
+    /// Minimum default DSCR floor in turns.
+    pub default_dscr: f64,
+    /// Operative terms for the default DSCR test.
+    pub default_terms: TemplateCovenantTerms,
+    /// Strictly higher DSCR threshold in turns triggering distribution lock-up.
+    pub lockup_dscr: f64,
+    /// Operative terms for the distribution lock-up DSCR test.
+    pub lockup_terms: TemplateCovenantTerms,
+}
+
+/// Named covenant package assembled solely from explicit agreement terms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantTemplate {
-    /// Sponsor-backed leveraged loan: quarterly maintenance tests for maximum
-    /// Debt / EBITDA, minimum interest and fixed-charge coverage, and an annual
-    /// maximum capex. Leverage and interest coverage carry 30-day cure
-    /// periods; a leverage breach steps the rate up 200bp and an
-    /// interest-coverage breach blocks distributions.
+    /// Leveraged buyout package: debt/EBITDA, interest coverage, FCC, and capex.
     LboStandard {
-        /// Maximum debt-to-EBITDA threshold in turns.
-        initial_leverage: f64,
-        /// Minimum interest-coverage threshold in turns.
-        interest_coverage: f64,
-        /// Minimum fixed-charge-coverage threshold in turns.
-        fixed_charge_coverage: f64,
-        /// Maximum annual capital expenditure in the reporting currency. The
-        /// annual test compares it with the `capex` metric supplied at the
-        /// test date, which must hold the year's capex (fiscal year or
-        /// trailing twelve months), not one quarter's.
-        max_capex: f64,
+        /// Maximum debt-to-EBITDA covenant.
+        debt_to_ebitda: RatioTemplateTerm,
+        /// Minimum interest-coverage covenant.
+        interest_coverage: RatioTemplateTerm,
+        /// Minimum fixed-charge-coverage covenant.
+        fixed_charge_coverage: RatioTemplateTerm,
+        /// Maximum capital-expenditure covenant (exact `Money`/`Decimal`).
+        max_capex: MonetaryTemplateTerm,
+        /// Explicit agreement conflict policy for competing actions.
+        conflict_policy: ConsequenceConflictPolicy,
     },
-    /// Covenant-lite leveraged loan: quarterly incurrence tests for maximum
-    /// total and senior leverage, and an annual negative covenant on
-    /// additional secured debt. No maintenance covenants.
+    /// Covenant-lite package: total leverage, senior leverage, and qualitative negative restriction.
     CovLite {
-        /// Maximum total debt-to-EBITDA incurrence threshold in turns.
-        max_leverage: f64,
-        /// Maximum senior-debt-to-EBITDA incurrence threshold in turns.
-        max_senior_leverage: f64,
+        /// Maximum total leverage covenant.
+        total_leverage: RatioTemplateTerm,
+        /// Maximum senior leverage covenant.
+        senior_leverage: RatioTemplateTerm,
+        /// Qualitative restriction requiring external assessment.
+        negative_restriction: QualitativeTemplateTerm,
+        /// Explicit agreement conflict policy for competing actions.
+        conflict_policy: ConsequenceConflictPolicy,
     },
-    /// Commercial real estate: quarterly maintenance tests for minimum DSCR
-    /// (30-day cure, 100% cash sweep), minimum debt yield and maximum
-    /// loan-to-value (50% cash sweep).
+    /// Commercial real-estate package: DSCR, debt yield, and LTV.
     RealEstate {
-        /// Minimum debt-service-coverage ratio in turns.
-        min_dscr: f64,
-        /// Minimum debt yield as a decimal fraction.
-        min_debt_yield: f64,
-        /// Maximum loan-to-value ratio as a decimal fraction.
-        max_ltv: f64,
+        /// Minimum DSCR covenant.
+        min_dscr: RatioTemplateTerm,
+        /// Minimum debt-yield covenant.
+        min_debt_yield: RatioTemplateTerm,
+        /// Maximum LTV covenant.
+        max_ltv: RatioTemplateTerm,
+        /// Explicit agreement conflict policy governing competing sweeps/actions.
+        conflict_policy: ConsequenceConflictPolicy,
     },
-    /// Infrastructure / project finance: quarterly maintenance tests for a
-    /// default DSCR (60-day cure, event of default), a higher distribution
-    /// lock-up DSCR (blocks distributions only), minimum debt-service-reserve
-    /// liquidity and maximum net Debt / EBITDA.
+    /// Project-finance package: paired DSCR default/lock-up tiers, liquidity, and net leverage.
     ProjectFinance {
-        /// Minimum default DSCR in turns.
-        min_dscr: f64,
-        /// Higher DSCR threshold in turns that blocks distributions.
-        distribution_lockup_dscr: f64,
-        /// Minimum debt-service-reserve amount in the reporting currency.
-        min_liquidity: f64,
-        /// Maximum net-debt-to-EBITDA threshold in turns.
-        max_net_leverage: f64,
+        /// Shared DSCR default and strictly higher lock-up tiers.
+        dscr_tiers: ProjectFinanceDscrTiers,
+        /// Minimum liquidity reserve covenant (exact `Money`/`Decimal`).
+        min_liquidity: MonetaryTemplateTerm,
+        /// Maximum net debt-to-EBITDA covenant.
+        max_net_leverage: RatioTemplateTerm,
+        /// Explicit agreement conflict policy for competing actions.
+        conflict_policy: ConsequenceConflictPolicy,
     },
 }
 
@@ -86,364 +157,240 @@ impl CovenantTemplate {
             Self::ProjectFinance { .. } => "project_finance",
         }
     }
+
+    /// Return the agreement conflict policy carried by this template.
+    #[must_use]
+    pub const fn conflict_policy(&self) -> ConsequenceConflictPolicy {
+        match *self {
+            Self::LboStandard {
+                conflict_policy, ..
+            }
+            | Self::CovLite {
+                conflict_policy, ..
+            }
+            | Self::RealEstate {
+                conflict_policy, ..
+            }
+            | Self::ProjectFinance {
+                conflict_policy, ..
+            } => conflict_policy,
+        }
+    }
+
+    /// Parse and validate a `CovenantTemplate` from strict JSON text.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the template.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, missing
+    /// operative terms, or invalid specs.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "CovenantTemplate")?;
+        let _ = covenant_template(&value)?;
+        Ok(value)
+    }
+
+    /// Serialize this validated template to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        let _ = covenant_template(self)?;
+        to_canonical_json_string(self)
+    }
 }
 
-/// Build the covenant specs of one standard package.
+/// Expand a named template into validated [`CovenantSpec`]s matching individual construction.
 ///
 /// # Arguments
 ///
-/// * `template` - The package and its thresholds: ratios in turns, yields and
-///   loan-to-value as decimal fractions, capex and liquidity in the caller's
-///   reporting currency.
-///
-/// # Returns
-///
-/// The package's specs in their documented order, ready for
-/// [`crate::CovenantEngine`].
+/// * `template` - Package carrying all explicit agreement terms.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] when any threshold is `NaN`, infinite, or
-/// negative.
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_covenants::templates::{covenant_template, CovenantTemplate};
-///
-/// let specs = covenant_template(&CovenantTemplate::CovLite {
-///     max_leverage: 7.0,
-///     max_senior_leverage: 4.5,
-/// })?;
-/// assert_eq!(specs.len(), 3);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
+/// Returns [`Error::Validation`] when any operative field, threshold, metric or
+/// denominator binding, duplicate label, or project-finance DSCR tier ordering
+/// (`lockup_dscr > default_dscr`) is invalid.
 pub fn covenant_template(template: &CovenantTemplate) -> Result<Vec<CovenantSpec>> {
-    match *template {
+    let specs = match template {
         CovenantTemplate::LboStandard {
-            initial_leverage,
+            debt_to_ebitda,
             interest_coverage,
             fixed_charge_coverage,
             max_capex,
-        } => {
-            check_thresholds(&[
-                ("initial_leverage", initial_leverage),
-                ("interest_coverage", interest_coverage),
-                ("fixed_charge_coverage", fixed_charge_coverage),
-                ("max_capex", max_capex),
-            ])?;
-            Ok(vec![
-                template_spec(
-                    CovenantType::MaxDebtToEbitda {
-                        threshold: initial_leverage,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "debt_to_ebitda",
-                    None,
-                    Some(CovenantConsequence::RateIncrease { bp_increase: 200.0 }),
-                ),
-                template_spec(
-                    CovenantType::MinInterestCoverage {
-                        threshold: interest_coverage,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "interest_coverage",
-                    None,
-                    Some(CovenantConsequence::BlockDistributions),
-                ),
-                template_spec(
-                    CovenantType::MinFixedChargeCoverage {
-                        threshold: fixed_charge_coverage,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "fixed_charge_coverage",
-                    None,
-                    None,
-                ),
-                template_spec(
-                    CovenantType::MaxCapex {
-                        threshold: max_capex,
-                    },
-                    Tenor::annual(),
-                    CovenantScope::Maintenance,
-                    "capex",
-                    None,
-                    None,
-                ),
-            ])
-        }
+            ..
+        } => vec![
+            build_ratio(
+                CovenantType::MaxDebtToEbitda {
+                    threshold: debt_to_ebitda.threshold,
+                },
+                debt_to_ebitda,
+            ),
+            build_ratio(
+                CovenantType::MinInterestCoverage {
+                    threshold: interest_coverage.threshold,
+                },
+                interest_coverage,
+            ),
+            build_ratio(
+                CovenantType::MinFixedChargeCoverage {
+                    threshold: fixed_charge_coverage.threshold,
+                },
+                fixed_charge_coverage,
+            ),
+            build_monetary(
+                CovenantType::MaxCapex {
+                    threshold: max_capex.threshold,
+                },
+                max_capex,
+            ),
+        ],
         CovenantTemplate::CovLite {
-            max_leverage,
-            max_senior_leverage,
-        } => {
-            check_thresholds(&[
-                ("max_leverage", max_leverage),
-                ("max_senior_leverage", max_senior_leverage),
-            ])?;
-            Ok(vec![
-                template_spec(
-                    CovenantType::MaxTotalLeverage {
-                        threshold: max_leverage,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Incurrence,
-                    "total_leverage",
-                    None,
-                    None,
-                ),
-                template_spec(
-                    CovenantType::MaxSeniorLeverage {
-                        threshold: max_senior_leverage,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Incurrence,
-                    "senior_leverage",
-                    None,
-                    None,
-                ),
-                template_spec(
-                    CovenantType::Negative {
-                        restriction: "No additional secured debt without consent".to_string(),
-                    },
-                    Tenor::annual(),
-                    CovenantScope::Incurrence,
-                    "negative_debt",
-                    None,
-                    None,
-                ),
-            ])
-        }
+            total_leverage,
+            senior_leverage,
+            negative_restriction,
+            ..
+        } => vec![
+            build_ratio(
+                CovenantType::MaxTotalLeverage {
+                    threshold: total_leverage.threshold,
+                },
+                total_leverage,
+            ),
+            build_ratio(
+                CovenantType::MaxSeniorLeverage {
+                    threshold: senior_leverage.threshold,
+                },
+                senior_leverage,
+            ),
+            CovenantSpec::qualitative(build_covenant(
+                CovenantType::Negative {
+                    restriction: negative_restriction.description.clone(),
+                },
+                &negative_restriction.terms,
+            )),
+        ],
         CovenantTemplate::RealEstate {
             min_dscr,
             min_debt_yield,
             max_ltv,
-        } => {
-            check_thresholds(&[
-                ("min_dscr", min_dscr),
-                ("min_debt_yield", min_debt_yield),
-                ("max_ltv", max_ltv),
-            ])?;
-            Ok(vec![
-                template_spec(
-                    CovenantType::MinDscr {
-                        threshold: min_dscr,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "dscr",
-                    None,
-                    Some(CovenantConsequence::CashSweep {
-                        sweep_fraction: 1.0,
-                    }),
-                ),
-                template_spec(
-                    CovenantType::Custom {
-                        metric: "debt_yield".to_string(),
-                        test: ThresholdTest::Minimum(min_debt_yield),
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "debt_yield",
-                    Some("min_debt_yield"),
-                    None,
-                ),
-                template_spec(
-                    CovenantType::Custom {
-                        metric: "ltv".to_string(),
-                        test: ThresholdTest::Maximum(max_ltv),
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "ltv",
-                    Some("max_ltv"),
-                    Some(CovenantConsequence::CashSweep {
-                        sweep_fraction: 0.5,
-                    }),
-                ),
-            ])
-        }
+            ..
+        } => vec![
+            build_ratio(
+                CovenantType::MinDscr {
+                    threshold: min_dscr.threshold,
+                },
+                min_dscr,
+            ),
+            build_ratio(
+                CovenantType::MinDebtYield {
+                    threshold: min_debt_yield.threshold,
+                },
+                min_debt_yield,
+            ),
+            build_ratio(
+                CovenantType::MaxLtv {
+                    threshold: max_ltv.threshold,
+                },
+                max_ltv,
+            ),
+        ],
         CovenantTemplate::ProjectFinance {
-            min_dscr,
-            distribution_lockup_dscr,
+            dscr_tiers,
             min_liquidity,
             max_net_leverage,
+            ..
         } => {
-            check_thresholds(&[
-                ("min_dscr", min_dscr),
-                ("distribution_lockup_dscr", distribution_lockup_dscr),
-                ("min_liquidity", min_liquidity),
-                ("max_net_leverage", max_net_leverage),
-            ])?;
-            let mut default_dscr = template_spec(
-                CovenantType::MinDscr {
-                    threshold: min_dscr,
-                },
-                Tenor::quarterly(),
-                CovenantScope::Maintenance,
-                "dscr",
-                Some("min_dscr_default"),
-                Some(CovenantConsequence::Default),
-            );
-            default_dscr.covenant.cure_period_days = Some(60);
-            Ok(vec![
-                default_dscr,
-                template_spec(
-                    CovenantType::MinDscr {
-                        threshold: distribution_lockup_dscr,
-                    },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "dscr",
-                    Some("min_dscr_lockup"),
-                    Some(CovenantConsequence::BlockDistributions),
-                ),
-                template_spec(
+            if !dscr_tiers.default_dscr.is_finite()
+                || !dscr_tiers.lockup_dscr.is_finite()
+                || dscr_tiers.default_dscr < 0.0
+                || dscr_tiers.lockup_dscr < 0.0
+            {
+                return Err(Error::Validation(
+                    "project finance DSCR thresholds must be finite and non-negative".into(),
+                ));
+            }
+            if dscr_tiers.lockup_dscr <= dscr_tiers.default_dscr {
+                return Err(Error::Validation(format!(
+                    "project finance `lockup_dscr` ({}) must be strictly greater than `default_dscr` ({})",
+                    dscr_tiers.lockup_dscr, dscr_tiers.default_dscr
+                )));
+            }
+            vec![
+                CovenantSpec::with_metric(
+                    build_covenant(
+                        CovenantType::MinDscr {
+                            threshold: dscr_tiers.default_dscr,
+                        },
+                        &dscr_tiers.default_terms,
+                    ),
+                    dscr_tiers.metric_id.clone(),
+                )
+                .with_denominator_metric(dscr_tiers.denominator_metric_id.clone()),
+                CovenantSpec::with_metric(
+                    build_covenant(
+                        CovenantType::MinDscr {
+                            threshold: dscr_tiers.lockup_dscr,
+                        },
+                        &dscr_tiers.lockup_terms,
+                    ),
+                    dscr_tiers.metric_id.clone(),
+                )
+                .with_denominator_metric(dscr_tiers.denominator_metric_id.clone()),
+                build_monetary(
                     CovenantType::MinLiquidity {
-                        threshold: min_liquidity,
+                        threshold: min_liquidity.threshold,
                     },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "liquidity",
-                    None,
-                    None,
+                    min_liquidity,
                 ),
-                template_spec(
+                build_ratio(
                     CovenantType::MaxNetDebtToEbitda {
-                        threshold: max_net_leverage,
+                        threshold: max_net_leverage.threshold,
                     },
-                    Tenor::quarterly(),
-                    CovenantScope::Maintenance,
-                    "net_debt_to_ebitda",
-                    None,
-                    None,
+                    max_net_leverage,
                 ),
-            ])
+            ]
         }
-    }
+    };
+    CovenantEngine::new(specs.clone()).validate()?;
+    Ok(specs)
 }
 
-/// Reject any template threshold that is not finite and non-negative.
-fn check_thresholds(entries: &[(&str, f64)]) -> Result<()> {
-    for &(name, value) in entries {
-        if !value.is_finite() || value < 0.0 {
-            return Err(Error::Validation(format!(
-                "covenant template threshold `{name}` must be finite and non-negative, got {value}"
-            )));
-        }
+fn build_covenant(cov_type: CovenantType, terms: &TemplateCovenantTerms) -> Covenant {
+    let mut cov = Covenant::new(
+        cov_type,
+        terms.label.clone(),
+        terms.scope,
+        terms.test_frequency,
+        terms.is_active,
+        terms.cure_period_days,
+    )
+    .with_consequences(terms.consequences.clone())
+    .with_indeterminate_policy(terms.indeterminate_policy);
+    if let Some(cond) = &terms.springing_condition {
+        cov = cov.with_springing_condition(cond.clone());
     }
-    Ok(())
+    if let Some(rounding) = terms.comparison_rounding {
+        cov = cov.with_comparison_rounding(rounding);
+    }
+    cov
 }
 
-fn template_spec(
-    cov_type: CovenantType,
-    frequency: Tenor,
-    scope: CovenantScope,
-    metric: &str,
-    label_override: Option<&str>,
-    consequence: Option<CovenantConsequence>,
-) -> CovenantSpec {
-    let label = label_override
-        .map(str::to_owned)
-        .unwrap_or_else(|| cov_type.covenant_id().to_string());
-    let mut cov = Covenant::new(cov_type, label)
-        .with_test_frequency(frequency)
-        .with_scope(scope);
-    if let Some(c) = consequence {
-        cov = cov.with_consequence(c);
-    }
-    CovenantSpec::with_metric(cov, metric)
+fn build_ratio(cov_type: CovenantType, term: &RatioTemplateTerm) -> CovenantSpec {
+    CovenantSpec::with_metric(
+        build_covenant(cov_type, &term.terms),
+        term.metric_id.clone(),
+    )
+    .with_denominator_metric(term.denominator_metric_id.clone())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lbo(initial_leverage: f64, interest_coverage: f64) -> CovenantTemplate {
-        CovenantTemplate::LboStandard {
-            initial_leverage,
-            interest_coverage,
-            fixed_charge_coverage: 1.1,
-            max_capex: 50.0,
-        }
-    }
-
-    #[test]
-    fn templates_reject_non_finite_and_negative_thresholds() {
-        assert!(covenant_template(&lbo(f64::NAN, 2.0)).is_err());
-        assert!(covenant_template(&lbo(5.0, f64::INFINITY)).is_err());
-        assert!(covenant_template(&lbo(5.0, -2.0)).is_err());
-        assert!(
-            covenant_template(&CovenantTemplate::CovLite {
-                max_leverage: 7.0,
-                max_senior_leverage: f64::NEG_INFINITY,
-            })
-            .is_err()
-        );
-        assert!(
-            covenant_template(&CovenantTemplate::RealEstate {
-                min_dscr: 1.25,
-                min_debt_yield: f64::NAN,
-                max_ltv: 0.75,
-            })
-            .is_err()
-        );
-        assert!(
-            covenant_template(&CovenantTemplate::ProjectFinance {
-                min_dscr: 1.2,
-                distribution_lockup_dscr: 1.1,
-                min_liquidity: -10.0,
-                max_net_leverage: 7.0,
-            })
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn templates_accept_valid_thresholds() {
-        let leveraged_buyout = lbo(5.0, 2.0);
-        let cov_lite = CovenantTemplate::CovLite {
-            max_leverage: 7.0,
-            max_senior_leverage: 4.5,
-        };
-        let real_estate = CovenantTemplate::RealEstate {
-            min_dscr: 1.25,
-            min_debt_yield: 0.08,
-            max_ltv: 0.75,
-        };
-        let project_finance = CovenantTemplate::ProjectFinance {
-            min_dscr: 1.2,
-            distribution_lockup_dscr: 1.1,
-            min_liquidity: 10.0,
-            max_net_leverage: 7.0,
-        };
-        for (template, kind, n_specs) in [
-            (leveraged_buyout, "lbo_standard", 4),
-            (cov_lite, "cov_lite", 3),
-            (real_estate, "real_estate", 3),
-            (project_finance, "project_finance", 4),
-        ] {
-            assert_eq!(covenant_template(&template).unwrap().len(), n_specs);
-            assert_eq!(template.kind(), kind);
-            assert_eq!(serde_json::to_value(template).unwrap()["kind"], kind);
-        }
-    }
-
-    #[test]
-    fn template_wire_form_is_kind_tagged_and_strict() {
-        let json = serde_json::to_value(lbo(5.0, 2.0)).expect("serialize");
-        assert_eq!(json["kind"], "lbo_standard");
-        assert_eq!(json["initial_leverage"], 5.0);
-        let back: CovenantTemplate = serde_json::from_value(json.clone()).expect("deserialize");
-        assert_eq!(back, lbo(5.0, 2.0));
-        let mut extra = json;
-        extra["extra"] = serde_json::json!(1);
-        assert!(serde_json::from_value::<CovenantTemplate>(extra).is_err());
-        assert!(
-            serde_json::from_value::<CovenantTemplate>(serde_json::json!({"kind": "unitranche"}))
-                .is_err()
-        );
-    }
+fn build_monetary(cov_type: CovenantType, term: &MonetaryTemplateTerm) -> CovenantSpec {
+    CovenantSpec::with_metric(
+        build_covenant(cov_type, &term.terms),
+        term.metric_id.clone(),
+    )
 }

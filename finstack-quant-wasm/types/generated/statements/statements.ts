@@ -17,6 +17,7 @@ export type {
   BondQuoteInput,
   BondRiskBasis,
   BootstrapParams,
+  BoundKind,
   BoundsParams,
   BreakevenConfig,
   BreakevenMode,
@@ -56,7 +57,11 @@ export type {
   CollateralEligibility,
   CommitmentFeeBase,
   CommitmentStep,
+  ComparisonRounding,
   Compounding,
+  ConsequenceApplication,
+  ConsequenceApplicationOutcome,
+  ConsequenceConflictPolicy,
   ConversionEvent,
   ConversionPolicy,
   ConversionSpec,
@@ -72,10 +77,14 @@ export type {
   CovenantSpec,
   CovenantStatementUnit,
   CovenantType,
+  CovenantValue,
   CovenantWaiver,
   CreditSpreadProcessSpec,
   CreditStateVariable,
   CsaSpec,
+  CureBasis,
+  CureRecord,
+  CureRule,
   Currency,
   CurvePctParams,
   DateWire,
@@ -117,6 +126,8 @@ export type {
   Id,
   ImMethodology,
   ImParameters,
+  IndeterminatePolicy,
+  IndeterminateReason,
   InstrumentPricingOverrides,
   InterestRateProcessSpec,
   InterestRateSwap,
@@ -133,6 +144,7 @@ export type {
   MarginTenor,
   MarketQuoteOverrides,
   Materiality,
+  MaturityConflictRule,
   MaturityConstraints,
   McConfig,
   MeanRevertingParams,
@@ -180,6 +192,7 @@ export type {
   ProceedsSweepRule,
   ProjectedFixing,
   ProtectionWindow,
+  RateConflictRule,
   RateOptionType,
   RateSpec,
   RetainedEarningsReconciliation,
@@ -190,6 +203,7 @@ export type {
   RevolvingCreditFees,
   RollRule,
   RoughHestonControls,
+  RoundingMode,
   RunProvenance,
   SabrParameters,
   ScenarioPricingOverrides,
@@ -212,6 +226,7 @@ export type {
   StochasticUtilizationSpec,
   StubKind,
   Swaption,
+  SweepConflictRule,
   TableColumn,
   TableColumnData,
   TableColumnRole,
@@ -224,6 +239,7 @@ export type {
   ThetaDayBasis,
   ThresholdDirection,
   ThresholdSchedule,
+  ThresholdSource,
   ThresholdTest,
   ThresholdToggle,
   TimeSeriesParams,
@@ -1413,6 +1429,10 @@ export interface CapitalStructureCovenantsSpec {
   bindings: {
     [k: string]: _common.CovenantObservationBinding;
   };
+  /**
+   * Agreement-specified policy governing competing breach consequences.
+   */
+  conflict_policy: _common.ConsequenceConflictPolicy;
   /**
    * Eligible facilities (term loans and/or revolvers) that receive
    * instrument-level consequences (`RateIncrease`, `DrawStop`,

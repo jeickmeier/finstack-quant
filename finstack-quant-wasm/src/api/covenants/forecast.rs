@@ -1,7 +1,8 @@
 //! Covenant forecasting over dated metric rows.
 
 use super::engine::JsCovenantEngine;
-use crate::utils::wire::{js_opt_wire, js_wire};
+use crate::utils::input::json_text;
+use crate::utils::wire::js_wire;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_covenants::{
     CovenantForecastConfig, CovenantSpec, DatedMetricSeries, DatedMetrics,
@@ -13,68 +14,51 @@ fn metric_series(metrics: &JsValue) -> Result<DatedMetricSeries, JsValue> {
     DatedMetricSeries::new(js_wire::<Vec<DatedMetrics>>(metrics, "metrics")?).map_err(to_js_err)
 }
 
-/// Forecast configuration, or the Rust default (deterministic, maintenance scope).
-fn forecast_config(config: Option<&JsValue>) -> Result<CovenantForecastConfig, JsValue> {
-    Ok(js_opt_wire::<CovenantForecastConfig>(config, "config")?.unwrap_or_default())
-}
-
-/// Forecast one numeric covenant over dated metric projections.
+/// Forecast one covenant over the projected dates of dated metric projections.
 ///
-/// Deterministic by default: breach probability is `0` for a pass and `1` for
-/// a breach. With `config.stochastic` a lognormal overlay on the metric gives
-/// probabilities, analytic when `num_paths` is `0` and Monte Carlo otherwise.
-/// A stochastic config needs `reference_date`: rows carry only test dates, so
-/// the horizon start (for example the day before the first reporting period
-/// begins) must be stated.
-///
-/// @param spec - `CovenantSpec` wire object of a numeric covenant.
-/// @param metrics - `DatedMetrics` rows (`{ date, metrics }`): projected metric values per ISO-8601 test date, in any order with unique dates. (Python takes a date-indexed DataFrame.)
-/// @param config - Optional `CovenantForecastConfig` wire object; omitted means the deterministic Rust default.
-/// @returns `CovenantForecast` wire object: per-date projected values, thresholds, headroom and breach probabilities, with the first breach date and minimum headroom.
-/// @throws If `metrics` is empty or repeats a date, the covenant is not numeric, the configuration is invalid or an observation is non-finite (kind `validation`), or the covenant's metric is missing on a date (kind `not_found`).
+/// @param spec - `CovenantSpec` wire object.
+/// @param metrics - `DatedMetrics` rows (`{ date, is_actual?, metrics }`), in any order with unique dates. (Python takes a date-indexed DataFrame or Arrow table.)
+/// @param config - Explicit `CovenantForecastConfig` wire object specifying `scope`, `mode`, and stochastic cutoff when applicable.
+/// @returns `CovenantForecast` wire object with per-date outcomes, values, thresholds, headroom, probabilities, and sampling metadata.
+/// @throws If `metrics` is empty, has no projected dates, repeats a date, or `spec`/`config` fails validation (kind `validation`).
 #[wasm_bindgen(js_name = forecastCovenant, unchecked_return_type = "generated.covenants.CovenantForecast")]
 pub fn forecast_covenant(
     #[wasm_bindgen(unchecked_param_type = "generated.covenants.CovenantSpec")] spec: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly generated.covenants.DatedMetrics[]")]
     metrics: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.covenants.CovenantForecastConfig | null"
-    )]
-    config: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "generated.covenants.CovenantForecastConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let spec = js_wire::<CovenantSpec>(&spec, "spec")?;
+    let spec = CovenantSpec::from_json(&json_text(&spec, "spec")?).map_err(to_js_err)?;
     let series = metric_series(&metrics)?;
-    let config = forecast_config(config.as_ref())?;
+    let config =
+        CovenantForecastConfig::from_json(&json_text(&config, "config")?).map_err(to_js_err)?;
     to_js_value(
         &finstack_quant_covenants::forecast_covenant(&spec, &series, config).map_err(to_js_err)?,
     )
 }
 
-/// Forecast every breach of an engine's covenants over dated metric projections.
+/// Forecast every covenant in `config.scope` over projected dates of dated metric projections.
 ///
-/// Effective windows, waivers and threshold schedules are honored;
-/// non-numeric covenants are skipped. Deterministic breaches are always
-/// listed; in stochastic mode (which needs `config.reference_date`) dates
-/// whose breach probability reaches `config.breach_probability_threshold` are
-/// listed too.
+/// Returns full per-date coverage alongside sorted base-case breaches and
+/// stochastic probability alerts (`p > 0 && p >= breach_probability_cutoff`).
 ///
 /// @param engine - `CovenantEngine` handle.
-/// @param metrics - `DatedMetrics` rows (`{ date, metrics }`): projected metric values per ISO-8601 test date, in any order with unique dates. (Python takes a date-indexed DataFrame.)
-/// @param config - Optional `CovenantForecastConfig` wire object; omitted means deterministic maintenance-scope forecasting.
-/// @returns `FutureBreach` wire objects sorted by breach date, then covenant id.
-/// @throws If `metrics` is empty or repeats a date, the engine or configuration is invalid or an observation is non-finite (kind `validation`), or a required metric is missing on a date (kind `not_found`).
-#[wasm_bindgen(js_name = forecastBreaches, unchecked_return_type = "generated.covenants.FutureBreach[]")]
+/// @param metrics - `DatedMetrics` rows (`{ date, is_actual?, metrics }`), in any order with unique dates. (Python takes a date-indexed DataFrame or Arrow table.)
+/// @param config - Explicit `CovenantForecastConfig` wire object specifying `scope`, `mode`, and stochastic cutoff when applicable.
+/// @returns `BatchCovenantForecast` wire object containing `config`, `sampling_meta`, `test_dates`, `coverage`, and `breaches`.
+/// @throws If `metrics` is empty, has no projected dates, repeats a date, or the engine/configuration fails validation (kind `validation`).
+#[wasm_bindgen(js_name = forecastBreaches, unchecked_return_type = "generated.covenants.BatchCovenantForecast")]
 pub fn forecast_breaches(
     engine: &JsCovenantEngine,
     #[wasm_bindgen(unchecked_param_type = "readonly generated.covenants.DatedMetrics[]")]
     metrics: JsValue,
-    #[wasm_bindgen(
-        unchecked_optional_param_type = "generated.covenants.CovenantForecastConfig | null"
-    )]
-    config: Option<JsValue>,
+    #[wasm_bindgen(unchecked_param_type = "generated.covenants.CovenantForecastConfig | string")]
+    config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let series = metric_series(&metrics)?;
-    let config = forecast_config(config.as_ref())?;
+    let config =
+        CovenantForecastConfig::from_json(&json_text(&config, "config")?).map_err(to_js_err)?;
     to_js_value(
         &finstack_quant_covenants::forecast_breaches(&engine.inner, &series, config)
             .map_err(to_js_err)?,

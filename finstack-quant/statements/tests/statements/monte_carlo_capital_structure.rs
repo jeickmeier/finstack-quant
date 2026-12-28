@@ -473,7 +473,7 @@ fn monte_carlo_evaluates_floating_debt_on_the_supplied_market() {
 
 #[test]
 fn monte_carlo_covenant_consequences_are_independent_per_path() {
-    use finstack_quant_covenants::{Covenant, CovenantConsequence, CovenantSpec, CovenantType};
+    use finstack_quant_covenants::{CovenantConsequence, CovenantType};
     use finstack_quant_statements::capital_structure::{
         CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
         FacilitySelection,
@@ -503,23 +503,49 @@ fn monte_carlo_covenant_consequences_are_independent_per_path() {
         .compute("interest", "cs.interest_expense_cash.total")
         .expect("interest");
 
-    let covenant_spec = CovenantSpec::new(
-        Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.0 }, "max-lev")
-            .with_test_frequency(Tenor::quarterly())
-            .with_cure_period(Some(0))
-            .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 300.0 }),
-    );
+    let covenant_spec = finstack_quant_covenants::CovenantSpec::with_metric(
+        finstack_quant_covenants::Covenant::new(
+            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+            "max-lev",
+            finstack_quant_covenants::CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            None,
+        )
+        .with_consequence(CovenantConsequence::RateIncrease {
+            bp_increase: rust_decimal::Decimal::from(300_u32),
+        }),
+        "debt_to_ebitda",
+    )
+    .with_denominator_metric("ebitda");
     builder.covenants(CapitalStructureCovenantsSpec {
         specs: vec![covenant_spec],
-        bindings: BTreeMap::from([(
-            "debt_to_ebitda".to_string(),
-            CovenantObservationBinding {
-                node: "leverage".to_string(),
-                unit: CovenantStatementUnit::Ratio,
-            },
-        )]),
+        bindings: BTreeMap::from([
+            (
+                "debt_to_ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "leverage".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "ebitda".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]),
         waivers: Vec::new(),
         consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: finstack_quant_covenants::ConsequenceConflictPolicy {
+            rate_increase: finstack_quant_covenants::RateConflictRule::Cumulative,
+            cash_sweep: finstack_quant_covenants::SweepConflictRule::MaxFraction,
+            cash_trap: finstack_quant_covenants::SweepConflictRule::MaxFraction,
+            accelerate_maturity: finstack_quant_covenants::MaturityConflictRule::EarliestDate,
+        },
         enforce_consequences: true,
     });
 

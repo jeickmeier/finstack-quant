@@ -411,10 +411,13 @@ def test_numpy_bool_rejected_and_numpy_scalars_accepted_on_curve_time_points() -
             ModelBuilder("M").periods("2025Q1..2025Q1").from_dataframe(pd.DataFrame({"2025Q1": [flag]}, index=["rev"]))
         engine = CovenantEngine()
         engine.add_spec(
-            CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.0), "max_lev").with_test_frequency("3M"))
+            CovenantSpec.with_metric(
+                Covenant(CovenantType.max_debt_to_ebitda(4.0), "max_lev", "maintenance", "3M", True, None),
+                "debt_to_ebitda",
+            ).with_denominator_metric("ebitda")
         )
-        with pytest.raises(ValueError, match="bool"):
-            engine.evaluate({"debt_to_ebitda": flag}, "2025-03-31")
+        with pytest.raises(TypeError, match="bool"):
+            engine.evaluate({"debt_to_ebitda": flag, "ebitda": 100.0}, "2025-03-31", "maintenance")
 
     curve = DiscountCurve.flat("USD-OIS", "2025-01-01", 0.05, "act_365f")
     assert curve.df(np.float64(1.0)) == pytest.approx(curve.df(1.0))

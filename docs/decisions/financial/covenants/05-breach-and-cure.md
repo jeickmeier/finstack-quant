@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for captured breach terms, chronological tracking and evidence-based cure.
 
-**Implementation status:** Initial episode capture, checked deadline arithmetic and current numerical recovery are implemented. Chronology, replay identity, completed-action identity and dated cure evidence remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Chronological replay-safe breach tracking with completed-action episode identity, backdated mutation rejection, captured cure rules (`cure_period_days: Option<u32>` with `0` vs `None` distinction), and dated `CureRecord` evidence (`numerical_recovery` / `documented_cure`) are implemented and reconciled.
 
-**Validation status:** The 115-test Covenants Rust baseline and nine focused cure tests passed on 2026-11-17 against current behavior. Replay conflicts, backdated mutations and dated cure evidence still need regression coverage.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -37,5 +37,4 @@ Owning [tracking, active-breach selection and validation](../../../../finstack-q
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

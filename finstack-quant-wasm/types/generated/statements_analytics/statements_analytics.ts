@@ -9,6 +9,7 @@ export type {
   BalanceSheetArticulation,
   BootstrapParams,
   BoundsParams,
+  BreachInclusionReason,
   BuiltinCheckSpec,
   CashReconciliation,
   CellSource,
@@ -23,14 +24,18 @@ export type {
   CheckSuiteSpec,
   CheckSummary,
   ClosedUnitIntervalF64Wire,
+  ComparisonRounding,
   Covenant,
   CovenantConsequence,
+  CovenantForecastConfig,
   CovenantObservationBinding,
+  CovenantOutcome,
   CovenantReport,
   CovenantScope,
   CovenantSpec,
   CovenantStatementUnit,
   CovenantType,
+  CovenantValue,
   Currency,
   CurvePctParams,
   DateWire,
@@ -45,6 +50,7 @@ export type {
   FiscalConfig,
   ForecastBootstrapMode,
   ForecastFadeShape,
+  ForecastMode,
   ForecastSpec,
   ForecastStream,
   ForecastTrendMethod,
@@ -53,11 +59,15 @@ export type {
   FutureBreach,
   FxConversionRecord,
   GrowthPctParams,
+  HeadroomOverflow,
   Id,
+  IndeterminatePolicy,
+  IndeterminateReason,
   Materiality,
   MeanRevertingParams,
   MissingValueCheck,
   Money,
+  MonteCarloSamplingMeta,
   NodeSelection,
   NodeType,
   NonFiniteCheck,
@@ -71,11 +81,13 @@ export type {
   PositiveF64Wire,
   RecoveryAllocation,
   RecoveryWaterfallResult,
+  ReportCureStatus,
   ResultsMeta,
   RetainedEarningsReconciliation,
   RoundingContext,
   RoundingMode,
   RunProvenance,
+  SamplingEndpointFlag,
   SeasonalMode,
   SeasonalParams,
   SeedWire,
@@ -86,6 +98,7 @@ export type {
   TenorUnit,
   TerminalValueSpec,
   ThresholdSchedule,
+  ThresholdSource,
   ThresholdTest,
   TimeSeriesParams,
   ToleranceConfig,
@@ -209,10 +222,6 @@ export type TerminalFcffBasis =
   | {
       kind: "trailing_additive";
     };
-/**
- * Availability and contractual applicability of an individual test.
- */
-export type CovenantAssessmentState = "inactive" | "waived" | "untriggered" | "assessed" | "incomplete";
 /**
  * Elected statistical credit model and any matching market-equity observation.
  */
@@ -2031,25 +2040,29 @@ export interface CovenantAssessment {
    */
   covenant_id: string;
   /**
-   * Threshold after the active schedule and lender amendments, when applicable.
+   * Effective threshold after the active schedule and lender amendments.
    */
-  effective_threshold?: number | null;
+  effective_threshold?: _common.CovenantValue | null;
   /**
-   * Missing metric identifier when the assessment could not complete.
+   * Missing metric identifier when `outcome` is `Incomplete`.
    */
   missing_metric?: string | null;
   /**
-   * Report produced by the engine for an assessed test.
+   * Explicit evaluation outcome.
+   */
+  outcome: _common.CovenantOutcome;
+  /**
+   * Full self-describing report produced for the test date.
    */
   report?: _common.CovenantReport | null;
-  /**
-   * Applicability and evidence state of the test.
-   */
-  state: CovenantAssessmentState;
   /**
    * Effective terms selected on the observation date when applicable.
    */
   terms?: _common.CovenantSpec | null;
+  /**
+   * Source that produced `effective_threshold`.
+   */
+  threshold_source?: _common.ThresholdSource | null;
 }
 /**
  * Statement node identifiers supplying a covenant's numerator and denominator for cushion and cure sizing.
@@ -2087,27 +2100,37 @@ export interface CovenantCushionRow {
    */
   date: _common.DateWire;
   /**
-   * Non-negative monetary debt paydown required to satisfy a max-leverage
-   * test (`0` when passing; `debt - threshold * ebitda` when breaching;
-   * `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+   * Non-negative monetary debt paydown required to satisfy an EBITDA
+   * max-leverage test (`0` when passing or in net cash;
+   * `debt - threshold * ebitda` when breaching with `ebitda > 0`). `None`
+   * for non-leverage covenants, non-positive EBITDA with positive debt, or
+   * when debt/EBITDA bindings are absent.
    */
   debt_paydown_required?: _common.Money | null;
   /**
    * Signed monetary EBITDA cushion before breach (negative when in breach),
-   * derived from the bound component nodes in their currency.
+   * derived from the bound component nodes in their currency. `None` for
+   * non-EBITDA covenants, net-cash leverage (`debt < 0`), non-positive
+   * coverage debt service, or unguarded negative-EBITDA fallback cases.
    */
   denominator_cushion_amount?: _common.Money | null;
   /**
    * Percentage drop in EBITDA before breaching as a decimal (`0.25` means
    * EBITDA can fall 25% before breach; negative means EBITDA must rise to
-   * cure). Computed as `1 - actual / threshold` for max-leverage tests and
-   * `1 - threshold / actual` for min-coverage/DSCR tests.
+   * cure). Computed as `1 - actual / threshold` for EBITDA max-leverage tests
+   * (`MaxDebtToEbitda`, `MaxTotalLeverage`, `MaxSeniorLeverage`,
+   * `MaxNetDebtToEbitda`) and `1 - threshold / actual` for EBITDA
+   * min-coverage tests (`MinInterestCoverage`, `MinFixedChargeCoverage`,
+   * `MinDscr`). `None` for non-EBITDA covenants, net-cash leverage
+   * (`actual < 0` or negative numerator), or non-positive EBITDA / service.
    */
   ebitda_cushion_fraction?: number | null;
   /**
-   * Non-negative monetary EBITDA equity cure required to satisfy the test
-   * (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
-   * and `threshold * service - ebitda` for min-coverage breaches).
+   * Non-negative monetary EBITDA equity cure required to satisfy an EBITDA
+   * ratio test (`0` when passing or in net cash; `debt / threshold - ebitda`
+   * for max-leverage breaches with `debt >= 0` and `threshold * service -
+   * ebitda` for min-coverage breaches with `service > 0`). `None` for
+   * non-EBITDA covenants or invalid denominator domains.
    */
   equity_cure_required?: _common.Money | null;
   /**
@@ -5801,13 +5824,21 @@ export interface StatementCovenantForecast {
    */
   assessment: StatementCovenantAssessment;
   /**
-   * Native breach probabilities or deterministic breaches from assessed dates.
+   * Base-case breaches and stochastic probability alerts from assessed dates.
    */
   breaches: _common.FutureBreach[];
   /**
-   * Elected stochastic reference date.
+   * Resolved forecast configuration used to produce this forecast.
    */
-  reference_date: _common.DateWire;
+  config: _common.CovenantForecastConfig;
+  /**
+   * Explicit stochastic reference date (`None` in deterministic mode).
+   */
+  reference_date?: _common.DateWire | null;
+  /**
+   * Monte Carlo sampling metadata when run in Monte Carlo mode.
+   */
+  sampling_meta?: _common.MonteCarloSamplingMeta | null;
 }
 /**
  * Named covenants, result periods, publication cutoff and units.

@@ -28,7 +28,8 @@ pub use comps::{
 };
 pub use covenants::{
     assess_statement_covenants, compute_covenant_cushions, covenant_cushions_table,
-    forecast_statement_covenants,
+    forecast_statement_covenants, statement_covenant_assessment_table,
+    statement_covenant_forecast_table,
 };
 pub use handles::{JsCorkscrewExtension, JsCreditScorecardExtension, JsDependencyTracer};
 pub use review::{credit_downside, financial_review};

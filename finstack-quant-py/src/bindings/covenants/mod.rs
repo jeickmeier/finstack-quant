@@ -7,16 +7,18 @@
 mod engine;
 mod forecast;
 mod report;
+mod schema;
 mod spec;
 
-use engine::PyCovenantBreach;
 pub(super) use engine::PyCovenantEngine;
-use forecast::PyCovenantForecast;
+use engine::{PyCovenantBreach, PyCovenantWindow};
+use forecast::{PyBatchCovenantForecast, PyCovenantForecast};
 pub(super) use forecast::{PyCovenantForecastConfig, PyFutureBreach};
 use report::PyCovenantReport;
 use spec::{
-    PyCovenant, PyCovenantConsequence, PyCovenantSpec, PyCovenantType, PyCovenantWaiver,
-    PySpringingCondition, PyThresholdSchedule,
+    PyComparisonRounding, PyConsequenceConflictPolicy, PyCovenant, PyCovenantConsequence,
+    PyCovenantSpec, PyCovenantType, PyCovenantWaiver, PyCureRecord, PySpringingCondition,
+    PyThresholdSchedule,
 };
 
 use pyo3::prelude::*;
@@ -30,6 +32,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         crate::bindings::pydoc::pydoc!("finstack_quant.covenants", "__module__"),
     )?;
 
+    m.add_class::<PyBatchCovenantForecast>()?;
+    m.add_class::<PyComparisonRounding>()?;
+    m.add_class::<PyConsequenceConflictPolicy>()?;
     m.add_class::<PyCovenant>()?;
     m.add_class::<PyCovenantBreach>()?;
     m.add_class::<PyCovenantConsequence>()?;
@@ -41,6 +46,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<engine::PyCovenantTemplate>()?;
     m.add_class::<PyCovenantType>()?;
     m.add_class::<PyCovenantWaiver>()?;
+    m.add_class::<PyCovenantWindow>()?;
+    m.add_class::<PyCureRecord>()?;
     m.add_class::<PyFutureBreach>()?;
     m.add_class::<PySpringingCondition>()?;
     m.add_class::<PyThresholdSchedule>()?;
@@ -49,10 +56,14 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(forecast::forecast_breaches, &m)?)?;
     m.add_function(wrap_pyfunction!(forecast::forecast_covenant, &m)?)?;
     m.add_function(wrap_pyfunction!(engine::reports_table, &m)?)?;
+    schema::register(py, &m)?;
 
     let all = PyList::new(
         py,
         [
+            "BatchCovenantForecast",
+            "ComparisonRounding",
+            "ConsequenceConflictPolicy",
             "Covenant",
             "CovenantBreach",
             "CovenantConsequence",
@@ -64,6 +75,8 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "CovenantTemplate",
             "CovenantType",
             "CovenantWaiver",
+            "CovenantWindow",
+            "CureRecord",
             "FutureBreach",
             "SpringingCondition",
             "ThresholdSchedule",
@@ -72,6 +85,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "forecast_breaches",
             "forecast_covenant",
             "reports_table",
+            "schema",
         ],
     )?;
     m.setattr("__all__", all)?;

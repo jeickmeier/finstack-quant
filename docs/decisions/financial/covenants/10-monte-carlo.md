@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for fixed-grid Monte Carlo paths, explicit replay inputs and sampling uncertainty.
 
-**Implementation status:** Brownian increments, pair-level error estimates and mixed per-unit streams are implemented. Fixed-grid stream assignment across windows, explicit seed, exact antithetic counts, checked log-space comparison and sampling disclosure remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Explicit seed, shared Brownian path grid per metric across windows and waivers, even antithetic path counts, log-space comparison with checked arithmetic errors, sample counts, Monte Carlo standard errors, and zero-hit/all-hit endpoint flags are implemented and reconciled.
 
-**Validation status:** All 115 Covenants Rust tests and five focused Monte Carlo and antithetic tests passed on 2026-11-17 against current behavior. Cross-window consistency, numerical extremes and the accepted sampling rules still need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 On 2026-12-21 the reported standard error was checked against the spread across seeds: 100,000 paths, four quarterly dates, 3,000 seeds, plain and antithetic. The ratio was 0.99–1.02 and nominal 95% intervals missed the analytic probability in 4.4–5.8% of runs. Streams numbered directly by unit had given ratios up to 1.65 and misses up to 26% on the same fixture (300 seeds). This compares the simulation with the crate's own closed form on one fixture; it is not an independent qualification of the generator.
 
@@ -41,5 +41,4 @@ The focused simulations passed against current behavior. The convergence fixture
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

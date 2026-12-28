@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for the positive-projection lognormal overlay, explicit clock and stable analytic tails.
 
-**Implementation status:** The mean-preserving lognormal model is implemented. Explicit clock and volatility provenance, deterministic-only handling outside the positive domain and stable tail evaluation remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Explicit stochastic reference date and volatility, stable log-ratio direct normal-tail evaluation avoiding upper-tail cancellation, validated output probabilities, and deterministic-only/indeterminate handling outside the positive domain are implemented and reconciled.
 
-**Validation status:** Both focused analytic tests passed on 2026-11-17. Independent normal-tail arithmetic reproduced cancellation at nine standard deviations. Extreme scales, tail accuracy in production and the accepted boundary behavior remain to be qualified.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -22,7 +22,7 @@ For each active finite positive base projection `b`, use `T = whole_calendar_day
 
 The overlay is `V(T)=b exp(-0.5 sigma² T + sigma W(T))`, a mean-preserving multiplicative perturbation of each caller projection. For `sigma=0` or `T=0`, use the exact base breach indicator. Nonpositive finite base values, including valid negative net cash/custom metrics, remain deterministic rather than using an additive or shifted distribution. Invalid-ratio sentinels remain probability one; inactive dates remain zero. Denominator and trigger observations are not themselves shocked.
 
-For positive threshold `h`, compute `z=(ln(h/b)+0.5 sigma²T)/(sigma sqrt(T))`. An upper-bound covenant uses `1-Phi(z)`; a lower-bound covenant uses `Phi(z)`. For `h<=0` with a positive base, upper-bound breach is one and lower-bound breach zero. `Phi` delegates to core `norm_cdf`, using the statrs standard-normal CDF. Analytic output has zero sampling standard error; this is not zero model/calibration uncertainty. No default intensity, borrower cash-flow dynamics, ratio-component correlation or first-passage boundary is implied.
+For positive threshold `h`, compute `z=(ln(h/b)+0.5 sigma²T)/(sigma sqrt(T))`. An upper-bound covenant uses `1-Phi(z)`; a lower-bound covenant uses `Phi(z)`. For `h<=0` with a positive base, upper-bound breach is one and lower-bound breach zero. `Phi` delegates to core `norm_cdf`, which evaluates `0.5 * libm::erfc(-x * FRAC_1_SQRT_2)`. Analytic output has zero sampling standard error; this is not zero model/calibration uncertainty. No default intensity, borrower cash-flow dynamics, ratio-component correlation or first-passage boundary is implied.
 
 ## Rationale, alternatives and limitations
 
@@ -32,11 +32,10 @@ Finite inputs are not sufficient to guarantee finite intermediates: `h/b`, `sigm
 
 ## Evidence
 
-Owning [configuration, horizon and analytic method](../../../../finstack-quant/covenants/src/forward.rs), [core CDF](../../../../finstack-quant/core/src/math/special_functions.rs), and [dated horizon requirement](../../../../finstack-quant/covenants/src/series.rs). The focused analytic tests passed. `mc_converges_to_analytic_lognormal_probability` checks the zero-path analytic result against 0.47526 with absolute tolerance 0.001, then compares the Monte Carlo estimate to that result.
+Owning [configuration, horizon and analytic method](../../../../finstack-quant/covenants/src/forward.rs), [core CDF](../../../../finstack-quant/core/src/math/special_functions/normal.rs), and [dated horizon requirement](../../../../finstack-quant/covenants/src/series.rs). The focused analytic tests passed. `mc_converges_to_analytic_lognormal_probability` checks the zero-path analytic result against 0.47526 with absolute tolerance 0.001, then compares the Monte Carlo estimate to that result.
 
 An independent calculation using `0.5 * erfc(9 / sqrt(2))` gives approximately `1.12858840595384e-19` for the upper tail. Subtraction of the rounded CDF from one gives zero in binary64. This demonstrates cancellation in the formula. Production accuracy over the accepted domain remains to be qualified.
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

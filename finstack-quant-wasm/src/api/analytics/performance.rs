@@ -554,6 +554,7 @@ impl JsPerformance {
 
 json_round_trip!(
     @impl JsPerformance, Performance, "JsonInput",
+    "Unknown fields are rejected where the Rust type denies them.",
     |json| from_js_json_with_field(&json, "json", Some("returns"))?,
     |inner| serde_json::to_string(inner).map_err(crate::utils::to_js_err)
 );

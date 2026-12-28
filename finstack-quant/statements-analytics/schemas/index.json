@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_row.schema.json",
-      "bytes": 25065,
+      "bytes": 25706,
       "kind": "output",
       "path": "schemas/statements_analytics/1/covenant_cushion_row.schema.json",
       "summary": "Per-period covenant headroom, EBITDA cushion, equity cure required, and debt paydown required.",
@@ -668,7 +668,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
-      "bytes": 74796,
+      "bytes": 81023,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
       "summary": "Effective covenant terms and available evidence by dated period.",
@@ -677,7 +677,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
-      "bytes": 78557,
+      "bytes": 93818,
       "kind": "output",
       "path": "schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
       "summary": "Qualified forecast, breach evidence and per-period coverage.",
@@ -686,7 +686,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_spec.schema.json",
-      "bytes": 23966,
+      "bytes": 24292,
       "kind": "input",
       "path": "schemas/statements_analytics/1/statement_covenant_spec.schema.json",
       "summary": "Named covenants, result periods, publication cutoff and units.",

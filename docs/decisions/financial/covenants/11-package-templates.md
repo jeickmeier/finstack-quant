@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for named package assembly with explicit agreement terms.
 
-**Implementation status:** Four named package builders are implemented. Explicit operative inputs, shared validation and the project-finance DSCR tier check remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. All four named packages (`lbo_standard`, `cov_lite`, `real_estate`, `project_finance`) are assembled from explicit agreement terms with no embedded defaults, share specification validation, and enforce strictly higher lockup DSCR than default DSCR on the shared DSCR definition.
 
-**Validation status:** All three template tests and the project-finance lockup regression passed on 2026-11-17 against current behavior. Explicit terms and the accepted DSCR ordering remain to be qualified.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -22,14 +22,14 @@
 | --- | --- |
 | LBO standard | Quarterly maintenance debt/EBITDA (`max_debt_ebitda`, 30-day cure, +200bp rate); interest coverage (`min_interest_coverage`, 30 days, distribution block); fixed-charge coverage (`min_fcc`, 30 days, no consequence); annual capex (`max_capex`, inherited 30 days, no consequence). Leverage is constant unless the caller later attaches a schedule. |
 | Cov-lite | Quarterly incurrence total and senior leverage (`max_total_leverage`, `max_senior_leverage`); annual descriptive negative covenant (`negative`) against additional secured debt without consent. All inherit 30-day cure and no consequences. The negative test is not numerically assessed. |
-| Real estate | Quarterly maintenance DSCR (`min_dscr`, 30 days, 100% sweep); custom minimum debt yield (`min_debt_yield`, inherited 30 days, no consequence); custom maximum LTV (`max_ltv`, inherited 30 days, 50% sweep). |
-| Project finance | Quarterly maintenance DSCR default (`min_dscr_default`, 60 days, Default); DSCR lockup (`min_dscr_lockup`, inherited 30 days, distribution block); liquidity (`min_liquidity`, inherited 30 days, no consequence); net debt/EBITDA (`max_net_debt_ebitda`, inherited 30 days, default denominator `ebitda`, no consequence). |
+| Real estate | Quarterly maintenance DSCR (`min_dscr`, no cure period, 100% sweep); `MinDebtYield` (`min_debt_yield`, inherited 30 days, no consequence); `MaxLtv` (`max_ltv`, no cure period, 50% sweep). |
+| Project finance | Quarterly maintenance DSCR default (`min_dscr_default`, 60 days, Default); DSCR lockup (`min_dscr_lockup`, no cure period, distribution block); liquidity (`min_liquidity`, inherited 30 days, no consequence); net debt/EBITDA (`max_net_debt_ebitda`, inherited 30 days, default denominator `ebitda`, no consequence). |
 
 Frequency remains metadata; the engine will test annual capex on any caller date without constructing annual expenditure. Labels distinguish two DSCR tests and two custom CRE tests, but concatenating packages with duplicate labels can fail engine validation. Independently valid template input does not establish a consistent joint capital structure, reserve, or earnings convention.
 
 ## Observed contract difference and limitations
 
-Project-finance documentation calls lockup DSCR the higher threshold. The current builder validates thresholds individually and its valid-template test accepts default DSCR 1.2 with lockup DSCR 1.1. Shared-measure ordering under the accepted package contract remains to be enforced. The current builder has no cross-input ordering check for total and senior leverage.
+Project-finance enforces `distribution_lockup_dscr > min_dscr` in `covenant_template` (rejecting equal or inverted floors). The current builder has no cross-input ordering check for total and senior leverage.
 
 CRE sweeps are separate setter actions in caller/history order, not a maximum-of-triggered-sweeps rule. Project default and CRE sweeps cannot simply be executed through the inspected TermLoan adapter without extra recovery/cash-flow inputs; see [COVENANTS-06](06-consequence-execution.md). A named package is not a market/legal standard certification. In particular, source phrases such as “Post-2015 ... standard” have no contract sample or empirical provenance in the inspected module.
 
@@ -43,5 +43,4 @@ The current tests passed. Qualify explicit required inputs, package expansion pa
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

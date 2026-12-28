@@ -27,8 +27,6 @@ pub(crate) struct ActiveCovenantFlags {
     pub(crate) block_distributions: bool,
     /// Minimum ECF sweep fraction enforced by active `CashSweep` breach consequences.
     pub(crate) covenant_sweep_floor: f64,
-    /// Halt dynamic revolver liquidity auto-draws while an uncured `DrawStop` or `Default` is active.
-    pub(crate) draw_stop_active: bool,
     /// Active covenant cash-trap fractions keyed by optional target reserve id.
     pub(crate) trapped_reserves: IndexMap<Option<String>, f64>,
     /// Currently active covenant penalty margin (in basis points) applied per instrument id.
@@ -102,7 +100,7 @@ pub(crate) struct CapitalStructureState {
     /// Live reserve account balances carried across periods (keyed by `ReserveSpec::id`).
     pub(crate) reserve_balances: IndexMap<String, Money>,
 
-    /// Dynamic margin steps applied per instrument (including negative cure step-downs).
+    /// Dynamic margin steps applied per instrument (covenant step-ups and PIK toggle steps).
     pub(crate) margin_steps: IndexMap<String, Vec<MarginStep>>,
 
     /// Active dynamic draw-stop date per instrument.

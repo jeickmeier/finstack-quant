@@ -167,6 +167,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "classify_stage",
             "compute_cecl",
             "compute_covenant_cushions",
+            "covenant_cushions_table",
             "compute_ecl",
             "compute_ecl_weighted",
             "compute_multiple",

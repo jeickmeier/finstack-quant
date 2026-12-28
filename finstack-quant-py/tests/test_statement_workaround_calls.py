@@ -158,8 +158,13 @@ def test_dated_table_feeds_a_quarter_end_covenant_test() -> None:
     )
     dated = Evaluator().evaluate(model).to_arrow_dated(["net_leverage", "ebitda"]).to_pandas()
     assert [str(day) for day in dated["as_of"]] == ["2025-03-31", "2025-06-30"]
-    engine = CovenantEngine([CovenantSpec(Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "lev"), "net_leverage")])
-    tests = engine.evaluate_series(dated, date_col="as_of").to_pandas()
+    engine = CovenantEngine([
+        CovenantSpec.with_metric(
+            Covenant(CovenantType.max_net_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, None),
+            "net_leverage",
+        ).with_denominator_metric("ebitda")
+    ])
+    tests = engine.evaluate_series(dated, "maintenance", date_col="as_of").to_pandas()
     assert list(tests["as_of"]) == ["2025-03-31", "2025-06-30"]
     assert list(tests["passed"]) == [True, False]
     with pytest.raises(ValueError, match="not in the result"):

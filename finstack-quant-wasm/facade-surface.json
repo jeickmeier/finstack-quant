@@ -1832,7 +1832,7 @@
     "keys": [
       "CovenantEngine",
       "covenantNew",
-      "covenantSpecNew",
+      "covenantSpecQualitative",
       "covenantSpecWithMetric",
       "covenantTemplate",
       "covenantTypeBoundKind",
@@ -1841,6 +1841,7 @@
       "covenantTypeId",
       "forecastBreaches",
       "forecastCovenant",
+      "schema",
       "thresholdScheduleThresholdFor"
     ]
   },
@@ -1849,21 +1850,24 @@
     "constructor": true,
     "statics": ["fromJson", "fromTemplate"],
     "methods": [
+      "activeBreaches",
       "addSpec",
       "addWaiver",
+      "addWindow",
       "evaluate",
       "evaluateAndTrack",
       "evaluateSeries",
       "free",
+      "recordCure",
       "toJson",
       "validate"
     ],
-    "getters": ["breachHistory", "specs", "waivers"]
+    "getters": ["breachHistory", "specs", "trackingLog", "waivers", "windows"]
   },
   "covenants.covenantNew": {
     "kind": "function"
   },
-  "covenants.covenantSpecNew": {
+  "covenants.covenantSpecQualitative": {
     "kind": "function"
   },
   "covenants.covenantSpecWithMetric": {
@@ -1888,6 +1892,19 @@
     "kind": "function"
   },
   "covenants.forecastCovenant": {
+    "kind": "function"
+  },
+  "covenants.schema": {
+    "kind": "namespace",
+    "keys": ["get", "index", "validate"]
+  },
+  "covenants.schema.index": {
+    "kind": "function"
+  },
+  "covenants.schema.get": {
+    "kind": "function"
+  },
+  "covenants.schema.validate": {
     "kind": "function"
   },
   "covenants.thresholdScheduleThresholdFor": {
@@ -5276,6 +5293,7 @@
       "sensitivityConfigParameterCount",
       "sensitivityResultGetParameterValue",
       "sensitivityResultGetValue",
+      "statementCovenantAssessmentTable",
       "statementCovenantForecastTable",
       "tornadoEntrySwing",
       "validateLeaseSpecJson",
@@ -5411,6 +5429,9 @@
     "kind": "function"
   },
   "statements_analytics.assessStatementCovenants": {
+    "kind": "function"
+  },
+  "statements_analytics.statementCovenantAssessmentTable": {
     "kind": "function"
   },
   "statements_analytics.forecastStatementCovenants": {

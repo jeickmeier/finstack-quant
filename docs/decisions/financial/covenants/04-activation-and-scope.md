@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for explicit scope, activation outcomes and qualitative assessment ownership.
 
-**Implementation status:** Inclusive springing triggers and short-circuiting of inactive and waived tests are implemented. Explicit scope across entry points, completed-action evidence, distinct assessment outcomes and forecast coverage remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Required explicit `CovenantScope` across multi-covenant entry points, completed-action evidence for incurrence tracking, inclusive deterministic springing triggers across modes, and distinct inactive, waived, untriggered, incomplete, and external-assessment outcomes are implemented and reconciled.
 
-**Validation status:** The 115-test Covenants Rust baseline and all three focused springing tests passed on 2026-11-17 against current behavior. The accepted scope and outcome changes still need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -37,5 +37,4 @@ The named tests passed against current behavior. Test the accepted status distin
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

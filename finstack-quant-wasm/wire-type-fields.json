@@ -583,6 +583,7 @@
   "BasketExpense": ["type"],
   "BasketPricingConfig": ["fx_policy"],
   "BasketSelector": ["type"],
+  "BatchCovenantForecast": ["breaches", "config", "coverage", "sampling_meta", "test_dates"],
   "BellmanFit": [
     "actions",
     "iterations",
@@ -768,6 +769,7 @@
   "BoundsParams": ["max", "min", "start"],
   "BoundsType": [],
   "BreachDirection": [],
+  "BreachInclusionReason": [],
   "BreakAlarm": ["adjusted_p_value", "detected_on", "estimated_period", "observations"],
   "BreakevenConfig": ["mode", "target"],
   "BreakevenMode": [],
@@ -1135,6 +1137,7 @@
   ],
   "CapitalStructureCovenantsSpec": [
     "bindings",
+    "conflict_policy",
     "consequence_targets",
     "enforce_consequences",
     "specs",
@@ -1973,6 +1976,7 @@
   ],
   "Comparison": ["gap", "grid", "high", "low", "name", "relation"],
   "ComparisonOp": [],
+  "ComparisonRounding": ["mode", "scale"],
   "ComparisonSample": ["excluded", "first_row", "rows", "tested_depth"],
   "CompetingRisksFit": [
     "as_of",
@@ -2048,6 +2052,26 @@
   "ConditionalVarSpec": ["current", "end", "history", "initial", "max_lags", "names", "scenarios"],
   "ConfidenceGroup": ["retained", "sample", "tests", "unavailable"],
   "ConfigExtensions": [],
+  "ConsequenceApplication": [
+    "action_index",
+    "applied_date",
+    "consequence",
+    "episode_id",
+    "instrument_id",
+    "outcome"
+  ],
+  "ConsequenceApplicationOutcome": [],
+  "ConsequenceConflictPolicy": ["accelerate_maturity", "cash_sweep", "cash_trap", "rate_increase"],
+  "ConsequenceExecutionReport": ["committed", "failure"],
+  "ConsequenceFailure": [
+    "action_index",
+    "attempted_date",
+    "consequence",
+    "episode_id",
+    "instrument_id",
+    "outcome",
+    "reason"
+  ],
   "ConstituentReference": ["kind", "value"],
   "Constraint": [],
   "ConstraintOutcome": ["status"],
@@ -2212,9 +2236,11 @@
   ],
   "CovarianceStrategy": [],
   "Covenant": [
+    "comparison_rounding",
     "consequences",
     "covenant_type",
     "cure_period_days",
+    "indeterminate_policy",
     "is_active",
     "label",
     "scope",
@@ -2225,23 +2251,30 @@
     "covenant_id",
     "effective_threshold",
     "missing_metric",
+    "outcome",
     "report",
-    "state",
-    "terms"
+    "terms",
+    "threshold_source"
   ],
-  "CovenantAssessmentState": [],
   "CovenantBreach": [
+    "action_id",
     "actual_value",
-    "applied_consequences",
+    "applied_rounding",
+    "bound_kind",
     "breach_date",
+    "consequence_applications",
     "consequences",
     "covenant_id",
     "covenant_type",
-    "cure_deadline",
-    "is_cured",
-    "threshold"
+    "cure",
+    "cure_rule",
+    "episode_id",
+    "indeterminate_reason",
+    "scope",
+    "threshold",
+    "threshold_source"
   ],
-  "CovenantConsequence": [],
+  "CovenantConsequence": ["kind"],
   "CovenantCushionBinding": ["covenant_id", "denominator_node", "numerator_node"],
   "CovenantCushionRow": [
     "actual_value",
@@ -2255,49 +2288,63 @@
     "period",
     "threshold"
   ],
-  "CovenantEngine": ["breach_history", "specs", "waivers", "windows"],
+  "CovenantEngine": ["breach_history", "specs", "tracking_log", "waivers", "windows"],
   "CovenantForecast": [
     "breach_probability",
     "breach_probability_stderr",
     "comparator",
     "covenant_description",
     "covenant_id",
+    "effective_descriptions",
     "first_breach_date",
     "headroom",
+    "headroom_overflow",
     "headroom_raw",
+    "indeterminate_reasons",
     "min_headroom_date",
+    "min_headroom_raw_date",
+    "min_headroom_raw_value",
     "min_headroom_value",
+    "missing_metrics",
+    "outcomes",
     "projected_values",
+    "resolved_config",
+    "sampling_endpoint_flags",
+    "sampling_meta",
     "test_dates",
+    "threshold_sources",
     "thresholds"
   ],
-  "CovenantForecastConfig": [
-    "antithetic",
-    "breach_probability_threshold",
-    "num_paths",
-    "random_seed",
-    "reference_date",
-    "scope",
-    "stochastic",
-    "volatility"
-  ],
+  "CovenantForecastConfig": ["breach_probability_cutoff", "mode", "scope"],
   "CovenantObservationBinding": ["node", "unit"],
+  "CovenantOutcome": [],
   "CovenantReport": [
     "actual_value",
+    "applied_rounding",
+    "as_of",
     "covenant_id",
     "covenant_type",
+    "cure_status",
     "details",
     "headroom",
+    "headroom_overflow",
     "headroom_raw",
+    "indeterminate_reason",
+    "is_actual",
     "meta",
-    "passed",
-    "threshold"
+    "missing_metric",
+    "outcome",
+    "scope",
+    "source_id",
+    "threshold",
+    "threshold_source"
   ],
   "CovenantScope": [],
   "CovenantSpec": ["covenant", "denominator_metric_id", "metric_id", "threshold_schedule"],
   "CovenantStatementUnit": ["kind"],
-  "CovenantTemplate": ["kind"],
-  "CovenantType": [],
+  "CovenantTemplate": ["conflict_policy", "kind"],
+  "CovenantType": ["kind"],
+  "CovenantValue": [],
   "CovenantWaiver": [
     "amended_threshold",
     "covenant_id",
@@ -2660,6 +2707,9 @@
   ],
   "CsrQuoteRisk": ["curve_id", "positions", "vertex"],
   "CsrQuoteSource": ["classification", "curve_id", "vertices"],
+  "CureBasis": [],
+  "CureRecord": ["basis", "cured_date", "evidence", "observed_value"],
+  "CureRule": ["kind"],
   "Currency": [],
   "CurrencyLadder": ["currency", "rows"],
   "CurrencyPair": ["base", "quote"],
@@ -2694,9 +2744,9 @@
   "DateWire": [],
   "DatedCashflow": ["amount", "date"],
   "DatedCell": ["cell", "date", "period_id"],
-  "DatedCovenantReports": ["as_of", "reports"],
+  "DatedCovenantReports": ["as_of", "is_actual", "reports"],
   "DatedFlowJson": ["amount", "date"],
-  "DatedMetrics": ["date", "metrics"],
+  "DatedMetrics": ["date", "is_actual", "metrics"],
   "DatedOpening": ["date", "value"],
   "DatedPriceCurveOptions": [
     "baseDate",
@@ -4174,6 +4224,18 @@
     "weight"
   ],
   "ForecastCounts": ["attempted", "excluded", "failed", "matched", "missing", "pending", "planned"],
+  "ForecastCoverageEntry": [
+    "breach_probability",
+    "breach_probability_stderr",
+    "covenant_description",
+    "covenant_id",
+    "missing_metric",
+    "outcome",
+    "sampling_endpoint_flag",
+    "test_date",
+    "threshold",
+    "threshold_source"
+  ],
   "ForecastErrorBreakdown": [
     "driver_error",
     "first_day",
@@ -4238,6 +4300,7 @@
   ],
   "ForecastMethod": [],
   "ForecastMetrics": ["mae", "mape", "mape_effective_n", "n", "rmse", "smape"],
+  "ForecastMode": ["kind"],
   "ForecastOutcome": ["first", "first_day", "latest", "latest_day"],
   "ForecastPoint": [
     "base_id",
@@ -4456,12 +4519,19 @@
   "FutureBreach": [
     "breach_date",
     "breach_probability",
+    "breach_probability_stderr",
     "covenant_description",
     "covenant_id",
     "headroom",
+    "headroom_overflow",
     "headroom_raw",
+    "inclusion_reasons",
+    "indeterminate_reason",
+    "outcome",
     "projected_value",
-    "threshold"
+    "sampling_endpoint_flag",
+    "threshold",
+    "threshold_source"
   ],
   "FutureContractSpecs": ["convexity_adjustment", "delivery_months", "face_value", "tick_size"],
   "FutureOptionExercise": ["date", "futures_price"],
@@ -4946,6 +5016,7 @@
     "validation_tolerance",
     "weighting_scheme"
   ],
+  "HeadroomOverflow": [],
   "HedgeSwap": ["notional", "priority", "swap"],
   "HestonMcSettings": ["capture", "currency", "num_paths", "seed", "time_grid"],
   "HestonParams": ["kappa", "rho", "theta", "v0", "vol_of_vol"],
@@ -5052,6 +5123,8 @@
     "reporting_date"
   ],
   "IncentiveFeeSpec": ["hurdle_irr", "share"],
+  "IndeterminatePolicy": [],
+  "IndeterminateReason": [],
   "IndexPricing": [],
   "IndexUnderlyingParams": [
     "currency",
@@ -5967,6 +6040,7 @@
     "quantity",
     "unit"
   ],
+  "MaturityConflictRule": [],
   "MaturityConstraints": ["max_remaining_years", "min_remaining_years"],
   "MaturityWallBucket": ["amount", "share_of_debt", "year"],
   "McConfig": [
@@ -6211,6 +6285,7 @@
   ],
   "ModelSpecSchema": [],
   "ModificationSpec": ["rate_reduction_bp", "share_of_delinquent", "term_extension_months"],
+  "MonetaryTemplateTerm": ["metric_id", "terms", "threshold"],
   "Money": ["amount", "currency"],
   "MoneyEstimate": [
     "ci_95",
@@ -6261,6 +6336,7 @@
     "stream_version",
     "warnings"
   ],
+  "MonteCarloSamplingMeta": ["antithetic", "executed_paths", "independent_samples"],
   "MonteCarloValuationDetails": [
     "estimator_paths",
     "make_whole_training_paths",
@@ -7254,6 +7330,14 @@
     "sweep_fraction"
   ],
   "ProcessSpec": ["type"],
+  "ProjectFinanceDscrTiers": [
+    "default_dscr",
+    "default_terms",
+    "denominator_metric_id",
+    "lockup_dscr",
+    "lockup_terms",
+    "metric_id"
+  ],
   "ProjectedFixing": ["date", "series_id", "value"],
   "ProjectionBand": ["lower", "upper"],
   "ProjectionFit": ["band_unavailable", "critical_value", "instrumented", "responses", "spec"],
@@ -7317,6 +7401,7 @@
     "other_default_evidence",
     "watchlist"
   ],
+  "QualitativeTemplateTerm": ["description", "terms"],
   "QuantileFit": [
     "coefficients",
     "crossings",
@@ -7445,6 +7530,7 @@
     "quotes",
     "role"
   ],
+  "RateConflictRule": [],
   "RateIndexConventions": [
     "currency",
     "day_count",
@@ -7477,6 +7563,7 @@
   "RatingPaths": ["paths"],
   "RatingScale": ["default_state", "index_map", "labels"],
   "RatingScaleEntry": ["id", "scale", "source"],
+  "RatioTemplateTerm": ["denominator_metric_id", "metric_id", "terms", "threshold"],
   "RdFit": [
     "bandwidth",
     "bias_bandwidth",
@@ -7765,6 +7852,7 @@
     "start_date"
   ],
   "RepoDayCountWire": [],
+  "ReportCureStatus": ["breach_date", "cure_deadline", "episode_id", "in_cure_period"],
   "ReportingBasis": [
     "benchmark_series_id",
     "fees",
@@ -8134,6 +8222,7 @@
   "SampleRow": ["available", "entity", "id", "period", "period_end", "revision", "values"],
   "SampleSpec": ["as_of", "data_cutoff", "lag", "lead", "names", "peers", "rows", "units"],
   "Sampling": ["type"],
+  "SamplingEndpointFlag": [],
   "ScalarTimeSeries": [
     "authority",
     "currency",
@@ -8549,7 +8638,13 @@
   ],
   "Statement": [],
   "StatementCovenantAssessment": ["periods", "provenance", "scope"],
-  "StatementCovenantForecast": ["assessment", "breaches", "reference_date"],
+  "StatementCovenantForecast": [
+    "assessment",
+    "breaches",
+    "config",
+    "reference_date",
+    "sampling_meta"
+  ],
   "StatementCovenantPeriod": ["assessments", "date", "is_actual", "observations", "period"],
   "StatementCovenantSpec": ["bindings", "covenant_ids", "observed_through", "periods", "scope"],
   "StatementEvalStats": ["eval_time_ms", "num_nodes", "num_periods", "parallel", "warnings"],
@@ -8799,6 +8894,7 @@
     "vol_surface_id",
     "vol_tolerance"
   ],
+  "SweepConflictRule": [],
   "TableColumn": ["data", "metadata", "name", "role"],
   "TableColumnData": ["type", "values"],
   "TableColumnRole": [],
@@ -8846,6 +8942,17 @@
   ],
   "TaylorAttributionConfig": ["credit_spread_bump_bp", "include_gamma", "rate_bump_bp", "vol_bump"],
   "TbaTerm": [],
+  "TemplateCovenantTerms": [
+    "comparison_rounding",
+    "consequences",
+    "cure_period_days",
+    "indeterminate_policy",
+    "is_active",
+    "label",
+    "scope",
+    "springing_condition",
+    "test_frequency"
+  ],
   "TemplateEffect": ["kind", "term"],
   "TemplateMetadata": [
     "asset_classes",
@@ -8936,8 +9043,9 @@
     "terms"
   ],
   "ThresholdSchedule": [],
+  "ThresholdSource": [],
   "ThresholdSpec": ["delays", "driver", "lags", "names", "trim", "x", "y"],
-  "ThresholdTest": [],
+  "ThresholdTest": ["kind", "value"],
   "ThresholdToggle": ["direction", "state_variable", "threshold"],
   "TickerSpan": ["end", "start"],
   "TimeFold": ["cutoff", "origin", "pending", "purged", "training", "validation"],
@@ -8952,6 +9060,17 @@
   "TotalChildRow": ["occurrence", "sign", "source"],
   "TouchType": [],
   "TraceEntry": ["kind"],
+  "TrackedCovenantSnapshot": [
+    "actual_value",
+    "covenant_id",
+    "indeterminate_reason",
+    "missing_metric",
+    "outcome",
+    "threshold",
+    "threshold_source"
+  ],
+  "TrackingRecord": ["snapshots", "test_date", "tracking"],
+  "TrackingScope": ["kind"],
   "TradeDirection": [],
   "TradeParams": ["daily_volatility", "horizon_days", "quantity", "reference_price"],
   "TradeSpec": [

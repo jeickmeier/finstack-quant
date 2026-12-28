@@ -1589,6 +1589,198 @@
         }
       ]
     },
+    "covenants": {
+      "selector": "covenant_engine.schema.json",
+      "index": {
+        "schema_index_version": 1,
+        "artifacts": [
+          {
+            "path": "schemas/covenants/1/batch_covenant_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/batch_covenant_forecast.schema.json",
+            "type_name": "BatchCovenantForecast",
+            "kind": "output",
+            "bytes": 44916
+          },
+          {
+            "path": "schemas/covenants/1/consequence_execution_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_execution_report.schema.json",
+            "type_name": "ConsequenceExecutionReport",
+            "kind": "output",
+            "bytes": 9574
+          },
+          {
+            "path": "schemas/covenants/1/covenant_engine.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
+            "type_name": "CovenantEngine",
+            "kind": "input",
+            "bytes": 70826
+          },
+          {
+            "path": "schemas/covenants/1/covenant_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast.schema.json",
+            "type_name": "CovenantForecast",
+            "kind": "output",
+            "bytes": 42498
+          },
+          {
+            "path": "schemas/covenants/1/covenant_forecast_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
+            "type_name": "CovenantForecastConfig",
+            "kind": "input",
+            "bytes": 6070
+          },
+          {
+            "path": "schemas/covenants/1/covenant_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
+            "type_name": "CovenantReport",
+            "kind": "output",
+            "bytes": 39206
+          },
+          {
+            "path": "schemas/covenants/1/covenant_template.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
+            "type_name": "CovenantTemplate",
+            "kind": "input",
+            "bytes": 50362
+          },
+          {
+            "path": "schemas/covenants/1/dated_covenant_reports.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
+            "type_name": "DatedCovenantReports",
+            "kind": "output",
+            "bytes": 41324
+          },
+          {
+            "path": "schemas/covenants/1/dated_metrics.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_metrics.schema.json",
+            "type_name": "DatedMetrics",
+            "kind": "input",
+            "bytes": 23543
+          },
+          {
+            "path": "schemas/covenants/1/future_breach.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
+            "type_name": "FutureBreach",
+            "kind": "output",
+            "bytes": 31096
+          }
+        ]
+      },
+      "canonical": {
+        "id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
+        "title": "CovenantEngine",
+        "keys": [
+          "$defs",
+          "$id",
+          "$schema",
+          "additionalProperties",
+          "description",
+          "examples",
+          "properties",
+          "required",
+          "title",
+          "type"
+        ],
+        "definitions": [
+          "BoundKind",
+          "ComparisonRounding",
+          "ConsequenceApplication",
+          "ConsequenceApplicationOutcome",
+          "Covenant",
+          "CovenantBreach",
+          "CovenantConsequence",
+          "CovenantOutcome",
+          "CovenantScope",
+          "CovenantSpec",
+          "CovenantType",
+          "CovenantValue",
+          "CovenantWaiver",
+          "CovenantWindow",
+          "CureBasis",
+          "CureRecord",
+          "CureRule",
+          "Currency",
+          "DateWire",
+          "DecimalWire",
+          "Id",
+          "IndeterminatePolicy",
+          "IndeterminateReason",
+          "Money",
+          "RoundingMode",
+          "SpringingCondition",
+          "Tenor",
+          "TenorUnit",
+          "ThresholdSchedule",
+          "ThresholdSource",
+          "ThresholdTest",
+          "TrackedCovenantSnapshot",
+          "TrackingRecord",
+          "TrackingScope"
+        ]
+      },
+      "llm": {
+        "id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
+        "title": "CovenantEngine",
+        "keys": [
+          "$defs",
+          "$id",
+          "$schema",
+          "additionalProperties",
+          "description",
+          "examples",
+          "properties",
+          "required",
+          "title",
+          "type"
+        ],
+        "definitions": [
+          "BoundKind",
+          "ComparisonRounding",
+          "ConsequenceApplication",
+          "ConsequenceApplicationOutcome",
+          "Covenant",
+          "CovenantBreach",
+          "CovenantConsequence",
+          "CovenantOutcome",
+          "CovenantScope",
+          "CovenantSpec",
+          "CovenantType",
+          "CovenantValue",
+          "CovenantWaiver",
+          "CovenantWindow",
+          "CureBasis",
+          "CureRecord",
+          "CureRule",
+          "Currency",
+          "DateWire",
+          "DecimalWire",
+          "Id",
+          "IndeterminatePolicy",
+          "IndeterminateReason",
+          "Money",
+          "RoundingMode",
+          "SpringingCondition",
+          "Tenor",
+          "TenorUnit",
+          "ThresholdSchedule",
+          "ThresholdSource",
+          "ThresholdTest",
+          "TrackedCovenantSnapshot",
+          "TrackingRecord",
+          "TrackingScope"
+        ]
+      },
+      "report": [
+        {
+          "pointer": "",
+          "message": "\"specs\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
+        }
+      ]
+    },
     "econ": {
       "selector": "linear_fit.schema.json",
       "index": {
@@ -4123,7 +4315,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 489978
+            "bytes": 494731
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4256,7 +4448,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 128049
+            "bytes": 140056
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -4327,7 +4519,9 @@
           "CollateralEligibility",
           "CommitmentFeeBase",
           "CommitmentStep",
+          "ComparisonRounding",
           "Compounding",
+          "ConsequenceConflictPolicy",
           "ConversionEvent",
           "ConversionPolicy",
           "ConversionSpec",
@@ -4342,6 +4536,7 @@
           "CovenantSpec",
           "CovenantStatementUnit",
           "CovenantType",
+          "CovenantValue",
           "CovenantWaiver",
           "CreditSpreadProcessSpec",
           "CreditStateVariable",
@@ -4390,6 +4585,7 @@
           "Id",
           "ImMethodology",
           "ImParameters",
+          "IndeterminatePolicy",
           "InstrumentPricingOverrides",
           "InterestRateProcessSpec",
           "InterestRateSwap",
@@ -4405,6 +4601,7 @@
           "MarginStep",
           "MarginTenor",
           "MarketQuoteOverrides",
+          "MaturityConflictRule",
           "MaturityConstraints",
           "McConfig",
           "MeanRevertingParams",
@@ -4452,6 +4649,7 @@
           "ProceedsSweepRule",
           "ProjectedFixing",
           "ProtectionWindow",
+          "RateConflictRule",
           "RateOptionType",
           "RateSpec",
           "ReserveSpec",
@@ -4465,6 +4663,7 @@
           "RollRule",
           "RollupMethod",
           "RoughHestonControls",
+          "RoundingMode",
           "SabrParameters",
           "ScenarioPricingOverrides",
           "ScheduledFee",
@@ -4485,6 +4684,7 @@
           "StochasticUtilizationSpec",
           "StubKind",
           "Swaption",
+          "SweepConflictRule",
           "TailConfidenceF64Wire",
           "Tenor",
           "TenorUnit",
@@ -4568,7 +4768,9 @@
           "CollateralEligibility",
           "CommitmentFeeBase",
           "CommitmentStep",
+          "ComparisonRounding",
           "Compounding",
+          "ConsequenceConflictPolicy",
           "ConversionEvent",
           "ConversionPolicy",
           "ConversionSpec",
@@ -4583,6 +4785,7 @@
           "CovenantSpec",
           "CovenantStatementUnit",
           "CovenantType",
+          "CovenantValue",
           "CovenantWaiver",
           "CreditSpreadProcessSpec",
           "CreditStateVariable",
@@ -4631,6 +4834,7 @@
           "Id",
           "ImMethodology",
           "ImParameters",
+          "IndeterminatePolicy",
           "InstrumentPricingOverrides",
           "InterestRateProcessSpec",
           "InterestRateSwap",
@@ -4646,6 +4850,7 @@
           "MarginStep",
           "MarginTenor",
           "MarketQuoteOverrides",
+          "MaturityConflictRule",
           "MaturityConstraints",
           "McConfig",
           "MeanRevertingParams",
@@ -4693,6 +4898,7 @@
           "ProceedsSweepRule",
           "ProjectedFixing",
           "ProtectionWindow",
+          "RateConflictRule",
           "RateOptionType",
           "RateSpec",
           "ReserveSpec",
@@ -4706,6 +4912,7 @@
           "RollRule",
           "RollupMethod",
           "RoughHestonControls",
+          "RoundingMode",
           "SabrParameters",
           "ScenarioPricingOverrides",
           "ScheduledFee",
@@ -4726,6 +4933,7 @@
           "StochasticUtilizationSpec",
           "StubKind",
           "Swaption",
+          "SweepConflictRule",
           "TailConfidenceF64Wire",
           "Tenor",
           "TenorUnit",
@@ -6572,11 +6780,27 @@
           },
           {
             "domain": "covenants",
+            "path": "schemas/covenants/1/batch_covenant_forecast.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/batch_covenant_forecast.schema.json",
+            "type_name": "BatchCovenantForecast",
+            "kind": "output",
+            "bytes": 44916
+          },
+          {
+            "domain": "covenants",
+            "path": "schemas/covenants/1/consequence_execution_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_execution_report.schema.json",
+            "type_name": "ConsequenceExecutionReport",
+            "kind": "output",
+            "bytes": 9574
+          },
+          {
+            "domain": "covenants",
             "path": "schemas/covenants/1/covenant_engine.schema.json",
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
             "type_name": "CovenantEngine",
             "kind": "input",
-            "bytes": 32526
+            "bytes": 70826
           },
           {
             "domain": "covenants",
@@ -6584,7 +6808,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast.schema.json",
             "type_name": "CovenantForecast",
             "kind": "output",
-            "bytes": 5119
+            "bytes": 42498
           },
           {
             "domain": "covenants",
@@ -6592,7 +6816,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
             "type_name": "CovenantForecastConfig",
             "kind": "input",
-            "bytes": 5562
+            "bytes": 6070
           },
           {
             "domain": "covenants",
@@ -6600,7 +6824,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
             "type_name": "CovenantReport",
             "kind": "output",
-            "bytes": 9177
+            "bytes": 39206
           },
           {
             "domain": "covenants",
@@ -6608,7 +6832,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
             "type_name": "CovenantTemplate",
             "kind": "input",
-            "bytes": 5217
+            "bytes": 50362
           },
           {
             "domain": "covenants",
@@ -6616,7 +6840,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
             "type_name": "DatedCovenantReports",
             "kind": "output",
-            "bytes": 11140
+            "bytes": 41324
           },
           {
             "domain": "covenants",
@@ -6624,7 +6848,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_metrics.schema.json",
             "type_name": "DatedMetrics",
             "kind": "input",
-            "bytes": 1176
+            "bytes": 23543
           },
           {
             "domain": "covenants",
@@ -6632,7 +6856,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
             "type_name": "FutureBreach",
             "kind": "output",
-            "bytes": 2084
+            "bytes": 31096
           },
           {
             "domain": "curve_fit",
@@ -10032,7 +10256,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 489978
+            "bytes": 494731
           },
           {
             "domain": "statements",
@@ -10184,7 +10408,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 128049
+            "bytes": 140056
           },
           {
             "domain": "statements",
@@ -10288,7 +10512,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/covenant_cushion_row.schema.json",
             "type_name": "CovenantCushionRow",
             "kind": "output",
-            "bytes": 25065
+            "bytes": 25706
           },
           {
             "domain": "statements_analytics",
@@ -10792,7 +11016,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
             "type_name": "StatementCovenantAssessment",
             "kind": "output",
-            "bytes": 74796
+            "bytes": 81023
           },
           {
             "domain": "statements_analytics",
@@ -10800,7 +11024,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
             "type_name": "StatementCovenantForecast",
             "kind": "output",
-            "bytes": 78557
+            "bytes": 93818
           },
           {
             "domain": "statements_analytics",
@@ -10808,7 +11032,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_spec.schema.json",
             "type_name": "StatementCovenantSpec",
             "kind": "input",
-            "bytes": 23966
+            "bytes": 24292
           },
           {
             "domain": "statements_analytics",

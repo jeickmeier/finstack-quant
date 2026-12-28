@@ -7,7 +7,15 @@ from collections.abc import Callable
 from finstack_quant.attribution import ReturnContributionResult, attribute_return_contribution
 from finstack_quant.calibration import ParametricCurveParams
 from finstack_quant.core.market_data import FxPairConvention
-from finstack_quant.covenants import FutureBreach
+from finstack_quant.covenants import (
+    Covenant,
+    CovenantEngine,
+    CovenantForecastConfig,
+    CovenantSpec,
+    CovenantType,
+    FutureBreach,
+    forecast_breaches,
+)
 from finstack_quant.models.correlation import CorrelatedBernoulli, LatentSingleFactor, LatentTwoFactor
 from finstack_quant.models.monte_carlo import Estimate, ExerciseBoundaryPoint, LsmcPricer
 from finstack_quant.portfolio import CandidatePosition, PositionVolContribution
@@ -90,10 +98,12 @@ def _return_contribution_result() -> ReturnContributionResult:
 
 
 def _future_breach() -> FutureBreach:
-    return FutureBreach.from_json(
-        '{"covenant_id":"min_dscr","covenant_description":"DSCR >= 1.20x","breach_date":"2026-06-30",'
-        '"projected_value":1.1,"threshold":1.2,"headroom_raw":-0.1,"headroom":-0.0833,"breach_probability":1.0}'
-    )
+    import pandas as pd
+
+    cov = Covenant(CovenantType.min_dscr(1.2), "min_dscr", "maintenance", "3M", True, 30)
+    engine = CovenantEngine([CovenantSpec.with_metric(cov, "dscr").with_denominator_metric("debt_service")])
+    df = pd.DataFrame({"dscr": [1.1], "debt_service": [100.0]}, index=pd.to_datetime(["2026-06-30"]))
+    return forecast_breaches(engine, df, CovenantForecastConfig.deterministic("maintenance")).breaches[0]
 
 
 def _estimate() -> Estimate:

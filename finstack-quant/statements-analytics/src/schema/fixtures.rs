@@ -256,24 +256,48 @@ pub(super) fn covenant_run() -> Result<(FinancialModelSpec, StatementResult)> {
 /// Quarterly maximum 4.0x leverage and minimum 2.0x DSCR maintenance tests.
 pub(super) fn covenant_engine() -> CovenantEngine {
     let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(CovenantType::MaxTotalLeverage { threshold: 4.0 }, "max_lev")
-            .with_test_frequency(Tenor::quarterly()),
-        "lev_metric",
-    ));
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(CovenantType::MinDscr { threshold: 2.0 }, "min_dscr")
-            .with_test_frequency(Tenor::quarterly()),
-        "dscr_metric",
-    ));
+    engine.add_spec(
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MaxTotalLeverage { threshold: 4.0 },
+                "max_lev",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            ),
+            "lev_metric",
+        )
+        .with_denominator_metric("ebitda_metric"),
+    );
+    engine.add_spec(
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MinDscr { threshold: 2.0 },
+                "min_dscr",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            ),
+            "dscr_metric",
+        )
+        .with_denominator_metric("service_metric"),
+    );
     engine
 }
 
-/// Both maintenance covenants over Q1 (passing) and Q2 (breaching), bound to ratio nodes.
+/// Both maintenance covenants over Q1 (passing) and Q2 (breaching), bound to ratio and denominator nodes.
 pub(super) fn covenant_spec() -> Result<StatementCovenantSpec> {
-    let binding = |node: &str| CovenantObservationBinding {
+    let ratio = |node: &str| CovenantObservationBinding {
         node: node.into(),
         unit: CovenantStatementUnit::Ratio,
+    };
+    let money = |node: &str| CovenantObservationBinding {
+        node: node.into(),
+        unit: CovenantStatementUnit::Money {
+            currency: Currency::USD,
+        },
     };
     let [q1, q2, ..] = quarters()?;
     Ok(StatementCovenantSpec {
@@ -282,8 +306,10 @@ pub(super) fn covenant_spec() -> Result<StatementCovenantSpec> {
         periods: vec![q1, q2],
         observed_through: covenant_cutoff()?,
         bindings: BTreeMap::from([
-            ("lev_metric".into(), binding("leverage")),
-            ("dscr_metric".into(), binding("dscr")),
+            ("lev_metric".into(), ratio("leverage")),
+            ("ebitda_metric".into(), money("ebitda")),
+            ("dscr_metric".into(), ratio("dscr")),
+            ("service_metric".into(), money("service")),
         ]),
     })
 }

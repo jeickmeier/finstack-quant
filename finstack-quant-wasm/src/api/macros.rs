@@ -50,6 +50,7 @@ macro_rules! json_round_trip {
     ($js:ident, $class:ident) => {
         json_round_trip!(
             @impl $js, $class, "JsonInput",
+            "Unknown fields are rejected where the Rust type denies them.",
             |json| $crate::utils::input::from_js_json(&json, "json")?,
             |inner| serde_json::to_string(inner).map_err($crate::utils::to_js_err)
         );
@@ -57,6 +58,7 @@ macro_rules! json_round_trip {
     ($js:ident, $class:ident, string) => {
         json_round_trip!(
             @impl $js, $class, "string",
+            "Unknown fields are rejected where the Rust type denies them.",
             |json| $crate::utils::input::from_js_json(&json, "json")?,
             |inner| serde_json::to_string(inner).map_err($crate::utils::to_js_err)
         );
@@ -64,6 +66,7 @@ macro_rules! json_round_trip {
     ($js:ident, $class:ident, arc) => {
         json_round_trip!(
             @impl $js, $class, "JsonInput",
+            "Unknown fields are rejected where the Rust type denies them.",
             |json| ::std::sync::Arc::new($crate::utils::input::from_js_json(&json, "json")?),
             |inner| serde_json::to_string(&**inner).map_err($crate::utils::to_js_err)
         );
@@ -71,6 +74,7 @@ macro_rules! json_round_trip {
     ($js:ident, $class:ident, validate) => {
         json_round_trip!(
             @impl $js, $class, "JsonInput",
+            "Unknown fields are rejected where the Rust type denies them and the Rust validation rules are applied again.",
             |json| {
                 let loaded = Self {
                     inner: $crate::utils::input::from_js_json(&json, "json")?,
@@ -84,19 +88,19 @@ macro_rules! json_round_trip {
     ($js:ident, $class:ident, rust_json $rust:ty) => {
         json_round_trip!(
             @impl $js, $class, "JsonInput",
+            "Unknown fields are rejected where the Rust type denies them and the Rust validation rules are applied again.",
             |json| <$rust>::from_json(&$crate::utils::input::json_text(&json, "json")?)
                 .map_err($crate::utils::to_js_err)?,
             |inner| inner.to_json().map_err($crate::utils::to_js_err)
         );
     };
-    (@impl $js:ident, $class:ident, $param_ty:literal, |$json:ident| $load:expr_2021, |$inner:ident| $dump:expr_2021) => {
+    (@impl $js:ident, $class:ident, $param_ty:literal, $validation_doc:literal, |$json:ident| $load:expr_2021, |$inner:ident| $dump:expr_2021) => {
         #[wasm_bindgen::prelude::wasm_bindgen(js_class = $class)]
         impl $js {
             /// Load a handle from its canonical JSON wire form, the same form
             /// Python `from_json` reads.
             ///
-            /// Unknown fields are rejected where the Rust type denies them and
-            /// the Rust validation rules are applied again.
+            #[doc = $validation_doc]
             /// @param json - Canonical JSON for this type, as JSON text or a plain object.
             /// @returns The validated handle.
             ///

@@ -4,6 +4,7 @@ finstack-quant-py/finstack_quant/_wire/attribution.pyi
 finstack-quant-py/finstack_quant/_wire/calibration.pyi
 finstack-quant-py/finstack_quant/_wire/cashflows.pyi
 finstack-quant-py/finstack_quant/_wire/core.pyi
+finstack-quant-py/finstack_quant/_wire/covenants.pyi
 finstack-quant-py/finstack_quant/_wire/curve_fit.pyi
 finstack-quant-py/finstack_quant/_wire/econ.pyi
 finstack-quant-py/finstack_quant/_wire/factor.pyi

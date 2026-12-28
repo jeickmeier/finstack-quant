@@ -5,19 +5,27 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_covenants::{
-    CovenantAssessment, CovenantAssessmentState, CovenantEngine, CovenantForecastConfig,
-    CovenantMetricId, CovenantMetricSource, CovenantScope, CovenantType, FutureBreach,
-    ModelTimeSeries, ThresholdTest, forecast_breaches_generic,
+    CovenantAssessment, CovenantEngine, CovenantForecastConfig, CovenantMetricId,
+    CovenantMetricSource, CovenantOutcome, CovenantReport, CovenantScope, CovenantType,
+    CovenantValue, FutureBreach, ModelTimeSeries, MonteCarloSamplingMeta,
+    forecast_breaches_selected_generic,
 };
 use finstack_quant_statements::evaluator::{ObservationCutoff, RunProvenance, StatementResult};
 use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeValueType};
-use rust_decimal::{Decimal, prelude::FromPrimitive};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::Validation(message.into())
+}
+
+fn amount_or_scalar_to_covenant_value(value: AmountOrScalar) -> CovenantValue {
+    match value {
+        AmountOrScalar::Scalar(x) => CovenantValue::Scalar(x),
+        AmountOrScalar::Amount(m) => CovenantValue::Money(m),
+    }
 }
 
 use finstack_quant_statements::capital_structure::{
@@ -77,76 +85,87 @@ impl StatementCovenantAssessment {
     ///
     /// # Errors
     ///
-    /// Returns an error if a state cannot be represented by its canonical label.
+    /// Returns an error if a label cannot be serialized or a numeric value
+    /// overflows binary64.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let rows: Vec<_> = self
             .periods
             .iter()
             .flat_map(|period| period.assessments.iter().map(move |test| (period, test)))
             .collect();
-        let states = rows
+        let outcomes = rows
             .iter()
-            .map(|(_, test)| finstack_quant_core::wire::serde_label(&test.state).map(Some))
+            .map(|(_, test)| finstack_quant_core::wire::serde_label(&test.outcome))
+            .collect::<Result<_>>()?;
+        let thresholds = rows
+            .iter()
+            .map(|(_, test)| {
+                test.effective_threshold
+                    .as_ref()
+                    .map(CovenantValue::to_f64_checked)
+                    .transpose()
+            })
+            .collect::<Result<_>>()?;
+        let threshold_sources = rows
+            .iter()
+            .map(|(_, test)| {
+                test.threshold_source
+                    .as_ref()
+                    .map(finstack_quant_core::wire::serde_label)
+                    .transpose()
+            })
+            .collect::<Result<_>>()?;
+        let headrooms_raw = rows
+            .iter()
+            .map(|(_, test)| {
+                test.report
+                    .as_ref()
+                    .and_then(|r| r.headroom_raw.as_ref())
+                    .map(CovenantValue::to_f64_checked)
+                    .transpose()
+            })
             .collect::<Result<_>>()?;
         TableEnvelope::new(
             vec![
                 TableColumn::new(
                     "period",
-                    TableColumnData::NullableString(
-                        rows.iter()
-                            .map(|(p, _)| Some(p.period.to_string()))
-                            .collect(),
+                    TableColumnData::String(
+                        rows.iter().map(|(p, _)| p.period.to_string()).collect(),
                     ),
                 ),
                 TableColumn::new(
                     "date",
-                    TableColumnData::NullableString(
-                        rows.iter().map(|(p, _)| Some(p.date.to_string())).collect(),
-                    ),
+                    TableColumnData::String(rows.iter().map(|(p, _)| p.date.to_string()).collect()),
                 ),
                 TableColumn::new(
                     "is_actual",
-                    TableColumnData::NullableBoolean(
-                        rows.iter().map(|(p, _)| Some(p.is_actual)).collect(),
-                    ),
+                    TableColumnData::Boolean(rows.iter().map(|(p, _)| p.is_actual).collect()),
                 ),
                 TableColumn::new(
                     "covenant_id",
-                    TableColumnData::NullableString(
+                    TableColumnData::String(
                         rows.iter()
-                            .map(|(_, test)| Some(test.covenant_id.clone()))
+                            .map(|(_, test)| test.covenant_id.clone())
                             .collect(),
                     ),
                 ),
-                TableColumn::new("state", TableColumnData::NullableString(states)),
+                TableColumn::new("outcome", TableColumnData::String(outcomes)),
                 TableColumn::new(
                     "passed",
                     TableColumnData::NullableBoolean(
                         rows.iter()
-                            .map(|(_, test)| test.report.as_ref().map(|r| r.passed))
+                            .map(|(_, test)| test.report.as_ref().and_then(CovenantReport::passed))
                             .collect(),
                     ),
                 ),
+                TableColumn::new("threshold", TableColumnData::NullableFloat64(thresholds)),
                 TableColumn::new(
-                    "threshold",
-                    TableColumnData::NullableFloat64(
-                        rows.iter()
-                            .map(|(_, test)| test.effective_threshold.filter(|x| x.is_finite()))
-                            .collect(),
-                    ),
+                    "threshold_source",
+                    TableColumnData::NullableString(threshold_sources),
                 ),
                 TableColumn::new(
                     "headroom_raw",
-                    TableColumnData::NullableFloat64(
-                        rows.iter()
-                            .map(|(_, test)| {
-                                test.report
-                                    .as_ref()
-                                    .and_then(|r| r.headroom_raw)
-                                    .filter(|x| x.is_finite())
-                            })
-                            .collect(),
-                    ),
+                    TableColumnData::NullableFloat64(headrooms_raw),
                 ),
                 TableColumn::new(
                     "missing_metric",
@@ -166,12 +185,18 @@ impl StatementCovenantAssessment {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatementCovenantForecast {
-    /// Elected stochastic reference date.
-    #[schemars(with = "finstack_quant_core::wire::DateWire")]
-    pub reference_date: Date,
+    /// Resolved forecast configuration used to produce this forecast.
+    pub config: CovenantForecastConfig,
+    /// Monte Carlo sampling metadata when run in Monte Carlo mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampling_meta: Option<MonteCarloSamplingMeta>,
+    /// Explicit stochastic reference date (`None` in deterministic mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub reference_date: Option<Date>,
     /// Evidence and availability for every elected projected period.
     pub assessment: StatementCovenantAssessment,
-    /// Native breach probabilities or deterministic breaches from assessed dates.
+    /// Base-case breaches and stochastic probability alerts from assessed dates.
     pub breaches: Vec<FutureBreach>,
 }
 
@@ -184,7 +209,7 @@ impl StatementCovenantForecast {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the resulting column names or lengths are inconsistent.
+    /// Returns a validation error if any breach fails validation or table assembly fails.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         FutureBreach::to_table(&self.breaches)
     }
@@ -237,8 +262,7 @@ impl BoundStatement<'_> {
                 Ok(value)
             }
             (CovenantStatementUnit::Money { currency }, AmountOrScalar::Amount(money))
-                if money.currency() == currency
-                    && Decimal::from_f64(money.amount()) == Some(money.amount_decimal()) =>
+                if money.currency() == currency =>
             {
                 Ok(value)
             }
@@ -256,21 +280,23 @@ struct PeriodSource<'a> {
 }
 
 impl CovenantMetricSource for PeriodSource<'_> {
-    fn get_metric(&self, metric: &CovenantMetricId) -> Result<f64> {
+    fn get_metric(&self, metric: &CovenantMetricId) -> Result<CovenantValue> {
         let value = self.source.observation(metric.as_str(), &self.period)?;
         self.observations
             .lock()
             .map_err(|error| Error::Internal(error.to_string()))?
             .insert(metric.as_str().to_owned(), value);
-        Ok(value.value())
+        Ok(amount_or_scalar_to_covenant_value(value))
     }
 }
 
 impl ModelTimeSeries for BoundStatement<'_> {
-    fn get_scalar(&self, node_id: &str, period: &PeriodId) -> Option<f64> {
-        self.observation(node_id, period)
-            .ok()
-            .map(|value| value.value())
+    fn get_metric(&self, node_id: &str, period: &PeriodId) -> Result<Option<CovenantValue>> {
+        match self.observation(node_id, period) {
+            Ok(value) => Ok(Some(amount_or_scalar_to_covenant_value(value))),
+            Err(Error::Input(InputError::NotFound { .. })) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     fn period_start_date(&self, period: &PeriodId) -> Result<Date> {
@@ -282,6 +308,10 @@ impl ModelTimeSeries for BoundStatement<'_> {
             .get_end()
             .previous_day()
             .ok_or_else(|| invalid("Covenant period has no included last day"))
+    }
+
+    fn period_is_actual(&self, period: &PeriodId) -> Result<Option<bool>> {
+        Ok(Some(self.period(period)?.is_actual()))
     }
 }
 
@@ -355,8 +385,13 @@ pub fn assess_statement_covenants(
             period: period.get_id(),
             observations: Mutex::default(),
         };
-        let assessments =
+        let mut assessments =
             engine.assess_selected(&period_source, date, spec.scope, &spec.covenant_ids)?;
+        for item in &mut assessments {
+            if let Some(report) = item.report.as_mut() {
+                report.is_actual = Some(period.is_actual());
+            }
+        }
         let observations = period_source
             .observations
             .into_inner()
@@ -383,12 +418,12 @@ pub fn assess_statement_covenants(
 /// * `model` - Original statement model on the elected publication basis.
 /// * `results` - Verified evaluated observations carrying the approved period plan.
 /// * `spec` - The selected forecasts, covenant identities, bindings and information cutoff.
-/// * `config` - Elected stochastic or deterministic policy with an explicit reference date.
+/// * `config` - Explicit deterministic, analytic, or Monte Carlo forecast configuration.
 ///
 /// # Errors
-/// Rejects invalid or mismatched scope, actual periods, missing reference date,
-/// and inadmissible volatility or forecast inputs. Coverage remains visible
-/// for projected periods on which measurements were incomplete.
+/// Rejects invalid or mismatched scope, actual periods, stochastic reference
+/// dates before the cutoff or on/after any forecast date, and invalid forecast
+/// or observation inputs. Coverage remains visible for every selected test.
 pub fn forecast_statement_covenants(
     engine: &CovenantEngine,
     model: &FinancialModelSpec,
@@ -396,74 +431,43 @@ pub fn forecast_statement_covenants(
     spec: &StatementCovenantSpec,
     config: CovenantForecastConfig,
 ) -> Result<StatementCovenantForecast> {
-    let reference_date = config
-        .reference_date
-        .filter(|date| *date >= spec.observed_through)
-        .ok_or_else(|| {
-            invalid("Covenant forecast requires an explicit reference date on or after the cutoff")
-        })?;
-    if config.scope != spec.scope || (config.stochastic && config.volatility.is_none()) {
+    config.validate()?;
+    if config.scope != spec.scope {
         return Err(invalid(
-            "Covenant forecast requires the elected scope and explicit stochastic volatility",
+            "Covenant forecast scope must match StatementCovenantSpec scope",
+        ));
+    }
+    let reference_date = config.mode.reference_date();
+    if let Some(ref_date) = reference_date
+        && ref_date < spec.observed_through
+    {
+        return Err(invalid(
+            "Covenant forecast reference date must be on or after the cutoff",
         ));
     }
     let assessment = assess_statement_covenants(engine, model, results, spec)?;
-    if assessment
-        .periods
-        .iter()
-        .any(|period| period.is_actual || period.date <= reference_date)
-    {
+    if assessment.periods.iter().any(|period| {
+        period.is_actual || reference_date.is_some_and(|ref_date| period.date <= ref_date)
+    }) {
         return Err(invalid(
             "Covenant forecasts require projected test dates after the reference date",
         ));
     }
     let time_series = BoundStatement { results, spec };
-    let mut breaches = Vec::new();
-    let mut forecasted = false;
-    for id in &spec.covenant_ids {
-        let periods = assessment
-            .periods
-            .iter()
-            .filter(|period| {
-                period.assessments.iter().any(|outcome| {
-                    outcome.covenant_id == *id && outcome.state == CovenantAssessmentState::Assessed
-                })
-            })
-            .map(|period| period.period)
-            .collect::<Vec<_>>();
-        if periods.is_empty() {
-            continue;
-        }
-        forecasted = true;
-        let mut scoped = engine.clone();
-        scoped.specs.retain(|test| test.covenant.label == *id);
-        for window in &mut scoped.windows {
-            window.covenants.retain(|test| test.covenant.label == *id);
-        }
-        scoped.waivers.retain(|waiver| waiver.covenant_id == *id);
-        breaches.extend(forecast_breaches_generic(
-            &scoped,
-            &time_series,
-            &periods,
-            config.clone(),
-        )?);
-    }
-    if !forecasted {
-        return Ok(StatementCovenantForecast {
-            reference_date,
-            assessment,
-            breaches: forecast_breaches_generic(engine, &time_series, &[], config)?,
-        });
-    }
-    breaches.sort_by(|a, b| {
-        a.breach_date
-            .cmp(&b.breach_date)
-            .then_with(|| a.covenant_id.cmp(&b.covenant_id))
-    });
+    let all_periods: BTreeSet<PeriodId> = spec.periods.iter().copied().collect();
+    let selected: BTreeMap<String, BTreeSet<PeriodId>> = spec
+        .covenant_ids
+        .iter()
+        .map(|id| (id.clone(), all_periods.clone()))
+        .collect();
+    let batch =
+        forecast_breaches_selected_generic(engine, &time_series, &spec.periods, &selected, config)?;
     Ok(StatementCovenantForecast {
+        config: batch.config,
+        sampling_meta: batch.sampling_meta,
         reference_date,
         assessment,
-        breaches,
+        breaches: batch.breaches,
     })
 }
 
@@ -505,22 +509,32 @@ pub struct CovenantCushionRow {
     pub threshold: Option<f64>,
     /// Percentage drop in EBITDA before breaching as a decimal (`0.25` means
     /// EBITDA can fall 25% before breach; negative means EBITDA must rise to
-    /// cure). Computed as `1 - actual / threshold` for max-leverage tests and
-    /// `1 - threshold / actual` for min-coverage/DSCR tests.
+    /// cure). Computed as `1 - actual / threshold` for EBITDA max-leverage tests
+    /// (`MaxDebtToEbitda`, `MaxTotalLeverage`, `MaxSeniorLeverage`,
+    /// `MaxNetDebtToEbitda`) and `1 - threshold / actual` for EBITDA
+    /// min-coverage tests (`MinInterestCoverage`, `MinFixedChargeCoverage`,
+    /// `MinDscr`). `None` for non-EBITDA covenants, net-cash leverage
+    /// (`actual < 0` or negative numerator), or non-positive EBITDA / service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ebitda_cushion_fraction: Option<f64>,
     /// Signed monetary EBITDA cushion before breach (negative when in breach),
-    /// derived from the bound component nodes in their currency.
+    /// derived from the bound component nodes in their currency. `None` for
+    /// non-EBITDA covenants, net-cash leverage (`debt < 0`), non-positive
+    /// coverage debt service, or unguarded negative-EBITDA fallback cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denominator_cushion_amount: Option<Money>,
-    /// Non-negative monetary EBITDA equity cure required to satisfy the test
-    /// (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
-    /// and `threshold * service - ebitda` for min-coverage breaches).
+    /// Non-negative monetary EBITDA equity cure required to satisfy an EBITDA
+    /// ratio test (`0` when passing or in net cash; `debt / threshold - ebitda`
+    /// for max-leverage breaches with `debt >= 0` and `threshold * service -
+    /// ebitda` for min-coverage breaches with `service > 0`). `None` for
+    /// non-EBITDA covenants or invalid denominator domains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equity_cure_required: Option<Money>,
-    /// Non-negative monetary debt paydown required to satisfy a max-leverage
-    /// test (`0` when passing; `debt - threshold * ebitda` when breaching;
-    /// `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+    /// Non-negative monetary debt paydown required to satisfy an EBITDA
+    /// max-leverage test (`0` when passing or in net cash;
+    /// `debt - threshold * ebitda` when breaching with `ebitda > 0`). `None`
+    /// for non-leverage covenants, non-positive EBITDA with positive debt, or
+    /// when debt/EBITDA bindings are absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt_paydown_required: Option<Money>,
 }
@@ -560,16 +574,26 @@ impl CovenantCushionRow {
                 ),
                 TableColumn::new(
                     "actual_value",
-                    TableColumnData::NullableFloat64(rows.iter().map(|r| r.actual_value).collect()),
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|r| r.actual_value.filter(|x| x.is_finite()))
+                            .collect(),
+                    ),
                 ),
                 TableColumn::new(
                     "threshold",
-                    TableColumnData::NullableFloat64(rows.iter().map(|r| r.threshold).collect()),
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|r| r.threshold.filter(|x| x.is_finite()))
+                            .collect(),
+                    ),
                 ),
                 TableColumn::new(
                     "ebitda_cushion_fraction",
                     TableColumnData::NullableFloat64(
-                        rows.iter().map(|r| r.ebitda_cushion_fraction).collect(),
+                        rows.iter()
+                            .map(|r| r.ebitda_cushion_fraction.filter(|x| x.is_finite()))
+                            .collect(),
                     ),
                 ),
                 TableColumn::new(
@@ -631,26 +655,36 @@ fn classify_ratio_covenant(
         CovenantType::MaxDebtToEbitda { .. }
         | CovenantType::MaxTotalLeverage { .. }
         | CovenantType::MaxSeniorLeverage { .. }
-        | CovenantType::MaxNetDebtToEbitda { .. }
-        | CovenantType::Custom {
-            test: ThresholdTest::Maximum(_),
-            ..
-        } => Some(RatioCovenantKind::MaxLeverage),
+        | CovenantType::MaxNetDebtToEbitda { .. } => Some(RatioCovenantKind::MaxLeverage),
         CovenantType::MinInterestCoverage { .. }
         | CovenantType::MinFixedChargeCoverage { .. }
-        | CovenantType::MinDscr { .. }
-        | CovenantType::MinAssetCoverage { .. }
-        | CovenantType::Custom {
-            test: ThresholdTest::Minimum(_),
-            ..
-        } => Some(RatioCovenantKind::MinCoverage),
-        _ => None,
+        | CovenantType::MinDscr { .. } => Some(RatioCovenantKind::MinCoverage),
+        CovenantType::MinAssetCoverage { .. }
+        | CovenantType::MaxLtv { .. }
+        | CovenantType::MinDebtYield { .. }
+        | CovenantType::MaxCapex { .. }
+        | CovenantType::MinLiquidity { .. }
+        | CovenantType::Basket { .. }
+        | CovenantType::Negative { .. }
+        | CovenantType::Affirmative { .. }
+        | CovenantType::Custom { .. } => None,
     }
 }
 
 /// Compute per-period EBITDA percentage cushions, dollar EBITDA cushions,
 /// equity cures, and debt paydown amounts from a verified
 /// [`StatementCovenantAssessment`].
+///
+/// Only explicit EBITDA leverage covenants (`MaxDebtToEbitda`,
+/// `MaxTotalLeverage`, `MaxSeniorLeverage`, `MaxNetDebtToEbitda`) and EBITDA
+/// coverage covenants (`MinInterestCoverage`, `MinFixedChargeCoverage`,
+/// `MinDscr`) are sized; non-EBITDA covenants (`MinAssetCoverage`, `MaxLtv`,
+/// `MinDebtYield`, `Custom`, and operational/dollar covenants) leave all four
+/// cushion/cure/paydown fields `None`. Net-cash leverage (`debt < 0` or
+/// `actual < 0`) omits percentage and dollar cushions and reports zero cure and
+/// paydown when bound; non-positive EBITDA with positive debt omits
+/// `debt_paydown_required` and `ebitda_cushion_fraction`; non-positive coverage
+/// debt service omits percentage, dollar cushion, and cure.
 ///
 /// # Arguments
 ///
@@ -661,7 +695,7 @@ fn classify_ratio_covenant(
 /// * `bindings` - Optional per-covenant component bindings supplying numerator
 ///   and/or denominator statement nodes for dollar cushion and cure sizing.
 ///   Covenants without a binding still receive `ebitda_cushion_fraction` when
-///   assessed.
+///   assessed on a supported EBITDA ratio in a valid domain.
 ///
 /// # Returns
 ///
@@ -670,9 +704,10 @@ fn classify_ratio_covenant(
 ///
 /// # Errors
 ///
-/// Returns a validation error if `bindings` contains duplicate `covenant_id`
-/// entries or if a bound numerator and denominator node are in different
-/// currencies in the same period.
+/// Returns a validation error if `bindings` contains blank or duplicate
+/// `covenant_id` entries, blank or missing/non-monetary `numerator_node` or
+/// `denominator_node` references, mismatched currencies in the same period, or
+/// monetary arithmetic overflow.
 pub fn compute_covenant_cushions(
     assessment: &StatementCovenantAssessment,
     results: &StatementResult,
@@ -680,42 +715,79 @@ pub fn compute_covenant_cushions(
 ) -> Result<Vec<CovenantCushionRow>> {
     let mut binding_map: BTreeMap<&str, &CovenantCushionBinding> = BTreeMap::new();
     for b in bindings {
+        if b.covenant_id.trim().is_empty() {
+            return Err(invalid(
+                "Covenant cushion binding covenant_id must not be empty",
+            ));
+        }
         if binding_map.insert(b.covenant_id.as_str(), b).is_some() {
             return Err(invalid(format!(
                 "Duplicate covenant cushion binding for '{}'",
                 b.covenant_id
             )));
         }
+        for (role, node_opt) in [
+            ("numerator_node", b.numerator_node.as_deref()),
+            ("denominator_node", b.denominator_node.as_deref()),
+        ] {
+            if let Some(node) = node_opt {
+                if node.trim().is_empty() {
+                    return Err(invalid(format!(
+                        "Covenant '{}' cushion binding {role} must not be empty",
+                        b.covenant_id
+                    )));
+                }
+                if !matches!(
+                    results.node_value_types.get(node),
+                    Some(NodeValueType::Monetary { .. })
+                ) {
+                    return Err(invalid(format!(
+                        "Covenant '{}' cushion binding {role} '{node}' is missing or not monetary",
+                        b.covenant_id
+                    )));
+                }
+            }
+        }
     }
+
+    let zero_money = |ccy| Money::from((0_i64, ccy));
+    let cure_from_cushion = |cushion: Money| -> Result<Money> {
+        if cushion.amount_decimal() < Decimal::ZERO {
+            zero_money(cushion.currency()).checked_sub(cushion)
+        } else {
+            Ok(zero_money(cushion.currency()))
+        }
+    };
 
     let mut rows = Vec::new();
     for period_row in &assessment.periods {
         for cov in &period_row.assessments {
             let report = cov.report.as_ref();
-            let passed = report.map(|r| r.passed);
+            let passed = report.and_then(CovenantReport::passed);
             let actual = report
-                .and_then(|r| r.actual_value)
+                .and_then(|r| r.actual_value.as_ref())
+                .map(CovenantValue::to_f64_checked)
+                .transpose()?
                 .filter(|v| v.is_finite());
-            let threshold = cov
-                .effective_threshold
-                .or_else(|| report.and_then(|r| r.threshold))
+            let is_assessed = matches!(
+                cov.outcome,
+                CovenantOutcome::Passed | CovenantOutcome::Breached
+            );
+            let threshold = is_assessed
+                .then(|| {
+                    cov.effective_threshold
+                        .as_ref()
+                        .or_else(|| report.and_then(|r| r.threshold.as_ref()))
+                        .map(CovenantValue::to_f64_checked)
+                        .transpose()
+                })
+                .transpose()?
+                .flatten()
                 .filter(|v| v.is_finite());
 
-            let kind = (cov.state == CovenantAssessmentState::Assessed)
+            let kind = is_assessed
                 .then(|| classify_ratio_covenant(cov.terms.as_ref()))
                 .flatten();
-
-            let ebitda_cushion_fraction = match (kind, actual, threshold) {
-                (Some(RatioCovenantKind::MaxLeverage), Some(act), Some(thr)) if thr > 0.0 => {
-                    let c = 1.0 - act / thr;
-                    c.is_finite().then_some(c)
-                }
-                (Some(RatioCovenantKind::MinCoverage), Some(act), Some(thr)) if act > 0.0 => {
-                    let c = 1.0 - thr / act;
-                    c.is_finite().then_some(c)
-                }
-                _ => None,
-            };
 
             let binding = binding_map.get(cov.covenant_id.as_str()).copied();
             let read_money = |node: Option<&str>| -> Option<Money> {
@@ -736,6 +808,28 @@ pub fn compute_covenant_cushions(
                 )));
             }
 
+            let ebitda_cushion_fraction = match (kind, actual, threshold) {
+                (Some(RatioCovenantKind::MaxLeverage), Some(act), Some(thr))
+                    if act >= 0.0
+                        && thr > 0.0
+                        && den_money.is_none_or(|e| e.amount_decimal() > Decimal::ZERO)
+                        && num_money.is_none_or(|d| d.amount_decimal() >= Decimal::ZERO) =>
+                {
+                    let c = 1.0 - act / thr;
+                    c.is_finite().then_some(c)
+                }
+                (Some(RatioCovenantKind::MinCoverage), Some(act), Some(thr))
+                    if act > 0.0
+                        && thr > 0.0
+                        && num_money.is_none_or(|e| e.amount_decimal() > Decimal::ZERO)
+                        && den_money.is_none_or(|s| s.amount_decimal() > Decimal::ZERO) =>
+                {
+                    let c = 1.0 - thr / act;
+                    c.is_finite().then_some(c)
+                }
+                _ => None,
+            };
+
             let mut denominator_cushion_amount = None;
             let mut equity_cure_required = None;
             let mut debt_paydown_required = None;
@@ -747,47 +841,50 @@ pub fn compute_covenant_cushions(
                     RatioCovenantKind::MaxLeverage => {
                         if let (Some(debt), Some(ebitda)) = (num_money, den_money) {
                             let ccy = ebitda.currency();
-                            let cushion_amt = ebitda.amount() - debt.amount() / thr;
-                            if cushion_amt.is_finite() {
-                                denominator_cushion_amount = Some(Money::new(cushion_amt, ccy)?);
-                                equity_cure_required =
-                                    Some(Money::new((-cushion_amt).max(0.0), ccy)?);
+                            let debt_dec = debt.amount_decimal();
+                            let ebitda_dec = ebitda.amount_decimal();
+                            if debt_dec >= Decimal::ZERO && ebitda_dec > Decimal::ZERO {
+                                let cushion = ebitda.checked_sub(debt.checked_div_f64(thr)?)?;
+                                denominator_cushion_amount = Some(cushion);
+                                equity_cure_required = Some(cure_from_cushion(cushion)?);
+                                let raw_paydown = debt.checked_sub(ebitda.checked_mul_f64(thr)?)?;
+                                debt_paydown_required =
+                                    Some(if raw_paydown.amount_decimal() > Decimal::ZERO {
+                                        raw_paydown
+                                    } else {
+                                        zero_money(ccy)
+                                    });
+                            } else if debt_dec < Decimal::ZERO && ebitda_dec > Decimal::ZERO {
+                                equity_cure_required = Some(zero_money(ccy));
+                                debt_paydown_required = Some(zero_money(ccy));
+                            } else if debt_dec > Decimal::ZERO && ebitda_dec <= Decimal::ZERO {
+                                let cushion = ebitda.checked_sub(debt.checked_div_f64(thr)?)?;
+                                denominator_cushion_amount = Some(cushion);
+                                equity_cure_required = Some(cure_from_cushion(cushion)?);
                             }
-                            let paydown_amt = (debt.amount() - thr * ebitda.amount()).max(0.0);
-                            if paydown_amt.is_finite() {
-                                debt_paydown_required = Some(Money::new(paydown_amt, ccy)?);
-                            }
-                        } else if let (Some(ebitda), Some(pct)) =
-                            (den_money, ebitda_cushion_fraction)
+                        } else if let (None, Some(ebitda), Some(pct)) =
+                            (num_money, den_money, ebitda_cushion_fraction)
+                            && ebitda.amount_decimal() > Decimal::ZERO
                         {
-                            let ccy = ebitda.currency();
-                            let cushion_amt = ebitda.amount() * pct;
-                            if cushion_amt.is_finite() {
-                                denominator_cushion_amount = Some(Money::new(cushion_amt, ccy)?);
-                                equity_cure_required =
-                                    Some(Money::new((-cushion_amt).max(0.0), ccy)?);
-                            }
+                            let cushion = ebitda.checked_mul_f64(pct)?;
+                            denominator_cushion_amount = Some(cushion);
+                            equity_cure_required = Some(cure_from_cushion(cushion)?);
                         }
                     }
                     RatioCovenantKind::MinCoverage => {
                         if let (Some(ebitda), Some(service)) = (num_money, den_money) {
-                            let ccy = ebitda.currency();
-                            let cushion_amt = ebitda.amount() - thr * service.amount();
-                            if cushion_amt.is_finite() {
-                                denominator_cushion_amount = Some(Money::new(cushion_amt, ccy)?);
-                                equity_cure_required =
-                                    Some(Money::new((-cushion_amt).max(0.0), ccy)?);
+                            if service.amount_decimal() > Decimal::ZERO {
+                                let cushion = ebitda.checked_sub(service.checked_mul_f64(thr)?)?;
+                                denominator_cushion_amount = Some(cushion);
+                                equity_cure_required = Some(cure_from_cushion(cushion)?);
                             }
-                        } else if let (Some(ebitda), Some(pct)) =
-                            (num_money, ebitda_cushion_fraction)
+                        } else if let (Some(ebitda), None, Some(pct)) =
+                            (num_money, den_money, ebitda_cushion_fraction)
+                            && ebitda.amount_decimal() > Decimal::ZERO
                         {
-                            let ccy = ebitda.currency();
-                            let cushion_amt = ebitda.amount() * pct;
-                            if cushion_amt.is_finite() {
-                                denominator_cushion_amount = Some(Money::new(cushion_amt, ccy)?);
-                                equity_cure_required =
-                                    Some(Money::new((-cushion_amt).max(0.0), ccy)?);
-                            }
+                            let cushion = ebitda.checked_mul_f64(pct)?;
+                            denominator_cushion_amount = Some(cushion);
+                            equity_cure_required = Some(cure_from_cushion(cushion)?);
                         }
                     }
                 }
@@ -818,7 +915,8 @@ mod tests {
         currency::Currency, dates::Tenor, market_data::context::MarketContext,
     };
     use finstack_quant_covenants::{
-        Covenant, CovenantSpec, CovenantType, CovenantWaiver, SpringingCondition, ThresholdTest,
+        Covenant, CovenantSpec, CovenantType, CovenantWaiver, ForecastMode, SpringingCondition,
+        ThresholdTest,
     };
     use finstack_quant_statements::{builder::ModelBuilder, evaluator::Evaluator};
     use time::macros::date;
@@ -832,6 +930,7 @@ mod tests {
         b.periods("2025Q1..Q2", None).unwrap();
         b.source_snapshot("approved-forecast");
         b.value_scalar("net_leverage", &[(q1, 4.2)]);
+        b.value_scalar("ebitda", &[(q1, 100.0), (q2, 100.0)]);
         b.value_scalar("utilization", &[(q1, 0.3), (q2, 0.3)]);
         let model = b.build().unwrap();
         let results = Evaluator::new()
@@ -845,20 +944,36 @@ mod tests {
 
         let mut engine = CovenantEngine::default();
         let ordinary = |label| {
-            Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.0 }, label)
-                .with_test_frequency(Tenor::quarterly())
+            Covenant::new(
+                CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                label,
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            )
         };
-        engine.add_spec(CovenantSpec::with_metric(ordinary("leverage"), "leverage"));
+        engine.add_spec(
+            CovenantSpec::with_metric(ordinary("leverage"), "leverage")
+                .with_denominator_metric("ebitda"),
+        );
         let mut inactive = ordinary("inactive");
         inactive.is_active = false;
-        engine.add_spec(CovenantSpec::with_metric(inactive, "never-used"));
+        engine.add_spec(
+            CovenantSpec::with_metric(inactive, "never-used").with_denominator_metric("ebitda"),
+        );
         let mut spring = ordinary("spring");
         spring.springing_condition = Some(SpringingCondition {
             metric_id: CovenantMetricId::from("utilization"),
-            test: ThresholdTest::Minimum(0.5),
+            test: ThresholdTest::Minimum(CovenantValue::Scalar(0.5)),
         });
-        engine.add_spec(CovenantSpec::with_metric(spring, "never-used"));
-        engine.add_spec(CovenantSpec::with_metric(ordinary("waived"), "never-used"));
+        engine.add_spec(
+            CovenantSpec::with_metric(spring, "never-used").with_denominator_metric("ebitda"),
+        );
+        engine.add_spec(
+            CovenantSpec::with_metric(ordinary("waived"), "never-used")
+                .with_denominator_metric("ebitda"),
+        );
         engine.waivers.push(CovenantWaiver {
             covenant_id: "waived".to_owned(),
             effective_date: day,
@@ -882,6 +997,13 @@ mod tests {
                     },
                 ),
                 (
+                    "ebitda".into(),
+                    CovenantObservationBinding {
+                        node: "ebitda".into(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
                     "utilization".into(),
                     CovenantObservationBinding {
                         node: "utilization".into(),
@@ -899,22 +1021,22 @@ mod tests {
             first
                 .assessments
                 .iter()
-                .map(|row| row.state)
+                .map(|row| row.outcome)
                 .collect::<Vec<_>>(),
             [
-                CovenantAssessmentState::Assessed,
-                CovenantAssessmentState::Inactive,
-                CovenantAssessmentState::Untriggered,
-                CovenantAssessmentState::Waived
+                CovenantOutcome::Breached,
+                CovenantOutcome::Inactive,
+                CovenantOutcome::Untriggered,
+                CovenantOutcome::Waived
             ],
         );
         let measured = first.assessments[0].report.as_ref().unwrap();
-        assert!(!measured.passed);
-        assert!((measured.headroom_raw.unwrap() + 0.2).abs() < 1e-12);
-        assert_eq!(
-            second.assessments[0].state,
-            CovenantAssessmentState::Incomplete
-        );
+        assert_eq!(measured.passed(), Some(false));
+        let CovenantValue::Scalar(raw) = measured.headroom_raw.unwrap() else {
+            panic!("expected scalar headroom_raw");
+        };
+        assert!((raw + 0.2).abs() < 1e-12);
+        assert_eq!(second.assessments[0].outcome, CovenantOutcome::Incomplete);
         assert_eq!(
             second.assessments[0].missing_metric.as_deref(),
             Some("leverage")
@@ -925,16 +1047,13 @@ mod tests {
             &model,
             &results,
             &spec,
-            CovenantForecastConfig {
-                reference_date: Some(day),
-                ..CovenantForecastConfig::default()
-            },
+            CovenantForecastConfig::deterministic(CovenantScope::Maintenance),
         )
         .unwrap();
         assert_eq!(forecast.breaches.len(), 1);
         assert_eq!(
-            forecast.assessment.periods[1].assessments[0].state,
-            CovenantAssessmentState::Incomplete
+            forecast.assessment.periods[1].assessments[0].outcome,
+            CovenantOutcome::Incomplete
         );
         assert!(engine.breach_history.is_empty());
     }
@@ -946,12 +1065,6 @@ mod tests {
         let day = date!(2024 - 12 - 31);
         let usd = |v: f64| Money::new(v, Currency::USD).unwrap();
 
-        // Q1 (passing): Debt = 300, EBITDA = 100 (3.0x vs max 4.0x), Service = 25 (4.0x vs min 2.0x)
-        //   MaxLeverage: ebitda_cushion_fraction = 1 - 3/4 = +25%, cushion = +25, cure = 0, paydown = 0.
-        //   MinCoverage: ebitda_cushion_fraction = 1 - 2/4 = +50%, cushion = +50, cure = 0.
-        // Q2 (breaching): Debt = 500, EBITDA = 100 (5.0x vs max 4.0x), Service = 60 (1.6667x vs min 2.0x)
-        //   MaxLeverage: ebitda_cushion_fraction = 1 - 5/4 = -25%, cushion = -25, cure = 25, paydown = 100.
-        //   MinCoverage: ebitda_cushion_fraction = 1 - 2/(100/60) = -20%, cushion = -20, cure = 20.
         let mut b = ModelBuilder::new("cushions");
         b.periods("2025Q1..Q2", None).unwrap();
         b.source_snapshot("approved-forecast");
@@ -971,16 +1084,34 @@ mod tests {
             .unwrap();
 
         let mut engine = CovenantEngine::default();
-        engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(CovenantType::MaxTotalLeverage { threshold: 4.0 }, "max_lev")
-                .with_test_frequency(Tenor::quarterly()),
-            "lev_metric",
-        ));
-        engine.add_spec(CovenantSpec::with_metric(
-            Covenant::new(CovenantType::MinDscr { threshold: 2.0 }, "min_dscr")
-                .with_test_frequency(Tenor::quarterly()),
-            "dscr_metric",
-        ));
+        engine.add_spec(
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxTotalLeverage { threshold: 4.0 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "lev_metric",
+            )
+            .with_denominator_metric("ebitda"),
+        );
+        engine.add_spec(
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MinDscr { threshold: 2.0 },
+                    "min_dscr",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "dscr_metric",
+            )
+            .with_denominator_metric("service"),
+        );
         let spec = StatementCovenantSpec {
             scope: CovenantScope::Maintenance,
             covenant_ids: vec!["max_lev".into(), "min_dscr".into()],
@@ -995,10 +1126,28 @@ mod tests {
                     },
                 ),
                 (
+                    "ebitda".into(),
+                    CovenantObservationBinding {
+                        node: "ebitda".into(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+                (
                     "dscr_metric".into(),
                     CovenantObservationBinding {
                         node: "dscr".into(),
                         unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "service".into(),
+                    CovenantObservationBinding {
+                        node: "service".into(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
                     },
                 ),
             ]),
@@ -1023,25 +1172,21 @@ mod tests {
         .unwrap();
         assert_eq!(cushion_rows.len(), 4);
 
-        // Q1 max_lev (passing)
         assert!((cushion_rows[0].ebitda_cushion_fraction.unwrap() - 0.25).abs() < 1e-12);
         assert_eq!(cushion_rows[0].denominator_cushion_amount, Some(usd(25.0)));
         assert_eq!(cushion_rows[0].equity_cure_required, Some(usd(0.0)));
         assert_eq!(cushion_rows[0].debt_paydown_required, Some(usd(0.0)));
 
-        // Q1 min_dscr (passing)
         assert!((cushion_rows[1].ebitda_cushion_fraction.unwrap() - 0.50).abs() < 1e-12);
         assert_eq!(cushion_rows[1].denominator_cushion_amount, Some(usd(50.0)));
         assert_eq!(cushion_rows[1].equity_cure_required, Some(usd(0.0)));
         assert_eq!(cushion_rows[1].debt_paydown_required, None);
 
-        // Q2 max_lev (breaching)
         assert!((cushion_rows[2].ebitda_cushion_fraction.unwrap() + 0.25).abs() < 1e-12);
         assert_eq!(cushion_rows[2].denominator_cushion_amount, Some(usd(-25.0)));
         assert_eq!(cushion_rows[2].equity_cure_required, Some(usd(25.0)));
         assert_eq!(cushion_rows[2].debt_paydown_required, Some(usd(100.0)));
 
-        // Q2 min_dscr (breaching)
         assert!((cushion_rows[3].ebitda_cushion_fraction.unwrap() + 0.20).abs() < 1e-12);
         assert_eq!(cushion_rows[3].denominator_cushion_amount, Some(usd(-20.0)));
         assert_eq!(cushion_rows[3].equity_cure_required, Some(usd(20.0)));
@@ -1050,5 +1195,542 @@ mod tests {
         let table = CovenantCushionRow::to_table(&cushion_rows).unwrap();
         assert_eq!(table.row_count, 4);
         assert_eq!(table.columns.len(), 11);
+    }
+
+    #[test]
+    fn compute_covenant_cushions_omits_non_ebitda_covenants() {
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let day = date!(2024 - 12 - 31);
+        let usd = |v: f64| Money::new(v, Currency::USD).unwrap();
+
+        let mut b = ModelBuilder::new("non-ebitda-cushions");
+        b.periods("2025Q1..Q1", None).unwrap();
+        b.source_snapshot("approved-forecast");
+        b.value_money("num", &[(q1, usd(60.0))]);
+        b.value_money("den", &[(q1, usd(100.0))]);
+        b.compute("r", "ratio(num, den)").unwrap();
+        let model = b.build().unwrap();
+        let results = Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &MarketContext::new(),
+                day,
+                ObservationCutoff::Through(day),
+            )
+            .unwrap();
+
+        let mut engine = CovenantEngine::default();
+        let specs = [
+            (
+                "custom_max",
+                CovenantType::Custom {
+                    metric: "m".into(),
+                    test: ThresholdTest::Maximum(CovenantValue::Scalar(0.8)),
+                },
+                false,
+            ),
+            (
+                "custom_min",
+                CovenantType::Custom {
+                    metric: "m".into(),
+                    test: ThresholdTest::Minimum(CovenantValue::Scalar(0.5)),
+                },
+                false,
+            ),
+            (
+                "asset_cov",
+                CovenantType::MinAssetCoverage { threshold: 0.5 },
+                true,
+            ),
+            ("max_ltv", CovenantType::MaxLtv { threshold: 0.8 }, true),
+            (
+                "debt_yield",
+                CovenantType::MinDebtYield { threshold: 0.5 },
+                true,
+            ),
+        ];
+        let mut cov_ids = Vec::with_capacity(specs.len());
+        for (id, ty, needs_denom) in specs {
+            cov_ids.push(id.to_string());
+            let mut spec = CovenantSpec::with_metric(
+                Covenant::new(
+                    ty,
+                    id,
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "r_metric",
+            );
+            if needs_denom {
+                spec = spec.with_denominator_metric("den");
+            }
+            engine.add_spec(spec);
+        }
+        let assessed = assess_statement_covenants(
+            &engine,
+            &model,
+            &results,
+            &StatementCovenantSpec {
+                scope: CovenantScope::Maintenance,
+                covenant_ids: cov_ids.clone(),
+                periods: vec![q1],
+                observed_through: day,
+                bindings: BTreeMap::from([
+                    (
+                        "r_metric".into(),
+                        CovenantObservationBinding {
+                            node: "r".into(),
+                            unit: CovenantStatementUnit::Ratio,
+                        },
+                    ),
+                    (
+                        "den".into(),
+                        CovenantObservationBinding {
+                            node: "den".into(),
+                            unit: CovenantStatementUnit::Money {
+                                currency: Currency::USD,
+                            },
+                        },
+                    ),
+                ]),
+            },
+        )
+        .unwrap();
+        let bindings: Vec<_> = cov_ids
+            .iter()
+            .map(|id| CovenantCushionBinding {
+                covenant_id: id.clone(),
+                numerator_node: Some("num".into()),
+                denominator_node: Some("den".into()),
+            })
+            .collect();
+        let rows = compute_covenant_cushions(&assessed, &results, &bindings).unwrap();
+        assert_eq!(rows.len(), 5);
+        for row in rows {
+            assert_eq!(row.ebitda_cushion_fraction, None, "{}", row.covenant_id);
+            assert_eq!(row.denominator_cushion_amount, None, "{}", row.covenant_id);
+            assert_eq!(row.equity_cure_required, None, "{}", row.covenant_id);
+            assert_eq!(row.debt_paydown_required, None, "{}", row.covenant_id);
+        }
+    }
+
+    #[test]
+    fn compute_covenant_cushions_guards_net_cash_negative_ebitda_and_negative_service() {
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let q2 = PeriodId::quarter(2025, 2).unwrap();
+        let day = date!(2024 - 12 - 31);
+        let usd = |v: f64| Money::new(v, Currency::USD).unwrap();
+
+        let mut b = ModelBuilder::new("guarded-cushions");
+        b.periods("2025Q1..Q2", None).unwrap();
+        b.source_snapshot("approved-forecast");
+        b.value_money("net_debt", &[(q1, usd(-200.0)), (q2, usd(100.0))]);
+        b.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(-50.0))]);
+        b.value_money("ebitda_pos", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+        b.value_money("service_neg", &[(q1, usd(-25.0)), (q2, usd(-25.0))]);
+        b.value_money("service_pos", &[(q1, usd(25.0)), (q2, usd(25.0))]);
+        b.compute("net_lev", "net_debt / ebitda").unwrap();
+        b.compute("cov_neg_svc", "ebitda_pos / service_neg")
+            .unwrap();
+        b.compute("cov_neg_ebitda", "ebitda / service_pos").unwrap();
+        let model = b.build().unwrap();
+        let results = Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &MarketContext::new(),
+                day,
+                ObservationCutoff::Through(day),
+            )
+            .unwrap();
+
+        let mut engine = CovenantEngine::default();
+        engine.add_spec(
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
+                    "net_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "net_lev_m",
+            )
+            .with_denominator_metric("ebitda"),
+        );
+        engine.add_spec(
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MinInterestCoverage { threshold: 2.0 },
+                    "cov_neg_svc",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "cov_neg_svc_m",
+            )
+            .with_denominator_metric("service_neg"),
+        );
+        engine.add_spec(
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MinInterestCoverage { threshold: 2.0 },
+                    "cov_neg_ebitda",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "cov_neg_ebitda_m",
+            )
+            .with_denominator_metric("service_pos"),
+        );
+        let assessed = assess_statement_covenants(
+            &engine,
+            &model,
+            &results,
+            &StatementCovenantSpec {
+                scope: CovenantScope::Maintenance,
+                covenant_ids: vec![
+                    "net_lev".into(),
+                    "cov_neg_svc".into(),
+                    "cov_neg_ebitda".into(),
+                ],
+                periods: vec![q1, q2],
+                observed_through: day,
+                bindings: BTreeMap::from([
+                    (
+                        "net_lev_m".into(),
+                        CovenantObservationBinding {
+                            node: "net_lev".into(),
+                            unit: CovenantStatementUnit::Ratio,
+                        },
+                    ),
+                    (
+                        "ebitda".into(),
+                        CovenantObservationBinding {
+                            node: "ebitda".into(),
+                            unit: CovenantStatementUnit::Money {
+                                currency: Currency::USD,
+                            },
+                        },
+                    ),
+                    (
+                        "cov_neg_svc_m".into(),
+                        CovenantObservationBinding {
+                            node: "cov_neg_svc".into(),
+                            unit: CovenantStatementUnit::Ratio,
+                        },
+                    ),
+                    (
+                        "service_neg".into(),
+                        CovenantObservationBinding {
+                            node: "service_neg".into(),
+                            unit: CovenantStatementUnit::Money {
+                                currency: Currency::USD,
+                            },
+                        },
+                    ),
+                    (
+                        "cov_neg_ebitda_m".into(),
+                        CovenantObservationBinding {
+                            node: "cov_neg_ebitda".into(),
+                            unit: CovenantStatementUnit::Ratio,
+                        },
+                    ),
+                    (
+                        "service_pos".into(),
+                        CovenantObservationBinding {
+                            node: "service_pos".into(),
+                            unit: CovenantStatementUnit::Money {
+                                currency: Currency::USD,
+                            },
+                        },
+                    ),
+                ]),
+            },
+        )
+        .unwrap();
+
+        let rows = compute_covenant_cushions(
+            &assessed,
+            &results,
+            &[
+                CovenantCushionBinding {
+                    covenant_id: "net_lev".into(),
+                    numerator_node: Some("net_debt".into()),
+                    denominator_node: Some("ebitda".into()),
+                },
+                CovenantCushionBinding {
+                    covenant_id: "cov_neg_svc".into(),
+                    numerator_node: Some("ebitda_pos".into()),
+                    denominator_node: Some("service_neg".into()),
+                },
+                CovenantCushionBinding {
+                    covenant_id: "cov_neg_ebitda".into(),
+                    numerator_node: Some("ebitda".into()),
+                    denominator_node: Some("service_pos".into()),
+                },
+            ],
+        )
+        .unwrap();
+
+        // Q1 net cash (net_debt = -200, ebitda = 100, thr = 4.0)
+        assert_eq!(rows[0].ebitda_cushion_fraction, None);
+        assert_eq!(rows[0].denominator_cushion_amount, None);
+        assert_eq!(rows[0].equity_cure_required, Some(usd(0.0)));
+        assert_eq!(rows[0].debt_paydown_required, Some(usd(0.0)));
+
+        // Q1 negative debt service => Indeterminate, all cushions omitted.
+        assert_eq!(
+            assessed.periods[0].assessments[1].outcome,
+            CovenantOutcome::Indeterminate
+        );
+        assert_eq!(rows[1].ebitda_cushion_fraction, None);
+        assert_eq!(rows[1].denominator_cushion_amount, None);
+        assert_eq!(rows[1].equity_cure_required, None);
+
+        // Q2 negative EBITDA on net leverage => Indeterminate.
+        assert_eq!(
+            assessed.periods[1].assessments[0].outcome,
+            CovenantOutcome::Indeterminate
+        );
+        assert_eq!(rows[3].ebitda_cushion_fraction, None);
+        assert_eq!(rows[3].denominator_cushion_amount, None);
+        assert_eq!(rows[3].equity_cure_required, None);
+        assert_eq!(rows[3].debt_paydown_required, None);
+
+        // Q2 negative EBITDA with positive service (ebitda = -50, service = 25, thr = 2.0)
+        assert_eq!(rows[5].ebitda_cushion_fraction, None);
+        assert_eq!(rows[5].denominator_cushion_amount, Some(usd(-100.0)));
+        assert_eq!(rows[5].equity_cure_required, Some(usd(100.0)));
+
+        let unbound_rows = compute_covenant_cushions(&assessed, &results, &[]).unwrap();
+        assert_eq!(unbound_rows[0].ebitda_cushion_fraction, None);
+        assert_eq!(unbound_rows[0].denominator_cushion_amount, None);
+        assert_eq!(unbound_rows[0].equity_cure_required, None);
+        assert_eq!(unbound_rows[0].debt_paydown_required, None);
+    }
+
+    #[test]
+    fn statement_covenants_cover_shared_mc_external_assessment_validation_and_tables() {
+        let q1 = PeriodId::quarter(2025, 1).unwrap();
+        let q2 = PeriodId::quarter(2025, 2).unwrap();
+        let day = date!(2024 - 12 - 31);
+        let usd = |v: f64| Money::new(v, Currency::USD).unwrap();
+
+        let mut b = ModelBuilder::new("majors-moderates");
+        b.periods("2025Q1..Q2", None).unwrap();
+        b.source_snapshot("approved-forecast");
+        b.value_scalar("dscr", &[(q1, 1.25), (q2, 1.25)]);
+        b.value_money("service", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+        b.value_scalar("ratio_scalar", &[(q1, 2.0), (q2, 2.0)]);
+        b.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+        let model = b.build().unwrap();
+        let results = Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &MarketContext::new(),
+                day,
+                ObservationCutoff::Through(day),
+            )
+            .unwrap();
+
+        let dscr_spec = |label: &str, threshold: f64| {
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MinDscr { threshold },
+                    label,
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "dscr",
+            )
+            .with_denominator_metric("service")
+        };
+
+        let mut engine = CovenantEngine::new(vec![
+            dscr_spec("dscr_default", 1.1),
+            dscr_spec("dscr_lockup", 1.3),
+            CovenantSpec::qualitative(Covenant::new(
+                CovenantType::Negative {
+                    restriction: "No liens".into(),
+                },
+                "neg_liens",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                None,
+            )),
+            dscr_spec("dscr_waived", 1.2),
+        ]);
+        engine.add_waiver(CovenantWaiver {
+            covenant_id: "dscr_waived".into(),
+            effective_date: day,
+            expiry_date: None,
+            amended_threshold: None,
+            description: "waived".into(),
+        });
+
+        let spec = StatementCovenantSpec {
+            scope: CovenantScope::Maintenance,
+            covenant_ids: vec![
+                "dscr_default".into(),
+                "dscr_lockup".into(),
+                "neg_liens".into(),
+                "dscr_waived".into(),
+            ],
+            periods: vec![q1, q2],
+            observed_through: day,
+            bindings: BTreeMap::from([
+                (
+                    "dscr".into(),
+                    CovenantObservationBinding {
+                        node: "dscr".into(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "service".into(),
+                    CovenantObservationBinding {
+                        node: "service".into(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+            ]),
+        };
+        let mc_cfg = CovenantForecastConfig::new(
+            CovenantScope::Maintenance,
+            ForecastMode::MonteCarlo {
+                volatility: 0.25,
+                reference_date: day,
+                num_paths: 200,
+                seed: 7,
+                antithetic: true,
+            },
+            Some(0.0),
+        )
+        .unwrap();
+        let forecast =
+            forecast_statement_covenants(&engine, &model, &results, &spec, mc_cfg.clone()).unwrap();
+        let neg_row = &forecast.assessment.periods[0].assessments[2];
+        assert_eq!(neg_row.outcome, CovenantOutcome::RequiresExternalAssessment);
+        assert_eq!(neg_row.effective_threshold, None);
+        assert!(
+            forecast
+                .breaches
+                .iter()
+                .all(|br| br.covenant_id != "neg_liens")
+        );
+        assert_eq!(
+            forecast.assessment.periods[0].assessments[3].effective_threshold,
+            None
+        );
+        let p_def = forecast
+            .breaches
+            .iter()
+            .find(|br| br.covenant_id == "dscr_default" && br.breach_date == date!(2025 - 06 - 30))
+            .unwrap()
+            .breach_probability
+            .unwrap();
+        let p_lock = forecast
+            .breaches
+            .iter()
+            .find(|br| br.covenant_id == "dscr_lockup" && br.breach_date == date!(2025 - 06 - 30))
+            .unwrap()
+            .breach_probability
+            .unwrap();
+        assert!(p_def <= p_lock);
+
+        let neg_only = StatementCovenantSpec {
+            covenant_ids: vec!["neg_liens".into()],
+            ..spec
+        };
+        let neg_fc =
+            forecast_statement_covenants(&engine, &model, &results, &neg_only, mc_cfg).unwrap();
+        assert!(neg_fc.breaches.is_empty());
+        assert!(
+            CovenantForecastConfig::new(
+                CovenantScope::Maintenance,
+                ForecastMode::MonteCarlo {
+                    volatility: 0.25,
+                    reference_date: day,
+                    num_paths: 3,
+                    seed: 7,
+                    antithetic: true,
+                },
+                Some(0.05),
+            )
+            .is_err()
+        );
+
+        let table = forecast.assessment.to_table().unwrap();
+        assert_eq!(table.columns.len(), 10);
+        assert!(matches!(table.columns[0].data, TableColumnData::String(_)));
+        assert!(matches!(table.columns[1].data, TableColumnData::String(_)));
+        assert!(matches!(table.columns[2].data, TableColumnData::Boolean(_)));
+        assert!(matches!(table.columns[3].data, TableColumnData::String(_)));
+        assert!(matches!(table.columns[4].data, TableColumnData::String(_)));
+
+        assert!(
+            compute_covenant_cushions(
+                &forecast.assessment,
+                &results,
+                &[CovenantCushionBinding {
+                    covenant_id: "dscr_default".into(),
+                    numerator_node: Some("missing_node".into()),
+                    denominator_node: None,
+                }],
+            )
+            .is_err()
+        );
+        assert!(
+            compute_covenant_cushions(
+                &forecast.assessment,
+                &results,
+                &[CovenantCushionBinding {
+                    covenant_id: "dscr_default".into(),
+                    numerator_node: Some("ratio_scalar".into()),
+                    denominator_node: None,
+                }],
+            )
+            .is_err()
+        );
+        let cushions = compute_covenant_cushions(&forecast.assessment, &results, &[]).unwrap();
+        assert_eq!(cushions[2].threshold, None);
+        assert_eq!(cushions[3].threshold, None);
+
+        let bad_row = CovenantCushionRow {
+            period: q1,
+            date: date!(2025 - 03 - 31),
+            covenant_id: "bad".into(),
+            passed: Some(true),
+            actual_value: Some(f64::NAN),
+            threshold: Some(f64::INFINITY),
+            ebitda_cushion_fraction: Some(f64::NEG_INFINITY),
+            denominator_cushion_amount: None,
+            equity_cure_required: None,
+            debt_paydown_required: None,
+        };
+        let bad_tbl = CovenantCushionRow::to_table(&[bad_row]).unwrap();
+        assert_eq!(
+            bad_tbl.columns[4].data,
+            TableColumnData::NullableFloat64(vec![None])
+        );
+        assert_eq!(
+            bad_tbl.columns[5].data,
+            TableColumnData::NullableFloat64(vec![None])
+        );
+        assert_eq!(
+            bad_tbl.columns[6].data,
+            TableColumnData::NullableFloat64(vec![None])
+        );
     }
 }

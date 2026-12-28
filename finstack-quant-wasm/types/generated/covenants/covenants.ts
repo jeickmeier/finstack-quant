@@ -2,269 +2,591 @@
 import type * as _common from '../_common.js';
 
 export type {
+  BoundKind,
+  BreachInclusionReason,
+  ComparisonRounding,
+  ConsequenceApplication,
+  ConsequenceApplicationOutcome,
+  ConsequenceConflictPolicy,
   Covenant,
   CovenantBreach,
   CovenantConsequence,
+  CovenantForecastConfig,
+  CovenantOutcome,
   CovenantReport,
   CovenantScope,
   CovenantSpec,
   CovenantType,
+  CovenantValue,
   CovenantWaiver,
+  CureBasis,
+  CureRecord,
+  CureRule,
+  Currency,
   DateWire,
+  DecimalWire,
+  ForecastMode,
   FutureBreach,
+  HeadroomOverflow,
   Id,
+  IndeterminatePolicy,
+  IndeterminateReason,
+  MaturityConflictRule,
+  Money,
+  MonteCarloSamplingMeta,
   PositiveF64Wire,
+  RateConflictRule,
+  ReportCureStatus,
   ResultsMeta,
   RoundingContext,
   RoundingMode,
+  SamplingEndpointFlag,
   SeedWire,
   SpringingCondition,
+  SweepConflictRule,
   Tenor,
   TenorUnit,
   ThresholdSchedule,
+  ThresholdSource,
   ThresholdTest,
   ToleranceConfig,
 } from '../_common.js';
 
 /**
- * Direction of inequality for numeric covenants.
+ * Scope and completed-action evidence for `evaluate_and_track`.
  */
-export type BoundKind = "at_most" | "at_least";
+export type TrackingScope =
+  | {
+      kind: "maintenance";
+    }
+  | {
+      /**
+       * Stable, non-blank identifier of the completed transaction/action.
+       */
+      action_id: string;
+      kind: "incurrence";
+      /**
+       * Date on which the completed action occurred (must be on or before `test_date`).
+       */
+      occurrence_date: _common.DateWire;
+    };
 /**
- * One standard covenant package and its thresholds.
+ * Named covenant package assembled solely from explicit agreement terms.
  */
 export type CovenantTemplate =
   | {
       /**
-       * Minimum fixed-charge-coverage threshold in turns.
+       * Explicit agreement conflict policy for competing actions.
        */
-      fixed_charge_coverage: number;
+      conflict_policy: _common.ConsequenceConflictPolicy;
       /**
-       * Maximum debt-to-EBITDA threshold in turns.
+       * Maximum debt-to-EBITDA covenant.
        */
-      initial_leverage: number;
+      debt_to_ebitda: RatioTemplateTerm;
       /**
-       * Minimum interest-coverage threshold in turns.
+       * Minimum fixed-charge-coverage covenant.
        */
-      interest_coverage: number;
+      fixed_charge_coverage: RatioTemplateTerm;
+      /**
+       * Minimum interest-coverage covenant.
+       */
+      interest_coverage: RatioTemplateTerm;
       kind: "lbo_standard";
       /**
-       * Maximum annual capital expenditure in the reporting currency. The
-       * annual test compares it with the `capex` metric supplied at the
-       * test date, which must hold the year's capex (fiscal year or
-       * trailing twelve months), not one quarter's.
+       * Maximum capital-expenditure covenant (exact `Money`/`Decimal`).
        */
-      max_capex: number;
+      max_capex: MonetaryTemplateTerm;
     }
   | {
+      /**
+       * Explicit agreement conflict policy for competing actions.
+       */
+      conflict_policy: _common.ConsequenceConflictPolicy;
       kind: "cov_lite";
       /**
-       * Maximum total debt-to-EBITDA incurrence threshold in turns.
+       * Qualitative restriction requiring external assessment.
        */
-      max_leverage: number;
+      negative_restriction: QualitativeTemplateTerm;
       /**
-       * Maximum senior-debt-to-EBITDA incurrence threshold in turns.
+       * Maximum senior leverage covenant.
        */
-      max_senior_leverage: number;
+      senior_leverage: RatioTemplateTerm;
+      /**
+       * Maximum total leverage covenant.
+       */
+      total_leverage: RatioTemplateTerm;
     }
   | {
+      /**
+       * Explicit agreement conflict policy governing competing sweeps/actions.
+       */
+      conflict_policy: _common.ConsequenceConflictPolicy;
       kind: "real_estate";
       /**
-       * Maximum loan-to-value ratio as a decimal fraction.
+       * Maximum LTV covenant.
        */
-      max_ltv: number;
+      max_ltv: RatioTemplateTerm;
       /**
-       * Minimum debt yield as a decimal fraction.
+       * Minimum debt-yield covenant.
        */
-      min_debt_yield: number;
+      min_debt_yield: RatioTemplateTerm;
       /**
-       * Minimum debt-service-coverage ratio in turns.
+       * Minimum DSCR covenant.
        */
-      min_dscr: number;
+      min_dscr: RatioTemplateTerm;
     }
   | {
       /**
-       * Higher DSCR threshold in turns that blocks distributions.
+       * Explicit agreement conflict policy for competing actions.
        */
-      distribution_lockup_dscr: number;
+      conflict_policy: _common.ConsequenceConflictPolicy;
+      /**
+       * Shared DSCR default and strictly higher lock-up tiers.
+       */
+      dscr_tiers: ProjectFinanceDscrTiers;
       kind: "project_finance";
       /**
-       * Maximum net-debt-to-EBITDA threshold in turns.
+       * Maximum net debt-to-EBITDA covenant.
        */
-      max_net_leverage: number;
+      max_net_leverage: RatioTemplateTerm;
       /**
-       * Minimum default DSCR in turns.
+       * Minimum liquidity reserve covenant (exact `Money`/`Decimal`).
        */
-      min_dscr: number;
-      /**
-       * Minimum debt-service-reserve amount in the reporting currency.
-       */
-      min_liquidity: number;
+      min_liquidity: MonetaryTemplateTerm;
     };
 
 /**
- * Covenant engine for evaluation and breach tracking.
+ * Batch covenant forecast separating coverage, base-case breaches, and probability alerts.
+ */
+export interface BatchCovenantForecast {
+  /**
+   * Sorted base-case breaches and stochastic probability alerts.
+   */
+  breaches: _common.FutureBreach[];
+  /**
+   * Resolved configuration used for this batch forecast.
+   */
+  config: _common.CovenantForecastConfig;
+  /**
+   * Full coverage across every selected `(test_date, covenant_id)` pair.
+   */
+  coverage: ForecastCoverageEntry[];
+  /**
+   * Monte Carlo sampling metadata when run in Monte Carlo mode.
+   */
+  sampling_meta?: _common.MonteCarloSamplingMeta | null;
+  /**
+   * Strictly increasing forecast dates.
+   */
+  test_dates: _common.DateWire[];
+}
+/**
+ * Coverage record for every selected `(test_date, covenant_id)` in a batch forecast.
+ */
+export interface ForecastCoverageEntry {
+  /**
+   * Modeled marginal breach probability when defined.
+   */
+  breach_probability?: number | null;
+  /**
+   * Standard error aligned with `breach_probability`.
+   */
+  breach_probability_stderr?: number | null;
+  /**
+   * Effective-threshold-aligned description on `test_date`.
+   */
+  covenant_description: string;
+  /**
+   * Covenant instance label.
+   */
+  covenant_id: string;
+  /**
+   * Missing metric ID when `outcome` is `Incomplete`.
+   */
+  missing_metric?: string | null;
+  /**
+   * Explicit evaluation outcome (`Passed`, `Breached`, `Indeterminate`, `Inactive`,
+   * `Waived`, `Untriggered`, `Incomplete`, or `RequiresExternalAssessment`).
+   */
+  outcome: _common.CovenantOutcome;
+  /**
+   * Monte Carlo endpoint flag when applicable.
+   */
+  sampling_endpoint_flag?: _common.SamplingEndpointFlag | null;
+  /**
+   * Test date covered.
+   */
+  test_date: _common.DateWire;
+  /**
+   * Effective threshold when applicable.
+   */
+  threshold?: _common.CovenantValue | null;
+  /**
+   * Source of `threshold`.
+   */
+  threshold_source?: _common.ThresholdSource | null;
+}
+/**
+ * Result of executing covenant breach consequences with partial-commit visibility.
+ */
+export interface ConsequenceExecutionReport {
+  /**
+   * Actions committed during this execution call, in execution order.
+   */
+  committed: _common.ConsequenceApplication[];
+  /**
+   * Failure that stopped execution after `committed`, if any.
+   */
+  failure?: ConsequenceFailure | null;
+}
+/**
+ * Details of the action that halted consequence execution.
+ */
+export interface ConsequenceFailure {
+  /**
+   * Zero-based position of the failed action in `CovenantBreach::consequences`.
+   */
+  action_index: number;
+  /**
+   * Date on which execution was attempted.
+   */
+  attempted_date: _common.DateWire;
+  /**
+   * Consequence action that failed or lacked typed inputs.
+   */
+  consequence: _common.CovenantConsequence;
+  /**
+   * Stable breach episode identifier.
+   */
+  episode_id: string;
+  /**
+   * Target instrument or facility identifier.
+   */
+  instrument_id: string;
+  /**
+   * Non-applied failure outcome (`DeferredMissingInput` or `Failed`).
+   */
+  outcome: _common.ConsequenceApplicationOutcome;
+  /**
+   * Non-blank diagnostic explanation.
+   */
+  reason: string;
+}
+/**
+ * Covenant engine for evaluation, chronological breach tracking, and consequence execution.
  */
 export interface CovenantEngine {
   /**
-   * Historical breaches
+   * Immutable historical breach episodes with cure evidence and consequence progress.
    */
   breach_history?: _common.CovenantBreach[];
   /**
-   * Active covenant specifications
+   * Top-level covenant specifications active outside replacement windows.
    */
   specs: _common.CovenantSpec[];
   /**
-   * Active waivers and amendments
+   * Chronological tracking log supporting replay safety and conflict rejection.
+   */
+  tracking_log?: TrackingRecord[];
+  /**
+   * Active lender waivers and threshold amendments.
    */
   waivers?: _common.CovenantWaiver[];
   /**
-   * Covenant testing windows
+   * Inclusive, non-overlapping replacement windows (selection is order-independent).
    */
   windows?: CovenantWindow[];
 }
 /**
- * Covenant window for scheduled testing.
+ * Immutable record of one `evaluate_and_track` invocation for chronology and replay safety.
+ */
+export interface TrackingRecord {
+  /**
+   * Ordered snapshots for all applicable covenants in the tracked scope.
+   */
+  snapshots: TrackedCovenantSnapshot[];
+  /**
+   * Tracked test date.
+   */
+  test_date: _common.DateWire;
+  /**
+   * Scope and optional completed incurrence action.
+   */
+  tracking: TrackingScope;
+}
+/**
+ * Snapshot of one covenant's outcome recorded in [`TrackingRecord`] for replay verification.
+ */
+export interface TrackedCovenantSnapshot {
+  /**
+   * Actual value when assessed.
+   */
+  actual_value?: _common.CovenantValue | null;
+  /**
+   * Covenant instance label.
+   */
+  covenant_id: string;
+  /**
+   * Indeterminate reason when applicable.
+   */
+  indeterminate_reason?: _common.IndeterminateReason | null;
+  /**
+   * Missing metric ID when outcome is `Incomplete`.
+   */
+  missing_metric?: string | null;
+  /**
+   * Recorded outcome on the tracked date.
+   */
+  outcome: _common.CovenantOutcome;
+  /**
+   * Effective threshold when applicable.
+   */
+  threshold?: _common.CovenantValue | null;
+  /**
+   * Source of the effective threshold.
+   */
+  threshold_source?: _common.ThresholdSource | null;
+}
+/**
+ * Inclusive replacement window overriding the top-level specification set.
  */
 export interface CovenantWindow {
   /**
-   * Covenants active during this window
+   * Complete replacement covenant specifications active during `[start, end]`.
    */
   covenants: _common.CovenantSpec[];
   /**
-   * End date of the window
+   * Inclusive end date of the window.
    */
   end: _common.DateWire;
   /**
-   * Start date of the window
+   * Inclusive start date of the window.
    */
   start: _common.DateWire;
 }
 /**
- * Forecast output with headroom analytics.
+ * Single-covenant forecast output with effective terms, provenance, and separate headroom summaries.
  */
 export interface CovenantForecast {
   /**
-   * Marginal breach probability at each test date; not a first-passage probability.
+   * Modeled marginal breach probability (`None` when deterministic-only,
+   * non-positive base under stochastic mode, indeterminate, or unassessed).
    */
-  breach_probability: number[];
+  breach_probability: (number | null)[];
   /**
-   * Standard error of the breach probability estimate.
-   *
-   * Analytic stochastic probabilities have zero estimator error.
+   * Monte Carlo standard error aligned with `breach_probability` (`Some(0.0)`
+   * for analytic/deterministic-point probabilities; `None` when probability is `None`).
    */
-  breach_probability_stderr?: number[];
+  breach_probability_stderr: (number | null)[];
   /**
-   * Comparison direction for the covenant threshold test.
+   * Comparison direction (`None` for qualitative covenants).
    */
-  comparator: BoundKind;
+  comparator?: _common.BoundKind | null;
   /**
-   * Human-readable covenant description.
+   * Static covenant description (or default description for non-assessed dates).
    */
   covenant_description: string;
   /**
-   * Stable covenant instance identifier.
+   * Stable covenant instance identifier (`Covenant::label`).
    */
   covenant_id: string;
   /**
-   * Date of first projected breach (if any)
+   * Per-date descriptions aligned with the effective threshold on each date.
+   */
+  effective_descriptions: string[];
+  /**
+   * Earliest date with `outcome == CovenantOutcome::Breached` in base projections.
    */
   first_breach_date?: _common.DateWire | null;
   /**
-   * Headroom (distance from breach) at each test date.
-   *
-   * `None` means the covenant is inactive for the period or the headroom is
-   * not meaningful under the applicable covenant convention.
+   * Relative headroom divided by `|threshold|`.
    */
   headroom: (number | null)[];
   /**
-   * Signed cushion in the metric's own units, aligned with the test dates.
+   * Overflow indicator when headroom arithmetic exceeded representable bounds.
    */
-  headroom_raw: (number | null)[];
+  headroom_overflow: (_common.HeadroomOverflow | null)[];
   /**
-   * Date with minimum finite headroom.
+   * Signed absolute headroom in native metric units and precision.
+   */
+  headroom_raw: (_common.CovenantValue | null)[];
+  /**
+   * Invalid ratio reason when applicable.
+   */
+  indeterminate_reasons: (_common.IndeterminateReason | null)[];
+  /**
+   * Earliest date achieving minimum comparable relative headroom.
    */
   min_headroom_date?: _common.DateWire | null;
   /**
-   * Minimum finite headroom value across all active test dates.
+   * Earliest date achieving minimum comparable absolute headroom.
+   */
+  min_headroom_raw_date?: _common.DateWire | null;
+  /**
+   * Minimum comparable absolute headroom value.
+   */
+  min_headroom_raw_value?: _common.CovenantValue | null;
+  /**
+   * Minimum finite relative headroom value.
    */
   min_headroom_value?: number | null;
   /**
-   * Projected metric values at each test date.
-   *
-   * `None` means the covenant is inactive or its earnings denominator makes
-   * the ratio indeterminate. Non-finite caller observations are rejected.
+   * Missing metric ID when `outcome` is `Incomplete`.
    */
-  projected_values: (number | null)[];
+  missing_metrics: (string | null)[];
   /**
-   * Future test dates for covenant evaluation
+   * Explicit evaluation outcome at each test date.
+   */
+  outcomes: _common.CovenantOutcome[];
+  /**
+   * Projected metric values when numerically assessed.
+   */
+  projected_values: (_common.CovenantValue | null)[];
+  /**
+   * Resolved configuration used to generate this forecast.
+   */
+  resolved_config: _common.CovenantForecastConfig;
+  /**
+   * Endpoint sampling flag for Monte Carlo probability estimates.
+   */
+  sampling_endpoint_flags: (_common.SamplingEndpointFlag | null)[];
+  /**
+   * Monte Carlo sampling counts when generated in Monte Carlo mode.
+   */
+  sampling_meta?: _common.MonteCarloSamplingMeta | null;
+  /**
+   * Strictly increasing forecast test dates.
    */
   test_dates: _common.DateWire[];
   /**
-   * Covenant thresholds at each test date
+   * Source of each effective threshold.
    */
-  thresholds: number[];
+  threshold_sources: (_common.ThresholdSource | null)[];
+  /**
+   * Effective thresholds at each test date (`None` for unassessed/qualitative dates).
+   */
+  thresholds: (_common.CovenantValue | null)[];
 }
 /**
- * Covenant forecast configuration.
+ * Explicit agreement inputs for a built-in ratio covenant inside a template.
  */
-export interface CovenantForecastConfig {
+export interface RatioTemplateTerm {
   /**
-   * Enables antithetic variate pairing in Monte Carlo mode.
-   *
-   * Each simulated unit draws `Z` and reuses `-Z` as a paired path,
-   * halving the number of independent RNG draws and reducing estimator
-   * variance for payoffs that are monotone in `Z` (Glasserman 2003,
-   * *Monte Carlo Methods in Financial Engineering*, §4.1). Only
-   * meaningful when `num_paths > 0`; `antithetic == true` with
-   * `num_paths == 0` is rejected during validation as an inert flag.
+   * Exact metric identifier supplying the same-period denominator.
    */
-  antithetic?: boolean;
+  denominator_metric_id: string;
   /**
-   * Minimum stochastic breach probability to include in batch breach output.
+   * Exact metric identifier supplying the ratio.
    */
-  breach_probability_threshold?: number;
+  metric_id: string;
   /**
-   * Selects the stochastic sub-mode: closed-form analytic vs. Monte Carlo.
-   *
-   * `0` (the default) uses the closed-form analytic lognormal
-   * probabilities via [`norm_cdf`]. A value greater than `0` switches to
-   * path-consistent Monte Carlo simulation with that many paths; with
-   * `antithetic` enabled, paths are simulated in `(Z, -Z)` pairs and this
-   * count is rounded up to a whole number of pairs. Ignored when
-   * `stochastic` is `false`.
+   * Operative covenant terms (label, scope, cadence, activation, cure, consequences).
    */
-  num_paths?: number;
+  terms: TemplateCovenantTerms;
   /**
-   * RNG seed for Monte Carlo mode (`num_paths > 0`).
-   *
-   * `None` uses the crate-internal `DEFAULT_MC_SEED` (`0`). Ignored in analytic mode
-   * (`num_paths == 0`) and when `stochastic` is `false`.
+   * Finite non-negative ratio threshold (turns or decimal fraction per variant).
    */
-  random_seed?: _common.SeedWire | null;
+  threshold: number;
+}
+/**
+ * Shared operative terms explicitly supplied by the credit agreement for one template entry.
+ */
+export interface TemplateCovenantTerms {
   /**
-   * Reference date for time-scaling lognormal shocks. When set, shocks scale with
-   * `sqrt(T)` where T is the year-fraction from this date to the test date.
-   * When `None`, the engine uses the end date of the period immediately
-   * preceding the first forecast period, so the first simulated point still
-   * has a non-zero forecast horizon. A dated-row series
-   * (`series::forecast_covenant` / `series::forecast_breaches`) carries no
-   * period starts, so it requires this field for stochastic forecasts.
+   * Optional comparison rounding rule specified by the agreement.
    */
-  reference_date?: _common.DateWire | null;
+  comparison_rounding?: _common.ComparisonRounding | null;
   /**
-   * Scope selected by batch forecasts: maintenance by default. Incurrence
-   * forecasts are hypothetical capacity checks, not actual breach events.
+   * Explicit ordered breach consequences (may be empty `[]`).
    */
-  scope?: _common.CovenantScope;
+  consequences: _common.CovenantConsequence[];
   /**
-   * Whether to use stochastic (as opposed to deterministic) breach probabilities.
+   * Explicit calendar-day cure period, or `None` for no cure period.
    */
-  stochastic?: boolean;
+  cure_period_days?: number | null;
   /**
-   * Volatility for stochastic scenarios (annualized).
+   * Policy for invalid ratio domains.
    */
-  volatility?: number | null;
+  indeterminate_policy?: _common.IndeterminatePolicy;
+  /**
+   * Whether the covenant is active in the agreement.
+   */
+  is_active: boolean;
+  /**
+   * Exact non-blank instance label used in reports, history, and waivers.
+   */
+  label: string;
+  /**
+   * Maintenance or incurrence scope.
+   */
+  scope: _common.CovenantScope;
+  /**
+   * Optional springing activation trigger.
+   */
+  springing_condition?: _common.SpringingCondition | null;
+  /**
+   * Nominal agreement testing frequency (caller owns actual test dates).
+   */
+  test_frequency: _common.Tenor;
+}
+/**
+ * Explicit agreement inputs for a monetary covenant (`MaxCapex` / `MinLiquidity`).
+ */
+export interface MonetaryTemplateTerm {
+  /**
+   * Exact metric identifier supplying the monetary observation.
+   */
+  metric_id: string;
+  /**
+   * Operative covenant terms.
+   */
+  terms: TemplateCovenantTerms;
+  /**
+   * Exact non-negative `Money` or `Decimal` threshold.
+   */
+  threshold: _common.CovenantValue;
+}
+/**
+ * Explicit agreement inputs for a qualitative (`Negative` / `Affirmative`) covenant.
+ */
+export interface QualitativeTemplateTerm {
+  /**
+   * Non-blank description of the restriction or requirement.
+   */
+  description: string;
+  /**
+   * Operative covenant terms.
+   */
+  terms: TemplateCovenantTerms;
+}
+/**
+ * Paired project-finance DSCR tiers sharing one explicit DSCR definition.
+ */
+export interface ProjectFinanceDscrTiers {
+  /**
+   * Minimum default DSCR floor in turns.
+   */
+  default_dscr: number;
+  /**
+   * Operative terms for the default DSCR test.
+   */
+  default_terms: TemplateCovenantTerms;
+  /**
+   * Exact denominator metric identifier shared by both tests.
+   */
+  denominator_metric_id: string;
+  /**
+   * Strictly higher DSCR threshold in turns triggering distribution lock-up.
+   */
+  lockup_dscr: number;
+  /**
+   * Operative terms for the distribution lock-up DSCR test.
+   */
+  lockup_terms: TemplateCovenantTerms;
+  /**
+   * Exact metric identifier shared by both default and lock-up DSCR tests.
+   */
+  metric_id: string;
 }
 /**
  * Covenant reports produced for one test date of a series evaluation.
@@ -275,6 +597,10 @@ export interface DatedCovenantReports {
    */
   as_of: _common.DateWire;
   /**
+   * Source actual/projected classification carried forward from the observation row.
+   */
+  is_actual?: boolean | null;
+  /**
    * Reports keyed by stable covenant instance key, in engine order.
    */
   reports: {
@@ -282,7 +608,7 @@ export interface DatedCovenantReports {
   };
 }
 /**
- * Covenant metric values observed on one date.
+ * Typed covenant metric values observed or projected on one date.
  */
 export interface DatedMetrics {
   /**
@@ -290,11 +616,13 @@ export interface DatedMetrics {
    */
   date: _common.DateWire;
   /**
-   * Metric values keyed by covenant metric identifier (for example
-   * `debt_to_ebitda`), in the units the covenant tests expect: ratios in
-   * turns (`4.5` means 4.5x), amounts in the reporting currency.
+   * Optional actual/projected classification supplied by the source.
+   */
+  is_actual?: boolean | null;
+  /**
+   * Typed metric values keyed by exact non-blank metric identifier.
    */
   metrics: {
-    [k: string]: number;
+    [k: string]: _common.CovenantValue;
   };
 }

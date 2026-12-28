@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for consequence ordering, per-action commits and retry reporting.
 
-**Implementation status:** Eligibility checks, captured action order and successful-prefix retry are implemented. Stable episode identity, cross-episode conflict handling, dated application records and structured partial results remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Stable episode ordering, agreement-based `ConsequenceConflictPolicy` resolution, per-action transactional commit isolation, dated `ConsequenceApplication` records, structured partial-failure results, and typed TermLoan/cash-sweep/collateral boundaries are implemented and reconciled.
 
-**Validation status:** The 115-test Covenants Rust baseline and all seven focused consequence tests passed on 2026-11-17 against current behavior. Dated records and cross-episode conflicts need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -32,11 +32,12 @@ The inspected [TermLoan adapter](../../../../finstack-quant/valuations/fixed-inc
 
 The successful prefix supports action-level retries. Dated records make partial success observable after the call returns. Agreement rules govern conflicts where setter-style sweeps, rates or competing maturity dates can change the result.
 
-Owning [execution implementation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [mutator interface](../../../../finstack-quant/covenants/src/engine/helpers.rs), and [consequence/history contracts](../../../../finstack-quant/covenants/src/engine/types.rs). Inspected `consequence_retry_commits_each_action_once_and_discards_failed_mutation`, `unsupported_collateral_remains_outstanding`, and `stale_breach_snapshot_cannot_override_cure_or_invent_history` in [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs).
+`record_applied_consequence` matches the next unapplied action position (`breach.consequences.get(applied_len)`) so duplicate consequence entries advance strictly in sequence without collapsing earlier occurrences.
+
+Owning [execution implementation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [evaluation helpers](../../../../finstack-quant/covenants/src/engine/evaluation.rs), and [consequence/history contracts](../../../../finstack-quant/covenants/src/engine/types.rs). Inspected `record_applied_consequence_handles_duplicate_sequence_entries` in [engine tests](../../../../finstack-quant/covenants/src/engine/tests.rs) and [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs).
 
 The focused Rust tests exercised current eligibility, partial commit and retry behavior on test instruments. Agreement-level conflict and dated application evidence remain pending.
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

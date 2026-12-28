@@ -416,9 +416,9 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
 
     # Covenant cushions: debt = 400, ebitda = 100 => leverage = 4.0x against 5.0x max => 20% EBITDA cushion.
     cb = ModelBuilder("cov-cushion").source_snapshot("approved")
-    cb.periods("2025Q1..Q1", None)
-    cb.value("debt", [("2025Q1", 400.0)])
-    cb.value("ebitda", [("2025Q1", 100.0)])
+    cb.periods("2025Q1..Q2", None)
+    cb.value_money("debt", [("2025Q1", Money(400.0, "USD")), ("2025Q2", Money(600.0, "USD"))])
+    cb.value_money("ebitda", [("2025Q1", Money(100.0, "USD")), ("2025Q2", Money(100.0, "USD"))])
     cb.compute("leverage", "debt / ebitda")
     c_model = cb.build()
     c_res = Evaluator().evaluate_with_market(c_model, MarketContext(), "2024-12-31", "2024-12-31")
@@ -427,14 +427,16 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
             "specs": [
                 {
                     "covenant": {
-                        "covenant_type": {"max_debt_to_ebitda": {"threshold": 5.0}},
+                        "covenant_type": {"kind": "max_debt_to_ebitda", "threshold": 5.0},
                         "test_frequency": {"count": 3, "unit": "months"},
                         "consequences": [],
                         "is_active": True,
                         "scope": "maintenance",
                         "label": "max_lev",
+                        "cure_period_days": None,
                     },
                     "metric_id": "leverage",
+                    "denominator_metric_id": "ebitda",
                 }
             ],
             "windows": [],
@@ -447,9 +449,12 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
         StatementCovenantSpec(
             scope="maintenance",
             covenant_ids=["max_lev"],
-            periods=["2025Q1"],
+            periods=["2025Q1", "2025Q2"],
             observed_through="2024-12-31",
-            bindings={"leverage": {"node": "leverage", "unit": {"kind": "ratio"}}},
+            bindings={
+                "leverage": {"node": "leverage", "unit": {"kind": "ratio"}},
+                "ebitda": {"node": "ebitda", "unit": {"kind": "money", "currency": "USD"}},
+            },
         ),
     )
     cushions = compute_covenant_cushions(
@@ -457,9 +462,15 @@ def test_slice5_market_sensitivity_scenarios_horizon_goal_seek_and_covenant_cush
         c_res,
         [{"covenant_id": "max_lev", "numerator_node": "debt", "denominator_node": "ebitda"}],
     )
-    assert len(cushions) == 1
+    assert len(cushions) == 2
     assert cushions[0].ebitda_cushion_fraction == pytest.approx(0.20)
-    assert cushions[0].equity_cure_required is None
+    assert cushions[0].equity_cure_required == Money(0.0, "USD")
+    assert cushions[0].debt_paydown_required == Money(0.0, "USD")
+    assert cushions[1].passed is False
+    assert cushions[1].ebitda_cushion_fraction == pytest.approx(-0.20)
+    assert cushions[1].denominator_cushion_amount == Money(-20.0, "USD")
+    assert cushions[1].equity_cure_required == Money(20.0, "USD")
+    assert cushions[1].debt_paydown_required == Money(100.0, "USD")
 
 
 def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:

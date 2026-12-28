@@ -314,12 +314,47 @@ class TestDateAcceptanceIsUniform:
         )
 
     def test_covenants_engine_evaluate(self) -> None:
+        from decimal import Decimal
+
         from finstack_quant import covenants
 
-        specs = [
-            json.loads(s.to_json())
-            for s in covenants.covenant_template(covenants.CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000.0))
-        ]
+        terms = lambda label: {  # noqa: E731
+            "label": label,
+            "scope": "maintenance",
+            "test_frequency": {"count": 3, "unit": "months"},
+            "is_active": True,
+            "cure_period_days": None,
+            "consequences": [],
+        }
+        policy = covenants.ConsequenceConflictPolicy(
+            rate_increase="cumulative",
+            cash_sweep="max_fraction",
+            cash_trap="max_fraction",
+            accelerate_maturity="earliest_date",
+        )
+        template = covenants.CovenantTemplate.lbo_standard(
+            debt_to_ebitda={
+                "terms": terms("max_debt_ebitda"),
+                "threshold": 6.0,
+                "metric_id": "debt_to_ebitda",
+                "denominator_metric_id": "ebitda",
+            },
+            interest_coverage={
+                "terms": terms("min_interest_coverage"),
+                "threshold": 2.0,
+                "metric_id": "interest_coverage",
+                "denominator_metric_id": "interest_expense",
+            },
+            fixed_charge_coverage={
+                "terms": terms("min_fcc"),
+                "threshold": 1.1,
+                "metric_id": "fixed_charge_coverage",
+                "denominator_metric_id": "fixed_charges",
+            },
+            max_capex={"terms": terms("max_capex"), "threshold": Decimal("50000000"), "metric_id": "capex"},
+            conflict_policy=policy,
+        )
+        specs = [json.loads(s.to_json()) for s in covenants.covenant_template(template)]
         engine = covenants.CovenantEngine.from_json(
             json.dumps({
                 "specs": [specs[0]],
@@ -328,13 +363,13 @@ class TestDateAcceptanceIsUniform:
                 "waivers": [],
             })
         )
-        metrics = {"debt_to_ebitda": 4.0}
+        metrics = {"debt_to_ebitda": 4.0, "ebitda": 100.0}
 
         def as_json(reports: dict[str, object]) -> dict[str, str]:
             return {key: report.to_json() for key, report in reports.items()}
 
-        assert as_json(engine.evaluate(metrics, "2026-03-31")) == as_json(
-            engine.evaluate(metrics, datetime.date(2026, 3, 31))
+        assert as_json(engine.evaluate(metrics, "2026-03-31", "maintenance")) == as_json(
+            engine.evaluate(metrics, datetime.date(2026, 3, 31), "maintenance")
         )
 
     def test_a_pandas_timestamp_is_also_accepted(self) -> None:
@@ -397,12 +432,47 @@ class TestDateAcceptanceIsUniform:
         An `int` is the realistic mistake (``20260331`` from a CSV column), and
         the message has to name the fix rather than only the failure.
         """
+        from decimal import Decimal
+
         from finstack_quant import covenants
 
-        specs = [
-            json.loads(s.to_json())
-            for s in covenants.covenant_template(covenants.CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000.0))
-        ]
+        terms = lambda label: {  # noqa: E731
+            "label": label,
+            "scope": "maintenance",
+            "test_frequency": {"count": 3, "unit": "months"},
+            "is_active": True,
+            "cure_period_days": None,
+            "consequences": [],
+        }
+        policy = covenants.ConsequenceConflictPolicy(
+            rate_increase="cumulative",
+            cash_sweep="max_fraction",
+            cash_trap="max_fraction",
+            accelerate_maturity="earliest_date",
+        )
+        template = covenants.CovenantTemplate.lbo_standard(
+            debt_to_ebitda={
+                "terms": terms("max_debt_ebitda"),
+                "threshold": 6.0,
+                "metric_id": "debt_to_ebitda",
+                "denominator_metric_id": "ebitda",
+            },
+            interest_coverage={
+                "terms": terms("min_interest_coverage"),
+                "threshold": 2.0,
+                "metric_id": "interest_coverage",
+                "denominator_metric_id": "interest_expense",
+            },
+            fixed_charge_coverage={
+                "terms": terms("min_fcc"),
+                "threshold": 1.1,
+                "metric_id": "fixed_charge_coverage",
+                "denominator_metric_id": "fixed_charges",
+            },
+            max_capex={"terms": terms("max_capex"), "threshold": Decimal("50000000"), "metric_id": "capex"},
+            conflict_policy=policy,
+        )
+        specs = [json.loads(s.to_json()) for s in covenants.covenant_template(template)]
         engine = covenants.CovenantEngine.from_json(
             json.dumps({
                 "specs": [specs[0]],
@@ -412,7 +482,7 @@ class TestDateAcceptanceIsUniform:
             })
         )
         with pytest.raises(TypeError, match="expected a date-like object") as excinfo:
-            engine.evaluate({"debt_to_ebitda": 4.0}, 20260331)
+            engine.evaluate({"debt_to_ebitda": 4.0, "ebitda": 100.0}, 20260331, "maintenance")
         message = str(excinfo.value)
         assert "datetime.date" in message
         assert "ISO-8601" in message

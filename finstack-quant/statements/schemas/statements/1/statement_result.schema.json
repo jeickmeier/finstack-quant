@@ -240,6 +240,21 @@
         }
       ]
     },
+    "BoundKind": {
+      "description": "Direction of inequality for numeric covenants.",
+      "oneOf": [
+        {
+          "const": "at_most",
+          "description": "Covenant passes when the metric is less than or equal to the threshold.",
+          "type": "string"
+        },
+        {
+          "const": "at_least",
+          "description": "Covenant passes when the metric is greater than or equal to the threshold.",
+          "type": "string"
+        }
+      ]
+    },
     "CFKind": {
       "description": "Enumeration of cash-flow kinds for classification and ordering.\n\nUsed to distinguish between different types of cashflows for\nproper sequencing, risk calculation, and accounting treatment.\n\n# Sign Convention\n\nThe enum itself is **view agnostic**: individual instruments are\nresponsible for mapping these kinds into a holder or issuer view.\nBy convention in this crate:\n\n| Kind | Holder View (Long) | Issuer View (Short) |\n|------|-------------------|---------------------|\n| Interest (Fixed/Float) | Positive (receive) | Negative (pay) |\n| Notional (initial) | Negative (pay) | Positive (receive) |\n| Notional (final) | Positive (receive) | Negative (pay) |\n| Amortization | Positive (receive) | Negative (pay) |\n| PIK | Increases notional | Increases liability |\n| Fee | Negative (pay) | Positive (receive) |\n\nWhen constructing cashflow schedules, instruments should apply the appropriate\nsign based on the economic perspective being represented.\n\n# Cashflow Categories\n\nVariants are grouped by category:\n- **Interest**: `Fixed`, `Floating`, `Stub`\n- **Inflation**: `InflationCoupon`\n- **Fees**: `Fee`, `CommitmentFee`, `UsageFee`, `FacilityFee`, `LcFee`, `FrontingFee`\n- **Principal**: `Notional`, `PIK`, `Amortization`, `PrePayment`\n- **Revolving**: `RevolvingDraw`, `RevolvingRepayment`\n- **Credit Events**: `DefaultedNotional`, `Recovery`\n- **Margin/Collateral**: `InitialMarginPost`, `VariationMarginPay`, etc.\n\n# Labels\n\n`Display`, `FromStr`, and serde share one snake_case label per kind\n(`\"fixed\"`, `\"floating\"`, `\"pre_payment\"`). `FromStr` is ASCII\ncase-insensitive and ignores surrounding whitespace; serde accepts only\nthe canonical label.",
       "oneOf": [
@@ -1308,216 +1323,498 @@
       ],
       "type": "object"
     },
+    "ComparisonRounding": {
+      "additionalProperties": false,
+      "description": "Agreement-specified rounding applied before covenant compliance comparison.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "description": "Rounding mode specified by the credit agreement."
+        },
+        "scale": {
+          "description": "Decimal places to round to (`0..=28`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scale",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplication": {
+      "additionalProperties": false,
+      "description": "Immutable dated record of a committed consequence application.",
+      "properties": {
+        "action_index": {
+          "description": "Zero-based position in `CovenantBreach::consequences`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date on which the consequence was committed."
+        },
+        "consequence": {
+          "$ref": "#/$defs/CovenantConsequence",
+          "description": "Consequence action executed."
+        },
+        "episode_id": {
+          "description": "Stable breach episode identifier.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "Target instrument or facility identifier.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConsequenceApplicationOutcome",
+          "description": "Recorded outcome (`Applied` for committed prefix entries)."
+        }
+      },
+      "required": [
+        "episode_id",
+        "action_index",
+        "instrument_id",
+        "applied_date",
+        "consequence",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplicationOutcome": {
+      "description": "Outcome of attempting one captured consequence action against a target.",
+      "oneOf": [
+        {
+          "const": "applied",
+          "description": "Action committed successfully to the target and episode history.",
+          "type": "string"
+        },
+        {
+          "const": "deferred_missing_input",
+          "description": "Target lacked required typed inputs; action remains outstanding.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Action failed against the target; action remains outstanding.",
+          "type": "string"
+        }
+      ]
+    },
     "CovenantBreach": {
       "additionalProperties": false,
-      "description": "Covenant breach tracking.",
+      "description": "Immutable captured breach episode and its cure and consequence progress.",
       "properties": {
-        "actual_value": {
-          "description": "Actual value that caused the breach",
-          "format": "double",
+        "action_id": {
+          "description": "Completed action ID for incurrence breaches; `None` for maintenance.",
           "type": [
-            "number",
+            "string",
             "null"
           ]
         },
-        "applied_consequences": {
-          "description": "Successfully applied prefix of `consequences`; retries resume after it.",
-          "items": {
-            "$ref": "#/$defs/CovenantConsequence"
-          },
-          "type": "array"
+        "actual_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Actual value that caused the breach (`None` for indeterminate breaches)."
+        },
+        "applied_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Agreement rounding actually applied when the breach was assessed."
+        },
+        "bound_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inequality direction captured at breach (used for numerical recovery)."
         },
         "breach_date": {
           "$ref": "#/$defs/DateWire",
-          "description": "Date of the breach"
+          "description": "Date of the first confirmed breach."
+        },
+        "consequence_applications": {
+          "default": [],
+          "description": "Dated applied prefix of `consequences`; retries resume at `len()`.",
+          "items": {
+            "$ref": "#/$defs/ConsequenceApplication"
+          },
+          "type": "array"
         },
         "consequences": {
-          "description": "Consequences captured from the effective specification at the breach date.\nThis immutable execution order survives later amendments and window changes.",
+          "description": "Consequences captured immutably from the effective specification at breach.",
           "items": {
             "$ref": "#/$defs/CovenantConsequence"
           },
           "type": "array"
         },
         "covenant_id": {
-          "default": "",
-          "description": "Stable identifier matching [`Covenant::label`].",
+          "description": "Stable covenant instance identifier matching `Covenant::label`.",
           "type": "string"
         },
         "covenant_type": {
-          "description": "Human-readable description (from `Display`).",
+          "description": "Human-readable description aligned with the effective threshold at breach.",
           "type": "string"
         },
-        "cure_deadline": {
+        "cure": {
           "anyOf": [
             {
-              "$ref": "#/$defs/DateWire"
+              "$ref": "#/$defs/CureRecord"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Cure period end date (if applicable)"
+          "description": "Dated cure evidence when the episode has been cured."
         },
-        "is_cured": {
-          "description": "Whether the breach has been cured",
-          "type": "boolean"
+        "cure_rule": {
+          "$ref": "#/$defs/CureRule",
+          "description": "Captured cure rule governing whether and when numerical recovery may close this episode."
+        },
+        "episode_id": {
+          "description": "Stable episode identifier unique across `breach_history`.",
+          "type": "string"
+        },
+        "indeterminate_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndeterminateReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indeterminate reason when a contractual-breach election triggered this episode."
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Scope of the breached covenant."
         },
         "threshold": {
-          "description": "Required threshold",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effective threshold captured at breach."
+        },
+        "threshold_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Source of the captured threshold."
         }
       },
       "required": [
+        "episode_id",
+        "covenant_id",
+        "scope",
         "covenant_type",
         "breach_date",
-        "is_cured",
-        "consequences",
-        "applied_consequences"
+        "cure_rule",
+        "consequences"
       ],
       "type": "object"
     },
     "CovenantConsequence": {
-      "description": "Consequence of covenant breach",
+      "description": "Consequence of a covenant breach.",
       "oneOf": [
         {
-          "const": "default",
-          "description": "Event of default",
-          "type": "string"
-        },
-        {
           "additionalProperties": false,
-          "description": "Interest rate margin increase",
+          "description": "Event of default.",
           "properties": {
-            "rate_increase": {
-              "additionalProperties": false,
-              "properties": {
-                "bp_increase": {
-                  "description": "Increase in basis points",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "bp_increase"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "default",
+              "type": "string"
             }
           },
           "required": [
-            "rate_increase"
+            "kind"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Mandatory cash sweep of excess cash flow",
+          "description": "Interest rate margin increase in exact basis points.",
           "properties": {
-            "cash_sweep": {
-              "additionalProperties": false,
-              "properties": {
-                "sweep_fraction": {
-                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "sweep_fraction"
-              ],
-              "type": "object"
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
             }
           },
           "required": [
-            "cash_sweep"
-          ],
-          "type": "object"
-        },
-        {
-          "const": "block_distributions",
-          "description": "Block distributions to equity holders",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
-          "properties": {
-            "require_collateral": {
-              "additionalProperties": false,
-              "properties": {
-                "description": {
-                  "description": "Description of collateral requirement",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "description"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "require_collateral"
+            "kind",
+            "bp_increase"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Accelerate loan maturity date",
+          "description": "Mandatory cash sweep of excess cash flow.",
           "properties": {
-            "accelerate_maturity": {
-              "additionalProperties": false,
-              "properties": {
-                "new_maturity": {
-                  "$ref": "#/$defs/DateWire",
-                  "description": "New accelerated maturity date"
-                }
-              },
-              "required": [
-                "new_maturity"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
             }
           },
           "required": [
-            "accelerate_maturity"
+            "kind",
+            "sweep_fraction"
           ],
           "type": "object"
         },
         {
-          "const": "draw_stop",
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
-          "type": "string"
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         },
         {
           "additionalProperties": false,
           "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
           "properties": {
-            "cash_trap": {
-              "additionalProperties": false,
-              "properties": {
-                "reserve_id": {
-                  "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "trap_fraction": {
-                  "default": 1.0,
-                  "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "type": "object"
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
             }
           },
           "required": [
-            "cash_trap"
+            "kind",
+            "trap_fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantScope": {
+      "description": "Whether a covenant is tested periodically or only upon an action.",
+      "oneOf": [
+        {
+          "const": "maintenance",
+          "description": "Tested on a schedule (e.g., quarterly leverage tests).",
+          "type": "string"
+        },
+        {
+          "const": "incurrence",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
+    "CureBasis": {
+      "description": "Basis under which a breach episode was cured.",
+      "oneOf": [
+        {
+          "const": "numerical_recovery",
+          "description": "Passing reassessment against the captured breach threshold within the cure window.",
+          "type": "string"
+        },
+        {
+          "const": "documented_cure",
+          "description": "Documented external cure (for example sponsor notice or lender confirmation).",
+          "type": "string"
+        }
+      ]
+    },
+    "CureRecord": {
+      "additionalProperties": false,
+      "description": "Dated evidence recording how and when a breach episode cured.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/CureBasis",
+          "description": "Permitted cure basis."
+        },
+        "cured_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calendar date on which cure occurred."
+        },
+        "evidence": {
+          "description": "Non-blank description or reference for the cure evidence.",
+          "type": "string"
+        },
+        "observed_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Observed value demonstrating numerical recovery when applicable."
+        }
+      },
+      "required": [
+        "cured_date",
+        "basis",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "CureRule": {
+      "description": "Cure rule captured immutably when a breach episode opens.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit choice of no cure period: immediate consequence eligibility and\nno automatic numerical recovery.",
+          "properties": {
+            "kind": {
+              "const": "no_cure_period",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Inclusive calendar-day cure window allowing numerical recovery against\nthe captured breach threshold through `deadline`.",
+          "properties": {
+            "cure_period_days": {
+              "description": "Captured non-negative cure period in calendar days.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "deadline": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive last date on which numerical recovery cures the episode."
+            },
+            "kind": {
+              "const": "numerical_recovery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cure_period_days",
+            "deadline"
           ],
           "type": "object"
         }
@@ -2646,6 +2943,26 @@
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
     },
+    "IndeterminateReason": {
+      "description": "Reason a built-in ratio covenant could not be meaningfully assessed.",
+      "oneOf": [
+        {
+          "const": "non_positive_denominator",
+          "description": "Supplied denominator metric was zero or negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage",
+          "description": "Supplied gross leverage ratio was strictly negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage_and_non_positive_denominator",
+          "description": "Supplied gross leverage ratio was negative and denominator was non-positive.",
+          "type": "string"
+        }
+      ]
+    },
     "Materiality": {
       "description": "Materiality context attached to a finding, describing its quantitative\nsignificance.",
       "properties": {
@@ -3123,6 +3440,36 @@
       ],
       "type": "object"
     },
+    "RoundingMode": {
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "oneOf": [
+        {
+          "const": "bankers",
+          "description": "Nearest; an exact midpoint goes to the even coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "midpoint_away_from_zero",
+          "description": "Nearest; an exact midpoint increases absolute magnitude. Other\nfractions round to nearest (`1.1` -> `1`), not away from zero.",
+          "type": "string"
+        },
+        {
+          "const": "toward_zero",
+          "description": "Round toward zero (truncate).",
+          "type": "string"
+        },
+        {
+          "const": "floor",
+          "description": "Round toward negative infinity.",
+          "type": "string"
+        },
+        {
+          "const": "ceil",
+          "description": "Round toward positive infinity.",
+          "type": "string"
+        }
+      ]
+    },
     "RunProvenance": {
       "additionalProperties": false,
       "description": "What a result was evaluated from.\n\nA consumer that is handed a result checks this against the model, period\nplan and run it expects before trusting the cells.",
@@ -3239,6 +3586,26 @@
         "num_periods"
       ],
       "type": "object"
+    },
+    "ThresholdSource": {
+      "description": "Source that produced the effective covenant threshold on a test date.",
+      "oneOf": [
+        {
+          "const": "static",
+          "description": "Static threshold declared directly on `CovenantType`.",
+          "type": "string"
+        },
+        {
+          "const": "schedule",
+          "description": "Scheduled threshold from `CovenantSpec::threshold_schedule`.",
+          "type": "string"
+        },
+        {
+          "const": "amendment",
+          "description": "Lender threshold amendment from an active `CovenantWaiver`.",
+          "type": "string"
+        }
+      ]
     },
     "UnavailableReason": {
       "description": "Why a cell has no value although its node and period are valid.\n\nAn unavailable cell is not an error: the model is well formed and the run\ncontinues. Invalid arithmetic, an invalid mask and unrepresentable money\nare errors instead and fail the run.",

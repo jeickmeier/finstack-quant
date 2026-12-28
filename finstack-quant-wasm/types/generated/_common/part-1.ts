@@ -1,6 +1,188 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, BetaShrinkage, BetaSource, Bond, BorrowingBaseRules, BoundKind, BoundsType, BreachInclusionReason, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FixedLegSpec, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastMode, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, IndeterminatePolicy, IndeterminateReason, IndexPricing, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, RoundingMode, Sampling, SamplingEndpointFlag, ScenarioPricingOverrides, SchemaVersion, SeasonalMode, SeedWire, SeriesAuthority, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VariancePayment, VariancePhase, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Zero-coupon Inflation Swap instrument.
+ *
+ * Represents a zero-coupon inflation swap where one party pays a fixed real rate
+ * and the other receives the cumulative inflation over the swap's life. At maturity:
+ *
+ * ```text
+ * Inflation leg = Notional × [CPI(T_mat - Lag) / CPI(T_start - Lag) - 1]
+ * Fixed leg     = Notional × [(1 + fixed_rate)^τ - 1]
+ * ```
+ *
+ * # Market Conventions
+ *
+ * - **Lag**: Standard 3-month lag for US CPI/EUR HICP; 2-month for UK RPI
+ * - **Day Count**: Standard fixed legs compound annually with 1/1 accrual per period
+ * - **Business Day**: Payment dates adjusted per calendar; index observation typically unadjusted
+ *
+ * # Validation
+ *
+ * Call [`validate()`](Self::validate) to check structural invariants before pricing.
+ */
+export interface InflationSwap {
+  /**
+   * Attributes for scenario selection and tagging
+   */
+  attributes: Attributes;
+  /**
+   * Explicit Base CPI (reference index level at start with lag applied).
+   * If not provided, it will be looked up/calculated from start date.
+   */
+  base_cpi?: number | null;
+  /**
+   * Business day convention for payment date adjustment.
+   * Defaults to `Following` if not specified.
+   */
+  business_day_convention?: BusinessDayConvention;
+  /**
+   * Holiday calendar identifier for payment date adjustment.
+   * If not specified, payment dates are used unadjusted.
+   */
+  calendar_id?: Id | null;
+  /**
+   * Day count for accrual calculation (fixed leg compounding)
+   */
+  day_count: DayCount;
+  /**
+   * Discount curve identifier (quote currency)
+   */
+  discount_curve_id: Id;
+  /**
+   * Fixed real rate (as decimal)
+   */
+  fixed_rate: DecimalWire;
+  /**
+   * Unique instrument identifier
+   */
+  id: Id;
+  /**
+   * Inflation index identifier (e.g., US-CPI-U)
+   */
+  inflation_index_id: Id;
+  /**
+   * Instrument-owned pricing inputs.
+   */
+  instrument_pricing_overrides?: InstrumentPricingOverrides;
+  /**
+   * Explicit contractual monthly reference-index interpolation; no source default is used.
+   */
+  interpolation?: SeriesInterpolation | null;
+  /**
+   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
+   */
+  lag?: InflationLag | null;
+  /**
+   * Maturity date
+   */
+  maturity: DateWire;
+  /**
+   * Metric-time pricing configuration.
+   */
+  metric_pricing_overrides?: MetricPricingOverrides;
+  /**
+   * Notional in quote currency
+   */
+  notional: Money;
+  /**
+   * Scenario-only pricing adjustments.
+   */
+  scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Trade side
+   */
+  side: PayReceive;
+  /**
+   * Start date of indexation
+   */
+  start_date: DateWire;
+}
+/**
+ * Year-on-year (YoY) Inflation Swap instrument.
+ *
+ * Pays periodic inflation rates (CPI ratios over each period) versus a fixed rate.
+ */
+export interface YoYInflationSwap {
+  /**
+   * Attributes for scenario selection and tagging
+   */
+  attributes: Attributes;
+  /**
+   * Observed contractual reference CPI at start, with lag and interpolation
+   * already applied. If absent, start CPI must resolve from market observations.
+   */
+  base_cpi?: number | null;
+  /**
+   * Business day convention for payment date adjustment.
+   */
+  business_day_convention?: BusinessDayConvention;
+  /**
+   * Holiday calendar identifier for payment date adjustment.
+   */
+  calendar_id?: Id | null;
+  /**
+   * Day count for fixed leg accrual calculation
+   */
+  day_count: DayCount;
+  /**
+   * Discount curve identifier (quote currency)
+   */
+  discount_curve_id: Id;
+  /**
+   * Fixed rate (decimal)
+   */
+  fixed_rate: DecimalWire;
+  /**
+   * Payment frequency
+   */
+  frequency: Tenor;
+  /**
+   * Unique instrument identifier
+   */
+  id: Id;
+  /**
+   * Inflation index identifier (e.g., US-CPI-U)
+   */
+  inflation_index_id: Id;
+  /**
+   * Instrument-owned pricing inputs.
+   */
+  instrument_pricing_overrides?: InstrumentPricingOverrides;
+  /**
+   * Explicit contractual monthly reference-index interpolation; no source default is used.
+   */
+  interpolation?: SeriesInterpolation | null;
+  /**
+   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
+   */
+  lag?: InflationLag | null;
+  /**
+   * Maturity date
+   */
+  maturity: DateWire;
+  /**
+   * Metric-time pricing configuration.
+   */
+  metric_pricing_overrides?: MetricPricingOverrides;
+  /**
+   * Notional in quote currency
+   */
+  notional: Money;
+  /**
+   * Scenario-only pricing adjustments.
+   */
+  scenario_pricing_overrides?: ScenarioPricingOverrides;
+  /**
+   * Trade side
+   */
+  side: PayReceive;
+  /**
+   * Start date of the first accrual period
+   */
+  start_date: DateWire;
+}
 /**
  * YoY inflation cap/floor instrument.
  */
@@ -8737,6 +8919,69 @@ export interface CirParams {
   theta: number;
 }
 /**
+ * Agreement-specified rounding applied before covenant compliance comparison.
+ */
+export interface ComparisonRounding {
+  /**
+   * Rounding mode specified by the credit agreement.
+   */
+  mode: RoundingMode;
+  /**
+   * Decimal places to round to (`0..=28`).
+   */
+  scale: number;
+}
+/**
+ * Immutable dated record of a committed consequence application.
+ */
+export interface ConsequenceApplication {
+  /**
+   * Zero-based position in `CovenantBreach::consequences`.
+   */
+  action_index: number;
+  /**
+   * Date on which the consequence was committed.
+   */
+  applied_date: DateWire;
+  /**
+   * Consequence action executed.
+   */
+  consequence: CovenantConsequence;
+  /**
+   * Stable breach episode identifier.
+   */
+  episode_id: string;
+  /**
+   * Target instrument or facility identifier.
+   */
+  instrument_id: string;
+  /**
+   * Recorded outcome (`Applied` for committed prefix entries).
+   */
+  outcome: ConsequenceApplicationOutcome;
+}
+/**
+ * Agreement-specified conflict resolution rules for competing breach consequences.
+ */
+export interface ConsequenceConflictPolicy {
+  /**
+   * Rule for combining multiple `AccelerateMaturity` actions.
+   */
+  accelerate_maturity: MaturityConflictRule;
+  /**
+   * Rule for combining multiple `CashSweep` actions.
+   */
+  cash_sweep: SweepConflictRule;
+  /**
+   * Rule for combining multiple `CashTrap` actions targeting the same reserve.
+   */
+  cash_trap: SweepConflictRule;
+  /**
+   * Rule for combining multiple `RateIncrease` actions.
+   */
+  rate_increase: RateConflictRule;
+}
+/**
  * Controls for nearest-correlation PSD projection under
  * [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
  */
@@ -8838,32 +9083,40 @@ export interface FactorCorrelationMatrix {
   factor_ids: Id[];
 }
 /**
- * Financial covenant specification with test frequency and consequences.
+ * Financial covenant terms with explicit scope, cadence, activation, cure, and consequences.
+ *
+ * No operative field defaults on construction or deserialization.
  */
 export interface Covenant {
   /**
-   * Actions taken if covenant is breached
+   * Optional agreement-specified rounding applied prior to comparison.
+   */
+  comparison_rounding?: ComparisonRounding | null;
+  /**
+   * Ordered actions taken if the covenant is breached (may be empty `[]`).
    */
   consequences: CovenantConsequence[];
   /**
-   * Type of covenant (leverage, coverage, etc.)
+   * Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative).
    */
   covenant_type: CovenantType;
   /**
-   * Optional cure period in days before default
+   * Explicit cure period in calendar days, or `None` for immediate enforcement
+   * with no automatic numerical recovery. `Some(0)` protects the breach date itself.
    */
   cure_period_days?: number | null;
   /**
-   * Whether the covenant is currently active
+   * Treatment of invalid ratio domains (defaults to `Indeterminate`).
+   */
+  indeterminate_policy?: IndeterminatePolicy;
+  /**
+   * Whether the covenant is currently active.
    */
   is_active: boolean;
   /**
    * Required instance label disambiguating covenants of the same type.
    *
-   * [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
-   * the same type (e.g. a senior and a total leverage test, or two baskets)
-   * would collide in compliance reports and breach tracking without a
-   * distinct label. Waivers and breaches key off it.
+   * Reports, waivers, and breach history key off this exact string.
    */
   label: string;
   /**
@@ -8875,69 +9128,133 @@ export interface Covenant {
    */
   springing_condition?: SpringingCondition | null;
   /**
-   * Nominal test frequency, when the agreement records one.
-   *
-   * Descriptive metadata only: the engine does **not** enforce this
-   * schedule. Callers control test dates by choosing when to invoke
-   * [`super::CovenantEngine::evaluate`].
+   * Nominal test frequency recorded by the agreement (caller owns actual test dates).
    */
-  test_frequency?: Tenor | null;
+  test_frequency: Tenor;
 }
 /**
  * Optional activation condition for springing covenants.
  */
 export interface SpringingCondition {
   /**
-   * Metric that controls activation (e.g., revolver utilization), named by
-   * its statements node ID.
+   * Metric that controls activation (e.g., revolver utilization).
    */
   metric_id: Id;
   /**
-   * Threshold test applied to the metric.
+   * Inclusive threshold test applied deterministically to the metric.
    */
   test: ThresholdTest;
 }
 /**
- * Covenant breach tracking.
+ * Immutable captured breach episode and its cure and consequence progress.
  */
 export interface CovenantBreach {
   /**
-   * Actual value that caused the breach
+   * Completed action ID for incurrence breaches; `None` for maintenance.
    */
-  actual_value?: number | null;
+  action_id?: string | null;
   /**
-   * Successfully applied prefix of `consequences`; retries resume after it.
+   * Actual value that caused the breach (`None` for indeterminate breaches).
    */
-  applied_consequences: CovenantConsequence[];
+  actual_value?: CovenantValue | null;
   /**
-   * Date of the breach
+   * Agreement rounding actually applied when the breach was assessed.
+   */
+  applied_rounding?: ComparisonRounding | null;
+  /**
+   * Inequality direction captured at breach (used for numerical recovery).
+   */
+  bound_kind?: BoundKind | null;
+  /**
+   * Date of the first confirmed breach.
    */
   breach_date: DateWire;
   /**
-   * Consequences captured from the effective specification at the breach date.
-   * This immutable execution order survives later amendments and window changes.
+   * Dated applied prefix of `consequences`; retries resume at `len()`.
+   */
+  consequence_applications?: ConsequenceApplication[];
+  /**
+   * Consequences captured immutably from the effective specification at breach.
    */
   consequences: CovenantConsequence[];
   /**
-   * Stable identifier matching [`Covenant::label`].
+   * Stable covenant instance identifier matching `Covenant::label`.
    */
-  covenant_id?: string;
+  covenant_id: string;
   /**
-   * Human-readable description (from `Display`).
+   * Human-readable description aligned with the effective threshold at breach.
    */
   covenant_type: string;
   /**
-   * Cure period end date (if applicable)
+   * Dated cure evidence when the episode has been cured.
    */
-  cure_deadline?: DateWire | null;
+  cure?: CureRecord | null;
   /**
-   * Whether the breach has been cured
+   * Captured cure rule governing whether and when numerical recovery may close this episode.
    */
-  is_cured: boolean;
+  cure_rule: CureRule;
   /**
-   * Required threshold
+   * Stable episode identifier unique across `breach_history`.
    */
-  threshold?: number | null;
+  episode_id: string;
+  /**
+   * Indeterminate reason when a contractual-breach election triggered this episode.
+   */
+  indeterminate_reason?: IndeterminateReason | null;
+  /**
+   * Scope of the breached covenant.
+   */
+  scope: CovenantScope;
+  /**
+   * Effective threshold captured at breach.
+   */
+  threshold?: CovenantValue | null;
+  /**
+   * Source of the captured threshold.
+   */
+  threshold_source?: ThresholdSource | null;
+}
+/**
+ * Dated evidence recording how and when a breach episode cured.
+ */
+export interface CureRecord {
+  /**
+   * Permitted cure basis.
+   */
+  basis: CureBasis;
+  /**
+   * Calendar date on which cure occurred.
+   */
+  cured_date: DateWire;
+  /**
+   * Non-blank description or reference for the cure evidence.
+   */
+  evidence: string;
+  /**
+   * Observed value demonstrating numerical recovery when applicable.
+   */
+  observed_value?: CovenantValue | null;
+}
+/**
+ * Explicit forecast configuration with no hidden defaults.
+ */
+export interface CovenantForecastConfig {
+  /**
+   * Explicit probability-alert cutoff in `[0, 1]` required for stochastic batch
+   * forecasts and forbidden (`None`) for deterministic forecasts.
+   *
+   * Stochastic alerts are admitted only when `p > 0.0 && p >= cutoff`, so
+   * cutoff `0.0` admits all strictly positive probabilities and excludes `0.0`.
+   */
+  breach_probability_cutoff?: number | null;
+  /**
+   * Explicit forecast calculation mode (`deterministic`, `analytic`, or `monte_carlo`).
+   */
+  mode: ForecastMode;
+  /**
+   * Maintenance or incurrence scope selected for batch forecasts.
+   */
+  scope: CovenantScope;
 }
 /**
  * Bind one contractual covenant metric, denominator, or springing trigger to a named statement node.
@@ -8953,87 +9270,139 @@ export interface CovenantObservationBinding {
   unit: CovenantStatementUnit;
 }
 /**
- * Covenant check result.
+ * Self-describing covenant check result.
  */
 export interface CovenantReport {
   /**
-   * Actual value of the metric
+   * Observed value when numerically assessed (`None` for indeterminate/unassessed).
    */
-  actual_value?: number | null;
+  actual_value?: CovenantValue | null;
   /**
-   * Stable machine-readable covenant instance identifier.
+   * Agreement rounding actually applied during comparison, if any.
    */
-  covenant_id?: string | null;
+  applied_rounding?: ComparisonRounding | null;
   /**
-   * Type of covenant being checked
+   * Calendar observation date on which the covenant was assessed.
+   */
+  as_of: DateWire;
+  /**
+   * Stable machine-readable covenant instance identifier (`Covenant::label`).
+   */
+  covenant_id: string;
+  /**
+   * Human-readable covenant condition aligned with its effective threshold.
    */
   covenant_type: string;
   /**
-   * Details or explanation
+   * Separate cure-period context when an uncured episode exists on `as_of`.
+   */
+  cure_status?: ReportCureStatus | null;
+  /**
+   * Optional human-readable explanation.
    */
   details?: string | null;
   /**
-   * Cushion relative to threshold (positive => passing buffer)
+   * Relative cushion divided by `|threshold|` (positive => passing buffer).
    */
   headroom?: number | null;
   /**
-   * Signed cushion in the covenant metric's own units when numerically meaningful.
+   * Overflow classification when headroom arithmetic exceeded representable range.
    */
-  headroom_raw?: number | null;
+  headroom_overflow?: HeadroomOverflow | null;
   /**
-   * Audit stamp: numeric mode and rounding context of the configuration in
-   * force. Engine reports echo the engine's
-   * [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
-   * configuration; hand-built reports carry the default configuration.
+   * Signed absolute cushion in the covenant metric's own units and precision.
    */
-  meta?: ResultsMeta;
+  headroom_raw?: CovenantValue | null;
   /**
-   * Whether the covenant passed
+   * Reason when a ratio domain was invalid.
    */
-  passed: boolean;
+  indeterminate_reason?: IndeterminateReason | null;
   /**
-   * Required threshold
+   * Source actual vs projected classification when supplied by the caller.
    */
-  threshold?: number | null;
+  is_actual?: boolean | null;
+  /**
+   * Applied engine configuration metadata, preserved verbatim on restore (`None` if unknown).
+   */
+  meta?: ResultsMeta | null;
+  /**
+   * Missing metric identifier when `outcome` is `Incomplete`.
+   */
+  missing_metric?: string | null;
+  /**
+   * Explicit evaluation outcome (`passed`/`breached` only for assessed tests).
+   */
+  outcome: CovenantOutcome;
+  /**
+   * Contractual scope of the covenant (`maintenance` or `incurrence`).
+   */
+  scope: CovenantScope;
+  /**
+   * Optional caller-supplied source/run identity.
+   */
+  source_id?: string | null;
+  /**
+   * Effective threshold after schedule and lender amendments.
+   */
+  threshold?: CovenantValue | null;
+  /**
+   * Source that produced `threshold` (`static`, `schedule`, or `amendment`).
+   */
+  threshold_source?: ThresholdSource | null;
 }
 /**
- * Covenant evaluation specification.
+ * Cure-period context reported independently of the assessment outcome.
+ */
+export interface ReportCureStatus {
+  /**
+   * Date on which the active episode opened.
+   */
+  breach_date: DateWire;
+  /**
+   * Inclusive cure deadline if the captured cure rule permits numerical recovery.
+   */
+  cure_deadline?: DateWire | null;
+  /**
+   * Active breach episode identifier.
+   */
+  episode_id: string;
+  /**
+   * Whether `as_of` falls on or before an active inclusive cure deadline.
+   */
+  in_cure_period: boolean;
+}
+/**
+ * Covenant evaluation specification with explicit metric and denominator bindings.
  */
 export interface CovenantSpec {
   /**
-   * The covenant to evaluate
+   * Operative covenant terms.
    */
   covenant: Covenant;
   /**
-   * Earnings denominator used to validate a leverage ratio. Required for net
-   * debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
-   * Values must be finite and in the same reporting-period convention as the
-   * ratio. A non-positive denominator makes the test a breach with no headroom.
+   * Explicit denominator metric ID required for all built-in leverage and coverage
+   * ratios, and optionally permitted for `Custom` covenants.
    */
   denominator_metric_id?: Id | null;
   /**
-   * Metric ID to use for evaluation (for financial covenants), conventionally
-   * a statements node ID such as `debt_to_ebitda`, `ebitda`,
-   * `interest_coverage`, or `dscr`.
+   * Exact metric ID for numeric covenants; must be `None` for qualitative covenants.
    */
   metric_id?: Id | null;
   /**
-   * Time-varying threshold schedule that overrides the static threshold in
-   * [`CovenantType`] when present. Enables leverage step-down schedules.
+   * Time-varying threshold schedule overriding the static threshold from each date onward.
    */
   threshold_schedule?: ThresholdSchedule | null;
 }
 /**
- * A covenant waiver or amendment granted by lenders.
+ * A covenant waiver or threshold amendment granted by lenders.
  */
 export interface CovenantWaiver {
   /**
-   * Amended threshold (if this is an amendment rather than a full waiver).
+   * Amended threshold (`None` = full waiver suppressing evaluation).
    */
-  amended_threshold?: number | null;
+  amended_threshold?: CovenantValue | null;
   /**
-   * Stable instance identifier of the waived covenant
-   * (from [`Covenant::label`]).
+   * Stable instance identifier of the waived covenant (from [`Covenant::label`]).
    */
   covenant_id: string;
   /**
@@ -9041,11 +9410,11 @@ export interface CovenantWaiver {
    */
   description: string;
   /**
-   * Start date of the waiver period.
+   * Inclusive start date of the waiver period.
    */
   effective_date: DateWire;
   /**
-   * End date of the waiver period (None = permanent amendment).
+   * Inclusive end date of the waiver period (`None` = open-ended).
    */
   expiry_date?: DateWire | null;
 }
@@ -11130,19 +11499,23 @@ export interface RraoPosition {
   [k: string]: unknown;
 }
 /**
- * A projected covenant breach.
+ * A projected base-case breach or stochastic probability alert.
  */
 export interface FutureBreach {
   /**
-   * Date of the breach
+   * Test date of the breach or alert.
    */
   breach_date: DateWire;
   /**
-   * Probability of breach (if stochastic)
+   * Modeled marginal breach probability (`None` if non-positive/indeterminate).
    */
-  breach_probability: number;
+  breach_probability?: number | null;
   /**
-   * Human-readable covenant description.
+   * Standard error associated with `breach_probability`.
+   */
+  breach_probability_stderr?: number | null;
+  /**
+   * Effective-threshold-aligned description on `breach_date`.
    */
   covenant_description: string;
   /**
@@ -11150,21 +11523,45 @@ export interface FutureBreach {
    */
   covenant_id: string;
   /**
-   * Headroom (negative means breach), if meaningful and finite.
+   * Relative headroom when representable.
    */
   headroom?: number | null;
   /**
-   * Signed cushion in the metric's own units when numerically meaningful.
+   * Overflow indicator when headroom calculation overflowed.
    */
-  headroom_raw?: number | null;
+  headroom_overflow?: HeadroomOverflow | null;
   /**
-   * Projected value, if finite.
+   * Signed absolute headroom when representable.
    */
-  projected_value?: number | null;
+  headroom_raw?: CovenantValue | null;
   /**
-   * Threshold value
+   * Non-empty reasons this record was included in the breach alert list.
    */
-  threshold: number;
+  inclusion_reasons: BreachInclusionReason[];
+  /**
+   * Indeterminate reason when contractual-breach election triggered the breach.
+   */
+  indeterminate_reason?: IndeterminateReason | null;
+  /**
+   * Outcome of the base-case assessment on `breach_date`.
+   */
+  outcome: CovenantOutcome;
+  /**
+   * Projected metric value when numerically assessed.
+   */
+  projected_value?: CovenantValue | null;
+  /**
+   * Monte Carlo endpoint flag when applicable.
+   */
+  sampling_endpoint_flag?: SamplingEndpointFlag | null;
+  /**
+   * Effective threshold on `breach_date`.
+   */
+  threshold: CovenantValue;
+  /**
+   * Source of `threshold`.
+   */
+  threshold_source: ThresholdSource;
 }
 /**
  * Configuration for [`FxMatrix`](crate::money::fx::FxMatrix) behaviour
@@ -12070,6 +12467,23 @@ export interface SobolProfile {
    * Root seed, a decimal u64 string on the wire, including zero.
    */
   seed: SeedWire;
+}
+/**
+ * Monte Carlo sample count metadata disclosed on forecast outputs.
+ */
+export interface MonteCarloSamplingMeta {
+  /**
+   * Whether `(Z, -Z)` antithetic pairing was used.
+   */
+  antithetic: boolean;
+  /**
+   * Total simulated paths (equals `num_paths`).
+   */
+  executed_paths: number;
+  /**
+   * Independent sampling units (`num_paths / 2` when antithetic, else `num_paths`).
+   */
+  independent_samples: number;
 }
 /**
  * Sample, full population or bounded export block of actual pricing paths.

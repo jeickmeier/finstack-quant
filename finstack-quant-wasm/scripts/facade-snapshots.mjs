@@ -17,6 +17,7 @@ const REGISTRIES = {
   attribution: 'attribution.schema.json',
   calibration: 'calibration.schema.json',
   cashflows: 'amortization_spec.schema.json',
+  covenants: 'covenant_engine.schema.json',
   econ: 'linear_fit.schema.json',
   margin: 'schemas/margin/1/ead_result.schema.json',
   'models.factor': 'factor_model_config.schema.json',

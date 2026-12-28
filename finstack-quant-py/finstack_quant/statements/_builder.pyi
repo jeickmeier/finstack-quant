@@ -802,8 +802,8 @@ class ModelBuilder:
         covenants_spec : CapitalStructureCovenantsSpec
             Serialized ``CapitalStructureCovenantsSpec`` containing ``specs``,
             ``bindings`` (metric id to ``{"node": str, "unit": ...}``),
-            optional ``waivers``, ``consequence_targets``, and
-            ``enforce_consequences``.
+            optional ``waivers``, ``consequence_targets``, required
+            ``conflict_policy``, and ``enforce_consequences``.
 
         Returns
         -------

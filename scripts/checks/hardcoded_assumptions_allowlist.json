@@ -1622,18 +1622,6 @@
       "reason": "Credit-model formula, validation, or API text; mutable PD/recovery/LGD defaults live in credit registries."
     },
     {
-      "path": "finstack-quant/valuations/src/covenants/engine.rs",
-      "category": "accounting_policy",
-      "contains": "In cure period",
-      "reason": "Covenant report status label, not an accounting-policy cure period default."
-    },
-    {
-      "path": "finstack-quant/valuations/src/covenants/engine.rs",
-      "category": "margin_regulatory",
-      "contains": "consequence_type: \"require_collateral\".to_string(),",
-      "reason": "Margin/collateral API plumbing, display text, or sensitivity bump; regulatory schedules live in margin registries."
-    },
-    {
       "path": "finstack-quant/valuations/src/factor_model/sensitivity/delta_engine.rs",
       "category": "contract_spec",
       "contains": "spec: BumpSpec::multiplier(1.0 + fraction),",

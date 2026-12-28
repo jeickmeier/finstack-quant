@@ -18,6 +18,7 @@ from finstack_quant.attribution import schema as attribution_schema
 from finstack_quant.calibration import schema as calibration_schema
 from finstack_quant.cashflows import schema as cashflows_schema
 from finstack_quant.core import schema as core_schema
+from finstack_quant.covenants import schema as covenants_schema
 from finstack_quant.econ import schema as econ_schema
 from finstack_quant.margin import schema as margin_schema
 from finstack_quant.models.factor import schema as factor_model_schema
@@ -30,14 +31,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Crate directory (and artifact family, where a crate publishes several) behind
 # each Python namespace. The models crate also publishes a `schemas/models`
-# family that has no Python namespace yet; like the covenants and
-# statements-analytics registries it is tracked as binding work.
+# family that has no Python namespace yet; like the statements-analytics
+# registry it is tracked as binding work.
 NAMESPACE_CORPUS = {
     analytics_schema: ("analytics", "schemas/"),
     attribution_schema: ("attribution", "schemas/"),
     calibration_schema: ("calibration", "schemas/"),
     cashflows_schema: ("cashflows", "schemas/"),
     core_schema: ("core", "schemas/"),
+    covenants_schema: ("covenants", "schemas/"),
     econ_schema: ("econ", "schemas/"),
     factor_model_schema: ("factor", "schemas/"),
     margin_schema: ("margin", "schemas/"),
@@ -158,7 +160,7 @@ def test_instrument_catalogue_is_cheap_to_list() -> None:
 
 
 def test_every_registry_crate_publishes_the_same_surface() -> None:
-    assert len(NAMESPACES) == 12
+    assert len(NAMESPACES) == 13
     for namespace in NAMESPACES:
         # Namespaces that predate the registry also keep their named accessors,
         # so the trio is a floor rather than the whole surface.

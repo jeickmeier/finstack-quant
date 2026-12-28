@@ -147,6 +147,8 @@ def _dcf() -> tuple[object, ...]:
 
 
 def _covenants() -> tuple[object, ...]:
+    from finstack_quant.covenants import ConsequenceConflictPolicy
+
     cutoff = date(2024, 12, 31)
     model = (
         st
@@ -154,6 +156,7 @@ def _covenants() -> tuple[object, ...]:
         .periods("2025Q1..Q2", None)
         .source_snapshot("approved-forecast")
         .value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+        .value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)])
         .build()
     )
     results = st.Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
@@ -162,10 +165,44 @@ def _covenants() -> tuple[object, ...]:
         covenant_ids=["max_total_leverage"],
         periods=["2025Q1", "2025Q2"],
         observed_through=cutoff,
-        bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+        bindings={
+            "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+            "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+        },
     )
-    engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
-    config = CovenantForecastConfig(reference_date=cutoff).with_scope("incurrence")
+    terms = lambda label: {  # noqa: E731
+        "label": label,
+        "scope": "incurrence",
+        "test_frequency": {"count": 3, "unit": "months"},
+        "is_active": True,
+        "cure_period_days": None,
+        "consequences": [],
+    }
+    policy = ConsequenceConflictPolicy(
+        rate_increase="cumulative",
+        cash_sweep="max_fraction",
+        cash_trap="max_fraction",
+        accelerate_maturity="earliest_date",
+    )
+    engine = CovenantEngine.from_template(
+        CovenantTemplate.cov_lite(
+            total_leverage={
+                "terms": terms("max_total_leverage"),
+                "threshold": 4.0,
+                "metric_id": "total_leverage",
+                "denominator_metric_id": "ebitda",
+            },
+            senior_leverage={
+                "terms": terms("max_senior_leverage"),
+                "threshold": 2.5,
+                "metric_id": "senior_leverage",
+                "denominator_metric_id": "ebitda",
+            },
+            negative_restriction={"terms": terms("negative"), "description": "No liens"},
+            conflict_policy=policy,
+        )
+    )
+    config = CovenantForecastConfig.analytic("incurrence", 0.20, cutoff, 0.05)
     forecast = sa.forecast_statement_covenants(engine, model, results, spec, config)
     cushions = sa.compute_covenant_cushions(forecast.assessment, results)
     return forecast, forecast.assessment, cushions[0]

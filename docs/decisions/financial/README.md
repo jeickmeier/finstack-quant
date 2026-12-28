@@ -56,13 +56,13 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Margin: collateral and initial margin](margin-collateral-im/README.md) | SIMM/schedule/CCP calculations, CSA/variation-margin and collateral rules, registry versions and tabular sensitivity contracts | 32 | 22 | [Coverage](margin-collateral-im/coverage.json) |
 | [Margin: regulatory risk and XVA](margin-regulatory-xva/README.md) | SA-CCR stages, FRTB sensitivities/curvature/default/residual risk, CVA/DVA/FVA/MVA integration and exposure profiles | 29 | 23 | [Coverage](margin-regulatory-xva/coverage.json) |
 | [Factor models](factor/README.md) | Matching and factor identity, covariance/PSD handling, risk/tail allocations, credit-factor calibration and forecasts, decomposition and validation | 45 | 19 | [Coverage](factor/coverage.json) |
-| [Covenants](covenants/README.md) | Metric/window resolution, threshold amendments, waiver/cure and consequence state, deterministic/stochastic forecasts and reporting | 14 | 13 | [Coverage](covenants/coverage.json) |
+| [Covenants](covenants/README.md) | Metric/window resolution, threshold amendments, waiver/cure and consequence state, deterministic/stochastic forecasts and reporting | 21 | 13 | [Coverage](covenants/coverage.json) |
 | [Panel features](features/README.md) | Panel indexing and pipelines, cross-sectional transforms/weights, time-series windows and moments, regression and multivariate transforms | 11 | 22 | [Coverage](features/coverage.json) |
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows, knots chosen for each cohort by the support of its rows (Accepted 2026-12-13; production values not chosen) | 24 | 10 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The current ledgers classify **1,405 algorithm-bearing**, **303 support**,
-**59 dedicated test**, and **4 generated** Rust files. These counts include
+The current ledgers classify **1,423 algorithm-bearing**, **311 support**,
+**61 dedicated test**, and **4 generated** Rust files. These counts include
 ownership changes since the audit. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are
@@ -653,7 +653,7 @@ Implementation reconciliation and independent qualification remain pending.
 The Statements covenant adapter contract was accepted on 2026-11-15. It
 covers verified observations, exact fiscal or calendar test dates, elected
 forecast periods, distinct applicability results and read-only delegation.
-Implementation reconciliation and independent qualification remain pending.
+Implemented, reconciled, and closed on 2026-12-28.
 [STATEMENTS-ANALYTICS-CREDIT-11](statements-analytics-credit/11-covenant-statement-adapter.md#accepted-decision-for-verified-statement-covenant-assessments).
 
 The Statements exposure and cumulative default probability contract was
@@ -2822,10 +2822,10 @@ maturity buckets, prescribed partial offsets and checked set charges.
 [MARGIN-REGULATORY-XVA-016](margin-regulatory-xva/16-saccr-ir-addon.md#accepted-decision-for-the-checked-sa-ccr-interest-rate-add-on).
 
 All 13 [Covenants methodology records](covenants/README.md) were accepted on
-2026-11-17. They cover explicit terms and metric bindings, assessment and
-breach history, consequence execution, forecast methods, and checked reporting
-and host contracts. The [Covenants follow-ups](FOLLOW_UPS.md#covenants) track
-implementation and qualification.
+2026-11-17 and implemented, reconciled, and closed on 2026-12-28. They cover
+explicit terms and metric bindings, assessment and breach history, consequence
+execution, forecast methods, and checked reporting and host contracts. Verification
+evidence is recorded in the [Covenants inventory](covenants/README.md#implementation-evidence).
 
 The [ADR 0044 collateral-input representation package](conventions/0044-financial-perspectives-and-boundary-conversions.md#accepted-amendment-explicit-collateral-components)
 was accepted on 2026-11-07. Its explicit VM/NICA components supplement the

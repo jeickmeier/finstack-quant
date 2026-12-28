@@ -1,8 +1,8 @@
 # STATEMENTS-ANALYTICS-CREDIT-11: Statement-period covenant evaluation and forecast delegation
 
 - Decision status: **Accepted for the full statement covenant adapter contract (2026-11-15)**.
-- Implementation status: **Reconciliation pending**.
-- Validation status: **Existing evidence mapped. Independent qualification pending**.
+- Implementation status: **Implemented and reconciled on 2026-12-28**.
+- Validation status: **Verified** by `statements-analytics` tests (559/559, including `statement_covenants_credit_11_exact_money_fiscal_outcomes_and_readonly_history`), WASM (`statements_analytics_covenants.test.mjs`), and Python (`test_statements_analytics_covenants.py`).
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -50,10 +50,10 @@ A forecast-only wrapper could filter periods but would alter historical/actual a
 
 ## Evidence
 
-At the audit revision, inline `fiscal_horizon_uses_model_boundaries`, `covenant_volatility_must_be_explicit`, and partial-metric forecast tests established adapter and date behavior. Delegated owners are [covenant series](../../../../finstack-quant/covenants/src/series.rs) and [forward forecasting](../../../../finstack-quant/covenants/src/forward.rs).
+At the audit revision, inline `fiscal_horizon_uses_model_boundaries`, `covenant_volatility_must_be_explicit`, and partial-metric forecast tests established adapter and date behavior. Delegated owners are [covenant series](../../../../finstack-quant/covenants/src/series.rs) and [forward forecasting](../../../../finstack-quant/covenants/src/forward/forecast.rs).
 
-The separate [covenant catalogue](../covenants/README.md) records engine source coverage, including [dated series](../covenants/07-dated-series.md), [forecast composition](../covenants/08-forecast-composition.md) and [analytic](../covenants/09-analytic-probability.md)/[Monte Carlo](../covenants/10-monte-carlo.md) probabilities. Adapter coverage does not establish engine qualification.
+The separate [covenant catalogue](../covenants/README.md) records engine source coverage, including [dated series](../covenants/07-dated-series.md), [forecast composition](../covenants/08-forecast-composition.md) and [analytic](../covenants/09-analytic-probability.md)/[Monte Carlo](../covenants/10-monte-carlo.md) probabilities.
 
 ## Follow-up tracking
 
-Outstanding decisions, implementation reconciliation and qualification work are tracked in the [scoped follow-up register](../FOLLOW_UPS.md#statements-analytics-credit-checks-and-impairment).
+Closed on 2026-12-28 (`STATEMENTS-ANALYTICS-CREDIT-11` reconciled and removed from the backlog). Other items in this scope remain tracked in the [scoped follow-up register](../FOLLOW_UPS.md#statements-analytics-credit-checks-and-impairment).

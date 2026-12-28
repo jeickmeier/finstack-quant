@@ -57,7 +57,7 @@ pub struct Evaluator {
 
     /// Resolved units of the prepared model's nodes (Arc-shared like the
     /// compiled expressions); they type each computed cell.
-    pub(super) node_value_types: std::sync::Arc<IndexMap<NodeId, NodeValueType>>,
+    pub(crate) node_value_types: std::sync::Arc<IndexMap<NodeId, NodeValueType>>,
 
     /// Cached forecast results: node_id → (period_id → value)
     pub(super) forecast_cache: IndexMap<NodeId, forecast_eval::ForecastRun>,

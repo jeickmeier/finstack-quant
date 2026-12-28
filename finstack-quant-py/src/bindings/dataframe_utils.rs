@@ -43,7 +43,7 @@ fn polars_module<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
 }
 
 /// Return the loaded `polars` module or import it when already committed to a Polars path.
-fn require_polars_module<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+pub(crate) fn require_polars_module<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
     match polars_module(py)? {
         Some(pl) => Ok(pl),
         None => Ok(py.import("polars")?.into_any()),
@@ -1078,7 +1078,7 @@ fn select_named_date_col(
     }
 }
 
-fn select_polars_date_col(
+pub(crate) fn select_polars_date_col(
     pl: &Bound<'_, PyAny>,
     df: &Bound<'_, PyAny>,
     column_names: &[String],
@@ -1092,7 +1092,7 @@ fn select_polars_date_col(
     )
 }
 
-fn select_arrow_date_col(
+pub(crate) fn select_arrow_date_col(
     pa_types: &Bound<'_, PyAny>,
     table: &Bound<'_, PyAny>,
     column_names: &[String],
