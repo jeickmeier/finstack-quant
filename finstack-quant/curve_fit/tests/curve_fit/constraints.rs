@@ -1191,12 +1191,12 @@ fn constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point
 }
 
 #[test]
-fn pins_too_close_to_hold_together_are_an_error_naming_the_second() {
+fn unresolved_distinct_pins_fail_the_solve_without_rejecting_the_constraints() {
     let (x, y, w) = dipping();
     let data = xyw(&x, &y, &w);
-    // The curve pinned to 50 at one point and to 51 at a point `apart`
-    // from it, with `others` beside the two pins.
-    let pinned = |apart: f64, others: Vec<Value>| {
+    let decimal: Vec<_> = y.iter().map(|value| value * 1e-4).collect();
+    let decimal_data = xyw(&x, &decimal, &w);
+    let pinned = |at: f64, targets: [f64; 2], others: Vec<Value>, data, tolerance| {
         let pin = |name: &str, at: f64, value: f64| {
             json!({
                 "kind": "compare", "name": name,
@@ -1205,26 +1205,14 @@ fn pins_too_close_to_hold_together_are_an_error_naming_the_second() {
             })
         };
         let mut constraints = others;
-        constraints.extend([pin("first", 4.0, 50.0), pin("second", 4.0 + apart, 51.0)]);
-        fit(&spec(pooled_under(squared(), json!(constraints))), &data)
+        constraints.extend([pin("first", 4.0, targets[0]), pin("second", at, targets[1])]);
+        let mut declared = pooled_under(squared(), json!(constraints));
+        declared["control"]["feasibility_tolerance"] = json!(tolerance);
+        fit(&spec(declared), data)
     };
 
-    // A billionth apart the two rows read as one equality stated twice
-    // with two values.
-    let repeated = pinned(1e-9, Vec::new()).expect_err("one point, two values");
-    assert_eq!(repeated.kind(), ErrorKind::Validation, "{repeated}");
-    assert!(
-        repeated.to_string().contains(
-            "constraint 'second' (cohort 'ALL' against the constant 51) at x 4.000000001 \
-             is an equality that contradicts the other equalities"
-        ),
-        "{repeated}"
-    );
-
-    // A ten-millionth apart they are two rows, and a curve through both
-    // exists, but the solver finds none. The pin that all but repeats the
-    // other is named, with or without a constraint that has nothing to do
-    // with the two.
+    // A constant meets the equal targets, and a straight line meets both
+    // distinct targets, even with the rising constraint.
     let rising = json!({
         "kind": "compare", "name": "rising",
         "high": row("ALL", json!([])), "low": row("ALL", json!([])),
@@ -1235,20 +1223,28 @@ fn pins_too_close_to_hold_together_are_an_error_naming_the_second() {
         },
         "relation": "ge", "gap": 0.0
     });
-    for others in [Vec::new(), vec![rising]] {
-        let unresolved = pinned(1e-7, others).expect_err("the solver finds no curve");
-        assert_eq!(unresolved.kind(), ErrorKind::Validation, "{unresolved}");
-        assert!(
-            unresolved.to_string().contains(
-                "constraint 'second' (cohort 'ALL' against the constant 51) at x 4.0000001 \
-                 is an equality that contradicts the other equalities"
-            ),
-            "{unresolved}"
+    for (targets, others, data, tolerance) in [
+        ([50.0, 50.0], vec![], &data, FEASIBILITY),
+        ([50.0, 51.0], vec![rising], &data, FEASIBILITY),
+        ([0.005, 0.005], vec![], &decimal_data, 1e-13),
+    ] {
+        let comparisons = others.len() + 2;
+        let model = pinned(4.0000001, targets, others, data, tolerance)
+            .expect("distinct pins are not contradictory");
+        let diagnostics = model.get_diagnostics();
+        assert_eq!(
+            diagnostics.cohorts[0].outcome,
+            Outcome::SolveFailed {
+                failure: SolveFailure::Stopped
+            }
         );
+        assert_eq!(diagnostics.constraints.len(), comparisons);
+        assert!(diagnostics.constraints.iter().all(|summary| {
+            skipped(summary, SkipReason::CohortNotFitted) && summary.rows.is_empty()
+        }));
     }
 
-    // A thousandth apart the curve climbs one between them.
-    let model = pinned(1e-3, Vec::new()).expect("a fit");
+    let model = pinned(4.001, [50.0, 51.0], vec![], &data, FEASIBILITY).expect("a fit");
     let at = model
         .predict(&table(vec![floats("x", &[4.0, 4.001])]))
         .expect("predictions");

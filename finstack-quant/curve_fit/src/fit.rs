@@ -159,8 +159,7 @@ impl Outputs {
 /// column the spec names is absent or has another type; or when a value is
 /// null, non-finite, a non-positive weight, an empty level or an undeclared
 /// cohort, naming the column and the first offending row (counted from
-/// zero); when no coefficients satisfy the constraints, or an equality
-/// repeats the other equalities and contradicts them, naming the
+/// zero); when the constraints are proved contradictory, naming the
 /// constraint, its two sides and the grid point; or when a stepped grid
 /// would have more than 10,000
 /// points. Also fails when the normal equations of a solve overflow to a
@@ -168,10 +167,10 @@ impl Outputs {
 /// library rejects the program it is handed, which no input is known to
 /// cause.
 ///
-/// A constrained solve that does not finish, or that leaves a row outside
-/// `control.feasibility_tolerance`, is not an error: it is the outcome
-/// `solve_failed` of the cohorts of that problem, and the other cohorts are
-/// fitted as usual.
+/// An unresolved equality, a constrained solve that does not finish, or
+/// an answer that leaves a row outside `control.feasibility_tolerance`
+/// gives the affected cohorts the outcome `solve_failed`, not a validation
+/// error. Other cohorts are fitted as usual.
 pub fn fit(spec: &ModelSpec, data: &TableEnvelope) -> Result<FittedModel> {
     spec.validate()?;
     let frame = Frame::training(spec, data)?;

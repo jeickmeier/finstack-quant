@@ -557,16 +557,16 @@ def pin_at(name: str, at: float, value: float, cohort: str = "ALL") -> dict[str,
     return pin
 
 
-def test_pins_too_close_to_hold_together_are_an_error_naming_the_second() -> None:
+def test_unresolved_distinct_pins_fail_the_solve_without_rejecting_the_constraints() -> None:
     frame = pd.DataFrame(columns())
     spec = spec_dict()
-    # One apart in value, at a point a ten-millionth away: the second repeats
-    # the first to within one part in 100,000 and asks for another value.
+    # A line satisfies both pins, but the solver cannot resolve their separation.
     spec["constraints"] = [pin_at("pin", 5.0, 10.0), pin_at("other_pin", 5.0 + 1e-7, 11.0)]
-    with pytest.raises(
-        ValueError, match=r"constraint 'other_pin' .* at x 5\.0000001 is an equality that contradicts the other"
-    ):
-        fit(ModelSpec(spec), frame)
+    diagnostics = fit(ModelSpec(spec), frame).get_diagnostics()
+    assert diagnostics.cohorts[0]["outcome"] == {"status": "solve_failed", "failure": "stopped"}
+    assert [summary["outcome"] for summary in diagnostics.constraints] == [
+        {"status": "skipped", "reason": "cohort_not_fitted"}
+    ] * 2
     # A thousandth apart the curve passes through both.
     spec["constraints"] = [pin_at("pin", 5.0, 10.0), pin_at("other_pin", 5.001, 11.0)]
     model = fit(ModelSpec(spec), frame)

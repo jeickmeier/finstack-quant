@@ -28,10 +28,11 @@
 //!   the one with the largest share of its normal left once the normals of
 //!   those already chosen are projected out, the first in the order given
 //!   on a tie, until no equality has more than `1e-5` of its normal's
-//!   length left. An equality that was not chosen repeats those that were.
-//!   It is not handed to the library: it must agree with them within the
-//!   tolerance, and the first that does not, in the order given, is
-//!   reported. Choosing the largest share keeps the chosen rows far apart,
+//!   length left. An omitted equality must agree with the selected ones
+//!   within the tolerance. A disagreement proves a contradiction only for
+//!   an impossible zero row or an exact proportional conflict in the
+//!   original coefficients. Otherwise it is a numerical stop, not proof
+//!   of infeasibility. Choosing the largest share keeps the chosen rows far apart,
 //!   so a grid with many more points than the curve has coefficients is
 //!   decided by a few well-separated rows and not by its first few
 //!   neighbors. The threshold is the distance below which the library
@@ -75,12 +76,13 @@ use clarabel::algebra::CscMatrix;
 use clarabel::solver::{
     DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT,
 };
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::{Error, Result};
 
 /// Squared length, relative to a row's own, at or below which what is left
 /// of an equality's normal after those already chosen are projected out
-/// counts as nothing: a length of `1e-5`. The library calls infeasible two
-/// equalities that differ by less, when their bounds differ.
+/// is too small to pass to the library: a length of `1e-5`. This is a
+/// conditioning cutoff, not a test for exact dependence.
 const DEPENDENT: f64 = 1e-10;
 
 /// The length, in the library's units, of the step the broken rows ask for.
@@ -156,16 +158,16 @@ pub(crate) enum Program {
     Solved(Constrained),
     /// No point satisfies the rows.
     Refused(Refusal),
-    /// The library gave no minimizer that the rows can be shown to hold
-    /// at, and no certificate that none exists.
+    /// No minimizer was shown to satisfy the rows, and no contradiction
+    /// was established.
     Failed(SolveFailure),
 }
 
 /// Why no point satisfies the rows of a program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refusal {
-    /// An equality that repeats the equalities chosen and is not met where
-    /// they are: the first such row in the order given.
+    /// An impossible zero equality or the later of two exactly proportional
+    /// equalities with conflicting bounds.
     Inconsistent {
         /// Position of the row.
         row: usize,
@@ -187,12 +189,10 @@ pub(crate) enum Refusal {
 /// zero. When `solution` already satisfies every row it is returned
 /// unchanged, to the bit.
 ///
-/// A library that stops without a solution or a certificate of
-/// infeasibility, and a solution that leaves a row outside the tolerance,
-/// are a [`Program::Failed`], not an error: both happen when the tolerance
-/// is below what the arithmetic of the problem resolves. Fails only when
-/// the library rejects the program it is handed, which no input is known
-/// to cause.
+/// An unresolved equality, a library stop without an infeasibility
+/// certificate, or an answer outside the tolerance is a [`Program::Failed`],
+/// not an error. Fails only when the library rejects the program it is
+/// handed, which no input is known to cause.
 pub(crate) fn constrain(solution: &Solution, rows: &[Row], tolerance: f64) -> Result<Program> {
     constrain_within(solution, rows, tolerance, ITERATIONS)
 }
@@ -233,8 +233,11 @@ fn constrain_within(
 
     // The equalities the library is handed come first.
     let (mut order, moved) = match choose_equalities(rows, &normals, &start, width, tolerance) {
-        Ok(chosen) => chosen,
-        Err(refusal) => return Ok(Program::Refused(refusal)),
+        EqualitySelection::Selected { order, moved } => (order, moved),
+        EqualitySelection::Inconsistent { row } => {
+            return Ok(Program::Refused(Refusal::Inconsistent { row }));
+        }
+        EqualitySelection::Unresolved => return Ok(Program::Failed(SolveFailure::Stopped)),
     };
     let equalities = order.len();
     order.extend((0..rows.len()).filter(|row| !rows[*row].equality && !empty(&rows[*row])));
@@ -347,14 +350,20 @@ fn constrain_within(
     }
 }
 
+enum EqualitySelection {
+    Selected { order: Vec<usize>, moved: Vec<f64> },
+    Inconsistent { row: usize },
+    Unresolved,
+}
+
 /// The equalities of a program the library is handed, in the order they are
 /// chosen, and the shortest whitened step that satisfies them.
 ///
 /// Each one chosen is the one with the largest share of its normal left once
 /// the normals of those already chosen are projected out, the first in the
 /// order given on a tie, until no share is above [`DEPENDENT`]. An equality
-/// that is not chosen has to agree with those that are within `tolerance`;
-/// the first that does not is the refusal. `normals` holds the whitened
+/// that is not chosen has to agree with those that are within `tolerance`.
+/// Disagreement without an exact conflicting row is unresolved. `normals` holds the whitened
 /// normal of every row, each `width` long, and `start` every row's slack at
 /// the unconstrained minimizer.
 fn choose_equalities(
@@ -363,7 +372,7 @@ fn choose_equalities(
     start: &[f64],
     width: usize,
     tolerance: f64,
-) -> std::result::Result<(Vec<usize>, Vec<f64>), Refusal> {
+) -> EqualitySelection {
     let equal: Vec<usize> = (0..rows.len()).filter(|row| rows[*row].equality).collect();
     let own: Vec<f64> = equal
         .iter()
@@ -413,17 +422,51 @@ fn choose_equalities(
         basis.push(unit);
         order.push(row);
     }
-    // An equality that was not chosen depends on those that were, and has
-    // to agree with them.
-    if let Some(position) = (0..equal.len()).find(|position| {
-        !chosen[*position]
-            && (start[equal[*position]] + dot(&normals[equal[*position]], &moved)).abs() > tolerance
-    }) {
-        return Err(Refusal::Inconsistent {
-            row: equal[position],
-        });
+    let mut unresolved = false;
+    for (position, row) in equal.into_iter().enumerate() {
+        if chosen[position] || (start[row] + dot(&normals[row], &moved)).abs() <= tolerance {
+            continue;
+        }
+        let candidate = &rows[row];
+        let Some(pivot) = candidate
+            .coefficients
+            .iter()
+            .position(|value| *value != 0.0)
+        else {
+            return EqualitySelection::Inconsistent { row };
+        };
+        if let Some(&other) = order
+            .iter()
+            .find(|&&other| conflicting_repeat(candidate, &rows[other], pivot))
+        {
+            return EqualitySelection::Inconsistent {
+                row: row.max(other),
+            };
+        }
+        unresolved = true;
     }
-    Ok((order, moved))
+    if unresolved {
+        EqualitySelection::Unresolved
+    } else {
+        EqualitySelection::Selected { order, moved }
+    }
+}
+
+fn conflicting_repeat(candidate: &Row, selected: &Row, pivot: usize) -> bool {
+    let scale = ScaledFloat::new(candidate.coefficients[pivot]);
+    let other_scale = ScaledFloat::new(selected.coefficients[pivot]);
+    // The cutoff and whitening can both lose distinctions between rows.
+    // Compare exact cross-products in the original coordinates instead.
+    let same_ratio = |left, right| {
+        ScaledFloat::new(left).mul_exact(other_scale) == ScaledFloat::new(right).mul_exact(scale)
+    };
+    !other_scale.is_zero()
+        && !same_ratio(candidate.bound, selected.bound)
+        && candidate
+            .coefficients
+            .iter()
+            .zip(&selected.coefficients)
+            .all(|(&left, &right)| same_ratio(left, right))
 }
 
 /// The row an infeasible program names, from the weights the library's
@@ -1156,19 +1199,17 @@ mod tests {
 
     #[test]
     fn equalities_that_all_but_repeat_one_another_have_to_agree() {
-        // Two equalities that are independent by one part in ten million.
-        // A point satisfies both, with a coefficient of ten million. The
-        // second is read as the first again, and does not agree with it.
+        // A point satisfies both, with a coefficient of ten million.
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)];
         let program =
             constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
-        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 1 }));
+        assert_eq!(program, Program::Failed(SolveFailure::Stopped));
         // An inequality beside them changes nothing.
         let mut rows = vec![at_least(&[0.0, 1.0], -5.0)];
         rows.extend([equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1.0)]);
         let program =
             constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).expect("a verdict");
-        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 2 }));
+        assert_eq!(program, Program::Failed(SolveFailure::Stopped));
         // When it agrees it is held with the first, and is not handed to
         // the library.
         let rows = vec![equal_to(&[1.0, 0.0], 0.0), equal_to(&[1.0, 1e-7], 1e-10)];

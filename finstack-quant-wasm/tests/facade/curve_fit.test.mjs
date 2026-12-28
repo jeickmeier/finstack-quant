@@ -500,17 +500,27 @@ const pinAt = (name, at, value, cohort = 'ALL') => ({
   grid: { column: 'x', points: { kind: 'fixed', values: [at] }, pairing: 'same' },
 });
 
-test('pins too close to hold together are an error naming the second', () => {
+test('unresolved distinct pins fail the solve without rejecting the constraints', () => {
   const spec = referenceSpec();
-  // One apart in value, at a point a ten-millionth away: the second repeats
-  // the first to within one part in 100,000 and asks for another value.
+  // A line satisfies both pins, but the solver cannot resolve their separation.
   spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5.0000001, 11)];
-  assert.throws(
-    () => curve_fit.fit(spec, referenceTable()),
-    validation(
-      /constraint 'other_pin' .* at x 5\.0000001 is an equality that contradicts the other/
-    )
-  );
+  const unresolved = curve_fit.fit(spec, referenceTable());
+  try {
+    const diagnostics = unresolved.getDiagnostics();
+    assert.deepEqual(diagnostics.cohorts[0].outcome, {
+      status: 'solve_failed',
+      failure: 'stopped',
+    });
+    assert.deepEqual(
+      diagnostics.constraints.map((summary) => summary.outcome),
+      [
+        { status: 'skipped', reason: 'cohort_not_fitted' },
+        { status: 'skipped', reason: 'cohort_not_fitted' },
+      ]
+    );
+  } finally {
+    unresolved.free();
+  }
   // A thousandth apart the curve passes through both.
   spec.constraints = [pinAt('pin', 5, 10), pinAt('other_pin', 5.001, 11)];
   const model = curve_fit.fit(spec, referenceTable());
