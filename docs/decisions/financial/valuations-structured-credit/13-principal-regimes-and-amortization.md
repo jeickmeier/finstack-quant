@@ -121,6 +121,12 @@ Loss/CE/delinquency limits and shifting shares are decimal fractions; OC is a ra
 
 Existing evidence: [structured_credit/unit/shifting_interest_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/shifting_interest_tests.rs); [structured_credit/unit/target_oc_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/target_oc_tests.rs); [structured_credit/unit/reserve_rules_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/reserve_rules_tests.rs); [structured_credit/unit/card_master_trust_tests.rs](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/card_master_trust_tests.rs). These are behavior/formula/invariant tests; no test was rerun for this audit. Where only a test location was inspected, no independent reference validation is claimed.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers the remaining amortization months to asset maturity (`pricing/simulation_engine/pool_flows.rs`).
+
+The months since closing used by shifting-interest lock-out schedules (`pricing/simulation_engine/simulate_period/period_waterfall.rs`) are the deal's model-month age since closing ([03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28)), so the lock-out steps advance with the payment schedule.
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

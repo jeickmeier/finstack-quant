@@ -138,6 +138,12 @@ Existing evidence: [structured_credit/unit/instrument_collateral_tests.rs](../..
 The independent calculations above exercise selected balances and cash timing.
 Production qualification of the joint contract, credit and funding paths remains pending.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers:
+
+- The asset original term from origination to maturity (`types/instrument.rs`).
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

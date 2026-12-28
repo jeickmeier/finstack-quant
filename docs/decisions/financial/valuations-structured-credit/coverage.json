@@ -306,7 +306,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "WARF/WAS/WAM metric fallback policies and model CPR/CDR annualization at pool seasoning.",
-      "sha256": "d74f8f5e8f4309295acdc7551b55263cbb499e2419edc7e78bb851cc79bf0ba4"
+      "sha256": "868d8aca833fc60e6d427f4180d891a1fc57ed65d795bc46a8078390fc9a6192"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/mod.rs",
@@ -704,7 +704,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Opening pool/note/default state, trigger metrics, diagnostics and credit-enhancement snapshots.",
-      "sha256": "de723fe5135bd1292090f6ef29a16adeac9c661254e86ae85502768f5d96e55b"
+      "sha256": "b1e50327cf30e4f728e5ccbb65d3f0e0ddc563eefb289ceb7df70d9c87ef6049"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/tests.rs",
@@ -969,7 +969,7 @@
         "VALUATIONS-STRUCTURED-CREDIT-22"
       ],
       "reason": "Explicit stochastic dispatch/configuration and limitations, scalar correlation, seed, tranche projection/PV.",
-      "sha256": "5172febf2cf6e80a00aaa42673b8e9a73cc8e91b06f89dd30352871c3c72da8f"
+      "sha256": "487eb8156e80682948c4df947dac1f316d2e265760c5a68511f85aea1aac1536"
     },
     {
       "path": "finstack-quant/valuations/structured-credit/src/structured_credit/types/resolved.rs",

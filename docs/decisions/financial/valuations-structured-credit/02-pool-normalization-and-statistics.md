@@ -137,6 +137,13 @@ Reference context: [rating nomenclature](../../../REFERENCES.md#moodys-rating-sy
 
 Existing hand-formula WARF/WAS checks do not establish current agency parameter licensing, provenance or fit.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers:
+
+- The pool age at a date (`types/pool/analytics.rs`): the balance-weighted completed-month age of each asset from its origination (acquisition when origination is unknown); an asset dated on or after the date has age zero, and an unrepresentable count is an error.
+- The seasoning bound (`types/pool/asset_pool.rs`): completed months from the earliest supported date to closing.
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

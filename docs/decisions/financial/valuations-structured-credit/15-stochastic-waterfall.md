@@ -194,6 +194,13 @@ Reference context: [Monte Carlo](../../../REFERENCES.md#glasserman-2004-monte-ca
 
 The deterministic limiting-vector assertion and RNG/reproducibility tests are meaningful but do not validate nonlinear tail accuracy, Monte Carlo convergence or preset empirical calibration.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers:
+
+- The rate-shift path index of a payment date (`pricing/simulation_engine/pool_flow_source.rs`).
+- The scenario-tree depth from valuation to maturity (`types/pricing_methods.rs`), at least one month.
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in
