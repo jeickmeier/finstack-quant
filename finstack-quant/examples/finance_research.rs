@@ -126,7 +126,7 @@ fn credit(levels: &[[f64; 2]]) -> Result<()> {
     let names = ["issuer", "index"];
     let ids = names.map(FactorId::new);
     let factors = FactorCovarianceMatrix::new(ids.to_vec(), covariance.concat())?;
-    let rho = factors.correlation(&ids[0], &ids[1]);
+    let rho = factors.correlation(&ids[0], &ids[1])?;
 
     let study = econ::spread_study(
         levels.as_flattened(),

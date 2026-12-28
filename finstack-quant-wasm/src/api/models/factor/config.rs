@@ -85,32 +85,34 @@ pub fn factor_model_config(
 
 /// Variance of one factor in a factor covariance matrix.
 /// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-/// @param factorId - Factor whose diagonal variance is requested; an unknown identifier returns 0.
+/// @param factorId - Factor whose diagonal variance is requested, exactly as listed in `factor_ids`.
 /// @returns The factor's variance.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if `matrix` is malformed or not a valid
-/// covariance matrix.
+/// covariance matrix, or a `not_found` error if it does not hold `factorId`.
 #[wasm_bindgen(js_name = factorVariance)]
 pub fn factor_variance(
     #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix | string")] matrix: JsValue,
     #[wasm_bindgen(js_name = "factorId", unchecked_param_type = "string")] factor_id: JsValue,
 ) -> Result<f64, JsValue> {
     let matrix: FactorCovarianceMatrix = from_js_json(&matrix, "matrix")?;
-    Ok(matrix.variance(&FactorId::new(js_string(&factor_id, "factorId")?)))
+    matrix
+        .variance(&FactorId::new(js_string(&factor_id, "factorId")?))
+        .map_err(to_js_err)
 }
 
 /// Covariance between two factors in a factor covariance matrix.
 /// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-/// @param lhs - First factor identifier; an unknown identifier returns 0.
-/// @param rhs - Second factor identifier; an unknown identifier returns 0.
+/// @param lhs - First factor identifier, exactly as listed in `factor_ids`.
+/// @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
 /// @returns The covariance of the two factors.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if `matrix` is malformed or not a valid
-/// covariance matrix.
+/// covariance matrix, or a `not_found` error if it does not hold `lhs` or `rhs`.
 #[wasm_bindgen(js_name = factorCovariance)]
 pub fn factor_covariance(
     #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix | string")] matrix: JsValue,
@@ -118,22 +120,24 @@ pub fn factor_covariance(
     #[wasm_bindgen(unchecked_param_type = "string")] rhs: JsValue,
 ) -> Result<f64, JsValue> {
     let matrix: FactorCovarianceMatrix = from_js_json(&matrix, "matrix")?;
-    Ok(matrix.covariance(
-        &FactorId::new(js_string(&lhs, "lhs")?),
-        &FactorId::new(js_string(&rhs, "rhs")?),
-    ))
+    matrix
+        .covariance(
+            &FactorId::new(js_string(&lhs, "lhs")?),
+            &FactorId::new(js_string(&rhs, "rhs")?),
+        )
+        .map_err(to_js_err)
 }
 
 /// Correlation between two factors in a factor covariance matrix.
 /// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
-/// @param lhs - First factor identifier; an unknown identifier or a non-positive variance returns 0.
-/// @param rhs - Second factor identifier; an unknown identifier or a non-positive variance returns 0.
-/// @returns The correlation of the two factors, from -1 through 1.
+/// @param lhs - First factor identifier, exactly as listed in `factor_ids`.
+/// @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
+/// @returns The correlation of the two factors, from -1 through 1; 0 when either has zero variance.
 ///
 /// # Errors
 ///
 /// Throws a `validation` error if `matrix` is malformed or not a valid
-/// covariance matrix.
+/// covariance matrix, or a `not_found` error if it does not hold `lhs` or `rhs`.
 #[wasm_bindgen(js_name = factorCorrelation)]
 pub fn factor_correlation(
     #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix | string")] matrix: JsValue,
@@ -141,10 +145,12 @@ pub fn factor_correlation(
     #[wasm_bindgen(unchecked_param_type = "string")] rhs: JsValue,
 ) -> Result<f64, JsValue> {
     let matrix: FactorCovarianceMatrix = from_js_json(&matrix, "matrix")?;
-    Ok(matrix.correlation(
-        &FactorId::new(js_string(&lhs, "lhs")?),
-        &FactorId::new(js_string(&rhs, "rhs")?),
-    ))
+    matrix
+        .correlation(
+            &FactorId::new(js_string(&lhs, "lhs")?),
+            &FactorId::new(js_string(&rhs, "rhs")?),
+        )
+        .map_err(to_js_err)
 }
 
 /// Factor covariance matrix as one row per factor (the twin of Python `to_numpy`).

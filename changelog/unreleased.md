@@ -36,6 +36,21 @@
 - **Rust:** `finstack_quant_factor::schema::MODELS_ARTIFACTS` is removed;
   `schema::ARTIFACTS` lists every factor schema.
 
+### Wrong factor and position labels are errors (breaking)
+
+- **Unknown factor ids:** `FactorCovarianceMatrix.variance`, `covariance` and
+  `correlation` report an error for a factor the matrix does not hold. They
+  returned `0.0`, so a mistyped id read as zero risk. Rust returns
+  `InputError::NotFound`, Python raises `KeyError`, and `factorVariance`,
+  `factorCovariance` and `factorCorrelation` throw with kind `not_found`. A
+  factor in the matrix with zero variance still returns `0.0`.
+- **Stress attribution tables (Python):** `build_stress_attribution` raises
+  `ValueError` when `position_ids` and the table's column labels differ or stand
+  in another order. It ignored the labels before, so losses could be reported
+  under the wrong position. Pass `None` to take the ids from the table, or
+  reorder it with `frame[position_ids]`. The text labels `"0"`, `"1"` or
+  `"column_0"`, `"column_1"` are still read by position.
+
 ### Scenario helpers that other crates share (Rust, breaking)
 
 - **`instrument_envelopes` moved** from `finstack_quant_scenarios` to

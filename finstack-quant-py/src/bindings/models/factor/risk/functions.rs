@@ -187,7 +187,8 @@ pub(in crate::bindings::models::factor) fn extract_risk_measure(
 /// Accepted shapes for `position_pnls`:
 ///
 /// - `pandas.DataFrame`, `polars.DataFrame`, or Arrow table — rows are scenarios,
-///   columns are positions (`position_ids` defaults to the column labels);
+///   columns are positions. `position_ids` defaults to the column labels; when
+///   both are given they must agree in order, because values are read by position;
 /// - nested list or 2-D NumPy array shaped `n_positions × n_scenarios`
 ///   (position-major), the Rust `flatten_position_pnls` layout WASM shares.
 pub(super) fn extract_pnl_input(
@@ -198,10 +199,11 @@ pub(super) fn extract_pnl_input(
     use crate::bindings::dataframe_utils::{
         extract_2d_f64, is_dataframe_like, materialize_arrow_input, table_column_names,
     };
+    use crate::bindings::matrix_input::check_axis_labels;
     if is_dataframe_like(position_pnls)? {
         let position_pnls = &materialize_arrow_input(position_pnls)?;
         let columns = table_column_names(position_pnls)?;
-        let ids = position_ids.unwrap_or(columns);
+        let ids = position_ids.unwrap_or_else(|| columns.clone());
         let (data, n_scenarios, ncols) = extract_2d_f64(position_pnls, "position_pnls")?
             .ok_or_else(|| value_error("position_pnls DataFrame must be convertible to float64"))?;
         if ncols != ids.len() {
@@ -212,6 +214,12 @@ pub(super) fn extract_pnl_input(
                 ids.len()
             )));
         }
+        check_axis_labels(
+            columns,
+            &ids,
+            "position_pnls columns",
+            "frame[position_ids]",
+        )?;
         let matrix = PositionPnlMatrix::from_scenario_major(data, n_scenarios);
         return Ok((ids, matrix));
     }

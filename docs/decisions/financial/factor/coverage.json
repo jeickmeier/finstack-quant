@@ -127,8 +127,8 @@
         "FACTOR-005",
         "FACTOR-007"
       ],
-      "reason": "Dense covariance construction, relative symmetry/PSD checks, cache rebuilding, missing-ID zero lookup and correlation normalization.",
-      "sha256": "d4c11c817e687d92a69595c808f3c169977bf2f863d3f594a0ab48d773a8da07"
+      "reason": "Dense covariance construction, exact symmetry and unit-diagonal PSD admission through core, cached standard deviations, and factor-ID lookups that reject an unknown factor.",
+      "sha256": "08c4d412528fee0d30efdc3b110f065403cc583b90b7fd8c15aff501aa2355e4"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/assemble.rs",
@@ -259,8 +259,8 @@
       "records": [
         "FACTOR-017"
       ],
-      "reason": "Decimal observed snapshot resolution, known/new issuer tags/betas, operative fold lookup, shared peel, finite JSON helpers and intersection-only period differences.",
-      "sha256": "d40f8f07a47e87f2680bd5cd6425c26ee113f9fc622d728763bbb0e594299abd"
+      "reason": "Snapshot of a validated model with issuer proxies and DTS weights, shared peel, snapshot and period validation, and period differences with entries, exits and changed membership.",
+      "sha256": "815ac0c1314027c282a885053ea0e6cd2b9328431a561d62f2f471acc235f1ad"
     },
     {
       "path": "finstack-quant/factor/src/credit/factor_id.rs",
@@ -277,11 +277,43 @@
       "records": [
         "FACTOR-018"
       ],
-      "reason": "Horizon parsing/annualized multipliers, authoritative stored covariance scaling, issuer variance lookup and config cloning.",
-      "sha256": "9a978aa022c7f159a7b5f86ef1dbcff1c93592e4115b9546f893dc71a7ab4562"
+      "reason": "One finite nonnegative horizon in years, systematic covariance scaling, issuer variance lookup, and a validated portfolio configuration that carries the horizon.",
+      "sha256": "44f456691e7b3d5503d0f1468d5e151346e0c698c3289945eec92177cbcad498"
     },
     {
-      "path": "finstack-quant/factor/src/credit/hierarchy.rs",
+      "path": "finstack-quant/factor/src/credit/hierarchy/mod.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-004",
+        "FACTOR-019"
+      ],
+      "reason": "Credit model module declarations, public reexports and overview.",
+      "sha256": "bef9afa327d818454483ae2dbd9e754787ef4c08575737ed75d16719041fc820"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-004",
+        "FACTOR-012",
+        "FACTOR-017",
+        "FACTOR-019"
+      ],
+      "reason": "Hierarchy dimensions and bucket paths, issuer rows, loadings, proxies, fold records, volatility state and annual residual variance.",
+      "sha256": "c747362b6f56f0de02f11e0695bd7b0e76a479b9c08af6af1feb19473d09bca4"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/correlation.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-014",
+        "FACTOR-019"
+      ],
+      "reason": "Correlation derived from a covariance matrix, with structural checks and undefined entries for zero-variance factors.",
+      "sha256": "c676a7fed4aef2499bd50002cf9470cb534b8a374cf282e9e60745345a5aaad6"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/model.rs",
       "classification": "algorithm",
       "records": [
         "FACTOR-004",
@@ -289,8 +321,20 @@
         "FACTOR-014",
         "FACTOR-019"
       ],
-      "reason": "Hierarchy paths and factor/model wire contracts, unit beta construction, correlation structural checks, strict/from_json loaders and partial model semantic validation.",
-      "sha256": "d82f4333342a78fc802147c707ee1f3758d6a2c43188f4ed02ba33a42ab099a1"
+      "reason": "Checked credit model: wire marker, complete financial state validation, reuse of the result until a mutable borrow, replay of calibrated artifacts and checked JSON.",
+      "sha256": "6b29e5d828168bc1b0da6543bdc1be2ae352b15ee2d8db17702c9480096734ce"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/tests.rs",
+      "classification": "test",
+      "records": [
+        "FACTOR-004",
+        "FACTOR-012",
+        "FACTOR-014",
+        "FACTOR-019"
+      ],
+      "reason": "Malformed and edited artifact, marker, fold, bucket-only and calibrated replay checks.",
+      "sha256": "65a6cb633e1c6725696db7fa13b5d1b19895719e0be45fc052b7841d097ebee0"
     },
     {
       "path": "finstack-quant/factor/src/credit/mod.rs",

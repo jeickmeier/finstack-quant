@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** The shared peel is implemented. Checked proxy and DTS admission, frozen model comparison, and population reporting require reconciliation.
+**Implementation status:** Implemented; compared with the code on 2026-12-27. Snapshots validate the model, its folds, proxies and DTS weights, and period differences require one frozen model basis and report entries, exits and changed membership.
 
-**Validation status:** Exact arithmetic checked a bucket membership change and reconstruction. Current reconstruction and anchor parity fixtures were inspected. The accepted proxy, DTS, and population rules still require qualification.
+**Validation status:** Tests in the factor crate check a bucket membership change, reconstruction, anchor parity, proxy authority and conflicts, DTS weights, folds, and mismatched dates or model bases. They test the accepted rules, not the economic merit of the buckets.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -20,28 +20,28 @@ Use one shared single-observation peel for calibration anchors and dated observe
 
 ## Input domain and conventions
 
-Observed spreads/generic are finite decimal spreads in (-0.5,2), converted to bp. Known model issuer tags/betas are authoritative; absent observed model issuers are skipped. A new observed issuer requires runtime tags and uses unit betas. Snapshot date is supplied by the caller and is not constrained to the calibration window.
+Observed spreads/generic are finite decimal spreads in (-0.5,2), converted to bp. Known model issuer tags/betas are authoritative; absent observed model issuers are skipped. A new observed issuer requires an authorized proxy with a named source, tags and loadings. Snapshot date is supplied by the caller and is not constrained to the calibration window.
 
 ## Algorithm stages
 
-1. Check all model beta-level lengths and fold-record level indices, resolve each observed issuer and complete hierarchy paths. Known tags ignore runtime overrides.
+1. Validate the current model and take its canonical identity as the snapshot basis. Resolve each observed issuer from the model's table or an authorized proxy, and require complete hierarchy paths on declared factors. A proxy for a known issuer is ignored.
 2. Set residual r_i=s_i-beta_pc_i*g. At each level exclude folded issuer/level pairs and compute weighted mean residual by bucket. Equal uses weight 1; DTS uses model duration times current spread for known issuers.
-3. For every bucket lacking any usable positive weight, fall back to an equal mean of observed residuals. New DTS issuers have no model duration, so they do not contribute to a weighted mean when known weighted names exist, but they can participate in this all-unweighted fallback.
+3. Under DTS weighting, fail when an observed issuer, known or proxied, has no positive duration or no positive weight. There is no fallback to an equal mean.
 4. Subtract beta_level times the bucket value from each active residual. Output current bucket values and final issuer adders; absent buckets are omitted, not zero-filled. Calibration anchors use the same kernel with calibrated weights/folds.
-5. `decompose_period` requires from<=to and identical level count/index/dimension. It subtracts generic values and only intersection bucket/issuer keys, silently omitting entries/exits. It does not call snapshot finite validation.
-6. Snapshot/period JSON convenience loaders validate finite values; direct serde and public struct construction can bypass those methods.
+5. `decompose_period` requires from<=to, two valid snapshots of one model basis, unchanged metadata for continuing issuers and identical level count/index/dimension. It subtracts generic values and intersection bucket/issuer keys, and lists the issuers and buckets that entered or left and the buckets whose members changed.
+6. The snapshot and period JSON loaders validate their values and structure, and `decompose_period` validates both snapshots again. Direct serde and public struct construction do not validate by themselves.
 
 ## Selection and controls
 
-Fold-up behavior is recovered from `diagnostics.fold_ups`. The stored anchor state is not the source of current bucket values; observations are re-peeled. A zero folded beta alone does not exclude that issuer from a bucket mean unless the fold record is retained. Period changes use fixed supplied snapshots; there is no automatic model-roll or taxonomy reconciliation.
+Fold-up behavior is recovered from `diagnostics.fold_ups`. The stored anchor state is not the source of current bucket values; observations are re-peeled. Model validation requires each fold record and zero loading to agree. A proxy has no fold record, so its zero loading marks that level as folded. Period changes use fixed supplied snapshots; there is no automatic model-roll or taxonomy reconciliation.
 
 ## Limitations, failures, and fallbacks
 
-The snapshot function does not call full model validation and does not reject dotted runtime tags itself, unlike the credit matcher. Duplicate model issuer rows are collapsed by a BTreeMap index if unvalidated. Finite beta/derived output checking is incomplete. Period validation methods check values, not date ordering or correspondence between level index and vector position; the decomposition function adds some shape/date checks but does not validate all values.
+A snapshot covers only the issuers observed on its date. A model issuer without an observation is absent from the result, so its absence shows up as an exit in the next period difference.
 
 ## Alternatives and tradeoffs
 
-A frozen-anchor attribution, an equal-only new-issuer policy, caller-supplied new issuer durations, or explicit universe entry/exit residuals would change meanings. Requiring exact key equality would prevent silent omissions but reject legitimate evolving universes.
+A frozen-anchor attribution or an equal-only new-issuer policy would change meanings. Requiring exact key equality would prevent silent omissions but reject legitimate evolving universes.
 
 ## Implementation and evidence
 
@@ -49,7 +49,7 @@ A frozen-anchor attribution, an equal-only new-issuer policy, caller-supplied ne
 - [src/credit/peel.rs](../../../../finstack-quant/factor/src/credit/peel.rs) — inspected implementation.
 - [src/credit/calibration/assemble.rs](../../../../finstack-quant/factor/src/credit/calibration/assemble.rs) — inspected implementation.
 
-[tests/factor/credit_peel_parity.rs](../../../../finstack-quant/factor/tests/factor/credit_peel_parity.rs) was inspected: anchor and snapshot agree on a single-level example because they share the peel kernel; this is integration consistency, not an independent formula oracle. [tests/factor/credit_decomposition.rs](../../../../finstack-quant/factor/tests/factor/credit_decomposition.rs) locates reconstruction, folded-issuer, unknown-issuer and period-shape checks. Reconstruction algebra establishes conservation, not the economic merit of the bucket construction.
+[tests/factor/credit_peel_parity.rs](../../../../finstack-quant/factor/tests/factor/credit_peel_parity.rs) was inspected: anchor and snapshot agree on a single-level example because they share the peel kernel; this is integration consistency, not an independent formula oracle. [tests/factor/credit_decomposition.rs](../../../../finstack-quant/factor/tests/factor/credit_decomposition.rs) locates reconstruction, folded-issuer, unknown-issuer, proxy, DTS and period-shape checks. Reconstruction algebra establishes conservation, not the economic merit of the bucket construction.
 
 ## Follow-up tracking
 

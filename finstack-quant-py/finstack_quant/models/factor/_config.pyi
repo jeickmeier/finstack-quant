@@ -208,17 +208,17 @@ class FactorCovarianceMatrix:
         Parameters
         ----------
         factor_id : str
-            Canonical factor identifier to query.
+            Factor identifier exactly as listed in ``factor_ids``.
 
         Returns
         -------
         float
-            Diagonal covariance entry, or ``0.0`` when the factor is unknown.
+            Diagonal covariance entry, in the factor's bump units squared.
 
         Raises
         ------
-        None
-            This method does not raise.
+        KeyError
+            If ``factor_id`` is not a factor of this matrix.
         """
         ...
 
@@ -252,19 +252,19 @@ class FactorCovarianceMatrix:
         Parameters
         ----------
         lhs : str
-            Row factor identifier.
+            Row factor identifier exactly as listed in ``factor_ids``.
         rhs : str
-            Column factor identifier.
+            Column factor identifier exactly as listed in ``factor_ids``.
 
         Returns
         -------
         float
-            Covariance entry, or ``0.0`` when either factor is unknown.
+            Covariance entry, in the product of the two factors' bump units.
 
         Raises
         ------
-        None
-            This method does not raise.
+        KeyError
+            If either identifier is not a factor of this matrix.
         """
         ...
 
@@ -274,19 +274,19 @@ class FactorCovarianceMatrix:
         Parameters
         ----------
         lhs : str
-            First factor identifier.
+            First factor identifier exactly as listed in ``factor_ids``.
         rhs : str
-            Second factor identifier.
+            Second factor identifier exactly as listed in ``factor_ids``.
 
         Returns
         -------
         float
-            Covariance normalized by both standard deviations; ``0.0`` for unknown or zero-variance factors.
+            Covariance normalized by both standard deviations; ``0.0`` when either factor has zero variance.
 
         Raises
         ------
-        None
-            This method does not raise.
+        KeyError
+            If either identifier is not a factor of this matrix.
         """
         ...
 

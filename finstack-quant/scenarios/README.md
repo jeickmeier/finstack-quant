@@ -14,8 +14,8 @@ Depends on `finstack-quant-core` (market data, dates, hierarchy),
 `finstack-quant-statements` (forecast nodes), `finstack-quant-valuations`
 (pricing-aware time rolls, instrument shocks), and `finstack-quant-attribution`
 (horizon P&L decomposition). `finstack-quant-portfolio` consumes it for
-`scenario_pnl` / `apply_and_revalue`; the umbrella crate and both binding crates
-re-export it. No cargo features.
+`scenario_pnl` / `apply_scenario_and_revalue`; the umbrella crate and both
+binding crates re-export it. No cargo features.
 
 Statement-*local* named scenario sets — scalar model overrides with no market or
 instrument effects — live in `finstack-quant-statements-analytics` instead.

@@ -91,19 +91,15 @@ resolve the stated scope question explicitly.
 
 <a id="credit-factor-guidance"></a>
 
-6. **Credit factor schema guidance and extension scope.**
+6. **Credit factor schema guidance and extension scope (closed 2026-12-27).**
    [ADR 0047](architecture/0047-credit-factor-wire-and-validation-contract.md)
-   is accepted on 2026-11-05: require typed `schema` with
-   `CreditFactorModelSchema::CURRENT`, reject missing, malformed or unsupported
-   markers during deserialization, and retain no `schema_version` alias.
-   Rejection before successful decoding does not promise first-error ordering.
-   Enforcement and guidance corrections remain open under
-   [INVARIANTS.md section 8](../../INVARIANTS.md#8-credit-factor-model-schema-versioning).
-   Still open: enforcement, tracked in the
-   [credit artifact validation entry](#credit-artifact-validation), and any
-   remaining guidance that still describes `schema_version` or a new schema
-   version for root additions. Preserve the stable schema URI and the
-   separate final-release compatibility decision.
+   requires the typed `schema` marker and no `schema_version` alias.
+   Deserialization rejects missing, malformed and unsupported markers, and no
+   guidance in the repository describes `schema_version` or a new schema version
+   for this model any more.
+   [INVARIANTS.md section 8](../../INVARIANTS.md#8-credit-factor-model-schema-versioning)
+   describes the current code. The final-release compatibility decision stays
+   separate.
 
 ## Implementation and lifecycle follow-up
 
@@ -468,30 +464,17 @@ resolve the stated scope question explicitly.
 
 <a id="credit-artifact-validation"></a>
 
-- **Credit artifact semantic-validation coverage:** under accepted
-  [ADR 0047](architecture/0047-credit-factor-wire-and-validation-contract.md),
-  audit each consumer's preconditions so validation applies to the current
-  artifact before financial use and after relevant mutation. The
-  [validator](../../finstack-quant/factor/src/credit/hierarchy/model.rs) does not
-  inspect `diagnostics.fold_ups`; the
-  [decomposition consumer](../../finstack-quant/factor/src/credit/decomposition.rs)
-  checks an out-of-range fold-up level later. Reconcile
-  [FACTOR-019](financial/factor/credit-artifacts.md) by deriving the matching
-  view from the calibrated issuer table. Use stored systematic covariance and
-  validated issuer residual variance. Check the calibration window and anchor,
-  ordered axes, issuer tags and loadings, operative folds, residual state, and
-  supplied histories. Add malformed-artifact and post-mutation evidence.
-  Preserve effective settings, method version, and immutable data and observation
-  calendar identities. Qualify independent replay across hosts separately from
-  schema and canonical-byte checks. Inspected Rust/Python/WASM JSON loaders and the
-  [calibrator](../../finstack-quant/factor/src/credit/calibration/calibrator.rs)
-  call semantic validation, but that does not prove every invariant or consumer
-  is covered. Verify ordinary `from_json` separately from `from_slice_strict`'s
-  resource limits and structured diagnostics; host semantic validation does
-  not imply the bounded loading contract. Verify missing/malformed/unsupported
-  markers, closed roots, discarded unknown diagnostic keys, known-field
-  preservation, deterministic schema generation and coordinated host behavior.
-  Carry the remaining guidance work in reconciliation item 6 above.
+- **Credit artifact replay across hosts:** the semantic checks that
+  [ADR 0047](architecture/0047-credit-factor-wire-and-validation-contract.md)
+  and [FACTOR-019](financial/factor/credit-artifacts.md) require are in the
+  [validator](../../finstack-quant/factor/src/credit/hierarchy/model.rs),
+  `diagnostics.fold_ups` included. Loading, construction and serialization run
+  it, and every consumer runs it on the current state, so an edit after loading
+  is checked before use. The
+  [hierarchy tests](../../finstack-quant/factor/src/credit/hierarchy/tests.rs)
+  cover malformed and edited artifacts. Still open: qualify that Rust, Python
+  and WASM replay one calibrated artifact to the same result, separately from
+  the schema and canonical-byte checks.
 
 <a id="reference-provenance"></a>
 
@@ -614,10 +597,9 @@ is accepted on 2026-11-05 for required typed `schema`, marker rejection during
 deserialization without first-error priority, stable closed-root schema identity,
 explicit open diagnostics and current-state semantic validation. Unknown
 diagnostic keys are discarded; computational `fold_ups` retains its meaning.
-Ordinary and resource-limited loaders retain distinct contracts. Consumer and
-post-mutation validation and fold-up coverage remain in the credit-artifact
-follow-up; remaining guidance work is in reconciliation item 6 above.
-Acceptance does not certify complete validation coverage.
+The resource-limited loader was removed on 2026-12-10. Consumer, post-mutation
+and fold-up validation are implemented; replay across hosts remains in the
+credit-artifact follow-up.
 
 [ADR 0048](project/0048-reference-provenance-and-version-pinning.md)
 is accepted on 2026-11-05 for case-attributable applicable metadata, shared
