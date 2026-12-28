@@ -245,3 +245,15 @@ fn one_factor_gives_the_rolling_beta() {
         assert_close(&name, fit.get_column(&name).unwrap(), &beta, 1e-12);
     }
 }
+
+#[test]
+fn combine_columns_keeps_tiny_shares_and_the_largest_values() {
+    let run = |values: [f64; 2], weights: [f64; 2]| {
+        let columns = values.map(|value| vec![Some(value)]);
+        combine_columns(&columns, Some(&serde_json::json!({ "weights": weights }))).unwrap()
+    };
+    // 1e200 * 1e-200 / 1e200, whose share 1e-400 is below every f64.
+    let tiny = run([0.0, 1e200], [1e200, 1e-200])[0].unwrap();
+    assert!((tiny / 1e-200 - 1.0).abs() < 1e-15, "{tiny}");
+    assert_eq!(run([f64::MAX; 2], [2.0, 3.0]), [Some(f64::MAX)]);
+}

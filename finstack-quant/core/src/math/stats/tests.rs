@@ -1594,6 +1594,24 @@ fn ewma_correlation_is_scale_free_and_stays_within_one() {
         assert_eq!(run(&scaled, 0.5), Some(plain));
     }
 
+    // On the smallest positive binary64 values.
+    let least = f64::from_bits(1);
+    let few = [(0.0, 0.0), (2.0, 2.0), (4.0, 2.0)];
+    let subnormal = few.map(|(x, y)| (x * least, y * least));
+    assert_eq!(run(&subnormal, 0.5), run(&few, 0.5));
+
+    // Steps of one unit in the last place of the level.
+    let high = [0.0, 1.0, 2.0, 3.0].map(|step| (1e16 + 2.0 * step, step));
+    let rho = run(&high, 0.5).unwrap();
+    assert!((rho - 1.0).abs() < 1e-15, "{rho}");
+
+    // A bad first print fades, and the later data keep their precision.
+    let mut faded = vec![(1e16, 0.0)];
+    faded.extend((0..400).map(|i| pairs[i % 4]));
+    let clean = (0..400).map(|i| pairs[i % 4]).collect::<Vec<_>>();
+    let gap = run(&faded, 0.5).unwrap() - run(&clean, 0.5).unwrap();
+    assert!(gap.abs() < 1e-14, "{gap}");
+
     for slope in [0.3, -0.3] {
         let line = std::array::from_fn::<_, 200, _>(|i| {
             let x = f64::from((i as u32 * 37) % 101) * 0.1;

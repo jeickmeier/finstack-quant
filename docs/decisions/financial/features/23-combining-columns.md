@@ -19,13 +19,13 @@ For values 1, 0.5 and −2 with weights 0.4, 0.4 and −0.2 the average is 1. Wi
 
 ## Evaluation
 
-Each present weight is divided by the largest present size and then by the sum of those ratios, so neither the weights nor their sum leaves the finite range. Core's `scaled_dot` adds the products with compensation. Two values of 1.7e308 average to 1.7e308 although their sum cannot be represented. The largest gap found to the exact weighted mean was 4e−16, at about 3% of its cost.
+Each present weight is divided by the largest present size and then by the sum of those ratios, so neither the weights nor their sum leaves the finite range. Core's `scaled_dot` adds the products with compensation. Two values of 1.7e308 average to 1.7e308 although their sum cannot be represented. A share below the normal range, or a sum that rounding pushes past the finite range, is recomputed from the original weights with core's exact `WeightedTotals`. The largest gap found to the exact weighted mean was 4e−16, at about 3% of its cost.
 
 ## Alternatives
 
 - **Divide by all weights, present or not.** A missing score would then count as zero, which moves the row towards the middle without saying so.
 - **Divide by the signed sum.** Undefined for a long-short pair of scores, and it changes the sign of the result when the negative weights dominate.
-- **Core's exact weighted mean.** Same result to rounding at about 38 times the cost.
+- **Core's exact weighted mean.** Same result to rounding at about 38 times the cost, so it is kept for the rows that need it.
 - **`CompiledExpr` in core.** It evaluates a weighted sum over named columns, but a gap in one column makes the row missing, and it has no divisor over the present weights.
 
 ## Evidence

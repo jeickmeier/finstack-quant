@@ -126,6 +126,7 @@ pub fn combine_columns(
     let mut output = vec![None; n_rows];
     let mut row_weights = Vec::with_capacity(used.len());
     let mut row_values = Vec::with_capacity(used.len());
+    let mut shares = Vec::with_capacity(used.len());
     for (row, cell) in output.iter_mut().enumerate() {
         row_weights.clear();
         row_values.clear();
@@ -141,10 +142,21 @@ pub fn combine_columns(
         // Dividing by the largest first keeps the sum of any finite weights finite.
         let largest = row_weights.iter().fold(0.0_f64, |max, w| max.max(w.abs()));
         let gross: f64 = row_weights.iter().map(|w| (w / largest).abs()).sum();
-        for weight in &mut row_weights {
-            *weight = *weight / largest / gross;
-        }
-        *cell = Some(at_row(row, scaled_dot(&row_weights, &row_values))?);
+        shares.clear();
+        shares.extend(row_weights.iter().map(|weight| weight / largest / gross));
+        let exact = || {
+            let pairs = row_values.iter().zip(&row_weights);
+            exact::WeightedTotals::new(pairs.map(|(x, w)| (x * w.signum(), w.abs())).collect())?
+                .mean(None)
+        };
+        // A share too small for full precision, or shares that round to a sum
+        // above one on values at the end of the range, need the exact mean.
+        let mean = if shares.iter().any(|share| share.abs() < f64::MIN_POSITIVE) {
+            exact()
+        } else {
+            scaled_dot(&shares, &row_values).or_else(|_| exact())
+        };
+        *cell = Some(at_row(row, mean)?);
     }
     validate_output(&output)?;
     Ok(output)
@@ -450,7 +462,8 @@ fn ewma_corr(
 /// * `intercept`, unless `fit_intercept` is `false`;
 /// * `beta_<name>` for each factor, in the order given;
 /// * `r_squared`, about the mean, or about zero without an intercept. It is
-///   missing when the window's values do not vary;
+///   missing when the window's values do not vary, or without an intercept
+///   when they are all zero;
 /// * `residual`, the row's own value less its fitted value. The row is part of
 ///   its own fit.
 ///

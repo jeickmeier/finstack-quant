@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import polars as pl
+import pyarrow as pa
 import pytest
 
 from finstack_quant import econ, features
@@ -138,3 +139,16 @@ def test_rolling_regression_takes_a_dict_or_any_table() -> None:
         features.rolling_regression(case["values"], list(named.values()), *rest)
     with pytest.raises(TypeError, match="factors names must be str"):
         features.rolling_regression(case["values"], {1: case["values"]}, *rest)
+
+
+def test_tables_are_read_by_position() -> None:
+    rows = [[1.0, 2.0], [3.0, 4.0]]
+    repeated = pa.table([[1.0, 3.0], [2.0, 4.0]], names=["x", "x"])
+    for table in (pd.DataFrame(rows), pd.DataFrame(rows, columns=["x", "x"]), repeated):
+        assert features.combine_columns(table) == [1.5, 3.5]
+
+    keys = (["A", "A"], ["1", "2"])
+    with pytest.raises(ValueError, match="x"):
+        features.rolling_regression([1.0, 2.0], repeated, *keys)
+    with pytest.raises(TypeError, match="factors names must be str"):
+        features.rolling_regression([1.0, 2.0], pd.DataFrame(rows), *keys)

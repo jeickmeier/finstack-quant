@@ -47,6 +47,7 @@ function compare(actual, target, tolerance) {
   target.forEach((expected, row) => {
     if (expected === null) assert.equal(actual[row], null);
     else {
+      assert.equal(typeof actual[row], 'number', `row ${row}`);
       const gap = Math.abs(actual[row] - expected);
       assert.ok(gap <= tolerance * Math.max(1, Math.abs(expected)), `row ${row}: ${actual[row]}`);
     }
@@ -70,3 +71,20 @@ for (const item of reference.cases) {
     target.forEach((column, at) => compare(actual[at].values, column.values, tolerance));
   });
 }
+
+test('rolling regression reads a non-finite factor value as missing', () => {
+  const run = (values, column = {}) =>
+    features.rollingRegression(
+      [1, 2, 5],
+      [{ name: 'x', values, ...column }],
+      ['A', 'A', 'A'],
+      ['1', '2', '3'],
+      { window: 3, min_periods: 2 }
+    );
+  const fit = run([0, null, 2]);
+  compare([fit.columns[1].values[2]], [2], reference.tolerance.rolling_regression);
+  assert.deepEqual(run([0, NaN, 2]), fit);
+  assert.deepEqual(run(new Float64Array([0, Infinity, 2])), fit);
+  assert.throws(() => run([0, 1, 2], { unit: 'bp' }), TypeError);
+  assert.throws(() => run([0, 1, 2], { name: 1 }), TypeError);
+});

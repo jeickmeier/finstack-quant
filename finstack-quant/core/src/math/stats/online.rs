@@ -4,6 +4,7 @@ use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
 use crate::math::special_functions::student_t_inv_cdf;
+use crate::math::summation::two_sum;
 
 /// Precompute `(2^exp, 2^-exp)` when both lie in the normal `f64` range
 /// `[-1022, 1022]`; otherwise return `(0.0, 0.0)` so updates take the slow path.
@@ -880,6 +881,15 @@ impl OnlineCovariance {
     }
 }
 
+fn validate_ewma_alpha(alpha: f64) -> crate::Result<()> {
+    if !(alpha > 0.0 && alpha <= 1.0) {
+        return Err(crate::Error::Validation(format!(
+            "EWMA alpha must be finite and in (0, 1], got {alpha}"
+        )));
+    }
+    Ok(())
+}
+
 /// Centered exponentially weighted mean and biased standard deviation state.
 ///
 /// Updates mean and variance in standard-deviation form using `crate::math::elementary::hypot` so
@@ -992,27 +1002,8 @@ impl EwmaMoments {
     /// * Returns [`crate::Error::Validation`] if `alpha` is not in `(0.0, 1.0]`.
     /// * Propagates errors from [`Self::update_with_weights`].
     pub fn update(self, value: f64, alpha: f64) -> crate::Result<Self> {
-        if !(alpha > 0.0 && alpha <= 1.0) {
-            return Err(crate::Error::Validation(format!(
-                "EWMA alpha must be finite and in (0, 1], got {alpha}"
-            )));
-        }
+        validate_ewma_alpha(alpha)?;
         self.update_with_weights(value, 1.0 - alpha, alpha)
-    }
-
-    /// Shares of the deviation of `next`, the state after `value`, that come
-    /// from this state and from `value`. They are the sides of a right triangle
-    /// of hypotenuse one, or both zero while the series is constant.
-    fn deviation_shares(&self, next: &Self, value: f64, alpha: f64) -> (f64, f64) {
-        if next.std_dev == 0.0 {
-            return (0.0, 0.0);
-        }
-        let retained = (1.0 - alpha).sqrt();
-        let cross = retained * alpha.sqrt();
-        (
-            retained * self.std_dev / next.std_dev,
-            (cross * value - cross * self.mean) / next.std_dev,
-        )
     }
 
     /// Current exponentially weighted mean.
@@ -1086,14 +1077,90 @@ impl EwmaMoments {
     }
 }
 
+/// One side of an [`EwmaCorrelation`], in units of `2^exp`, the scale of the
+/// largest observation so far.
+///
+/// The scale keeps tiny observations clear of underflow and large ones clear of
+/// overflow. `mean + carry` holds the mean to twice the working precision, so a
+/// high level does not swallow small moves around it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EwmaAxis {
+    exp: i32,
+    mean: f64,
+    carry: f64,
+    std_dev: f64,
+}
+
+impl EwmaAxis {
+    /// State before any observation, below the scale of every `f64`.
+    const EMPTY: Self = Self {
+        exp: -1074,
+        mean: 0.0,
+        carry: 0.0,
+        std_dev: 0.0,
+    };
+
+    /// Express the state in the scale that also fits `value`, and `value` in it.
+    fn rescaled(self, value: f64) -> crate::Result<(Self, f64)> {
+        if !value.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if value == 0.0 {
+            return Ok((self, 0.0));
+        }
+        let exp = self.exp.max(frexp_exp(value));
+        let shift = self.exp - exp;
+        let state = Self {
+            exp,
+            mean: ldexp(self.mean, shift),
+            carry: ldexp(self.carry, shift),
+            std_dev: ldexp(self.std_dev, shift),
+        };
+        Ok((state, ldexp(value, -exp)))
+    }
+
+    fn first(value: f64) -> crate::Result<Self> {
+        let (state, mean) = Self::EMPTY.rescaled(value)?;
+        Ok(Self { mean, ..state })
+    }
+
+    /// The next state, and the shares of its deviation that come from this state
+    /// and from `value`. They are the sides of a right triangle of hypotenuse
+    /// one, or both zero while the series is constant.
+    fn update(self, value: f64, alpha: f64) -> crate::Result<(Self, f64, f64)> {
+        let (state, value) = self.rescaled(value)?;
+        let (gap, rest) = two_sum(value, -state.mean);
+        let gap = gap + (rest - state.carry);
+        let (mean, carry) = two_sum(state.mean, state.carry + alpha * gap);
+        let retained = (1.0 - alpha).sqrt();
+        let kept = retained * state.std_dev;
+        let added = retained * alpha.sqrt() * gap;
+        let std_dev = crate::math::elementary::hypot(kept, added);
+        let next = Self {
+            exp: state.exp,
+            mean,
+            carry,
+            std_dev,
+        };
+        if std_dev == 0.0 {
+            return Ok((next, 0.0, 0.0));
+        }
+        Ok((next, kept / std_dev, added / std_dev))
+    }
+}
+
 /// Exponentially weighted correlation of two series, means removed.
 ///
-/// Keeps both [`EwmaMoments`] and the correlation between them. A covariance
-/// would overflow or vanish at scales where the correlation is well defined.
+/// Keeps the mean and deviation of each side in its own scale, and the
+/// correlation between them. A covariance would overflow or vanish at scales
+/// where the correlation is well defined.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EwmaCorrelation {
-    x: EwmaMoments,
-    y: EwmaMoments,
+    x: EwmaAxis,
+    y: EwmaAxis,
     rho: f64,
 }
 
@@ -1107,11 +1174,12 @@ impl EwmaCorrelation {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`EwmaMoments::first`].
+    /// Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    /// if either observation is `NaN` or infinite.
     pub fn first(x: f64, y: f64) -> crate::Result<Self> {
         Ok(Self {
-            x: EwmaMoments::first(x)?,
-            y: EwmaMoments::first(y)?,
+            x: EwmaAxis::first(x)?,
+            y: EwmaAxis::first(y)?,
             rho: 0.0,
         })
     }
@@ -1126,12 +1194,13 @@ impl EwmaCorrelation {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`EwmaMoments::update`].
+    /// * Returns [`crate::Error::Validation`] if `alpha` is not in `(0.0, 1.0]`.
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   if either observation is `NaN` or infinite.
     pub fn update(self, x: f64, y: f64, alpha: f64) -> crate::Result<Self> {
-        let next_x = self.x.update(x, alpha)?;
-        let next_y = self.y.update(y, alpha)?;
-        let (kept_x, new_x) = self.x.deviation_shares(&next_x, x, alpha);
-        let (kept_y, new_y) = self.y.deviation_shares(&next_y, y, alpha);
+        validate_ewma_alpha(alpha)?;
+        let (next_x, kept_x, new_x) = self.x.update(x, alpha)?;
+        let (next_y, kept_y, new_y) = self.y.update(y, alpha)?;
         let rho = kept_x * kept_y * self.rho + new_x * new_y;
         Ok(Self {
             x: next_x,

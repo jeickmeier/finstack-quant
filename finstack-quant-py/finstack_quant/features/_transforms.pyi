@@ -370,14 +370,17 @@ def transform_timeseries_pairwise(
     params: TransformParams | None = None,
 ) -> list[float | None]:
     """
-    Transform two panel columns per entity with a rolling pairwise operation.
+    Transform two panel columns per entity with a pairwise operation.
 
     Rows are grouped by ``entity`` and sorted by ``order`` within each group.
-    ``order`` is lexicographic; use ISO-8601 for calendar chronology. Each
-    output row uses complete finite pairs within the trailing ``window``
-    rows, including missing rows. ``min_periods <= window`` counts complete
-    pairs; the current row may be missing if enough pairs remain. Neither
-    parameter counts calendar days.
+    ``order`` is lexicographic; use ISO-8601 for calendar chronology. Only
+    complete finite pairs count, and no parameter counts calendar days.
+
+    The rolling operations use the pairs within the trailing ``window`` rows,
+    including missing rows. ``min_periods <= window`` counts complete pairs;
+    the current row may be missing if enough pairs remain. ``"ewma_corr"`` has
+    no window: it uses every pair so far, and a row with a missing side stays
+    ``None``.
 
     Parameters
     ----------
@@ -494,7 +497,8 @@ def rolling_regression(
         given, ``r_squared`` and ``residual``. A beta is in units of ``values``
         per unit of its factor. ``r_squared`` is measured about the mean, or
         about zero without an intercept, and is missing when the window's
-        values do not vary. ``residual`` is the row's own value less its fitted
+        values do not vary, or without an intercept when they are all zero.
+        ``residual`` is the row's own value less its fitted
         value; the row is part of its own fit.
 
     Raises

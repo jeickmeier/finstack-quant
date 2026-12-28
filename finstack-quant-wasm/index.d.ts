@@ -4729,7 +4729,7 @@ export interface FeaturesNamespace {
    * @param entity - Entity identifiers; a window does not cross entities.
    * @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
    * @param params - Optional `window` in rows (default 1), `min_periods` in complete rows (default `window`) and `fit_intercept` (default true); omitted or undefined uses the defaults and explicit null fails.
-   * @returns Columns aligned with `values`: `intercept` (unless `fit_intercept` is false), `beta_<name>` for each factor, `r_squared` (about zero without an intercept, null when the window's values do not vary) and `residual`, the row's own value less its fitted value.
+   * @returns Columns aligned with `values`: `intercept` (unless `fit_intercept` is false), `beta_<name>` for each factor, `r_squared` (about zero without an intercept, null when the window's values do not vary, or without an intercept when they are all zero) and `residual`, the row's own value less its fitted value.
    */
   readonly rollingRegression: typeof wasm.rollingRegression;
   /**
