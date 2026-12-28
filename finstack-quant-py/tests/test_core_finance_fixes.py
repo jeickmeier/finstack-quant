@@ -131,7 +131,7 @@ def test_calendar_history_and_exact_coverage() -> None:
     bse = HolidayCalendar("bse")
     assert bse.metadata is not None
     assert bse.metadata.supported_periods == bse.supported_periods
-    assert bse.supported_periods[0] == ("2005-07-27", "2005-07-29", "published")
+    assert bse.supported_periods[3] == ("2015-01-01", "2026-12-31", "published")
     assert bse.metadata.purpose == "exchange_trading"
     with pytest.raises(ValueError, match="2005-07-30"):
         bse.count_business_days("2005-07-29", "2008-11-27")

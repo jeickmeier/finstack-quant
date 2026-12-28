@@ -649,10 +649,53 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
             }
         }
     }
+    for source in &cal.sources {
+        let pinned = source.url.starts_with("https://")
+            && !source.name.trim().is_empty()
+            && !source.edition.trim().is_empty()
+            && IsoDate::try_from(source.retrieved.clone()).is_ok()
+            && source.sha256.len() == 64
+            && source
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !pinned {
+            return Err(invalid(&format!(
+                "source {} needs a name, edition, https url, ISO retrieval date and lowercase SHA-256",
+                source.url
+            )));
+        }
+    }
+    let published: Vec<&PeriodDef> = cal
+        .supported_periods
+        .iter()
+        .flatten()
+        .filter(|period| matches!(period.basis, Basis::Published))
+        .collect();
+    if !published.is_empty() && cal.sources.is_empty() {
+        return Err(invalid(
+            "published coverage requires pinned primary sources",
+        ));
+    }
     for exception in &cal.exceptions {
         if exception.source.trim().is_empty() || exception.reason.trim().is_empty() {
             return Err(invalid(&format!(
                 "exception {} needs a reason and source",
+                exception.date.0
+            )));
+        }
+        let in_published = published.iter().any(|p| {
+            p.from.is_none_or(|from| exception.date >= from)
+                && p.through.is_none_or(|through| exception.date <= through)
+        });
+        if in_published
+            && !cal
+                .sources
+                .iter()
+                .any(|source| exception.source.contains(&source.url))
+        {
+            return Err(invalid(&format!(
+                "exception {} in published coverage must cite a pinned source url",
                 exception.date.0
             )));
         }

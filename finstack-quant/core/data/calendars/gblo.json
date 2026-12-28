@@ -3,7 +3,11 @@
   "name": "United Kingdom (London) Holiday Calendar",
   "purpose": "banking_centre",
   "ignore_weekends": false,
-  "notes": "London bank holidays in England and Wales. Reviewed statutory changes, parliamentary records and Gazette proclamations since 1970, including the 1974 New Year and 1978 Early May introductions, jubilee substitutions and VE Day moves. Published GOV.UK years are reconciled against the England and Wales calendar. Other future dates project the recurring rules. https://www.legislation.gov.uk/ukpga/1971/80/schedule/1 and https://commonslibrary.parliament.uk/research-briefings/cbp-11616/",
+  "sources": [
+    { "name": "GOV.UK, Early May bank holiday 2020 will be moved to mark 75th anniversary of VE Day (press release)", "url": "https://www.gov.uk/government/news/2020-may-bank-holiday-will-be-moved-to-mark-75th-anniversary-of-ve-day", "edition": "Press release, published 2019-06-07", "retrieved": "2026-12-28", "sha256": "8675527707b56cbd50016fad48481011c042d708e1cdb65684f8cddd5f00ac2c" },
+    { "name": "GOV.UK, UK bank holidays (England and Wales data feed)", "url": "https://www.gov.uk/bank-holidays.json", "edition": "England and Wales events 2021-01-01 to 2029-12-26", "retrieved": "2026-12-28", "sha256": "d699abfad684b428392302cd9f3fd32f3550ff11ede9e6870954e5ea9046dd2c" }
+  ],
+  "notes": "London bank holidays in England and Wales. Reviewed statutory changes, parliamentary records and Gazette proclamations since 1970, including the 1974 New Year and 1978 Early May introductions, jubilee substitutions and VE Day moves. The 2020 VE Day move and the 2021–2029 GOV.UK England and Wales calendar are pinned. Other future dates project the recurring rules. https://www.legislation.gov.uk/ukpga/1971/80/schedule/1 and https://commonslibrary.parliament.uk/research-briefings/cbp-11616/",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "next_monday", "from_year": 1974 },
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sat_tue_if_sun" },
@@ -29,13 +33,13 @@
     { "date": "2012-05-28", "status": "open", "reason": "Bank holiday moved to another date", "source": "https://www.gov.uk/bank-holidays" },
     { "date": "2012-06-04", "status": "closed", "reason": "Spring Bank Holiday (moved for Diamond Jubilee)", "source": "https://www.gov.uk/bank-holidays" },
     { "date": "2012-06-05", "status": "closed", "reason": "Queen's Diamond Jubilee", "source": "https://www.gov.uk/bank-holidays" },
-    { "date": "2020-05-04", "status": "open", "reason": "Bank holiday moved to another date", "source": "https://commonslibrary.parliament.uk/research-briefings/cbp-11616/" },
-    { "date": "2020-05-08", "status": "closed", "reason": "Early May Bank Holiday (moved for VE Day 75th anniversary)", "source": "https://commonslibrary.parliament.uk/research-briefings/cbp-11616/" },
-    { "date": "2022-05-30", "status": "open", "reason": "Bank holiday moved to another date", "source": "https://www.gov.uk/bank-holidays" },
-    { "date": "2022-06-02", "status": "closed", "reason": "Spring Bank Holiday (moved for Platinum Jubilee)", "source": "https://www.gov.uk/bank-holidays" },
-    { "date": "2022-06-03", "status": "closed", "reason": "Queen's Platinum Jubilee", "source": "https://www.gov.uk/bank-holidays" },
-    { "date": "2022-09-19", "status": "closed", "reason": "State Funeral of Queen Elizabeth II", "source": "https://www.gov.uk/bank-holidays" },
-    { "date": "2023-05-08", "status": "closed", "reason": "Coronation of King Charles III", "source": "https://www.gov.uk/bank-holidays" }
+    { "date": "2020-05-04", "status": "open", "reason": "Bank holiday moved to another date", "source": "GOV.UK press release 2019-06-07: https://www.gov.uk/government/news/2020-may-bank-holiday-will-be-moved-to-mark-75th-anniversary-of-ve-day" },
+    { "date": "2020-05-08", "status": "closed", "reason": "Early May Bank Holiday (moved for VE Day 75th anniversary)", "source": "GOV.UK press release 2019-06-07: https://www.gov.uk/government/news/2020-may-bank-holiday-will-be-moved-to-mark-75th-anniversary-of-ve-day" },
+    { "date": "2022-05-30", "status": "open", "reason": "Bank holiday moved to another date", "source": "GOV.UK bank holidays: https://www.gov.uk/bank-holidays.json" },
+    { "date": "2022-06-02", "status": "closed", "reason": "Spring Bank Holiday (moved for Platinum Jubilee)", "source": "GOV.UK bank holidays: https://www.gov.uk/bank-holidays.json" },
+    { "date": "2022-06-03", "status": "closed", "reason": "Queen's Platinum Jubilee", "source": "GOV.UK bank holidays: https://www.gov.uk/bank-holidays.json" },
+    { "date": "2022-09-19", "status": "closed", "reason": "State Funeral of Queen Elizabeth II", "source": "GOV.UK bank holidays: https://www.gov.uk/bank-holidays.json" },
+    { "date": "2023-05-08", "status": "closed", "reason": "Coronation of King Charles III", "source": "GOV.UK bank holidays: https://www.gov.uk/bank-holidays.json" }
   ],
   "supported_periods": [
     { "from": "1970-01-01", "basis": "recurring_rule" }

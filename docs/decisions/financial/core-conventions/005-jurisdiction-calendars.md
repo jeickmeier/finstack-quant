@@ -15,6 +15,23 @@ The accepted purposes and the 28-definition selection appendix below preserve th
 
 `weekday-me` joins `weekends_only` as a date convention that belongs to no market. It is open on every weekday except December 25 and January 1, and on the last calendar day of every month even when that is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday. It covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json) · [Engine rule](004-holiday-engine.md#implementation-update-2026-12-23)
 
+## Implementation update, 2026-12-28
+
+Primary sources are pinned for 2015 onward. Each source records its edition, retrieval date and SHA-256 ([engine clause 11](004-holiday-engine.md#implementation-update-2026-12-28)). A year stays `published` only when the authority's own notices confirm every closure and open session in it:
+
+| Calendar | `published` | Earlier years | Pinned authority |
+| --- | --- | --- | --- |
+| `sse` | 2015–2026 | `secondary` | SSE annual and amendment notices |
+| `nse` | 2015–2026 | `recurring_rule` from 2000 | NSE circulars |
+| `bse` | 2015–2026 | `recurring_rule` (2005, 2008 and 2011–2014) | BSE notices |
+| `sifma` | 2015–2027 | `recurring_rule` from 1996 | SIFMA holiday recommendations and archive |
+| `sgsi` | 2015–2027 | `secondary` | MOM, Statutes Online, ELD and data.gov.sg |
+| `ficc_gsd` | 2023-04 and 2023-12-28 to 2026 | `secondary` (2001, 2012, 2016, 2019) | DTCC important notices |
+
+No primary notice changed a date or status. Rows that cited secondary sites were repointed to the authority's notice. Two conflicts remain recorded in the data. SIFMA's 2018 historical list shows Good Friday 2015 as a full close, while its dated 2015 press release and archive show an early close; the data follows the press release. SIFMA's 2024 Good Friday recommendation was a full close, which the rule already produces.
+
+The rule-based calendars keep their bases and now pin the sources for their 2015+ dated exceptions: `asx`, `eurex`, `gblo`, `hkex`, `hkhk`, `jpx`, `nyse`, `nzau` and `sofr`. `nyse`'s two pinned notices are NYSE Regulation notices for its options markets, because the exchange's equity-market releases were not retrievable from its own domain. `nzau`'s Matariki dates for 2028–2052 still cite the Act without a pinned copy. `target2`, `tsx` and `usny` have no dated exceptions from 2015.
+
 ## Implementation update, 2026-12-27
 
 The purpose in the matrix below is now part of each calendar's metadata in Rust, Python and WASM. The labels are:
@@ -29,7 +46,7 @@ The purpose in the matrix below is now part of each calendar's metadata in Rust,
 | `holiday_labels` | `nerc` |
 | `date_convention` | `weekday-me`, `weekends_only` |
 
-Each coverage period records whether its dates are `published`, `recurring_rule` or `projected` ([engine clause 8](004-holiday-engine.md#implementation-update-2026-12-27)). The `published` calendars are `bse`, `ficc_gsd`, `nse`, `sgsi`, `sifma` and `sse`; the rest are rule-based, with the projected Japanese and Hong Kong ranges split out. The `nerc` row's label-only permission is now enforced by purpose rather than by an ID check in commodity forwards: every business-day roll, business-day addition or joint calendar that names `nerc` is rejected.
+Each coverage period records whether its dates are `published`, `recurring_rule`, `secondary` or `projected` ([engine clause 8](004-holiday-engine.md#implementation-update-2026-12-27)). The `published` calendars are `bse`, `ficc_gsd`, `nse`, `sgsi`, `sifma` and `sse`; the rest are rule-based, with the projected Japanese and Hong Kong ranges split out. The `nerc` row's label-only permission is now enforced by purpose rather than by an ID check in commodity forwards: every business-day roll, business-day addition or joint calendar that names `nerc` is rejected.
 
 ## Accepted decision: jurisdiction calendar purposes and coverage
 

@@ -3,7 +3,11 @@
   "name": "USD SOFR Fixing and Value-Date Calendar",
   "purpose": "reference_rate",
   "ignore_weekends": false,
-  "notes": "SOFR value dates start on April 2, 2018. Checked the New York Fed fixing series through December 3, 2026 and its repo-market notices. The repo market observed the Good Friday early trading close on April 3 and the full July 3 trading closure as holidays in 2026. Future dates project the recurring rules, subject to New York Fed notices. https://www.newyorkfed.org/markets/reference-rates/sofr-averages-and-index and https://fred.stlouisfed.org/series/SOFR and https://www.newyorkfed.org/markets/opolicy/operating_policy_260312a and https://www.newyorkfed.org/markets/opolicy/operating_policy_260618a",
+  "sources": [
+    { "name": "Federal Reserve Bank of New York, Statement Regarding the Publication of Reference Rates on Wednesday, December 5, 2018", "url": "https://www.newyorkfed.org/markets/opolicy/operating_policy_181204", "edition": "Statement, 2018-12-04", "retrieved": "2026-12-28", "sha256": "e4424210cdc7a6aa27a9fb9a0f5ff4066e5625161fc50d8c411cbce3cd03674d" },
+    { "name": "Federal Reserve Bank of New York, Statement Regarding the Publication of Reference Rates on Thursday, January 9, 2025", "url": "https://www.newyorkfed.org/markets/opolicy/operating_policy_250102", "edition": "Statement, 2025-01-02", "retrieved": "2026-12-28", "sha256": "08a65f65546d140750ebd0f7b3eb7aed403e4cfb9a48b5e43e26edaeedffe2b6" }
+  ],
+  "notes": "SOFR value dates start on April 2, 2018. Checked the New York Fed fixing series through December 3, 2026 and its repo-market notices. The repo market observed the Good Friday early trading close on April 3 and the full July 3 trading closure as holidays in 2026. The 2018 closure and the 2025 open value date are confirmed by pinned New York Fed statements. Future dates project the recurring rules, subject to New York Fed notices. https://www.newyorkfed.org/markets/reference-rates/sofr-averages-and-index and https://fred.stlouisfed.org/series/SOFR and https://www.newyorkfed.org/markets/opolicy/operating_policy_260312a and https://www.newyorkfed.org/markets/opolicy/operating_policy_260618a",
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sun" },
     { "type": "nth_weekday", "name": "Martin Luther King Jr. Day", "n": 3, "weekday": "monday", "month": "january" },
@@ -22,7 +26,7 @@
     { "from": "2018-04-02", "basis": "recurring_rule" }
   ],
   "exceptions": [
-    { "date": "2018-12-05", "status": "closed", "reason": "Treasury repo market closed for President George H. W. Bush’s funeral", "source": "https://www.newyorkfed.org/markets/opolicy/operating_policy_181204" },
-    { "date": "2025-01-09", "status": "open", "reason": "Treasury repo value date during national mourning for President Jimmy Carter", "source": "https://www.newyorkfed.org/markets/opolicy/operating_policy_250102" }
+    { "date": "2018-12-05", "status": "closed", "reason": "Treasury repo market closed for President George H. W. Bush’s funeral", "source": "New York Fed statement 2018-12-04: https://www.newyorkfed.org/markets/opolicy/operating_policy_181204" },
+    { "date": "2025-01-09", "status": "open", "reason": "Treasury repo value date during national mourning for President Jimmy Carter", "source": "New York Fed statement 2025-01-02: https://www.newyorkfed.org/markets/opolicy/operating_policy_250102" }
   ]
 }

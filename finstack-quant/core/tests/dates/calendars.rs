@@ -1885,27 +1885,55 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
             .is_err()
     );
 
-    let published = |from, through| CalendarPeriod {
+    let period = |from, through, basis| CalendarPeriod {
         from: Some(from),
         through: Some(through),
-        basis: Some(CoverageBasis::Published),
+        basis: Some(basis),
     };
     assert_eq!(
         by_id("nse").supported_periods(),
-        &[published(make_date(2000, 1, 1), make_date(2026, 12, 31))]
+        &[
+            period(
+                make_date(2000, 1, 1),
+                make_date(2014, 12, 31),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2015, 1, 1),
+                make_date(2026, 12, 31),
+                CoverageBasis::Published
+            ),
+        ]
     );
     let bse = by_id("bse");
     let metadata = serde_json::to_value(bse.metadata().unwrap()).unwrap();
     assert_eq!(
-        metadata["supported_periods"][0],
-        serde_json::json!({"from": "2005-07-27", "through": "2005-07-29", "basis": "published"})
+        metadata["supported_periods"][3],
+        serde_json::json!({"from": "2015-01-01", "through": "2026-12-31", "basis": "published"})
     );
     assert_eq!(
         bse.supported_periods(),
         &[
-            published(make_date(2005, 7, 27), make_date(2005, 7, 29)),
-            published(make_date(2008, 11, 26), make_date(2008, 11, 28)),
-            published(make_date(2011, 1, 1), make_date(2026, 12, 31)),
+            period(
+                make_date(2005, 7, 27),
+                make_date(2005, 7, 29),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2008, 11, 26),
+                make_date(2008, 11, 28),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2011, 1, 1),
+                make_date(2014, 12, 31),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2015, 1, 1),
+                make_date(2026, 12, 31),
+                CoverageBasis::Published
+            ),
         ]
     );
     assert!(
@@ -1934,7 +1962,8 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         joint.supported_periods(),
         by_id("sgsi+nyse").supported_periods()
     );
-    // Same ranges as SGSI, but the joint records NYSE's weaker rule-based basis.
+    // Same ranges as SGSI; each records the weaker basis: SGSI's secondary
+    // years before 2015, NYSE's rule-based basis over SGSI's published years.
     let ranges = |periods: &[CalendarPeriod]| {
         periods
             .iter()
@@ -1945,7 +1974,13 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         ranges(joint.supported_periods()),
         ranges(sgsi.supported_periods())
             .into_iter()
-            .map(|(from, through, _)| (from, through, Some(CoverageBasis::RecurringRule)))
+            .map(|(from, through, basis)| {
+                let joint = match basis {
+                    Some(CoverageBasis::Published) => CoverageBasis::RecurringRule,
+                    _ => CoverageBasis::Secondary,
+                };
+                (from, through, Some(joint))
+            })
             .collect::<Vec<_>>()
     );
     assert!(joint.is_business_day(boundary).is_err());

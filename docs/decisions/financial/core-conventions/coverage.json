@@ -122,7 +122,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Parses financial holiday definitions, applies missing-field defaults/effective wrappers, emits ordered calendars and case-insensitive registry; inspected entire generator.",
-      "sha256": "2d49e7d6a960d6e11bdf1e8c34767ccedafd26f47b9cdbc4fdd48017e9dd2f10"
+      "sha256": "9dfa2a475063d2d24cf2649a7e93ca2da372e395cf21d61a62c03ba5abe197bb"
     },
     {
       "path": "finstack-quant/core/src/cashflow/discounting.rs",

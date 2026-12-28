@@ -3,13 +3,31 @@
   "name": "Shanghai Stock Exchange (SSE) Holidays",
   "purpose": "exchange_trading",
   "ignore_weekends": false,
+  "sources": [
+    { "name": "上海证券交易所, 关于上海证券交易所2015年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/list/c/c_20160104_3979217.shtml", "edition": "上证公告〔2014〕15号, 2014-12-24", "retrieved": "2026-12-28", "sha256": "4dec8388c16a798fdbdd69fd1654f3510e87f9058ed1271861a3aa16f2712946" },
+    { "name": "上海证券交易所, 关于中国人民抗日战争暨世界反法西斯战争胜利70周年纪念日休市安排的公告", "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/list/c/c_20160104_3979337.shtml", "edition": "上证公告〔2015〕22号, 2015-07-21", "retrieved": "2026-12-28", "sha256": "5b246a1cdd8fe43bd8dba7de9b3038f7218710445c7e4d57ce7ede55a8a76817" },
+    { "name": "上海证券交易所, 关于上海证券交易所2016年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20151224_4027676.shtml", "edition": "上证公告〔2015〕36号, 2015-12-24", "retrieved": "2026-12-28", "sha256": "9e20e5712ee6f5d73febb67c82b130dad1ac85bcb648012db2cdbf524b68bc1c" },
+    { "name": "上海证券交易所, 关于上海证券交易所2017年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20161222_4218613.shtml", "edition": "上证公告〔2016〕25号, 2016-12-22", "retrieved": "2026-12-28", "sha256": "49621fa0d8f548860da7d4d44c910bc7027fae8bef6d2e0fdb966e6361136ecb" },
+    { "name": "上海证券交易所, 关于上海证券交易所2018年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20171222_4438363.shtml", "edition": "上证公告〔2017〕26号, 2017-12-22", "retrieved": "2026-12-28", "sha256": "79c7bf9f9018f3a55d9eeab27b71aa67d25add7356b8da14744c3642195f3d66" },
+    { "name": "上海证券交易所, 关于上海证券交易所2019年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20181220_4696473.shtml", "edition": "上证公告〔2018〕39号, 2018-12-20", "retrieved": "2026-12-28", "sha256": "cfa6a5439d6b311f29c630501c5d070117c918b7f6ee40549b6dbdd60bf20421" },
+    { "name": "上海证券交易所, 关于调整2019年劳动节休市安排的公告", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20190418_4771364.shtml", "edition": "上证公告〔2019〕20号, 2019-04-18", "retrieved": "2026-12-28", "sha256": "aa38305cb0b548b66c4c65e3c083ac63ed141b975d60c9a118263156b7644c78" },
+    { "name": "上海证券交易所, 关于上海证券交易所2020年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20191220_4969627.shtml", "edition": "上证公告〔2019〕65号, 2019-12-20", "retrieved": "2026-12-28", "sha256": "2aa9e3dd19dd9620a1ddb914a40918c2b3e386ad1ed71baee9af29c2b952c145" },
+    { "name": "上海证券交易所, 关于调整2020年春节休市相关安排的公告", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20200127_4991582.shtml", "edition": "上证公告〔2020〕6号, 2020-01-27", "retrieved": "2026-12-28", "sha256": "69b5f9566646522d4e18d61d87d1c0bca4924389f4d7655fd3ba3ba0fd667497" },
+    { "name": "上海证券交易所, 关于上海证券交易所2021年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20201224_5286949.shtml", "edition": "上证公告〔2020〕48号, 2020-12-24", "retrieved": "2026-12-28", "sha256": "142fdb7279cf75ee7daaa31170f916cddc02cc1443f2a211267369542c713719" },
+    { "name": "上海证券交易所, 关于上海证券交易所2022年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20211220_5662606.shtml", "edition": "上证公告〔2021〕37号, 2021-12-20", "retrieved": "2026-12-28", "sha256": "0c2c008e7710e3407bce759992296d01fe695cf096ac2e040e26839470d83583" },
+    { "name": "上海证券交易所, 关于上海证券交易所2023年全年休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20221227_5714458.shtml", "edition": "上证公告〔2022〕51号, 2022-12-27", "retrieved": "2026-12-28", "sha256": "d5edc43be819458c9b4fbf934ea429dc9cc920d3afad91559a32978b95df77d1" },
+    { "name": "上海证券交易所, 关于上海证券交易所2024年部分节假日休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20231226_5733939.shtml", "edition": "上证公告〔2023〕47号, 2023-12-26", "retrieved": "2026-12-28", "sha256": "168656590f8d3ada12dfbf117cd318b05effacfc951520128f55cdd65e8c6f41" },
+    { "name": "上海证券交易所, 关于上海证券交易所2025年部分节假日休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20241223_10767108.shtml", "edition": "上证公告〔2024〕38号, 2024-12-23", "retrieved": "2026-12-28", "sha256": "6072f2e84520929552b238c63addfad48659ce42ba506bf3901503c59ccde97e" },
+    { "name": "上海证券交易所, 关于上海证券交易所2026年部分节假日休市安排的通知", "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml", "edition": "上证公告〔2025〕45号, 2025-12-22", "retrieved": "2026-12-28", "sha256": "8adf4e5e2c283c886c169bc95f89b23a25c82f8e74bb94520d7e308a5723959d" }
+  ],
   "supported_periods": [
-    {"from": "1990-12-19", "through": "1990-12-19", "basis": "published"},
-    {"from": "1999-12-31", "through": "2000-01-04", "basis": "published"},
-    {"from": "2000-01-31", "through": "2000-02-14", "basis": "published"},
-    {"from": "2000-12-29", "through": "2001-01-02", "basis": "published"},
-    {"from": "2001-04-28", "through": "2001-05-08", "basis": "published"},
-    {"from": "2001-12-31", "through": "2026-12-31", "basis": "published"}
+    {"from": "1990-12-19", "through": "1990-12-19", "basis": "secondary"},
+    {"from": "1999-12-31", "through": "2000-01-04", "basis": "secondary"},
+    {"from": "2000-01-31", "through": "2000-02-14", "basis": "secondary"},
+    {"from": "2000-12-29", "through": "2001-01-02", "basis": "secondary"},
+    {"from": "2001-04-28", "through": "2001-05-08", "basis": "secondary"},
+    {"from": "2001-12-31", "through": "2014-12-31", "basis": "secondary"},
+    {"from": "2015-01-01", "through": "2026-12-31", "basis": "published"}
   ],
   "rules": [],
   "exceptions": [
@@ -691,5 +709,5 @@
     {"date": "2026-10-06", "status": "closed", "reason": "National Day", "source": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml"},
     {"date": "2026-10-07", "status": "closed", "reason": "National Day", "source": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml"}
   ],
-  "notes": "Shanghai cash-equity sessions. SSE records its first session on December 19, 1990 (https://english.sse.com.cn/aboutsse/milestone/). The intervening historical period lacks a complete set of verified SSE closure and amendment notices. The exchange’s 2002 New Year notice expressly identifies December 31, 2001 as a normal session. Exchange-published schedules for the continuous period are cited on individual closure dates. Older notices are republished from the exchange. Weekends are closed even when government offices work a compensating weekend. Two secondary session compilations (exchange_calendars eb6e13d, QUANTAXIS 232aa7a) were cross-checked. Neither establishes official early coverage. The final supported day is the end of the last published annual notice."
+  "notes": "Shanghai cash-equity sessions. SSE records its first session on December 19, 1990 (https://english.sse.com.cn/aboutsse/milestone/). Closures for 2015 through 2026 are published from the exchange's own annual and amendment notices pinned in sources. Closures before 2015, including the isolated 1990-2001 periods, rely on secondary reports and republished notices cited on each date; the exchange's 2002 New Year notice identifies December 31, 2001 as a normal session. Weekends are closed even when government offices work a compensating weekend. The final supported day is the end of the last published annual notice."
 }

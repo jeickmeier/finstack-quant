@@ -117,9 +117,9 @@ test('calendar history and exact joint coverage reach the facade', () => {
     assert.equal(nyse.countBusinessDays(sept(10), sept(18)), 2);
     assert.equal(core.adjust(sept(11), 'following', 'nyse'), sept(17));
     assert.deepEqual(bse.metadata.supported_periods, bse.supportedPeriods);
-    assert.deepEqual(bse.supportedPeriods[0], {
-      from: '2005-07-27',
-      through: '2005-07-29',
+    assert.deepEqual(bse.supportedPeriods[3], {
+      from: '2015-01-01',
+      through: '2026-12-31',
       basis: 'published',
     });
     assert.equal(bse.metadata.purpose, 'exchange_trading');

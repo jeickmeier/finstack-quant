@@ -19,6 +19,10 @@ Clauses 8, 9 and 10 are amended. The year cache has no year limits of its own: i
 
 Clause 1 is amended for one convention. A definition can set `open_month_ends`, which keeps the last calendar day of every month open when it falls on a Saturday or Sunday. Holiday rules and dated closures still close such a day. Only `weekday-me` sets it. Like `weekends_only`, that calendar is a date convention rather than a market, so it covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json)
 
+## Implementation update, 2026-12-28
+
+Clause 11 is implemented for source pinning. Each entry in a calendar's `sources` needs a name, edition, `https` URL, ISO retrieval date and lowercase SHA-256 of the retrieved bytes. A calendar with any `published` period must pin at least one source. Each dated exception inside a `published` period must cite one of the pinned URLs. The build fails otherwise. Secondary and rule-based periods may still cite unpinned references. [Generator](../../../../finstack-quant/core/build/generate_calendars.rs)
+
 ## Implementation update, 2026-12-27
 
 Clause 8 is implemented for purpose and evidence basis. Every built-in definition must name its purpose, and every coverage period must name its basis. The build fails when either is missing. From strongest to weakest evidence, the four bases are:
