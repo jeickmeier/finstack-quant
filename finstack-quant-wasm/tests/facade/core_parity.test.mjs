@@ -722,6 +722,12 @@ test('unknown names carry the Rust error kind', () => {
 
 test('arguments of the wrong type are TypeErrors', () => {
   assert.throws(() => core.nextImm('2025-03-20'), kind('invalid_type'));
+  for (const fn of [core.thirdWednesday, core.thirdFriday]) {
+    for (const bad of [3.5, Number.NaN, Number.POSITIVE_INFINITY, true, '3', null]) {
+      assert.throws(() => fn(bad, 2025), kind('invalid_type'));
+      assert.throws(() => fn(3, bad), kind('invalid_type'));
+    }
+  }
   assert.throws(() => core.daysSinceEpoch(20089), kind('invalid_type'));
   assert.throws(() => new core.MarketContext().insert({}), kind('invalid_type'));
   assert.throws(() => new core.MarketContext().insertPrice('X', '1'), kind('invalid_type'));

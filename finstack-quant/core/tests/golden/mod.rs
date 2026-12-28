@@ -9,17 +9,22 @@
 //!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
 //! - `daycount_reference_tests`: day counts against QuantLib, the ISDA 30/360
 //!   workbook and cited-formula references
+//! - `business_day_quantlib_tests`: QuantLib parity tests for business-day
+//!   adjustment, offsets and counts
 //! - `calendar_quantlib_tests`: QuantLib parity tests for holiday calendars
 //! - `fx_forward_quantlib_tests`: QuantLib parity tests for FX forward value dates
 //! - `fx_quote_units_tests`: cited-formula tests for FX pips and reciprocals
 //! - `money_decimal_tests`: cited-formula tests for Money/Decimal precision,
 //!   rounding and conversion
+//! - `roll_date_reference_tests`: roll dates against QuantLib and cited CDS/IMM
+//!   lattice definitions
 //! - `schedule_quantlib_tests`: QuantLib parity tests for coupon schedule generation
 //! - `irr_reference_tests`: 60-digit Decimal IRR and XIRR roots
 //! - `rating_reference_tests`: hand-derived rating ladder, alias and scorecard band tables
 //! - `cashflow_quantlib_tests`: QuantLib NPV and ICMA long-coupon parity, and
 //!   high-precision flat discount factors
 
+mod business_day_quantlib_tests;
 mod calendar_quantlib_tests;
 mod cashflow_quantlib_tests;
 mod daycount_reference_tests;
@@ -28,5 +33,6 @@ mod fx_quote_units_tests;
 mod irr_reference_tests;
 mod money_decimal_tests;
 mod rating_reference_tests;
+mod roll_date_reference_tests;
 mod schedule_quantlib_tests;
 mod variance_tests;

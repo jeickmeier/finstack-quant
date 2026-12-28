@@ -358,6 +358,46 @@ mod tests {
     }
 
     #[test]
+    fn closed_member_does_not_hide_an_uncovered_member_in_either_order() {
+        use crate::dates::{BusinessDayConvention, adjust};
+        use time::macros::date;
+
+        static EARLY: [CalendarPeriod; 1] = [CalendarPeriod {
+            from: None,
+            through: Some(date!(2024 - 02 - 01)),
+            basis: None,
+        }];
+        static ALWAYS: [CalendarPeriod; 1] = [CalendarPeriod::UNBOUNDED];
+        let uncovered = Calendar::new(
+            "early",
+            "Early",
+            CalendarPurpose::BankingCentre,
+            false,
+            &[],
+            &EARLY,
+            &[],
+        );
+        let closed = Calendar::new(
+            "always",
+            "Always",
+            CalendarPurpose::BankingCentre,
+            false,
+            &[],
+            &ALWAYS,
+            &[],
+        );
+        // Saturday: `closed` covers it and is shut; `uncovered` has no data.
+        let saturday = date!(2024 - 02 - 10);
+        assert!(!closed.is_business_day(saturday).expect("covered weekend"));
+        for members in [vec![&closed, &uncovered], vec![&uncovered, &closed]] {
+            let joint = CompositeCalendar::try_new(members).expect("overlapping periods");
+            assert!(joint.is_business_day(saturday).is_err());
+            assert!(joint.is_holiday(saturday).is_err());
+            assert!(adjust(saturday, BusinessDayConvention::Following, &joint).is_err());
+        }
+    }
+
+    #[test]
     fn builtin_composite_bitmask_count_matches_scan_across_edge_cases() {
         use crate::dates::calendar::{BSE, JPTO, JPX, NSE};
         use time::macros::date;

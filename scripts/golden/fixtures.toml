@@ -46,6 +46,12 @@ files = [
     "finstack-quant/core/tests/golden/data/rating_reference.json",
 ]
 
+[cited_formula.roll_date_formula_reference]
+script = "scripts/golden/academic/roll_date_formula_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/roll_date_formula.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [
@@ -58,6 +64,12 @@ files = [
     "finstack-quant/models/tests/data/market_data/sabr/beta0_normal_smile.json",
     "finstack-quant/models/tests/data/market_data/sabr/beta1_smile.json",
     "finstack-quant/models/tests/data/market_data/sabr/beta_half_smile.json",
+]
+
+[external_generator.core_business_day_quantlib]
+script = "finstack-quant/core/tests/golden/generate_business_day_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/business_day_quantlib.json",
 ]
 
 [external_generator.core_calendar_quantlib]
@@ -95,6 +107,12 @@ files = [
 script = "finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py"
 files = [
     "finstack-quant/core/tests/golden/data/fx_forward_quantlib.json",
+]
+
+[external_generator.core_roll_date_quantlib]
+script = "finstack-quant/core/tests/golden/generate_roll_date_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/roll_date_quantlib.json",
 ]
 
 [external_generator.core_schedule_quantlib]

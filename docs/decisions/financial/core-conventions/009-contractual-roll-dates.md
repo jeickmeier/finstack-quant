@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete roll-date package, 2026-11-07**.
 - Implementation status: **Observed; reconciliation pending**, scoped to roll-date functions in `dates/imm.rs`. Item 7 (generic IMM option-expiry removal) is reconciled as of 2026-11-08 and item 10 (the `imm_on_or_after`/`imm_on_or_before` schedule searches removed with 008's strict anchors) as of 2026-11-11; the other items remain pending.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent Gregorian/lattice/search examples passed; production Rust/host tests and product-date qualification were not executed for this review.
+- Validation status: **Independently qualified 2026-12-28** for third weekdays, IMM and CDS lattices, equality, year transitions, membership, finite exhaustion, Good-Friday raw dates and host conversions: 98 QuantLib 1.44.1 cases and 56 cited-formula cases. Product expiry and cutoff dates remain with their owners. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -210,6 +210,42 @@ Retaining date primitives avoids embedding an exchange or historical CDS regime 
 [Owning code and inline tests](../../../../finstack-quant/core/src/dates/imm.rs), including `prev_semiannual_roll_selects_mar_or_sep_on_or_before`, `semiannual_maturity_snaps_to_jun_or_dec`, `next_third_friday_remains_unadjusted_on_good_friday`, and date-boundary failures. [Schedule tests](../../../../finstack-quant/core/tests/dates/schedule.rs) exercise actual IMM caller behavior. [ISDA CDS model](../../../REFERENCES.md#isda-cds-standard-model) is relevant background; the inspected code does not establish an independent exchange rulebook citation for every option-expiry helper.
 
 These date formulas alone do not certify a trade's contractual maturity or exercise deadline.
+
+## Independent qualification, 2026-12-28
+
+The [roll-date runner](../../../../finstack-quant/core/tests/golden/roll_date_reference_tests.rs) calls the public functions of `dates::imm` on every case of two fixtures. A `{"error": "validation"}` expectation requires `Error::Validation`. No expected value is computed in Rust.
+
+- [`roll_date_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_quantlib.json), 98 cases, produced by [`generate_roll_date_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_roll_date_quantlib.py) with QuantLib 1.44.1:
+  - 32 `third_friday` and 30 `third_wednesday` cases from `Date.nthWeekday`;
+  - 13 strict `next_imm` cases from `IMM.nextDate(date, True)`;
+  - 14 `is_imm_date` cases from `IMM.isIMMdate(date, True)`;
+  - 9 strict `next_third_friday` cases.
+- [`roll_date_formula.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_formula.json), 56 cases, from the [cited-formula script](../../../../scripts/golden/academic/roll_date_formula_reference.py). It cites:
+  - the ISDA 2009 standard CDS contract specifications (20 March, June, September and December);
+  - ISDA's December 2015 semiannual roll (20 March and 20 September rolls, 20 June and 20 December maturities);
+  - CME's IMM dates;
+  - Hinnant's civil-day algorithms, for weekdays across year 0 and at the engine's ±9999 limits.
+
+All 154 cases pass against unchanged production code; nothing was excluded.
+
+Qualified for this record:
+
+- **Third weekdays.** The QuantLib cases cover every month of 2024 and 2025, February of 2000 and 2100, and both ends of QuantLib's 1901–2199 range. The formula cases cover years −9999, 0 and 9999 directly: no adjacent-year probe is needed. Years −10000 and 10000 fail with `Error::Validation`.
+- **Equality.** The strict searches move on from a date already on the lattice: `next_imm` on an IMM date, `next_cds_date` and `prev_cds_date` on a twentieth, and `next_third_friday` on a third Friday. The inclusive March/September floor and June/December ceiling keep a date that is already on their lattice.
+- **Year transitions.** There are December-to-March cases for IMM and CDS, backward January cases, and transitions from year −1 to year 0 for `next_cds_date`, `prev_cds_date`, `next_imm` and `next_third_friday`.
+- **Membership.** `is_imm_date` gives false for a February third Wednesday, for an adjacent Wednesday and for the day after, and true for the quarterly third Wednesday of each year from 2025 to 2029. `is_cds_date` gives true for twentieths falling on a Saturday (20 September and 20 December 2025), because membership ignores closures, and false for a non-quarterly twentieth and for neighbouring days.
+- **Finite exhaustion.** Twelve formula cases expect `Error::Validation`:
+  - each strict search beyond the last represented lattice date in 9999 or before the first in −9999;
+  - the inclusive floor at −9999-03-19 and the inclusive ceiling at 9999-12-21;
+  - third-weekday requests in years outside −9999..9999.
+
+  The inclusive floor on −9999-03-20 and the ceiling on 9999-12-20 return those dates.
+- **Good-Friday raw dates.** `third_friday(April, 2014)`, `third_friday(April, 2025)` and four `next_third_friday` cases return 18 April, Good Friday. The runner also checks that the registered `nyse` calendar is closed on each of those dates, as QuantLib's NYSE calendar is.
+- **Host conversions.** [`test_dates_imm.py`](../../../../finstack-quant-py/tests/test_dates_imm.py) checks that Python raises `TypeError` for fractional, NaN, infinite, Boolean and text months or years passed to `third_wednesday` and `third_friday`, and `ValueError` for month 0 or 13 and for years outside the date range. [`core_parity.test.mjs`](../../../../finstack-quant-wasm/tests/facade/core_parity.test.mjs) checks that WASM throws `invalid_type` for the same non-integer inputs and for `null`, and `validation` for month 13 and year 1e9.
+
+Remains open:
+
+- **Product dates.** Actual product expiry, cutoff and session dates are qualified by their product owners against the applicable dated rulebook. CDS calibration composition stays in the CDS product-boundary follow-up.
 
 ## Follow-up tracking
 

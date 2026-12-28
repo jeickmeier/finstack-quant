@@ -25,6 +25,29 @@ def test_month_out_of_range_raises() -> None:
         dates.third_friday(0, 2025)
 
 
+@pytest.mark.parametrize("helper", [dates.third_wednesday, dates.third_friday])
+@pytest.mark.parametrize(
+    ("month", "year"),
+    [
+        (3.0, 2025),
+        (3.5, 2025),
+        (float("nan"), 2025),
+        (float("inf"), 2025),
+        (True, 2025),
+        ("3", 2025),
+        (3, 2025.0),
+        (3, float("nan")),
+        (3, True),
+    ],
+)
+def test_non_integer_month_or_year_raises_type_error(
+    helper: Callable[[int, int], datetime.date], month: object, year: object
+) -> None:
+    """Fractional, non-finite, Boolean and text inputs are not coerced to a month or year."""
+    with pytest.raises(TypeError):
+        helper(month, year)  # type: ignore[arg-type]
+
+
 def test_imm_and_cds_roll_navigation() -> None:
     """IMM dates are quarterly third Wednesdays; CDS rolls are the 20ths."""
     ref = datetime.date(2025, 5, 1)
