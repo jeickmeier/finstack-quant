@@ -221,11 +221,36 @@ fn forecast_breaches_impl<MTS: ModelTimeSeries>(
     engine.validate()?;
     validate_periods(model, periods, config.mode.reference_date())?;
 
+    let known_descriptions: Option<BTreeMap<&str, String>> = selected.map(|_| {
+        let mut map = BTreeMap::new();
+        for spec in engine
+            .specs
+            .iter()
+            .chain(engine.windows.iter().flat_map(|w| w.covenants.iter()))
+            .filter(|s| s.covenant.scope == config.scope)
+        {
+            map.entry(spec.covenant.label.as_str())
+                .or_insert_with(|| spec.covenant.description());
+        }
+        map
+    });
+    if let (Some(sel), Some(known)) = (selected, &known_descriptions) {
+        for cid in sel.keys() {
+            if !known.contains_key(cid.as_str()) {
+                return Err(Error::Validation(format!(
+                    "Unknown selected covenant '{cid}' in the elected scope"
+                )));
+            }
+        }
+    }
+
     let mut test_dates = Vec::with_capacity(periods.len());
     let mut groups: Vec<(&CovenantSpec, Vec<PeriodId>)> = Vec::new();
+    let mut inactive_coverage = Vec::new();
     for period in periods {
         let date = model.period_end_date(period)?;
         test_dates.push(date);
+        let mut covered_on_date: BTreeSet<&str> = BTreeSet::new();
         for spec in engine.applicable_specs(date) {
             if spec.covenant.scope != config.scope {
                 continue;
@@ -236,6 +261,7 @@ fn forecast_breaches_impl<MTS: ModelTimeSeries>(
             }) {
                 continue;
             }
+            covered_on_date.insert(spec.covenant.label.as_str());
             if let Some((_, dates)) = groups
                 .iter_mut()
                 .find(|(existing, _)| std::ptr::eq(*existing, spec))
@@ -243,6 +269,24 @@ fn forecast_breaches_impl<MTS: ModelTimeSeries>(
                 dates.push(*period);
             } else {
                 groups.push((spec, vec![*period]));
+            }
+        }
+        if let (Some(sel), Some(known)) = (selected, &known_descriptions) {
+            for (cid, sel_periods) in sel {
+                if sel_periods.contains(period) && !covered_on_date.contains(cid.as_str()) {
+                    inactive_coverage.push(ForecastCoverageEntry {
+                        covenant_id: cid.clone(),
+                        test_date: date,
+                        covenant_description: known[cid.as_str()].clone(),
+                        outcome: CovenantOutcome::Inactive,
+                        threshold: None,
+                        threshold_source: None,
+                        missing_metric: None,
+                        breach_probability: None,
+                        breach_probability_stderr: None,
+                        sampling_endpoint_flag: None,
+                    });
+                }
             }
         }
     }
@@ -310,7 +354,7 @@ fn forecast_breaches_impl<MTS: ModelTimeSeries>(
     }
 
     let cutoff = config.breach_probability_cutoff;
-    let mut coverage = Vec::new();
+    let mut coverage = inactive_coverage;
     let mut breaches = Vec::new();
     for (spec, points) in group_outputs {
         let cid = spec.covenant.label.clone();

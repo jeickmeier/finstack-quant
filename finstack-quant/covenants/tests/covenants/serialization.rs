@@ -364,6 +364,29 @@ fn report_forecast_and_breach_validate_cross_field_consistency() {
     bad_fc_meta.sampling_meta = None;
     assert!(bad_fc_meta.validate().is_err());
 
+    let mut bad_fc_row = fc.clone();
+    bad_fc_row.projected_values[0] = None;
+    assert!(bad_fc_row.validate().is_err());
+    let mut bad_fc_thr = fc.clone();
+    bad_fc_thr.thresholds[0] = None;
+    bad_fc_thr.threshold_sources[0] = None;
+    assert!(bad_fc_thr.validate().is_err());
+    let mut bad_fc_indet = fc.clone();
+    bad_fc_indet.indeterminate_reasons[0] = Some(IndeterminateReason::NonPositiveDenominator);
+    assert!(bad_fc_indet.validate().is_err());
+    let mut bad_fc_missing = fc.clone();
+    bad_fc_missing.missing_metrics[0] = Some("ebitda".into());
+    assert!(bad_fc_missing.validate().is_err());
+    let mut bad_fc_breach = fc.clone();
+    bad_fc_breach.outcomes[0] = CovenantOutcome::Breached;
+    bad_fc_breach.projected_values[0] = None;
+    assert!(bad_fc_breach.validate().is_err());
+    let mut bad_fc_inactive = fc.clone();
+    bad_fc_inactive.outcomes[0] = CovenantOutcome::Inactive;
+    bad_fc_inactive.breach_probability[0] = None;
+    bad_fc_inactive.breach_probability_stderr[0] = None;
+    assert!(bad_fc_inactive.validate().is_err());
+
     let batch = BatchCovenantForecast {
         config: fc.resolved_config.clone(),
         sampling_meta: fc.sampling_meta,
@@ -440,7 +463,8 @@ fn canonical_json_preserves_exact_decimal_and_semantic_array_order() {
 
 #[test]
 fn breach_and_schedule_and_dated_rows_roundtrip_strictly() {
-    let breach = CovenantBreach {
+    // 1. Valid numerical cure within deadline with no post-cure consequence applications.
+    let cured_breach = CovenantBreach {
         episode_id: "maintenance:max_lev:2025-03-31".into(),
         covenant_id: "max_lev".into(),
         scope: CovenantScope::Maintenance,
@@ -464,6 +488,21 @@ fn breach_and_schedule_and_dated_rows_roundtrip_strictly() {
             evidence: "Q1 cure certificate".into(),
         }),
         consequences: vec![CovenantConsequence::DrawStop],
+        consequence_applications: Vec::new(),
+    };
+    assert_eq!(
+        CovenantBreach::from_json(&cured_breach.to_json().unwrap()).unwrap(),
+        cured_breach
+    );
+
+    // 2. Valid consequence application followed by a later documented cure.
+    let applied_then_cured = CovenantBreach {
+        cure: Some(CureRecord {
+            cured_date: date(2025, 5, 15),
+            basis: CureBasis::DocumentedCure,
+            observed_value: None,
+            evidence: "Lender cure confirmation".into(),
+        }),
         consequence_applications: vec![ConsequenceApplication {
             episode_id: "maintenance:max_lev:2025-03-31".into(),
             action_index: 0,
@@ -472,11 +511,55 @@ fn breach_and_schedule_and_dated_rows_roundtrip_strictly() {
             consequence: CovenantConsequence::DrawStop,
             outcome: ConsequenceApplicationOutcome::Applied,
         }],
+        ..cured_breach.clone()
     };
     assert_eq!(
-        CovenantBreach::from_json(&breach.to_json().unwrap()).unwrap(),
-        breach
+        CovenantBreach::from_json(&applied_then_cured.to_json().unwrap()).unwrap(),
+        applied_then_cured
     );
+
+    // Post-cure consequence application rejected on strict JSON restore.
+    let mut post_cure = cured_breach;
+    post_cure
+        .consequence_applications
+        .push(ConsequenceApplication {
+            episode_id: "maintenance:max_lev:2025-03-31".into(),
+            action_index: 0,
+            instrument_id: "rcf-1".into(),
+            applied_date: date(2025, 5, 1),
+            consequence: CovenantConsequence::DrawStop,
+            outcome: ConsequenceApplicationOutcome::Applied,
+        });
+    assert!(CovenantBreach::from_json(&serde_json::to_string(&post_cure).unwrap()).is_err());
+
+    // Non-monotonic consequence application dates rejected.
+    let non_monotonic = CovenantBreach {
+        consequences: vec![
+            CovenantConsequence::DrawStop,
+            CovenantConsequence::BlockDistributions,
+        ],
+        consequence_applications: vec![
+            ConsequenceApplication {
+                episode_id: "maintenance:max_lev:2025-03-31".into(),
+                action_index: 0,
+                instrument_id: "rcf-1".into(),
+                applied_date: date(2025, 5, 2),
+                consequence: CovenantConsequence::DrawStop,
+                outcome: ConsequenceApplicationOutcome::Applied,
+            },
+            ConsequenceApplication {
+                episode_id: "maintenance:max_lev:2025-03-31".into(),
+                action_index: 1,
+                instrument_id: "rcf-1".into(),
+                applied_date: date(2025, 5, 1),
+                consequence: CovenantConsequence::BlockDistributions,
+                outcome: ConsequenceApplicationOutcome::Applied,
+            },
+        ],
+        cure: None,
+        ..applied_then_cured
+    };
+    assert!(CovenantBreach::from_json(&serde_json::to_string(&non_monotonic).unwrap()).is_err());
 
     let sched = ThresholdSchedule::new(vec![
         (date(2025, 1, 1), CovenantValue::Decimal(dec!(10.50))),

@@ -1014,7 +1014,7 @@
       "headroom_overflow": [null, null, null],
       "indeterminate_reasons": [null, null, null],
       "missing_metrics": [null, null, null],
-      "breach_probability": [0.10822426866627743, 0.6509937813767681, 0.41432866686880826],
+      "breach_probability": [0.10822426866627743, 0.6509937813767679, 0.4143286668688084],
       "breach_probability_stderr": [0, 0, 0],
       "sampling_endpoint_flags": [null, null, null],
       "first_breach_date": "2026-06-30",
@@ -1156,7 +1156,7 @@
           "outcome": "breached",
           "threshold": 4.5,
           "threshold_source": "static",
-          "breach_probability": 0.6509937813767681,
+          "breach_probability": 0.6509937813767679,
           "breach_probability_stderr": 0
         },
         {
@@ -1166,7 +1166,7 @@
           "outcome": "passed",
           "threshold": 4.5,
           "threshold_source": "static",
-          "breach_probability": 0.41432866686880826,
+          "breach_probability": 0.4143286668688084,
           "breach_probability_stderr": 0
         }
       ],
@@ -1181,7 +1181,7 @@
           "threshold_source": "static",
           "headroom": -0.06666666666666662,
           "headroom_raw": -0.2999999999999998,
-          "breach_probability": 0.6509937813767681,
+          "breach_probability": 0.6509937813767679,
           "breach_probability_stderr": 0,
           "inclusion_reasons": ["base_case_breach", "probability_alert"]
         },
@@ -1195,7 +1195,7 @@
           "threshold_source": "static",
           "headroom": 0.022222222222222143,
           "headroom_raw": 0.09999999999999964,
-          "breach_probability": 0.41432866686880826,
+          "breach_probability": 0.4143286668688084,
           "breach_probability_stderr": 0,
           "inclusion_reasons": ["probability_alert"]
         }

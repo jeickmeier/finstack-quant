@@ -16,7 +16,7 @@ pub(crate) fn stable_log_ratio(threshold: f64, base: f64) -> Result<f64> {
     }
     let ratio = threshold / base;
     let log_ratio = if ratio.is_finite() && (0.5..=2.0).contains(&ratio) {
-        (ratio - 1.0).ln_1p()
+        ((threshold - base) / base).ln_1p()
     } else {
         threshold.ln() - base.ln()
     };

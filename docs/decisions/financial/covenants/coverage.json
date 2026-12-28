@@ -88,7 +88,7 @@
         "COVENANTS-12"
       ],
       "reason": "Stable episode ordering, agreement-based consequence conflict resolution, per-action commit isolation, dated consequence application records, and structured partial-failure reporting.",
-      "sha256": "2e047955a5ddad8cd8fd02292d93045d4c19bc80fbbd168dfeb4ed863c057cc0"
+      "sha256": "b951c851c8529dd8eab48c9d0c7acae5a8ea811868b0e184909a8f64871f55f0"
     },
     {
       "path": "finstack-quant/covenants/src/engine/covenant_engine.rs",
@@ -106,7 +106,7 @@
         "COVENANTS-13"
       ],
       "reason": "Engine and history validation, full-set window replacement, waiver applicability and precedence, chronological replay-safe tracking, dated cure evidence, and read-only series evaluation.",
-      "sha256": "10f323607ef555b245d2cb43b003346c20b7fbe89a656daac643ccb477b76304"
+      "sha256": "8c6d9994d586182e81c0d4c7e533f92f5b805572ff561270efa34854264b7a12"
     },
     {
       "path": "finstack-quant/covenants/src/engine/evaluation.rs",
@@ -191,7 +191,7 @@
         "COVENANTS-13"
       ],
       "reason": "Explicit forecast config/date validation, effective-term grouping, deterministic and stable lognormal analytic probability evaluation, breach alert selection, and provenance reporting.",
-      "sha256": "e94b3fb7d42b3d45d4e6e64891e4d09ed4ab3216435d16c701af09de60a8f11f"
+      "sha256": "ae9a3605f2f37ffb7a826bc592ce17d249061235689d26fa42ef1ac67a752b40"
     },
     {
       "path": "finstack-quant/covenants/src/forward/mod.rs",
@@ -213,7 +213,7 @@
         "COVENANTS-12"
       ],
       "reason": "Shared-grid Brownian path simulation per metric, explicit seed, even antithetic pairs, log-space comparisons, standard errors, and endpoint hit flags.",
-      "sha256": "547a0e309e8170e59a0d5e34b16743e93f82a74c8152e39031e53a69d5d8c0ca"
+      "sha256": "488b730d7f4e4e4a2c60f974f4ef88839e5913b8c39730b4ca3829a53981c9a0"
     },
     {
       "path": "finstack-quant/covenants/src/forward/types.rs",
@@ -226,7 +226,7 @@
         "COVENANTS-13"
       ],
       "reason": "Explicit forecast mode, reference date, coverage outcome, breach inclusion reason, sampling metadata, and validated report/batch result contracts.",
-      "sha256": "c70c4bf4326332c814be0c90db535c94c0910ae89b61580b1b4483a069c25575"
+      "sha256": "613fcd7cc10a3b3b59538aea4c085202249a2ed6860e9e9048ca14119c785d0a"
     },
     {
       "path": "finstack-quant/covenants/src/lib.rs",

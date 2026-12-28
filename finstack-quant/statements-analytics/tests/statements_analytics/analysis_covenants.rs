@@ -3,15 +3,16 @@
 use std::collections::BTreeMap;
 
 use finstack_quant_core::{
+    config::RoundingMode,
     currency::Currency,
     dates::{Date, FiscalConfig, PeriodId, Tenor, build_fiscal_periods},
     market_data::context::MarketContext,
     money::Money,
 };
 use finstack_quant_covenants::{
-    Covenant, CovenantEngine, CovenantForecastConfig, CovenantOutcome, CovenantScope, CovenantSpec,
-    CovenantType, CovenantValue, CovenantWaiver, CovenantWindow, ForecastMode, SpringingCondition,
-    ThresholdSource, ThresholdTest,
+    ComparisonRounding, Covenant, CovenantEngine, CovenantForecastConfig, CovenantOutcome,
+    CovenantScope, CovenantSpec, CovenantType, CovenantValue, CovenantWaiver, CovenantWindow,
+    ForecastMode, SpringingCondition, ThresholdSource, ThresholdTest,
 };
 use finstack_quant_statements::{
     builder::ModelBuilder,
@@ -20,7 +21,8 @@ use finstack_quant_statements::{
     types::FinancialModelSpec,
 };
 use finstack_quant_statements_analytics::analysis::{
-    StatementCovenantSpec, assess_statement_covenants, forecast_statement_covenants,
+    CovenantCushionBinding, StatementCovenantSpec, assess_statement_covenants,
+    compute_covenant_cushions, forecast_statement_covenants,
 };
 use rust_decimal::Decimal;
 use time::macros::date;
@@ -398,4 +400,88 @@ fn statement_covenants_credit_11_exact_money_fiscal_outcomes_and_readonly_histor
     assert_eq!(empty_fc.sampling_meta.unwrap().executed_paths, 100);
     assert_eq!(empty_fc.reference_date, Some(cutoff));
     assert!(eng.breach_history.is_empty());
+}
+
+#[test]
+fn rounded_passing_covenant_reports_zero_cure_and_paydown() {
+    let q1 = PeriodId::quarter(2024, 1).unwrap();
+    let mut b = ModelBuilder::new("rounded-cushion");
+    b.periods("2024Q1..Q1", None).unwrap();
+    b.source_snapshot("approved-forecast");
+    b.value_money("debt", &[(q1, Money::new(450.4, Currency::USD).unwrap())]);
+    b.value_money("ebitda", &[(q1, Money::new(100.0, Currency::USD).unwrap())]);
+    b.compute("leverage", "debt / ebitda").unwrap();
+    let model = b.build().unwrap();
+    let results = Evaluator::new()
+        .evaluate_with_market(
+            &model,
+            &MarketContext::new(),
+            CUTOFF,
+            ObservationCutoff::Through(CUTOFF),
+        )
+        .unwrap();
+
+    let eng = CovenantEngine::new(vec![
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MaxDebtToEbitda { threshold: 4.50 },
+                "lev_r",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            )
+            .with_comparison_rounding(ComparisonRounding {
+                scale: 2,
+                mode: RoundingMode::Bankers,
+            }),
+            "leverage",
+        )
+        .with_denominator_metric("ebitda"),
+    ]);
+    let spec = StatementCovenantSpec {
+        scope: CovenantScope::Maintenance,
+        periods: vec![q1],
+        covenant_ids: vec!["lev_r".into()],
+        observed_through: CUTOFF,
+        bindings: BTreeMap::from([
+            (
+                "leverage".into(),
+                CovenantObservationBinding {
+                    node: "leverage".into(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".into(),
+                CovenantObservationBinding {
+                    node: "ebitda".into(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]),
+    };
+    let assessed = assess_statement_covenants(&eng, &model, &results, &spec).unwrap();
+    let rows = compute_covenant_cushions(
+        &assessed,
+        &results,
+        &[CovenantCushionBinding {
+            covenant_id: "lev_r".into(),
+            numerator_node: Some("debt".into()),
+            denominator_node: Some("ebitda".into()),
+        }],
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].passed, Some(true));
+    assert_eq!(
+        rows[0].equity_cure_required,
+        Some(Money::from((0_i64, Currency::USD)))
+    );
+    assert_eq!(
+        rows[0].debt_paydown_required,
+        Some(Money::from((0_i64, Currency::USD)))
+    );
 }

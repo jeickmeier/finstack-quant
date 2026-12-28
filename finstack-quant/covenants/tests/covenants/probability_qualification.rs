@@ -6,11 +6,13 @@
 use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::dates::{Date, PeriodId, Tenor};
 use finstack_quant_covenants::{
-    ComparisonRounding, Covenant, CovenantEngine, CovenantForecastConfig, CovenantOutcome,
-    CovenantScope, CovenantSpec, CovenantType, CovenantValue, CovenantWaiver, CovenantWindow,
-    DatedMetricSeries, DatedMetrics, ForecastMode, IndeterminateReason, SamplingEndpointFlag,
-    forecast_breaches, forecast_breaches_generic, forecast_covenant,
+    BreachInclusionReason, ComparisonRounding, Covenant, CovenantEngine, CovenantForecastConfig,
+    CovenantOutcome, CovenantScope, CovenantSpec, CovenantType, CovenantValue, CovenantWaiver,
+    CovenantWindow, DatedMetricSeries, DatedMetrics, ForecastMode, IndeterminateReason,
+    SamplingEndpointFlag, forecast_breaches, forecast_breaches_generic,
+    forecast_breaches_selected_generic, forecast_covenant,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use time::macros::date;
 
 fn lev_spec(label: &str, threshold: f64) -> CovenantSpec {
@@ -572,4 +574,75 @@ fn stochastic_forecasts_honor_comparison_rounding_boundaries() {
             .abs()
             < 1e-12
     );
+}
+
+#[test]
+fn near_unity_log_ratio_preserves_precision_for_probability_alert() {
+    // 2026-01-01 to 2027-01-01 is 365 days => T = 365 / 365.25.
+    // Independently computed with 50-digit Decimal ln(thr/base) and math.erfc:
+    // base = 3.0, thr = next_up(3.0) = 3.0000000000000004, sigma = 1e-16 => p = 0.06932937443774827.
+    let ref_date = date!(2026 - 01 - 01);
+    let test_date = date!(2027 - 01 - 01);
+    let s = series_of(vec![(
+        test_date,
+        vec![("debt_to_ebitda", 3.0), ("ebitda", 100.0)],
+    )]);
+    let spec = lev_spec("tight", 3.0_f64.next_up());
+    let cfg = CovenantForecastConfig::new(
+        CovenantScope::Maintenance,
+        ForecastMode::Analytic {
+            volatility: 1e-16,
+            reference_date: ref_date,
+        },
+        Some(0.05),
+    )
+    .unwrap();
+    let fc = forecast_covenant(&spec, &s, cfg.clone()).unwrap();
+    let p = fc.breach_probability[0].unwrap();
+    assert!((p - 0.06932937443774827).abs() < 1e-6, "got p={p}");
+
+    let batch = forecast_breaches(&CovenantEngine::new(vec![spec]), &s, cfg).unwrap();
+    assert_eq!(batch.breaches.len(), 1);
+    assert_eq!(
+        batch.breaches[0].inclusion_reasons,
+        vec![BreachInclusionReason::ProbabilityAlert]
+    );
+}
+
+#[test]
+fn selected_forecast_emits_inactive_coverage_outside_window_and_rejects_unknown() {
+    let mut eng = CovenantEngine::new(vec![]);
+    eng.add_window(CovenantWindow {
+        start: date!(2026 - 07 - 01),
+        end: date!(2026 - 12 - 31),
+        covenants: vec![lev_spec("h2_only", 4.5)],
+    });
+    let s = series_of(vec![
+        (
+            date!(2026 - 03 - 31),
+            vec![("debt_to_ebitda", 4.0), ("ebitda", 100.0)],
+        ),
+        (
+            date!(2026 - 09 - 30),
+            vec![("debt_to_ebitda", 4.0), ("ebitda", 100.0)],
+        ),
+    ]);
+    let p_mar = PeriodId::day(2026, date!(2026 - 03 - 31).ordinal()).unwrap();
+    let p_sep = PeriodId::day(2026, date!(2026 - 09 - 30).ordinal()).unwrap();
+    let periods = vec![p_mar, p_sep];
+    let selected = BTreeMap::from([("h2_only".to_owned(), BTreeSet::from([p_mar, p_sep]))]);
+    let det = CovenantForecastConfig::deterministic(CovenantScope::Maintenance);
+
+    let batch =
+        forecast_breaches_selected_generic(&eng, &s, &periods, &selected, det.clone()).unwrap();
+    assert!(batch.validate().is_ok());
+    assert_eq!(batch.coverage.len(), 2);
+    assert_eq!(batch.coverage[0].test_date, date!(2026 - 03 - 31));
+    assert_eq!(batch.coverage[0].covenant_id, "h2_only");
+    assert_eq!(batch.coverage[0].outcome, CovenantOutcome::Inactive);
+    assert_eq!(batch.coverage[1].test_date, date!(2026 - 09 - 30));
+    assert_eq!(batch.coverage[1].outcome, CovenantOutcome::Passed);
+
+    let bad_selected = BTreeMap::from([("does_not_exist".to_owned(), BTreeSet::from([p_mar]))]);
+    assert!(forecast_breaches_selected_generic(&eng, &s, &periods, &bad_selected, det).is_err());
 }
