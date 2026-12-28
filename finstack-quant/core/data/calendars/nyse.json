@@ -1,6 +1,7 @@
 {
   "id": "nyse",
   "name": "New York Stock Exchange (NYSE) Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sun" },
@@ -38,6 +39,6 @@
     { "date": "2025-01-09", "status": "closed", "reason": "National mourning for President Jimmy Carter", "source": "https://www.nyse.com/publicdocs/nyse/markets/american-options/rule-interpretations/2025/National_Day_of_Mourning_20250102.pdf" }
   ],
   "supported_periods": [
-    { "from": "1970-01-01" }
+    { "from": "1970-01-01", "basis": "recurring_rule" }
   ]
 }

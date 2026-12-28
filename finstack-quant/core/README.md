@@ -80,11 +80,17 @@ the royal wedding with the following entry.
 Use `open` for an exceptional session or the original date of a moved holiday.
 The dated entry takes precedence over both the normal weekend and the holiday
 rules. For a change in recurring practice, give the rule its effective years.
-Each named calendar declares its inclusive `supported_periods`. Extend a period
-after reconciling its open and closed dates with that service’s published records.
-For a calendar published one year at a time, end coverage with the last known
-schedule. For a calendar that projects recurring rules, document the final
-published year and the basis for the projection. A count or roll that needs a
+Each named calendar declares its `purpose` (`banking_centre`,
+`exchange_trading`, `settlement`, `reference_rate`, `public_holidays`,
+`holiday_labels` or `date_convention`) and its inclusive `supported_periods`.
+Each period carries a `basis`: `published` for dates from issued holiday
+notices, `recurring_rule` for statutory rules plus dated exceptions, and
+`projected` for rules applied past the authority's published horizon. Extend a
+period after reconciling its open and closed dates with that service’s
+published records. For a calendar published one year at a time, end coverage
+with the last known schedule. When rules are projected, start a `projected`
+period after the final published year. Rolls, business-day addition and joint
+calendars reject a `holiday_labels` calendar. A count or roll that needs a
 date in a historical gap returns an error in Rust, Python and WASM.
 
 ### Market data

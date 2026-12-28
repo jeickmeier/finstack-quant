@@ -926,7 +926,10 @@
   ],
   "CFKind": [],
   "CagrDayCount": [],
-  "CalendarMetadata": ["id", "ignore_weekends", "name", "supported_periods"],
+  "CalendarMetadata": ["id", "ignore_weekends", "name", "purpose", "sources", "supported_periods"],
+  "CalendarPeriod": ["basis", "from", "through"],
+  "CalendarPurpose": [],
+  "CalendarSource": ["edition", "name", "retrieved", "sha256", "url"],
   "CalendarYearCash": ["other_cash", "principal_cash", "year"],
   "CalendarYearLadderRow": ["non_principal", "principal", "pv", "year"],
   "CalibrationConfig": [
@@ -2303,6 +2306,7 @@
     "expiry_date"
   ],
   "CovenantWindow": ["covenants", "end", "start"],
+  "CoverageBasis": [],
   "CoveragePlacement": ["kind"],
   "CoverageRules": [
     "borrowing_base",

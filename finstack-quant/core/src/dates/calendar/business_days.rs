@@ -111,9 +111,136 @@ fn seek_nearest<C: HolidayCalendar + ?Sized>(date: Date, cal: &C) -> crate::Resu
     }
 }
 
-/// Inclusive lower and upper bounds of one continuous calendar coverage period.
-/// An absent bound extends to the corresponding limit of the date domain.
-pub type CalendarPeriod = (Option<Date>, Option<Date>);
+/// The use a built-in calendar is selected for (CORE-CONVENTIONS-005 #1–2).
+///
+/// A valid registry lookup does not establish fitness for a use; the purpose
+/// names the one the calendar's data was qualified for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarPurpose {
+    /// Weekday banking or business-centre dates of a financial centre.
+    BankingCentre,
+    /// Full-day trading closures of an exchange or trading venue.
+    ExchangeTrading,
+    /// Closing days of a settlement system.
+    Settlement,
+    /// Value-date convention of a reference rate.
+    ReferenceRate,
+    /// Civil or regional public holidays.
+    PublicHolidays,
+    /// Named holiday labels only; never a business-day calendar for rolling
+    /// or settlement.
+    HolidayLabels,
+    /// A date convention without jurisdictional holidays.
+    DateConvention,
+}
+
+impl CalendarPurpose {
+    /// Snake-case wire label, as serialized (for example `"banking_centre"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BankingCentre => "banking_centre",
+            Self::ExchangeTrading => "exchange_trading",
+            Self::Settlement => "settlement",
+            Self::ReferenceRate => "reference_rate",
+            Self::PublicHolidays => "public_holidays",
+            Self::HolidayLabels => "holiday_labels",
+            Self::DateConvention => "date_convention",
+        }
+    }
+}
+
+/// Evidence behind the dates of one coverage period (CORE-CONVENTIONS-004 #8).
+///
+/// Variants are ordered from strongest to weakest evidence. The status is
+/// recorded data and never derived from the wall clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageBasis {
+    /// Every date comes from dated publications of the governing source.
+    Published,
+    /// Recurring law or rules plus dated exceptions; future years are
+    /// current-law forecasts.
+    RecurringRule,
+    /// Dates depend on astronomical or lunar projections not yet published.
+    Projected,
+}
+
+impl CoverageBasis {
+    /// Snake-case wire label, as serialized (for example `"recurring_rule"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Published => "published",
+            Self::RecurringRule => "recurring_rule",
+            Self::Projected => "projected",
+        }
+    }
+}
+
+/// One continuous calendar coverage period with inclusive bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CalendarPeriod {
+    /// First supported date; `None` extends to the lower limit of the date domain.
+    pub from: Option<Date>,
+    /// Last supported date; `None` extends to the upper limit of the date domain.
+    pub through: Option<Date>,
+    /// Evidence behind the period's dates. Built-in calendars always record
+    /// one; `None` means a custom calendar's provider recorded no basis.
+    pub basis: Option<CoverageBasis>,
+}
+
+impl CalendarPeriod {
+    /// A period from its inclusive bounds and evidence basis.
+    pub(crate) const fn new(
+        from: Option<Date>,
+        through: Option<Date>,
+        basis: Option<CoverageBasis>,
+    ) -> Self {
+        Self {
+            from,
+            through,
+            basis,
+        }
+    }
+
+    /// The whole date domain with no recorded evidence basis.
+    pub const UNBOUNDED: Self = Self {
+        from: None,
+        through: None,
+        basis: None,
+    };
+}
+
+/// One pinned primary source of a built-in calendar's dated data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct CalendarSource {
+    /// Publisher and document name.
+    pub name: &'static str,
+    /// Location the document was retrieved from.
+    pub url: &'static str,
+    /// Edition, revision or publication date of the document.
+    pub edition: &'static str,
+    /// ISO date the document was retrieved.
+    pub retrieved: &'static str,
+    /// Lowercase hex SHA-256 of the retrieved bytes.
+    pub sha256: &'static str,
+}
+
+/// Fails when `cal` is a holiday-label calendar, which never defines business
+/// days for rolling or settlement (CORE-CONVENTIONS-005, `nerc`).
+pub(crate) fn require_business_day_purpose<C: HolidayCalendar + ?Sized>(
+    cal: &C,
+) -> crate::Result<()> {
+    match cal.metadata() {
+        Some(metadata) if metadata.purpose == CalendarPurpose::HolidayLabels => {
+            Err(crate::Error::Validation(format!(
+                "calendar '{}' carries holiday labels only and cannot roll or settle dates",
+                metadata.id
+            )))
+        }
+        _ => Ok(()),
+    }
+}
 
 /// Trait for market-specific holiday calendars.
 ///
@@ -204,7 +331,7 @@ pub trait HolidayCalendar: Send + Sync {
     /// Sorted inclusive coverage periods. All included dates must be covered
     /// for a count to succeed. An unbounded period supplies no restriction.
     fn supported_periods(&self) -> &[CalendarPeriod] {
-        &[(None, None)]
+        &[CalendarPeriod::UNBOUNDED]
     }
 
     /// Canonical identifier that reconstructs this calendar through the
@@ -274,10 +401,15 @@ pub struct CalendarMetadata {
     pub id: &'static str,
     /// Human-readable name of the calendar.
     pub name: &'static str,
+    /// The use the calendar's data is qualified for.
+    pub purpose: CalendarPurpose,
     /// Whether weekends are ignored when classifying holidays.
     pub ignore_weekends: bool,
-    /// Sorted inclusive coverage periods. Gaps and dates outside the periods are unsupported.
+    /// Sorted inclusive coverage periods with their evidence basis. Gaps and
+    /// dates outside the periods are unsupported.
     pub supported_periods: &'static [CalendarPeriod],
+    /// Pinned primary sources of the dated data; empty when none is pinned yet.
+    pub sources: &'static [CalendarSource],
 }
 
 /// Business day adjustment conventions per ISDA standards.
@@ -402,8 +534,10 @@ impl core::str::FromStr for BusinessDayConvention {
 /// # Errors
 ///
 /// Returns [`InputError::AdjustmentFailed`] when the search reaches the end
-/// of the supported date range without a business day, and propagates the
-/// calendar's error when membership of a needed date cannot be determined.
+/// of the supported date range without a business day, a validation error
+/// when `cal` is a holiday-label calendar ([`CalendarPurpose::HolidayLabels`]),
+/// and propagates the calendar's error when membership of a needed date
+/// cannot be determined.
 ///
 /// Example:
 /// ```
@@ -427,6 +561,7 @@ pub fn adjust<C: HolidayCalendar + ?Sized>(
     conv: BusinessDayConvention,
     cal: &C,
 ) -> Result<Date, Error> {
+    require_business_day_purpose(cal)?;
     if conv == BusinessDayConvention::Unadjusted || cal.is_business_day(date)? {
         return Ok(date);
     }
@@ -788,17 +923,19 @@ mod serde_tests {
         const FIRST: Calendar = Calendar::new(
             "first",
             "First",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(None, None)],
+            &[CalendarPeriod::UNBOUNDED],
             &[(date!(2025 - 01 - 29), false)],
         );
         const LAST: Calendar = Calendar::new(
             "last",
             "Last",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(None, None)],
+            &[CalendarPeriod::UNBOUNDED],
             &[
                 (date!(2025 - 01 - 30), false),
                 (date!(2025 - 01 - 31), false),

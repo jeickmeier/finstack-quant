@@ -40,15 +40,18 @@ pub struct JsHolidayCalendar {
 wasm_getters!(JsHolidayCalendar, HolidayCalendar |s| {
     /// Inclusive coverage intervals, intersected across the members of a joint calendar.
     ///
-    /// @returns Sorted pairs of ISO dates. A null lower or upper endpoint extends
-    /// to the date domain limit. Dates in gaps between pairs are unsupported.
-    /// @throws Throws if the coverage pairs cannot be represented as a JavaScript array.
-    supported_periods as supportedPeriods returns "Array<[string | null, string | null]>"
+    /// @returns Sorted periods with ISO `from` and `through` dates and their
+    /// `basis`. A null `from` or `through` extends to the date domain limit.
+    /// Dates in gaps between periods are unsupported. A joint calendar's
+    /// overlap carries the weaker member basis.
+    /// @throws Throws if the coverage periods cannot be represented as a JavaScript array.
+    supported_periods as supportedPeriods returns "CalendarPeriod[]"
         -> Result<JsValue, JsValue> = to_js_value(&s.calendar.supported_periods());
     /// Calendar metadata, or `undefined` for union calendars.
     ///
-    /// @returns A plain object with the market ID, name, weekend-label setting
-    /// and exact inclusive ISO `supported_periods`, or `undefined` for a joint calendar.
+    /// @returns A plain object with the market ID, name, purpose, weekend-label
+    /// setting, exact inclusive ISO `supported_periods` and pinned `sources`,
+    /// or `undefined` for a joint calendar.
     /// @throws Throws if the metadata cannot be represented as a JavaScript object.
     metadata returns "CalendarMetadata | undefined"
         -> Result<JsValue, JsValue> = match s.calendar.metadata() {
@@ -64,7 +67,9 @@ impl JsHolidayCalendar {
     /// @returns The resolved `HolidayCalendar`.
     /// @throws `TypeError` (kind `invalid_type`) if `code` is not a string;
     /// `FinstackError` (kind `not_found`) naming close matches if `code` or a
-    /// `+` member is not a registered calendar.
+    /// `+` member is not a registered calendar; kind `validation` if a union
+    /// includes a holiday-label calendar such as `nerc` or its members share
+    /// no coverage period.
     /// @param code - Built-in calendar id in any case (for example `"target2"` or `"nyse"`; see `availableCalendars()`), or `+`-joined ids for a union calendar (`"nyse+gblo"`).
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -169,8 +174,9 @@ pub fn days_since_epoch(
 ///
 /// @returns The shifted date as epoch days.
 /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-/// `not_found`) for an unknown calendar, or kind `validation` if no business
-/// day exists before the end of the supported date range.
+/// `not_found`) for an unknown calendar, or kind `validation` if `calendar`
+/// carries holiday labels only (purpose `holiday_labels`) or no business day
+/// exists before the end of the supported date range.
 /// @param date - Start date as days since 1970-01-01.
 /// @param n - Signed number of business days to move; negative moves backward and `0` returns `date` unchanged, even on a holiday.
 /// @param calendar - Registered holiday-calendar id (for example `"nyse"`, or a `+`-joined union).

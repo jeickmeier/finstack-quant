@@ -201,8 +201,8 @@ pub struct CommodityForward {
     ///
     /// Required whenever the settlement (payment) date is calculated: no
     /// calendar is inferred from `convention` or defaulted to weekends only.
-    /// `nerc` is a power-market label calendar, not a settlement calendar,
-    /// and is rejected.
+    /// A holiday-label calendar such as `nerc` cannot settle dates and is
+    /// rejected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Business day convention for settlement date adjustment.
@@ -285,17 +285,6 @@ impl CommodityForward {
         {
             return Err(finstack_quant_core::Error::Validation(
                 "CommodityForward settlement_calendar_id must not be empty when supplied"
-                    .to_string(),
-            ));
-        }
-        if self
-            .settlement_calendar_id
-            .as_deref()
-            .is_some_and(|id| id.eq_ignore_ascii_case("nerc"))
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "CommodityForward settlement_calendar_id 'nerc' is a power-market label \
-                 calendar, not a settlement calendar"
                     .to_string(),
             ));
         }

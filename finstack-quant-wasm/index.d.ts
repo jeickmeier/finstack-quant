@@ -639,8 +639,9 @@ export interface CoreNamespace {
    * # Errors
    *
    * Throws a JavaScript exception if `epochDays` is non-finite, fractional, or outside the representable date
-   * range, `convention` is unrecognized, `calendarCode` is unknown, or adjustment
-   * cannot produce a representable business date.
+   * range, `convention` is unrecognized, `calendarCode` is unknown or names a
+   * holiday-label calendar such as `nerc`, or adjustment cannot produce a
+   * representable business date.
    * @param epochDays - Integral unadjusted date as days since 1970-01-01.
    * @param convention - Canonical business-day convention name, such as following or modified_following.
    * @param calendarCode - Registered holiday-calendar identifier used to select business days; unknown identifiers are rejected.
@@ -657,8 +658,9 @@ export interface CoreNamespace {
    *
    * @returns The shifted date as epoch days.
    * @throws `TypeError` for a mistyped argument; `FinstackError` (kind
-   * `not_found`) for an unknown calendar, or kind `validation` if no business
-   * day exists before the end of the supported date range.
+   * `not_found`) for an unknown calendar, or kind `validation` if `calendar`
+   * carries holiday labels only (purpose `holiday_labels`) or no business day
+   * exists before the end of the supported date range.
    * @param date - Start date as days since 1970-01-01.
    * @param n - Signed number of business days to move; negative moves backward and `0` returns `date` unchanged, even on a holiday.
    * @param calendar - Registered holiday-calendar id (for example `"nyse"`, or a `+`-joined union).

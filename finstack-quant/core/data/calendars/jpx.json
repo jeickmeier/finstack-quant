@@ -1,6 +1,7 @@
 {
   "id": "jpx",
   "name": "Japan Exchange Group (JPX) Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "rules": [
     {"type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays"},
@@ -11,7 +12,8 @@
     {"type": "fixed", "name": "Historical Tokyo exchange year-end closure", "month": "december", "day": 30, "observed": "none", "to_year": 1988}
   ],
   "supported_periods": [
-    {"from": "1970-01-01", "through": "2150-12-31"}
+    {"from": "1970-01-01", "through": "2027-12-31", "basis": "recurring_rule"},
+    {"from": "2028-01-01", "through": "2150-12-31", "basis": "projected"}
   ],
   "exceptions": [
     {"date": "2020-10-01", "status": "closed", "reason": "Full-day cash-equity trading system outage", "source": "https://www.jpx.co.jp/english/news/1030/20201001-05.html"}

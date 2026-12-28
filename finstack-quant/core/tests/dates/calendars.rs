@@ -2,8 +2,8 @@
 
 use super::common::{by_id, make_date};
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, HolidayCalendar, adjust, available_calendars,
-    calendar_by_id_strict,
+    BusinessDayConvention, CalendarPeriod, CalendarPurpose, CoverageBasis, Date, DateExt,
+    HolidayCalendar, adjust, available_calendars, calendar_by_id_strict,
 };
 use std::collections::HashSet;
 
@@ -1780,6 +1780,82 @@ fn sifma_nfp_good_fridays_are_open_and_sse_2020_oct8_is_closed() {
 }
 
 #[test]
+fn metadata_records_purpose_and_projected_ranges_separately_from_rule_ranges() {
+    let jpto = by_id("jpto").metadata().unwrap();
+    assert_eq!(jpto.purpose, CalendarPurpose::BankingCentre);
+    assert_eq!(
+        jpto.supported_periods,
+        &[
+            CalendarPeriod {
+                from: Some(make_date(1970, 1, 1)),
+                through: Some(make_date(2027, 12, 31)),
+                basis: Some(CoverageBasis::RecurringRule),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2028, 1, 1)),
+                through: Some(make_date(2150, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+        ]
+    );
+    // The basis split does not open a coverage gap at the boundary.
+    assert!(
+        by_id("jpto")
+            .count_business_days(make_date(2027, 12, 1), make_date(2028, 2, 1))
+            .is_ok()
+    );
+    assert_eq!(
+        by_id("nyse").metadata().unwrap().purpose,
+        CalendarPurpose::ExchangeTrading
+    );
+    // A joint calendar keeps the weaker basis wherever its members overlap.
+    assert_eq!(
+        by_id("hkhk+jpto").supported_periods(),
+        &[
+            CalendarPeriod {
+                from: Some(make_date(1970, 1, 1)),
+                through: Some(make_date(2027, 12, 31)),
+                basis: Some(CoverageBasis::RecurringRule),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2028, 1, 1)),
+                through: Some(make_date(2100, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2101, 1, 1)),
+                through: Some(make_date(2150, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+        ]
+    );
+}
+
+#[test]
+fn holiday_label_calendars_cannot_roll_settle_or_join() {
+    let nerc = by_id("nerc");
+    assert_eq!(
+        nerc.metadata().unwrap().purpose,
+        CalendarPurpose::HolidayLabels
+    );
+    // Labels and business-day classification stay available.
+    assert!(nerc.is_holiday(make_date(2026, 7, 3)).is_ok());
+    let saturday = make_date(2026, 7, 4);
+    for convention in [
+        BusinessDayConvention::Unadjusted,
+        BusinessDayConvention::Following,
+    ] {
+        assert!(
+            adjust(saturday, convention, nerc).is_err(),
+            "{convention:?}"
+        );
+    }
+    assert!(make_date(2026, 7, 2).add_business_days(1, nerc).is_err());
+    assert!(make_date(2026, 7, 2).add_business_days(0, nerc).is_err());
+    assert!(calendar_by_id_strict("nerc+usny").is_err());
+}
+
+#[test]
 fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     let sgsi = by_id("sgsi");
     let last_sg = make_date(2027, 12, 31);
@@ -1788,7 +1864,10 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         sgsi.count_business_days(make_date(2005, 1, 1), make_date(2006, 1, 1))
             .is_ok()
     );
-    assert_eq!(sgsi.supported_periods().last().unwrap().1, Some(last_sg));
+    assert_eq!(
+        sgsi.supported_periods().last().unwrap().through,
+        Some(last_sg)
+    );
     assert_eq!(
         sgsi.metadata().unwrap().supported_periods,
         sgsi.supported_periods()
@@ -1806,22 +1885,27 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
             .is_err()
     );
 
+    let published = |from, through| CalendarPeriod {
+        from: Some(from),
+        through: Some(through),
+        basis: Some(CoverageBasis::Published),
+    };
     assert_eq!(
         by_id("nse").supported_periods(),
-        &[(Some(make_date(2000, 1, 1)), Some(make_date(2026, 12, 31)))]
+        &[published(make_date(2000, 1, 1), make_date(2026, 12, 31))]
     );
     let bse = by_id("bse");
     let metadata = serde_json::to_value(bse.metadata().unwrap()).unwrap();
     assert_eq!(
         metadata["supported_periods"][0],
-        serde_json::json!(["2005-07-27", "2005-07-29"])
+        serde_json::json!({"from": "2005-07-27", "through": "2005-07-29", "basis": "published"})
     );
     assert_eq!(
         bse.supported_periods(),
         &[
-            (Some(make_date(2005, 7, 27)), Some(make_date(2005, 7, 29))),
-            (Some(make_date(2008, 11, 26)), Some(make_date(2008, 11, 28))),
-            (Some(make_date(2011, 1, 1)), Some(make_date(2026, 12, 31))),
+            published(make_date(2005, 7, 27), make_date(2005, 7, 29)),
+            published(make_date(2008, 11, 26), make_date(2008, 11, 28)),
+            published(make_date(2011, 1, 1), make_date(2026, 12, 31)),
         ]
     );
     assert!(
@@ -1831,7 +1915,7 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     for id in ["nse", "bse"] {
         let calendar = by_id(id);
         assert_eq!(
-            calendar.supported_periods().last().unwrap().1,
+            calendar.supported_periods().last().unwrap().through,
             Some(make_date(2026, 12, 31))
         );
         assert!(calendar.is_business_day(make_date(2027, 1, 26)).is_err());
@@ -1839,7 +1923,7 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
 
     let nzau = by_id("nzau");
     assert_eq!(
-        nzau.supported_periods().last().unwrap().1,
+        nzau.supported_periods().last().unwrap().through,
         Some(make_date(2052, 12, 31))
     );
     assert!(nzau.is_business_day(make_date(2053, 6, 20)).is_err());
@@ -1850,7 +1934,20 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         joint.supported_periods(),
         by_id("sgsi+nyse").supported_periods()
     );
-    assert_eq!(joint.supported_periods(), sgsi.supported_periods());
+    // Same ranges as SGSI, but the joint records NYSE's weaker rule-based basis.
+    let ranges = |periods: &[CalendarPeriod]| {
+        periods
+            .iter()
+            .map(|period| (period.from, period.through, period.basis))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ranges(joint.supported_periods()),
+        ranges(sgsi.supported_periods())
+            .into_iter()
+            .map(|(from, through, _)| (from, through, Some(CoverageBasis::RecurringRule)))
+            .collect::<Vec<_>>()
+    );
     assert!(joint.is_business_day(boundary).is_err());
     assert!(joint.count_business_days(boundary, boundary).is_err());
 }
@@ -1908,7 +2005,14 @@ fn historical_openings_and_holidays_are_specific_to_the_service() {
 fn weekday_me_opens_weekdays_and_weekend_month_ends() {
     let cal = by_id("WEEKDAY-ME");
     assert_eq!(cal.calendar_id().as_deref(), Some("weekday-me"));
-    assert_eq!(cal.supported_periods(), &[(None, None)]);
+    assert_eq!(
+        cal.supported_periods(),
+        &[CalendarPeriod {
+            from: None,
+            through: None,
+            basis: Some(CoverageBasis::RecurringRule),
+        }]
+    );
 
     for (y, m, d) in [
         (2026, 1, 30),  // Friday

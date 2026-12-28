@@ -1,6 +1,7 @@
 {
   "id": "bse",
   "name": "Bombay Stock Exchange (BSE) Holiday Calendar",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "comment": "BSE cash equity regular trading days. Annual holidays and special live sessions are reconciled from 2011, with separate verified intervals for the July 2005 floods and November 2008 attacks. Full annual session records for 1970–2010 have not been reconciled. A Diwali Muhurat session alone is a regular-session holiday. Settlement and derivatives calendars can differ. Historical schedule archive: https://github.com/gerrymanoim/exchange_calendars/blob/eb6e13dbd430ab3dfc9770d19a419defa99b626f/exchange_calendars/exchange_calendar_xbom.py.",
   "rules": [
@@ -12,9 +13,9 @@
     {"type": "easter_offset", "name": "Good Friday", "days": -3}
   ],
   "supported_periods": [
-    {"from": "2005-07-27", "through": "2005-07-29"},
-    {"from": "2008-11-26", "through": "2008-11-28"},
-    {"from": "2011-01-01", "through": "2026-12-31"}
+    {"from": "2005-07-27", "through": "2005-07-29", "basis": "published"},
+    {"from": "2008-11-26", "through": "2008-11-28", "basis": "published"},
+    {"from": "2011-01-01", "through": "2026-12-31", "basis": "published"}
   ],
   "exceptions": [
     {"date": "2005-07-28", "status": "closed", "reason": "Mumbai floods and bank settlement disruption", "source": "https://nsearchives.nseindia.com/content/press/27072005.pdf"},

@@ -26,13 +26,14 @@ fn all_closed() -> AllClosedCalendar {
 const CLOSED_THROUGH_APRIL: Calendar = Calendar::new(
     "through-april",
     "January through April",
+    crate::dates::CalendarPurpose::BankingCentre,
     false,
     &[Rule::Span {
         start: &Rule::fixed(Month::January, 1),
         len: 120,
         offset: 0,
     }],
-    &[(None, None)],
+    &[crate::dates::CalendarPeriod::UNBOUNDED],
     &[],
 );
 
@@ -102,9 +103,10 @@ fn rolls_and_business_day_advance_cross_a_long_closure_and_the_weekend() {
     let calendar = Calendar::new(
         "through-may-ten",
         "January through May 10",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         RULES,
-        &[(None, None)],
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
         &[],
     );
     assert_eq!(
@@ -151,9 +153,10 @@ fn modified_following_reverses_out_of_a_fully_closed_month() {
     let cal = Calendar::new(
         "march",
         "March shutdown",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         RULES,
-        &[(None, None)],
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
         &[],
     );
     assert_eq!(
@@ -197,9 +200,10 @@ fn modified_following_compares_year_and_month_across_a_year_end() {
     let cal = Calendar::new(
         "year-end",
         "Year-end shutdown",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         RULES,
-        &[(None, None)],
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
         &[],
     );
     assert_eq!(
@@ -228,11 +232,20 @@ fn modified_following_does_not_classify_the_next_month() {
     let cal = Calendar::new(
         "feb-gap",
         "No February data",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         &[],
         &[
-            (None, Some(date!(2025 - 01 - 31))),
-            (Some(date!(2025 - 03 - 01)), None),
+            crate::dates::CalendarPeriod {
+                from: None,
+                through: Some(date!(2025 - 01 - 31)),
+                basis: None,
+            },
+            crate::dates::CalendarPeriod {
+                from: Some(date!(2025 - 03 - 01)),
+                through: None,
+                basis: None,
+            },
         ],
         &[(date!(2025 - 01 - 31), false)],
     );
@@ -258,11 +271,20 @@ fn nearest_stops_once_the_following_tie_is_proved() {
     let cal = Calendar::new(
         "jan-gap",
         "January 7 unavailable",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         &[],
         &[
-            (None, Some(date!(2025 - 01 - 06))),
-            (Some(date!(2025 - 01 - 08)), None),
+            crate::dates::CalendarPeriod {
+                from: None,
+                through: Some(date!(2025 - 01 - 06)),
+                basis: None,
+            },
+            crate::dates::CalendarPeriod {
+                from: Some(date!(2025 - 01 - 08)),
+                through: None,
+                basis: None,
+            },
         ],
         &[(date!(2025 - 01 - 08), false)],
     );
@@ -283,11 +305,20 @@ fn nearest_propagates_missing_data_on_a_needed_date() {
     let cal = Calendar::new(
         "jan-gap",
         "January 7 unavailable",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         &[],
         &[
-            (None, Some(date!(2025 - 01 - 06))),
-            (Some(date!(2025 - 01 - 08)), None),
+            crate::dates::CalendarPeriod {
+                from: None,
+                through: Some(date!(2025 - 01 - 06)),
+                basis: None,
+            },
+            crate::dates::CalendarPeriod {
+                from: Some(date!(2025 - 01 - 08)),
+                through: None,
+                basis: None,
+            },
         ],
         &[
             (date!(2025 - 01 - 08), false),
@@ -312,11 +343,20 @@ fn unadjusted_does_not_classify_the_date() {
     let cal = Calendar::new(
         "missing",
         "January 8 unavailable",
+        crate::dates::CalendarPurpose::BankingCentre,
         false,
         &[],
         &[
-            (None, Some(date!(2025 - 01 - 07))),
-            (Some(date!(2025 - 01 - 09)), None),
+            crate::dates::CalendarPeriod {
+                from: None,
+                through: Some(date!(2025 - 01 - 07)),
+                basis: None,
+            },
+            crate::dates::CalendarPeriod {
+                from: Some(date!(2025 - 01 - 09)),
+                through: None,
+                basis: None,
+            },
         ],
         &[],
     );

@@ -1,6 +1,7 @@
 {
   "id": "asx",
   "name": "Australian Securities Exchange (ASX)",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "next_monday" },
@@ -14,7 +15,7 @@
   ],
   "notes": "ASX cash-market dates. Reviewed session records from 1990 and ASX trading notices and annual schedules. The pre-1994 local exchange and Australia Day regimes are unqualified. Independent full-session records cover 1994–2024, followed by the exchange annual calendar. Shortened cash sessions remain open. Beyond the latest published schedule, dates project the recurring rules. https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar",
   "supported_periods": [
-    { "from": "1994-01-01" }
+    { "from": "1994-01-01", "basis": "recurring_rule" }
   ],
   "exceptions": [
     { "date": "1999-12-31", "status": "closed", "reason": "Year 2000 transition", "source": "https://asxonline.com/content/dam/asxonline/public/notices/SFE%20Bulletins/1998/sfe1998_331.pdf" },

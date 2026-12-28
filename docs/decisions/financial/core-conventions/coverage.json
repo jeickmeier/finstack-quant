@@ -122,7 +122,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Parses financial holiday definitions, applies missing-field defaults/effective wrappers, emits ordered calendars and case-insensitive registry; inspected entire generator.",
-      "sha256": "d6a2924f376833e2ebb02da7b35bb2037e77aa0c0e3ae0e09049b31e7b23060b"
+      "sha256": "d1b88ca3a1e3c4653fd12578a0188a882200d764afa0bd6e4efa1447f2733f20"
     },
     {
       "path": "finstack-quant/core/src/cashflow/discounting.rs",
@@ -184,7 +184,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Business-day counting/rolling including Nearest tie choice, bounded search, explicit weekends-only fallback and joint-calendar lookup.",
-      "sha256": "e8f7c8e25047935e307f5ab6dd7fb4f07f2399176fb0499d1cd9acd7a0e633d9"
+      "sha256": "5a721824d84011b8f3f53a7b7127e9109d234026285e9105add2f59d39cbc2c8"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/composite.rs",
@@ -193,7 +193,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Closure union/business-day intersection, empty-composite weekends and canonical composite identity.",
-      "sha256": "112ab8b2f87d360e80ce976db56016aaea088c1321700f4b9ba3dde801a828b9"
+      "sha256": "cbb7b739aa699b25d0fdb5814e0376a77fd5d1be5d110bdecd462bfa936a143f"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/jurisdictions.rs",
@@ -241,7 +241,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Dedicated rule tests including independent stored Japan dates and prior-implementation calendar digest; no production implementation.",
-      "sha256": "82936aa398c4364e827483da35f14926672a38db605b4b6edb749dafea9fe82a"
+      "sha256": "7c82f2bcc86796fed343524b274b0ff8f6e14327bf1171e29e1ffa417fdd76b2"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/types.rs",
@@ -251,7 +251,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Calendar business predicate and ignore_weekends holiday-label semantics over the year cache.",
-      "sha256": "3123a647c5f4b2a0ff1bb8e64152a3eb09342ad334d16cca1c2beff4f40f3449"
+      "sha256": "6cc06813cffb7a9a66026afc8953a4886ec47b6b399f94d42400332f2fc43148"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/year_cache.rs",
@@ -261,7 +261,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Holiday and business-day bit materialization for any supported year, single and joint bitset counts and daily-scan fallback when a full year cannot be built, with rule-identity cache key.",
-      "sha256": "dab1a8a604fe6609010ba46adfe47ac872a87a41d739dd8dcc1c2d2158c21194"
+      "sha256": "f43d149686e6d2c2df518ac620c626d3b7cb450919871c9627fbb1b1a259555d"
     },
     {
       "path": "finstack-quant/core/src/dates/date_extensions.rs",
@@ -272,7 +272,7 @@
         "CORE-CONVENTIONS-014"
       ],
       "reason": "Calendar month clamp, calendar/business/weekday stepping, EOM complete-month count and fiscal-year label calculation.",
-      "sha256": "276afb94aed0f42f1be197693210c9d01588daf1db6e436d816fd959da8fff63"
+      "sha256": "b043d63521d00794f490ebcad4714ceb3c27ef46a4e8c0aab95020c61462c3e7"
     },
     {
       "path": "finstack-quant/core/src/dates/daycount/act_act.rs",
@@ -332,7 +332,7 @@
         "CORE-CONVENTIONS-011"
       ],
       "reason": "Pair/currency spot lags, intermediate USD-day rules, final joint settlement, requested-lag overrides and FX tenor EOM selection.",
-      "sha256": "ac2835c064a60d8cea0b5375bcd9dc6967d02a093b3e91bb8625798915a51956"
+      "sha256": "65032b9daac32762a600a61d61db14a8a03041ca4c6da3a9cd777f3ab503f143"
     },
     {
       "path": "finstack-quant/core/src/dates/imm.rs",
@@ -351,7 +351,7 @@
         "CORE-CONVENTIONS-007"
       ],
       "reason": "365-day approximate-year constant, date validation, ISO parsing and epoch conversion plus reexports; material shared time constant prevents support-only classification.",
-      "sha256": "01c7bc98cc7e4ae078889e81b5a94c862faeabe08c7a2dc16a29f9b0962147cd"
+      "sha256": "e8cba403c97169d98a9556a8ef0c42951185ea39b87f9a7fa6027f19a5c10b2b"
     },
     {
       "path": "finstack-quant/core/src/dates/periods/calendar.rs",

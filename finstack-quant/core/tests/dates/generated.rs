@@ -184,9 +184,10 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
     let source = fixture.path().join("market.json");
     let output = fixture.path().join("generated.rs");
     let row = json!({ "date": "2024-01-02", "status": "open", "reason": "Market notice", "source": "Venue archive" });
-    let period = json!({ "from": "2024-01-01", "through": "2024-01-31" });
+    let period = json!({ "from": "2024-01-01", "through": "2024-01-31", "basis": "published" });
     let definition = json!({
-        "id": "market", "name": "Market", "ignore_weekends": false, "rules": [],
+        "id": "market", "name": "Market", "purpose": "exchange_trading",
+        "ignore_weekends": false, "rules": [],
         "supported_periods": [period], "exceptions": [row]
     });
     let generate = |patch: serde_json::Value| {
@@ -206,6 +207,11 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
         json!({"supported_periods": [{"from": "2024-01-31", "through": "2024-01-01"}]}),
         json!({"supported_periods": [period, period]}),
         json!({"supported_periods": []}),
+        json!({"supported_periods": [{"from": "2024-01-01", "through": "2024-01-31"}]}),
+        json!({"supported_periods": [{"from": "2024-01-01", "through": "2024-01-31", "basis": "estimated"}]}),
+        json!({"purpose": null}),
+        json!({"purpose": "trading"}),
+        json!({"purpose": "date_convention"}),
         json!({"exceptions": [row, row]}),
     ] {
         assert!(generate(patch.clone()).is_err(), "{patch}");

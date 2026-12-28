@@ -564,7 +564,15 @@ fn span_len2_cross_year() {
         len: 2,
         offset: 0,
     }];
-    let rules = Calendar::new("span2", "span2", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "span2",
+        "span2",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -582,7 +590,15 @@ fn span_len3_cross_year() {
         len: 3,
         offset: 0,
     }];
-    let rules = Calendar::new("span3", "span3", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "span3",
+        "span3",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -627,7 +643,15 @@ fn rule_slice_as_holiday_calendar() {
         Rule::fixed(Month::January, 1),
         Rule::fixed(Month::December, 25),
     ];
-    let rules = Calendar::new("two", "two", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "two",
+        "two",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     assert!(
         rules
@@ -654,7 +678,15 @@ fn rule_multiple_rules_combine() {
         Rule::fixed(Month::December, 25),
         Rule::EasterOffset(-3),
     ];
-    let rules = Calendar::new("four", "four", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "four",
+        "four",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     // New Year
     assert!(
@@ -869,10 +901,12 @@ fn builtin_holiday_tables_match_the_golden_digest() {
             for year in 1970..=2040 {
                 for ordinal in 1..=time::util::days_in_year(year) {
                     let date = Date::from_ordinal_date(year, ordinal).expect("valid ordinal");
-                    let supported = calendar.supported_periods.iter().any(|&(from, through)| {
-                        from.is_none_or(|start| date >= start)
-                            && through.is_none_or(|end| date <= end)
-                    });
+                    let supported = calendar.supported_periods.iter().any(
+                        |&crate::dates::CalendarPeriod { from, through, .. }| {
+                            from.is_none_or(|start| date >= start)
+                                && through.is_none_or(|end| date <= end)
+                        },
+                    );
                     let state = if supported {
                         covered += 1;
                         1 + u64::from(calendar.is_business_day(date).expect("business day"))
@@ -1054,7 +1088,15 @@ fn effective_range_gates_the_nominal_year_and_keeps_spillovers() {
 #[test]
 fn reversed_business_day_ranges_are_errors() {
     static RULES: [Rule; 0] = [];
-    let cal = Calendar::new("reversed", "Reversed", false, &RULES, &[(None, None)], &[]);
+    let cal = Calendar::new(
+        "reversed",
+        "Reversed",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
     let a = make_date(2025, 1, 6);
     let b = make_date(2025, 1, 13);
     assert_eq!(cal.count_business_days(a, a).expect("equal"), 0);

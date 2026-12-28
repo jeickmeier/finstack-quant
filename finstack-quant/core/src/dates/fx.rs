@@ -247,9 +247,10 @@ mod tests {
         let calendar = Calendar::new(
             "fx-sept-end",
             "September month-end closures",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[
                 (date!(2025 - 09 - 29), false),
                 (date!(2025 - 09 - 30), false),
@@ -276,9 +277,10 @@ mod tests {
         let calendar = Calendar::new(
             "fx-sept",
             "September closure",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             RULES,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
         assert!(

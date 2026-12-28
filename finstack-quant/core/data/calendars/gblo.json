@@ -1,6 +1,7 @@
 {
   "id": "gblo",
   "name": "United Kingdom (London) Holiday Calendar",
+  "purpose": "banking_centre",
   "ignore_weekends": false,
   "notes": "London bank holidays in England and Wales. Reviewed statutory changes, parliamentary records and Gazette proclamations since 1970, including the 1974 New Year and 1978 Early May introductions, jubilee substitutions and VE Day moves. Published GOV.UK years are reconciled against the England and Wales calendar. Other future dates project the recurring rules. https://www.legislation.gov.uk/ukpga/1971/80/schedule/1 and https://commonslibrary.parliament.uk/research-briefings/cbp-11616/",
   "rules": [
@@ -37,6 +38,6 @@
     { "date": "2023-05-08", "status": "closed", "reason": "Coronation of King Charles III", "source": "https://www.gov.uk/bank-holidays" }
   ],
   "supported_periods": [
-    { "from": "1970-01-01" }
+    { "from": "1970-01-01", "basis": "recurring_rule" }
   ]
 }

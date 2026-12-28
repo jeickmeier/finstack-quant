@@ -1,6 +1,7 @@
 {
   "id": "sgsi",
   "name": "Singapore Holiday Calendar",
+  "purpose": "public_holidays",
   "ignore_weekends": false,
   "rules": [
     {"type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sun"},
@@ -12,17 +13,17 @@
   ],
   "notes": "Singapore public holidays. Annual schedules with gazetted revisions and Elections Department polling days qualify 2003 and 2005–2027. Earlier parliamentary and contested presidential polls are individually qualified. The 1970–2002 and 2004 annual schedules have not been reconciled. Sunday holidays use the next non-holiday weekday, including consecutive Chinese New Year days and year-end overlaps. Dates after 2027 await publication.",
   "supported_periods": [
-    {"from": "1972-09-02", "through": "1972-09-02"},
-    {"from": "1976-12-23", "through": "1976-12-23"},
-    {"from": "1980-12-23", "through": "1980-12-23"},
-    {"from": "1984-12-22", "through": "1984-12-22"},
-    {"from": "1988-09-03", "through": "1988-09-03"},
-    {"from": "1991-08-31", "through": "1991-08-31"},
-    {"from": "1993-08-28", "through": "1993-08-28"},
-    {"from": "1997-01-02", "through": "1997-01-02"},
-    {"from": "2001-11-03", "through": "2001-11-03"},
-    {"from": "2003-01-01", "through": "2003-12-31"},
-    {"from": "2005-01-01", "through": "2027-12-31"}
+    {"from": "1972-09-02", "through": "1972-09-02", "basis": "published"},
+    {"from": "1976-12-23", "through": "1976-12-23", "basis": "published"},
+    {"from": "1980-12-23", "through": "1980-12-23", "basis": "published"},
+    {"from": "1984-12-22", "through": "1984-12-22", "basis": "published"},
+    {"from": "1988-09-03", "through": "1988-09-03", "basis": "published"},
+    {"from": "1991-08-31", "through": "1991-08-31", "basis": "published"},
+    {"from": "1993-08-28", "through": "1993-08-28", "basis": "published"},
+    {"from": "1997-01-02", "through": "1997-01-02", "basis": "published"},
+    {"from": "2001-11-03", "through": "2001-11-03", "basis": "published"},
+    {"from": "2003-01-01", "through": "2003-12-31", "basis": "published"},
+    {"from": "2005-01-01", "through": "2027-12-31", "basis": "published"}
   ],
   "exceptions": [
     {"date": "1972-09-02", "status": "closed", "reason": "General Election polling day", "source": "https://www.eld.gov.sg/elections_past_parliamentary.html"},

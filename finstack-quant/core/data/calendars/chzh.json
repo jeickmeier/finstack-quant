@@ -1,6 +1,7 @@
 {
   "id": "chzh",
   "name": "Switzerland (Zurich) Holiday Calendar",
+  "purpose": "banking_centre",
   "ignore_weekends": false,
   "comment": "Zurich weekday banking centre. Reconciled full closures against Zürcher Bankenverband annual schedules from 2022. Shortened counter hours remain eligible, including December 24/31 when staffed. The association permits banks to split the Sechseläuten and Knabenschiessen concessions into two half-days. Both dates remain eligible for this bank-centre convention. The earlier 1970–2021 centre-specific editions are unqualified. Future dates project the observed rules. https://zuercher-bankenverband.ch/zbv/assets/uploads/2021/09/2022-Feiertagsuebersicht.pdf and https://zuercher-bankenverband.ch/zbv/assets/uploads/2024/11/2025-Feiertagsuebersicht.pdf",
   "rules": [
@@ -16,6 +17,6 @@
     { "type": "fixed", "name": "St. Stephen's Day", "month": "december", "day": 26, "observed": "none" }
   ],
   "supported_periods": [
-    { "from": "2022-01-01" }
+    { "from": "2022-01-01", "basis": "recurring_rule" }
   ]
 }

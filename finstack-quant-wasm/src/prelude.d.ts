@@ -1232,13 +1232,86 @@ export interface CalendarMetadata {
    */
   name: string;
   /**
+   * What the calendar's business days represent. A `"holiday_labels"` calendar
+   * names holidays but cannot roll or settle dates, or join another calendar.
+   */
+  purpose: CalendarPurpose;
+  /**
    * Whether weekends are ignored when classifying holidays.
    */
   ignore_weekends: boolean;
   /**
-   * Sorted inclusive date intervals in YYYY-MM-DD form. Null marks an unbounded endpoint.
+   * Sorted inclusive coverage periods; dates in gaps are unsupported.
    */
-  supported_periods: Array<[string | null, string | null]>;
+  supported_periods: CalendarPeriod[];
+  /**
+   * Pinned primary sources of the calendar's dated data; empty when none is pinned yet.
+   */
+  sources: CalendarSource[];
+}
+
+/**
+ * The use a calendar's data is qualified for.
+ */
+export type CalendarPurpose =
+  | "banking_centre"
+  | "exchange_trading"
+  | "settlement"
+  | "reference_rate"
+  | "public_holidays"
+  | "holiday_labels"
+  | "date_convention";
+
+/**
+ * How a coverage period's dates were established: `"published"` from the
+ * authority's holiday notices, `"recurring_rule"` from statutory rules plus
+ * dated exceptions, `"projected"` from rules applied past the authority's
+ * published or legislated horizon.
+ */
+export type CoverageBasis = "published" | "recurring_rule" | "projected";
+
+/**
+ * One inclusive coverage period of a holiday calendar.
+ */
+export interface CalendarPeriod {
+  /**
+   * First covered date in YYYY-MM-DD form; null extends to the date domain limit.
+   */
+  from: string | null;
+  /**
+   * Last covered date in YYYY-MM-DD form; null extends to the date domain limit.
+   */
+  through: string | null;
+  /**
+   * Evidence basis of the period; null only for a calendar without recorded evidence.
+   */
+  basis: CoverageBasis | null;
+}
+
+/**
+ * One pinned primary source of a built-in calendar's dated data.
+ */
+export interface CalendarSource {
+  /**
+   * Publisher and document title.
+   */
+  name: string;
+  /**
+   * Retrieval URL of the document.
+   */
+  url: string;
+  /**
+   * Edition or publication date stated by the document.
+   */
+  edition: string;
+  /**
+   * Retrieval date in YYYY-MM-DD form.
+   */
+  retrieved: string;
+  /**
+   * Lowercase hex SHA-256 digest of the retrieved document.
+   */
+  sha256: string;
 }
 
 /**

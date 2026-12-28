@@ -5,7 +5,9 @@
 //! - A per-year cache of the evaluated rules; a query fails when a required
 //!   rule input (for example a lunar or equinox table year) is unavailable
 
-use super::business_days::{CalendarMetadata, CalendarPeriod, HolidayCalendar};
+use super::business_days::{
+    CalendarMetadata, CalendarPeriod, CalendarPurpose, CalendarSource, HolidayCalendar,
+};
 use super::rule::Rule;
 use super::year_cache;
 use crate::dates::DateExt;
@@ -19,6 +21,9 @@ pub struct Calendar {
 
     /// Display name for the calendar
     pub(crate) name: &'static str,
+
+    /// The use the calendar's data is qualified for
+    pub(crate) purpose: CalendarPurpose,
 
     /// Whether weekends should be ignored in is_holiday checks
     pub(crate) ignore_weekends: bool,
@@ -34,6 +39,9 @@ pub struct Calendar {
 
     /// Whether the last calendar day of a month stays open on a weekend.
     pub(super) open_month_ends: bool,
+
+    /// Pinned primary sources of the dated data.
+    pub(super) sources: &'static [CalendarSource],
 }
 
 impl Calendar {
@@ -41,6 +49,7 @@ impl Calendar {
     pub(crate) const fn new(
         id: &'static str,
         name: &'static str,
+        purpose: CalendarPurpose,
         ignore_weekends: bool,
         rules: &'static [Rule],
         supported_periods: &'static [CalendarPeriod],
@@ -49,12 +58,20 @@ impl Calendar {
         Self {
             id,
             name,
+            purpose,
             ignore_weekends,
             rules,
             supported_periods,
             exceptions,
             open_month_ends: false,
+            sources: &[],
         }
+    }
+
+    /// Attach the pinned primary sources of the calendar's dated data.
+    pub(crate) const fn with_sources(mut self, sources: &'static [CalendarSource]) -> Self {
+        self.sources = sources;
+        self
     }
 
     /// Open the last calendar day of every month even on a Saturday or Sunday.
@@ -67,7 +84,7 @@ impl Calendar {
     /// Check the entire closed interval, including holes between admitted periods.
     pub(super) fn check_coverage(&self, start: Date, last: Date) -> crate::Result<()> {
         let mut cursor = start;
-        for &(from, through) in self.supported_periods {
+        for &CalendarPeriod { from, through, .. } in self.supported_periods {
             if through.is_some_and(|through| through < cursor) {
                 continue;
             }
@@ -143,8 +160,10 @@ impl HolidayCalendar for Calendar {
         Some(CalendarMetadata {
             id: self.id,
             name: self.name,
+            purpose: self.purpose,
             ignore_weekends: self.ignore_weekends,
             supported_periods: self.supported_periods,
+            sources: self.sources,
         })
     }
 }
@@ -164,9 +183,10 @@ mod tests {
         let calendar = Calendar::new(
             "borrowed",
             "Borrowed calendar",
+            crate::dates::CalendarPurpose::BankingCentre,
             true,
             &[],
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
         let borrowed = &calendar;
@@ -210,9 +230,10 @@ mod tests {
         let calendar = Calendar::new(
             "sample",
             "Sample",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &NEW_YEAR,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[
                 (date!(1968 - 01 - 01), true),
                 (date!(1968 - 01 - 02), false),
@@ -222,7 +243,15 @@ mod tests {
                 (date!(2024 - 01 - 06), true),
             ],
         );
-        let ordinary = Calendar::new("sample", "Sample", false, &NEW_YEAR, &[(None, None)], &[]);
+        let ordinary = Calendar::new(
+            "sample",
+            "Sample",
+            crate::dates::CalendarPurpose::BankingCentre,
+            false,
+            &NEW_YEAR,
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
+            &[],
+        );
         // Both years begin on a Monday. 1968 precedes the lunar and equinox tables.
         for year in [1968, 2024] {
             let jan = |day| Date::from_calendar_date(year, Month::January, day).unwrap();
@@ -264,11 +293,20 @@ mod tests {
         let calendar = Calendar::new(
             "sample",
             "Sample",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
             &[
-                (Some(date!(2001 - 09 - 10)), Some(date!(2001 - 09 - 10))),
-                (Some(date!(2001 - 09 - 12)), None),
+                crate::dates::CalendarPeriod {
+                    from: Some(date!(2001 - 09 - 10)),
+                    through: Some(date!(2001 - 09 - 10)),
+                    basis: None,
+                },
+                crate::dates::CalendarPeriod {
+                    from: Some(date!(2001 - 09 - 12)),
+                    through: None,
+                    basis: None,
+                },
             ],
             &[(date!(2001 - 09 - 10), false)],
         );
@@ -363,9 +401,10 @@ mod tests {
         let cal = Calendar::new(
             "weekend_test",
             "Weekend Test",
+            crate::dates::CalendarPurpose::BankingCentre,
             true,
             &[],
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
 
@@ -391,9 +430,10 @@ mod adjustments {
         Calendar::new(
             "roll-test",
             "Adjustment dates",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             exceptions,
         )
     }
@@ -574,9 +614,10 @@ mod adjustments {
         let cal = Calendar::new(
             "meta-cal",
             "Metadata Calendar",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &NEW_YEAR,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
 

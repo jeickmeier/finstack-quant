@@ -1,12 +1,14 @@
 {
   "id": "hkex",
   "name": "Hong Kong Stock Exchange (HKEX) Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "rules": [
     {"type": "hong_kong_public_holidays", "name": "General holidays and jurisdiction-specific substitutions"}
   ],
   "supported_periods": [
-    {"from": "1986-04-02", "through": "2150-12-31"}
+    {"from": "1986-04-02", "through": "2100-12-31", "basis": "recurring_rule"},
+    {"from": "2101-01-01", "through": "2150-12-31", "basis": "projected"}
   ],
   "exceptions": [
     {"date": "1986-06-14", "status": "closed", "reason": "Queen's Birthday observance", "source": "https://group.scout.org.hk/hkw/history-holiday-1986/"},

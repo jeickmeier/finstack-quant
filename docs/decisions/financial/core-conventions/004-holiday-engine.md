@@ -19,6 +19,18 @@ Clauses 8, 9 and 10 are amended. The year cache has no year limits of its own: i
 
 Clause 1 is amended for one convention. A definition can set `open_month_ends`, which keeps the last calendar day of every month open when it falls on a Saturday or Sunday. Holiday rules and dated closures still close such a day. Only `weekday-me` sets it. Like `weekends_only`, that calendar is a date convention rather than a market, so it covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json)
 
+## Implementation update, 2026-12-27
+
+Clause 8 is implemented for purpose and evidence basis. Every built-in definition must name its purpose, and every coverage period must name its basis. The build fails when either is missing. The three bases are:
+
+- `published`: dates come from the authority's issued holiday notices.
+- `recurring_rule`: dates come from statutory or venue rules plus dated exceptions.
+- `projected`: rules are applied past the authority's published or legislated horizon.
+
+A dataset can mix bases. For example, `jpto` and `jpx` are `recurring_rule` through 2027 and `projected` from 2028, matching the published equinox horizon. `hkhk` and `hkex` are `projected` from 2101, beyond the Hong Kong Observatory tables. The basis is static data from recorded evidence and never comes from the wall clock. Where member periods overlap, a joint calendar takes the weaker basis.
+
+Rust, Python and WASM expose the purpose, each period's basis and the pinned `sources` on the calendar metadata. A calendar whose purpose is `holiday_labels` (`nerc`) names holidays but defines no business days for financial use. Business-day rolls, business-day addition and joint-calendar construction reject it in every host. Point classification and counts stay available for labeling. [Calendar API](../../../../finstack-quant/core/src/dates/calendar/business_days.rs) · [Generator](../../../../finstack-quant/core/build/generate_calendars.rs)
+
 ## Accepted decision: holiday engine and data boundaries
 
 Accepted on **2026-11-07** after whole-record review. This complete package

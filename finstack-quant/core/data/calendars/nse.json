@@ -1,6 +1,7 @@
 {
   "id": "nse",
   "name": "National Stock Exchange of India (NSE) Holiday Calendar",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "comment": "NSE cash equity regular trading days from 2000, reconciled against capital-market daily bhavcopies (HDFCBANK and RELIANCE), annual trading notices and later amendments. The cash equity segment began in November 1994. November 1994–1999 session records have not been reconciled. A Diwali Muhurat session alone is a regular-session holiday. Settlement and derivatives calendars can differ. Historical records: https://www.nseindia.com/all-reports and https://github.com/Anshuman265/Nifty-50-Stock-Market-Data/tree/d0f09da4b5dfba900d8add957de0a5a72881f6b0/archive.",
   "rules": [
@@ -12,7 +13,7 @@
     {"type": "easter_offset", "name": "Good Friday", "days": -3}
   ],
   "supported_periods": [
-    {"from": "2000-01-01", "through": "2026-12-31"}
+    {"from": "2000-01-01", "through": "2026-12-31", "basis": "published"}
   ],
   "exceptions": [
     {"date": "2000-03-17", "status": "closed", "reason": "Bakri Id (revised date)", "source": "https://nsearchives.nseindia.com/content/press/14032000.pdf"},

@@ -1,6 +1,7 @@
 {
   "id": "nzau",
   "name": "New Zealand (Auckland) Holiday Calendar",
+  "purpose": "public_holidays",
   "ignore_weekends": false,
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sat_tue_if_sun" },
@@ -53,6 +54,6 @@
     { "date": "2052-06-21", "status": "closed", "reason": "Matariki", "source": "https://www.legislation.govt.nz/act/public/2022/14/en/latest/" }
   ],
   "supported_periods": [
-    { "from": "1970-01-01", "through": "2052-12-31" }
+    { "from": "1970-01-01", "through": "2052-12-31", "basis": "recurring_rule" }
   ]
 }

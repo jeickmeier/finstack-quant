@@ -1,14 +1,15 @@
 {
   "id": "sse",
   "name": "Shanghai Stock Exchange (SSE) Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
   "supported_periods": [
-    {"from": "1990-12-19", "through": "1990-12-19"},
-    {"from": "1999-12-31", "through": "2000-01-04"},
-    {"from": "2000-01-31", "through": "2000-02-14"},
-    {"from": "2000-12-29", "through": "2001-01-02"},
-    {"from": "2001-04-28", "through": "2001-05-08"},
-    {"from": "2001-12-31", "through": "2026-12-31"}
+    {"from": "1990-12-19", "through": "1990-12-19", "basis": "published"},
+    {"from": "1999-12-31", "through": "2000-01-04", "basis": "published"},
+    {"from": "2000-01-31", "through": "2000-02-14", "basis": "published"},
+    {"from": "2000-12-29", "through": "2001-01-02", "basis": "published"},
+    {"from": "2001-04-28", "through": "2001-05-08", "basis": "published"},
+    {"from": "2001-12-31", "through": "2026-12-31", "basis": "published"}
   ],
   "rules": [],
   "exceptions": [

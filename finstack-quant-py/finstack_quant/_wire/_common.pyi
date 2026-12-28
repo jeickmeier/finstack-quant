@@ -24355,8 +24355,8 @@ class CommodityForwardDict(TypedDict):
 
     Required whenever the settlement (payment) date is calculated: no
     calendar is inferred from `convention` or defaulted to weekends only.
-    `nerc` is a power-market label calendar, not a settlement calendar,
-    and is rejected.
+    A holiday-label calendar such as `nerc` cannot settle dates and is
+    rejected.
     """
     settlement_days: NotRequired[int | None]
     """

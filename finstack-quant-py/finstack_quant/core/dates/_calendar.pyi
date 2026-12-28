@@ -94,6 +94,8 @@ class CalendarMetadata(_FactoryOnly):
     >>> metadata = HolidayCalendar("usny").metadata
     >>> (metadata.id, metadata.name)
     ('usny', 'United States (New York Federal) Holidays')
+    >>> metadata.purpose
+    'banking_centre'
 
     """
 
@@ -142,6 +144,45 @@ class CalendarMetadata(_FactoryOnly):
         ...
 
     @property
+    def purpose(self) -> str:
+        """
+        What this calendar's business days represent.
+
+        Returns
+        -------
+        str
+            One of ``"banking_centre"``, ``"exchange_trading"``,
+            ``"settlement"``, ``"reference_rate"``, ``"public_holidays"``,
+            ``"holiday_labels"`` or ``"date_convention"``. A
+            ``"holiday_labels"`` calendar names holidays but cannot roll or
+            settle dates, and cannot join another calendar.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def sources(self) -> list[dict[str, str]]:
+        """
+        Pinned primary sources behind this calendar's holiday data.
+
+        Returns
+        -------
+        list[dict[str, str]]
+            One dict per source with keys ``"name"``, ``"url"``,
+            ``"edition"``, ``"retrieved"`` (YYYY-MM-DD) and ``"sha256"`` (hex
+            digest of the retrieved document). Empty when no document is
+            pinned yet.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
     def ignore_weekends(self) -> bool:
         """
         Whether weekends are ignored for this calendar.
@@ -158,14 +199,19 @@ class CalendarMetadata(_FactoryOnly):
         ...
 
     @property
-    def supported_periods(self) -> list[tuple[Optional[str], Optional[str]]]:
+    def supported_periods(self) -> list[tuple[Optional[str], Optional[str], Optional[str]]]:
         """Read the declared market coverage, including gaps between periods.
 
         Returns
         -------
-        list[tuple[str | None, str | None]]
-            Sorted inclusive (first date, last date) pairs in YYYY-MM-DD form.
-            A missing endpoint extends to the corresponding date domain limit.
+        list[tuple[str | None, str | None, str | None]]
+            Sorted inclusive (first date, last date, basis) triples. Dates are
+            in YYYY-MM-DD form; a missing endpoint extends to the corresponding
+            date domain limit. The basis says how the dates were established:
+            ``"published"`` (holiday notices issued by the authority),
+            ``"recurring_rule"`` (statutory rules plus dated exceptions) or
+            ``"projected"`` (rules applied past the authority's published or
+            legislated horizon). Built-in calendars always state a basis.
 
         Notes
         -----
@@ -223,6 +269,9 @@ class HolidayCalendar:
         ------
         KeyError
             If *code* is not a known calendar.
+        ValueError
+            If a ``+``-joined union includes a holiday-label calendar such as
+            ``"nerc"`` or its members share no coverage period.
         """
         ...
 
@@ -306,15 +355,19 @@ class HolidayCalendar:
         ...
 
     @property
-    def supported_periods(self) -> list[tuple[Optional[str], Optional[str]]]:
+    def supported_periods(self) -> list[tuple[Optional[str], Optional[str], Optional[str]]]:
         """Read the exact coverage of this calendar, including gaps between periods.
 
         Returns
         -------
-        list[tuple[str | None, str | None]]
-            Sorted inclusive (first date, last date) intervals. Bounds are ISO
-            dates in YYYY-MM-DD form. A missing bound extends to the date
-            domain limit. Joint calendars report the intersection of members.
+        list[tuple[str | None, str | None, str | None]]
+            Sorted inclusive (first date, last date, basis) intervals. Bounds
+            are ISO dates in YYYY-MM-DD form. A missing bound extends to the
+            date domain limit. The basis is ``"published"``,
+            ``"recurring_rule"`` or ``"projected"`` (see
+            :attr:`CalendarMetadata.supported_periods`). Joint calendars
+            report the intersection of members, each overlap carrying the
+            weaker basis.
 
         Notes
         -----
@@ -383,8 +436,9 @@ def adjust(
     KeyError
         If *calendar* names an unknown calendar.
     ValueError
-        If *convention* is unknown, *date* is invalid, or no business day
-        exists before the end of the supported date range.
+        If *convention* is unknown, *date* is invalid, *calendar* carries
+        holiday labels only (``purpose == "holiday_labels"``), or no business
+        day exists before the end of the supported date range.
     TypeError
         If an argument has an unsupported type.
 

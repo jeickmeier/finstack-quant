@@ -15,6 +15,22 @@ The accepted purposes and the 28-definition selection appendix below preserve th
 
 `weekday-me` joins `weekends_only` as a date convention that belongs to no market. It is open on every weekday except December 25 and January 1, and on the last calendar day of every month even when that is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday. It covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json) · [Engine rule](004-holiday-engine.md#implementation-update-2026-12-23)
 
+## Implementation update, 2026-12-27
+
+The purpose in the matrix below is now part of each calendar's metadata in Rust, Python and WASM. The labels are:
+
+| Purpose | Calendars |
+| --- | --- |
+| `banking_centre` | `auce`, `brbd`, `cato`, `chzh`, `defr`, `gblo`, `hkhk`, `jpto`, `usny` |
+| `exchange_trading` | `asx`, `bse`, `eurex`, `hkex`, `jpx`, `nse`, `nyse`, `sifma`, `six`, `sse`, `tsx` |
+| `settlement` | `ficc_gsd`, `target2` |
+| `reference_rate` | `sofr` |
+| `public_holidays` | `nzau`, `sgsi` |
+| `holiday_labels` | `nerc` |
+| `date_convention` | `weekday-me`, `weekends_only` |
+
+Each coverage period records whether its dates are `published`, `recurring_rule` or `projected` ([engine clause 8](004-holiday-engine.md#implementation-update-2026-12-27)). The `published` calendars are `bse`, `ficc_gsd`, `nse`, `sgsi`, `sifma` and `sse`; the rest are rule-based, with the projected Japanese and Hong Kong ranges split out. The `nerc` row's label-only permission is now enforced by purpose rather than by an ID check in commodity forwards: every business-day roll, business-day addition or joint calendar that names `nerc` is rejected.
+
 ## Accepted decision: jurisdiction calendar purposes and coverage
 
 Accepted on **2026-11-07** after whole-record review. This complete package adopts purpose, legal-rule

@@ -1,6 +1,7 @@
 {
   "id": "weekends_only",
   "name": "Weekends Only",
+  "purpose": "date_convention",
   "ignore_weekends": true,
   "rules": []
 }
