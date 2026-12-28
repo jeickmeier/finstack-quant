@@ -4,20 +4,15 @@
 > whole spread over the risk-free curve after its conversion, call and put
 > rights. It already pays for default risk, so it reads no hazard curve and no
 > recovery, and a quote has the same OAS under `tree` and
-> `tsiveriotis_fernandes`. This replaces the first part of item 5, which added a
-> spread on top of survival and recovery.
+> `tsiveriotis_fernandes`. This supersedes the original overlay on survival
+> and recovery in item 5.
 >
-> Where the spread applies is an implementation choice the owner has not
-> reviewed. One constant ACT/365F spread, counted from settlement, discounts the
-> bond's cash claims. It has the bond's `quote_compounding`, a required field added
-> with this change, and adds to the forward rate between each pair of tree dates
-> ([bond record 12](../valuations-bonds/12-spread-quotes.md)). The share part is discounted at the risk-free
-> rate and the stock drifts at the risk-free rate less dividends, because shares
-> carry no issuer credit risk. This is the split of
-> [record 17](17-convertible-tsiveriotis-fernandes.md), so the OAS of a
-> `tsiveriotis_fernandes` price under a flat hazard is `hazard × (1 − recovery)`.
-> A quote at or below the value of the shares has no OAS and is an error. Item
-> 5's `implied_hazard_spread` is not implemented.
+> **Confirmed 2026-12-27 (owner: spread on cash only).** The quote uses
+> the cash/equity split of [record 17](17-convertible-tsiveriotis-fernandes.md).
+> A flat hazard gives continuous cash spread `hazard × (1 − recovery)`.
+> Equality with a fitted OAS requires matching clocks, continuous compounding,
+> same-day settlement and an identifiable fit. A periodic quote need not
+> equal that number. `implied_hazard_spread` is not implemented.
 >
 > **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
 > `jump_to_default` is registered for `ConvertibleBond`, in currency, for the
@@ -29,20 +24,20 @@
 > redemption of a matured contract; zero after a mandatory conversion date.
 > The share price jumps to zero on default, as in the lattice, so the
 > conversion right adds nothing to the post-default value. The metric is an
-> error under `tsiveriotis_fernandes` (no default event: recovery is inside a
-> blended spread) and without a `credit_curve_id`, never a zero. Code:
+> error under `tsiveriotis_fernandes` (no default event: recovery reduces
+> the spread on cash only) and without a `credit_curve_id`, never a zero. Code:
 > `finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs`.
 >
-> **Amended 2026-12-21 (owner).** An issuer call, holder put or conversion
-> available at settlement makes the price equal its exercise value over a range of
-> spreads, so a quote there has no single `oas`. Item 5 withholds only that day's
-> rights while solving, then restores them and reprices. If one would be
-> exercised at once, the metric is an error.
+> **Amended 2026-12-21 (owner).** Immediate exercise of an issuer call,
+> holder put or voluntary conversion can make the price flat over a range
+> of spreads, so a quote there has no single `oas`. Item 5 withholds only
+> today's optional rights while solving, then restores them and reprices.
+> If one would be exercised at once, the metric is an error.
 
 - **Decision status:** Accepted 2026-11-14 — full checked convertible quotes and risk package, including separate OAS and implied hazard-spread fits.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Live sources and primary references inspected. Independent settlement, risk and inverse arithmetic checked. Runtime, model, market and host qualification pending.
+- **Implementation status:** Selected-model repricing, whole-spread OAS, JTD eligibility and deterministic exercise delivery are implemented. General buyer-claim and fit reconciliation remains open.
+- **Validation status:** Independent settlement, risk and inverse arithmetic plus the [2026-12-27 price, DV01, delta and host checks](17-convertible-tsiveriotis-fernandes.md#independent-qualification). Gamma convergence and broader market qualification remain open.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
 
 ## Accepted decision for checked convertible quotes and risk
@@ -108,7 +103,9 @@
    Define `bond_floor` as the value of the qualified live standalone
    nonoption debt counterfactual. Use the authoritative fixed or
    qualified projected coupon/principal cash and eligible recovery
-   basis, with exact dated discounting and record 02 recovery.
+   basis. Use dated survival and recovery under [02](02-convertible-lattice.md)
+   or cash spread discounting without recovery payments under
+   [17](17-convertible-tsiveriotis-fernandes.md).
    Remove embedded conversion, call and put rights from this
    counterfactual. Require explicit cash redemption terms for
    a mandatory structure that lacks an independently admitted cash
@@ -119,14 +116,15 @@
    [dated debt cash and recovery](../valuations-bonds/03-pv-models.md).
 
 4. **Fit the selected constant tree volatility.** Use the live
-   OFI-02 prepared route and compatible dirty quote, freezing the
+   selected lattice and compatible dirty quote, freezing the
    dated grid, state, spot, discount, hazard, dividend yield and
    other inputs. The trial is ACT/365F annual lognormal
    `σ`; the inverse supplies it directly without a market
    volatility quote. For positive `σ` require the entire explicit
    finite bracket strictly above `max_i |b_i|/√h_i` under the
-   accepted `b_i=−log D_i+H_i−q h_i`, and check each represented
-   trial. Exact zero remains a valid forward model branch, outside
+   defaultable-equity `b_i=−log D_i+H_i−q h_i` or split-discount
+   `b_i=−log D_i−q h_i`, and check each represented trial.
+   Exact zero remains a valid forward model branch, outside
    the positive-volatility fit. Remove the hidden doubling,
    bisection of pricing failures and fixed upper-volatility cap.
    Flat/insensitive or expired objectives do not supply an implied
@@ -136,22 +134,20 @@
    [Accepted convertible lattice](02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
 
 5. **Use distinct OAS and implied hazard-spread experiments.**
-   Define `oas` as one signed annual continuous ACT/365F spread
-   `s` in the live valuation rollback. Multiply the base relative
-   discount by `exp(−s h_i)` for each step and include the same
-   clock once in the prompt-recovery integrals and attached
-   post-decision claim valuation. Keep the base equity transition
-   probabilities, survival and equity carry fixed. Reapply the
-   same exercise resolver at each trial, with reference make-whole
-   and settlement financing inputs held fixed. Separately vested
-   independent receivables keep their own valuation law. The
-   overlay fits the admitted claim while preserving the original issuer
-   financing and pricing-measure curve. Require an admitted live
+   Define `oas` as the whole signed annual ACT/365F spread on
+   cash after settlement, in decimal units. Add it to the risk-free
+   forward rate on `quote_compounding` unless `oas_quote_compounding`
+   overrides it. Discount equity risk-free and use stock drift `r−q`.
+   Do not read an issuer curve or add recovery. Reapply the exercise
+   resolver at each trial, with reference make-whole and settlement
+   financing inputs held fixed. Withhold optional rights at the
+   valuation root while solving, then restore them and reject a fit
+   that requires ignoring immediate exercise. Require an admitted live
    issuer debt obligation with an embedded right and identifiable
    spread exposure. A pure share or resolved delivery claim is
    outside this fit.
 
-   Carry forward the existing intensity-fit capability under the
+   Reserve the distinct intensity fit for the
    explicit name `implied_hazard_spread`. Require the active issuer
    hazard curve, keep its native clock, and add the signed annual
    intensity shift to its canonical parameters. Check all transformed
@@ -296,21 +292,21 @@
 
 ### Choice and rationale
 
-[Engine](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs) and [metric registration](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/mod.rs) compute finite differences and inverse prices on the lattice in [record 02](02-convertible-lattice.md). Quoted clean percent is converted to settlement dirty money; diagnostics preserve distinct price, conversion parity and bond-floor concepts. Method adoption and bump accuracy are open.
+[Metric registration](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/register.rs) and the [model selector](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/model.rs) carry the valuation's `tree` or `tsiveriotis_fernandes` choice into repricing. The direct [engine helpers](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs) default to `tree`. Quoted clean percent is converted to settlement dirty money; holder PV, clean price, conversion parity and bond floor remain distinct.
 
 ### Algorithm and controls
 
-- Settlement advances optional business days on the coupon calendar and applies its business-day convention. Accrued uses linear cash coupon allocation with PIK excluded and without an ex-coupon rule. Dirty settlement value subtracts survival-weighted interim cash from as-of PV, then divides by the risk-free settlement DF. CleanPrice reports dirty minus accrued in money, not percent.
-- Delta/Gamma use centered spot differences; Vega uses absolute vol bumps and is scaled to one volatility percentage point. If the down-vol repricing returns any Validation error, it falls back to the base price and the actual one-sided width. Rho is currency per basis point of risk-free curve bump. Theta is one calendar-day roll-forward PV minus current PV when time remaining exceeds `1/365.25`; direct Greek result carries theta, while registry installation lists Delta/Gamma/Vega/Rho.
-- Dividend01 uses ±1 bp dividend yield with a zero floor on the down shock and rescales by actual width; no dividend identifier returns zero. Conversion01 bumps explicit ratio ±1%, or price ∓1% when only price exists, returning half the PV difference. If both ratio and price are populated, it changes ratio alone and can violate the validated ratio/price consistency contract.
-- With a credit curve, CS01 delegates to shared hazard repricing. Without one, [CS01](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/cs01.rs) creates a synthetic zero-hazard, zero-recovery curve and takes a one-sided +1 bp hazard change, parallel or triangular key-rate buckets. This changes conditional equity drift and survival on the whole defaultable-equity value, not only a separately discounted cash component, despite the fallback log description.
-- [Implied volatility](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs) searches the lattice-admissible lower bound starting at `1e-8`, doubling then bisecting validity for 32 iterations, with upper vol `3.0`. Brent uses `1e-12`, 100 iterations; repricing residual per notional must be ≤`1e-10`. Same-sign endpoint residuals error.
-- [OAS](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/oas.rs) solves for one constant spread on the cash part of the claim, with the share part at the risk-free rate (amended 2026-12-22). It reads no hazard curve and does not depend on the selected model. It reprices settlement dirty value on every trial with the shared OAS solver.
-- For a live convertible, the floor removes conversion/call/put exercise and rolls contractual payments with survival and recovery. Live preparation also resolves equity inputs. The resolved-settlement branch can return the pending cash/share PV as the floor, and the maturity branch discounts remaining cash without the live recovery treatment. Conversion value is instantaneous payoff; parity divides by face; premium compares price to conversion value. [Spot ladder](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/spot_ladder.rs) defaults to spot multiples `.25,.5,.75,1,1.25,1.5,2,3`; sorts/deduplicates positive supplied spots; computes delta/effective-ratio hedge ratio; labels below `.40` Busted, above `.80` EquitySensitive, otherwise Balanced. Mandatory-variable ratio regimes are absent rather than fabricated.
+- Settlement advances optional business days on the coupon calendar and applies its business-day convention. For a live claim, deduct interim payments at the selected model's cash discount and divide the remaining PV by the risk-free financing factor. For later settlement on or after mandatory delivery, only completed coupons still unpaid after settlement transfer. An explicit exercise record replaces the schedule: a claim delivered by settlement does not transfer. Never subtract extinguished principal. Clean price is dirty less linear cash accrued in money, excluding PIK, with no ex-coupon adjustment. Accrued stops when exercise replaces the debt.
+- [Registered Greeks](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/greeks.rs) share one selected-model calculation. Delta and gamma use centered spot differences. Vega uses absolute volatility bumps, a lower quote floor of `1e-6` and the actual width, scaled to one volatility percentage point. Only a lower-quote CRR probability or degenerate-evolution validation failure permits a one-sided difference from the base. Rho is currency per bp of risk-free curve bump. The direct Greek result also carries a one-day conditioned PV change when time remaining exceeds `1/365.25`.
+- Dividend01 uses ±1 bp dividend yield with a zero floor on the down shock and rescales by actual width; no dividend identifier returns zero. [Conversion01](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/conversion01.rs) scales ratio by `1.01` and `0.99`, keeps any reciprocal price consistent, divides a price-only input and mandatory collar bounds by those factors and returns half the PV difference.
+- With a credit curve, [CS01](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/cs01.rs) requires replayable quote calibration. Without one it uses a synthetic zero-hazard, zero-recovery curve with a one-sided +1 bp bump, parallel or triangular by bucket. This affects conditional equity drift and survival on `tree`, but only cash discounting on `tsiveriotis_fernandes`.
+- [Implied volatility](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs) changes only the volatility override, repricing through the metric context and comparing selected-model settlement dirty money. The lower bound starts at `1e-8`, doubling until valid, then bisecting any invalid-to-valid interval for 32 iterations. Upper volatility is `3.0`. Brent uses `1e-12`, 100 iterations; the repricing residual per notional must be ≤`1e-10`. Same-sign residuals outside that tolerance fail.
+- [OAS](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/oas.rs) reprices settlement dirty money on the same cash-only spread lattice under either selection. The solver withholds optional rights at the valuation root, then restores them and checks the fit; mandatory conversion remains live. A missing live clean quote or an unattainable quote fails. The OAS and implied-volatility calculators return zero on or after maturity.
+- The live floor removes conversion, calls and puts. `tree` discounts by survival and adds principal recovery; `tsiveriotis_fernandes` applies the cash spread with no recovery leg. At maturity only outstanding payments remain; a recorded exercise returns the pending delivery PV. Conversion value is instantaneous payoff; parity divides by face; premium compares price to conversion value. The [spot ladder](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/spot_ladder.rs) defaults to spot multiples `.25,.5,.75,1,1.25,1.5,2,3`, sorts and deduplicates positive spots and reprices on the selected lattice. For fixed shares, delta over effective ratio below `.40` is Busted, above `.80` EquitySensitive, otherwise Balanced. Mandatory-variable ratios and regimes are absent.
 
 ### Scope, limitations and alternatives
 
-All monetary risks inherit lattice discontinuities and chosen bumps. Greek calculations use the native engine, while inverse-vol metric reprices through the metric context; arbitrary model overrides are not a separate accepted calibration contract. Synthetic-CS01 terminology differs from the actual whole-value credit behavior described above. The one-sided Vega fallback catches validation more broadly than solely an invalid CRR probability. Spot-regime thresholds are presentation heuristics, not ratings or investment advice.
+All monetary risks inherit lattice discontinuities and chosen bumps. [ATM gamma](17-convertible-tsiveriotis-fernandes.md#grid-sensitivity-and-limits) does not converge on the measured grids. Filtering delivered claims is not a general valuation of intervening optional exercise or other contingent transfers before settlement. Spot-regime thresholds are presentation heuristics, not ratings or investment advice.
 
 Analytic derivatives, smoothed Greeks, a finer adaptive lattice, or explicitly named hazard/discount spread metrics are alternatives needing separate approval. A generic cross-factor metric is also registered for spot-vol, spot-credit, rates-credit and credit-vol; the shared metric kernel controls mixed-bump arithmetic.
 
@@ -355,7 +351,7 @@ arithmetic cases. Independent price and fit qualification still
 requires legal buyer/holder entitlement fixtures, surface-clock and
 credit-replay evidence, convergence across actual exercise grids and
 steps, market quote comparison, and native/registry/host agreement.
-Repository pricing and host test suites were not run for this review.
+The [scoped production checks](17-convertible-tsiveriotis-fernandes.md#independent-qualification) do not qualify the entire risk surface.
 
 ## Follow-up tracking
 

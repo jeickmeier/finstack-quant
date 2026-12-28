@@ -321,8 +321,11 @@ files = [
     "finstack-quant/valuations/tests/golden/data/pricing/quantlib/xccy_swap/usdeur_xccy_swap_5y_quantlib.json",
     "finstack-quant/valuations/tests/golden/data/pricing/quantlib/yoy_inflation_swap/usd_yoy_inflation_swap_3y_quantlib.json",
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_atm_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_call_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_coupon_3y.json",
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_itm_3y.json",
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_otm_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_put_3y.json",
 ]
 
 [external_generator.quantlib_implied_vol]

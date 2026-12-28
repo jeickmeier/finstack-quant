@@ -387,7 +387,8 @@ pub enum ModelKey {
     Discounting = 1,
     /// Binomial or trinomial tree for callable/putable instruments.
     ///
-    /// Used for: callable bonds, Bermudan options.
+    /// Used for: callable bonds, Bermudan options and the default convertible
+    /// model, where issuer default wipes out equity and pays principal recovery.
     Tree = 2,
     /// Black-76 lognormal model for forward-based options.
     ///
@@ -535,10 +536,9 @@ pub enum ModelKey {
     CdsSpreadQuadrature = 52,
     /// Tsiveriotis-Fernandes convertible model on a binomial equity lattice.
     ///
-    /// The cash-only part of the bond is discounted at the risk-free rate plus
-    /// the issuer credit spread and the equity part at the risk-free rate,
-    /// blended by the conversion probability at each node. There is no default
-    /// event on the lattice.
+    /// Discount the cash component at the risk-free rate plus issuer hazard
+    /// times one minus recovery, and the remaining equity value at the risk-free
+    /// rate. There is no default event or separate recovery payment.
     ///
     /// Used for: convertible bonds (`InstrumentType::Convertible`).
     TsiveriotisFernandes = 53,

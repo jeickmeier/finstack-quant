@@ -6,8 +6,8 @@
 //! share price, so the price ripples at the node spacing and a spot bump
 //! reads lattice noise as gamma. [`corrected_values`] applies the zero-mean
 //! correction of
-//! [`kink_smoothing`](finstack_quant_models::trees::kink_smoothing) to each
-//! decision in the order the lattices take them.
+//! [`kink_smoothing`](finstack_quant_models::trees::kink_smoothing) to the
+//! exercise boundaries of the combined payoff.
 //!
 //! The nodes of a CRR level are uniformly spaced in log-spot, which is what
 //! the correction requires.
@@ -22,9 +22,8 @@ pub(super) struct NodeExercise {
     pub(super) hold: f64,
     /// Conversion value, when the holder may convert here.
     pub(super) conversion: Option<f64>,
-    /// Value if the issuer calls here, given the holder's best response,
-    /// when the call can be exercised.
-    pub(super) called: Option<f64>,
+    /// Cash call price before the holder's conversion response, if callable.
+    pub(super) call: Option<f64>,
     /// Probability that the call may be exercised here: `1.0` for an
     /// unconditional call, the soft-call trigger probability otherwise.
     pub(super) call_probability: f64,
@@ -34,10 +33,9 @@ pub(super) struct NodeExercise {
 
 /// Values of one level after conversion, call and put, kink-corrected.
 ///
-/// Away from a crossing a node keeps `max(hold, conversion)` capped at
-/// `called` and floored at `put`, bit for bit. A call with probability `p`
-/// below one moves the node only `p` of the way to the capped value. A decision applies over each
-/// run of adjacent nodes that carry it; a run boundary is a jump in the
+/// The issuer can cap the debt but neither the conversion right nor the put. A
+/// soft call mixes the callable and uncallable values, each resolved in full,
+/// by the trigger probability. A decision applies over each run of adjacent nodes that carry it; a run boundary is a jump in the
 /// contract terms (a conversion window or soft-call trigger), not a kink,
 /// and is left alone.
 ///
@@ -45,17 +43,27 @@ pub(super) struct NodeExercise {
 ///
 /// * `nodes` - Exercise terms per node, ordered by share price.
 pub(super) fn corrected_values(nodes: &[NodeExercise]) -> Vec<f64> {
-    let mut values: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
-    over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
-    let held = values.clone();
-    over_runs(&mut values, nodes, |node| node.called, smoothed_min);
-    // The call binds only on the paths where the trigger allows it.
-    for ((value, held), node) in values.iter_mut().zip(held).zip(nodes) {
-        if node.call_probability < 1.0 {
+    let hold: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
+    // min(max(H, P, X), max(K, P, X)) = max(min(H, K), P, X). Resolve the
+    // cash bounds first: smoothing a superseded H/X crossing otherwise
+    // leaves spurious sensitivity to the debt extinguished at exercise.
+    let holder_response = |mut values: Vec<f64>| {
+        over_runs(&mut values, nodes, |node| node.put, smoothed_max);
+        over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+        values
+    };
+    let mut callable = hold.clone();
+    over_runs(&mut callable, nodes, |node| node.call, smoothed_min);
+    let mut values = holder_response(callable);
+    if nodes
+        .iter()
+        .any(|n| n.call.is_some() && n.call_probability < 1.0)
+    {
+        let held = holder_response(hold);
+        for ((value, held), node) in values.iter_mut().zip(held).zip(nodes) {
             *value = held + node.call_probability * (*value - held);
         }
     }
-    over_runs(&mut values, nodes, |node| node.put, smoothed_max);
     values
 }
 
@@ -119,13 +127,13 @@ mod tests {
     fn node(
         hold: f64,
         conversion: Option<f64>,
-        called: Option<f64>,
+        call: Option<f64>,
         put: Option<f64>,
     ) -> NodeExercise {
         NodeExercise {
             hold,
             conversion,
-            called,
+            call,
             call_probability: 1.0,
             put,
         }
@@ -133,9 +141,9 @@ mod tests {
 
     #[test]
     fn nodes_away_from_a_crossing_keep_the_plain_decision_bit_for_bit() {
-        // Conversion wins at every node, the call caps every node and the put
-        // is below all of them: no decision crosses inside the level.
-        let nodes: Vec<NodeExercise> = [(90.0_f64, 120.0_f64), (95.0, 130.0), (99.0, 141.5)]
+        // The call caps continuation at every node. Neither the holder's
+        // conversion response nor the put improves the cash call price.
+        let nodes: Vec<NodeExercise> = [(120.0_f64, 90.0_f64), (130.0, 95.0), (141.5, 99.0)]
             .into_iter()
             .map(|(hold, conversion)| node(hold, Some(conversion), Some(110.0), Some(80.0)))
             .collect();
@@ -148,6 +156,51 @@ mod tests {
         let mut states = [(1.0, 0.0), (7.25, 0.0), (3.0, 0.0)];
         apply_corrected_totals(&level, 2.5, &mut states, |state| &mut state.0);
         assert_eq!(states, [(112.5, 0.0), (7.25, 0.0), (112.5, 0.0)]);
+    }
+
+    #[test]
+    fn a_binding_cash_exit_removes_the_continuation_crossing() {
+        // A call below the debt or a put above it leaves the same choice
+        // as redemption at 100. Neither may cap conversion at 100.
+        let spots = [85.0, 95.0, 105.0, 115.0];
+        let redemption = spots.map(|x| node(100.0, Some(x), None, None));
+        let called = spots.map(|x| node(108.0, Some(x), Some(100.0), None));
+        let put = spots.map(|x| node(92.0, Some(x), None, Some(100.0)));
+        assert_eq!(corrected_values(&called), corrected_values(&redemption));
+        assert_eq!(corrected_values(&put), corrected_values(&redemption));
+    }
+
+    #[test]
+    fn a_soft_call_resolves_the_put_before_mixing_by_trigger_probability() {
+        let soft = |mut node: NodeExercise, probability: f64| {
+            node.call_probability = probability;
+            node
+        };
+        // The put above the debt leaves redemption at 100 whether or not the
+        // nonbinding call can be exercised, and whatever the debt is worth.
+        let spots = [85.0, 95.0, 105.0, 115.0];
+        let redemption = corrected_values(&spots.map(|x| node(100.0, Some(x), None, None)));
+        for probability in [0.0, 0.5, 1.0] {
+            for hold in [90.0, 92.0, 94.0] {
+                let nodes =
+                    spots.map(|x| soft(node(hold, Some(x), Some(108.0), Some(100.0)), probability));
+                assert_eq!(corrected_values(&nodes), redemption);
+            }
+        }
+        // Away from any crossing: debt 120 called at 110, then the holder
+        // putting at 100 in response to a call at 90.
+        for (probability, called, put) in [
+            (0.0, 120.0, 110.0),
+            (0.25, 117.5, 107.5),
+            (1.0, 110.0, 100.0),
+        ] {
+            let nodes =
+                [80.0, 85.0].map(|x| soft(node(120.0, Some(x), Some(110.0), None), probability));
+            assert_eq!(corrected_values(&nodes), [called; 2]);
+            let nodes = [80.0, 85.0]
+                .map(|x| soft(node(110.0, Some(x), Some(90.0), Some(100.0)), probability));
+            assert_eq!(corrected_values(&nodes), [put; 2]);
+        }
     }
 
     #[test]

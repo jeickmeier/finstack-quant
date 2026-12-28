@@ -9,7 +9,13 @@ use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
 instrument_class!(
-    /// Typed wrapper for the Rust `ConvertibleBond` instrument.
+    /// Debt convertible into shares. Unpaid coupons for periods completed on or before conversion
+    /// remain cash claims discounted to their payment dates.
+    ///
+    /// With issuer credit, `"tree"` (default) models a stock jump to zero and principal recovery.
+    /// `"tsiveriotis_fernandes"` discounts cash at the risk-free rate plus `hazard * (1 - recovery_rate)`
+    /// and equity at the risk-free rate. It has no default event: `jump_to_default` requires `"tree"`
+    /// with issuer credit. Either model quotes `oas` as the whole constant spread on cash.
     ///
     /// @example
     /// ```typescript
@@ -33,7 +39,7 @@ instrument_surface!(
 
 getters!(JsConvertibleBond, "ConvertibleBond", |i| {
         /// Canonical model key used when `model="default"` is passed to `price`.
-        /// @returns Registered model key such as `"hazard_rate"` or `"black76"`.
+        /// @returns `"tree"`, the defaultable-equity lattice.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),
         /// Principal amount.
         /// @returns Currency-tagged principal.
@@ -47,11 +53,11 @@ getters!(JsConvertibleBond, "ConvertibleBond", |i| {
         /// Quote compounding of the OAS, stated independently of the coupon frequency.
         /// @returns The `Compounding` wire value.
         quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => json(i.quote_compounding),
-        /// Discount curve identifier for the debt component.
+        /// Curve identifier for risk-free discounting and equity financing.
         /// @returns The curve id.
         discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
         /// Issuer hazard curve identifier.
-        /// @returns The hazard curve id, or `null` (the cash component discounts at the risk-free curve).
+        /// @returns Curve id for default and survival on `"tree"` or the cash spread on `"tsiveriotis_fernandes"`. `null` disables issuer credit.
         credit_curve_id as creditCurveId: "string | null" => opt_text(i.credit_curve_id),
         /// Conversion terms.
         /// @returns The typed conversion spec.
@@ -80,8 +86,8 @@ getters!(JsConvertibleBond, "ConvertibleBond", |i| {
         /// Settlement lag in business days.
         /// @returns The lag, or `null` for same-day.
         settlement_days as settlementDays: "NonNullable< generated.valuations.ConvertibleBond['settlement_days'] > | null" => json(i.settlement_days),
-        /// Assumed recovery rate on default as a fraction.
-        /// @returns The recovery, or `null`.
+        /// Principal recovery on `"tree"` or recovery used to derive the cash spread on `"tsiveriotis_fernandes"`.
+        /// @returns Fraction in [0, 1], required with a credit curve; otherwise may be `null`.
         recovery_rate as recoveryRate: "NonNullable<generated.valuations.ConvertibleBond['recovery_rate']> | null" => json(i.recovery_rate),
         /// Recorded exercise and delayed delivery replacing the debt and its coupons.
         /// @returns Canonical settlement record with ISO dates, shares and currency-tagged cash/recovery basis, or `null` while unresolved.
@@ -111,9 +117,9 @@ to_builder_method!(
 /// @param marketJson - Canonical market-context JSON holding the bond's discount curve, share price, volatility and any dividend yield, hazard curve and floating index.
 /// @param asOf - ISO-8601 valuation date and origin of the tree's ACT/365F clock.
 /// @param spots - Share prices in the bond's currency, each finite and positive, sorted ascending with duplicates dropped; omit for 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
-/// @param model - Credit lattice every price, delta and the bond floor use: `"tree"` (also the default when omitted) or `"tsiveriotis_fernandes"`; the two differ only when the bond has a credit curve.
+/// @param model - Lattice for every price, delta and bond floor. `"tree"` (omitted or `null`) models a jump to zero with principal recovery. `"tsiveriotis_fernandes"` applies the issuer spread only to cash, with no default event. Without credit the two coincide.
 /// @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime; `pnl` is the price change from the market share price, `hedge_pnl` the gain on a short of the market-spot delta in shares and `hedged_pnl` their sum, `null` when the market-spot delta is.
-/// @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
+/// @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, the grid has no step for a coupon after an earlier exercise expiry, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
 #[wasm_bindgen(js_name = convertibleSpotLadder, unchecked_return_type = "generated.valuations.ConvertibleSpotLadder")]
 pub fn convertible_spot_ladder(
     bond: &JsConvertibleBond,
@@ -123,7 +129,8 @@ pub fn convertible_spot_ladder(
     #[wasm_bindgen(unchecked_optional_param_type = "readonly number[] | null")] spots: Option<
         JsValue,
     >,
-    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "'tree' | 'tsiveriotis_fernandes' | null")]
+    model: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
@@ -236,13 +243,13 @@ setters!(JsConvertibleBondBuilder, "ConvertibleBondBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => js_wire,
-        /// Set the discount curve identifier for the debt component.
-        /// @param value - Discount curve identifier (risk-free or funding).
+        /// Set the curve for risk-free discounting and equity financing.
+        /// @param value - Risk-free `DiscountCurve` identifier in the bond currency. Issuer credit belongs in `creditCurveId`, not in this curve.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Set the issuer hazard curve identifier.
-        /// @param value - `HazardCurve` identifier; the zero-recovery risky discount factor is the risk-free discount factor times its survival probability. If never set, the cash component discounts at the risk-free curve (no credit spread). Requires an explicit `recovery_rate`.
+        /// @param value - `HazardCurve` identifier for `"tree"` default probabilities or the `"tsiveriotis_fernandes"` cash spread. Requires explicit `recovery_rate`. Omit for no issuer credit under either model.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         credit_curve_id as creditCurveId: "string" => id,
@@ -281,8 +288,8 @@ setters!(JsConvertibleBondBuilder, "ConvertibleBondBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         settlement_days as settlementDays: "number" => js_uint,
-        /// Set the assumed recovery rate on default.
-        /// @param value - Recovery rate as a fraction (`0.40` = 40%); only relevant when `credit_curve_id` is set.
+        /// Set the recovery fraction for the selected credit model.
+        /// @param value - Fraction in [0, 1] (`0.40` = 40%), required with `credit_curve_id`. `"tree"` recovers this share of principal on default. `"tsiveriotis_fernandes"` uses it only in `hazard * (1 - value)`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         recovery_rate as recoveryRate: "number" => js_f64,

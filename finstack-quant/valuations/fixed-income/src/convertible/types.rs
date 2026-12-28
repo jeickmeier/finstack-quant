@@ -104,9 +104,9 @@ impl<'de> serde::Deserialize<'de> for ConvertibleSettlement {
 
 /// Convertible bond instrument with embedded equity conversion option.
 ///
-/// This fixed income instrument combines debt characteristics (coupons, principal)
-/// with equity optionality (conversion rights). Uses the `CashFlowBuilder` for
-/// robust schedule generation and tree-based pricing for the hybrid valuation.
+/// The default `tree` and optional `tsiveriotis_fernandes` lattices retain
+/// completed coupon periods on conversion. A delayed coupon remains a cash
+/// claim discounted to its contractual payment date.
 #[derive(
     Clone,
     Debug,
@@ -132,12 +132,11 @@ pub struct ConvertibleBond {
     /// semiannual (`{"periodic": 2}`) and European ones annual
     /// (`{"periodic": 1}`).
     pub quote_compounding: finstack_quant_core::math::Compounding,
-    /// Discount curve identifier for the debt component (risk-free or funding).
+    /// Curve identifier for risk-free discounting and equity financing.
     pub discount_curve_id: CurveId,
-    /// Issuer hazard curve identifier. Absence specifies no default risk.
-    /// All continuation claims are survival-weighted. Default pays the explicit
-    /// recovery fraction of outstanding principal and extinguishes equity;
-    /// conditional stock drift includes the hazard compensator.
+    /// Issuer hazard curve identifier. On `tree` (default), survival weights
+    /// continuation and default extinguishes equity. On `tsiveriotis_fernandes`
+    /// hazard supplies only the cash spread. Absence disables issuer credit.
     pub credit_curve_id: Option<CurveId>,
     /// Conversion terms for equity conversion.
     pub conversion: ConversionSpec,
@@ -168,9 +167,10 @@ pub struct ConvertibleBond {
     /// realized path is not tracked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_call_trigger: Option<PriceTrigger>,
-    /// Recorded exercise awaiting delivery. At or after `exercise_date`, only
-    /// this claim remains; after delivery its value is zero. Mandatory exercise
-    /// without a record settles on its contractual conversion date.
+    /// Recorded exercise awaiting delivery, including retained coupons in
+    /// `cash`. This replaces the schedule and has zero value once delivered.
+    /// Without a record, mandatory shares settle on the conversion date and
+    /// earned, unpaid coupons retain their own payment dates.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_settlement: Option<ConvertibleSettlement>,
@@ -185,10 +185,10 @@ pub struct ConvertibleBond {
     /// If `None`, settlement is assumed same-day (as_of = settlement date).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement_days: Option<u32>,
-    /// Fraction of outstanding principal paid immediately on default, in
-    /// `[0, 1]`; includes capitalized PIK and excludes prior amortization.
-    /// Default extinguishes coupons and the conversion right. Required with a
-    /// credit curve; recovery is an explicit cashflow, not a discount blend.
+    /// Recovery fraction in `[0, 1]`, required with a credit curve. `tree`
+    /// pays this fraction of outstanding principal at default, including
+    /// capitalized PIK and net of amortization. `tsiveriotis_fernandes` uses
+    /// it only in the cash spread `hazard * (1 - recovery_rate)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_rate: Option<f64>,
     /// Coupon leg (fixed, floating, step-up or amortizing), the same type as
@@ -256,6 +256,21 @@ pub struct ConvertibleGreeks {
 }
 
 impl ConvertibleBond {
+    /// A recorded settlement replaces live debt only from the exercise cut.
+    pub(super) fn settlement_claim(
+        &self,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Option<&ConvertibleSettlement>> {
+        if let Some(claim) = &self.resolved_settlement
+            && as_of < claim.exercise_date
+        {
+            return Err(Error::Validation(
+                "resolved convertible settlement cannot be valued before its exercise date".into(),
+            ));
+        }
+        Ok(self.resolved_settlement.as_ref())
+    }
+
     /// Compounding of the convertible's OAS: `oas_quote_compounding` when set, else the
     /// convertible's own `quote_compounding`.
     pub(crate) fn oas_compounding(
@@ -719,26 +734,34 @@ impl ConvertibleBond {
     /// # Errors
     ///
     /// Returns `Error::CurrencyMismatch` when the price is quoted in a
-    /// currency other than the notional currency.
+    /// currency other than the notional currency and `Error::Validation` when
+    /// it is negative or not finite.
     pub(crate) fn spot_value(
         &self,
         scalar: &finstack_quant_core::market_data::scalars::MarketScalar,
     ) -> finstack_quant_core::Result<f64> {
-        if let Some(value) = scalar.get_unitless() {
-            return Ok(value);
-        }
-        if let Some(money) = scalar.get_price() {
-            if money.currency() == self.notional.currency() {
-                return Ok(money.amount());
+        let spot = if let Some(value) = scalar.get_unitless() {
+            value
+        } else if let Some(money) = scalar.get_price() {
+            if money.currency() != self.notional.currency() {
+                return Err(Error::CurrencyMismatch {
+                    expected: self.notional.currency(),
+                    actual: money.currency(),
+                });
             }
-            return Err(Error::CurrencyMismatch {
-                expected: self.notional.currency(),
-                actual: money.currency(),
-            });
+            money.amount()
+        } else {
+            return Err(Error::Validation(
+                "Unsupported market scalar variant".into(),
+            ));
+        };
+        if !spot.is_finite() || spot < 0.0 {
+            return Err(Error::Validation(format!(
+                "convertible share price '{}' must be finite and nonnegative, got {spot}",
+                self.spot_id.as_str()
+            )));
         }
-        Err(Error::Validation(
-            "Unsupported market scalar variant".into(),
-        ))
+        Ok(spot)
     }
 
     /// Calculate policy-specific equity conversion value divided by notional.
@@ -940,13 +963,8 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        if let Some(claim) = &self.resolved_settlement {
+        if let Some(claim) = self.settlement_claim(as_of)? {
             self.validate()?;
-            if as_of < claim.exercise_date {
-                return Err(Error::Validation(
-                    "resolved convertible settlement cannot be reported before exercise".into(),
-                ));
-            }
             let flows = if claim.delivery_date > as_of && claim.cash.amount() > 0.0 {
                 vec![{
                     // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
@@ -980,22 +998,13 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
             );
         }
         let schedule = pricing::build_convertible_schedule(self, curves, as_of)?;
-        let mandatory = match self.conversion.policy {
-            ConversionPolicy::MandatoryOn(date) => Some(date),
-            ConversionPolicy::MandatoryVariable {
-                conversion_date, ..
-            } => Some(conversion_date),
-            _ => None,
-        };
-        if let Some(date) = mandatory.filter(|date| *date < as_of) {
+        let mandatory = pricing::engine::mandatory_conversion_date(&self.conversion.policy);
+        if let Some(date) = mandatory.filter(|date| *date <= as_of) {
             let (mut flows, notional, day_count, meta) = schedule.into_parts();
             flows.retain(|flow| {
-                flow.get_date() > as_of
-                    && !flow.get_kind().is_principal_like()
-                    && flow
-                        .get_accrual()
-                        .as_ref()
-                        .is_some_and(|period| period.get_end() <= date)
+                !pricing::engine::is_final_redemption(flow, self.maturity)
+                    && (flow.get_date() <= date
+                        || pricing::engine::survives_conversion(flow, date, self.maturity))
             });
             return CashFlowSchedule::from_flows(flows, notional, day_count, meta);
         }

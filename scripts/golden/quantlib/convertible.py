@@ -1,10 +1,10 @@
-"""Convertible-bond golden builders: QuantLib without credit, an independent lattice with it."""
+"""Convertible references: credit-free QuantLib, independent CRR and closed-form split payoffs."""
 
 from __future__ import annotations
 
 from datetime import date
 import math
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
@@ -35,8 +35,8 @@ TREE_STEPS = 1096
 REFERENCE_STEPS = 17_536
 
 
-def _captured(meta: dict[str, Any]) -> dict[str, Any]:
-    return {**meta, "captured_on": CAPTURED_ON, "last_reviewed_on": CAPTURED_ON}
+def _captured(meta: dict[str, Any], on: str = CAPTURED_ON) -> dict[str, Any]:
+    return {**meta, "captured_on": on, "last_reviewed_on": on}
 
 
 def _zero_coupon_convertible(
@@ -121,8 +121,8 @@ def build_zero_coupon_convertible() -> dict[str, Any]:
                     f"ConvertibleZeroCouponBond with American conversion, spot {SPOT}, flat {VOLATILITY} "
                     f"volatility, {DIVIDEND_YIELD} continuous dividend yield and a flat {FLAT_RATE} continuous "
                     "Act/365F curve. The credit spread is zero and the Finstack bond has no credit curve: "
-                    "with issuer credit the two models differ (QuantLib's Tsiveriotis-Fernandes split "
-                    "against Finstack's jump-to-default equity tree), so only the credit-free lattice is "
+                    "with issuer credit the two models differ (QuantLib's conversion-probability blend "
+                    "against Finstack's default jump-to-default equity tree), so only the credit-free lattice is "
                     "compared. The bond pays no coupon because QuantLib forfeits a coupon on conversion "
                     "and Finstack retains it."
                 ),
@@ -220,34 +220,8 @@ def _two_component_lattice(rate: float = FLAT_RATE, *, spot: float = SPOT, steps
     return float(total[0])
 
 
-def _credit_convertible(
-    *,
-    product: str,
-    name: str,
-    description: str,
-    spot: float = SPOT,
-) -> dict[str, Any]:
-    """Build a credit-risky zero-coupon convertible fixture on the Tsiveriotis-Fernandes model."""
-
-    def price(rate: float = FLAT_RATE) -> float:
-        return _two_component_lattice(rate, spot=spot)
-
-    lattice = (
-        f"The reference is an independent two-component binomial lattice at {TWO_COMPONENT_STEPS} steps, "
-        f"written in the generator; Finstack prices at {TREE_STEPS} steps."
-    )
-    npv_reason = (
-        f"{lattice} The reference lattice moves by 1.3e-6 at the money and 2.4e-5 deep out of the money "
-        f"between 17536 and {TWO_COMPONENT_STEPS} steps, and by 1.3e-5 from there to 70144 steps, so it is "
-        "within about 2.5e-5 of its limit. The bound adds the 1e-4 band the credit-free convertible fixture "
-        "allows a 1096-step lattice."
-    )
-    dv01_reason = (
-        f"{lattice} The reference DV01 is a central difference over 10bp either side, per bp, because a "
-        f"lattice price is not smooth in the rate at 1bp. Finstack's DV01 is a 1bp bump on a {TREE_STEPS}-step "
-        "lattice, so the bound is the 1bp estimator's dispersion: 1.6% between step counts when measured "
-        "on QuantLib's convertible lattice."
-    )
+def _tf_inputs(name: str, spot: float) -> dict[str, Any]:
+    """Shared three-year contract and flat market for both independent TF references."""
     spec: dict[str, Any] = {
         "id": name.upper().replace("_", "-"),
         "notional": {"amount": str(int(NOTIONAL)), "currency": "USD"},
@@ -281,6 +255,53 @@ def _credit_convertible(
     }
     return {
         "schema": SCHEMA,
+        "kind": "pricing",
+        "model": "tsiveriotis_fernandes",
+        "market": market_snapshot(
+            [flat_discount_curve("USD-OIS", FLAT_RATE), _hazard_curve("ACME-HAZARD", CREDIT_SPREAD)],
+            prices={
+                "ACME-DIVYIELD": {"unitless": DIVIDEND_YIELD},
+                "ACME-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
+            },
+            surfaces=[constant_vol_surface("ACME-VOL-QL", VOLATILITY, strikes=[50.0, 100.0, 150.0])],
+        ),
+        "instrument": {
+            "schema": "finstack_quant.instrument/1",
+            "instrument": {"type": "convertible_bond", "spec": spec},
+        },
+    }
+
+
+def _credit_convertible(
+    *,
+    product: str,
+    name: str,
+    description: str,
+    spot: float = SPOT,
+) -> dict[str, Any]:
+    """Build a credit-risky zero-coupon convertible fixture on the Tsiveriotis-Fernandes model."""
+
+    def price(rate: float = FLAT_RATE) -> float:
+        return _two_component_lattice(rate, spot=spot)
+
+    lattice = (
+        f"The reference is an independent two-component binomial lattice at {TWO_COMPONENT_STEPS} steps, "
+        f"written in the generator; Finstack prices at {TREE_STEPS} steps."
+    )
+    npv_reason = (
+        f"{lattice} The reference lattice moves by 1.3e-6 at the money and 2.4e-5 deep out of the money "
+        f"between 17536 and {TWO_COMPONENT_STEPS} steps, and by 1.3e-5 from there to 70144 steps, so it is "
+        "within about 2.5e-5 of its limit. The bound adds the 1e-4 band the credit-free convertible fixture "
+        "allows a 1096-step lattice."
+    )
+    dv01_reason = (
+        f"{lattice} The reference DV01 is a central difference over 10bp either side, per bp, because a "
+        f"lattice price is not smooth in the rate at 1bp. Finstack's DV01 is a 1bp bump on a {TREE_STEPS}-step "
+        "lattice, so the bound is the 1bp estimator's dispersion: 1.6% between step counts when measured "
+        "on QuantLib's convertible lattice."
+    )
+    return {
+        **_tf_inputs(name, spot),
         "metadata": _captured(
             metadata(
                 name=name,
@@ -301,20 +322,6 @@ def _credit_convertible(
             )
             | {"source": "formula"}
         ),
-        "kind": "pricing",
-        "model": "tsiveriotis_fernandes",
-        "market": market_snapshot(
-            [flat_discount_curve("USD-OIS", FLAT_RATE), _hazard_curve("ACME-HAZARD", CREDIT_SPREAD)],
-            prices={
-                "ACME-DIVYIELD": {"unitless": DIVIDEND_YIELD},
-                "ACME-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
-            },
-            surfaces=[constant_vol_surface("ACME-VOL-QL", VOLATILITY, strikes=[50.0, 100.0, 150.0])],
-        ),
-        "instrument": {
-            "schema": "finstack_quant.instrument/1",
-            "instrument": {"type": "convertible_bond", "spec": spec},
-        },
         "expected": {"dv01": central_difference(price, FLAT_RATE, 1e-3) / 10.0, "npv": price()},
         "tolerances": {
             "dv01": {"rel": 2e-2, "tolerance_reason": dv01_reason},
@@ -350,3 +357,125 @@ def build_tf_convertible_in_the_money() -> dict[str, Any]:
         description="Tsiveriotis-Fernandes three-year zero-coupon convertible, spot at 250% of the conversion price.",
         spot=250.0,
     )
+
+
+def _tf_coupon_case(case: Literal["coupon", "call", "put"]) -> dict[str, Any]:
+    """One exercise date makes the equity and cash branches separately European digitals."""
+    name = f"usd_convertible_tf_{case}_3y"
+    event = MATURITY if case == "coupon" else "2027-04-30"
+    redemption_pct = 95.0 if case == "call" else 100.0
+    redemption = NOTIONAL * redemption_pct / 100.0
+    strike = redemption / CONVERSION_RATIO
+    fixture = _tf_inputs(name, strike)
+    spec = fixture["instrument"]["instrument"]["spec"]
+    spec["cashflow_spec"]["fixed"]["rate"] = "0.05"
+    window = {"start": event, "end": event}
+    spec["conversion"]["policy"] = {"window": window}
+    if case != "coupon":
+        exercise_window = [{**window, "price_pct_of_par": redemption_pct}]
+        spec["call_put"] = {
+            "calls": exercise_window if case == "call" else [],
+            "puts": exercise_window if case == "put" else [],
+        }
+
+    start, exercise, maturity = map(ql_date, (VALUATION_DATE, event, MATURITY))
+    day_count = ql.Actual365Fixed()
+    schedule = ql.Schedule(
+        start,
+        maturity,
+        ql.Period(ql.Annual),
+        ql.NullCalendar(),
+        ql.Unadjusted,
+        ql.Unadjusted,
+        ql.DateGeneration.Forward,
+        False,
+    )
+    leg = ql.FixedRateLeg(schedule, day_count, [NOTIONAL], [0.05])
+    earned = [flow for flow in leg if flow.date() <= exercise]
+    years = day_count.yearFraction(start, exercise)
+    std_dev = VOLATILITY * math.sqrt(years)
+    shares = ql.AssetOrNothingPayoff(ql.Option.Call, strike)
+    cash = ql.CashOrNothingPayoff(ql.Option.Put, strike, redemption)
+
+    def price(rate: float, spot: float = strike) -> float:
+        risky = ql.FlatForward(start, rate + CREDIT_SPREAD, day_count, ql.Continuous)
+        if case != "coupon":
+            # No subsequent conversion: the continuation is just the remaining debt.
+            hold = ql.CashFlows.npv(leg, risky, False, exercise, exercise)
+            hold += NOTIONAL * risky.discount(maturity) / risky.discount(exercise)
+            if (case == "call" and hold <= redemption) or (case == "put" and hold >= redemption):
+                raise ValueError(f"{case} no longer binds on the cash branch: {hold=}, {redemption=}")
+        forward = spot * math.exp((rate - DIVIDEND_YIELD) * years)
+        equity = ql.BlackCalculator(shares, forward, std_dev, math.exp(-rate * years))
+        debt = ql.BlackCalculator(cash, forward, std_dev, risky.discount(exercise))
+        return ql.CashFlows.npv(earned, risky, False, start, start) + CONVERSION_RATIO * equity.value() + debt.value()
+
+    risky = ql.FlatForward(start, FLAT_RATE + CREDIT_SPREAD, day_count, ql.Continuous)
+    expected = {
+        "npv": price(FLAT_RATE),
+        "dv01": central_difference(price, FLAT_RATE),
+        "bond_floor": ql.CashFlows.npv(leg, risky, False, start, start) + NOTIONAL * risky.discount(maturity),
+    }
+    tolerances = {
+        "npv": {
+            "rel": 1e-4,
+            "tolerance_reason": "Daily CRR discretization, as for the zero-coupon cases. Exercise is aligned to a "
+            "grid date and the strike lies at a terminal cell centre or halfway between two interior nodes.",
+        },
+        "dv01": {
+            "rel": 1e-3,
+            "tolerance_reason": "Same central +/-1bp parallel zero shift on both sides. With a fixed exercise "
+            "date and strike the branch boundary does not move on the rate bump; allow first-order grid error.",
+        },
+        "bond_floor": {
+            "abs": 1e-6,
+            "tolerance_reason": "Only USD rollback roundoff; no exercise or equity grid error.",
+        },
+    }
+    if case == "coupon":
+        expected["delta"] = central_difference(lambda s: price(FLAT_RATE, s), strike, 1.0)
+        tolerances["delta"] = {
+            "rel": 1e-3,
+            "tolerance_reason": "Both use +/-1% spot (USD 1) at fixed strike. Allow order 1/1096 for the "
+            "terminal log-cell allocation of cash versus shares, not a gamma tolerance.",
+        }
+    description = {"coupon": "maturity conversion", "call": "one-year issuer call", "put": "one-year holder put"}[case]
+    return {
+        **fixture,
+        "metadata": _captured(
+            metadata(
+                name=name,
+                domain="fixed_income.convertible",
+                description=f"Tsiveriotis-Fernandes three-year USD convertible with 5% annual coupons and {description}.",
+                product=f"tf_convertible_{case}",
+                source_detail=(
+                    f"Split-payoff formula (record 17), QuantLib {ql.__version__} BlackCalculator and FixedRateLeg, "
+                    f"not its convertible engine. Conversion only on {event}; all ACT/365F coupons through that date "
+                    f"are retained. Spot and strike {strike}; asset-or-nothing call on {CONVERSION_RATIO} shares at "
+                    f"4% continuous, cash-or-nothing put for USD {redemption} and coupons at 6% (2% hazard, zero "
+                    "recovery). Dividend yield 3%, volatility 30%. For early exercise, the remaining straight debt "
+                    "must lie above the call or below the put, including on each DV01 bump. Floor is the full "
+                    "unoptioned debt. NPV and floor in USD, DV01 in USD per bp, delta where present in shares."
+                ),
+            )
+            | {"source": "formula"},
+            on="2026-12-27",
+        ),
+        "expected": expected,
+        "tolerances": tolerances,
+    }
+
+
+def build_tf_convertible_coupon() -> dict[str, Any]:
+    """Build the maturity-only conversion case with an unconditional final coupon."""
+    return _tf_coupon_case("coupon")
+
+
+def build_tf_convertible_call() -> dict[str, Any]:
+    """Build a one-day call with conversion on the first coupon date."""
+    return _tf_coupon_case("call")
+
+
+def build_tf_convertible_put() -> dict[str, Any]:
+    """Build a one-day put with conversion on the first coupon date."""
+    return _tf_coupon_case("put")

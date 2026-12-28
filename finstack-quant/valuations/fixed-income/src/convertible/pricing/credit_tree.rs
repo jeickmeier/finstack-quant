@@ -4,6 +4,7 @@
 //!
 //! # References
 //!
+//! - Default jumps and survivor drift: `docs/REFERENCES.md#ayache-forsyth-vetzal-2003`
 //! - Tsiveriotis, K., & Fernandes, C. (1998). "Valuing Convertible Bonds with
 //!   Credit Risk." `docs/REFERENCES.md#tsiveriotis-fernandes-1998`
 
@@ -54,11 +55,7 @@ pub(super) fn terminal_payoff(
     (total + coupon, cash + coupon)
 }
 
-/// Equity market state for a jump-to-zero default model.
-///
-/// Conditional on survival the stock grows at `r - q + lambda`; at default
-/// it becomes zero and the bond pays recovery times outstanding principal.
-/// See Milanov and Kounchev (2012), <https://arxiv.org/abs/1206.1400>.
+/// Equity market state shared by the two convertible lattices.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct CreditTreeMarketInputs {
     /// Underlying share price in the bond's quote currency.
@@ -141,13 +138,18 @@ impl<'a> CreditTreeEngine<'a> {
         // State tracking: (Total Value, Cash Component)
         let mut values: Vec<(f64, f64)> = Vec::with_capacity(self.steps + 1);
 
-        let log_spot = spot.ln();
+        // CRR has d = 1/u. Preserve the quoted spot exactly at the root and
+        // every central node, where an exp(ln(spot)) round trip can break a tie.
         let log_u = params.up_factor.ln();
-        let log_d = params.down_factor.ln();
+        let log_spot = spot.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
-            let ups = node as f64;
-            let downs = (step - node) as f64;
-            (log_spot + ups * log_u + downs * log_d).exp()
+            if 2 * node == step {
+                return spot;
+            }
+            // Combine in log space: the move alone can overflow when the
+            // share price does not.
+            let net_ups = node as f64 - (step - node) as f64;
+            (log_spot + net_ups * log_u).exp()
         };
 
         // 1. Terminal Step
@@ -177,7 +179,7 @@ impl<'a> CreditTreeEngine<'a> {
         let terminal_put = self.valuator.put_price_at_step(self.steps);
 
         // Log-spot spacing between adjacent terminal nodes.
-        let terminal_log_spacing = if num_nodes > 1 { log_u - log_d } else { 0.0 };
+        let terminal_log_spacing = 2.0 * log_u;
 
         // Exercise terms of the level being resolved; `None` marks a node
         // with no decision to correct (a forced conversion).
@@ -231,7 +233,7 @@ impl<'a> CreditTreeEngine<'a> {
             level.push((can_convert && !mandatory).then_some(NodeExercise {
                 hold: cash_level,
                 conversion: Some(conversion_val),
-                called: None,
+                call: None,
                 call_probability: 1.0,
                 put: None,
             }));
@@ -372,34 +374,30 @@ impl<'a> CreditTreeEngine<'a> {
                 level.push(Some(NodeExercise {
                     hold: continuation_total,
                     conversion: can_convert.then_some(conversion_val),
-                    called: call_price_here.filter(|_| call_allowed).map(|call_price| {
-                        if can_convert {
-                            call_price.max(conversion_val)
-                        } else {
-                            call_price
-                        }
-                    }),
+                    call: call_price_here.filter(|_| call_allowed),
                     call_probability,
                     put: put_price_here,
                 }));
 
                 if call_allowed && let Some(call_price) = call_price_here {
-                    // Holder converts in response to a call only if
+                    // A live put floors the cash the holder accepts. The
+                    // holder converts in response to a call only if
                     // conversion is genuinely permitted here and is worth
-                    // more than the cash call price.
-                    let holder_converts = can_convert && conversion_val >= call_price;
+                    // more than that cash.
+                    let cash_exit = put_price_here.map_or(call_price, |put| call_price.max(put));
+                    let holder_converts = can_convert && conversion_val > cash_exit;
                     let value_if_called = if holder_converts {
                         conversion_val
                     } else {
-                        call_price
+                        cash_exit
                     };
 
                     // Issuer calls iff it strictly lowers the bond value, on
                     // the paths where the trigger allows it. A cash redemption
-                    // at the call price is wholly cash (credit-risky); a forced
+                    // is wholly cash (credit-risky); a forced
                     // conversion is wholly equity.
                     if final_total > value_if_called {
-                        let cash_if_called = if holder_converts { 0.0 } else { call_price };
+                        let cash_if_called = if holder_converts { 0.0 } else { cash_exit };
                         final_total += call_probability * (value_if_called - final_total);
                         final_cash += call_probability * (cash_if_called - final_cash);
                         // The capture reports the issuer's decision when the
@@ -407,6 +405,8 @@ impl<'a> CreditTreeEngine<'a> {
                         if call_probability >= 0.5 {
                             action = if holder_converts {
                                 "call_convert"
+                            } else if cash_exit > call_price {
+                                "put"
                             } else {
                                 "call"
                             };

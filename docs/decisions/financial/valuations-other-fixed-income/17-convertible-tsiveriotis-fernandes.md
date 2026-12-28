@@ -1,50 +1,216 @@
 # VALUATIONS-OTHER-FIXED-INCOME-17: Convertible Tsiveriotis–Fernandes split-discount lattice
 
-- **Decision status:** Proposed 2026-11-24 — not yet accepted. Record 02 requires a distinct methodology for a split-discount model; this record describes the one that is implemented and the choices an owner must accept or change.
-- **Audit date/source:** 2026-11-25; `master` at `9ce9435bba`, which replaced the conversion-probability blend with a separate cash component.
-- **Implementation status:** Implemented and registered as an optional model. The default convertible model is unchanged.
-- **Validation status:** Limiting-case unit tests, registry tests and three fixtures referenced to an independent two-component lattice run. QuantLib prices a different formulation (see "Departure from QuantLib").
-- **Scope inventory:** [README](README.md); [default lattice record](02-convertible-lattice.md).
+- **Decision status:** Accepted 2026-12-27 by the owner. The split discount is optional. Both lattices retain completed coupons on conversion.
+- **Original audit:** 2026-11-25; `master` at `9ce9435bba`.
+- **Implementation status:** Reconciled for the selection, cash split, exercise and delivery rules below. The broader contracts in [02](02-convertible-lattice.md) and [03](03-convertible-quotes-risk.md) remain separate.
+- **Validation status:** Six independent price and rate-risk cases passed in Rust, Python and WASM. Gamma is not grid-stable. No market calibration or legal-terms qualification is implied.
+- **Inventory:** [Product methods](README.md) and [source owners](coverage.json).
 
-## Proposed decision
+## Accepted decision
 
-1. **Offer the split-discount lattice as a selectable model, not the default.** `ModelKey::TsiveriotisFernandes` (wire name `tsiveriotis_fernandes`) prices a convertible bond on the same CRR equity lattice, schedule mapping and exercise resolver as the default `tree` model of [record 02](02-convertible-lattice.md). `tree` stays the default.
-2. **Discount cash at the credit-risky rate and equity at the risk-free rate.** Each node carries its total value and the part of it that is cash. Over one step the cash part is discounted at `DF × C` and the remainder at `DF`, where `DF` is the risk-free factor and `C` the step's credit factor.
-3. **Take the credit spread from the hazard curve as `hazard × (1 − recovery)`.** The step credit factor is `survival^(1 − recovery)`. Equity does not jump on default and the stock drifts at `r − q`: the hazard curve is a spread source only. Recovery is not paid separately, because it is already inside the spread.
-4. **A claim redeemed in cash is all cash; a converted claim has none.** An issuer call the holder does not convert into, and a holder put, set the cash part to the redemption price. Conversion sets it to zero.
-5. **Use the same model for every price a valuation reports.** The bond floor, Greeks, implied volatility, conversion and dividend sensitivities, the z-spread fallback of CS01 and the spot ladder all price on the model the valuation selected. The OAS is the exception: since 2026-12-22 it is one constant spread on the cash part under either model ([record 03](03-convertible-quotes-risk.md)).
+Use [Tsiveriotis–Fernandes](../../../REFERENCES.md#tsiveriotis-fernandes-1998)
+when the intended exposure is the amount payable in cash, not the probability
+of a cash exit. This permits risky coupons alongside a risk-free share delivery
+without modeling default as an event. It is not a substitute for a model of
+issuer default or stock-dependent credit spreads.
 
-## Observed behavior
+1. **Select the lattice.** [Family registration](../../../../finstack-quant/valuations/fixed-income/src/family.rs)
+   and the [registry adapters](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/tree_pricer.rs)
+   admit `ModelKey::Tree` (default, `tree`) and `ModelKey::TsiveriotisFernandes`
+   (`tsiveriotis_fernandes`). The direct price and Greek helpers use `tree`.
+   The registry, Python and WASM can select either, including on the spot ladder.
+   Unsupported model keys fail. On `tree`, issuer default wipes out the stock,
+   surviving drift includes hazard and the holder recovers a fraction of par.
+2. **Build the equity grid.** Use one CRR stock factor, the bond-currency
+   discount curve, continuous dividend yield `q` (zero if no identifier),
+   and a constant annual lognormal volatility. An implied-volatility override
+   takes precedence over a unitless scalar or a Black strike surface sampled
+   at maturity and the effective conversion strike. The clock is ACT/365F;
+   `model_config.tree_steps` defaults to 200 and must be positive. With step
+   length `h`, `u = exp(σ√h)`, `d = 1/u` and risk-free factor `D`, TF uses
+   `p_up = (exp(−q h)/D − d)/(u − d)`. Neither drift nor volatility depends
+   on issuer hazard. Missing required data and inadmissible CRR evolution
+   are errors, not reasons to change models.
+3. **Roll two amounts.** A configured hazard curve requires recovery
+   `R ∈ [0,1]`. For conditional survival `S`, set `C = S^(1−R)`, equivalent
+   on the same clock to the instantaneous cash spread `λ(1−R)`. Without
+   issuer credit `C = 1`. For total `V` and cash `B`, the
+   [rollback](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs)
+   gives `B_hold = D C E[B_next]` and
+   `V_hold = B_hold + D E[V_next − B_next]`. There is no recovery leg.
+4. **Resolve exercise before adding common cash.** Mandatory conversion
+   overrides calls and puts. Otherwise compare continuation with eligible
+   conversion, then apply the issuer call and finally the holder put. Each
+   action requires strict improvement; on a call response tie the holder
+   takes cash. A cash exit replaces `B` with the redemption amount.
+   Conversion extinguishes principal cash, **not** an earned coupon or a
+   repayment already due. A live put floors the cash taken on a call.
+   At maturity compare eligible conversion with redemption including the
+   put floor. The live terminal split uses one log-spot cell across that
+   boundary; exact-date valuation uses the actual branch.
+5. **Correct only the relevant exercise crossing.** For hold `H`, eligible
+   conversion `X` and call cash `K`, `min(max(H,X),max(K,X)) = max(min(H,K),X)`.
+   The shared [exercise correction](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs)
+   applies deterministic cash caps and floors before smoothing the remaining
+   conversion kink. Otherwise the discarded continuation contributes spurious
+   rate risk. For a soft call, resolve the callable and uncallable branches
+   in full, including the put, then weight by trigger probability. The
+   correction changes totals, not the recorded decision or interior cash split.
 
-### Choice and rationale
+### Coupon entitlement and settlement
 
-[credit_tree.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs) holds one lattice for both models; [engine.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs) selects it through `ConvertibleModel` and applies the model's credit discount to cash valued outside the lattice (at maturity, after exercise, between valuation and settlement). Without a credit curve the price is bit-identical to `tree`. With one, the two models differ in what the hazard curve means: `tree` treats it as a default intensity with a jump to zero and fractional recovery; this model treats it as the spread on the cash part of the claim.
+The contract retains cash coupons for periods completed **on or before**
+exercise. A coupon split by amortization or a rate reset completes with its
+whole contractual period, not with each slice. A payment already made is not due again. A future period does not
+survive conversion. The [date mapper](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs)
+books each coupon outside the choice at the earlier of payment and accrual
+end, no earlier than the valuation cut. It adds the coupon once to both `V`
+and `B`, preserving the actual payment-date PV with the ratio of dated cash
+discount factors. This also covers weekend rolls and payment after maturity.
+Exclude that payment from cash-exit accrued and make-whole amounts through
+the lag; new-period accrual can still be payable on a cash exit. Principal
+due during the lag stays in the make-whole amount until its own step.
+
+On a nearest-step grid, a future payment (coupon, repayment, redemption or
+capitalized interest) cannot vest at the root, at an earlier mandatory date
+or conversion, call or put expiry, or at the opening of an earlier call. Move
+it to the next step and keep same-date and later events no earlier than that
+step. A repayment vests when principal falls due, even if paid later. A
+holder's window that opens just before a payment is not split, because the
+holder can wait for the payment.
+No step follows maturity: when the exercise itself rounds there, move it and
+earlier events back one step and accrue a cash exit to its own date. If
+neither side has a free step, fail validation and require more `tree_steps`.
+This preserves the ordering, not exact timing of every event.
+
+The [pricing and settlement paths](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs)
+use the same cash discount outside the tree. Without a delivery record,
+mandatory shares deliver on exercise. Thereafter only earned unpaid coupons
+and repayments already due remain, also in [cashflow reporting](../../../../finstack-quant/valuations/fixed-income/src/convertible/types.rs).
+A recorded exercise replaces the schedule: its cash must include any retained
+coupons. Reject a future exercise record. Value pending shares prepaid at
+dividend carry and cash to delivery; do not recover the former principal.
+Accrued stops when the claim replaces the debt. A later settlement transfers
+only undelivered claims and uses risk-free financing from the original cut.
+Settlement on or after the mandatory date or maturity transfers only cash
+still unpaid. From the mandatory date no principal is recoverable.
+
+### Risk and quote contract
+
+[Selected-model repricing](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/model.rs)
+applies to the live straight-debt floor, Greeks, implied volatility, dividend,
+conversion and credit shocks and the spot ladder. The floor removes all
+exercise rights. The [default-risk metric](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs)
+rejects `jump_to_default` under TF even with hazard and recovery supplied;
+only `tree` with issuer credit has a default event.
+
+The [OAS exception](03-convertible-quotes-risk.md) is one whole constant
+spread on cash from settlement under either selection. The trial lattice
+uses risk-free equity drift less dividends, no hazard input and no separate
+recovery. It does not layer a spread over the valuation model. A flat
+`λ(1−R)` is the continuous equivalent, not generally the quoted periodic
+spread or a match across differing settlement dates and clocks.
+
+## Independent qualification
+
+Checked 2026-12-27 on the working tree based on `02cf197bc521809ef2a0b41a67376a245c644f6f`
+with rustc 1.100.1 (optimized test profile), Python 3.14.9 and Node 24.14.0
+using the 0.11.0 development bindings. The [six TF fixtures](../../../../finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/)
+run from 2026-04-30 to 2029-04-30 on a 1,096-step daily grid. USD 1,000,000
+face converts into 10,000 shares. ACT/365F continuous rates: risk-free 4%,
+dividend yield 3%, hazard 2%, recovery zero. Volatility is 30%.
+
+The [offline generator](../../../../scripts/golden/quantlib/convertible.py)
+uses two independent references:
+
+- **American zero coupons:** a separate 35,072-step NumPy two-component
+  rollback, not QuantLib's convertible engine. DV01 is a central ±10 bp
+  continuous zero-rate shift normalized per bp, versus ±1 bp in production.
+  The relative bounds are `1e-4` for PV and `2e-2` for DV01, allowing for
+  grid and rate-stencil dispersion.
+- **Annual 5% coupons:** QuantLib 1.44.1 `FixedRateLeg` and `CashFlows.npv`
+  discount coupons through the single exercise date at 6%. Add an
+  asset-or-nothing call for the shares discounted at 4% and a cash-or-nothing
+  put for redemption discounted at 6%. Spot equals the strike. The maturity
+  case retains the final coupon. For exercise on 2027-04-30 the remaining
+  debt is above the 95% call or below the par put, including at both rate
+  shocks. No later conversion is available. These cases use ±1 bp on both
+  sides; relative bounds are `1e-4` for PV and `1e-3` for DV01. Each exercise
+  date is on-grid and the rate shock does not move the split strike.
+
+Rust results, USD per position and signed USD per bp. Errors are absolute
+relative differences except for the exact zero.
+
+| Case (spot) | PV | Reference PV | Error | DV01 | Reference DV01 | Error |
+|---|---:|---:|---:|---:|---:|---:|
+| Zero ATM (100) | 1074075.632307 | 1074062.228676 | 1.248e-5 | -117.557095 | -117.350116 | 1.764e-3 |
+| Zero OTM (40) | 841839.010625 | 841830.681782 | 9.894e-6 | -242.539928 | -242.529011 | 4.501e-5 |
+| Zero ITM (250) | 2500000.000000 | 2500000.000000 | 4.284e-15 | 0 | 0 | 0 absolute |
+| Coupon (100) | 1188615.411103 | 1188600.941406 | 1.217e-5 | -159.961514 | -159.953621 | 4.934e-5 |
+| Call (95) | 1064010.909767 | 1063987.995175 | 2.154e-5 | -51.211551 | -51.210179 | 2.679e-5 |
+| Put (100) | 1117533.156245 | 1117509.035622 | 2.158e-5 | -53.659063 | -53.657619 | 2.691e-5 |
+
+All three coupon cases give a floor of 968437.999240992 against
+968437.999240990 (absolute error `2.56e-9` USD, bound `1e-6`). Maturity-only
+delta is 6096.297869 versus 6096.760245 shares at ±1% spot, fixed strike
+(relative error `7.584e-5`, bound `1e-3` for terminal cell allocation).
+
+[Pricing tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs)
+also check credit-free bit equality, mandatory coupon spread exposure and the
+cash component on both sides of a par call. At spots 99.99, 100 and 100.01
+for ten shares per USD 1,000, the decisions are cash, cash and conversion.
+All retain the USD 25 coupon earned July 1 and paid July 3. For mandatory
+exercise on June 30 the same period pays nothing, even on a coarse grid.
+For July 1 delivery at spot 150, zero rates and dividends, 5% hazard and
+40% recovery, TF gives USD 1,524.626786410 on January 1, 2025: ten prepaid
+shares plus 183 days of cash discount at 3%. On July 2 only USD 24.997945290
+remains; a July 3 buyer receives zero.
+
+The [registry](../../../../finstack-quant/valuations/tests/instruments/convertible/test_tsiveriotis_fernandes.rs),
+[JTD](../../../../finstack-quant/valuations/fixed-income/tests/convertible/test_hazard_credit.rs),
+[OAS](../../../../finstack-quant/valuations/fixed-income/tests/convertible/test_oas.rs),
+[Python ladder](../../../../finstack-quant-py/tests/test_convertible_spot_ladder.py)
+and [WASM facade](../../../../finstack-quant-wasm/tests/facade/valuations_parity.test.mjs)
+tests passed. The Rust regression runner, [Python runner](../../../../finstack-quant-py/tests/golden/test_pricing.py)
+and a direct WASM `ConvertibleBond.price` replay used the same fixture inputs
+and bounds. Both hosts rejected TF `jump_to_default` on the ATM credit case.
 
 ### Departure from QuantLib
 
-QuantLib's `BinomialConvertibleEngine` discounts each node at one blended rate, `r + (1 − p) × s`, where `p` is the probability of settling in shares. This lattice tracks the cash component itself, as the 1998 paper does, so the two disagree for every bond with a spread. Measured on the at-the-money three-year zero-coupon case with a 2% spread: this lattice converges to about 1,074,060 per 1,000,000 face (17536 steps), and QuantLib to 1,071,424, a difference of 0.25%. A coupon due at a conversion node is also paid here, as record 02 accepts, where QuantLib drops accrued interest on conversion.
+QuantLib's convertible engine uses one blended rate `r + (1 − p) × s`
+with conversion probability `p`, not the amount of cash. It also drops
+the coupon on conversion. At **17,536 matched steps**, the generator's
+`_two_component_lattice` gives 1074060.790360 and QuantLib 1.44.1
+`BinomialCRRConvertibleEngine` gives 1071424.152691 on the zero-coupon
+ATM case with 2% spread. The roughly 0.25% gap is a difference between
+formulations, not a 17,536-step production result or a tolerance.
 
-### Limitations
+The separate [credit-free QuantLib case](../../../../finstack-quant/valuations/tests/golden/data/pricing/quantlib/convertible/usd_convertible_zero_coupon_3y_quantlib.json)
+uses `tree` and zero coupons. PV 1100823.998850 versus 1100812.680370 and
+DV01 -140.394778 versus -140.383128 pass the respective `1e-4` and `1e-3`
+relative bounds. This does not qualify QuantLib as a credit-bearing TF target.
 
-- Both convertible lattices correct the exercise kink in the total value; the cash component follows the node-by-node decision. Gamma from a 1% spot bump is therefore positive but not stable across step counts: at the money (three-year zero coupon, 2% spread) it reads 138, 100, 60, 127, 134 and 72 per 1,000,000 face at 100, 200, 400, 800, 1096 and 2192 steps, while the price moves by less than 2e-4 and delta by less than 1%.
-- One factor: deterministic rates, spread and volatility; no equity-credit correlation.
-- The spread is flat in the node's share price. Models that widen the spread as the share falls are out of scope.
+### Grid sensitivity and limits
 
-### Evidence
+Replay the ATM fixture through Python `price_instrument` with its snapshot,
+valuation date and model. Change only `instrument_pricing_overrides.model_config.tree_steps`
+in the instrument spec. Request `dv01`, `delta`, `gamma` and `bond_floor`;
+the floor stays at USD 835132.918004. Delta and gamma use ±1% of spot.
 
-- Unit tests beside the engine, the `tf_` tests in [pricing tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs): credit-free price equal to `tree` bit for bit for coupon, zero-coupon, mandatory, hard-call, soft-call and dividend-protected bonds; deep out-of-the-money price equal to the spread-discounted bond floor; deep in-the-money price independent of the spread; price falling as the spread widens for every bond with a cash flow, including the coupons of a mandatory convertible; a zero-coupon mandatory convertible independent of the spread.
-- Registry tests in [test_tsiveriotis_fernandes.rs](../../../../finstack-quant/valuations/tests/instruments/convertible/test_tsiveriotis_fernandes.rs).
-- Three fixtures under `finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/` (`usd_convertible_tf_*_3y.json`), referenced to a two-component lattice at 35072 steps written in `scripts/golden/quantlib/convertible.py`, independent of this implementation:
+| Steps | PV (USD) | DV01 (USD/bp) | Delta (shares) | Gamma (shares per USD) |
+|---:|---:|---:|---:|---:|
+| 100 | 1074256.511429 | -119.082517 | 6836.921577 | 137.756228 |
+| 200 | 1074161.818040 | -116.632661 | 6894.709955 | 99.655012 |
+| 400 | 1074123.308983 | -118.721105 | 6862.498653 | 60.314570 |
+| 800 | 1074088.590010 | -116.955046 | 6875.776034 | 126.522376 |
+| 1096 | 1074075.632307 | -117.557095 | 6868.931629 | 134.467983 |
+| 2192 | 1074069.819213 | -117.622684 | 6838.084753 | 71.571121 |
 
-  | Fixture | NPV difference | DV01 difference |
-  |---|---|---|
-  | At the money | 1.2e-5 | 0.18% |
-  | Deep out of the money | 1.0e-5 | 0.005% |
-  | Deep in the money | 0 | 0 |
-
-  The reference DV01 is a 10bp central difference with a 2% bound.
-- Reference: [Tsiveriotis–Fernandes 1998](../../../REFERENCES.md#tsiveriotis-fernandes-1998).
-
-## Open questions for acceptance
-
-1. Keep the coupon on conversion, consistent with `tree`, or drop it under this model?
+PV approaches the independent reference. **Gamma does not settle** as
+exercise boundaries move relative to the grid; neither its sign here nor
+the PV and delta results certify a smooth-limit gamma. No gamma tolerance
+is inferred. Rates and spread are deterministic, and the soft-call
+[count approximation](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/soft_call.rs)
+does not track actual price history. Exact event placement, general
+state-contingent buyer claims, issue-specific entitlement and broader
+grid/bump qualification remain in the [scope follow-ups](../FOLLOW_UPS.md#other-fixed-income).

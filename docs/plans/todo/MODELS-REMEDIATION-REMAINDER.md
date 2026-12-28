@@ -43,11 +43,11 @@ Nearly all are accepted-record `Reconciliation` items; the rest are
    generic date/exercise snapping. `map_date_to_step` in
    `core/src/math/time_grid.rs` (nearest step, clamped to `[0, maturity]`)
    remains, and its only caller is
-   `valuations/fixed-income/src/convertible/pricing/valuator.rs` (six call
-   sites: coupons, call/put windows, conversion windows, the price trigger).
-   Replace them with exact event knots under the convertible records' clock
-   policy (see [Convertible TF remainder](CONVERTIBLE-TF-REMAINDER.md)), then
-   delete `map_date_to_step` from core.
+   `valuations/fixed-income/src/convertible/pricing/valuator.rs`. The
+   [completed convertible TF work](../complete/CONVERTIBLE-TF-REMAINDER.md)
+   preserves coupon and exercise ordering but still rounds dates to steps.
+   Replace that mapping with exact event knots under the convertible records'
+   clock policy, then delete `map_date_to_step` from core.
    The [Almgren–Chriss constructor removal](../complete/API-AND-CREDIT-CONTEXT-CLOSEOUTS.md)
    has landed; check its record and remaining supported construction paths
    without reintroducing the removed API.

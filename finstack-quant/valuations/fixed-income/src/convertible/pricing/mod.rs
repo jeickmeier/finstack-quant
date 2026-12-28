@@ -3,6 +3,7 @@
 //! Both models:
 //! 1. Use `CashFlowBuilder` for coupons, principal and PIK balances.
 //! 2. Handle call/put provisions and various conversion policies.
+//! 3. Retain earned coupons once on conversion, discounted to actual payment.
 //!
 //! They differ in how issuer credit enters:
 //! - `tree` (the default): the stock jumps to zero on default,
@@ -14,10 +15,10 @@
 //! of the hazard curve.
 //!
 //! Public API:
-//! - `price_convertible_bond`: Present value using selected tree type
-//! - `calculate_convertible_greeks`: Tree-based Greeks and price (central differences)
+//! - `price_convertible_bond`: Present value on the default `tree`
+//! - `calculate_convertible_greeks`: Default-tree Greeks and price (central differences)
 //! - `calculate_parity`: Equity parity ratio
-//! - `calculate_accrued_interest`: Accrued coupon interest as of valuation date
+//! - `calculate_accrued_interest`: Accrued coupon interest at settlement
 //! - `convertible_spot_ladder`: Price, delta, parity, premium and regime across share prices
 
 mod credit_tree;

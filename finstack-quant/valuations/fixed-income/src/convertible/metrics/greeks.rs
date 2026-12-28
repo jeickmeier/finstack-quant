@@ -1,11 +1,8 @@
 //! Greeks metrics for `ConvertibleBond`.
 //!
-//! Delta, Gamma, Vega and Rho come from one tree-based
-//! `calculate_convertible_greeks` run per metric context, sized by the
-//! resolved bump config (`bump_config` over `valuations.sensitivities.v1`):
-//! the first requested
-//! Greek computes the full set and seeds the others into `context.computed`,
-//! so the registry does not reprice the lattice for each of them.
+//! Delta, Gamma, Vega and Rho share one `calculate_convertible_greeks_with_model`
+//! run on the selected lattice with the context's resolved bump sizes.
+//! The first requested Greek seeds the others into `context.computed`.
 
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};

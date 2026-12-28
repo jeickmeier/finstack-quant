@@ -31,7 +31,7 @@ Detailed records distinguish decision, implementation and validation status.
 Source inspection documents the implemented algorithm and its controls; it
 does not accept the methodology or certify its numerical accuracy. Existing
 accepted policies and prior agreed directions retain their stated scope. Across the
-625 detailed audited algorithm records, choices not explicitly adopted retain
+[current catalogue](README.md#coverage), choices not explicitly adopted retain
 Draft or Proposed status. Accepted scopes are identified in their owning records;
 accepting one scope does not adopt the record's remaining choices. All 15
 [analytics records](analytics/README.md#accepted-scopes-in-detailed-records)
@@ -1035,13 +1035,16 @@ Venue, market, runtime and host qualification remain pending.
 Other fixed-income record 02 was accepted on 2026-11-14. Independent
 checks cover CRR survival and recovery, terminal-only convergence,
 exact alignment, exercise comparisons, adjustments and pending claims.
-Contract, market, runtime and host qualification remain pending.
+The 2026-12-27 regressions cover coupon entitlement at exercise, payment
+lag and ordering collisions. They do not establish exact placement of
+every event or qualify all legal terms and market inputs.
 [Other fixed-income record 02](valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
 
 Other fixed-income record 03 was accepted on 2026-11-14. Independent
 checks cover settlement cash and accrued, nonunique IV and trigger gaps,
-OAS held-transition repricing, and bump and horizon arithmetic.
-Legal, grid, market, runtime and host qualification remain pending.
+and bump and horizon arithmetic. Runtime checks cover undelivered
+claims, whole-spread OAS on cash and model selection. General contingent
+settlement claims, credit replay and wider risk qualification remain open.
 [Other fixed-income record 03](valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
 
 Other fixed-income record 04 was accepted on 2026-11-14. Independent
@@ -1121,6 +1124,13 @@ arithmetic covers exact and projected index returns, financing, payment
 phase, spread annuity, par and duration. Market, margin, runtime and host
 qualification remain pending.
 [Other fixed-income record 16](valuations-other-fixed-income/16-fi-index-trs.md#accepted-decision-for-checked-fixed-income-index-total-return-swaps).
+
+Other fixed-income record 17 was accepted on 2026-12-27. Rust, Python
+and WASM passed six independent split-discount PV and DV01 comparisons,
+including coupon, call and put cases. The credit-free QuantLib convertible
+is a separate `tree` check, not a credit-bearing TF reference. Gamma
+remains grid-sensitive; no convergence tolerance was inferred.
+[Other fixed-income record 17](valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md#independent-qualification).
 
 Equity and composition record 01 was accepted on 2026-11-14. Source and
 primary specifications plus independent duplicate-key and example-scale

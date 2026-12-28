@@ -26,7 +26,7 @@ The labels distinguish the work required:
   study before a defect conclusion.
 - **Decision** (11): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (567): implementation and verification work against an
+- **Reconciliation** (568): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
 - **Evidence** (42): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
@@ -53,13 +53,13 @@ product consequences remain in their product scope.
 | [Core market data](#core-market-data) | 22 |
 | [Cashflows](#cashflows) | 19 |
 | [Analytic models](#analytic-models) | 27 |
-| [Trees and finite differences](#trees-and-finite-differences) | 17 |
+| [Trees and finite differences](#trees-and-finite-differences) | 18 |
 | [Monte Carlo models](#monte-carlo-models) | 34 |
 | [Credit models and valuations](#credit-models-and-valuations) | 22 |
 | [Shared valuation framework](#shared-valuation-framework) | 20 |
 | [Rates valuations](#rates-valuations) | 29 |
 | [Bond valuations](#bond-valuations) | 29 |
-| [Other fixed income](#other-fixed-income) | 20 |
+| [Other fixed income](#other-fixed-income) | 19 |
 | [Equity and composition](#equity-and-composition) | 26 |
 | [FX, commodities and exotics](#fx-commodities-and-exotics) | 22 |
 | [Structured credit](#structured-credit) | 25 |
@@ -635,11 +635,15 @@ product consequences remain in their product scope.
 
 [Scope inventory](valuations-other-fixed-income/README.md).
 
-- **Observed — Convertible model identity differs from residual terminology.** Total and cash components share DF*survival continuation plus fractional recovery; surviving stock drift includes hazard. This is not split-discount Tsiveriotis–Fernandes. Reconcile model/risk names and qualify the intended credit formulation independently. Records: [02](valuations-other-fixed-income/02-convertible-lattice.md), [03](valuations-other-fixed-income/03-convertible-quotes-risk.md).
+**Closed 2026-12-27 — Convertible model identity.** The default `tree`
+models a jump to default. Only the optional `tsiveriotis_fernandes`
+discounts cash and equity separately and rejects jump-to-default risk
+even with issuer credit. [Record 17](valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md)
+records the approved distinction, independent comparisons and host checks.
 
-- **Reconciliation — Convertible lattice, exercise and realized adjustments.** Implement the accepted jump-to-zero CRR, eligible-par recovery, exact event placement, contractual choice and resolved settlement states, and effective-only adjustment rules. Qualify legal fixtures, lattice convergence and native/host pricing separately. [Accepted record 02](valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
+- **Reconciliation — Convertible lattice, exercise and realized adjustments.** Both lattices retain earned coupons at payment-date PV, preserve their order against earlier exercise expiries and correct the combined exercise payoff. Qualify exact event placement beyond this rule, legal entitlement and delivery variants, eligible-par recovery, effective-only adjustments, soft-call history and volatility limits. [Accepted record 02](valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
 
-- **Reconciliation — Convertible settlement quotes, inverse fits and risk.** Implement the accepted settlement buyer-claim bridge, cash accrued, comparable diagnostics, whole-spread OAS (amended 2026-12-22), held-basis risk, and explicit spot ladder. Qualify settlement, quote and credit replay fixtures, grid/bump stability and consumer agreement. [Accepted record 03](valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
+- **Reconciliation — Convertible settlement quotes, inverse fits and risk.** Delivery filtering, whole-spread OAS on cash and selected-model spot ladders have scoped production checks. Complete the general state-contingent buyer valuation, ex-coupon treatment and distinct intensity fit. Qualify quote and credit replay, held-basis risk and grid/bump stability. [TF gamma](valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md#grid-sensitivity-and-limits) does not settle on the measured grids; passing PV and DV01 comparisons do not qualify it. [Accepted record 03](valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
 
 - **Reconciliation — Inflation-bond reference, floors and nominal cash.** Implement the issue-specific reference and rounding, explicit point-in-time anchors and authorized release contingencies, qualified floors, real-par retirement and nominal PV/export. Qualify legal cash, live approximation, runtime and host evidence. [Accepted record 04](valuations-other-fixed-income/04-inflation-indexation.md#accepted-decision-for-checked-inflation-linked-bond-indexation-and-floors).
 

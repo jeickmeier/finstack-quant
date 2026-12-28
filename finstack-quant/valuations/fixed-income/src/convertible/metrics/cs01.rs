@@ -4,19 +4,14 @@
 //! canonical quote-recalibration service. Replayable calibration inputs are
 //! required; a direct credit-triangle hazard shock is not substituted.
 //!
-//! When `credit_curve_id` is `None`, the calculator falls back to the
-//! **z-spread bump method** (the market convention for bonds without a
-//! hazard curve): a zero-hazard, zero-recovery synthetic curve is inserted
-//! under a derived ID and a bond clone is repointed at it (zero recovery), so
-//! a 1 bp spread shock is a 1 bp hazard shift that hits only the
-//! defaultable claim and survival-conditioned equity drift. A hazard rate cannot go below zero, so the fallback
-//! uses the forward difference `PV(s + 1bp) − PV(s)`, the same deviation the
-//! bond z-spread CS01 documents (`O(bump²)` from the central value). The
-//! fallback is logged at debug level.
+//! Without `credit_curve_id`, reprice with a synthetic zero-hazard,
+//! zero-recovery curve. A 1 bp hazard shift affects survival and conditional
+//! equity drift on `tree`, not just a discount spread. On
+//! `tsiveriotis_fernandes` it changes only the cash discount. Hazard cannot
+//! go below zero, so use the forward difference `PV(+1 bp) − PV(0)`.
 //!
-//! Sign convention is identical to the canonical reference:
-//! - Long convertible → CS01 negative (wider spreads reduce PV).
-//! - Short convertible → CS01 positive.
+//! Report signed holder P&L for widening. On `tree` the change in
+//! survival-conditioned equity drift can offset the loss on debt.
 //!
 //! [canonical]: finstack_quant_valuations_core::metrics::sensitivities::cs01
 
@@ -42,23 +37,21 @@ struct Cs01Setup {
     model: ConvertibleModel,
 }
 
-/// Resolve the curve to shock: the bond's own hazard curve, or the z-spread
-/// fallback for a convertible with no credit curve.
+/// Prepare a synthetic hazard shock for a convertible with no credit curve.
 ///
 /// The fallback inserts a zero-hazard, zero-recovery curve under a derived ID
 /// (knots on the standard CS01 buckets so key-rate shocks resolve per bucket,
 /// base date and day count of the risk-free curve) and repoints a bond clone
 /// at it with explicit zero recovery. Its base PV equals the bond's PV with no
-/// credit curve, and a 1 bp spread shock is a 1 bp z-spread on the cash
-/// component.
+/// credit curve. The selected lattice determines how the shock enters.
 ///
 /// # Arguments
 ///
 /// * `bond` - Convertible bond to shock; cloned (and, for the fallback,
 ///   repointed at the synthetic curve).
-/// * `market` - Base market context supplying the risk-free discount curve and,
-///   when set, the bond's hazard curve; cloned with the synthetic curve
-///   inserted for the fallback.
+/// * `market` - Base market supplying the risk-free discount curve; cloned
+///   with the synthetic hazard curve inserted.
+/// * `model` - Lattice used for both base and shocked prices.
 fn cs01_setup(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -66,8 +59,8 @@ fn cs01_setup(
 ) -> Result<Cs01Setup> {
     tracing::debug!(
         instrument = %bond.id.as_str(),
-        "convertible CS01: no credit curve configured; falling back to a z-spread \
-         bump of the cash component"
+        ?model,
+        "convertible CS01: no credit curve configured; using a zero-recovery hazard bump"
     );
     let rf_curve = market.get_discount(bond.discount_curve_id.as_str())?;
     let curve_id = CurveId::new(format!("{}::zspread-hazard", bond.id.as_str()));
@@ -79,8 +72,6 @@ fn cs01_setup(
         .build()?;
     let mut shocked = bond.clone();
     shocked.credit_curve_id = Some(curve_id.clone());
-    // Pure z-spread bump: explicit zero recovery makes the full shock hit the
-    // cash component without introducing an implicit recovery assumption.
     shocked.recovery_rate = Some(0.0);
     Ok(Cs01Setup {
         bond: shocked,
@@ -153,19 +144,10 @@ fn key_rate_spec(i: usize, bump_bp: f64, buckets: &[f64]) -> BumpSpec {
 
 /// Key-rate (bucketed) CS01 calculator for convertible bonds.
 ///
-/// Mirrors [`Cs01Calculator`] but applies a *triangular key-rate* spread shock
-/// to the hazard curve at each standard bucket tenor instead of a single
-/// parallel shock, producing a per-tenor CS01 series. The bucket weights sum to
-/// one at every hazard knot, so the per-bucket CS01s sum (within the usual
-/// key-rate tolerance) to the parallel CS01.
-///
-/// The series is stored under `bucketed_cs01::{credit_curve_id}` so downstream
-/// consumers read it exactly like the generic `BucketedCs01`. When
-/// `credit_curve_id` is `None`, the same z-spread fallback as the parallel
-/// calculator applies and the series is stored under
-/// `bucketed_cs01::{instrument_id}` (matching the z-spread CS01 keying
-/// convention for bonds). When the bond has expired, CS01 is `0.0` and no
-/// series is stored.
+/// With an issuer curve, delegate to the shared quote-replay calculator.
+/// Otherwise apply triangular 1 bp shocks to the synthetic hazard curve
+/// used by [`Cs01Calculator`] and store the signed changes under
+/// `bucketed_cs01::{instrument_id}`.
 pub(crate) struct BucketedCs01Calculator;
 
 impl MetricCalculator for BucketedCs01Calculator {
@@ -288,7 +270,7 @@ mod tests {
             .expect("valid curve");
 
         // Busted-convert setup (spot=50, conversion value=500 vs face=1000):
-        // the cash component dominates, so the z-spread CS01 must be material.
+        // the debt dominates the effect of the change in surviving stock drift.
         let market = finstack_quant_core::market_data::context::MarketContext::new()
             .insert(discount_curve)
             .expect("insert market curve")
@@ -351,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn cs01_zspread_fallback_matches_parallel_shock() {
+    fn cs01_without_credit_matches_parallel_hazard_shock() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
         let mut ctx = make_context(make_bond_without_credit_curve(), as_of);
         let parallel = super::Cs01Calculator

@@ -32,8 +32,11 @@ from .commodity_swaption import build_commodity_swaption_call, build_commodity_s
 from .common import configure_quantlib, write_or_check
 from .convertible import (
     build_tf_convertible_at_the_money,
+    build_tf_convertible_call,
+    build_tf_convertible_coupon,
     build_tf_convertible_in_the_money,
     build_tf_convertible_out_of_the_money,
+    build_tf_convertible_put,
     build_zero_coupon_convertible,
 )
 from .credit import build_forward_single_name_cds, build_single_name_cds
@@ -296,6 +299,18 @@ PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "tf_convertible_in_the_money": (
         "../regression_goldens/convertible/usd_convertible_tf_itm_3y.json",
         build_tf_convertible_in_the_money,
+    ),
+    "tf_convertible_coupon": (
+        "../regression_goldens/convertible/usd_convertible_tf_coupon_3y.json",
+        build_tf_convertible_coupon,
+    ),
+    "tf_convertible_call": (
+        "../regression_goldens/convertible/usd_convertible_tf_call_3y.json",
+        build_tf_convertible_call,
+    ),
+    "tf_convertible_put": (
+        "../regression_goldens/convertible/usd_convertible_tf_put_3y.json",
+        build_tf_convertible_put,
     ),
     "quanto_option": (
         "quanto_option/nky_usd_quanto_call_1y_quantlib.json",

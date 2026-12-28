@@ -174,15 +174,6 @@
       "sha256": "09d190884c3dace991e2987437edfc789cdbd0fae081704f2e0c5ef1273af2d2"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/convertible.rs",
-      "classification": "algorithm",
-      "records": [
-        "VALUATIONS-FRAMEWORK-19"
-      ],
-      "reason": "Default price trigger, level formula/validation and dividend-protection selector; remaining conversion types carry data for product kernels.",
-      "sha256": "49d262604c2f38862cb83c55f2d8d1c211ff5cd3dae3d15be427312289f760dd"
-    },
-    {
       "path": "finstack-quant/valuations/core/src/instruments/common_impl/parameters/merton_mc.rs",
       "classification": "algorithm",
       "records": [
@@ -1196,7 +1187,7 @@
         "VALUATIONS-FRAMEWORK-01"
       ],
       "reason": "Typed instrument/model keys and canonical parsing/display; actual model selection occurs in registry and products.",
-      "sha256": "3eb568f2d53fbc70ddf7770580c16200baccccfb0d85360ce06ef13ed6572d63"
+      "sha256": "5366ec95d9357990febc7b4237f925f77bf936b6683fd1347e8e06e12b6df72f"
     },
     {
       "path": "finstack-quant/valuations/core/src/pricer/mod.rs",

@@ -21,13 +21,17 @@ from finstack_quant._wire.valuations import (
 
 class ConvertibleBond(_FactoryOnly):
     """
-    Convertible bond (typed wrapper for the canonical Rust
-    ``ConvertibleBond``): debt with an embedded equity conversion option,
-    priced on a defaultable-equity tree with fractional recovery of live
-    principal. Default extinguishes equity and pays ``recovery_rate`` times
-    the recovery basis. Survival-conditioned equity drift compensates for
-    jump-to-zero risk. ``credit_curve_id`` supplies issuer hazard; without it
-    default is absent.
+    Debt with an embedded equity conversion option. Conversion replaces
+    principal with shares but retains unpaid coupons for periods completed
+    on or before conversion, discounted to their payment dates.
+
+    With issuer credit, the default ``"tree"`` model compensates stock drift
+    for a jump to zero and pays fractional principal recovery on default.
+    ``"tsiveriotis_fernandes"`` discounts cash at the risk-free rate plus
+    ``hazard * (1 - recovery_rate)`` and equity at the risk-free rate.
+    It has no default event, so ``jump_to_default`` requires ``"tree"``
+    with credit. Under either model, ``oas`` solves for the whole constant
+    spread on cash, not an increment to the hazard-derived spread.
 
     Construct via :meth:`ConvertibleBond.builder`,
     :meth:`ConvertibleBond.example` / :meth:`ConvertibleBond.example_mandatory`
@@ -190,7 +194,7 @@ class ConvertibleBond(_FactoryOnly):
         Returns
         -------
         str
-            Registered model key such as ``"hazard_rate"`` or ``"black76"``.
+            ``"tree"``, the defaultable-equity lattice.
 
         Notes
         -----
@@ -472,7 +476,7 @@ class ConvertibleBond(_FactoryOnly):
     @property
     def discount_curve_id(self) -> str:
         """
-        Discount curve identifier for the debt component.
+        Curve identifier for risk-free discounting and equity financing.
 
         Returns
         -------
@@ -492,7 +496,8 @@ class ConvertibleBond(_FactoryOnly):
         Returns
         -------
         str | None
-            The hazard curve id, or ``None`` (the cash component discounts at the risk-free curve).
+            Hazard curve for default and survival on ``"tree"`` or the cash spread
+            on ``"tsiveriotis_fernandes"``. ``None`` disables issuer credit.
 
         Notes
         -----
@@ -638,12 +643,12 @@ class ConvertibleBond(_FactoryOnly):
     @property
     def recovery_rate(self) -> float | None:
         """
-        Assumed recovery rate on default as a fraction.
+        Principal recovery on ``"tree"`` or recovery used to derive the cash spread on ``"tsiveriotis_fernandes"``.
 
         Returns
         -------
         float | None
-            The recovery, or ``None``.
+            Fraction in [0, 1], required with a credit curve; otherwise may be ``None``.
 
         Notes
         -----
@@ -864,12 +869,13 @@ class ConvertibleBondBuilder(_FactoryOnly):
         ...
     def discount_curve_id(self, value: str) -> ConvertibleBondBuilder:
         """
-        Set the discount curve identifier for the debt component.
+        Set the curve for risk-free discounting and equity financing.
 
         Parameters
         ----------
         value : str
-            Discount curve identifier (risk-free or funding).
+            Risk-free ``DiscountCurve`` identifier in the bond currency. Issuer
+            credit belongs in ``credit_curve_id``, not in this curve.
 
         Returns
         -------
@@ -889,9 +895,9 @@ class ConvertibleBondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            ``HazardCurve`` identifier; the zero-recovery risky discount factor is the risk-free discount factor times its
-            survival probability. If never set, the cash component discounts at the risk-free curve (no credit spread).
-            Requires an explicit ``recovery_rate``.
+            ``HazardCurve`` identifier for ``"tree"`` default probabilities or
+            the ``"tsiveriotis_fernandes"`` cash spread. Requires an explicit
+            ``recovery_rate``. Omit for no issuer credit under either model.
 
         Returns
         -------
@@ -1049,12 +1055,14 @@ class ConvertibleBondBuilder(_FactoryOnly):
         ...
     def recovery_rate(self, value: float) -> ConvertibleBondBuilder:
         """
-        Set the assumed recovery rate on default.
+        Set the recovery fraction for the selected credit model.
 
         Parameters
         ----------
         value : float
-            Recovery rate as a fraction (``0.40`` = 40%); only relevant when ``credit_curve_id`` is set.
+            Fraction in [0, 1] (``0.40`` = 40%), required with ``credit_curve_id``.
+            ``"tree"`` recovers this share of principal on default.
+            ``"tsiveriotis_fernandes"`` uses it only in ``hazard * (1 - value)``.
 
         Returns
         -------

@@ -671,7 +671,7 @@ def convertible_spot_ladder(
     market: MarketContext,
     as_of: datetime.date | str,
     spots: list[float] | None = None,
-    model: str | None = None,
+    model: Literal["tree", "tsiveriotis_fernandes"] | None = None,
 ) -> ConvertibleSpotLadder:
     """
     Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices.
@@ -697,10 +697,11 @@ def convertible_spot_ladder(
         Share prices in the bond's currency, each finite and positive, sorted ascending
         with duplicates dropped. ``None`` uses 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3
         times the market's share price.
-    model : str or None, optional
-        Credit lattice every price, delta and the bond floor use: ``"tree"`` (also the
-        ``None`` default) or ``"tsiveriotis_fernandes"``. The two differ only when the
-        bond has a credit curve.
+    model : {"tree", "tsiveriotis_fernandes"} or None, optional
+        Lattice for every price, delta and bond floor. ``"tree"`` (the ``None``
+        default) models a jump to zero with principal recovery.
+        ``"tsiveriotis_fernandes"`` applies the issuer spread only to cash,
+        with no default event. Without credit the two coincide.
 
     Returns
     -------
@@ -713,8 +714,9 @@ def convertible_spot_ladder(
         If market data the bond needs is missing.
     ValueError
         If ``spots`` is empty or holds a value that is not finite and positive, the
-        bond fails validation, ``model`` is not a convertible lattice, or ``as_of``
-        or the market is malformed.
+        bond fails validation, the grid has no step for a coupon after an earlier
+        exercise expiry, ``model`` is not a convertible lattice, or ``as_of`` or
+        the market is malformed.
     RuntimeError
         If the tree pricer fails.
 

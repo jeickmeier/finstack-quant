@@ -262,8 +262,8 @@ fn convertible_jump_to_default_needs_the_default_event() {
             PricingOptions::default().with_model(model),
         )
     };
-    let blended = with_tree_steps(&credit_bond(0.4), 50);
-    let error = request(&blended, ModelKey::TsiveriotisFernandes)
+    let risky = with_tree_steps(&credit_bond(0.4), 50);
+    let error = request(&risky, ModelKey::TsiveriotisFernandes)
         .expect_err("no default event")
         .to_string();
     assert!(error.contains("requires default pricing"), "{error}");

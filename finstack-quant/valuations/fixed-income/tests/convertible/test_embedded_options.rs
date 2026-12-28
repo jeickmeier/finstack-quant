@@ -7,9 +7,10 @@
 //! - Multiple calls/puts
 //! - Option impact on pricing
 //!
-//! Independent NumPy references use 200 CRR steps, the 25% market
-//! volatility, linear USD-OIS factors and ACT/365F coupons. At each exercise
-//! boundary they include accrued interest and the zero-mean kink correction.
+//! Independent NumPy 2.5.5 rollback: 200 CRR steps, 25% volatility,
+//! linear USD-OIS factors and QuantLib 1.44.1 ACT/365F coupons. Include
+//! accrued in cash bounds and correct the remaining conversion crossing
+//! after the cash cap and floor (records 02/17). USD 1e-8 covers roundoff.
 
 use super::fixtures::*;
 use finstack_quant_core::dates::Date;
@@ -29,7 +30,7 @@ fn test_callable_caps_upside() {
 
     let price_plain = price_convertible_bond(&bond_plain, &market, dates::base_date()).unwrap();
     assert!(
-        (price_callable.amount() - 1583.7423190675272).abs() < 1e-8,
+        (price_callable.amount() - 1_583.869_747_620_323_3).abs() < 1e-8,
         "{:?}",
         price_callable.amount()
     );
@@ -109,7 +110,7 @@ fn test_combined_call_put_bounded() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1604.8009872168404).abs() < 1e-8,
+        (price.amount() - 1_604.760_747_260_694_6).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -144,7 +145,7 @@ fn test_multiple_call_dates() {
     let market = create_market_context();
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1570.2684386665935).abs() < 1e-8,
+        (price.amount() - 1_570.060_971_657_118_4).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -201,12 +202,12 @@ fn test_overlapping_call_windows_order_invariant() {
     let price_a = price_convertible_bond(&bond_a, &market, dates::base_date()).unwrap();
     let price_b = price_convertible_bond(&bond_b, &market, dates::base_date()).unwrap();
     assert!(
-        (price_a.amount() - 1077.9404878736736).abs() < 1e-8,
+        (price_a.amount() - 1_077.862_478_538_707_6).abs() < 1e-8,
         "{:?}",
         price_a.amount()
     );
     assert!(
-        (price_b.amount() - 1077.9404878736736).abs() < 1e-8,
+        (price_b.amount() - 1_077.862_478_538_707_6).abs() < 1e-8,
         "{:?}",
         price_b.amount()
     );
@@ -255,7 +256,7 @@ fn test_call_price_at_par() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1579.9890056488675).abs() < 1e-8,
+        (price.amount() - 1_580.111_495_041_134_7).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -269,7 +270,7 @@ fn test_call_price_at_premium() {
 
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1599.9808135503702).abs() < 1e-8,
+        (price.amount() - 1_600.238_934_385_500_4).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -345,7 +346,7 @@ fn test_call_during_conversion_window() {
     let market = create_market_context();
     let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1602.3291121674258).abs() < 1e-8,
+        (price.amount() - 1_602.456_319_024_772_7).abs() < 1e-8,
         "{:?}",
         price.amount()
     );
@@ -363,7 +364,7 @@ fn test_early_call_date() {
     let bond_plain = create_standard_convertible();
     let price_plain = price_convertible_bond(&bond_plain, &market, dates::base_date()).unwrap();
     assert!(
-        (price.amount() - 1526.6795149822178).abs() < 1e-8,
+        (price.amount() - 1_526.778_751_024_911_6).abs() < 1e-8,
         "{:?}",
         price.amount()
     );

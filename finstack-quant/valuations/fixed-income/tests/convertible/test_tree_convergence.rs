@@ -116,9 +116,11 @@ fn test_tree_convergence_binomial() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = create_test_market(as_of);
 
-    // Offline NumPy CRR on the quoted flat 5% curve with following
-    // ACT/365F coupons, calendar-rounded grid dates and zero-mean
-    // exercise correction. USD 1e-7 covers floating-point rollback.
+    // Offline NumPy 2.5.5 CRR with QuantLib 1.44.1 ACT/365F coupons,
+    // flat 5%, calendar-rounded grid and zero-mean exercise correction.
+    // Under records 02/17 the three weekend coupons vest at accrual end
+    // (steps 600, 699, 899 at N=1000), discounted to Following payment.
+    // USD 1e-7 covers floating-point rollback.
     // The standard tree has 200 steps. Check it without setting a grid.
     let default_price = price_convertible_bond(&bond, &market, as_of)
         .expect("standard tree")
@@ -132,7 +134,7 @@ fn test_tree_convergence_binomial() {
         (200, 1_252.711_577_976_473),
         (400, 1_252.682_276_809_39),
         (500, 1_252.678_326_838_941),
-        (1000, 1_252.666_202_385_096),
+        (1000, 1_252.672_913_571_298_3),
     ] {
         let actual = price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
             .expect("tree price")

@@ -1,6 +1,7 @@
 //! Convertible pricing pipeline and public pricing helpers.
 
 use finstack_quant_core::InputError;
+use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
@@ -30,7 +31,7 @@ pub(crate) enum ConvertibleModel {
     /// Jump-to-default equity lattice with recovery of principal
     /// ([`ModelKey::Tree`]).
     DefaultableEquity,
-    /// Tsiveriotis-Fernandes blended discounting
+    /// Tsiveriotis-Fernandes split cash/equity discounting
     /// ([`ModelKey::TsiveriotisFernandes`]).
     TsiveriotisFernandes,
     /// One constant spread on the cash part of the claim, the convertible's OAS.
@@ -480,12 +481,7 @@ fn resolved_value(
     as_of: Date,
     model: ConvertibleModel,
 ) -> Result<Option<Money>> {
-    if let Some(claim) = &bond.resolved_settlement {
-        if as_of < claim.exercise_date {
-            return Err(Error::Validation(
-                "resolved convertible settlement cannot be valued before its exercise date".into(),
-            ));
-        }
+    if let Some(claim) = bond.settlement_claim(as_of)? {
         if as_of >= claim.delivery_date {
             return Ok(Some(Money::new(0.0, bond.notional.currency())?));
         }
@@ -507,29 +503,68 @@ fn resolved_value(
             bond.notional.currency(),
         )?));
     }
-    let mandatory_date = mandatory_conversion_date(&bond.conversion.policy);
-    let ended = mandatory_date
-        .filter(|date| *date < as_of)
-        .or_else(|| (as_of > bond.maturity).then_some(bond.maturity));
-    let Some(ended) = ended else {
+    let end = mandatory_conversion_date(&bond.conversion.policy).unwrap_or(bond.maturity);
+    if as_of <= end {
         return Ok(None);
+    }
+    Ok(Some(Money::from_model_value(
+        pending_cash_value(bond, market, as_of, as_of, model)?,
+        bond.notional.currency(),
+    )?))
+}
+
+/// Date from which `flow` belongs to the holder whatever is exercised later:
+/// its payment, or the coupon period end or principal reduction it settles if
+/// that is earlier. Amortization and rate resets split one coupon into slices,
+/// none of which is earned before the whole contractual period ends.
+pub(super) fn entitlement_date(flow: &CashFlow) -> Date {
+    let earned = if flow.get_kind().is_principal_like() {
+        flow.get_balance_date()
+    } else {
+        flow.get_accrual()
+            .as_ref()
+            .map(|slice| slice.get_coupon_period().unwrap_or(slice).get_end())
     };
-    // A same-day conversion/redemption has already settled. Retain only earned
-    // coupons whose contractual accrual ended before exercise but pay later.
+    earned.map_or(flow.get_date(), |date| date.min(flow.get_date()))
+}
+
+/// Whether `flow` is the redemption that a conversion at maturity replaces.
+pub(crate) fn is_final_redemption(flow: &CashFlow, maturity: Date) -> bool {
+    flow.get_kind().is_principal_like()
+        && flow.get_kind().is_cash_settlement()
+        && flow.get_amount().amount() > 0.0
+        && flow
+            .get_balance_date()
+            .is_some_and(|balance| balance >= maturity)
+}
+
+/// Whether `flow` is cash the holder keeps after converting on `exercise`.
+pub(crate) fn survives_conversion(flow: &CashFlow, exercise: Date, maturity: Date) -> bool {
+    flow.get_kind().is_cash_settlement()
+        && !is_final_redemption(flow, maturity)
+        && entitlement_date(flow) <= exercise
+}
+
+/// Value at the original cut of cash still unpaid after mandatory delivery
+/// or maturity. A conversion leaves only principal already due before it.
+fn pending_cash_value(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    paid_through: Date,
+    model: ConvertibleModel,
+) -> Result<f64> {
+    let mandatory_date = mandatory_conversion_date(&bond.conversion.policy);
+    let ended = mandatory_date.unwrap_or(bond.maturity);
     let schedule = build_convertible_schedule(bond, market, as_of)?;
     let mut value = 0.0;
     for cf in schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_date() > as_of && cf.get_kind().is_cash_settlement())
+        .filter(|cf| cf.get_date() > paid_through && cf.get_kind().is_cash_settlement())
     {
-        let earned_coupon = cf
-            .get_accrual()
-            .as_ref()
-            .is_some_and(|period| period.get_end() <= ended)
-            && !cf.get_kind().is_principal_like();
         let pending_redemption = mandatory_date.is_none() && cf.get_kind().is_principal_like();
-        if earned_coupon || pending_redemption {
+        if survives_conversion(cf, ended, bond.maturity) || pending_redemption {
             let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
             let recovery = if pending_redemption {
                 factors.recovery
@@ -539,10 +574,7 @@ fn resolved_value(
             value += cf.get_amount().amount() * (factors.df * factors.credit + recovery);
         }
     }
-    Ok(Some(Money::from_model_value(
-        value,
-        bond.notional.currency(),
-    )?))
+    Ok(value)
 }
 
 /// Principal the holder recovers on, in bond currency, if the issuer
@@ -552,8 +584,8 @@ fn resolved_value(
 /// default, after the events dated `as_of`:
 /// - a recorded exercise awaiting delivery: its `recovery_basis`; zero once
 ///   delivered;
-/// - a contract past maturity: its pending principal redemptions; zero after
-///   a mandatory conversion date, whose remaining coupons carry no recovery;
+/// - a contract past maturity: its pending principal redemptions; zero from
+///   a mandatory conversion date, whose remaining cash carries no recovery;
 /// - otherwise the outstanding principal, including capitalized PIK and net of
 ///   prior amortization.
 pub(crate) fn recoverable_principal(
@@ -561,14 +593,14 @@ pub(crate) fn recoverable_principal(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    if let Some(claim) = &bond.resolved_settlement {
+    if let Some(claim) = bond.settlement_claim(as_of)? {
         return Ok(if as_of >= claim.delivery_date {
             0.0
         } else {
             claim.recovery_basis.amount()
         });
     }
-    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date < as_of) {
+    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date <= as_of) {
         return Ok(0.0);
     }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
@@ -585,7 +617,7 @@ pub(crate) fn recoverable_principal(
         .max(0.0))
 }
 
-fn mandatory_conversion_date(policy: &ConversionPolicy) -> Option<Date> {
+pub(crate) fn mandatory_conversion_date(policy: &ConversionPolicy) -> Option<Date> {
     match policy {
         ConversionPolicy::MandatoryOn(date) => Some(*date),
         ConversionPolicy::MandatoryVariable {
@@ -708,7 +740,9 @@ fn price_convertible_bond_with_inputs(
     Money::from_model_value(pv_amount, bond.notional.currency())
 }
 
-/// Main pricing function for convertible bonds
+/// Price a convertible on the default jump-to-default equity tree.
+/// Select [`ModelKey::TsiveriotisFernandes`] through the pricer registry
+/// for separate cash and equity discounting.
 ///
 /// # Arguments
 ///
@@ -723,7 +757,9 @@ fn price_convertible_bond_with_inputs(
 ///
 /// The Cox-Ross-Rubinstein binomial lattice step count is
 /// `bond.instrument_pricing_overrides.model_config.tree_steps` (default
-/// [`DEFAULT_CONVERTIBLE_TREE_STEPS`]).
+/// [`DEFAULT_CONVERTIBLE_TREE_STEPS`]). If a coupon would vest on the same
+/// step as an earlier exercise expiry it moves to the next step. Pricing
+/// returns a validation error if that would put it beyond the terminal step.
 pub fn price_convertible_bond(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -768,9 +804,8 @@ pub(crate) fn price_convertible_bond_held(
     price_convertible_bond_with_inputs(bond, market, &inputs, as_of, model, exercise_today)
 }
 
-/// Value the straight cash component on the canonical convertible tree grid.
-/// Uses the same debt-event mapping and explicit principal recovery as the main engine,
-/// excluding conversion and issuer/holder exercise rights.
+/// Value straight debt without exercise rights using the selected model's
+/// cash discount and, on the defaultable-equity tree only, principal recovery.
 pub(crate) fn price_bond_floor(
     bond: &ConvertibleBond,
     market_context: &MarketContext,
@@ -809,7 +844,7 @@ pub(crate) fn price_bond_floor(
     .bond_floor()
 }
 
-/// Calculate Greeks for a convertible bond using central finite differences.
+/// Calculate Greeks on the default convertible tree using central finite differences.
 ///
 /// All Greeks use full repricing with bumped market contexts to ensure consistency
 /// with the full term structure discounting (M1). Each bump correctly propagates
@@ -1064,8 +1099,8 @@ pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
 }
 
 /// Forward a valuation-date PV to the buyer's settlement-date dirty price.
-/// Excludes contractual cash paid on or before settlement, including principal.
-/// Uses the same survival assumptions as pricing for intervening payments.
+/// Exclude delivered claims and discount any retained cash under the selected
+/// model before financing the buyer's claim at the risk-free rate.
 pub(crate) fn settlement_dirty_price(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -1077,7 +1112,19 @@ pub(crate) fn settlement_dirty_price(
     if settle <= as_of {
         return Ok(present_value);
     }
+    let claim = bond.settlement_claim(as_of)?;
+    if claim.is_some_and(|claim| claim.delivery_date <= settle) {
+        return Ok(0.0);
+    }
     let discount = market.get_discount(bond.discount_curve_id.as_str())?;
+    let financing = discount.df_between_dates(as_of, settle)?;
+    if claim.is_some() {
+        return Ok(present_value / financing);
+    }
+    // Every exercise is delivered to the seller once the contract has ended.
+    if mandatory_conversion_date(&bond.conversion.policy).unwrap_or(bond.maturity) <= settle {
+        return Ok(pending_cash_value(bond, market, as_of, settle, model)? / financing);
+    }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
     let mut interim = 0.0;
     for cf in schedule.get_flows().iter().filter(|cf| {
@@ -1086,7 +1133,7 @@ pub(crate) fn settlement_dirty_price(
         let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
         interim += cf.get_amount().amount() * factors.df * factors.credit;
     }
-    Ok((present_value - interim) / discount.df_between_dates(as_of, settle)?)
+    Ok((present_value - interim) / financing)
 }
 
 /// Calculate accrued interest for a convertible bond.
@@ -1098,8 +1145,8 @@ pub(crate) fn settlement_dirty_price(
 /// Finds the accrual period containing the settlement date from the cashflow
 /// schedule and computes the pro-rata portion of the coupon that has accrued.
 ///
-/// Returns 0.0 for zero-coupon convertibles or if the date is outside all
-/// accrual periods.
+/// Returns zero outside all accrual periods, for zero-coupon convertibles,
+/// and after the debt is replaced by a delivery claim.
 ///
 /// # Arguments
 ///
@@ -1108,7 +1155,7 @@ pub(crate) fn settlement_dirty_price(
 /// * `market` - Forward curves and realized index fixings used to
 ///   determine floating coupon amounts; unused for fixed coupons.
 /// * `as_of` - Trade or valuation date from which the bond settlement date is
-///   calculated.
+///   calculated. A recorded exercise after this date is a validation error.
 pub fn calculate_accrued_interest(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -1116,6 +1163,11 @@ pub fn calculate_accrued_interest(
 ) -> Result<f64> {
     bond.validate_for_pricing()?;
     let settle = settlement_date(bond, as_of)?;
+    if bond.settlement_claim(as_of)?.is_some()
+        || mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date <= settle)
+    {
+        return Ok(0.0);
+    }
 
     let schedule = build_convertible_schedule(bond, market, as_of)?;
     Ok(accrual_index(&schedule)?.accrued_at(settle)?.amount())

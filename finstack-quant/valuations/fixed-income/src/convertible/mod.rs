@@ -9,7 +9,7 @@
 //!
 //! - **Bond component**: Fixed coupons, principal, credit spread
 //! - **Conversion option**: Right to convert to equity at conversion price
-//! - **Call provision**: Issuer can force conversion (soft call)
+//! - **Call provision**: Issuer can redeem subject to the holder's conversion rights
 //! - **Put provision**: Holder can put back to issuer
 //!
 //! # Conversion Mechanics
@@ -21,15 +21,25 @@
 //!
 //! # Pricing Models
 //!
-//! - **Tree methods**: Binomial trees with credit and equity factors
-//! - **Partial differential equations**: Finite difference methods
-//! - **Monte Carlo**: For complex features and path dependency
+//! Both registered models use a one-factor CRR equity lattice. Conversion
+//! replaces principal with shares but retains earned coupons as cash.
+//!
+//! - `tree` (default): issuer default wipes out the stock and pays fractional
+//!   recovery of outstanding principal. Only this model with issuer credit
+//!   supports `jump_to_default`.
+//! - `tsiveriotis_fernandes`: discount cash at the risk-free rate plus
+//!   `hazard * (1 - recovery)` and the equity component at the risk-free
+//!   rate. No default event or separate recovery payment.
+//!
+//! Under either selection, `oas` solves for the whole constant spread on
+//! cash, not an increment to the hazard-derived spread.
 //!
 //! # Key Features
 //!
-//! - **Credit quality**: Embedded CDS spread or hazard curve
+//! - **Credit quality**: Optional issuer hazard curve and explicit recovery
 //! - **Anti-dilution**: Adjustments for stock splits, dividends
-//! - **Soft call**: Can only call if stock above trigger (e.g., 130% of conversion price)
+//! - **Soft call**: Estimate the probability of enough qualifying closes
+//!   given node spot, without tracking each path's price history
 //! - **Make-whole**: Additional compensation if called early
 //!
 //! # References
