@@ -196,8 +196,8 @@
       "records": [
         "CORE-MARKET-20"
       ],
-      "reason": "Inspected all-or-error rolling of curve namespace only; FX, surface expiries, observations and dividends remain copied; composites rebind after rolling.",
-      "sha256": "933b9135b9ddc29d57bbdd366a45a0674c4fe1e9228aa9246614ae708cd227e4"
+      "reason": "Inspected all-or-error rolling of curve namespace only; FX, surface expiries, observations and dividends remain copied; composites rebind after rolling. A separate action re-anchors strike-surface, cube and FX delta-surface clocks held on the opening date, and builds every new clock before the first write.",
+      "sha256": "99588e6bc7b8913078772138d55e0a5b13c18035530533edcac9d9d1c38d1ed5"
     },
     {
       "path": "finstack-quant/core/src/market_data/context/state_serde.rs",

@@ -215,10 +215,15 @@ impl MarketContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::currency::Currency;
     use crate::dates::{DayCount, DayCountContextState};
-    use crate::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
+    use crate::market_data::surfaces::{
+        FxDeltaVolSurface, FxDeltaVolSurfaceParams, SabrParameterData, VolCube, VolQuoteType,
+        VolSurface, VolSurfaceAxis,
+    };
     use crate::market_data::term_structures::DiscountCurve;
     use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use crate::money::fx::CurrencyPair;
     use time::macros::date;
 
     fn curve_at(id: &str, base: crate::dates::Date) -> DiscountCurve {
@@ -232,47 +237,110 @@ mod tests {
             .expect("valid curve")
     }
 
+    /// Clocks of a strike surface, a volatility cube and an FX delta surface.
+    type Clocks = [Option<VolatilityClock>; 3];
+
+    /// Insert one volatility object of each kind under `id`.
+    fn insert_vol_objects(market: &mut MarketContext, id: &str, clocks: Clocks) {
+        let mut surface = VolSurface::flat(
+            id,
+            0.20,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .expect("surface");
+        let node = SabrParameterData::new(0.03, 0.5, 0.3, -0.2, None).expect("SABR node");
+        let mut cube = VolCube::from_grid(id, &[1.0], &[5.0], &[node], &[0.03]).expect("cube");
+        let [surface_clock, cube_clock, fx_clock] = clocks;
+        if let Some(clock) = surface_clock {
+            surface = surface.with_expiry_clock(clock);
+        }
+        if let Some(clock) = cube_clock {
+            cube = cube.with_expiry_clock(clock);
+        }
+        let fx_surface = FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
+            id: id.into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).expect("pair"),
+            expiries: vec![1.0],
+            atm_vols: vec![0.09],
+            rr_25d: vec![0.015],
+            bf_25d: vec![0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: fx_clock,
+        })
+        .expect("FX surface");
+        market.insert_surface_mut(surface);
+        market.insert_vol_cube_mut(cube);
+        market.insert_fx_delta_vol_surface_mut(fx_surface);
+    }
+
+    fn clocks(market: &MarketContext, id: &str) -> Clocks {
+        let surface = market.get_surface(id).expect("surface");
+        let cube = market.get_vol_cube(id).expect("cube");
+        let fx_surface = market.get_fx_delta_vol_surface(id).expect("FX surface");
+        [
+            surface.expiry_clock().cloned(),
+            cube.expiry_clock().cloned(),
+            fx_surface.expiry_clock().cloned(),
+        ]
+    }
+
+    fn act365f_clocks(reference: Date) -> Clocks {
+        let clock = VolatilityClock::new(
+            reference,
+            DayCount::Act365F,
+            DayCountContextState::default(),
+        )
+        .expect("clock");
+        [Some(clock.clone()), Some(clock.clone()), Some(clock)]
+    }
+
     #[test]
     fn roll_volatility_clocks_moves_only_clocks_on_the_opening_date() {
         let opening = date!(2026 - 05 - 01);
         let rolled = date!(2026 - 06 - 01);
         let other = date!(2026 - 04 - 01);
-        let surface = |id: &str| {
-            VolSurface::flat(
-                id,
-                0.20,
-                VolSurfaceAxis::Strike,
-                VolQuoteType::BlackLognormal,
-            )
-            .expect("surface")
-        };
-        let clock = |reference| {
-            VolatilityClock::new(
-                reference,
-                DayCount::Act365F,
-                DayCountContextState::default(),
-            )
-            .expect("clock")
-        };
-        let mut market = MarketContext::new()
-            .insert_surface(surface("OPENING").with_expiry_clock(clock(opening)))
-            .insert_surface(surface("OTHER").with_expiry_clock(clock(other)))
-            .insert_surface(surface("UNDATED"));
+        let mut market = MarketContext::new();
+        insert_vol_objects(&mut market, "OPENING", act365f_clocks(opening));
+        insert_vol_objects(&mut market, "OTHER", act365f_clocks(other));
+        insert_vol_objects(&mut market, "UNDATED", [None, None, None]);
 
         market
             .roll_volatility_clocks(opening, rolled)
             .expect("roll clocks");
 
-        let reference = |id: &str| {
+        assert_eq!(clocks(&market, "OPENING"), act365f_clocks(rolled));
+        assert_eq!(clocks(&market, "OTHER"), act365f_clocks(other));
+        assert_eq!(clocks(&market, "UNDATED"), [None, None, None]);
+    }
+
+    #[test]
+    fn roll_volatility_clocks_changes_nothing_when_one_clock_rejects_the_date() {
+        let opening = date!(2026 - 05 - 01);
+        let rolled = date!(2026 - 06 - 01);
+        // ACT/365L needs a coupon period that contains the reference date; this
+        // one contains the opening date and ends before the rolled date.
+        let coupon_period = (date!(2026 - 04 - 15), date!(2026 - 05 - 15));
+        let context = DayCountContextState::new(None, None, None, Some(coupon_period), None)
+            .expect("coupon context");
+        let coupon_clock =
+            VolatilityClock::new(opening, DayCount::Act365L, context).expect("coupon clock");
+
+        // Each kind of object rejects the date in turn, so the objects handled
+        // before it could already have moved.
+        for rejecting in 0..3 {
+            let mut original = act365f_clocks(opening);
+            original[rejecting] = Some(coupon_clock.clone());
+            let mut market = MarketContext::new();
+            insert_vol_objects(&mut market, "VOL", original.clone());
+
             market
-                .get_surface(id)
-                .expect("surface")
-                .expiry_clock()
-                .map(VolatilityClock::get_reference_date)
-        };
-        assert_eq!(reference("OPENING"), Some(rolled));
-        assert_eq!(reference("OTHER"), Some(other));
-        assert_eq!(reference("UNDATED"), None);
+                .roll_volatility_clocks(opening, rolled)
+                .expect_err("the coupon clock is undefined on the rolled date");
+
+            assert_eq!(clocks(&market, "VOL"), original);
+        }
     }
 
     #[test]

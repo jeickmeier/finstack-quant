@@ -453,11 +453,12 @@ fn par_cds_bump_rejects_uncalibrated_hazard_curve() {
         calendar: None,
         as_of: base_date,
     };
+    let error = ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .expect_err("a spread shock needs a calibration recipe");
     assert!(
-        ScenarioEngine::default()
-            .apply(&scenario, &mut ctx)
-            .is_err(),
-        "ParCDS bump must reject uncalibrated HazardCurve"
+        error.to_string().contains("no lossless calibration recipe"),
+        "{error}"
     );
 }
 
@@ -485,7 +486,17 @@ fn par_cds_shock_rejects_an_uncalibrated_curve_at_every_recovery() {
             "R={recovery}: direct intensity bump should add 0.001, got {direct_rate}"
         );
 
+        let discount = DiscountCurve::builder("USD-OIS")
+            .base_date(origin)
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .knots(vec![(0.0, 1.0), (5.0, 0.80)])
+            .build()
+            .expect("discount");
         let mut market = MarketContext::new()
+            .insert(discount)
+            .expect("insert market curve")
             .insert(curve)
             .expect("insert market curve");
         let spec = ScenarioSpec {
@@ -505,9 +516,12 @@ fn par_cds_shock_rejects_an_uncalibrated_curve_at_every_recovery() {
             calendar: None,
             as_of: origin,
         };
+        let error = ScenarioEngine::default()
+            .apply(&spec, &mut ctx)
+            .expect_err("a spread shock needs a calibration recipe");
         assert!(
-            ScenarioEngine::default().apply(&spec, &mut ctx).is_err(),
-            "R={recovery}: ParCDS spread shock must fail closed without a calibration recipe"
+            error.to_string().contains("no lossless calibration recipe"),
+            "R={recovery}: {error}"
         );
     }
 }
