@@ -386,17 +386,17 @@ impl ModelBuilder {
             };
             let mut sums = Vec::new();
             for period in self.periods_slice() {
-                if let Some(sum) = reported_sum(&period.id) {
-                    coverage.reported_periods.push(period.id);
+                if let Some(sum) = reported_sum(&period.get_id()) {
+                    coverage.reported_periods.push(period.get_id());
                     sums.push(sum);
                 } else if derivation.is_some()
-                    && (period.is_actual || node.forecast.is_none())
+                    && (period.is_actual() || node.forecast.is_none())
                     && !node
                         .values
                         .as_ref()
-                        .is_some_and(|values| values.contains_key(&period.id))
+                        .is_some_and(|values| values.contains_key(&period.get_id()))
                 {
-                    coverage.derived_periods.push(period.id);
+                    coverage.derived_periods.push(period.get_id());
                 }
             }
             coverage.status = if emptiness.node(&item.id) {

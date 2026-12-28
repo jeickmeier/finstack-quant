@@ -71,13 +71,8 @@ pub(crate) struct PeriodPrincipalFlows {
 
 impl PeriodPrincipalFlows {
     pub(crate) fn new(period: &Period, claims: Vec<PrincipalClaim>) -> Result<Self> {
-        if period.end <= period.start {
-            return Err(Error::capital_structure(
-                "Principal claim period must have positive length",
-            ));
-        }
         for claim in &claims {
-            if claim.payment_date < period.start || claim.payment_date >= period.end {
+            if claim.payment_date < period.get_start() || claim.payment_date >= period.get_end() {
                 return Err(Error::capital_structure(
                     "Current principal cash claims must settle inside the model period",
                 ));
@@ -89,8 +84,8 @@ impl PeriodPrincipalFlows {
             }
         }
         Ok(Self {
-            start: period.start,
-            end: period.end,
+            start: period.get_start(),
+            end: period.get_end(),
             claims,
         })
     }

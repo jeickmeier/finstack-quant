@@ -36,11 +36,14 @@ fn test_statement_forecast_percent() {
     // Add a revenue node with explicit values
     let mut revenue_values = IndexMap::new();
     assert_eq!(
-        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        periods
+            .iter()
+            .map(|p| p.get_id().to_string())
+            .collect::<Vec<_>>(),
         ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
     );
     for (period, value) in periods.iter().zip([100., 200., 300., 400.]) {
-        revenue_values.insert(period.id, AmountOrScalar::Scalar(value));
+        revenue_values.insert(period.get_id(), AmountOrScalar::Scalar(value));
     }
 
     let revenue_node = NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values);
@@ -129,11 +132,14 @@ fn test_statement_forecast_assign() {
     // Add a node with explicit values
     let mut values = IndexMap::new();
     assert_eq!(
-        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        periods
+            .iter()
+            .map(|p| p.get_id().to_string())
+            .collect::<Vec<_>>(),
         ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
     );
     for (period, value) in periods.iter().zip([100., 200., 300., 400.]) {
-        values.insert(period.id, AmountOrScalar::Scalar(value));
+        values.insert(period.get_id(), AmountOrScalar::Scalar(value));
     }
 
     let node = NodeSpec::new("TestNode", NodeType::Value).with_values(values);
@@ -203,11 +209,11 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             "Revenue".into(),
             NodeSpec::new("Revenue", NodeType::Value).with_values(IndexMap::from([
                 (
-                    periods[0].id,
+                    periods[0].get_id(),
                     AmountOrScalar::amount(100.0, currency).expect("actual amount"),
                 ),
                 (
-                    periods[1].id,
+                    periods[1].get_id(),
                     AmountOrScalar::amount(200.0, currency).expect("forecast amount"),
                 ),
             ])),
@@ -245,11 +251,11 @@ fn forecast_assignment_preserves_currency_and_actual_values() {
             .as_ref()
             .expect("explicit values");
         assert_eq!(
-            values[&periods[0].id],
+            values[&periods[0].get_id()],
             AmountOrScalar::amount(100.0, currency).expect("actual amount")
         );
         assert_eq!(
-            values[&periods[1].id],
+            values[&periods[1].get_id()],
             AmountOrScalar::amount(300.0, currency).expect("forecast amount")
         );
         model.validate_semantics().expect("valid shocked model");
@@ -293,8 +299,8 @@ fn invalid_rate_conversion_reports_failure_without_mutating_forecasts() {
             .insert(forward)
             .expect("insert market curve");
         let initial_values = IndexMap::from([
-            (periods[0].id, AmountOrScalar::Scalar(0.02)),
-            (periods[1].id, AmountOrScalar::Scalar(0.03)),
+            (periods[0].get_id(), AmountOrScalar::Scalar(0.02)),
+            (periods[1].get_id(), AmountOrScalar::Scalar(0.03)),
         ]);
         let mut model = FinancialModelSpec::new(
             "rates",
@@ -362,11 +368,11 @@ fn rate_binding_rejects_monetary_nodes_without_mutating_values() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let initial_values = IndexMap::from([
         (
-            periods[0].id,
+            periods[0].get_id(),
             AmountOrScalar::amount(100.0, Currency::USD).expect("actual amount"),
         ),
         (
-            periods[1].id,
+            periods[1].get_id(),
             AmountOrScalar::amount(200.0, Currency::USD).expect("forecast amount"),
         ),
     ]);
@@ -459,7 +465,7 @@ fn forecast_percent_reaches_spec_driven_forecast_periods() {
         "Revenue".into(),
         NodeSpec::new("Revenue", NodeType::Mixed)
             .with_values(IndexMap::from([(
-                periods[0].id,
+                periods[0].get_id(),
                 AmountOrScalar::Scalar(100.0),
             )]))
             .with_forecast(ForecastSpec::growth(0.05)),
@@ -490,15 +496,18 @@ fn forecast_percent_reaches_spec_driven_forecast_periods() {
     let results = Evaluator::new().evaluate(&model).expect("evaluate");
     let expected = [100.0, 115.5, 121.275, 127.33875];
     assert_eq!(
-        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        periods
+            .iter()
+            .map(|p| p.get_id().to_string())
+            .collect::<Vec<_>>(),
         ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
     );
     for (period, want) in periods.iter().zip(expected) {
-        let seen = results.get("Revenue", &period.id).expect("value");
+        let seen = results.get("Revenue", &period.get_id()).expect("value");
         assert!(
             (seen - want).abs() < 1e-9,
             "{}: seen {seen}, expected {want}",
-            period.id
+            period.get_id()
         );
     }
 }
@@ -524,7 +533,7 @@ fn forecast_shock_with_nothing_to_change_errors_and_empty_binding_is_not_counted
     );
     let actuals: IndexMap<_, _> = periods
         .iter()
-        .map(|p| (p.id, AmountOrScalar::Scalar(0.05)))
+        .map(|p| (p.get_id(), AmountOrScalar::Scalar(0.05)))
         .collect();
     model.nodes.insert(
         "Rate".into(),
@@ -613,7 +622,7 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
         "Rate".into(),
         NodeSpec::new("Rate", NodeType::Mixed)
             .with_values(IndexMap::from([(
-                periods[0].id,
+                periods[0].get_id(),
                 AmountOrScalar::Scalar(0.05),
             )]))
             .with_forecast(ForecastSpec::forward_fill()),
@@ -656,15 +665,18 @@ fn rate_binding_assigns_spec_driven_forecast_periods() {
     let results = Evaluator::new().evaluate(&model).expect("evaluate");
     let zero = 0.04082199452025517;
     assert_eq!(
-        periods.iter().map(|p| p.id.to_string()).collect::<Vec<_>>(),
+        periods
+            .iter()
+            .map(|p| p.get_id().to_string())
+            .collect::<Vec<_>>(),
         ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
     );
     for (period, want) in periods.iter().zip([0.05, zero, zero, zero]) {
-        let seen = results.get("Rate", &period.id).expect("value");
+        let seen = results.get("Rate", &period.get_id()).expect("value");
         assert!(
             (seen - want).abs() < 1e-12,
             "{}: seen {seen}, expected {want}",
-            period.id
+            period.get_id()
         );
     }
 }
@@ -679,11 +691,11 @@ fn failed_forecast_shock_leaves_every_period_unchanged() {
         .into_periods();
     let values = IndexMap::from([
         (
-            periods[1].id,
+            periods[1].get_id(),
             AmountOrScalar::amount(200.0, Currency::USD).expect("amount"),
         ),
         (
-            periods[2].id,
+            periods[2].get_id(),
             AmountOrScalar::amount(6.0e28, Currency::USD).expect("amount"),
         ),
     ]);

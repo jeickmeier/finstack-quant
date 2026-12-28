@@ -123,6 +123,10 @@ Existing evidence: [structured_credit/unit/loss_allocation_tests.rs](../../../..
 
 The delayed-loss recognition tests establish booking behavior, not the legal or economic appropriateness of either terminal policy.
 
+## Month-count measure, 2026-12-28
+
+The pool seasoning that selects a recovery rate at a redemption or liquidation date (`pricing/simulation_engine/orchestration.rs`) is the closing seasoning plus the deal's model-month age since closing. The closing seasoning is the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month pool age of [02](02-pool-normalization-and-statistics.md#month-count-measure-2026-12-28); the model-month age is the schedule-aligned measure of [03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28).
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

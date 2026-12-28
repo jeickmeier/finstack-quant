@@ -465,18 +465,16 @@ fn fa1_t2_periods_and_ltm_boundary_and_error_cases() -> Res {
     is_val(build_periods("2025D001..2400D001", None));
 
     is_val(PeriodPlan::new(PeriodCalendar::Gregorian, vec![])?.validate_canonical());
-    let q1 = Period {
-        id: PeriodId::quarter(2025, 1)?,
-        start: dt(2025, 1, 1),
-        end: dt(2025, 4, 1),
-        is_actual: true,
-    };
-    let q3 = Period {
-        id: PeriodId::quarter(2025, 3)?,
-        start: dt(2025, 7, 1),
-        end: dt(2025, 10, 1),
-        is_actual: true,
-    };
+    let q1 = Period::new(
+        PeriodId::quarter(2025, 1)?,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        true,
+    )?;
+    let q3 = Period::new(
+        PeriodId::quarter(2025, 3)?,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        true,
+    )?;
     is_val(PeriodPlan::new(PeriodCalendar::Gregorian, vec![q1, q3])?.validate_canonical());
 
     let wk = build_periods("2025W01..2025W10", None)?;

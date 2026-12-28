@@ -568,9 +568,8 @@ impl CreditDefaultSwap {
     /// # }
     /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        // Validate date ordering (start must not be after end)
-        // Note: start == end is allowed for "expired" CDS (valuation handles this edge case)
-        validation::validate_date_range_non_strict(
+        // start == end is allowed for an expired CDS.
+        finstack_quant_core::validation::validate_date_range_non_strict(
             self.premium_leg.start,
             self.premium_leg.end,
             "CDS premium",
@@ -954,5 +953,47 @@ mod tests {
         );
 
         cds.validate().expect("classified CDS");
+    }
+
+    #[test]
+    fn validate_rejects_an_accrual_start_after_maturity() {
+        let mut cds = CreditDefaultSwap::example().expect("example");
+        cds.premium_leg.start = date!(2031 - 01 - 02);
+        cds.premium_leg.end = date!(2030 - 12 - 20);
+
+        let error = cds.validate().expect_err("start after maturity");
+        assert!(error.to_string().contains("must not be after end date"));
+    }
+
+    /// A clean USD trade one day before a literal maturity settles its
+    /// upfront at T+3, after maturity; the resolved contract still validates.
+    #[test]
+    fn resolved_short_dated_contract_with_upfront_after_maturity_validates() {
+        let mut cds = CreditDefaultSwap::example().expect("example");
+        let spec = CreditDefaultSwap::market_conventions(cds.convention, cds.notional.currency())
+            .expect("conventions");
+        let dates = crate::CdsDateRegime::Standard
+            .resolve(&crate::cds::CdsDateTerms {
+                trade_date: date!(2026 - 03 - 19),
+                maturity: crate::cds::CdsMaturity::Date(date!(2026 - 03 - 20)),
+                accrual_start: None,
+                calendar_id: &spec.calendar_id,
+                business_day_convention: spec.business_day_convention,
+                settlement_days: spec.settlement_days,
+                valuation_convention:
+                    finstack_quant_valuations_core::market::conventions::CdsValuationConvention::BloombergCdswClean,
+            })
+            .expect("resolved dates");
+        assert_eq!(dates.upfront_settlement, date!(2026 - 03 - 24));
+        assert_eq!(dates.maturity, date!(2026 - 03 - 20));
+
+        cds.premium_leg.start = dates.accrual_start;
+        cds.premium_leg.end = dates.maturity;
+        cds.upfront = Some((
+            dates.upfront_settlement,
+            Money::new(10_000.0, cds.notional.currency()).expect("upfront amount"),
+        ));
+
+        cds.validate().expect("resolved contract validates");
     }
 }

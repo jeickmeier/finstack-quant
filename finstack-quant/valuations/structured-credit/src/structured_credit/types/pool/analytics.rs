@@ -11,26 +11,35 @@ use super::{AssetPool, PoolAsset, PoolStats};
 impl AssetPool {
     /// Balance-weighted collateral age from each asset's origination date
     /// (acquisition when origination is unknown); undated assets are new at
-    /// closing.
-    pub(crate) fn seasoning_months(&self, date: Date, closing_date: Date) -> u32 {
+    /// closing. Each age is the CORE-CONVENTIONS-007 completed-month count;
+    /// an asset dated on or after `date` has age zero.
+    ///
+    /// # Errors
+    ///
+    /// Propagates a completed-month count that cannot be represented.
+    pub(crate) fn seasoning_months(
+        &self,
+        date: Date,
+        closing_date: Date,
+    ) -> finstack_quant_core::Result<u32> {
         let mut weighted = 0.0;
         let mut total = 0.0;
         for asset in &self.assets {
             let weight = asset.balance.amount().max(0.0);
             let start = asset.seasoning_anchor().unwrap_or(closing_date);
             let age = if start < date {
-                start.months_until(date).unwrap_or(0)
+                start.months_until(date)?
             } else {
                 0
             };
             weighted += f64::from(age) * weight;
             total += weight;
         }
-        if total > 0.0 {
+        Ok(if total > 0.0 {
             (weighted / total).round() as u32
         } else {
             0
-        }
+        })
     }
 
     /// Total pool balance

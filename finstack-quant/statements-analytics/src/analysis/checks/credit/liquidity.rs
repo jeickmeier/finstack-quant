@@ -49,7 +49,7 @@ impl Check for LiquidityRunwayCheck {
         let mut findings = Vec::new();
 
         for period_spec in context.periods() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
 
             let Some(cash) = crate::analysis::checks::required(
                 context,

@@ -249,7 +249,7 @@ impl ModelBuilder {
                 "Observation import requires at least one period column",
             ));
         }
-        let plan_ids: IndexSet<_> = plan.iter().map(|period| period.id).collect();
+        let plan_ids: IndexSet<_> = plan.iter().map(|period| period.get_id()).collect();
         let mut column_ids = IndexSet::new();
         for label in columns {
             let period_id: PeriodId = label

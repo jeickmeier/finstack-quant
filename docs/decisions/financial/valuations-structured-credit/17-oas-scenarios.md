@@ -164,6 +164,13 @@ Reference context: [Hull–White](../../../REFERENCES.md#hull-white-1990-pricing
 
 Located deterministic-limit and curve-shape tests do not settle those non-base-date/future-settlement cases.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers:
+
+- The length of the monthly OAS rate path, before its 12-month buffer (`metrics/risk/oas.rs`).
+- The monthly path index of a cashflow or settlement date (`metrics/risk/oas.rs`).
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

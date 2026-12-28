@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete actual-day package, 2026-11-07**.
 - Implementation status: **Reconciled 2026-11-09** (central `DayCount::validate_context` before equal-date zero, Bus252 count bound, integer ISDA/AFB year counts, corrected citations and prose); independent qualification remains, scoped to `dates/daycount/{mod,act_act,other}.rs` and the context contract.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent formula-example checks passed; production tests and vendor fixtures were not executed or regenerated.
+- Validation status: **Independently qualified 2026-12-28** against QuantLib 1.44.1, ISDA's 30/360 workbook and cited formulas (see [independent qualification](#independent-qualification-2026-12-28)); OneOne equal dates and AFB outside 1902–2199 remain open.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -161,9 +161,31 @@ All named variants are supported alternatives selected explicitly. An elapsed-da
 
 ## Evidence
 
-Owning code: [dispatch and signs](../../../../finstack-quant/core/src/dates/daycount/mod.rs), [ISDA/AFB](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [NL/365 and Bus/252](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context validation](../../../../finstack-quant/core/src/dates/daycount/context.rs). Inline tests `nl365_excludes_end_leap_day_but_includes_start_leap_day` and `act_act_isda_per_year_loop_is_not_bulk_addable` cover endpoint and numerical-order choices. [Day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs) and [golden comparisons](../../../../finstack-quant/core/tests/golden/daycount_quantlib_tests.rs) provide formula and stored-reference evidence; golden provenance has the limitation stated in 003. [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) is the canonical reference entry.
+Owning code: [dispatch and signs](../../../../finstack-quant/core/src/dates/daycount/mod.rs), [ISDA/AFB](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [NL/365 and Bus/252](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context validation](../../../../finstack-quant/core/src/dates/daycount/context.rs). Inline tests `nl365_excludes_end_leap_day_but_includes_start_leap_day` and `act_act_isda_per_year_loop_is_not_bulk_addable` cover endpoint and numerical-order choices. [Day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs) and [golden comparisons](../../../../finstack-quant/core/tests/golden/daycount_reference_tests.rs) provide formula and stored-reference evidence; see [independent qualification](#independent-qualification-2026-12-28). [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) is the canonical reference entry.
 
-Accuracy across all representable centuries is not certified by the located examples.
+Accuracy across all representable centuries rests on the leap, century and date-limit cases under independent qualification.
+
+## Independent qualification, 2026-12-28
+
+The [reference runner](../../../../finstack-quant/core/tests/golden/daycount_reference_tests.rs) calls `DayCount::year_fraction` (or `signed_year_fraction` for signed cases) on every stored case twice: once with the runtime `DayCountContext`, and once after snapshotting that context as `DayCountContextState`, sending it through JSON and restoring it with `to_ctx`. A custom calendar must fail that snapshot. No expected value is computed in Rust. Three independent fixtures feed it:
+
+- [`daycount_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/daycount_quantlib.json), 87 cases: QuantLib 1.44.1 output from [`generate_daycount_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_daycount_quantlib.py). Every value now comes from QuantLib; the earlier hand-computed ICMA and ACT/365L rows are gone.
+- [`daycount_isda_30_360.json`](../../../../finstack-quant/core/tests/golden/data/daycount_isda_30_360.json), 181 cases: the worked examples in ISDA's 2006 Definitions 30/360 workbook (`https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls`, retrieved 2026-12-28, sha256 `31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`). [`extract_daycount_isda_30_360.py`](../../../../finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py) transcribes them and cites each sheet and row.
+- [`daycount_formula.json`](../../../../finstack-quant/core/tests/golden/data/daycount_formula.json), 44 cases: exact rational values from the [cited-formula script](../../../../scripts/golden/academic/daycount_formula_reference.py). It cites ISDA 2006 §4.16, ISDA's 2022 A009 ACT/365L response, SIA (1993) with OpenGamma Strata's convention notes, and Hinnant's civil-day algorithm for the engine's `-9999-01-01`/`9999-12-31` limits, which lie outside QuantLib's range.
+
+All 312 cases pass against unchanged production code; nothing was excluded.
+
+Qualified for this record:
+
+- **Leap, century and date limits.** Act/360 and Act/365F have 6 QuantLib cases each, Act/Act ISDA 11, AFB 9 and NL/365 8. They cover February 29 at either end, 1900/2000/2100 Februaries, whole leap years and QuantLib's 1901–2199 range (AFB from 1902, because QuantLib AFB needs the prior year). The 22 ISDA-workbook Actual/360 comparison rows are also included. Six formula cases cover the engine's ±9999 limits for Act/360, Act/365F, Act/Act ISDA and NL/365.
+- **Zero, reversed and OneOne.** Each actual-day convention has one QuantLib signed reversal case, and two QuantLib OneOne nonempty intervals. The formula fixture covers signed reversal at the upper date limit. Equal dates, reversed `year_fraction`, and Bus/252 equal dates with missing or uncovered calendars are covered by the production-error tests in [day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs).
+- **Business-day counts.** Nine QuantLib Bus/252 cases also check `count_business_days`. Seven use the cached `target2` calendar paired with `TARGET()`: weekends, year-end and Easter closures, a whole year, three decades, and an explicit 260 basis. Two use a custom listed-holiday calendar paired with a QuantLib `BespokeCalendar`, including a fully closed week.
+- **Malformed and restored context.** Every case replays through a restored `DayCountContextState`. Custom-calendar snapshot rejection is asserted. Zero-basis and missing-calendar errors stay in the day-count tests.
+
+Remains open:
+
+- **OneOne equal dates.** QuantLib returns 1 for equal dates where the accepted contract returns zero, so only nonempty OneOne intervals are vendor-qualified.
+- **AFB beyond 1902–2199.** There is no second AFB implementation to cover the engine's wider range.
 
 ## Follow-up tracking
 

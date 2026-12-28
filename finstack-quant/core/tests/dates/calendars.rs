@@ -2,8 +2,8 @@
 
 use super::common::{by_id, make_date};
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, HolidayCalendar, adjust, available_calendars,
-    calendar_by_id_strict,
+    BusinessDayConvention, CalendarPeriod, CalendarPurpose, CoverageBasis, Date, DateExt,
+    HolidayCalendar, adjust, available_calendars, calendar_by_id_strict,
 };
 use std::collections::HashSet;
 
@@ -270,119 +270,47 @@ fn holiday_adoption_bounds_are_respected() {
     );
 }
 
+/// Rows of a `year,month,day` fixture grouped by year.
+fn published_dates_by_year(fixture: &str) -> Vec<(i32, HashSet<Date>)> {
+    let mut years: Vec<(i32, HashSet<Date>)> = Vec::new();
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split(',').collect();
+        let year = fields[0].parse::<i32>().unwrap();
+        let date = make_date(year, fields[1].parse().unwrap(), fields[2].parse().unwrap());
+        match years.last_mut() {
+            Some((last, dates)) if *last == year => {
+                dates.insert(date);
+            }
+            _ => years.push((year, HashSet::from([date]))),
+        }
+    }
+    years
+}
+
 #[test]
 fn hong_kong_matches_published_general_holidays() {
-    // Complete gazetted lists (excluding ordinary Sundays), not model outputs:
-    // https://www.legco.gov.hk/yr98-99/english/bc/bc51/papers/p66e01.pdf
-    // https://www.info.gov.hk/gia/general/202405/03/P2024043000417.htm
-    // https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm
-    // https://www.info.gov.hk/gia/general/202605/15/P2026051400300.htm
-    let years: &[(i32, &[(u8, u8)])] = &[
-        (
-            1999,
-            &[
-                (1, 1),
-                (2, 16),
-                (2, 17),
-                (2, 18),
-                (4, 2),
-                (4, 3),
-                (4, 5),
-                (4, 6),
-                (5, 1),
-                (5, 22),
-                (6, 18),
-                (7, 1),
-                (9, 25),
-                (10, 1),
-                (10, 18),
-                (12, 25),
-                (12, 27),
-            ],
-        ),
-        (
-            2025,
-            &[
-                (1, 1),
-                (1, 29),
-                (1, 30),
-                (1, 31),
-                (4, 4),
-                (4, 18),
-                (4, 19),
-                (4, 21),
-                (5, 1),
-                (5, 5),
-                (5, 31),
-                (7, 1),
-                (10, 1),
-                (10, 7),
-                (10, 29),
-                (12, 25),
-                (12, 26),
-            ],
-        ),
-        (
-            2026,
-            &[
-                (1, 1),
-                (2, 17),
-                (2, 18),
-                (2, 19),
-                (4, 3),
-                (4, 4),
-                (4, 6),
-                (4, 7),
-                (5, 1),
-                (5, 25),
-                (6, 19),
-                (7, 1),
-                (9, 26),
-                (10, 1),
-                (10, 19),
-                (12, 25),
-                (12, 26),
-            ],
-        ),
-        (
-            2027,
-            &[
-                (1, 1),
-                (2, 6),
-                (2, 8),
-                (2, 9),
-                (3, 26),
-                (3, 27),
-                (3, 29),
-                (4, 5),
-                (5, 1),
-                (5, 13),
-                (6, 9),
-                (7, 1),
-                (9, 16),
-                (10, 1),
-                (10, 8),
-                (12, 25),
-                (12, 27),
-            ],
-        ),
-    ];
-    for (id, extra) in [
-        ("hkhk", &[][..]),
-        (
-            "hkex",
-            &[make_date(1999, 9, 16), make_date(1999, 12, 31)][..],
-        ),
-    ] {
-        let calendar = calendar_by_id_strict(id).unwrap();
-        for &(year, month_days) in years {
-            let expected: HashSet<_> = month_days
-                .iter()
-                .map(|&(month, day)| make_date(year, month, day))
-                .chain(extra.iter().copied().filter(|day| day.year() == year))
-                .collect();
-            assert_eq!(holiday_set(calendar, year), expected, "{id} {year}");
+    // Gazetted general holidays other than Sundays, normalized from the
+    // sources pinned in fixtures/published_holiday_sources.json (LegCo 1999,
+    // government press releases 2010/2012/2013/2020, GovHK lists 2022-2027).
+    let years = published_dates_by_year(include_str!("fixtures/hong_kong_general_holidays.csv"));
+    assert_eq!(years.len(), 11);
+    let hkhk = calendar_by_id_strict("hkhk").unwrap();
+    for (year, expected) in &years {
+        assert_eq!(&holiday_set(hkhk, *year), expected, "hkhk {year}");
+    }
+    // The exchange adds its own suspensions but closes every general holiday.
+    let hkex = calendar_by_id_strict("hkex").unwrap();
+    for (year, expected) in &years {
+        for &day in expected {
+            assert!(!hkex.is_business_day(day).unwrap(), "hkex {year} {day}");
         }
+    }
+    // HKEX's 1999 typhoon suspension and millennium closure.
+    let (year, gazetted) = &years[0];
+    let mut hkex_1999 = gazetted.clone();
+    hkex_1999.extend([make_date(1999, 9, 16), make_date(1999, 12, 31)]);
+    assert_eq!(holiday_set(hkex, *year), hkex_1999);
+    for (id, calendar) in [("hkhk", hkhk), ("hkex", hkex)] {
         assert_eq!(
             make_date(2026, 4, 2)
                 .add_business_days(1, calendar)
@@ -451,8 +379,10 @@ fn hong_kong_historical_adoption_and_substitution() {
 
 #[test]
 fn japan_matches_cabinet_office_holidays_1970_through_2027() {
-    // Snapshot of the independent Cabinet Office CSV (accessed 2026-09-30):
-    // https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
+    // Cabinet Office list from 1970, normalized from the CSV pinned in
+    // fixtures/published_holiday_sources.json (retrieved 2026-12-28): every
+    // national holiday, substitute day, citizens' holiday, the 2019 accession
+    // days and the 2020/2021 Olympic moves, with equinoxes through 2027.
     let expected: HashSet<_> = include_str!("fixtures/japan_public_holidays.csv")
         .lines()
         .skip(1)
@@ -1376,9 +1306,12 @@ fn test_cny_early_years_1970s() {
     check_cny_dates(&[(1970, 2, 6), (1975, 2, 11), (1980, 2, 16), (1989, 2, 6)]);
 }
 
+/// Hong Kong Observatory conversion tables T2052e and T2099e (retrieved
+/// 2026-12-27) place the first day of the first lunar month on these weekdays;
+/// the earlier hand-kept table had 2052-01-31 and 2099-01-22.
 #[test]
-fn test_cny_late_years_2100s() {
-    check_cny_dates(&[(2101, 1, 29), (2125, 2, 3), (2150, 1, 28)]);
+fn cny_follows_hong_kong_observatory_in_late_years() {
+    check_cny_dates(&[(2052, 2, 1), (2099, 1, 21)]);
 }
 
 // Observance-convention regressions
@@ -1777,6 +1710,82 @@ fn sifma_nfp_good_fridays_are_open_and_sse_2020_oct8_is_closed() {
 }
 
 #[test]
+fn metadata_records_purpose_and_projected_ranges_separately_from_rule_ranges() {
+    let jpto = by_id("jpto").metadata().unwrap();
+    assert_eq!(jpto.purpose, CalendarPurpose::BankingCentre);
+    assert_eq!(
+        jpto.supported_periods,
+        &[
+            CalendarPeriod {
+                from: Some(make_date(1970, 1, 1)),
+                through: Some(make_date(2027, 12, 31)),
+                basis: Some(CoverageBasis::RecurringRule),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2028, 1, 1)),
+                through: Some(make_date(2150, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+        ]
+    );
+    // The basis split does not open a coverage gap at the boundary.
+    assert!(
+        by_id("jpto")
+            .count_business_days(make_date(2027, 12, 1), make_date(2028, 2, 1))
+            .is_ok()
+    );
+    assert_eq!(
+        by_id("nyse").metadata().unwrap().purpose,
+        CalendarPurpose::ExchangeTrading
+    );
+    // A joint calendar keeps the weaker basis wherever its members overlap.
+    assert_eq!(
+        by_id("hkhk+jpto").supported_periods(),
+        &[
+            CalendarPeriod {
+                from: Some(make_date(1970, 1, 1)),
+                through: Some(make_date(2027, 12, 31)),
+                basis: Some(CoverageBasis::RecurringRule),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2028, 1, 1)),
+                through: Some(make_date(2100, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+            CalendarPeriod {
+                from: Some(make_date(2101, 1, 1)),
+                through: Some(make_date(2150, 12, 31)),
+                basis: Some(CoverageBasis::Projected),
+            },
+        ]
+    );
+}
+
+#[test]
+fn holiday_label_calendars_cannot_roll_settle_or_join() {
+    let nerc = by_id("nerc");
+    assert_eq!(
+        nerc.metadata().unwrap().purpose,
+        CalendarPurpose::HolidayLabels
+    );
+    // Labels and business-day classification stay available.
+    assert!(nerc.is_holiday(make_date(2026, 7, 3)).is_ok());
+    let saturday = make_date(2026, 7, 4);
+    for convention in [
+        BusinessDayConvention::Unadjusted,
+        BusinessDayConvention::Following,
+    ] {
+        assert!(
+            adjust(saturday, convention, nerc).is_err(),
+            "{convention:?}"
+        );
+    }
+    assert!(make_date(2026, 7, 2).add_business_days(1, nerc).is_err());
+    assert!(make_date(2026, 7, 2).add_business_days(0, nerc).is_err());
+    assert!(calendar_by_id_strict("nerc+usny").is_err());
+}
+
+#[test]
 fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     let sgsi = by_id("sgsi");
     let last_sg = make_date(2027, 12, 31);
@@ -1785,7 +1794,10 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         sgsi.count_business_days(make_date(2005, 1, 1), make_date(2006, 1, 1))
             .is_ok()
     );
-    assert_eq!(sgsi.supported_periods().last().unwrap().1, Some(last_sg));
+    assert_eq!(
+        sgsi.supported_periods().last().unwrap().through,
+        Some(last_sg)
+    );
     assert_eq!(
         sgsi.metadata().unwrap().supported_periods,
         sgsi.supported_periods()
@@ -1803,22 +1815,55 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
             .is_err()
     );
 
+    let period = |from, through, basis| CalendarPeriod {
+        from: Some(from),
+        through: Some(through),
+        basis: Some(basis),
+    };
     assert_eq!(
         by_id("nse").supported_periods(),
-        &[(Some(make_date(2000, 1, 1)), Some(make_date(2026, 12, 31)))]
+        &[
+            period(
+                make_date(2000, 1, 1),
+                make_date(2014, 12, 31),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2015, 1, 1),
+                make_date(2026, 12, 31),
+                CoverageBasis::Published
+            ),
+        ]
     );
     let bse = by_id("bse");
     let metadata = serde_json::to_value(bse.metadata().unwrap()).unwrap();
     assert_eq!(
-        metadata["supported_periods"][0],
-        serde_json::json!(["2005-07-27", "2005-07-29"])
+        metadata["supported_periods"][3],
+        serde_json::json!({"from": "2015-01-01", "through": "2026-12-31", "basis": "published"})
     );
     assert_eq!(
         bse.supported_periods(),
         &[
-            (Some(make_date(2005, 7, 27)), Some(make_date(2005, 7, 29))),
-            (Some(make_date(2008, 11, 26)), Some(make_date(2008, 11, 28))),
-            (Some(make_date(2011, 1, 1)), Some(make_date(2026, 12, 31))),
+            period(
+                make_date(2005, 7, 27),
+                make_date(2005, 7, 29),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2008, 11, 26),
+                make_date(2008, 11, 28),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2011, 1, 1),
+                make_date(2014, 12, 31),
+                CoverageBasis::RecurringRule
+            ),
+            period(
+                make_date(2015, 1, 1),
+                make_date(2026, 12, 31),
+                CoverageBasis::Published
+            ),
         ]
     );
     assert!(
@@ -1828,7 +1873,7 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     for id in ["nse", "bse"] {
         let calendar = by_id(id);
         assert_eq!(
-            calendar.supported_periods().last().unwrap().1,
+            calendar.supported_periods().last().unwrap().through,
             Some(make_date(2026, 12, 31))
         );
         assert!(calendar.is_business_day(make_date(2027, 1, 26)).is_err());
@@ -1836,7 +1881,7 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
 
     let nzau = by_id("nzau");
     assert_eq!(
-        nzau.supported_periods().last().unwrap().1,
+        nzau.supported_periods().last().unwrap().through,
         Some(make_date(2052, 12, 31))
     );
     assert!(nzau.is_business_day(make_date(2053, 6, 20)).is_err());
@@ -1847,9 +1892,68 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
         joint.supported_periods(),
         by_id("sgsi+nyse").supported_periods()
     );
-    assert_eq!(joint.supported_periods(), sgsi.supported_periods());
+    // Same ranges as SGSI; each records the weaker basis: SGSI's secondary
+    // years before 2015, NYSE's rule-based basis over SGSI's published years.
+    let ranges = |periods: &[CalendarPeriod]| {
+        periods
+            .iter()
+            .map(|period| (period.from, period.through, period.basis))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ranges(joint.supported_periods()),
+        ranges(sgsi.supported_periods())
+            .into_iter()
+            .map(|(from, through, basis)| {
+                let joint = match basis {
+                    Some(CoverageBasis::Published) => CoverageBasis::RecurringRule,
+                    _ => CoverageBasis::Secondary,
+                };
+                (from, through, Some(joint))
+            })
+            .collect::<Vec<_>>()
+    );
     assert!(joint.is_business_day(boundary).is_err());
     assert!(joint.count_business_days(boundary, boundary).is_err());
+}
+
+/// Coverage edges of the Japanese, Hong Kong and Shanghai calendars: the last
+/// covered date answers, the first uncovered one is a coverage error naming it,
+/// and a count that crosses the edge fails rather than truncating.
+#[test]
+fn calendar_coverage_edges_fail_explicitly() {
+    for (id, covered_edge, first_uncovered) in [
+        ("jpto", (1970, 1, 1), (1969, 12, 31)),
+        ("jpx", (1970, 1, 1), (1969, 12, 31)),
+        ("jpto", (2150, 12, 31), (2151, 1, 1)),
+        ("jpx", (2150, 12, 31), (2151, 1, 1)),
+        ("hkhk", (1970, 1, 1), (1969, 12, 31)),
+        ("hkhk", (2150, 12, 31), (2151, 1, 1)),
+        ("hkex", (1986, 4, 2), (1986, 4, 1)),
+        ("hkex", (2150, 12, 31), (2151, 1, 1)),
+        // SSE: the inaugural session, the 1991-1999 notice gap and the first
+        // year without an annual notice.
+        ("sse", (1990, 12, 19), (1990, 12, 20)),
+        ("sse", (2026, 12, 31), (2027, 1, 1)),
+    ] {
+        let calendar = by_id(id);
+        let covered = make_date(covered_edge.0, covered_edge.1, covered_edge.2);
+        let uncovered = make_date(first_uncovered.0, first_uncovered.1, first_uncovered.2);
+        assert!(calendar.is_holiday(covered).is_ok(), "{id} {covered}");
+        let error = calendar.is_business_day(uncovered).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("does not support {uncovered}")),
+            "{id}: {error}"
+        );
+        let (start, end) = if uncovered < covered {
+            (uncovered, covered)
+        } else {
+            (covered, uncovered.next_day().unwrap())
+        };
+        assert!(calendar.count_business_days(start, end).is_err(), "{id}");
+    }
+    assert!(by_id("sse").is_holiday(make_date(1999, 12, 31)).is_ok());
+    assert!(by_id("sse").is_holiday(make_date(1999, 12, 30)).is_err());
 }
 
 #[test]
@@ -1905,7 +2009,14 @@ fn historical_openings_and_holidays_are_specific_to_the_service() {
 fn weekday_me_opens_weekdays_and_weekend_month_ends() {
     let cal = by_id("WEEKDAY-ME");
     assert_eq!(cal.calendar_id().as_deref(), Some("weekday-me"));
-    assert_eq!(cal.supported_periods(), &[(None, None)]);
+    assert_eq!(
+        cal.supported_periods(),
+        &[CalendarPeriod {
+            from: None,
+            through: None,
+            basis: Some(CoverageBasis::RecurringRule),
+        }]
+    );
 
     for (y, m, d) in [
         (2026, 1, 30),  // Friday

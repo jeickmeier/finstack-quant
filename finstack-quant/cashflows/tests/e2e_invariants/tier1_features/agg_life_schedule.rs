@@ -48,13 +48,12 @@ fn quarterly_periods_2025() -> Vec<Period> {
     (1..=4)
         .map(|q| {
             let id = PeriodId::quarter(2025, q).expect("valid quarter");
-            let (start, end) = id.bounds().expect("quarter bounds");
-            Period {
+            Period::new(
                 id,
-                start,
-                end,
-                is_actual: false,
-            }
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period")
         })
         .collect()
 }

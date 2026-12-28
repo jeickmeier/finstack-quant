@@ -1,7 +1,11 @@
 {
   "id": "asx",
   "name": "Australian Securities Exchange (ASX)",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
+  "sources": [
+    { "name": "ASX, ASX to close on 22 September 2022 to observe National Day of Mourning and Public Holiday", "url": "https://asxonline.com/public/notices/2022/september/0984.22.09.html", "edition": "Notice 0984.22.09, 2022-09-12", "retrieved": "2026-12-28", "sha256": "d8c0206dcc2db1503cc2f0868d7c9ba3ccf3bd269e3c0266b978562fdc7d9dd5" }
+  ],
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "next_monday" },
     { "type": "fixed", "name": "Australia Day", "month": "january", "day": 26, "observed": "next_monday" },
@@ -12,14 +16,14 @@
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sat_tue_if_sun" },
     { "type": "fixed", "name": "Boxing Day", "month": "december", "day": 26, "observed": "mon_if_sat_tue_if_sun" }
   ],
-  "notes": "ASX cash-market dates. Reviewed session records from 1990 and ASX trading notices and annual schedules. The pre-1994 local exchange and Australia Day regimes are unqualified. Independent full-session records cover 1994–2024, followed by the exchange annual calendar. Shortened cash sessions remain open. Beyond the latest published schedule, dates project the recurring rules. https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar",
+  "notes": "ASX cash-market dates. Reviewed session records from 1990 and ASX trading notices and annual schedules. The pre-1994 local exchange and Australia Day regimes are unqualified. Independent full-session records cover 1994–2024, followed by the exchange annual calendar. Shortened cash sessions remain open. The 2022 mourning closure is confirmed by a pinned ASX notice; earlier one-off closures rely on secondary records. Beyond the latest published schedule, dates project the recurring rules. https://www.asx.com.au/markets/market-resources/trading-hours-calendar/cash-market-trading-hours/trading-calendar",
   "supported_periods": [
-    { "from": "1994-01-01" }
+    { "from": "1994-01-01", "basis": "recurring_rule" }
   ],
   "exceptions": [
     { "date": "1999-12-31", "status": "closed", "reason": "Year 2000 transition", "source": "https://asxonline.com/content/dam/asxonline/public/notices/SFE%20Bulletins/1998/sfe1998_331.pdf" },
     { "date": "2010-04-26", "status": "closed", "reason": "ANZAC Day holiday (Anzac Day fell on Sunday), ASX closed all markets", "source": "https://web.archive.org/web/20110223195018/http://www.asx.com.au/about/asx-trading-calendar-2010.htm" },
     { "date": "2011-04-26", "status": "closed", "reason": "Easter Tuesday, in recognition of the congruence of Anzac Day and Easter Monday", "source": "https://web.archive.org/web/20110317034928/http://www.asx.com.au/about/asx-trading-calendar-2011.htm" },
-    { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "https://asxonline.com/public/notices/2022/september/0984.22.09.html" }
+    { "date": "2022-09-22", "status": "closed", "reason": "National Day of Mourning for Queen Elizabeth II", "source": "ASX notice 0984.22.09: https://asxonline.com/public/notices/2022/september/0984.22.09.html" }
   ]
 }

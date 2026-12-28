@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-020: Shared barrier classification, touch and conditional payment timing
 
 - Decision status: **Accepted — complete barrier classification/timing package, 2026-11-07**.
-- Implementation status: **Reconciled 2026-11-08** (run slice A1): no enum defaults; equity/FX `rebate_timing` is required exactly with a rebate; knock-in `AtHit` is rejected by product validation and the analytic helpers; full enum wire/predicate tests. Independent observation/window/settlement qualification at each consumer remains in the follow-up register. Scoped to `types/barrier.rs`; valuation kernels are outside this record.
+- Implementation status: **Reconciled 2026-11-08; consumer observation, window, history and settlement qualification 2026-12-28 (see below)** (run slice A1): no enum defaults; equity/FX `rebate_timing` is required exactly with a rebate; knock-in `AtHit` is rejected by product validation and the analytic helpers; full enum wire/predicate tests. Consumer qualification against QuantLib is recorded below; the remaining gaps stay in the follow-up register. Scoped to `types/barrier.rs`; valuation kernels are outside this record.
 - Validation status: **Evidence inspected; independent predicate/touch/wire examples and semantic review passed; production qualification pending**. The four-row truth table, 24 equal/adjacent-value boundary assertions, eight nonfinite-error examples and strict wire reference examples passed. Linked Rust/host tests were located or inspected, not run; these checks do not certify current observation, payment or pricing behavior.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -14,6 +14,42 @@ ledger or pricing engine. The complete package below replaces the observed gener
 defaults and overbroad documentation while retaining this narrow type boundary.
 Consumer sources are sampled to identify reconciliation, not to adopt their
 pricing algorithms or remaining product conventions.
+
+## Independent qualification, 2026-12-28
+
+Qualified against QuantLib 1.x (`AnalyticBarrierEngine`, `AnalyticEuropeanEngine`, `AnalyticDigitalAmericanEngine`, `AnalyticDigitalAmericanKOEngine`). Rows with no model content (hit rebate, rebate × discount factor, zero no-touch) use QuantLib's own discount factor. The generators do not import the engine. Each row calls the production pricer registered for the instrument.
+Equity: [fixture](../../../../finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json) · [generator](../../../../finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py) · [test](../../../../finstack-quant/valuations/exotics/tests/barrier_option/boundary_qualification.rs). FX: [fixture](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json) · [generator](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py) · [test](../../../../finstack-quant/valuations/fx/tests/fx_barrier_option/boundary_qualification.rs)
+
+- **Equity barrier (40 rows, 96 engine checks).** All eight up/down, in/out, call/put types are covered.
+  - Spot at the barrier and 5% beyond it (24 rows) is an inclusive hit for the analytic, Monte Carlo GBM and Crank–Nicolson PDE engines:
+    - a knock-in becomes the vanilla;
+    - a knock-out pays the rebate at the hit;
+    - an at-expiry rebate pays rebate × DF(T).
+  - Spot one binary64 step short of the barrier (8 rows) is not a hit: the analytic value equals QuantLib's live barrier price, with no epsilon.
+  - A discretely monitored contract with a recorded past hit (8 rows, Monte Carlo and PDE) values from that history, not from the current spot on the unhit side.
+- **FX barrier (40 rows, 72 engine checks).** The same grid runs on the Garman–Kohlhagen analytic and Monte Carlo GBM engines.
+  - The seasoned rows open the continuous window three months before valuation and carry `observed_barrier_breached = true`.
+  - Adjacent rows run on the analytic engine only.
+- **FX touch (22 rows).** One-touch at-hit and at-expiry, and no-touch at expiry, up and down.
+  - At or beyond the barrier, a one-touch pays the full amount (at hit) or amount × DF_d(T) (at expiry), and a no-touch is worth zero.
+  - One step short of the barrier, values match QuantLib's American digital engines.
+  - A recorded hit gives the same at-expiry and no-touch values.
+- **Tolerances.**
+  - Closed-form rows: 5e-9 relative normal-CDF agreement on the cash scale (5e-7 equity, 5e-4 on the 1,000,000 EUR FX notional).
+  - Exact rows: 1e-12 equity, 1e-8 FX.
+  - Monte Carlo knock-ins at or beyond the barrier are simulated as the knocked-in vanilla, not short-circuited. QuantLib's vanilla must lie inside the engine's reported 95% interval (equity) or within 3.9 reported standard errors (FX, which publishes no interval).
+- **Window, history and missing data.**
+  - A past discrete observation without recorded history is an error at every equity engine.
+  - A seasoned FX window without `observed_barrier_breached` is an error at both FX engines and the touch.
+  - The analytic FX engine rejects a window that opens after valuation, even when spot is beyond the barrier.
+  - NaN and infinite barriers are owner validation errors for equity, FX barrier and FX touch.
+  - A no-touch paid at the hit is rejected.
+
+Not qualified, and why:
+- **Recorded hit with at-hit cash.** Whether at-hit cash was settled cannot be derived from the recorded flag. Production values the knock-out at zero (paid) by owner convention, and these rows were left out.
+- **Seasoned equity continuous monitoring.** The equity contract has no window start or history field for continuous monitoring.
+- **No independent reference.** Monte Carlo and PDE values one step short of the barrier, and FX Monte Carlo with a future window, have no independent reference here. Numerical accuracy belongs to the model owners.
+- **Out of scope here.** Heston Monte Carlo and the Python/WASM hosts are not covered.
 
 ## Accepted decision: barrier classification, touch and conditional payment timing
 

@@ -458,7 +458,7 @@ impl Default for RentRollOutputNodes {
 fn find_period_idx(periods: &[finstack_quant_core::dates::Period], id: PeriodId) -> Result<usize> {
     periods
         .iter()
-        .position(|p| p.id == id)
+        .position(|p| p.get_id() == id)
         .ok_or_else(|| Error::build(format!("Unknown period id '{id}'")))
 }
 
@@ -558,7 +558,7 @@ pub(super) fn populate_rent_roll(
     let slots_per_year = builder
         .periods_slice()
         .first()
-        .and_then(|p| p.id.kind().slots_per_year())
+        .and_then(|p| p.get_id().kind().slots_per_year())
         .map(usize::from);
 
     for lease in leases {
@@ -667,7 +667,7 @@ pub(super) fn populate_rent_roll(
         let mut eff_vals = Vec::with_capacity(builder.periods_slice().len());
 
         for (i, p) in builder.periods_slice().iter().enumerate() {
-            let pid = p.id;
+            let pid = p.get_id();
 
             let (contractual, occupancy, renewal_p) = if i >= start_idx && i <= end_idx {
                 (

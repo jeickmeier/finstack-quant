@@ -427,14 +427,14 @@ impl<'a> SensitivityAnalyzer<'a> {
         period_id: finstack_quant_core::dates::PeriodId,
         value: f64,
     ) -> Result<()> {
-        let Some(period) = self.model.periods.iter().find(|p| p.id == period_id) else {
+        let Some(period) = self.model.periods.iter().find(|p| p.get_id() == period_id) else {
             return Err(Error::invalid_input(format!(
                 "Cannot override parameter '{}': period '{}' is not part of the model's \
                  period grid",
                 node_id, period_id
             )));
         };
-        if period.is_actual {
+        if period.is_actual() {
             return Err(Error::invalid_input(format!(
                 "Cannot override parameter '{}' for actual (historical) period '{}'; \
                  sensitivities may only bump forecast periods",
@@ -501,8 +501,8 @@ pub(crate) fn apply_forecast_path_shock(
     let forecast_periods: Vec<PeriodId> = model
         .periods
         .iter()
-        .filter(|p| !p.is_actual)
-        .map(|p| p.id)
+        .filter(|p| !p.is_actual())
+        .map(|p| p.get_id())
         .collect();
     if forecast_periods.is_empty() {
         return Err(Error::invalid_input(format!(

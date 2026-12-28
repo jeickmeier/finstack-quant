@@ -1,14 +1,19 @@
 {
   "id": "hkhk",
   "name": "Hong Kong (Government) Holiday Calendar",
+  "purpose": "banking_centre",
   "ignore_weekends": false,
+  "sources": [
+    {"name": "HKSAR Government press release, Special Holiday (3 September 2015) Ordinance published in Gazette today", "url": "https://www.info.gov.hk/gia/general/201507/17/P201507170387.htm", "edition": "P201507170387, 2015-07-17", "retrieved": "2026-12-28", "sha256": "e0490cf099e2107ecf5145ccae86f56c6f7fe8cf54bb765d1b76bbbc3005db11"}
+  ],
   "rules": [
     {"type": "hong_kong_public_holidays", "name": "General holidays and jurisdiction-specific substitutions"}
   ],
   "supported_periods": [
-    {"from": "1970-01-01", "through": "2150-12-31"}
+    {"from": "1970-01-01", "through": "2100-12-31", "basis": "recurring_rule"},
+    {"from": "2101-01-01", "through": "2150-12-31", "basis": "projected"}
   ],
-  "notes": "Hong Kong weekday banking-centre convention excluding general holidays under Cap. 149, https://www.elegislation.gov.hk/hk/cap149. Colonial epochs are documented by the 1982 LegCo resolution (https://www.legco.gov.hk/yr81-82/english/lc_sitg/hansard/h820210.pdf), the 1997–98 transition and the 2011 substitution amendments. Lunar inputs cover 1970–2150. Dates beyond the gazetted years are projections under current rules. Venue-specific trading suspensions and individual banking-service hours are outside this civil convention. The pre-handover royal birthday was appointed annually. Historical general holiday tables are archived by the Scout Association of Hong Kong and the 1982 and 1983 LegCo proceedings.",
+  "notes": "Hong Kong weekday banking-centre convention excluding general holidays under Cap. 149, https://www.elegislation.gov.hk/hk/cap149. Colonial epochs are documented by the 1982 LegCo resolution (https://www.legco.gov.hk/yr81-82/english/lc_sitg/hansard/h820210.pdf), the 1997–98 transition and the 2011 substitution amendments. Lunar inputs cover 1970–2150. Dates beyond the gazetted years are projections under current rules. Venue-specific trading suspensions and individual banking-service hours are outside this civil convention. The pre-handover royal birthday was appointed annually. The 2015 special general holiday is pinned to the government's gazette notice; general holidays from 2015 on otherwise follow the statutory rules. Exceptions before 2015 rely on secondary holiday tables archived by the Scout Association of Hong Kong and on the 1982 and 1983 LegCo proceedings.",
   "exceptions": [
     {"date": "1970-04-21", "status": "closed", "reason": "Queen's Birthday observance", "source": "https://group.scout.org.hk/hkw/history-holiday-1970/"},
     {"date": "1971-04-21", "status": "closed", "reason": "Queen's Birthday observance", "source": "https://group.scout.org.hk/hkw/history-holiday-1971/"},

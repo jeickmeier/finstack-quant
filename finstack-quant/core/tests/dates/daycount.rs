@@ -1439,3 +1439,21 @@ fn bus252_excludes_holidays() {
     // QuantLib TARGET reports 3 business days, start included, end excluded.
     assert!((yf - 0.011_904_761_904_761_904).abs() < 1e-15);
 }
+
+#[test]
+fn tenor_year_fraction_rejects_end_adjusted_before_origin() {
+    // Saturday 2024-03-02 + 1D is Sunday 2024-03-03; Preceding on TARGET2
+    // moves it to Friday 2024-03-01, before the origin.
+    let calendar = by_id("target2");
+    let error = Tenor::parse("1D")
+        .expect("tenor")
+        .to_years_with_context(
+            make_date(2024, 3, 2),
+            Some(&calendar),
+            finstack_quant_core::dates::BusinessDayConvention::Preceding,
+            DayCount::Act365F,
+            DayCountContext::default(),
+        )
+        .expect_err("an end adjusted before its origin is an input error");
+    assert!(matches!(error, finstack_quant_core::Error::Validation(_)));
+}

@@ -1,6 +1,7 @@
 {
   "id": "auce",
   "name": "Australia (Sydney / New South Wales) Banking Holidays",
+  "purpose": "banking_centre",
   "ignore_weekends": false,
   "sources": [
     { "name": "NSW Government, Public holidays in NSW 2026 to 2027", "url": "https://www.nsw.gov.au/about-nsw/public-holidays", "edition": "2026-2027 table", "retrieved": "2026-11-13", "sha256": "2487d90f45ce69030dc7dc5ea1631c2eed9a647efdf403a3a210eb458c07a450" }
@@ -25,6 +26,6 @@
     { "date": "2027-04-26", "status": "closed", "reason": "Additional Day for ANZAC Day (NSW trial, 2027)", "source": "https://www.nsw.gov.au/about-nsw/public-holidays" }
   ],
   "supported_periods": [
-    { "from": "2011-01-01" }
+    { "from": "2011-01-01", "basis": "recurring_rule" }
   ]
 }

@@ -87,7 +87,7 @@ mod period_aggregation_tests {
 mod period_contract_tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, Period, PeriodId};
+    use finstack_quant_core::dates::{Date, FiscalConfig, Period, PeriodCalendar, PeriodId};
     use finstack_quant_core::money::Money;
     use time::Month;
 
@@ -98,12 +98,14 @@ mod period_contract_tests {
 
     #[test]
     fn get_amount_reads_one_period_and_currency_and_misses_quietly() {
-        let periods = vec![Period {
-            id: PeriodId::quarter(2025, 1).expect("valid period"),
-            start: d(2025, 1, 1),
-            end: d(2025, 4, 1),
-            is_actual: true,
-        }];
+        let periods = vec![
+            Period::new(
+                PeriodId::quarter(2025, 1).expect("valid period"),
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                true,
+            )
+            .expect("canonical period"),
+        ];
         let flows = vec![
             (d(2025, 2, 15), Money::from((100_i64, Currency::USD))),
             (d(2025, 3, 15), Money::from((40_i64, Currency::USD))),
@@ -124,29 +126,23 @@ mod period_contract_tests {
         );
     }
 
-    fn period(id: PeriodId, start: Date, end: Date) -> Period {
-        Period {
-            id,
-            start,
-            end,
-            is_actual: true,
-        }
+    fn period(id: PeriodId) -> Period {
+        Period::new(id, PeriodCalendar::Gregorian, true).expect("canonical period")
+    }
+
+    /// FY2025Q1 under a fiscal year opening on the first of `start_month`.
+    fn fiscal_q1(start_month: u8) -> Period {
+        let config = FiscalConfig::new(start_month, 1).expect("fiscal config");
+        let id = "FY2025Q1".parse().expect("fiscal period id");
+        Period::new(id, PeriodCalendar::Fiscal(config), true).expect("canonical period")
     }
 
     #[test]
     fn aggregate_by_period_rejects_unsorted_periods() {
         let flows = vec![(d(2025, 3, 15), Money::from((100_i64, Currency::USD)))];
         let periods = vec![
-            period(
-                PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                d(2025, 4, 1),
-                d(2025, 7, 1),
-            ),
-            period(
-                PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                d(2025, 1, 1),
-                d(2025, 4, 1),
-            ),
+            period(PeriodId::quarter(2025, 2).expect("valid period fixture")),
+            period(PeriodId::quarter(2025, 1).expect("valid period fixture")),
         ];
         let err = aggregate_by_period(&flows, &periods).expect_err("unsorted periods rejected");
         assert!(format!("{err}").contains("sorted"), "got: {err}");
@@ -156,16 +152,8 @@ mod period_contract_tests {
     fn aggregate_by_period_rejects_overlapping_periods() {
         let flows = vec![(d(2025, 3, 15), Money::from((100_i64, Currency::USD)))];
         let periods = vec![
-            period(
-                PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                d(2025, 1, 1),
-                d(2025, 5, 1),
-            ),
-            period(
-                PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                d(2025, 4, 1),
-                d(2025, 7, 1),
-            ),
+            period(PeriodId::quarter(2025, 1).expect("valid period fixture")),
+            period(PeriodId::month(2025, 3).expect("valid period fixture")),
         ];
         let err = aggregate_by_period(&flows, &periods).expect_err("overlapping periods rejected");
         assert!(format!("{err}").contains("non-overlapping"), "got: {err}");
@@ -175,16 +163,10 @@ mod period_contract_tests {
     fn aggregate_by_period_rejects_duplicate_period_ids() {
         let flows = vec![(d(2025, 3, 15), Money::from((100_i64, Currency::USD)))];
         let periods = vec![
-            period(
-                PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                d(2025, 1, 1),
-                d(2025, 4, 1),
-            ),
-            period(
-                PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                d(2025, 4, 1),
-                d(2025, 7, 1),
-            ),
+            // [2024-04-01, 2024-07-01) and [2025-01-01, 2025-04-01): one
+            // identifier, sorted and disjoint.
+            fiscal_q1(4),
+            fiscal_q1(1),
         ];
         let err = aggregate_by_period(&flows, &periods).expect_err("duplicate ids rejected");
         assert!(format!("{err}").contains("duplicate"), "got: {err}");
@@ -201,8 +183,6 @@ mod period_contract_tests {
         ];
         let periods = vec![period(
             PeriodId::quarter(2025, 1).expect("valid period fixture"),
-            d(2025, 1, 1),
-            d(2025, 4, 1),
         )];
 
         let out = aggregate_by_period(&flows, &periods).expect("aggregation succeeds");
@@ -223,16 +203,8 @@ mod period_contract_tests {
         let boundary = d(2025, 4, 1);
         let flows = vec![(boundary, Money::from((100_i64, Currency::USD)))];
         let periods = vec![
-            period(
-                PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                d(2025, 1, 1),
-                d(2025, 4, 1),
-            ),
-            period(
-                PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                d(2025, 4, 1),
-                d(2025, 7, 1),
-            ),
+            period(PeriodId::quarter(2025, 1).expect("valid period fixture")),
+            period(PeriodId::quarter(2025, 2).expect("valid period fixture")),
         ];
 
         let out = aggregate_by_period(&flows, &periods).expect("aggregation succeeds");

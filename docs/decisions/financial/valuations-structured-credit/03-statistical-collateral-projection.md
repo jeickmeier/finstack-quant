@@ -143,6 +143,12 @@ Reference context: [MBS formulas](../../../REFERENCES.md#sifma-mbs-standard-form
 
 The inspected stochastic_waterfall_matches_independent_cashflow_vectors assertion checks explicit one/four-quarter expected vectors to 1e-6; it does not validate heterogeneous borrower timing or lagged-recovery market accuracy.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers the per-asset age at the period start that places an amortizing asset on its remaining schedule and tests its interest-only window (`pricing/simulation_engine/pool_flows.rs`).
+
+Exposure-weighted mortality (item 1) does not use that count. Its seasoning is the model-month age `model_age` in `pricing/simulation_engine/orchestration.rs`: both dates are placed against the deal's first payment date, so each regular period adds exactly its length in months and no curve month is skipped or repeated. The per-asset seasoning of `pricing/simulation_engine/pool_flow_source.rs` and the deal seasoning of `pricing/simulation_engine/simulate_period/step.rs` use it.
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

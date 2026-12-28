@@ -59,7 +59,7 @@ impl PeriodHistory {
         history.period_bounds = Arc::new(
             periods
                 .iter()
-                .map(|period| (period.id, (period.start, period.end)))
+                .map(|period| (period.get_id(), (period.get_start(), period.get_end())))
                 .collect(),
         );
         history.contiguous = plan.validate_canonical().is_ok();

@@ -171,3 +171,63 @@ fn periodic_fee_preserves_tiny_quotes_on_large_notionals() {
         );
     }
 }
+
+// Record CORE-CONVENTIONS-015 #4-#6 balance roll-forward: explicit deltas move
+// the declared opening balance once, cash amounts never do, and the balance
+// moves on its principal date rather than the payment date.
+#[test]
+fn record_015_balance_roll_forward_uses_explicit_deltas_only() {
+    use finstack_quant_cashflows::builder::{CashFlowMeta, Notional};
+    use finstack_quant_core::cashflow::CashFlowParams;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_core::money::Money;
+    use time::Month;
+
+    let d = |m: Month, day: u8| Date::from_calendar_date(2025, m, day).unwrap();
+    let usd = |units: i64| Money::from((units, Currency::USD));
+    let row = |date, cash, kind| CashFlowParams::new(date, None, usd(cash), kind, 0.0, None);
+    let schedule = |opening: f64, funding_delta: i64| {
+        let flows = vec![
+            row(d(Month::January, 2), -98, CFKind::Notional)
+                .with_principal(usd(funding_delta), d(Month::January, 2))
+                .build()
+                .unwrap(),
+            row(d(Month::April, 1), 0, CFKind::Pik)
+                .with_principal(usd(5), d(Month::April, 1))
+                .build()
+                .unwrap(),
+            // Paid on 3 July, principal reduced on 30 June.
+            row(d(Month::July, 3), 20, CFKind::Amortization)
+                .with_principal(usd(-20), d(Month::June, 30))
+                .build()
+                .unwrap(),
+            row(d(Month::September, 1), 0, CFKind::DefaultedNotional)
+                .with_principal(usd(-60), d(Month::September, 1))
+                .build()
+                .unwrap(),
+            row(d(Month::October, 1), 30, CFKind::Recovery)
+                .build()
+                .unwrap(),
+        ];
+        CashFlowSchedule::from_flows(
+            flows,
+            Notional::par(opening, Currency::USD).unwrap(),
+            DayCount::Act365F,
+            CashFlowMeta::default(),
+        )
+        .unwrap()
+        .outstanding_by_date()
+        .unwrap()
+    };
+    let expected = vec![
+        (d(Month::January, 2), usd(100)),
+        (d(Month::April, 1), usd(105)),
+        (d(Month::June, 30), usd(85)),
+        (d(Month::September, 1), usd(25)),
+    ];
+    // Opening 0 with an inception delta, or opening 100 with a zero delta,
+    // reach the same path; funding cash -98 never enters it.
+    assert_eq!(schedule(0.0, 100), expected);
+    assert_eq!(schedule(100.0, 0), expected);
+}

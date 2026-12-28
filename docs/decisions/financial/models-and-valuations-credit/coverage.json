@@ -783,6 +783,15 @@
       "sha256": "fc4db979a6f53972a3fb848ff72697427b23099b8ef504245a65801cef6cea68"
     },
     {
+      "path": "finstack-quant/valuations/credit/src/cds/dates.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-AND-VALUATIONS-CREDIT-12"
+      ],
+      "reason": "Regime-owned CDS contract-date resolver: tenor maturity, accrual start, protection start, upfront settlement and default payment delay.",
+      "sha256": "8e55aa1887feb4ca4447a854ae9821bde4e74b93938076e90eac0f71b93c3220"
+    },
+    {
       "path": "finstack-quant/valuations/credit/src/cds/marginable.rs",
       "classification": "algorithm",
       "records": [
@@ -842,7 +851,7 @@
       "classification": "support",
       "records": [],
       "reason": "CDS module declarations and public exports only.",
-      "sha256": "218bb00e5a1b311ad30a5123f27f19d818c58c73d69f80a438f757309e712f03"
+      "sha256": "fd7c582f22df283fc11f6eb98e9cd7cb3c269a30f56f98738a9368e8f3151e8d"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds/pricing/engine.rs",
@@ -895,7 +904,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-12"
       ],
       "reason": "Contract defaults/invariants, premium schedules, lifecycle and expected-cashflow projection.",
-      "sha256": "871133e5c6c5d9229e25533a709989f8dadaeb14526d86a97f203268d79dd879"
+      "sha256": "7282aa365ba8e2f7997eb903710f77ba131031a206019b29a771b81ab88e262d"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/marginable.rs",
@@ -1002,7 +1011,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-14"
       ],
       "reason": "Index invariants, source curve selection and midpoint/half-AoD informational cashflows.",
-      "sha256": "a51301ab8bb3f916523c47e4e26fc6747c3af89d92ef33fa8962f0482ebb22bb"
+      "sha256": "649d0b429796f092f55464d2c18f186947f678426d43e68e18f34c178b059e1d"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs",
@@ -1102,7 +1111,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-16"
       ],
       "reason": "Option financial invariants, factor/loss consistency, dates, coupon default and direct risk entry points.",
-      "sha256": "1fd1f2ca1cbcefdc7dd2f081f9b083babf8b3c289ea227fbde904574b4e56993"
+      "sha256": "9656ee3eb93cfd633073fc53e570ecfbd02af77526605f8d46140941e47f9f1c"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/metrics/cs01.rs",

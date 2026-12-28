@@ -436,7 +436,7 @@ impl CorkscrewExtension {
         let first = if beginning.is_some() { 0 } else { 1 };
 
         for i in first..periods.len() {
-            let curr_period = &periods[i].id;
+            let curr_period = &periods[i].get_id();
 
             // A missing value means the balance node was not evaluated for
             // that period — a genuine modeling error, not a zero balance.
@@ -464,7 +464,7 @@ impl CorkscrewExtension {
                         ))
                     })?
                 }
-                None => balance_at(&periods[i - 1].id)?,
+                None => balance_at(&periods[i - 1].get_id())?,
             };
 
             // A missing change/decrease node or value is a configuration
@@ -555,7 +555,7 @@ impl CorkscrewExtension {
         let mut max_imbalance = 0.0f64;
 
         for period in &model.periods {
-            let period_id = &period.id;
+            let period_id = &period.get_id();
             let mut assets = 0.0;
             let mut liabilities = 0.0;
             let mut equity = 0.0_f64;

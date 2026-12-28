@@ -5,7 +5,7 @@
 //! and business day arithmetic. All methods are allocation-free.
 
 use crate::dates::calendar::business_days::{
-    BusinessDayConvention, adjustment_failed, seek_business_day_after,
+    BusinessDayConvention, adjustment_failed, require_business_day_purpose, seek_business_day_after,
 };
 use crate::dates::periods::FiscalConfig;
 use time::{Date, Month};
@@ -99,8 +99,8 @@ pub trait DateExt: Copy {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when fewer than `|n|` calendar days fit in
-    /// the supported date range, [`crate::InputError::AdjustmentFailed`] when
+    /// Returns a validation error when `cal` is a holiday-label calendar or
+    /// when fewer than `|n|` calendar days fit in the supported date range, [`crate::InputError::AdjustmentFailed`] when
     /// a step reaches the end of that range without a business day, and the
     /// calendar's error when membership of a needed date cannot be determined.
     ///
@@ -280,6 +280,7 @@ impl DateExt for Date {
         n: i32,
         cal: &C,
     ) -> crate::Result<Self> {
+        require_business_day_purpose(cal)?;
         if n == 0 {
             return Ok(self);
         }

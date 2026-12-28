@@ -316,9 +316,10 @@ mod tests {
         let calendar = Calendar::new(
             "weekend_session",
             "Weekend session",
+            crate::dates::CalendarPurpose::BankingCentre,
             true,
             &RULES,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[
                 (date!(2025 - 01 - 03), false),
                 (date!(2025 - 01 - 04), true),
@@ -398,9 +399,10 @@ mod tests {
         let cal = Calendar::new(
             "sample",
             "Sample",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &INVALID,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[(date!(2025 - 01 - 03), true)],
         );
         assert!(cal.is_business_day(date!(2025 - 01 - 03)).unwrap());
@@ -423,17 +425,19 @@ mod tests {
         let cal_jan1 = Calendar::new(
             "dup_id",
             "Jan 1 only",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &RULES_JAN1,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
         let cal_july4 = Calendar::new(
             "dup_id",
             "July 4 only",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &RULES_JULY4,
-            &[(None, None)],
+            &[crate::dates::CalendarPeriod::UNBOUNDED],
             &[],
         );
 

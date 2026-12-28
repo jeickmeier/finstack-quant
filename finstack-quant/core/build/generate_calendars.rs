@@ -18,6 +18,8 @@ const CONVENTION_IDS: [&str; 2] = ["weekday-me", "weekends_only"];
 struct CalendarDef {
     id: String,
     name: String,
+    /// The use the calendar's data is qualified for (CORE-CONVENTIONS-005).
+    purpose: Purpose,
     ignore_weekends: bool,
     /// Open the last calendar day of every month even on a Saturday or Sunday.
     #[serde(default)]
@@ -69,11 +71,34 @@ enum Status {
     Closed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Purpose {
+    BankingCentre,
+    ExchangeTrading,
+    Settlement,
+    ReferenceRate,
+    PublicHolidays,
+    HolidayLabels,
+    DateConvention,
+}
+
+/// Evidence behind a coverage period's dates (CORE-CONVENTIONS-004 item 8).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Basis {
+    Published,
+    RecurringRule,
+    Secondary,
+    Projected,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PeriodDef {
     from: Option<IsoDate>,
     through: Option<IsoDate>,
+    basis: Basis,
 }
 
 /// One pinned primary source: where it is, which edition, when it was
@@ -599,6 +624,11 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
     let invalid =
         |message: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{context}: {message}"));
     let is_market = !CONVENTION_IDS.contains(&cal.id.as_str());
+    if is_market == (cal.purpose == Purpose::DateConvention) {
+        return Err(invalid(
+            "purpose date_convention is reserved for the convention calendars",
+        ));
+    }
     if is_market && cal.supported_periods.is_none() {
         return Err(invalid("market calendars must declare supported_periods"));
     }
@@ -619,10 +649,53 @@ fn validate_calendar_def(cal: &CalendarDef, path: &Path) -> io::Result<()> {
             }
         }
     }
+    for source in &cal.sources {
+        let pinned = source.url.starts_with("https://")
+            && !source.name.trim().is_empty()
+            && !source.edition.trim().is_empty()
+            && IsoDate::try_from(source.retrieved.clone()).is_ok()
+            && source.sha256.len() == 64
+            && source
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !pinned {
+            return Err(invalid(&format!(
+                "source {} needs a name, edition, https url, ISO retrieval date and lowercase SHA-256",
+                source.url
+            )));
+        }
+    }
+    let published: Vec<&PeriodDef> = cal
+        .supported_periods
+        .iter()
+        .flatten()
+        .filter(|period| matches!(period.basis, Basis::Published))
+        .collect();
+    if !published.is_empty() && cal.sources.is_empty() {
+        return Err(invalid(
+            "published coverage requires pinned primary sources",
+        ));
+    }
     for exception in &cal.exceptions {
         if exception.source.trim().is_empty() || exception.reason.trim().is_empty() {
             return Err(invalid(&format!(
                 "exception {} needs a reason and source",
+                exception.date.0
+            )));
+        }
+        let in_published = published.iter().any(|p| {
+            p.from.is_none_or(|from| exception.date >= from)
+                && p.through.is_none_or(|through| exception.date <= through)
+        });
+        if in_published
+            && !cal
+                .sources
+                .iter()
+                .any(|source| exception.source.contains(&source.url))
+        {
+            return Err(invalid(&format!(
+                "exception {} in published coverage must cite a pinned source url",
                 exception.date.0
             )));
         }
@@ -708,6 +781,9 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
     output.push_str("use time::{Month, Weekday};\n");
     output.push_str("use crate::dates::calendar::rule::{Rule, Observed, Direction};\n");
     output.push_str("use crate::dates::calendar::types::Calendar;\n");
+    output.push_str(
+        "use crate::dates::calendar::business_days::{CalendarPeriod, CalendarPurpose, CalendarSource, CoverageBasis};\n",
+    );
 
     // Generate constants for each calendar
     let mut calendar_names = Vec::new();
@@ -755,13 +831,37 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
             Some(date) => format!("Some(time::macros::date!({}))", date.0),
             None => "None".to_string(),
         };
+        let period_token = |from, through, basis: Basis| {
+            format!(
+                "CalendarPeriod::new({}, {}, Some(CoverageBasis::{basis:?}))",
+                date_token(from),
+                date_token(through)
+            )
+        };
+        // Convention calendars cover the whole date domain by their own rule.
         let periods = match &cal.supported_periods {
             Some(periods) => periods
                 .iter()
-                .map(|p| format!("({}, {})", date_token(p.from), date_token(p.through)))
+                .map(|p| period_token(p.from, p.through, p.basis))
                 .collect::<Vec<_>>()
                 .join(", "),
-            None => "(None, None)".to_string(),
+            None => period_token(None, None, Basis::RecurringRule),
+        };
+        let sources = if cal.sources.is_empty() {
+            String::new()
+        } else {
+            let entries = cal
+                .sources
+                .iter()
+                .map(|source| {
+                    format!(
+                        "CalendarSource {{ name: {:?}, url: {:?}, edition: {:?}, retrieved: {:?}, sha256: {:?} }}",
+                        source.name, source.url, source.edition, source.retrieved, source.sha256
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(".with_sources(&[{entries}])")
         };
         let exceptions = cal
             .exceptions
@@ -781,8 +881,8 @@ pub(crate) fn generate(calendar_dir: &Path, out_path: &Path) -> io::Result<()> {
             ""
         };
         output.push_str(&format!(
-            "{visibility} static {const_name}: Calendar = Calendar::new(\n    {id:?},\n    {name:?},\n    {ignore_weekends},\n    {const_name}_RULES,\n    &[{periods}],\n    &[{exceptions}],\n){month_ends};\n\n",
-            name = cal.name, ignore_weekends = cal.ignore_weekends,
+            "{visibility} static {const_name}: Calendar = Calendar::new(\n    {id:?},\n    {name:?},\n    CalendarPurpose::{purpose:?},\n    {ignore_weekends},\n    {const_name}_RULES,\n    &[{periods}],\n    &[{exceptions}],\n){month_ends}{sources};\n\n",
+            name = cal.name, purpose = cal.purpose, ignore_weekends = cal.ignore_weekends,
         ));
     }
 

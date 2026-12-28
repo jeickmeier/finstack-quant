@@ -7,7 +7,7 @@ use finstack_quant_cashflows::aggregation::{
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, Period, PeriodId};
+use finstack_quant_core::dates::{Date, FiscalConfig, Period, PeriodCalendar, PeriodId};
 use finstack_quant_core::table::TableColumnData;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -119,13 +119,12 @@ fn tier5_gap01_repayment_life_bigint_zero_days_mixed_scale_and_2pow53_seam() {
 #[test]
 fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_collapse() {
     let q1 = PeriodId::quarter(2025, 1).expect("Q1");
-    let (start, end) = q1.bounds().expect("bounds");
-    let periods = [Period {
-        id: q1,
-        start,
-        end,
-        is_actual: false,
-    }];
+    let periods = [Period::new(
+        q1,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period")];
     let dt = d(2025, Month::February, 10);
 
     // 1. 8 distinct currencies in non-alphabetical encounter order (> STACK_CCY_SLOTS = 4)
@@ -261,13 +260,12 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
 #[test]
 fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zero_ok() {
     let q1 = PeriodId::quarter(2025, 1).expect("Q1");
-    let (start, end) = q1.bounds().expect("bounds");
-    let periods = [Period {
-        id: q1,
-        start,
-        end,
-        is_actual: false,
-    }];
+    let periods = [Period::new(
+        q1,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period")];
     let dt = d(2025, Month::February, 15);
 
     let one_e28 = Decimal::from_str_exact("10000000000000000000000000000").expect("1e28");
@@ -342,28 +340,27 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
 
 #[test]
 fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_period_bounds() {
-    let q1_id = PeriodId::quarter(2025, 1).expect("Q1");
-    let q2_id = PeriodId::quarter(2025, 2).expect("Q2");
+    // A fiscal identifier carries no configuration, so periods of one
+    // identifier under different fiscal year openings are distinct dates.
+    let fiscal = |start_month: u8, id: PeriodId| {
+        Period::new(
+            id,
+            PeriodCalendar::Fiscal(FiscalConfig::new(start_month, 1).expect("fiscal config")),
+            false,
+        )
+        .expect("canonical fiscal period")
+    };
+    let q1_id: PeriodId = "FY2025Q1".parse().expect("FY2025Q1");
+    let q2_id: PeriodId = "FY2025Q2".parse().expect("FY2025Q2");
 
     // 1. Valid non-overlapping periods with DESCENDING PeriodIds:
     //    hits `periods.windows(2).all(|w| w[0].id < w[1].id) == false` -> FxHashSet -> Ok(()).
-    let descending_periods = [
-        Period {
-            id: q2_id,
-            start: d(2025, Month::January, 1),
-            end: d(2025, Month::April, 1),
-            is_actual: false,
-        },
-        Period {
-            id: q1_id,
-            start: d(2025, Month::April, 1),
-            end: d(2025, Month::July, 1),
-            is_actual: false,
-        },
-    ];
+    //    FY2025Q2 opening February 1 is [2024-05-01, 2024-08-01); FY2025Q1
+    //    opening January 1 is [2025-01-01, 2025-04-01).
+    let descending_periods = [fiscal(2, q2_id), fiscal(1, q1_id)];
     let flows = [
-        (d(2025, Month::February, 1), usd_i(111)),
-        (d(2025, Month::May, 1), usd_i(222)),
+        (d(2024, Month::June, 1), usd_i(111)),
+        (d(2025, Month::February, 1), usd_i(222)),
     ];
     let agg = aggregate_by_period(&flows, &descending_periods)
         .expect("descending non-overlapping PeriodIds must succeed");
@@ -374,27 +371,10 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
     assert_eq!(rows[1].0, q1_id);
     assert_eq!(rows[1].2, usd_i(222));
 
-    // 2. Non-adjacent duplicate PeriodId `[2025Q1, 2025Q2, 2025Q1]` caught by FxHashSet.
-    let non_adj_dup = [
-        Period {
-            id: q1_id,
-            start: d(2025, Month::January, 1),
-            end: d(2025, Month::April, 1),
-            is_actual: false,
-        },
-        Period {
-            id: q2_id,
-            start: d(2025, Month::April, 1),
-            end: d(2025, Month::July, 1),
-            is_actual: false,
-        },
-        Period {
-            id: q1_id,
-            start: d(2025, Month::July, 1),
-            end: d(2025, Month::October, 1),
-            is_actual: false,
-        },
-    ];
+    // 2. Non-adjacent duplicate PeriodId `[FY2025Q1, FY2025Q2, FY2025Q1]` caught by
+    //    FxHashSet: under an April 1 opening they are [2024-04-01, 2024-07-01) and
+    //    [2024-07-01, 2024-10-01), and under January 1 FY2025Q1 is [2025-01-01, 2025-04-01).
+    let non_adj_dup = [fiscal(4, q1_id), fiscal(4, q2_id), fiscal(1, q1_id)];
     assert_validation_err_contains(aggregate_by_period(&flows, &non_adj_dup), "duplicate");
 
     // 3. `PeriodAggregation::get_period` on negative/boundary years (`-9999Q1`, `0Q2`, `9998Q4`).
@@ -402,24 +382,24 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
     let zero_q2 = PeriodId::quarter(0, 2).expect("0Q2");
     let max_q4 = PeriodId::quarter(9998, 4).expect("9998Q4");
     let boundary_periods = [
-        Period {
-            id: neg_q1,
-            start: d(-9999, Month::January, 1),
-            end: d(-9999, Month::April, 1),
-            is_actual: false,
-        },
-        Period {
-            id: zero_q2,
-            start: d(0, Month::April, 1),
-            end: d(0, Month::July, 1),
-            is_actual: false,
-        },
-        Period {
-            id: max_q4,
-            start: d(9998, Month::October, 1),
-            end: d(9999, Month::January, 1),
-            is_actual: false,
-        },
+        Period::new(
+            neg_q1,
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period"),
+        Period::new(
+            zero_q2,
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period"),
+        Period::new(
+            max_q4,
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period"),
     ];
     let boundary_flows = [
         (d(-9999, Month::February, 1), usd_i(10)),

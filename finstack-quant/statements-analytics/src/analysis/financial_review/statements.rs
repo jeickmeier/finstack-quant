@@ -107,7 +107,7 @@ pub(super) fn evaluate(
     let mut policy = ThreeStatementPolicy::default();
     if let (Some(slot), Some(cash)) = (result.get_periods().first(), first_row.opening_cash) {
         policy.opening_cash = Some(DatedOpening {
-            date: slot.start,
+            date: slot.get_start(),
             value: AmountOrScalar::amount(cash, spec.currency)?,
         });
     }

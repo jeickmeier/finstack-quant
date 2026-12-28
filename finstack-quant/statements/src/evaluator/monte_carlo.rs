@@ -1089,8 +1089,8 @@ impl MonteCarloAccumulator {
         let forecast_periods: Vec<PeriodId> = model
             .periods
             .iter()
-            .filter(|p| !p.is_actual)
-            .map(|p| p.id)
+            .filter(|p| !p.is_actual())
+            .map(|p| p.get_id())
             .collect();
         if forecast_periods.is_empty() {
             return Err(Error::eval(

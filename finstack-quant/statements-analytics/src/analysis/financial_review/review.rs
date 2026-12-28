@@ -214,7 +214,7 @@ pub fn financial_review(spec: &FinancialReviewSpec) -> Result<FinancialReview> {
     let currency = spec.currency;
     let delta = |x, y| difference(x, y, currency);
     for (position, slot) in calendar.iter().enumerate() {
-        let id = slot.id;
+        let id = slot.get_id();
         let Some(&actual) = selected.get(&id) else {
             continue;
         };
@@ -225,7 +225,7 @@ pub fn financial_review(spec: &FinancialReviewSpec) -> Result<FinancialReview> {
             position
                 .checked_sub(n)
                 .and_then(|i| calendar.get(i))
-                .and_then(|slot| selected.get(&slot.id).copied())
+                .and_then(|slot| selected.get(&slot.get_id()).copied())
         };
         let ttm = if (1..=3).all(|n| lag(n).is_some()) {
             let totals = statements::totals(&results, id)?;

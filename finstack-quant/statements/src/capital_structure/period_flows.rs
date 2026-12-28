@@ -78,27 +78,6 @@ impl<'a> SuppliedSchedule<'a> {
     }
 }
 
-/// Reject an empty or reversed reporting period before any schedule is read.
-///
-/// # Arguments
-///
-/// * `period` - Reporting period; cash belongs to it when its settlement
-///   date is in the half-open interval `[start, end)`, which must not be
-///   empty.
-///
-/// # Errors
-///
-/// Returns a capital-structure error when `period.end <= period.start`.
-pub(crate) fn validate_period(period: &Period) -> Result<()> {
-    if period.end <= period.start {
-        return Err(crate::error::Error::capital_structure(format!(
-            "reporting period {} is empty or reversed: [{}, {})",
-            period.id, period.start, period.end
-        )));
-    }
-    Ok(())
-}
-
 /// Principal established by a funding flow, independently of cash proceeds.
 /// The positive balance delta includes withheld OID and any external
 /// capitalization recorded as a zero-cash notional posting.
@@ -161,7 +140,7 @@ pub(crate) fn is_debt_kind(kind: InstrumentType) -> Result<bool> {
 /// We use `end - 1 day` so that cashflows dated exactly on `period.end` are attributed to the
 /// *next* period and do not incorrectly affect the prior period's end-of-period balance/accrual.
 pub(crate) fn period_snapshot_date(period: &Period) -> Date {
-    period.end - time::Duration::days(1)
+    period.get_end() - time::Duration::days(1)
 }
 
 /// Whether a holder-perspective flow returns principal to the lender:
@@ -188,19 +167,18 @@ fn is_repayment_like(flow: &CashFlow) -> bool {
 ///
 /// # Errors
 ///
-/// Returns a capital-structure error for an empty or reversed period.
+/// Returns an error when a distress amount cannot be expressed as money.
 pub(crate) fn period_distress_cash(
     instrument_id: &str,
     is_debt: bool,
     supplied: SuppliedSchedule<'_>,
     period: &Period,
 ) -> Result<Vec<crate::capital_structure::DistressCashflow>> {
-    validate_period(period)?;
     supplied
         .schedule
         .get_flows()
         .iter()
-        .filter(|flow| flow.get_date() >= period.start && flow.get_date() < period.end)
+        .filter(|flow| flow.get_date() >= period.get_start() && flow.get_date() < period.get_end())
         .filter(|flow| {
             matches!(
                 flow.get_kind(),
@@ -251,16 +229,16 @@ pub(crate) fn period_principal_claims(
             let ordinal = ordinals.entry((flow.get_date(), balance_date)).or_default();
             let id = format!("{}/{}/{}", flow.get_date(), balance_date, *ordinal);
             *ordinal += 1;
-            (flow.get_date() >= period.start && flow.get_date() < period.end).then(|| {
-                crate::capital_structure::PrincipalClaim {
+            (flow.get_date() >= period.get_start() && flow.get_date() < period.get_end()).then(
+                || crate::capital_structure::PrincipalClaim {
                     id,
                     payment_date: flow.get_date(),
                     balance_date,
                     amount: flow.get_amount().abs(),
                     face: repayment_face(flow),
                     payments: Vec::new(),
-                }
-            })
+                },
+            )
         })
         .collect()
 }
@@ -410,7 +388,6 @@ pub fn calculate_period_flows(
     as_of: Date,
     residual_schedule: Option<SuppliedSchedule<'_>>,
 ) -> Result<(CashflowBreakdown, Money, Money)> {
-    validate_period(period)?;
     let is_debt = is_debt_kind(instrument.key())?;
     // The instrument's own schedule is in the holder perspective by the
     // cashflow contract; a supplied schedule states its own.
@@ -457,7 +434,7 @@ pub fn calculate_period_flows(
     // *this* period (half-open `[start, end)`), so the scheduled opening is
     // the balance strictly *before* `period.start`, matching the
     // `end - 1 day` closing snapshot of the prior period.
-    let scheduled_opening = scheduled_opening_principal(&full_schedule, period.start)?;
+    let scheduled_opening = scheduled_opening_principal(&full_schedule, period.get_start())?;
 
     // Funding establishes principal even from a zero opening. For schedules
     // without an issuance cash leg, recognize their initial face
@@ -483,7 +460,7 @@ pub fn calculate_period_flows(
                 ));
             }
             if flow.get_balance_date().is_some_and(|funding_date| {
-                funding_date >= period.start && funding_date < period.end
+                funding_date >= period.get_start() && funding_date < period.get_end()
             }) {
                 net_new_funding += principal.amount();
             }
@@ -495,7 +472,7 @@ pub fn calculate_period_flows(
         && full_schedule
             .get_meta()
             .issue_date
-            .is_some_and(|issue| issue >= period.start && issue < period.end)
+            .is_some_and(|issue| issue >= period.get_start() && issue < period.get_end())
     {
         let initial = full_schedule.get_notional().initial.amount();
         if initial < 0.0 {
@@ -517,7 +494,7 @@ pub fn calculate_period_flows(
                  dated schedule carries {} {currency} into the period. The schedule and the \
                  ledger must agree on opening principal at the same boundary",
                 instrument.id(),
-                period.id,
+                period.get_id(),
                 opening_balance.amount(),
                 scheduled_opening.amount(),
             )));
@@ -541,7 +518,7 @@ pub fn calculate_period_flows(
     };
 
     for cf in full_schedule.get_flows() {
-        if cf.get_date() >= period.start && cf.get_date() < period.end {
+        if cf.get_date() >= period.get_start() && cf.get_date() < period.get_end() {
             // Currency safety: every in-period flow must share the breakdown
             // currency. Cross-currency instruments (e.g. xccy swaps) mix
             // currencies in one schedule and require explicit FX, which this

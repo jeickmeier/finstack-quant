@@ -1,6 +1,7 @@
 {
   "id": "nerc",
   "name": "NERC (North American Electric Reliability Corporation) Holidays",
+  "purpose": "holiday_labels",
   "ignore_weekends": false,
   "notes": "Six NERC additional off-peak holiday labels, with Monday substitution only for a Sunday holiday. Checked published NERC operating schedules and PJM’s 2026 calendar. Earlier regional conventions and older weekend-substitution regimes are unqualified. Beyond 2026 the labels project the recurring rule. Power-market peak hours require the applicable regional contract. https://www.nerc.com/comm/OC/RS%20Agendas%20Highlights%20and%20Minutes%20DL/Additional_Off-peak_Days.pdf and https://www.pjm.com/-/media/DotCom/markets-ops/settlements/2026-business-calendar.pdf",
   "rules": [
@@ -12,6 +13,6 @@
     { "type": "fixed", "name": "Christmas Day", "month": "december", "day": 25, "observed": "mon_if_sun" }
   ],
   "supported_periods": [
-    { "from": "2011-01-01" }
+    { "from": "2011-01-01", "basis": "recurring_rule" }
   ]
 }

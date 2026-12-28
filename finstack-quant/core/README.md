@@ -80,11 +80,19 @@ the royal wedding with the following entry.
 Use `open` for an exceptional session or the original date of a moved holiday.
 The dated entry takes precedence over both the normal weekend and the holiday
 rules. For a change in recurring practice, give the rule its effective years.
-Each named calendar declares its inclusive `supported_periods`. Extend a period
-after reconciling its open and closed dates with that service’s published records.
-For a calendar published one year at a time, end coverage with the last known
-schedule. For a calendar that projects recurring rules, document the final
-published year and the basis for the projection. A count or roll that needs a
+Each named calendar declares its `purpose` (`banking_centre`,
+`exchange_trading`, `settlement`, `reference_rate`, `public_holidays`,
+`holiday_labels` or `date_convention`) and its inclusive `supported_periods`.
+Each period carries a `basis`: `published` for dates from issued holiday
+notices pinned in the calendar's `sources`, `recurring_rule` for statutory
+rules plus dated exceptions, `secondary` for dated closures known only from
+secondary reports, and `projected` for rules applied past the authority's
+published horizon. Extend a
+period after reconciling its open and closed dates with that service’s
+published records. For a calendar published one year at a time, end coverage
+with the last known schedule. When rules are projected, start a `projected`
+period after the final published year. Rolls, business-day addition and joint
+calendars reject a `holiday_labels` calendar. A count or roll that needs a
 date in a historical gap returns an error in Rust, Python and WASM.
 
 ### Market data
@@ -303,16 +311,21 @@ data files, so editing the CSV alone changes nothing:
 `currency_generated.rs` is `include!`d from `src/currency.rs`. `cny_generated.rs`
 and `festivals_generated.rs` are `include!`d from `src/dates/calendar/algo.rs`.
 `sifma_settlements_generated.rs` is `include!`d from `src/dates/imm.rs`.
+`data/sifma_settlements.provenance.json` pins the SIFMA workbook the CSV is
+transcribed from (URL, edition, retrieval date, SHA-256) and each class's
+maintained month range.
 Regenerate currency, Chinese New Year, festival and equinox tables with
 `uv run --no-project python finstack-quant/core/build/generate_reference_data.py`
 (add `--check` to verify); `mise run gen-write` and `mise run gen-check` include
 this step. The same command also regenerates WASM currency factories from the
 currency CSV when the sibling WASM crate is present. Use `--crate-root` and
 `--wasm-root` to redirect both output roots for isolated checks.
-`build/gen_lunar_festivals.py` refreshes the seven festival/equinox CSV inputs
-from its astronomical calendar dependency and then renders their Rust table.
-Maintain the CSV inputs and regenerate the Rust tables rather than editing
-both copies by hand.
+`mise run core-lunar-tables` runs `build/gen_lunar_festivals.py` with the
+pinned `lunar_python` to rewrite the Chinese New Year, festival and equinox
+CSVs and refresh their ranges and SHA-256 in
+`data/lunar_tables.provenance.json`, which also records each table's civil
+time, primary-source verification and projected years. The renderer rejects a
+CSV whose bytes differ from that file, so edit the generator, not the CSVs.
 
 JSON Schemas for the market-data contracts are checked in under `schemas/` and
 produced by the `gen_core_schemas` binary. Regenerate with

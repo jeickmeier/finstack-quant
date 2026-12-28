@@ -87,7 +87,7 @@
         "STATEMENTS-EVALUATION-015"
       ],
       "reason": "Ordered normalization, per-adjustment reference caps, compensated bridges and validated whole-node merge.",
-      "sha256": "3357d2b0a084e718b7f1066a00109c4b584fa0ced1464763fa7359f463c81020"
+      "sha256": "f5e3173a7168bb5c62ae7dbc358dc51e8f6dcfdc3cd9c5812acd9a3fbec25aed"
     },
     {
       "path": "finstack-quant/statements/src/adjustments/mod.rs",
@@ -112,7 +112,7 @@
         "STATEMENTS-EVALUATION-012"
       ],
       "reason": "Opening debt initialization, contract/waterfall state updates, dependent reevaluation and reporting-currency snapshot conversion.",
-      "sha256": "a23a6db1370bc5652f849e9b8cfaf9a35148a829030d15b4411a8125b4266b97"
+      "sha256": "08b4309b624ebc89227f35c7dc406facf4f85796ebd6f11471ee8e56dc1f8b52"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/cashflow_export.rs",
@@ -121,7 +121,7 @@
         "STATEMENTS-EVALUATION-013"
       ],
       "reason": "Dated schedule timing, model-period ordering, missing-cell omission and raw-value/perspective boundary.",
-      "sha256": "99fdc2afe8c8f5afe51e04c697b341ade4df8174ef39f8ab3ca2c76a5bffe96f"
+      "sha256": "adffc2aca8f59ac50726e8aab59a020b71248bb34d685c5a6b635dd790b430c5"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/context.rs",
@@ -165,7 +165,7 @@
         "STATEMENTS-EVALUATION-013"
       ],
       "reason": "Long/wide table layout, missing values, numeric monetary representation and unit/source export semantics.",
-      "sha256": "5b949238c58452a3ed249ba13633281ddba2905957a37680a6f1aef1d5c51700"
+      "sha256": "bc69981be0b89f980526453600b3057eab1b3b11cb9c259387fee7b7c0ca5601"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/forecast_eval.rs",
@@ -175,7 +175,7 @@
         "STATEMENTS-EVALUATION-008"
       ],
       "reason": "Forecast anchors/runs, cached segments, explicit overrides, latent shock collection and correlation prerequisites.",
-      "sha256": "8273450a9ef63ab7835fca5e568e59746a9cb972e6bb934f52c85456ec24b248"
+      "sha256": "dd515e238098f570d55bd9c6759a9130f1a04ab93c693b1b794f8e8d01b21298"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/formula.rs",
@@ -196,7 +196,7 @@
         "STATEMENTS-EVALUATION-004"
       ],
       "reason": "Rolling/full-history/cumulative estimators, finite filtering, surplus arity behavior and reporting-period aggregates.",
-      "sha256": "22fe86e7bc3f86787238fe53b81d956288c4bc8573c9b9b52ec6ce6a8adc3e78"
+      "sha256": "e31d80cdd4a0e156d141e3b989a0f4453c7e38117879f0a595ec051819f48ef7"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/formula_dispatch.rs",
@@ -234,7 +234,7 @@
         "STATEMENTS-EVALUATION-003"
       ],
       "reason": "Lag/shift/difference/percentage/growth formulas, fiscal date navigation and daily/weekly ActualActual clock.",
-      "sha256": "598247e5ed1ae34c2922f78af5e83a2ef5a97d98e88b04d664ab0d21f95003d9"
+      "sha256": "65a18f737a916602cac3a3c61227c2db6bf39ee98d745d7790a4051010791c5a"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/mod.rs",
@@ -250,7 +250,7 @@
         "STATEMENTS-EVALUATION-011"
       ],
       "reason": "Seeded path orchestration, finite forecast gate, exact quantiles, deterministic warning/failure reduction and pathwise breach/replay.",
-      "sha256": "96a1497fff2bdc6bdb0af1e04f04f9cec05ade4628154d65d495ffc3f8a46671"
+      "sha256": "c02b13d4d2efec26b2bacc1c2fe27aa87688182b316c702dc2ba803729f7c2a1"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/period_history.rs",
@@ -260,7 +260,7 @@
         "STATEMENTS-EVALUATION-003"
       ],
       "reason": "Columnar optional-value history layout, duplicate-period replacement, row normalization and historical access.",
-      "sha256": "9b4b8c3610341927356ec3251294dbf1fe8dd8bc366972b2100b03a5d3f7c4cb"
+      "sha256": "67462fa8d45822df30251f0518538931b8aa681259f67aa41ee94808887ec15d"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/precedence.rs",
@@ -289,7 +289,7 @@
         "STATEMENTS-EVALUATION-014"
       ],
       "reason": "Coarser nested period construction, method precedence, Sum/PeriodEnd/Formula algorithms and result/provenance reconstruction.",
-      "sha256": "fe86828630d77693ffac3765ad4f3d340ff759b6d8dae3590c25b0625870b857"
+      "sha256": "ee4b534822c2ea1740eef6764628f74fd28964c9f65838fdd600bb161b96d463"
     },
     {
       "path": "finstack-quant/statements/src/forecast/deterministic.rs",

@@ -5,6 +5,29 @@
 - Validation status: **Evidence inspected; independent date/convention examples passed; production qualification pending**. Documentation links/status/count checks and independent ISO/fiscal/leap/LTM examples passed, including positive anchored partitions across a 400-year Gregorian cycle. Linked Rust/host tests were located or inspected, not run; these checks do not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
+## Implementation update, 2026-12-27
+
+The Period part of clause 10 is implemented. `Period` state is private and read through `get_id`, `get_start`, `get_end` and `is_actual`. The one constructor, `Period::new(id, calendar, is_actual)`, rejects an identifier whose fiscal or Gregorian kind does not match the calendar and derives the positive `[start, end)` bounds from the calendar. No constructor takes caller-supplied dates. A standalone Period restores from JSON only with a Gregorian identifier whose `start` and `end` equal its canonical bounds. A fiscal row restores only inside a PeriodPlan, which validates each row against the plan calendar through the same path. Python `Period.from_json` and unpickling therefore reject a standalone fiscal period, and the WASM period-grid arguments accept Gregorian rows only. A statement rollup builds each target period from the plan calendar and rejects member periods whose span differs from the target's canonical bounds. A DCF stub now comes from a valuation date inside a canonical period, not from shortened period bounds. The wire shape and JSON schema are unchanged. [Period](../../../../finstack-quant/core/src/dates/periods/plan.rs) · [Rollup](../../../../finstack-quant/statements/src/evaluator/rollup.rs)
+
+## Independent qualification, 2026-12-28
+
+The period package was checked against an independent reference: 277 cases in [`period_calendar_reference.json`](../../../../finstack-quant/core/tests/golden/data/period_calendar_reference.json), written by the cited-formula script [`period_calendar_reference.py`](../../../../scripts/golden/academic/period_calendar_reference.py) without the engine. ISO 8601 week dates come from Python's `datetime.isocalendar`/`fromisocalendar`. Year zero and negative years come from the proleptic Gregorian 400-year cycle (Dershowitz and Reingold). The fiscal, grammar, range, stepping, ordering, restore and LTM rules are hand-derived from clauses 1–12 of this record and its boundary table. The test [`period_reference_tests.rs`](../../../../finstack-quant/core/tests/golden/period_reference_tests.rs) calls the public API and compares each result or rejection with the fixture. The case families are:
+
+- 55 grammar cases: signed and year-zero identifiers, case and whitespace, capacity limits and malformed input.
+- 67 bounds cases with start-date round trips: ISO weeks 52/53 and nonexistent W53, D366 in leap and common years, Jan 1/Jan 15/Oct 1/Feb 29/day-31 fiscal openings with month-anchor clamping, short fiscal week 53, and the first and last representable years.
+- 36 date-to-period cases and 36 shift cases: across year and fiscal-year ends, fiscal day 366, and the date-domain edges.
+- 36 range cases: relative and absolute ends, equal, reversed and mixed-kind ranges, cutoff before, inside and after the range, cutoff kind and context, and the 100,000-period cap with no partial plan.
+- 6 total-order cases: mixed kinds, signed years and fiscal identifiers.
+- 20 LTM cases: M/Q/H/A and fiscal reporting windows, leading missing history, daily windows at leap and Feb 29 fiscal ends, the weekday-only grid (incomplete), weekly rejection, absent and other-kind targets, and errors when required history leaves the date domain, distinct from representable incomplete history.
+- 21 restore cases: plan, standalone period and fiscal-configuration JSON with wrong bounds, kind or context, duplicates, overlaps and unknown fields, plus the accepted round trips.
+
+One production fix came out of the check. Fiscal daily and weekly bounds resolved the next fiscal opening eagerly. Representable days and weeks of the last fiscal year whose next opening falls outside the date domain were therefore rejected, for example FY10000D001 and FY10000W01 under an Oct 1 opening. Clauses 5 and 7 reject only intervals that are not representable. Ordinals up to 365 and weeks 1–52 never reach the next opening, so it is now resolved only for day 366 and week 53.
+
+Two gaps stay open; both need plan contiguity enforced at construction:
+
+- **Restore leniency (clause 10).** Plan restore and `PeriodPlan::new` still accept an empty plan, an interior gap, a true-after-false actual flag and more than 100,000 rows. Only `validate_canonical` checks for empty plans and gaps. Gapped plans are a supported in-memory state for sparse statement models and their tests, so rejecting them only on restore would break the serialization round trip. These cases are not in the fixture.
+- **LTM interior holes (clause 12).** `ltm_window` counts interior holes as missing instead of returning an invalid-plan error. The weekday-only case asserts only the boundary-table outcome, an incomplete window.
+
 ## Choice, scope and rationale
 
 This record owns reporting-period identities, Gregorian/fiscal partitioning,

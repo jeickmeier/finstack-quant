@@ -194,7 +194,7 @@
         "VALUATIONS-FX-AND-EXOTICS-COMMODITY-DELIVERY-LISTED"
       ],
       "reason": "Financial input domains/defaults, lifecycle or fixing state, default-model dispatch and instrument/Greek evaluation for Commodity forwards, listed futures and delivery/fixing state.",
-      "sha256": "60c4777c9ce47c27221e910ae4f69870f7446cc23f86abc04e90569af14968df"
+      "sha256": "ecb23b195fa48158d748faefa449481e911dfabf09e02a3b2a5326a9c3eded34"
     },
     {
       "path": "finstack-quant/valuations/exotics/src/commodity/commodity_future/metrics.rs",

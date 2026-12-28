@@ -2,6 +2,53 @@
 
 ## Itemized changes
 
+### Core conventions: calendar metadata, private periods and CDS dates (breaking)
+
+- **Calendar metadata:** `CalendarMetadata` carries a `purpose`
+  (`CalendarPurpose`), and every supported period a `CoverageBasis`
+  (`published`, `recurring_rule`, `secondary` or `projected`) and its pinned
+  sources, in Rust, Python, WASM and the schema. Calendar JSON must declare
+  both, and published periods must cite a source pinned by edition, retrieval
+  date and SHA-256. Japanese equinox years from 2028 and Hong Kong years from
+  2101 are `projected`.
+- **NERC calendar:** rolls, business-day addition and joint calendars reject
+  a calendar whose purpose is `holiday_labels` (`nerc`). This replaces the
+  commodity forward's string comparison.
+- **Pinned sources:** every dated calendar row from 2015 cites a primary
+  source. SIFMA settlement dates gain
+  `core/data/sifma_settlements.provenance.json`.
+- **Astronomical tables:** each lunar and equinox table declares its own year
+  range in `core/data/lunar_tables.provenance.json`, which also pins
+  `lunar_python`, the generator revision, the civil-time assumption and each
+  output hash. `chinese_new_year.csv` now comes from the same generator. The
+  shared `BASE_YEAR`/`END_YEAR` constants are gone.
+- **Periods (Rust, Python, WASM):** `Period` fields are private.
+  `Period::new(id, calendar, is_actual)` derives the start and end from the
+  id and calendar, so callers can no longer supply their own bounds; read them
+  with `get_id`, `get_start` and `get_end`. A valuation stub comes from the
+  valuation date and fails when the date falls outside the period.
+- **Fiscal periods:** days and weeks of the last representable fiscal year no
+  longer fail. Only fiscal day 366 and week 53 look up the next fiscal
+  year's opening.
+- **CDS dates (Rust):** `CdsDateRegime::resolve` returns `CdsContractDates`
+  (accrual start, protection start, upfront settlement, maturity and the
+  default-payment lag). Calibration builds its CDS quotes through it.
+  CDS and CDS index `validate` no longer reject an upfront that settles
+  after maturity, which a short-dated resolved trade produces.
+- **CDS options:** without an `underlying_start_date`, the spot underlying
+  accrues from the standard accrual start (the business-day-adjusted
+  quarterly roll on or before step-in) instead of the day after the
+  unadjusted roll. A 2025-01-01 valuation now accrues from 2024-12-20, not
+  2024-12-21, which moves option values by one day of premium accrual.
+- **Structured credit:** every month count uses the record 007 completed-month
+  count. Pool seasoning returns an error for a reversed or invalid date range
+  instead of reporting 0 months.
+- **Qualification:** day counts, calendars, rolls, schedules, SIFMA dates, FX,
+  money, periods, cashflows, NPV, IRR, ratings and barrier consumers gained
+  independent reference fixtures from QuantLib, ISDA, the Japanese Cabinet
+  Office, the Hong Kong Government Gazette, SIFMA and other cited sources.
+  They are registered in `scripts/golden/fixtures.toml`.
+
 ### Toolchain and dependency upgrades
 
 - **Rust 1.100.1** is the pinned toolchain and the workspace `rust-version`

@@ -173,7 +173,7 @@ fn test_rate_binding() {
     // Add interest rate node with initial values
     let mut rate_values = IndexMap::new();
     for period in &periods {
-        rate_values.insert(period.id, AmountOrScalar::Scalar(0.015)); // 1.5% initial
+        rate_values.insert(period.get_id(), AmountOrScalar::Scalar(0.015)); // 1.5% initial
     }
 
     let rate_node = NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values);

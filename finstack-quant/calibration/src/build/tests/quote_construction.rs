@@ -141,11 +141,14 @@ fn test_all_quote_types_instrument_construction() {
             detachment: 0.03, // 0-3% Equity
             // A standard-regime tranche matures on its literal CDS roll date
             // (record CALIBRATION-FRAMEWORK-007, O7).
-            maturity: crate::build::cds::resolve_cds_tenor_maturity(
-                base_date,
-                &"5Y".parse().expect("5Y tenor"),
-            )
-            .expect("standard 5Y maturity"),
+            maturity: finstack_quant_valuations_credit::CdsDateRegime::Standard
+                .maturity(
+                    base_date,
+                    finstack_quant_valuations_credit::cds::CdsMaturity::Tenor(
+                        "5Y".parse().expect("5Y tenor"),
+                    ),
+                )
+                .expect("standard 5Y maturity"),
             upfront_fraction: 0.10,
             coupon_bp: 500.0,
             convention: CdsConventionKey {
@@ -167,11 +170,14 @@ fn test_all_quote_types_instrument_construction() {
             index_version: 1,
             attachment: 0.03,
             detachment: 0.07, // 3-7% Mezz
-            maturity: crate::build::cds::resolve_cds_tenor_maturity(
-                base_date,
-                &"5Y".parse().expect("5Y tenor"),
-            )
-            .expect("standard 5Y maturity"),
+            maturity: finstack_quant_valuations_credit::CdsDateRegime::Standard
+                .maturity(
+                    base_date,
+                    finstack_quant_valuations_credit::cds::CdsMaturity::Tenor(
+                        "5Y".parse().expect("5Y tenor"),
+                    ),
+                )
+                .expect("standard 5Y maturity"),
             upfront_fraction: 0.0,
             coupon_bp: 300.0,
             convention: CdsConventionKey {

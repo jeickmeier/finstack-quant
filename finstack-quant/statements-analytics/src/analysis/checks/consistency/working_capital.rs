@@ -48,8 +48,8 @@ impl Check for WorkingCapitalConsistency {
         let periods = context.periods();
 
         for i in 1..periods.len() {
-            let prev_pid = &periods[i - 1].id;
-            let curr_pid = &periods[i].id;
+            let prev_pid = &periods[i - 1].get_id();
+            let curr_pid = &periods[i].get_id();
             for node in self
                 .current_assets_nodes
                 .iter()

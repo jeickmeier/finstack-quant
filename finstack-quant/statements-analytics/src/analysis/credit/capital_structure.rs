@@ -690,13 +690,16 @@ pub fn capital_structure_summary(
     let period_obj = model
         .periods
         .iter()
-        .find(|p| p.id == period)
+        .find(|p| p.get_id() == period)
         .ok_or_else(|| {
             Error::invalid_input(format!(
                 "Capital structure summary period {period} is not in the model"
             ))
         })?;
-    let period_close = period_obj.end.previous_day().unwrap_or(period_obj.end);
+    let period_close = period_obj
+        .get_end()
+        .previous_day()
+        .unwrap_or(period_obj.get_end());
 
     for node in std::iter::once(&config.ebitda_node)
         .chain(&config.cash_node)
@@ -798,7 +801,7 @@ pub fn capital_structure_summary(
     let window: Vec<PeriodId> = ltm
         .slots
         .into_iter()
-        .filter(|slot| model.periods.iter().any(|p| p.id == *slot))
+        .filter(|slot| model.periods.iter().any(|p| p.get_id() == *slot))
         .collect();
     let full_window = window.len() == required;
 
@@ -1653,7 +1656,7 @@ fn compute_scheduled_maturity_wall(
 
     let future_periods: Vec<&Period> = all_periods
         .iter()
-        .filter(|p| p.start >= reporting_period.end)
+        .filter(|p| p.get_start() >= reporting_period.get_end())
         .collect();
 
     for (tranche, entry) in tranches.iter().zip(stack) {
@@ -1669,11 +1672,13 @@ fn compute_scheduled_maturity_wall(
                     break;
                 }
                 if let Some(mat) = tranche.maturity
-                    && p.start > mat
+                    && p.get_start() > mat
                 {
                     break;
                 }
-                let Some(due_native) = rows.get(&p.id).and_then(|r| r.scheduled_principal_due)
+                let Some(due_native) = rows
+                    .get(&p.get_id())
+                    .and_then(|r| r.scheduled_principal_due)
                 else {
                     continue;
                 };
@@ -1684,7 +1689,7 @@ fn compute_scheduled_maturity_wall(
                 // wall reconciles exactly to `tranche.balance`.
                 let due = convert_money_at(
                     due_native,
-                    reporting_period.id,
+                    reporting_period.get_id(),
                     currency,
                     cashflows,
                     &format!("tranche '{}' scheduled principal", tranche.id),
@@ -1695,7 +1700,7 @@ fn compute_scheduled_maturity_wall(
                 } else {
                     remaining
                 };
-                let p_close = p.end.previous_day().unwrap_or(p.end);
+                let p_close = p.get_end().previous_day().unwrap_or(p.get_end());
                 add_principal(p_close, pay)?;
                 remaining = remaining.checked_sub(pay)?;
             }

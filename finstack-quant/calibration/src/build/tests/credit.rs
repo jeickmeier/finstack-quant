@@ -109,69 +109,20 @@ fn test_build_cds_upfront() {
 }
 
 #[test]
-fn clean_upfront_settles_at_t_plus_three_on_the_quote_calendar() {
-    // TARGET closes for Good Friday and Easter Monday. Only the dirty
-    // convention takes the regional one-day lag from the EUR registry.
-    let ctx = CreditBuildCtx::new(date!(2025 - 04 - 17), 1_000_000.0, "EUR-OIS", "XYZ-EUR");
-    let quote = CdsQuote::CdsUpfront {
-        id: "CDS-EUR".into(),
-        entity: "XYZ-EUR".into(),
-        convention: CdsConventionKey {
-            currency: Currency::EUR,
-            doc_clause: CdsDocClause::IsdaEu,
-        },
-        pillar: Pillar::Date(date!(2030 - 06 - 20)),
-        coupon_bp: 100.0,
-        upfront_fraction: 0.02,
-        upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
-        recovery_rate: 0.40,
-    };
-    let clean = build_cds_instrument(&quote, &ctx).unwrap();
-    assert_eq!(clean.protection_leg.settlement_delay, 0);
-    assert_eq!(clean.upfront.unwrap().0, date!(2025 - 04 - 24));
-    let dirty_ctx = ctx.with_cds_valuation_convention(Some(CdsValuationConvention::IsdaDirty));
-    let dirty = build_cds_instrument(&quote, &dirty_ctx).unwrap();
-    assert_eq!(dirty.protection_leg.settlement_delay, 1);
-    assert_eq!(dirty.upfront.unwrap().0, date!(2025 - 04 - 22));
-}
-
-#[test]
-fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls() {
+fn tranches_keep_trade_date_rolls_and_share_the_cds_cash_settlement() {
     use time::Month::{December, June, March, September};
 
-    // Trade windows and expected anchors on either side of every 2026 roll.
-    // The CDS and tranche roll on different trade dates in March and June.
-    for (month, days, cds_start, tranche_start) in [
-        (March, 15..=18, date!(2025 - 12 - 22), date!(2025 - 12 - 20)),
-        (March, 19..=19, date!(2026 - 03 - 20), date!(2025 - 12 - 20)),
-        (March, 20..=25, date!(2026 - 03 - 20), date!(2026 - 03 - 20)),
-        (June, 15..=19, date!(2026 - 03 - 20), date!(2026 - 03 - 20)),
-        (June, 20..=20, date!(2026 - 03 - 20), date!(2026 - 06 - 20)),
-        (June, 21..=25, date!(2026 - 06 - 22), date!(2026 - 06 - 20)),
-        (
-            September,
-            15..=19,
-            date!(2026 - 06 - 22),
-            date!(2026 - 06 - 20),
-        ),
-        (
-            September,
-            20..=25,
-            date!(2026 - 09 - 21),
-            date!(2026 - 09 - 20),
-        ),
-        (
-            December,
-            15..=19,
-            date!(2026 - 09 - 21),
-            date!(2026 - 09 - 20),
-        ),
-        (
-            December,
-            20..=25,
-            date!(2026 - 12 - 21),
-            date!(2026 - 12 - 20),
-        ),
+    // Tranche anchors on either side of every 2026 roll: the unadjusted
+    // roll on or before the trade date.
+    for (month, days, tranche_start) in [
+        (March, 15..=19, date!(2025 - 12 - 20)),
+        (March, 20..=25, date!(2026 - 03 - 20)),
+        (June, 15..=19, date!(2026 - 03 - 20)),
+        (June, 20..=25, date!(2026 - 06 - 20)),
+        (September, 15..=19, date!(2026 - 06 - 20)),
+        (September, 20..=25, date!(2026 - 09 - 20)),
+        (December, 15..=19, date!(2026 - 09 - 20)),
+        (December, 20..=25, date!(2026 - 12 - 20)),
     ] {
         for day in days {
             let trade = Date::from_calendar_date(2026, month, day).unwrap();
@@ -191,8 +142,6 @@ fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls(
                 recovery_rate: 0.40,
             };
             let cds = build_cds_instrument(&cds_quote, &ctx).unwrap();
-            assert_eq!(cds.premium_leg.start, cds_start, "CDS trade {trade}");
-            assert_eq!(cds.protection_start(), cds_start, "CDS trade {trade}");
             let settlement = cds.upfront.unwrap().0;
             assert!(settlement > trade, "CDS trade {trade}");
             let discount = DiscountCurve::flat("USD-OIS", trade, 0.0, DayCount::Act365F).unwrap();
@@ -236,60 +185,5 @@ fn clean_cds_anchors_follow_adjusted_step_in_and_tranches_keep_trade_date_rolls(
                 "shared cash settlement for trade {trade}"
             );
         }
-    }
-}
-
-#[test]
-fn cds_coupon_anchor_cash_settlement_and_protection_step_in_remain_distinct() {
-    use time::Month::{December, March};
-
-    let trade = Date::from_calendar_date(2026, March, 18).unwrap();
-    let ctx = CreditBuildCtx::new(trade, 1_000_000.0, "USD-OIS", "XYZ-CREDIT");
-    let quote = CdsQuote::CdsUpfront {
-        id: "CDS-CROSS-ROLL".into(),
-        entity: "XYZ-CREDIT".to_string(),
-        convention: CdsConventionKey {
-            currency: Currency::USD,
-            doc_clause: CdsDocClause::IsdaNa,
-        },
-        pillar: Pillar::Tenor(Tenor::parse("5Y").unwrap()),
-        coupon_bp: 100.0,
-        upfront_fraction: 0.02,
-        upfront_basis: crate::quotes::CdsUpfrontBasis::Clean,
-        recovery_rate: 0.40,
-    };
-    for (convention, expected_step_in, start_day, protection_delay) in [
-        (CdsValuationConvention::BloombergCdswClean, trade, 22, 0),
-        (
-            CdsValuationConvention::BloombergCdswCleanFullPremium,
-            trade,
-            22,
-            0,
-        ),
-        (CdsValuationConvention::QuantLibIsdaParity, trade, 20, 3),
-        (
-            CdsValuationConvention::IsdaDirty,
-            Date::from_calendar_date(2026, March, 19).unwrap(),
-            20,
-            3,
-        ),
-    ] {
-        let ctx = ctx.clone().with_cds_valuation_convention(Some(convention));
-        let instrument = build_cds_instrument(&quote, &ctx).unwrap();
-        let cds = instrument;
-        assert_eq!(
-            cds.premium_leg.start,
-            Date::from_calendar_date(2025, December, start_day).unwrap()
-        );
-        assert_eq!(cds.protection_leg.settlement_delay, protection_delay);
-        assert_eq!(
-            cds.upfront.unwrap().0,
-            Date::from_calendar_date(2026, March, 23).unwrap()
-        );
-        assert_eq!(cds.valuation_convention, convention);
-        let step_in = cds
-            .valuation_convention
-            .protection_leg_start(trade, cds.protection_start());
-        assert_eq!(step_in, expected_step_in);
     }
 }

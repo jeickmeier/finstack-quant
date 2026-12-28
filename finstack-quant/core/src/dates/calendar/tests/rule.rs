@@ -564,7 +564,15 @@ fn span_len2_cross_year() {
         len: 2,
         offset: 0,
     }];
-    let rules = Calendar::new("span2", "span2", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "span2",
+        "span2",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -582,7 +590,15 @@ fn span_len3_cross_year() {
         len: 3,
         offset: 0,
     }];
-    let rules = Calendar::new("span3", "span3", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "span3",
+        "span3",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     let dec31 = Date::from_calendar_date(2024, Month::December, 31).unwrap();
     let jan01 = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -627,7 +643,15 @@ fn rule_slice_as_holiday_calendar() {
         Rule::fixed(Month::January, 1),
         Rule::fixed(Month::December, 25),
     ];
-    let rules = Calendar::new("two", "two", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "two",
+        "two",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     assert!(
         rules
@@ -654,7 +678,15 @@ fn rule_multiple_rules_combine() {
         Rule::fixed(Month::December, 25),
         Rule::EasterOffset(-3),
     ];
-    let rules = Calendar::new("four", "four", false, &RULES, &[(None, None)], &[]);
+    let rules = Calendar::new(
+        "four",
+        "four",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
 
     // New Year
     assert!(
@@ -869,10 +901,12 @@ fn builtin_holiday_tables_match_the_golden_digest() {
             for year in 1970..=2040 {
                 for ordinal in 1..=time::util::days_in_year(year) {
                     let date = Date::from_ordinal_date(year, ordinal).expect("valid ordinal");
-                    let supported = calendar.supported_periods.iter().any(|&(from, through)| {
-                        from.is_none_or(|start| date >= start)
-                            && through.is_none_or(|end| date <= end)
-                    });
+                    let supported = calendar.supported_periods.iter().any(
+                        |&crate::dates::CalendarPeriod { from, through, .. }| {
+                            from.is_none_or(|start| date >= start)
+                                && through.is_none_or(|end| date <= end)
+                        },
+                    );
                     let state = if supported {
                         covered += 1;
                         1 + u64::from(calendar.is_business_day(date).expect("business day"))
@@ -899,15 +933,40 @@ fn builtin_holiday_tables_match_the_golden_digest() {
 #[test]
 fn lunar_tables_stay_inside_declared_windows() {
     use super::rule::CNY_REACH;
-    type LunarTable = (fn(i32) -> Option<Date>, (i64, i64), &'static str);
+    type LunarTable = (
+        fn(i32) -> Option<Date>,
+        core::ops::RangeInclusive<i32>,
+        (i64, i64),
+        &'static str,
+    );
     let tables: [LunarTable; 4] = [
-        (algo::cny_date, CNY_REACH, "cny"),
-        (algo::qing_ming_date, (91, 97), "qing ming"),
-        (algo::dragon_boat_date, (145, 178), "dragon boat"),
-        (algo::mid_autumn_date, (248, 282), "mid-autumn"),
+        (
+            algo::cny_date,
+            algo::CHINESE_NEW_YEAR_YEARS,
+            CNY_REACH,
+            "cny",
+        ),
+        (
+            algo::qing_ming_date,
+            algo::QING_MING_YEARS,
+            (91, 97),
+            "qing ming",
+        ),
+        (
+            algo::dragon_boat_date,
+            algo::DRAGON_BOAT_YEARS,
+            (145, 178),
+            "dragon boat",
+        ),
+        (
+            algo::mid_autumn_date,
+            algo::MID_AUTUMN_YEARS,
+            (248, 282),
+            "mid-autumn",
+        ),
     ];
-    for (lookup, (lo, hi), name) in tables {
-        for year in algo::BASE_YEAR..=algo::END_YEAR {
+    for (lookup, years, (lo, hi), name) in tables {
+        for year in years {
             let date = lookup(year).unwrap_or_else(|| panic!("{name} {year} in table"));
             let offset = i64::from(date.ordinal()) - 1;
             assert!(
@@ -919,9 +978,37 @@ fn lunar_tables_stay_inside_declared_windows() {
 }
 
 #[test]
+fn every_date_table_covers_exactly_its_declared_years() {
+    type Table = (fn(i32) -> Option<Date>, core::ops::RangeInclusive<i32>);
+    let tables: [Table; 8] = [
+        (algo::cny_date, algo::CHINESE_NEW_YEAR_YEARS),
+        (algo::dragon_boat_date, algo::DRAGON_BOAT_YEARS),
+        (algo::mid_autumn_date, algo::MID_AUTUMN_YEARS),
+        (algo::buddhas_birthday_date, algo::BUDDHAS_BIRTHDAY_YEARS),
+        (algo::chung_yeung_date, algo::CHUNG_YEUNG_YEARS),
+        (algo::qing_ming_date, algo::QING_MING_YEARS),
+        (algo::vernal_equinox_jp_date, algo::VERNAL_EQUINOX_JP_YEARS),
+        (
+            algo::autumnal_equinox_jp_date,
+            algo::AUTUMNAL_EQUINOX_JP_YEARS,
+        ),
+    ];
+    for (lookup, years) in tables {
+        assert!(lookup(years.start() - 1).is_none());
+        assert!(lookup(years.end() + 1).is_none());
+        for year in years {
+            assert_eq!(lookup(year).map(|date| date.year()), Some(year));
+        }
+    }
+}
+
+#[test]
 fn missing_lunar_table_years_error_but_irrelevant_neighbours_do_not() {
     let cny = Rule::ChineseNewYear;
-    assert!(cny.materialize_nominal(algo::BASE_YEAR - 1).is_err());
+    assert!(
+        cny.materialize_nominal(algo::CHINESE_NEW_YEAR_YEARS.start() - 1)
+            .is_err()
+    );
     assert!(cny.applies(make_date(1960, 2, 1)).is_err());
     // Early January 1970 cannot be reached by the (missing) 1969 festival.
     assert!(
@@ -1001,7 +1088,15 @@ fn effective_range_gates_the_nominal_year_and_keeps_spillovers() {
 #[test]
 fn reversed_business_day_ranges_are_errors() {
     static RULES: [Rule; 0] = [];
-    let cal = Calendar::new("reversed", "Reversed", false, &RULES, &[(None, None)], &[]);
+    let cal = Calendar::new(
+        "reversed",
+        "Reversed",
+        crate::dates::CalendarPurpose::BankingCentre,
+        false,
+        &RULES,
+        &[crate::dates::CalendarPeriod::UNBOUNDED],
+        &[],
+    );
     let a = make_date(2025, 1, 6);
     let b = make_date(2025, 1, 13);
     assert_eq!(cal.count_business_days(a, a).expect("equal"), 0);

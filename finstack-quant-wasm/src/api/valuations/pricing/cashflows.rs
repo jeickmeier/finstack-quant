@@ -40,9 +40,9 @@ pub fn instrument_cashflows(
 /// Bucket model-priced native cash and default recovery by period and currency.
 ///
 /// @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
-/// @param periods - Ordered, non-overlapping half-open periods containing the payment or recovery interval end date.
+/// @param periods - Ordered, non-overlapping half-open `Period` wire objects with Gregorian ids and their canonical `start`/`end` bounds, containing the payment or recovery interval end date.
 /// @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
-/// @throws Error - Throws a validation error if the envelope or period grid is malformed or a total is out of range.
+/// @throws Error - Throws a validation error if the envelope or period grid is malformed, a period has a fiscal id or non-canonical bounds, or a total is out of range.
 #[wasm_bindgen(js_name = nativePvByPeriod, unchecked_return_type = "generated.cashflows.PeriodAggregation")]
 pub fn native_pv_by_period(
     #[wasm_bindgen(

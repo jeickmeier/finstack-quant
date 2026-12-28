@@ -1,0 +1,124 @@
+{
+  "description": "Primary holiday lists behind japan_public_holidays.csv and hong_kong_general_holidays.csv. Each entry pins the retrieved bytes; normalize_published_holidays.py checks the SHA-256 and rewrites both fixtures.",
+  "sources": [
+    {
+      "fixture": "japan_public_holidays.csv",
+      "format": "cao_csv",
+      "name": "Cabinet Office of Japan, 国民の祝日について: 昭和30年(1955年)から令和9年(2027年)国民の祝日 (CSV, Shift_JIS)",
+      "edition": "1955-2027 list, Last-Modified 2026-02-02T00:30:17Z",
+      "url": "https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv",
+      "retrieved": "2026-12-28",
+      "sha256": "cec37a743c96995cdb9cb52b685c9003634682a9b0e1a640a6b9b96881fe964a"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "legco_pdf",
+      "year": 1999,
+      "name": "Legislative Council Paper CB(2) 66/98-99(01), Holidays (Amendment) Bill 1998, list of the general holidays for 1999",
+      "edition": "Government announcement of 1998-06-26",
+      "url": "https://www.legco.gov.hk/yr98-99/english/bc/bc51/papers/p66e01.pdf",
+      "retrieved": "2026-12-28",
+      "sha256": "63b282c824958c728c36f73d75bd862af5ceaaf294d84a0e5e16503f404596ce"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "gia_press",
+      "year": 2010,
+      "name": "HKSAR Government press release, General holidays for 2010 published",
+      "edition": "Gazetted 2009-04-24",
+      "url": "https://www.info.gov.hk/gia/general/200904/24/P200904230161.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "d7c618ccf2c6fb7061f2afdb7028f1aeed5ee205222ebb9f18710da69774d9dc"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "gia_press",
+      "year": 2012,
+      "name": "HKSAR Government press release, General holidays for 2012 published",
+      "edition": "Gazetted 2011-05-06",
+      "url": "https://www.info.gov.hk/gia/general/201105/06/P201105050099.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "4a64cd5c6f291c47d2c460f67568d932850e07cb39d35b2fb5bd7decb0d9a9f3"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "gia_press",
+      "year": 2013,
+      "name": "HKSAR Government press release, General holidays for 2013 published",
+      "edition": "Gazetted 2012-04-27",
+      "url": "https://www.info.gov.hk/gia/general/201204/27/P201204270212.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "f9ca716a2c84aca15137d4643356b2cf101439629f6904fa31d3bdeba6e77f34"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "gia_press",
+      "year": 2020,
+      "name": "HKSAR Government press release, General holidays for 2020 published",
+      "edition": "Gazetted 2019-05-17",
+      "url": "https://www.info.gov.hk/gia/general/201905/17/P2019050800693.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "3c6335d915bc6bba6397f7cfd0badd2edd7a84f3bd1d5f161b3c24373065fc3d"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2022,
+      "name": "GovHK, General Holidays for 2022",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2022.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "f26633d5bc7ad6f21b2fe316198bebb1febe42d8eb36dd046649aa452464a738"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2023,
+      "name": "GovHK, General Holidays for 2023",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2023.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "561551579e84d0f5254be71dc1f01a797b28530c0d08f86b1348319cd36c73a6"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2024,
+      "name": "GovHK, General Holidays for 2024",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2024.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "4c626175560aaab4e326f7ba2955da88f3e5d9c87ba414b05dbc37099903481b"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2025,
+      "name": "GovHK, General Holidays for 2025",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2025.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "e0e8c0da285d5a98c7287dcc0e1971afde88db8fee0cc4d3d3bd7349d712b3ac"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2026,
+      "name": "GovHK, General Holidays for 2026",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2026.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "60ad98d5e99b687ed6574d6906e15f3a05df3016c897aade345ce6bab16ec49c"
+    },
+    {
+      "fixture": "hong_kong_general_holidays.csv",
+      "format": "govhk_table",
+      "year": 2027,
+      "name": "GovHK, General Holidays for 2027",
+      "edition": "GovHK holiday page as served 2026-12-28",
+      "url": "https://www.gov.hk/en/about/abouthk/holiday/2027.htm",
+      "retrieved": "2026-12-28",
+      "sha256": "8b72700d582f83175de7d7b67801006a80f15598cea5f70cf7f7c576adb755a4"
+    }
+  ]
+}

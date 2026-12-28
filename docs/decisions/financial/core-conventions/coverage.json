@@ -122,7 +122,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Parses financial holiday definitions, applies missing-field defaults/effective wrappers, emits ordered calendars and case-insensitive registry; inspected entire generator.",
-      "sha256": "d6a2924f376833e2ebb02da7b35bb2037e77aa0c0e3ae0e09049b31e7b23060b"
+      "sha256": "9dfa2a475063d2d24cf2649a7e93ca2da372e395cf21d61a62c03ba5abe197bb"
     },
     {
       "path": "finstack-quant/core/src/cashflow/discounting.rs",
@@ -175,7 +175,7 @@
         "CORE-CONVENTIONS-009"
       ],
       "reason": "Gregorian Easter computus, positive/negative nth-weekday arithmetic and lunar/equinox generated-table inclusion.",
-      "sha256": "2824ec300e3c21ea3f476eb3b234707756deeadbe2d9dd6f62074b4211f98f9a"
+      "sha256": "6709a4f933ecb38da09f947e739527079410f883fa150d53e1f2465ea672651f"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/business_days.rs",
@@ -184,7 +184,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Business-day counting/rolling including Nearest tie choice, bounded search, explicit weekends-only fallback and joint-calendar lookup.",
-      "sha256": "e8f7c8e25047935e307f5ab6dd7fb4f07f2399176fb0499d1cd9acd7a0e633d9"
+      "sha256": "26073376cb00d4d491964409b2682d376c3e8e652db7807f9df57d4a0b7d33eb"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/composite.rs",
@@ -193,7 +193,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Closure union/business-day intersection, empty-composite weekends and canonical composite identity.",
-      "sha256": "112ab8b2f87d360e80ce976db56016aaea088c1321700f4b9ba3dde801a828b9"
+      "sha256": "cbb7b739aa699b25d0fdb5814e0376a77fd5d1be5d110bdecd462bfa936a143f"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/jurisdictions.rs",
@@ -241,7 +241,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Dedicated rule tests including independent stored Japan dates and prior-implementation calendar digest; no production implementation.",
-      "sha256": "82936aa398c4364e827483da35f14926672a38db605b4b6edb749dafea9fe82a"
+      "sha256": "7c82f2bcc86796fed343524b274b0ff8f6e14327bf1171e29e1ffa417fdd76b2"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/types.rs",
@@ -251,7 +251,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Calendar business predicate and ignore_weekends holiday-label semantics over the year cache.",
-      "sha256": "3123a647c5f4b2a0ff1bb8e64152a3eb09342ad334d16cca1c2beff4f40f3449"
+      "sha256": "6cc06813cffb7a9a66026afc8953a4886ec47b6b399f94d42400332f2fc43148"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/year_cache.rs",
@@ -261,7 +261,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Holiday and business-day bit materialization for any supported year, single and joint bitset counts and daily-scan fallback when a full year cannot be built, with rule-identity cache key.",
-      "sha256": "dab1a8a604fe6609010ba46adfe47ac872a87a41d739dd8dcc1c2d2158c21194"
+      "sha256": "f43d149686e6d2c2df518ac620c626d3b7cb450919871c9627fbb1b1a259555d"
     },
     {
       "path": "finstack-quant/core/src/dates/date_extensions.rs",
@@ -272,7 +272,7 @@
         "CORE-CONVENTIONS-014"
       ],
       "reason": "Calendar month clamp, calendar/business/weekday stepping, EOM complete-month count and fiscal-year label calculation.",
-      "sha256": "276afb94aed0f42f1be197693210c9d01588daf1db6e436d816fd959da8fff63"
+      "sha256": "b043d63521d00794f490ebcad4714ceb3c27ef46a4e8c0aab95020c61462c3e7"
     },
     {
       "path": "finstack-quant/core/src/dates/daycount/act_act.rs",
@@ -332,7 +332,7 @@
         "CORE-CONVENTIONS-011"
       ],
       "reason": "Pair/currency spot lags, intermediate USD-day rules, final joint settlement, requested-lag overrides and FX tenor EOM selection.",
-      "sha256": "ac2835c064a60d8cea0b5375bcd9dc6967d02a093b3e91bb8625798915a51956"
+      "sha256": "65032b9daac32762a600a61d61db14a8a03041ca4c6da3a9cd777f3ab503f143"
     },
     {
       "path": "finstack-quant/core/src/dates/imm.rs",
@@ -351,7 +351,7 @@
         "CORE-CONVENTIONS-007"
       ],
       "reason": "365-day approximate-year constant, date validation, ISO parsing and epoch conversion plus reexports; material shared time constant prevents support-only classification.",
-      "sha256": "01c7bc98cc7e4ae078889e81b5a94c862faeabe08c7a2dc16a29f9b0962147cd"
+      "sha256": "e8cba403c97169d98a9556a8ef0c42951185ea39b87f9a7fa6027f19a5c10b2b"
     },
     {
       "path": "finstack-quant/core/src/dates/periods/calendar.rs",
@@ -360,7 +360,7 @@
         "CORE-CONVENTIONS-014"
       ],
       "reason": "Gregorian/ISO/fiscal half-open bounds, clamped monthly grids, partial fiscal week, actual/forecast flags and bounded range generation.",
-      "sha256": "b3184a33a66b33f4f7adb12b1e3768c5724619e1f97249d4bf8f77b6cc7e7015"
+      "sha256": "26de6347056cd3c8c90fc1937a9d72423725c60e36381988e37631423042083b"
     },
     {
       "path": "finstack-quant/core/src/dates/periods/ltm.rs",
@@ -369,7 +369,7 @@
         "CORE-CONVENTIONS-014"
       ],
       "reason": "Fixed-count non-daily LTM slots versus twelve-month daily grid selection and leading-coverage missingness.",
-      "sha256": "038a5fd005abb50c3f8466a5138bd3480e0f5fdcf3947a9e66c9c9160189a292"
+      "sha256": "201058c2d8ea3da28e18d8a3254707af2e8efcea6bef9333c4e1a844fd3d785d"
     },
     {
       "path": "finstack-quant/core/src/dates/periods/mod.rs",
@@ -461,7 +461,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Actual generated CNY table and shared checked table-date lookup; full generated-source consistency checked against maintained CSV.",
-      "sha256": "5ae5fa1811f0c9d5981726c4c62b912ac75d6bd1c49e71caf709b58fe4d35d93"
+      "sha256": "46d57d8bd18dac749b7265fc5353fe60c21425edb805d3c5433d3ba194ebeb55"
     },
     {
       "path": "finstack-quant/core/src/generated/currency_generated.rs",
@@ -480,7 +480,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Actual generated seven festival/equinox tables and bounded lookup wrappers; all generated tables checked against maintained CSVs.",
-      "sha256": "0eba3d1340253c299088faaab395bddbab8387a870844cebe646ae209606abda"
+      "sha256": "373ae085647093d28840d0a272a7f9889e58b9c1515b752b202d6e3adbda9da7"
     },
     {
       "path": "finstack-quant/core/src/generated/sifma_settlements_generated.rs",

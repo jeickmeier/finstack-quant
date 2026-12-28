@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from finstack_quant.core.dates import DayCount, DayCountContext, HolidayCalendar, add_business_days
+from finstack_quant.core.dates import DayCount, DayCountContext, HolidayCalendar, add_business_days, adjust
 from finstack_quant.core.market_data import DiscountCurve, InflationCurve, PriceCurve
 from finstack_quant.portfolio import mwr_xirr
 
@@ -131,7 +131,8 @@ def test_calendar_history_and_exact_coverage() -> None:
     bse = HolidayCalendar("bse")
     assert bse.metadata is not None
     assert bse.metadata.supported_periods == bse.supported_periods
-    assert bse.supported_periods[0] == ("2005-07-27", "2005-07-29")
+    assert bse.supported_periods[3] == ("2015-01-01", "2026-12-31", "published")
+    assert bse.metadata.purpose == "exchange_trading"
     with pytest.raises(ValueError, match="2005-07-30"):
         bse.count_business_days("2005-07-29", "2008-11-27")
 
@@ -139,6 +140,22 @@ def test_calendar_history_and_exact_coverage() -> None:
     assert joint.supported_periods[0][0] == "1990-12-19"
     with pytest.raises(ValueError, match="1990-12-18"):
         joint.is_business_day("1990-12-18")
+
+    assert HolidayCalendar("jpto").supported_periods[-1] == ("2028-01-01", "2150-12-31", "projected")
+    assert HolidayCalendar("auce").metadata.sources[0].keys() == {"name", "url", "edition", "retrieved", "sha256"}
+
+
+def test_holiday_label_calendar_cannot_roll_settle_or_join() -> None:
+    nerc = HolidayCalendar("nerc")
+    assert nerc.metadata is not None
+    assert nerc.metadata.purpose == "holiday_labels"
+    assert nerc.is_holiday("2026-12-25")
+    with pytest.raises(ValueError, match="holiday labels"):
+        adjust("2026-07-04", "following", nerc)
+    with pytest.raises(ValueError, match="holiday labels"):
+        add_business_days("2026-07-02", 1, nerc)
+    with pytest.raises(ValueError, match="holiday labels"):
+        HolidayCalendar("nerc+usny")
 
 
 @pytest.mark.parametrize("code", ["hkex", "hkhk"])

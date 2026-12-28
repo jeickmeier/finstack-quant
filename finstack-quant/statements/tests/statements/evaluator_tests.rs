@@ -1412,7 +1412,7 @@ fn test_forecast_without_a_base_is_unavailable() {
     let result = Evaluator::new().evaluate(&model).unwrap();
 
     // No start level and no preceding slot: the forecast has no base.
-    let period = *model.periods.last().map(|period| &period.id).unwrap();
+    let period = model.periods.last().map(|period| period.get_id()).unwrap();
     let cell = result.get_cell("revenue", &period).unwrap();
     assert_eq!(
         cell.reason,

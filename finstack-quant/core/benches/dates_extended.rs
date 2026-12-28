@@ -558,7 +558,7 @@ fn bench_period_ops(c: &mut Criterion) {
     group.bench_function("build_periods_quarterly_5y", |b| {
         let plan = build_periods("2021Q1..2025Q4", Some("2024Q4")).expect("5y quarterly");
         assert_eq!(plan.len(), 20);
-        assert!(plan[15].is_actual && !plan[16].is_actual);
+        assert!(plan[15].is_actual() && !plan[16].is_actual());
         drop(plan);
         b.iter(|| {
             black_box(
@@ -571,7 +571,7 @@ fn bench_period_ops(c: &mut Criterion) {
     group.bench_function("build_periods_monthly_10y", |b| {
         let plan = build_periods("2016M01..2025M12", Some("2024M12")).expect("10y monthly");
         assert_eq!(plan.len(), 120);
-        assert!(plan[107].is_actual && !plan[108].is_actual);
+        assert!(plan[107].is_actual() && !plan[108].is_actual());
         drop(plan);
         b.iter(|| {
             black_box(

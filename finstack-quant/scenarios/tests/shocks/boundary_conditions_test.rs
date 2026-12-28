@@ -314,7 +314,7 @@ fn test_statement_shock_negative_percent() {
 
     let mut values = IndexMap::new();
     for period in &periods {
-        values.insert(period.id, AmountOrScalar::Scalar(100.0));
+        values.insert(period.get_id(), AmountOrScalar::Scalar(100.0));
     }
 
     model.nodes.insert(
@@ -415,7 +415,7 @@ fn test_statement_assign_extreme_value() {
 
     let mut values = IndexMap::new();
     for period in &periods {
-        values.insert(period.id, AmountOrScalar::Scalar(100.0));
+        values.insert(period.get_id(), AmountOrScalar::Scalar(100.0));
     }
 
     model.nodes.insert(

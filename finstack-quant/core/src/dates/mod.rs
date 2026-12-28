@@ -115,8 +115,8 @@ pub use volatility_clock::VolatilityClock;
 pub use calendar::business_days::WEEKENDS_ONLY_ID;
 pub use calendar::business_days::canonical_calendar_id;
 pub use calendar::business_days::{
-    BusinessDayConvention, CalendarMetadata, CalendarPeriod, HolidayCalendar, adjust,
-    available_calendars, calendar_by_id_strict,
+    BusinessDayConvention, CalendarMetadata, CalendarPeriod, CalendarPurpose, CalendarSource,
+    CoverageBasis, HolidayCalendar, adjust, available_calendars, calendar_by_id_strict,
 };
 pub use calendar::calendars_generated::WEEKENDS_ONLY;
 

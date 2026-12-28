@@ -1,7 +1,16 @@
 {
   "id": "sifma",
   "name": "SIFMA U.S. Bond Market Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
+  "sources": [
+    { "name": "SIFMA, Holiday Recommendations 1996 - 2019", "url": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf", "edition": "December 2018", "retrieved": "2026-12-28", "sha256": "b180ccbc97d74a282b7f5f7aaa97929d7eff6f8dc3c64721b7d26577bbc150b9" },
+    { "name": "SIFMA, U.S. Holiday Archive", "url": "https://www.sifma.org/resources/guides-playbooks/us-holiday-archive", "edition": "U.S. Holiday Archive, 2015-2025 recommendations", "retrieved": "2026-12-28", "sha256": "3d9e6f1719110b7206f2be6579d2c0052dfc4ac2b23debd95837c30f5f5353cf" },
+    { "name": "SIFMA, Holiday Schedule (U.S. Holiday Recommendations)", "url": "https://www.sifma.org/resources/general/holiday-schedule", "edition": "U.S. Holiday Recommendations 2026, 2027 and 2028", "retrieved": "2026-12-28", "sha256": "e7451e19bc6ec660bdc21d02db4ff7d33618fcfeda3ef725b2cac42c37d2ebbf" },
+    { "name": "SIFMA press release, SIFMA Recommends Early Market Close on April 3 for Trading of US Dollar-Denominated Fixed-Income Securities in the US in Observance of the Good Friday Holiday", "url": "https://www.sifma.org/news/press-releases/sifma-recommends-early-market-close-on-april-3-for-trading-of-us-dollar-denominated-fixed-income-securities-in-the-us-in-observance-of-the-good-friday-holiday", "edition": "March 9, 2015", "retrieved": "2026-12-28", "sha256": "87bdb89e52ae2f54bc78f8f94bc2e380dbe7ea1a4153bbd2bcaad8d079d1bd84" },
+    { "name": "SIFMA press release, SIFMA Recommends Full Market Close Wednesday December 5 In Honor of Former President George H. W. Bush", "url": "https://www.sifma.org/news/press-releases/sifma-recommends-full-market-close-wednesday-december-5-in-honor-of-former-president-george-h-w-bush", "edition": "December 1, 2018", "retrieved": "2026-12-28", "sha256": "8c9fe531eaf1da6f190a44d08b198c08897c72c49ad00e599c3c4f8757a3e651" },
+    { "name": "SIFMA press release, SIFMA Recommends an Early Market Close on March 28 and a Full Market Close on March 29 in the U.S. in Observance of Good Friday", "url": "https://www.sifma.org/news/press-releases/sifma-recommends-an-early-market-close-on-march-28-and-a-full-market-close-on-march-29-in-the-u-s-in-observance-of-good-friday-2024", "edition": "March 14, 2024", "retrieved": "2026-12-28", "sha256": "dc575659e75a3e0b6cdd36b84a3f23e914194e60bcfa0127e45710bbcc805249" }
+  ],
   "rules": [
     { "type": "fixed", "name": "New Year's Day", "month": "january", "day": 1, "observed": "mon_if_sun" },
     { "type": "fixed", "name": "Juneteenth National Independence Day", "month": "june", "day": 19, "observed": "fri_if_sat_mon_if_sun", "from_year": 2022 },
@@ -16,9 +25,10 @@
     { "type": "nth_weekday", "name": "Columbus Day", "n": 2, "weekday": "monday", "month": "october" },
     { "type": "fixed", "name": "Veterans Day", "month": "november", "day": 11, "observed": "mon_if_sun" }
   ],
-  "notes": "U.S. full-day bond trading recommendations. Reconciled SIFMA and predecessor annual schedules for 1996–2027 with amendments. September 11, 2001, January 2, 2007, October 29, 2012 and January 9, 2025 had trading before an early close. No recommendation is inferred outside the archive. https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf and https://www.sifma.org/resources/guides-playbooks/us-holiday-archive and https://www.sifma.org/resources/general/holiday-schedule and https://www.sifma.org/resources/guides-playbooks/unscheduled-close-market-matrix",
+  "notes": "U.S. full-day bond trading recommendations. 2015-2027 are published: every closure and Good Friday early session in those years is confirmed by the pinned SIFMA holiday archive, holiday schedule, historical recommendations and press releases. 1996-2014 rely on the holiday rules plus dated exceptions. Good Friday sessions with a scheduled employment release (2015, 2021, 2023, 2026) were early closes, not full closes. September 11, 2001, January 2, 2007, October 29, 2012 and January 9, 2025 had trading before an early close.",
   "supported_periods": [
-    { "from": "1996-01-01", "through": "2027-12-31" }
+    { "from": "1996-01-01", "through": "2014-12-31", "basis": "recurring_rule" },
+    { "from": "2015-01-01", "through": "2027-12-31", "basis": "published" }
   ],
   "exceptions": [
     { "date": "1999-04-02", "status": "open", "reason": "Good Friday early-close session", "source": "https://www.sifma.org/wp-content/uploads/2017/08/Misc-US-Historical-Holiday-Market-Recommendations-SIFMA.pdf" },

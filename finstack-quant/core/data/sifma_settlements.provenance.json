@@ -1,0 +1,23 @@
+{
+  "data": "sifma_settlements.csv",
+  "authority": "SIFMA (Securities Industry and Financial Markets Association), MBS Notification and Settlement Dates",
+  "selection": "Settlement rows only (record CORE-CONVENTIONS-010 #3): each class_a..class_d cell is the day of month of the published Settlement date for Class A..D, copied unchanged. Notification rows are not maintained. A blank cell is a month the maintained data does not carry; it does not mean SIFMA published no date.",
+  "sources": [
+    {
+      "name": "SIFMA Settlement Dates Calendar 2026-2027, sheet '2024 onward readable format'",
+      "page": "https://www.sifma.org/resources/general/mbs-notification-and-settlement-dates",
+      "url": "https://www.sifma.org/wp-content/uploads/2024/08/SIFMASettlementDatesCalendar-2026-2027.xlsx",
+      "edition": "workbook modified 2026-01-29 (HTTP Last-Modified 2026-12-09); publishes 2024-01 to 2027-12 for every class",
+      "retrieved": "2026-12-28",
+      "sha256": "17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702",
+      "transcription": "finstack-quant/core/tests/golden/data/sifma_settlement_source.json"
+    }
+  ],
+  "coverage": {
+    "a": {"first": "2025-01", "last": "2027-12"},
+    "b": {"first": "2026-01", "last": "2027-12"},
+    "c": {"first": "2026-01", "last": "2027-12"},
+    "d": {"first": "2026-01", "last": "2027-12"}
+  },
+  "gaps": "Each class is maintained without gaps from its first to its last month. The pinned edition also publishes 2024-01 to 2024-12 for every class and 2025-01 to 2025-12 for Classes B, C and D; those cells are not maintained."
+}

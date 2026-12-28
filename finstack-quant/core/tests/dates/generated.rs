@@ -183,11 +183,17 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
     let fixture = tempfile::tempdir().unwrap();
     let source = fixture.path().join("market.json");
     let output = fixture.path().join("generated.rs");
-    let row = json!({ "date": "2024-01-02", "status": "open", "reason": "Market notice", "source": "Venue archive" });
-    let period = json!({ "from": "2024-01-01", "through": "2024-01-31" });
+    let row = json!({ "date": "2024-01-02", "status": "open", "reason": "Market notice", "source": "Venue notice https://venue.example/notice-2024.pdf" });
+    let pinned = json!({
+        "name": "Venue notice", "url": "https://venue.example/notice-2024.pdf",
+        "edition": "2024 trading calendar", "retrieved": "2026-12-27",
+        "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    });
+    let period = json!({ "from": "2024-01-01", "through": "2024-01-31", "basis": "published" });
     let definition = json!({
-        "id": "market", "name": "Market", "ignore_weekends": false, "rules": [],
-        "supported_periods": [period], "exceptions": [row]
+        "id": "market", "name": "Market", "purpose": "exchange_trading",
+        "ignore_weekends": false, "rules": [],
+        "supported_periods": [period], "exceptions": [row], "sources": [pinned]
     });
     let generate = |patch: serde_json::Value| {
         let mut market = definition.clone();
@@ -199,6 +205,12 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
     };
     generate(json!({})).unwrap();
     generate(json!({"supported_periods": [], "exceptions": []})).unwrap();
+    generate(json!({
+        "supported_periods": [{ "from": "2024-01-01", "through": "2024-01-31", "basis": "secondary" }],
+        "exceptions": [{ "date": "2024-01-02", "status": "open", "reason": "Market notice", "source": "Venue archive" }],
+        "sources": []
+    }))
+    .unwrap();
     for patch in [
         json!({"rules": [{"type": "exact_date", "year": 2024, "month": "january", "day": 2}]}),
         json!({"supported_periods": null}),
@@ -206,7 +218,16 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
         json!({"supported_periods": [{"from": "2024-01-31", "through": "2024-01-01"}]}),
         json!({"supported_periods": [period, period]}),
         json!({"supported_periods": []}),
+        json!({"supported_periods": [{"from": "2024-01-01", "through": "2024-01-31"}]}),
+        json!({"supported_periods": [{"from": "2024-01-01", "through": "2024-01-31", "basis": "estimated"}]}),
+        json!({"purpose": null}),
+        json!({"purpose": "trading"}),
+        json!({"purpose": "date_convention"}),
         json!({"exceptions": [row, row]}),
+        json!({"sources": []}),
+        json!({"sources": [{"name": "Venue notice", "url": "http://venue.example/notice-2024.pdf", "edition": "2024", "retrieved": "2026-12-27", "sha256": pinned["sha256"]}]}),
+        json!({"sources": [{"name": "Venue notice", "url": pinned["url"], "edition": "2024", "retrieved": "27/12/2026", "sha256": pinned["sha256"]}]}),
+        json!({"sources": [{"name": "Venue notice", "url": pinned["url"], "edition": "2024", "retrieved": "2026-12-27", "sha256": "ABC"}]}),
     ] {
         assert!(generate(patch.clone()).is_err(), "{patch}");
     }
@@ -215,6 +236,7 @@ fn calendar_generator_requires_unambiguous_sourced_exceptions_and_exact_coverage
         ("date", "+2024-01-02"),
         ("date", "2024-02-01"),
         ("source", " "),
+        ("source", "Venue archive"),
         ("reason", ""),
         ("status", "half_day"),
     ] {

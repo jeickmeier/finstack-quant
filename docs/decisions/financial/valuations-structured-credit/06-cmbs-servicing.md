@@ -137,6 +137,13 @@ Reference context: [fixed-income context](../../../REFERENCES.md#fabozzi-fixed-i
 
 Existing tests locate 30%/24-month extension, fixed-rate replacement, lost-coupon premiums, curve-discounting, fee timing and floors; external deal/vendor accuracy evidence remains open.
 
+## Month-count measure, 2026-12-28
+
+This record selects the [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions) completed-month count for the month counts it owns: the greatest `k` for which the start date plus `k` months, computed from the original start, does not pass the end date. A reversed range is an error, never a zero. The selection covers:
+
+- The loan age at valuation (`metrics/deal_specific/cmbs.rs`).
+- The remaining months to loan maturity for the IO and amortization tests (`metrics/deal_specific/cmbs.rs`).
+
 ## Follow-up tracking
 
 Implementation reconciliation and validation work are tracked in

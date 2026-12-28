@@ -40,7 +40,7 @@ impl Check for EffectiveTaxRateCheck {
         let (lo, hi) = self.expected_range;
 
         for period_spec in context.periods() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
 
             let Some(tax) = crate::analysis::checks::required(
                 context,

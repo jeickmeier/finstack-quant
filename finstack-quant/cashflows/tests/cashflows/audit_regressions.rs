@@ -2156,16 +2156,18 @@ mod slice6_regressions {
             cf::aggregation::cash_total(&flows, Currency::USD).expect("checked total");
         assert_eq!(checked_total.amount_decimal(), dec!(300.00));
 
-        let periods = vec![Period {
-            id: PeriodId::annual(2025).expect("valid period"),
-            start: date("2025-01-01"),
-            end: date("2026-01-01"),
-            is_actual: true,
-        }];
+        let periods = vec![
+            Period::new(
+                PeriodId::annual(2025).expect("valid period"),
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                true,
+            )
+            .expect("canonical period"),
+        ];
         let by_period =
             cf::aggregation::aggregate_by_period(&flows, &periods).expect("period rollup");
         assert_eq!(
-            by_period[&periods[0].id][&Currency::USD].amount_decimal(),
+            by_period[&periods[0].get_id()][&Currency::USD].amount_decimal(),
             dec!(300.00)
         );
     }

@@ -3,7 +3,7 @@
 **Status:** Complete for the implementation changes below; the owning remainders
 still contain implementation and qualification work.
 
-- [Core conventions remainder](../todo/CORE-CONVENTIONS-REMAINDER.md), item 1:
+- [Core conventions remainder](CORE-CONVENTIONS-REMAINDER.md), item 1:
   `53b0385d69` removed `Tenor::from_years` from the
   [Rust tenor API](../../../finstack-quant/core/src/dates/tenor.rs); the
   current Python and WASM surfaces do not expose it. This does not certify

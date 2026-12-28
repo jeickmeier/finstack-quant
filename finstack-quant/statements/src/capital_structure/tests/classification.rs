@@ -164,32 +164,12 @@ fn distress_rows_are_dated_and_signed_for_the_company() {
     assert_eq!(hedge[0].amount, usd(7.0));
 }
 
-/// A period is validated before any schedule is read, and a borrowing
-/// schedule cannot arrive in an unstated or company perspective.
+/// A borrowing schedule cannot arrive in an unstated or company perspective.
 #[test]
-fn periods_and_perspectives_are_admitted_before_schedules_are_read() {
+fn perspectives_are_admitted_before_schedules_are_read() {
     use crate::capital_structure::{SchedulePerspective, SuppliedSchedule};
     let instrument = debt(vec![]);
-    let mut reversed = months("2025M2..2025M2").remove(0);
-    std::mem::swap(&mut reversed.start, &mut reversed.end);
-    let mut empty = months("2025M2..2025M2").remove(0);
-    empty.end = empty.start;
     let market = MarketContext::new();
-    for period in [&reversed, &empty] {
-        let error = calculate_period_flows(
-            &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
-                .expect("valid bond"),
-            period,
-            usd(100.0),
-            &market,
-            date!(2025 - 01 - 01),
-            Some(crate::capital_structure::SuppliedSchedule::holder(
-                &instrument,
-            )),
-        )
-        .expect_err("invalid period");
-        assert!(error.to_string().contains("empty or reversed"), "{error}");
-    }
     let period = months("2025M2..2025M2").remove(0);
     let error = calculate_period_flows(
         &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()

@@ -62,38 +62,30 @@ records document independent calculations and pending runtime qualification.
 ## Month counts at structured-credit sites
 
 [CORE-CONVENTIONS-007 #4](../core-conventions/007-tenor-date-arithmetic.md#accepted-decision-tenor-and-date-arithmetic-conventions)
-redefined the core `months_until` as completed months from the original
-anchor and made a reversed range an error. Per owner resolution O13, the
-structured-credit sites below do not adopt that measure automatically. Each
-site's meaning is stated here; every site currently uses the named site-local
-`ClampedMonths::clamped_months_until` (`structured_credit/utils/months.rs`),
-which keeps the pre-007 count: `(Y₂-Y₁)·12 + (M₂-M₁)`, minus one when the
-start day exceeds the end day unless both are month-ends, and zero for a
-reversed range. No accepted structured-credit record selects a measure for
-any of these meanings, so none has been migrated.
+defines the core `months_until` as completed months from the original anchor,
+with a reversed range an error. On 2026-12-28 each owning record selected that
+measure for the sites that count months between two dates; each calls
+`months_until` and propagates its errors. The simulation's exposure seasoning is
+a different, schedule-aligned model-month age (`model_age`) owned by
+[03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28).
 
-| Site | Meaning | Measure needed (unsettled) |
-| --- | --- | --- |
-| `metrics/deal_specific/cmbs.rs` (age) | Loan seasoning: age of the loan at valuation | [Accepted regular service from the qualified loan schedule](06-cmbs-servicing.md#accepted-decision-for-cmbs-balloon-and-servicing) |
-| `metrics/deal_specific/cmbs.rs` (remaining term) | Remaining months to loan maturity for IO/amortization tests | Contractual remaining payment count from the loan schedule |
-| `metrics/risk/oas.rs` (horizon) | Length of the monthly OAS rate path (plus a 12-month buffer) | Simulation grid length (17) |
-| `metrics/risk/oas.rs` (index) | Monthly OU-path index of a cashflow date | Simulation month index on the OAS grid (17) |
-| `pricing/simulation_engine/orchestration.rs` | Pool seasoning at a redemption date (closing seasoning plus months since closing) | Seasoning convention used for liquidation value (14) |
-| `pricing/simulation_engine/pool_flow_source.rs` (seasoning) | Per-asset seasoning at a payment date for prepayment/default ramps | Seasoning convention of the collateral projection (03) |
-| `pricing/simulation_engine/pool_flow_source.rs` (index) | Rate-shift path index of a payment date | Simulation month index (15) |
-| `pricing/simulation_engine/pool_flows.rs` (age) | Per-asset age at the period start for ramp curves | Seasoning convention of the collateral projection (03) |
-| `pricing/simulation_engine/pool_flows.rs` (remaining term) | Remaining amortization months to asset maturity | Contractual remaining payment count (13) |
-| `pricing/simulation_engine/simulate_period/mod.rs` | Deal seasoning at a payment date for ramp entry | Seasoning convention of the collateral projection (03) |
-| `pricing/simulation_engine/simulate_period/period_waterfall.rs` | Months since closing for shifting-interest lock-out schedules | Contractual lock-out schedule definition (13) |
-| `pricing/stochastic/pricer/engine.rs` (test) | Scenario-tree depth in months | Simulation grid length (15) |
-| `types/instrument.rs` | Asset original term from origination to maturity | Contractual original term |
-| `types/pool.rs` (bound) | Largest representable seasoning from the earliest supported date | A domain bound; either measure suffices |
-| `types/pool.rs` (age) | Balance-weighted pool age at a date | [Accepted completed-month pool age](02-pool-normalization-and-statistics.md#accepted-decision-for-collateral-normalization-and-pool-statistics) |
-| `types/pricing_methods.rs` | Scenario-tree depth from valuation to maturity | Simulation grid length (15) |
-
-These are the open "state the meaning" items of the core-conventions follow-up
-for record 007; each moves to its measure only when the owning record selects
-it.
+| Site | Meaning | Measure | Owning record |
+| --- | --- | --- | --- |
+| `metrics/deal_specific/cmbs.rs` (age) | Loan seasoning: age of the loan at valuation | 007 completed months | [06](06-cmbs-servicing.md#month-count-measure-2026-12-28) |
+| `metrics/deal_specific/cmbs.rs` (remaining term) | Remaining months to loan maturity for IO/amortization tests | 007 completed months | [06](06-cmbs-servicing.md#month-count-measure-2026-12-28) |
+| `metrics/risk/oas.rs` (horizon) | Length of the monthly OAS rate path (plus a 12-month buffer) | 007 completed months | [17](17-oas-scenarios.md#month-count-measure-2026-12-28) |
+| `metrics/risk/oas.rs` (index) | Monthly OU-path index of a cashflow date | 007 completed months | [17](17-oas-scenarios.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/orchestration.rs` | Pool seasoning at a redemption date (closing seasoning plus months since closing) | Closing completed-month age plus model-month age | [14](14-loss-recognition-and-terminal-cash.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/pool_flow_source.rs` (seasoning) | Per-asset seasoning at a payment date for prepayment/default ramps | Model-month age | [03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/pool_flow_source.rs` (index) | Rate-shift path index of a payment date | 007 completed months | [15](15-stochastic-waterfall.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/pool_flows.rs` (age) | Per-asset age at the period start for the remaining schedule and IO window | 007 completed months | [03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/pool_flows.rs` (remaining term) | Remaining amortization months to asset maturity | 007 completed months | [13](13-principal-regimes-and-amortization.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/simulate_period/step.rs` | Deal seasoning at a payment date for ramp entry | Model-month age | [03](03-statistical-collateral-projection.md#month-count-measure-2026-12-28) |
+| `pricing/simulation_engine/simulate_period/period_waterfall.rs` | Months since closing for shifting-interest lock-out schedules | Model-month age | [13](13-principal-regimes-and-amortization.md#month-count-measure-2026-12-28) |
+| `types/instrument.rs` | Asset original term from origination to maturity | 007 completed months | [08](08-instrument-collateral.md#month-count-measure-2026-12-28) |
+| `types/pool/asset_pool.rs` (bound) | Largest representable seasoning from the earliest supported date | 007 completed months | [02](02-pool-normalization-and-statistics.md#month-count-measure-2026-12-28) |
+| `types/pool/analytics.rs` (age) | Balance-weighted pool age at a date | 007 completed months | [02](02-pool-normalization-and-statistics.md#month-count-measure-2026-12-28) |
+| `types/pricing_methods.rs` | Scenario-tree depth from valuation to maturity | 007 completed months | [15](15-stochastic-waterfall.md#month-count-measure-2026-12-28) |
 
 ## Follow-up tracking
 

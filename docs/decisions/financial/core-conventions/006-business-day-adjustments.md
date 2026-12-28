@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete rolling/joint-calendar package, 2026-11-07**.
 - Implementation status: **Partly reconciled 2026-11-08**: no default convention (enum, cashflow/statements wire forms, host tenor rolls), strict joint-ID parsing, year+month Modified comparison and uncapped minimal searches (2026-11-09) landed; resolver fallbacks and composite coverage remain, scoped to `dates/calendar/{business_days,composite}.rs` and business-day methods in `date_extensions.rs`.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent toy-calendar/date checks passed; production calendar tests were not executed for this review.
+- Validation status: **Independently qualified 2026-12-28** for rolls, offsets, counts, ties, long and month-long closures, joint calendars and frozen restoration against QuantLib 1.44.1 (214 cases); date-range ends, missing data and joint-ID parsing rest on production boundary tests. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -210,6 +210,36 @@ All six conventions and explicit weekends-only/joint IDs are supported. Alternat
 [Adjustment and registry](../../../../finstack-quant/core/src/dates/calendar/business_days.rs), [joint behavior](../../../../finstack-quant/core/src/dates/calendar/composite.rs), [day stepping](../../../../finstack-quant/core/src/dates/date_extensions.rs). Inline tests `modified_following_is_evaluated_on_the_union_calendar`, `canonical_id_normalizes_union_members`, and `test_add_business_days_error_on_all_holidays` exercise dispatch/failure. [Schedule test](../../../../finstack-quant/core/tests/dates/schedule.rs) `nearest_payment_tie_rolls_following` verifies a concrete tie. These are deterministic boundary examples/invariants, not proof that every caller selected the correct legal calendars. [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) is the conventions reference.
 
 Calendar completeness limits whether a rolled date can be treated as a certified settlement date.
+
+## Independent qualification, 2026-12-28
+
+The [business-day runner](../../../../finstack-quant/core/tests/golden/business_day_quantlib_tests.rs) runs the 214 cases of [`business_day_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/business_day_quantlib.json) through the public `adjust`, `DateExt::add_business_days`, `DateExt::add_weekdays` and `HolidayCalendar::count_business_days`. [`generate_business_day_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_business_day_quantlib.py) produced every expected value with QuantLib 1.44.1. Each case names one of three calendar kinds:
+
+- a registered calendar that [`calendar_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/calendar_quantlib.json) pins to QuantLib (`target2`, `gblo`, `usny`, `nyse`, `weekends_only`);
+- a `JoinHolidays` joint (`gblo+target2`, `gblo+nyse`);
+- a custom calendar closing weekends and listed ranges, paired with a QuantLib `BespokeCalendar`.
+
+All cases pass against unchanged production code; nothing was excluded.
+
+Qualified for this record:
+
+- **Six conventions.** There are 168 `adjust` cases across registered, joint and custom calendars, covering weekends, holidays and month ends in both directions.
+- **Ties.** Six cases use a custom calendar whose only closure is Wednesday 2025-01-08. Nearest returns Thursday, following on the tie, as QuantLib does.
+- **Long and month-long closures.** A closure from 2025-01-01 to 2025-04-30 gives 30 rolls, 4 offsets and 2 counts; Following reaches May 1 with no 100-day failure. A fully closed June 2025 gives 18 rolls and 1 count: ModifiedFollowing from any June date returns May 30, and ModifiedPreceding returns July 1. A closure from 2025-12-29 to 2026-01-02 gives 12 rolls whose modified searches reverse at the December–January month change. QuantLib compares months only, so the year-and-month comparison itself rests on the production test `modified_following_compares_year_and_month_across_a_year_end`.
+- **Offsets.** There are 21 signed `add_business_days` cases, including ±250 and ±2520 on `target2`, closed starts, joints, and starts inside the long closure. There are 11 `add_weekdays` cases from weekend starts, across a holiday that is ignored, ±1000, and both QuantLib range ends.
+- **Counts.** There are 14 half-open `[start, end)` counts: equal dates, weekend endpoints, whole years, 2000–2050 on `target2`, 2001–2030 on `usny`, joints, inside a closure, and 1901–2199 on `weekends_only`. Each count runs through the calendar's own count (the cache, for built-ins) and through a wrapper exposing only the predicates, which forces the trait's day-by-day scan.
+- **Joint calendars and frozen restoration.** There are 57 joint cases. Every registered or joint case runs again on the calendar restored from a `DayCountContextState` JSON snapshot of its identifier.
+- **Date extremes.** Rolls, offsets and counts at QuantLib's 1901 and 2199 range ends are covered by QuantLib cases. Failure at the engine's range end is covered by the production boundary test `all_conventions_fail_only_at_the_date_range_end_with_original_date` in the [closure tests](../../../../finstack-quant/core/src/dates/calendar/tests/closures.rs), because QuantLib cannot represent those dates.
+- **Missing data.** QuantLib has no notion of missing calendar data. Production boundary tests cover it instead:
+  - `nearest_propagates_missing_data_on_a_needed_date` and `nearest_stops_once_the_following_tie_is_proved` (the two Nearest rows of the boundary table);
+  - `unadjusted_does_not_classify_the_date`;
+  - `modified_following_does_not_classify_the_next_month`;
+  - the new `closed_member_does_not_hide_an_uncovered_member_in_either_order` in [composite.rs](../../../../finstack-quant/core/src/dates/calendar/composite.rs): a joint whose member is closed while another member has no data errors in both member orders.
+- **Joint-ID parsing.** QuantLib has no identifier syntax. The production tests `joint_calendar_ids_reject_empty_members` and `canonical_id_normalizes_union_members` in [business_days.rs](../../../../finstack-quant/core/src/dates/calendar/business_days.rs) check every row of the boundary table: `+nyse`, `nyse+`, `nyse++gblo` and `nyse+ +gblo` are rejected, and `GBLO + nyse` canonicalizes to `gblo+nyse`.
+
+Remains open:
+
+- **Product-level instrument defaults.** Removing defaults such as valuations' `bdc_modified_following` belongs to each product and is not part of this qualification.
 
 ## Follow-up tracking
 

@@ -99,7 +99,7 @@ impl Check for NonFiniteCheck {
                     .model
                     .periods
                     .iter()
-                    .any(|period| period.id == *period_id)
+                    .any(|period| period.get_id() == *period_id)
                 {
                     return Err(crate::Error::invalid_input(format!(
                         "{}: node '{node}' has a cell in {period_id}, which is not a period of \

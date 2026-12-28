@@ -333,13 +333,14 @@ fn daily_credit_windows_use_calendar_years_including_leap_days() {
         let mut rows = Vec::new();
         for ordinal in 1..=days {
             let period = PeriodId::day(year, ordinal).expect("day");
-            let (start, end) = period.bounds().expect("bounds");
-            rows.push(finstack_quant_core::dates::Period {
-                id: period,
-                start,
-                end,
-                is_actual: true,
-            });
+            rows.push(
+                finstack_quant_core::dates::Period::new(
+                    period,
+                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                    true,
+                )
+                .expect("canonical period"),
+            );
             results.set_scalar("ebitda", period, 1.0).expect("finite");
         }
         results.periods = Some(
@@ -389,12 +390,14 @@ fn business_day_credit_window_is_not_a_complete_daily_year() {
     while date <= last {
         if date.weekday().number_days_from_monday() < 5 {
             let id = PeriodId::from_date(date, PeriodKind::Daily, None).expect("day");
-            rows.push(finstack_quant_core::dates::Period {
-                id,
-                start: date,
-                end: date.next_day().expect("next day"),
-                is_actual: true,
-            });
+            rows.push(
+                finstack_quant_core::dates::Period::new(
+                    id,
+                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                    true,
+                )
+                .expect("canonical period"),
+            );
             results.set_scalar("ebitda", id, 1.0).expect("finite");
         }
         date = date.next_day().expect("next day");
@@ -443,12 +446,14 @@ fn daily_rolling_year_handles_february_boundaries() {
         let mut rows = Vec::new();
         while date < end {
             let period = PeriodId::from_date(date, PeriodKind::Daily, None).expect("daily period");
-            rows.push(finstack_quant_core::dates::Period {
-                id: period,
-                start: date,
-                end: date.next_day().expect("next day"),
-                is_actual: true,
-            });
+            rows.push(
+                finstack_quant_core::dates::Period::new(
+                    period,
+                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                    true,
+                )
+                .expect("canonical period"),
+            );
             results.set_scalar("ebitda", period, 1.0).expect("finite");
             date = date.next_day().expect("next day");
         }

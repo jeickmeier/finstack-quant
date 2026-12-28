@@ -591,7 +591,7 @@ fn credit_assessment_period_index(
     results
         .get_periods()
         .iter()
-        .position(|entry| entry.id == period)
+        .position(|entry| entry.get_id() == period)
         .ok_or_else(|| {
             finstack_quant_statements::Error::invalid_input(format!(
                 "Credit assessment period '{period}' is not a period of the statement results"
@@ -746,7 +746,7 @@ pub fn credit_assessment(
     let index = credit_assessment_period_index(results, period)?;
     let mut series = Vec::with_capacity(index + 1);
     for entry in &results.get_periods()[..index] {
-        series.push(CreditAssessmentPoint::compute(results, entry.id)?);
+        series.push(CreditAssessmentPoint::compute(results, entry.get_id())?);
     }
     let point = CreditAssessmentPoint::compute(results, period)?;
     series.push(point.clone());

@@ -225,20 +225,20 @@ impl PyPeriod {
 #[pymethods]
 impl PyPeriod {
     fn __str__(&self) -> String {
-        self.inner.id.to_string()
+        self.inner.get_id().to_string()
     }
 }
 
 serde_repr!(PyPeriod, "Period");
 
 py_getters!(PyPeriod("Period", module = "finstack_quant.core.dates._periods") |s| {
-    id -> PyPeriodId = PyPeriodId::from_inner(s.inner.id);
-    is_actual -> bool = s.inner.is_actual;
+    id -> PyPeriodId = PyPeriodId::from_inner(s.inner.get_id());
+    is_actual -> bool = s.inner.is_actual();
 });
 
 py_py_getters!(PyPeriod("Period", module = "finstack_quant.core.dates._periods") |s, py, 'py| {
-    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.start);
-    end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.end);
+    start -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_start());
+    end -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_end());
 });
 
 wire_methods!(
@@ -277,8 +277,8 @@ impl PyPeriodPlan {
         match (self.inner.first(), self.inner.last()) {
             (Some(first), Some(last)) => format!(
                 "PeriodPlan('{}'..'{}', len={})",
-                first.id,
-                last.id,
+                first.get_id(),
+                last.get_id(),
                 self.inner.len()
             ),
             _ => "PeriodPlan(len=0)".to_string(),

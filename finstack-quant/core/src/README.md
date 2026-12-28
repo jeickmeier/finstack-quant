@@ -65,10 +65,11 @@ maintained CSVs under `data/`. `mise run gen-write` regenerates them and
 `mise run gen-check` checks them without writing; run the script directly
 (`--check` to verify) to touch only these tables.
 
-[gen_lunar_festivals.py](../build/gen_lunar_festivals.py) separately refreshes
-Dragon Boat and Mid-Autumn dates and their Rust tables using `lunar_python`.
-`BASE_YEAR`/`END_YEAR` in [algo.rs](dates/calendar/algo.rs) are the
-years the lunar and equinox tables cover, which both generators read. Generated data changes require an explicit review of
+[gen_lunar_festivals.py](../build/gen_lunar_festivals.py) (`mise run core-lunar-tables`)
+separately writes the lunar festival and equinox CSVs with a pinned
+`lunar_python`; their year ranges and hashes are recorded in
+[lunar_tables.provenance.json](../data/lunar_tables.provenance.json), and the
+renderer emits one test-only `*_YEARS` range per table. Generated data changes require an explicit review of
 the inputs; a refactor must not silently change holiday or currency values.
 
 ## Validation

@@ -117,19 +117,19 @@ impl PeriodPlan {
             vec![
                 TableColumn::new(
                     "id",
-                    TableColumnData::String(self.iter().map(|p| p.id.to_string()).collect()),
+                    TableColumnData::String(self.iter().map(|p| p.get_id().to_string()).collect()),
                 ),
                 TableColumn::new(
                     "start",
-                    TableColumnData::Date(self.iter().map(|p| p.start).collect()),
+                    TableColumnData::Date(self.iter().map(|p| p.get_start()).collect()),
                 ),
                 TableColumn::new(
                     "end",
-                    TableColumnData::Date(self.iter().map(|p| p.end).collect()),
+                    TableColumnData::Date(self.iter().map(|p| p.get_end()).collect()),
                 ),
                 TableColumn::new(
                     "is_actual",
-                    TableColumnData::Boolean(self.iter().map(|p| p.is_actual).collect()),
+                    TableColumnData::Boolean(self.iter().map(|p| p.is_actual()).collect()),
                 ),
             ],
             Default::default(),

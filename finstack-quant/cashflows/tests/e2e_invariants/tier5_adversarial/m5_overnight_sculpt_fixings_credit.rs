@@ -1324,7 +1324,7 @@ fn tier5_m5_gap6_fixings_safe_range_empty_windows_premarked_new_date_and_skipped
     //    `sofr` calendar supported_periods starts on 2018-04-02 (no upper bound), so
     //    `safe_value_range = (2018-04-02, 2149-12-01)`.
     let sofr_cal = calendar_by_id_strict("sofr").expect("sofr");
-    let (sofr_from, _sofr_through) = sofr_cal.supported_periods()[0];
+    let sofr_from = sofr_cal.supported_periods()[0].from;
     let safe_lo = sofr_from.expect("sofr start 2018-04-02");
     assert_eq!(safe_lo, d(2018, Month::April, 2));
 

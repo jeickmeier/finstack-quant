@@ -228,7 +228,7 @@ pub fn three_statement_checks(
         date: model
             .periods
             .first()
-            .map(|period| period.start)
+            .map(|period| period.get_start())
             .unwrap_or(finstack_quant_core::dates::Date::MIN),
         value: finstack_quant_statements::types::AmountOrScalar::scalar(0.0),
     };

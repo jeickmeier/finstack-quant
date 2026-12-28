@@ -311,7 +311,7 @@ impl StructuredCredit {
             ));
         }
         tree_config.market_refi_rate = self.market_conditions.as_ref().map(|mc| mc.refi_rate);
-        tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date);
+        tree_config.seasoning_months = self.pool.seasoning_months(as_of, self.closing_date)?;
         tree_config.seed = self.derive_seed(as_of);
         Ok(tree_config)
     }

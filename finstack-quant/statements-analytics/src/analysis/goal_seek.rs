@@ -417,7 +417,7 @@ pub fn goal_seek(
             let idx = model
                 .periods
                 .iter()
-                .position(|p| p.id == *period && !p.is_actual)
+                .position(|p| p.get_id() == *period && !p.is_actual())
                 .ok_or_else(|| {
                     Error::invalid_input("Goal seek driver must be in an existing forecast period")
                 })?;
@@ -429,7 +429,7 @@ pub fn goal_seek(
                     "Goal seek driver node '{node}' is not in the model"
                 )));
             }
-            if !model.periods.iter().any(|p| !p.is_actual) {
+            if !model.periods.iter().any(|p| !p.is_actual()) {
                 return Err(Error::invalid_input(
                     "Goal seek ForecastPath driver requires at least one forecast period",
                 ));
@@ -444,7 +444,7 @@ pub fn goal_seek(
             let target_idx = model
                 .periods
                 .iter()
-                .position(|p| p.id == *period)
+                .position(|p| p.get_id() == *period)
                 .ok_or_else(|| Error::invalid_input("Goal seek target period is absent"))?;
             if let Some(driver_idx) = driver_period_idx
                 && target_idx < driver_idx
@@ -460,7 +460,7 @@ pub fn goal_seek(
                 let idx = model
                     .periods
                     .iter()
-                    .position(|p| p.id == period)
+                    .position(|p| p.get_id() == period)
                     .ok_or_else(|| {
                         Error::invalid_input(format!(
                             "Goal seek horizon period {period} is absent from the model"

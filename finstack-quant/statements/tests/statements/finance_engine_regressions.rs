@@ -30,7 +30,7 @@ fn all_plan_building_entry_points_revalidate_mutated_formulas() {
     model.get_node_mut("total").unwrap().formula_text = Some("usd + eur".into());
     let mut evaluator = Evaluator::new();
     let market = MarketContext::new();
-    let as_of = model.periods[0].end;
+    let as_of = model.periods[0].get_end();
     for error in [
         evaluator.evaluate(&model).unwrap_err(),
         evaluator
@@ -112,7 +112,12 @@ fn prepared_plan_rejects_embedded_identity_and_timeline_mutations() {
 
     let mut changed_period = model.clone();
     let mut rows = model.periods.to_vec();
-    rows[0].is_actual = !rows[0].is_actual;
+    rows[0] = finstack_quant_core::dates::Period::new(
+        rows[0].get_id(),
+        model.periods.get_calendar(),
+        !rows[0].is_actual(),
+    )
+    .unwrap();
     changed_period.periods =
         finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     assert!(evaluator.evaluate_prepared(&changed_period, &plan).is_err());
@@ -121,7 +126,7 @@ fn prepared_plan_rejects_embedded_identity_and_timeline_mutations() {
 #[test]
 fn prepared_plan_rejects_calculated_overrides_and_orphaned_availability() {
     let mut model = currency_model();
-    let release_date = model.periods[0].end;
+    let release_date = model.periods[0].get_end();
     model
         .get_node_mut("usd")
         .unwrap()
@@ -418,7 +423,12 @@ fn prepared_plans_are_reused_only_for_payload_edits_in_existing_slots() {
 
     let mut timeline = model.clone();
     let mut rows = timeline.periods.to_vec();
-    rows[1].is_actual = true;
+    rows[1] = finstack_quant_core::dates::Period::new(
+        rows[1].get_id(),
+        timeline.periods.get_calendar(),
+        true,
+    )
+    .unwrap();
     timeline.periods =
         finstack_quant_core::dates::PeriodPlan::new(timeline.periods.get_calendar(), rows).unwrap();
     rejected(&mut evaluator, &timeline, "a changed timeline");

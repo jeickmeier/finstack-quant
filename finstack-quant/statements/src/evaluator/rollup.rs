@@ -301,7 +301,7 @@ impl StatementResult {
         rolled.periods = Some(target_plan);
         let mut warnings = Vec::new();
         for bucket in &buckets {
-            let target = bucket.period.id;
+            let target = bucket.period.get_id();
             let mut context =
                 EvaluationContext::new_with_history(target, Arc::clone(&history), Arc::default());
             for node_id in eval_order {
@@ -383,7 +383,7 @@ impl StatementResult {
                 .collect(),
             source_periods: buckets
                 .iter()
-                .map(|bucket| (bucket.period.id, bucket.sources.clone()))
+                .map(|bucket| (bucket.period.get_id(), bucket.sources.clone()))
                 .collect(),
         });
         Ok(rolled)
@@ -391,15 +391,22 @@ impl StatementResult {
 }
 
 /// Group the model's periods into complete target periods.
-fn bucket_periods(periods: &[Period], target: PeriodKind) -> Result<Vec<Bucket>> {
+///
+/// Each target period is resolved in the plan's calendar; its members must
+/// span exactly its canonical bounds.
+fn bucket_periods(periods: &PeriodPlan, target: PeriodKind) -> Result<Vec<Bucket>> {
+    let calendar = periods.get_calendar();
     let first = periods
         .first()
         .ok_or_else(|| Error::invalid_input("Cannot roll up a model without periods"))?;
-    let source = first.id.kind();
-    if let Some(other) = periods.iter().find(|period| period.id.kind() != source) {
+    let source = first.get_id().kind();
+    if let Some(other) = periods
+        .iter()
+        .find(|period| period.get_id().kind() != source)
+    {
         return Err(Error::invalid_input(format!(
             "Cannot roll up a model that mixes {source} and {} periods",
-            other.id.kind()
+            other.get_id().kind()
         )));
     }
     // Months, quarters, halves and years nest exactly; days and weeks do not.
@@ -423,7 +430,7 @@ fn bucket_periods(periods: &[Period], target: PeriodKind) -> Result<Vec<Bucket>>
     let mut groups: IndexMap<PeriodId, Vec<&Period>> = IndexMap::new();
     for period in periods {
         groups
-            .entry(target_period_id(period.id, target, per_bucket)?)
+            .entry(target_period_id(period.get_id(), target, per_bucket)?)
             .or_default()
             .push(period);
     }
@@ -432,7 +439,7 @@ fn bucket_periods(periods: &[Period], target: PeriodKind) -> Result<Vec<Bucket>>
         .into_iter()
         .map(|(id, members)| {
             if members.len() != usize::from(per_bucket) {
-                let present: Vec<String> = members.iter().map(|p| p.id.to_string()).collect();
+                let present: Vec<String> = members.iter().map(|p| p.get_id().to_string()).collect();
                 return Err(Error::invalid_input(format!(
                     "Target period {id} is incomplete: the model has {} of its {per_bucket} \
                      {source} periods ({}); only whole {target} periods can be rolled up",
@@ -443,14 +450,24 @@ fn bucket_periods(periods: &[Period], target: PeriodKind) -> Result<Vec<Bucket>>
             let (Some(first), Some(last)) = (members.first(), members.last()) else {
                 return Err(Error::invalid_input(format!("Target period {id} is empty")));
             };
+            let period = Period::new(
+                id,
+                calendar,
+                members.iter().all(|period| period.is_actual()),
+            )?;
+            if (first.get_start(), last.get_end()) != (period.get_start(), period.get_end()) {
+                return Err(Error::invalid_input(format!(
+                    "Target period {id} spans [{}, {}) in the plan's calendar, but its {source} \
+                     periods span [{}, {})",
+                    period.get_start(),
+                    period.get_end(),
+                    first.get_start(),
+                    last.get_end()
+                )));
+            }
             Ok(Bucket {
-                period: Period {
-                    id,
-                    start: first.start,
-                    end: last.end,
-                    is_actual: members.iter().all(|period| period.is_actual),
-                },
-                sources: members.iter().map(|period| period.id).collect(),
+                period,
+                sources: members.iter().map(|period| period.get_id()).collect(),
             })
         })
         .collect()

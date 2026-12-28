@@ -91,7 +91,7 @@ impl Evaluator {
             state: committed_state,
             affected_nodes: cs_affected_nodes,
         } = cs;
-        let period_id = period.id;
+        let period_id = period.get_id();
         // The period works on a staged copy of the debt state. It replaces
         // the committed state only after the statement cells that read the
         // final capital amounts have evaluated, so a period that fails
@@ -276,25 +276,25 @@ fn build_waterfall_runtime_meta(
                 || cs_state
                     .draw_stops
                     .get(id)
-                    .is_some_and(|ds| period.end >= *ds);
+                    .is_some_and(|ds| period.get_end() >= *ds);
             let anchor = revolver.issue_date.max(as_of);
-            let can_post = revolver.is_deterministic() && period.end > anchor;
-            let repay_ok = can_post && period.end <= effective_maturity;
+            let can_post = revolver.is_deterministic() && period.get_end() > anchor;
+            let repay_ok = can_post && period.get_end() <= effective_maturity;
             let term_out_ended = revolver
                 .term_out
                 .as_ref()
-                .is_some_and(|spec| period.end > spec.conversion_date);
+                .is_some_and(|spec| period.get_end() > spec.conversion_date);
             let draw_cap = if can_post
                 && !draw_stopped
                 && !term_out_ended
-                && period.end < effective_maturity
+                && period.get_end() < effective_maturity
             {
                 if let Some(breakdown) = contractual_flows.get(id) {
                     let ccy = breakdown.interest_expense_cash.currency();
                     let zero = Money::from((0_i64, ccy));
                     let close_undrawn = breakdown.undrawn_capacity.unwrap_or(zero);
-                    let next_limit = revolver.effective_limit_at(period.end);
-                    let next_lc = revolver.lc_outstanding_at(period.end);
+                    let next_limit = revolver.effective_limit_at(period.get_end());
+                    let next_lc = revolver.lc_outstanding_at(period.get_end());
                     let next_util = breakdown.debt_balance.checked_add(next_lc)?;
                     let next_undrawn = if next_limit.amount_decimal() > next_util.amount_decimal() {
                         next_limit.checked_sub(next_util)?
@@ -330,7 +330,7 @@ fn build_waterfall_runtime_meta(
 
     Ok(WaterfallRuntimeMeta {
         pool_currency,
-        is_actual: period.is_actual,
+        is_actual: period.is_actual(),
         instruments: inst_meta,
     })
 }
@@ -411,13 +411,14 @@ fn settle_postings(
             .entry(instrument_id.clone())
             .or_default()
             .push(PrincipalPosting {
-                effective_date: period.end,
+                effective_date: period.get_end(),
                 delta: *delta,
             });
         changed.insert(instrument_id.clone());
     }
 
-    if let (Some(pik), Some(request), false) = (pik_toggle, changes.pik_request, period.is_actual) {
+    if let (Some(pik), Some(request), false) = (pik_toggle, changes.pik_request, period.is_actual())
+    {
         for election in &pik.elections {
             let instrument = find(&election.instrument_id)?;
             let loan = instrument
@@ -435,7 +436,7 @@ fn settle_postings(
             let starts = loan.coupon_period_starts()?;
             // Notice runs from the close of the period that observed the
             // metric.
-            let earliest = period.end + time::Duration::days(i64::from(election.notice_days));
+            let earliest = period.get_end() + time::Duration::days(i64::from(election.notice_days));
             let Some(effective) = starts.iter().copied().find(|start| *start >= earliest) else {
                 continue;
             };
@@ -547,7 +548,7 @@ fn settle_postings(
             market_ctx,
             as_of,
         )?;
-        let carried = scheduled_opening_principal(&schedule, period.end)?;
+        let carried = scheduled_opening_principal(&schedule, period.get_end())?;
         let closing = state
             .closing_balances
             .get(&instrument_id)
@@ -559,7 +560,9 @@ fn settle_postings(
             return Err(crate::error::Error::capital_structure(format!(
                 "instrument '{instrument_id}', period {}: the rebuilt schedule carries {} into \
                  the next period but the debt ledger closes at {}",
-                period.id, carried, closing
+                period.get_id(),
+                carried,
+                closing
             )));
         }
         state.residual_schedules.insert(instrument_id, schedule);
@@ -683,11 +686,11 @@ fn evaluate_and_enforce_covenants(
         .map_err(|err| {
             crate::error::Error::capital_structure(format!(
                 "covenant evaluation failed in period {}: {err}",
-                period.id
+                period.get_id()
             ))
         })?;
 
-    if spec.enforce_consequences && !period.is_actual {
+    if spec.enforce_consequences && !period.is_actual() {
         // Identify breaches enforceable on `close`: uncured, cure period elapsed
         // (or no cure period), and the covenant did not pass/waive on `close`.
         let enforceable: Vec<(String, Date, Vec<CovenantConsequence>)> = engine
@@ -748,7 +751,7 @@ fn evaluate_and_enforce_covenants(
                         *entry = entry.max(*trap_fraction);
                     }
                     CovenantConsequence::AccelerateMaturity { new_maturity } => {
-                        let candidate = (*new_maturity).max(period.end);
+                        let candidate = (*new_maturity).max(period.get_end());
                         desired_accel = Some(match desired_accel {
                             Some(existing) => existing.min(candidate),
                             None => candidate,
@@ -790,7 +793,7 @@ fn evaluate_and_enforce_covenants(
                 .get(instrument_id)
                 .copied()
                 .map_or(maturity, |m| m.min(maturity));
-            if period.end >= current_eff_maturity {
+            if period.get_end() >= current_eff_maturity {
                 continue;
             }
 
@@ -808,7 +811,7 @@ fn evaluate_and_enforce_covenants(
                     .entry(instrument_id.clone())
                     .or_default()
                     .push(MarginStep {
-                        date: period.end,
+                        date: period.get_end(),
                         delta_bp: diff,
                     });
                 state
@@ -820,7 +823,9 @@ fn evaluate_and_enforce_covenants(
 
             if draw_stop_active {
                 if !state.draw_stops.contains_key(instrument_id) {
-                    state.draw_stops.insert(instrument_id.clone(), period.end);
+                    state
+                        .draw_stops
+                        .insert(instrument_id.clone(), period.get_end());
                     changed = true;
                 }
             } else if state.draw_stops.shift_remove(instrument_id).is_some() {
@@ -889,8 +894,6 @@ fn compute_contractual_flows(
         SuppliedSchedule, calculate_period_flows, is_debt_kind, period_distress_cash,
     };
 
-    // The period is validated before any schedule is read.
-    crate::capital_structure::period_flows::validate_period(period)?;
     let mut flows = IndexMap::new();
     let mut distress = Vec::new();
     for (instrument_id, instrument) in instruments {
@@ -903,7 +906,7 @@ fn compute_contractual_flows(
             .ok_or_else(|| {
                 crate::error::Error::capital_structure(format!(
                     "instrument '{instrument_id}' has no opening balance in period {}",
-                    period.id
+                    period.get_id()
                 ))
             })?;
         let is_debt = is_debt_kind(instrument.key())?;
@@ -1338,20 +1341,17 @@ mod opening_tests {
 mod fx_policy_tests {
     use super::build_fx_context;
     use crate::types::{CapitalStructureSpec, FinancialModelSpec};
-    use finstack_quant_core::dates::{Date, Period, PeriodId};
+    use finstack_quant_core::dates::{Period, PeriodId};
     use finstack_quant_core::market_data::context::MarketContext;
-    use time::Month;
 
     #[test]
     fn omitted_fx_policy_has_no_default() {
-        let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-        let period = Period {
-            id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-            start,
-            end,
-            is_actual: false,
-        };
+        let period = Period::new(
+            PeriodId::quarter(2025, 1).expect("valid period fixture"),
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period");
         let mut model = FinancialModelSpec::new(
             "fx-default",
             finstack_quant_core::dates::PeriodPlan::new(
@@ -1385,7 +1385,7 @@ mod election_tests {
     use super::{Instruments, settle_postings};
     use crate::capital_structure::{CapitalStructureState, PikElectionSpec, PikToggleSpec};
     use finstack_quant_cashflows::builder::CouponType;
-    use finstack_quant_core::dates::{Date, Period, PeriodId};
+    use finstack_quant_core::dates::{Period, PeriodId};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
     use std::sync::Arc;
@@ -1414,13 +1414,13 @@ mod election_tests {
         };
         let market = MarketContext::new();
         let mut state = CapitalStructureState::new();
-        let mut settle = |quarter: u8, start: Date, end: Date, request: bool| {
-            let period = Period {
-                id: PeriodId::quarter(2024, quarter).expect("quarter"),
-                start,
-                end,
-                is_actual: false,
-            };
+        let mut settle = |quarter: u8, request: bool| {
+            let period = Period::new(
+                PeriodId::quarter(2024, quarter).expect("quarter"),
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period");
             for _ in 0..3 {
                 settle_postings(
                     &mut state,
@@ -1448,18 +1448,12 @@ mod election_tests {
         };
         let pik = (date!(2024 - 04 - 01), CouponType::Pik);
         // A request for PIK in the first quarter covers periods from 1 April.
-        assert_eq!(
-            settle(1, date!(2024 - 01 - 01), date!(2024 - 04 - 01), true),
-            vec![pik]
-        );
+        assert_eq!(settle(1, true), vec![pik]);
         // One coupon period has run by 1 July: the minimum of two holds.
-        assert_eq!(
-            settle(2, date!(2024 - 04 - 01), date!(2024 - 07 - 01), false),
-            vec![pik]
-        );
+        assert_eq!(settle(2, false), vec![pik]);
         // Two have run by 1 October: the election ends there.
         assert_eq!(
-            settle(3, date!(2024 - 07 - 01), date!(2024 - 10 - 01), false),
+            settle(3, false),
             vec![pik, (date!(2024 - 10 - 01), CouponType::Cash)]
         );
     }

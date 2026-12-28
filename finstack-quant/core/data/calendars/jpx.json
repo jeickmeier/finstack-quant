@@ -1,7 +1,11 @@
 {
   "id": "jpx",
   "name": "Japan Exchange Group (JPX) Holidays",
+  "purpose": "exchange_trading",
   "ignore_weekends": false,
+  "sources": [
+    { "name": "Japan Exchange Group, TSE Trading halt due to system glitch (Fifth report)", "url": "https://www.jpx.co.jp/english/news/1030/20201001-05.html", "edition": "Market News, 2020-10-01", "retrieved": "2026-12-28", "sha256": "99b83708d5cd48f2fba9c86b2a8395d47ffdfa6a8dd6e1478ba2cae54477cd44" }
+  ],
   "rules": [
     {"type": "japan_public_holidays", "name": "National holidays, Sunday substitutes and citizens' holidays"},
     {"type": "fixed", "name": "New Year Holiday", "month": "january", "day": 2, "observed": "none"},
@@ -11,10 +15,11 @@
     {"type": "fixed", "name": "Historical Tokyo exchange year-end closure", "month": "december", "day": 30, "observed": "none", "to_year": 1988}
   ],
   "supported_periods": [
-    {"from": "1970-01-01", "through": "2150-12-31"}
+    {"from": "1970-01-01", "through": "2027-12-31", "basis": "recurring_rule"},
+    {"from": "2028-01-01", "through": "2150-12-31", "basis": "projected"}
   ],
   "exceptions": [
     {"date": "2020-10-01", "status": "closed", "reason": "Full-day cash-equity trading system outage", "source": "https://www.jpx.co.jp/english/news/1030/20201001-05.html"}
   ],
-  "notes": "Tokyo Stock Exchange cash equities, including its pre-JPX history. Saturday sessions and year-end closures follow JPX’s dated trading rules (https://www.jpx.co.jp/english/equities/trading/domestic/tvdivq0000006blj-att/tradinghours_eg.pdf). Early closes and intraday interruptions count as sessions. The October 1, 2020 arrowhead outage closed the cash market for the entire day. National holidays are from the Cabinet Office, https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv. Dates beyond the gazetted national list are statutory/equinox projections through the end of the equinox tables. Future interruptions are unknowable."
+  "notes": "Tokyo Stock Exchange cash equities, including its pre-JPX history. Saturday sessions and year-end closures follow JPX’s dated trading rules (https://www.jpx.co.jp/english/equities/trading/domestic/tvdivq0000006blj-att/tradinghours_eg.pdf). Early closes and intraday interruptions count as sessions. The October 1, 2020 arrowhead outage closed the cash market for the entire day, per the pinned JPX notice. National holidays are from the Cabinet Office, https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv. Dates beyond the gazetted national list are statutory/equinox projections through the end of the equinox tables. Future interruptions are unknowable."
 }

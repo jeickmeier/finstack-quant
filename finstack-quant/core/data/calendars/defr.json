@@ -1,6 +1,7 @@
 {
   "id": "defr",
   "name": "Germany (Frankfurt/Hesse) Bank-Centre Holiday Calendar",
+  "purpose": "banking_centre",
   "ignore_weekends": false,
   "comment": "Frankfurt/Hesse weekday bank-centre convention (record CORE-CONVENTIONS-005 #3): the six TARGET closing days plus the national holidays Ascension, Whit Monday and Day of German Unity, Hesse's Corpus Christi, and the Bundesbank's additional non-business days December 24 and 31. Not a TARGET calendar: T2 and every euro payment system close only on TARGET days (use target2). German practice does not move a holiday that falls on a weekend. Easter offsets are counted from Easter Monday.",
   "sources": [
@@ -24,7 +25,7 @@
     { "date": "2017-10-31", "status": "closed", "reason": "Reformation quincentenary, one-off statutory holiday in Hesse (Verordnung of 16 October 2013, GVBl. 2013 Nr. 25 p. 566)", "source": "https://starweb.hessen.de/cache/GVBL/2013/00025.pdf" }
   ],
   "supported_periods": [
-    { "from": "2000-01-01" }
+    { "from": "2000-01-01", "basis": "recurring_rule" }
   ],
   "notes": "Frankfurt/Hesse weekday bank centre. Checked the post-1994 Hesse statutory holiday regime, the 2017 Reformation holiday statute, Bundesbank year-end closures and annual bank-centre tables. Cross-checked the full ordinary and exceptional dates from 2000 against the OpenGamma Frankfurt calendar. Pre-2000 calendars remain unqualified, including the reunification and former Day of Repentance regimes. After the published tables the model projects the current rules. https://starweb.hessen.de/cache/GVBL/2013/00025.pdf and https://www.bundesbank.de/resource/blob/812344/1f3b70dc62e907a2d22756c1ccf8d4be/mL/feiertage-in-deutschland-2-data.pdf"
 }

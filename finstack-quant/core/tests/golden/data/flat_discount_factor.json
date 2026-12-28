@@ -1,0 +1,143 @@
+{
+  "meta": {
+    "suite_id": "flat_discount_factor",
+    "description": "Continuously compounded flat discount factors exp(-r t) at 60-digit Decimal precision rounded once to binary64, with overflow/underflow rejections (record CORE-CONVENTIONS-016 #8). Tolerances are absolute: four binary64 epsilons relative to the factor for normal values, two subnormal units in the last place for subnormal values, and zero for exact identities.",
+    "reference_source": {
+      "name": "Closed form exp(-r t)",
+      "vendor": "Hull (2018), section 4.2; IEEE 754-2019 rounding"
+    },
+    "generated": {
+      "at": "2026-12-28T14:34:39Z",
+      "by": "scripts.golden.academic.flat_discount_reference",
+      "command": "uv run --no-sync python -m scripts.golden.academic.flat_discount_reference"
+    },
+    "status": "certified",
+    "schema_version": 1
+  },
+  "cases": [
+    {
+      "id": "one_year_five_percent",
+      "description": "Ordinary one-year factor.",
+      "rate": 0.05,
+      "years": 1.0,
+      "exact_60_digits": "0.951229424500714006451233297825577930564404373878285804142747",
+      "expected": {
+        "factor": 0.951229424500714,
+        "tolerance": 8.448614470253038e-16
+      }
+    },
+    {
+      "id": "fractional_horizon",
+      "description": "Non-integer horizon.",
+      "rate": 0.035,
+      "years": 7.25,
+      "exact_60_digits": "0.775885749239376605481630124719821376328046390550281276398042",
+      "expected": {
+        "factor": 0.7758857492393766,
+        "tolerance": 6.891249786272771e-16
+      }
+    },
+    {
+      "id": "negative_rate_accretes",
+      "description": "Negative rate: factor above 1.",
+      "rate": -0.01,
+      "years": 10.0,
+      "exact_60_digits": "1.10517091807564762711230695035344653530256246887411450743652",
+      "expected": {
+        "factor": 1.1051709180756477,
+        "tolerance": 9.815889595149654e-16
+      }
+    },
+    {
+      "id": "rate_below_minus_one",
+      "description": "Continuous rate below -1 is admissible.",
+      "rate": -1.5,
+      "years": 2.0,
+      "exact_60_digits": "20.0855369231876677409285296545817178969879078385541501443789",
+      "expected": {
+        "factor": 20.085536923187668,
+        "tolerance": 1.783954044326534e-14
+      }
+    },
+    {
+      "id": "long_horizon",
+      "description": "Century horizon.",
+      "rate": 0.0625,
+      "years": 100.0,
+      "exact_60_digits": "0.00193045413622770924221351197565073214358540791924357621199857",
+      "expected": {
+        "factor": 0.0019304541362277093,
+        "tolerance": 1.7145877040182971e-18
+      }
+    },
+    {
+      "id": "tiny_exponent_rounds_to_one",
+      "description": "Nonzero exponent whose factor rounds to 1.",
+      "rate": 1e-17,
+      "years": 1.0,
+      "exact_60_digits": "0.999999999999999989999999999999999334575759453780761902295177",
+      "expected": {
+        "factor": 1.0,
+        "tolerance": 0.0
+      }
+    },
+    {
+      "id": "near_overflow",
+      "description": "exp(709): finite factor just below DBL_MAX.",
+      "rate": -709.0,
+      "years": 1.0,
+      "exact_60_digits": "8.21840746155497218924137238659781639324450596710030315229062E+307",
+      "expected": {
+        "factor": 8.218407461554972e+307,
+        "tolerance": 7.299412151655613e+292
+      }
+    },
+    {
+      "id": "positive_subnormal",
+      "description": "exp(-740): positive subnormal factor kept as is.",
+      "rate": 740.0,
+      "years": 1.0,
+      "exact_60_digits": "4.18873988004804893945754000158365288241312523708426071528204E-322",
+      "expected": {
+        "factor": 4.2e-322,
+        "tolerance": 1e-323
+      }
+    },
+    {
+      "id": "zero_rate_identity",
+      "description": "Zero rate gives exactly 1.",
+      "rate": 0.0,
+      "years": 5.0,
+      "exact_60_digits": "1",
+      "expected": {
+        "factor": 1.0,
+        "tolerance": 0.0
+      }
+    },
+    {
+      "id": "zero_horizon_identity",
+      "description": "Zero horizon gives exactly 1.",
+      "rate": 0.05,
+      "years": 0.0,
+      "exact_60_digits": "1",
+      "expected": {
+        "factor": 1.0,
+        "tolerance": 0.0
+      }
+    },
+    {
+      "id": "overflow_rejected",
+      "description": "exp(720) exceeds DBL_MAX.",
+      "rate": -720.0,
+      "years": 1.0,
+      "expected_error": "overflowed"
+    },
+    {
+      "id": "underflow_rejected",
+      "description": "exp(-800) rounds to zero.",
+      "rate": 800.0,
+      "years": 1.0,
+      "expected_error": "underflowed to zero"
+    }
+  ]
+}

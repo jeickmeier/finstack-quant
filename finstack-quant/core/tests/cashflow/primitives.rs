@@ -739,3 +739,288 @@ fn accrual_validate_enforces_day_count_context_without_eager_non_bus252_calendar
         .is_ok()
     );
 }
+
+// Record CORE-CONVENTIONS-015 independent qualification: the accepted kind
+// table (#3) and boundary table transcribed row by row.
+
+fn usd(units: i64) -> Money {
+    Money::from((units, Currency::USD))
+}
+
+fn row(kind: CFKind, cash: i64) -> CashFlowParams {
+    CashFlowParams::new(d(2025, 6, 30), None, usd(cash), kind, 0.0, None)
+}
+
+/// `(coupon, principal_like, repayment_like, cash_capable)` per kind, copied
+/// from the record #3 table.
+fn record_015_classification(kind: CFKind) -> (bool, bool, bool, bool) {
+    match kind {
+        CFKind::Fixed | CFKind::Floating | CFKind::InflationCoupon | CFKind::Stub => {
+            (true, false, false, true)
+        }
+        CFKind::Notional
+        | CFKind::Amortization
+        | CFKind::PrePayment
+        | CFKind::RevolvingRepayment => (false, true, true, true),
+        CFKind::RevolvingDraw => (false, true, false, true),
+        CFKind::Pik | CFKind::DefaultedNotional => (false, true, false, false),
+        // Fee, credit-event cash, derivative settlement and margin rows.
+        CFKind::Fee
+        | CFKind::CommitmentFee
+        | CFKind::UsageFee
+        | CFKind::FacilityFee
+        | CFKind::LcFee
+        | CFKind::FrontingFee
+        | CFKind::Recovery
+        | CFKind::AccruedOnDefault
+        | CFKind::ProtectionPayment
+        | CFKind::DerivativeSettlement
+        | CFKind::InitialMarginPost
+        | CFKind::InitialMarginReturn
+        | CFKind::VariationMarginReceive
+        | CFKind::VariationMarginPay
+        | CFKind::MarginInterest
+        | CFKind::CollateralSubstitutionIn
+        | CFKind::CollateralSubstitutionOut => (false, false, false, true),
+        other => panic!("{other:?} is not in the record 015 kind table"),
+    }
+}
+
+fn collect_schema_labels(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::String(label)) = map.get("const") {
+                out.push(label.clone());
+            }
+            if let Some(serde_json::Value::Array(labels)) = map.get("enum") {
+                out.extend(labels.iter().filter_map(|l| l.as_str().map(str::to_string)));
+            }
+            map.values().for_each(|v| collect_schema_labels(v, out));
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|v| collect_schema_labels(v, out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_kind_matches_the_record_015_classification_table() {
+    let labelled = [
+        ("fixed", CFKind::Fixed),
+        ("floating", CFKind::Floating),
+        ("inflation_coupon", CFKind::InflationCoupon),
+        ("stub", CFKind::Stub),
+        ("fee", CFKind::Fee),
+        ("commitment_fee", CFKind::CommitmentFee),
+        ("usage_fee", CFKind::UsageFee),
+        ("facility_fee", CFKind::FacilityFee),
+        ("lc_fee", CFKind::LcFee),
+        ("fronting_fee", CFKind::FrontingFee),
+        ("notional", CFKind::Notional),
+        ("amortization", CFKind::Amortization),
+        ("pre_payment", CFKind::PrePayment),
+        ("revolving_repayment", CFKind::RevolvingRepayment),
+        ("revolving_draw", CFKind::RevolvingDraw),
+        ("pik", CFKind::Pik),
+        ("defaulted_notional", CFKind::DefaultedNotional),
+        ("recovery", CFKind::Recovery),
+        ("accrued_on_default", CFKind::AccruedOnDefault),
+        ("protection_payment", CFKind::ProtectionPayment),
+        ("derivative_settlement", CFKind::DerivativeSettlement),
+        ("initial_margin_post", CFKind::InitialMarginPost),
+        ("initial_margin_return", CFKind::InitialMarginReturn),
+        ("variation_margin_receive", CFKind::VariationMarginReceive),
+        ("variation_margin_pay", CFKind::VariationMarginPay),
+        ("margin_interest", CFKind::MarginInterest),
+        (
+            "collateral_substitution_in",
+            CFKind::CollateralSubstitutionIn,
+        ),
+        (
+            "collateral_substitution_out",
+            CFKind::CollateralSubstitutionOut,
+        ),
+    ];
+    let schema = serde_json::to_value(schemars::schema_for!(CFKind)).unwrap();
+    let mut schema_labels = Vec::new();
+    collect_schema_labels(&schema, &mut schema_labels);
+    schema_labels.sort();
+    let mut table_labels: Vec<String> = labelled.iter().map(|(l, _)| (*l).to_string()).collect();
+    table_labels.sort();
+    assert_eq!(
+        schema_labels, table_labels,
+        "kind table must cover every wire kind"
+    );
+
+    for (label, kind) in labelled {
+        assert_eq!(
+            serde_json::from_str::<CFKind>(&format!("\"{label}\"")).unwrap(),
+            kind,
+            "{label}"
+        );
+        assert_eq!(kind.to_string(), label);
+        let (coupon, principal, repayment, cash) = record_015_classification(kind);
+        assert_eq!(kind.is_coupon(), coupon, "{kind:?} coupon");
+        assert_eq!(
+            kind.is_principal_like(),
+            principal,
+            "{kind:?} principal-like"
+        );
+        assert_eq!(
+            kind.is_repayment_like(),
+            repayment,
+            "{kind:?} repayment-like"
+        );
+        assert_eq!(kind.is_cash_settlement(), cash, "{kind:?} cash-capable");
+    }
+}
+
+#[test]
+fn record_015_principal_boundary_rows() {
+    let event = d(2025, 6, 30);
+    let later = d(2025, 7, 1);
+
+    // PIK: zero cash with +5 (or a negative correction) capitalized on its own date.
+    assert!(
+        row(CFKind::Pik, 0)
+            .with_principal(usd(5), event)
+            .build()
+            .is_ok()
+    );
+    assert!(
+        row(CFKind::Pik, 0)
+            .with_principal(usd(-2), event)
+            .build()
+            .is_ok()
+    );
+    assert!(
+        row(CFKind::Pik, 5)
+            .with_principal(usd(5), event)
+            .build()
+            .is_err()
+    );
+    assert!(
+        row(CFKind::Pik, 0)
+            .with_principal(usd(5), later)
+            .build()
+            .is_err()
+    );
+
+    // Write-down is noncash; recovery cash carries no principal effect.
+    assert!(
+        row(CFKind::DefaultedNotional, 0)
+            .with_principal(usd(-100), event)
+            .build()
+            .is_ok()
+    );
+    assert!(
+        row(CFKind::DefaultedNotional, 30)
+            .with_principal(usd(-100), event)
+            .build()
+            .is_err()
+    );
+    assert!(row(CFKind::Recovery, 30).build().is_ok());
+    assert!(
+        row(CFKind::Recovery, 30)
+            .with_principal(usd(100), event)
+            .build()
+            .is_err()
+    );
+    assert!(row(CFKind::ProtectionPayment, 70).build().is_ok());
+
+    // Funding cash -98 with an inception delta or with the balance already open.
+    let funded = row(CFKind::Notional, -98)
+        .with_principal(usd(100), event)
+        .build()
+        .unwrap();
+    assert_eq!(funded.get_principal_delta(), Some(usd(100)));
+    let opened = row(CFKind::Notional, -98)
+        .with_principal(usd(0), event)
+        .build()
+        .unwrap();
+    assert_eq!(opened.get_principal_delta(), Some(usd(0)));
+
+    // Redemption premium cash and par delta are separate quantities.
+    let redemption = row(CFKind::Notional, 102)
+        .with_principal(usd(-100), event)
+        .build()
+        .unwrap();
+    assert_eq!(redemption.get_amount(), usd(102));
+    assert_eq!(redemption.get_principal_delta(), Some(usd(-100)));
+
+    // Principal fields are required on principal kinds and refused elsewhere.
+    assert!(row(CFKind::Amortization, 10).build().is_err());
+    assert!(row(CFKind::Notional, 0).build().is_err());
+    assert!(
+        row(CFKind::Fee, 10)
+            .with_principal(usd(10), event)
+            .build()
+            .is_err()
+    );
+    assert!(
+        row(CFKind::Fixed, 10)
+            .with_principal(usd(0), event)
+            .build()
+            .is_err()
+    );
+    let mut half = row(CFKind::Amortization, 10);
+    half.principal_delta = Some(usd(-10));
+    assert!(half.build().is_err());
+
+    // Derivative settlement rejects principal and coupon accrual.
+    assert!(row(CFKind::DerivativeSettlement, -7).build().is_ok());
+    assert!(
+        row(CFKind::DerivativeSettlement, -7)
+            .with_principal(usd(0), event)
+            .build()
+            .is_err()
+    );
+    let mut accruing = row(CFKind::DerivativeSettlement, -7);
+    accruing.accrual_factor = 0.25;
+    assert!(accruing.build().is_err());
+
+    // Delta currency must match zero or nonzero cash currency.
+    for cash in [0, 10] {
+        let err = row(CFKind::Amortization, cash)
+            .with_principal(Money::from((-10_i64, Currency::EUR)), event)
+            .build()
+            .unwrap_err();
+        assert!(
+            matches!(err, finstack_quant_core::Error::CurrencyMismatch { .. }),
+            "{err:?}"
+        );
+    }
+
+    // Delayed principal date is kept, not replaced by the payment date.
+    let delayed = row(CFKind::Amortization, 10)
+        .with_principal(usd(-10), d(2025, 6, 27))
+        .build()
+        .unwrap();
+    assert_eq!(delayed.get_balance_date(), Some(d(2025, 6, 27)));
+    assert_eq!(delayed.get_date(), event);
+}
+
+#[test]
+fn record_015_invalid_updates_and_restores_are_atomic() {
+    let event = d(2025, 6, 30);
+    let pik = row(CFKind::Pik, 0)
+        .with_principal(usd(5), event)
+        .build()
+        .unwrap();
+    let before = pik.clone();
+    assert!(pik.with_principal(usd(5), d(2025, 7, 1)).is_err());
+    assert!(
+        pik.with_principal(Money::from((5_i64, Currency::EUR)), event)
+            .is_err()
+    );
+    assert_eq!(pik, before);
+
+    let json = serde_json::to_string(&pik).unwrap();
+    assert_eq!(serde_json::from_str::<CashFlow>(&json).unwrap(), pik);
+
+    let mut invalid: serde_json::Value = serde_json::from_str(&json).unwrap();
+    invalid["principal_date"] = serde_json::json!("2025-07-01");
+    assert!(serde_json::from_value::<CashFlow>(invalid).is_err());
+    let mut missing: serde_json::Value = serde_json::from_str(&json).unwrap();
+    missing.as_object_mut().unwrap().remove("principal_delta");
+    assert!(serde_json::from_value::<CashFlow>(missing).is_err());
+}

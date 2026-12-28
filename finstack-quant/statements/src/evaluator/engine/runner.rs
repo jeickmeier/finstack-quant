@@ -304,7 +304,7 @@ impl Evaluator {
                     instrument.as_ref(),
                     market_ctx,
                     as_of,
-                    first_period.start,
+                    first_period.get_start(),
                 )
                 .map_err(|err| missing_market_data(instrument_id, err))?;
                 opening_state
@@ -372,7 +372,7 @@ impl Evaluator {
                 eval_order: &prepared.eval_order,
             };
             let mut context = EvaluationContext::new_with_history(
-                period.id,
+                period.get_id(),
                 std::sync::Arc::clone(&historical),
                 std::sync::Arc::clone(&historical_cs),
             );
@@ -408,13 +408,14 @@ impl Evaluator {
 
             // Add to historical context for next period (move, not clone)
             std::sync::Arc::make_mut(&mut historical).push_typed_row(
-                period.id,
+                period.get_id(),
                 period_row.0,
                 period_row.1,
             );
             if has_cs {
-                let period_snapshot = cs_cashflows_accum.period_snapshot(period.id);
-                std::sync::Arc::make_mut(&mut historical_cs).insert(period.id, period_snapshot);
+                let period_snapshot = cs_cashflows_accum.period_snapshot(period.get_id());
+                std::sync::Arc::make_mut(&mut historical_cs)
+                    .insert(period.get_id(), period_snapshot);
             }
 
             // Advance CS state for next period
@@ -732,7 +733,7 @@ impl Evaluator {
             period,
             eval_order,
         } = eval;
-        let period_id = &period.id;
+        let period_id = &period.get_id();
         let visibility_cutoff = self.visibility_cutoff;
         for (column, node_id) in eval_order.iter().enumerate() {
             if let Some(filter) = node_filter
@@ -774,7 +775,7 @@ impl Evaluator {
             });
             // A forecast is eligible only in a forecast period: an actual
             // hidden by the cutoff is not forecast.
-            let source = resolve_node_value(node_spec, period_id, period.is_actual, hidden)?;
+            let source = resolve_node_value(node_spec, period_id, period.is_actual(), hidden)?;
             let cell_source = match source {
                 NodeValueSource::Value(_) => Some(CellSource::Value),
                 NodeValueSource::Forecast => Some(CellSource::Forecast),
@@ -909,7 +910,7 @@ pub(super) fn contractual_capital_structure<'m>(
         .capital_structure
         .as_ref()
         .zip(model.periods.first())
-        .map(|(_, first)| (empty_market, first.start))
+        .map(|(_, first)| (empty_market, first.get_start()))
 }
 
 impl Default for Evaluator {

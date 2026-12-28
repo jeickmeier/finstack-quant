@@ -15,9 +15,9 @@ use wasm_bindgen::prelude::*;
 /// Sum dated amounts into reporting periods, keeping currencies separate.
 ///
 /// @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow. A flow falls in the period whose `[start, end)` contains its date; flows outside every period are dropped.
-/// @param periods - `Period` wire objects (`{ id, start, end, is_actual }`), sorted by date and non-overlapping.
+/// @param periods - `Period` wire objects (`{ id, start, end, is_actual }`) with Gregorian ids whose `start`/`end` are the id's canonical bounds, sorted by date and non-overlapping.
 /// @returns `PeriodAggregation`: `{ periodId: { currency: Money } }`, with only periods that received a flow.
-/// @throws If an argument does not match its wire type, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
+/// @throws If an argument does not match its wire type, a period has a fiscal id or non-canonical bounds, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
 #[wasm_bindgen(js_name = aggregateByPeriod, unchecked_return_type = "generated.cashflows.PeriodAggregation")]
 pub fn aggregate_by_period(
     #[wasm_bindgen(unchecked_param_type = "readonly DatedFlowJson[]")] flows: JsValue,

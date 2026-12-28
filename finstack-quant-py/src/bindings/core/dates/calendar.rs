@@ -4,11 +4,12 @@ use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{label_enum, py_getters, typed_or_label};
 use crate::errors::core_to_py;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, CalendarMetadata, CalendarPeriod, HolidayCalendar, adjust,
-    available_calendars, calendar_by_id_strict,
+    BusinessDayConvention, CalendarMetadata, CalendarPeriod, CalendarSource, CoverageBasis,
+    HolidayCalendar, adjust, available_calendars, calendar_by_id_strict,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyModule;
+use std::collections::BTreeMap;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "BusinessDayConvention")]
 #[pyclass(
@@ -104,14 +105,33 @@ impl PyCalendarMetadata {
     }
 }
 
-fn iso_periods(periods: &[CalendarPeriod]) -> Vec<(Option<String>, Option<String>)> {
+/// Python view of one coverage period: ISO `from`, ISO `through` and basis label.
+type PyPeriod = (Option<String>, Option<String>, Option<&'static str>);
+
+fn iso_periods(periods: &[CalendarPeriod]) -> Vec<PyPeriod> {
     periods
         .iter()
-        .map(|&(from, through)| {
+        .map(|period| {
             (
-                from.map(|date| date.to_string()),
-                through.map(|date| date.to_string()),
+                period.from.map(|date| date.to_string()),
+                period.through.map(|date| date.to_string()),
+                period.basis.map(CoverageBasis::as_str),
             )
+        })
+        .collect()
+}
+
+fn source_dicts(sources: &[CalendarSource]) -> Vec<BTreeMap<&'static str, &'static str>> {
+    sources
+        .iter()
+        .map(|source| {
+            BTreeMap::from([
+                ("name", source.name),
+                ("url", source.url),
+                ("edition", source.edition),
+                ("retrieved", source.retrieved),
+                ("sha256", source.sha256),
+            ])
         })
         .collect()
 }
@@ -119,8 +139,10 @@ fn iso_periods(periods: &[CalendarPeriod]) -> Vec<(Option<String>, Option<String
 py_getters!(PyCalendarMetadata("CalendarMetadata", module = "finstack_quant.core.dates._calendar") |s| {
     id -> &'static str = s.inner.id;
     name -> &'static str = s.inner.name;
+    purpose -> &'static str = s.inner.purpose.as_str();
     ignore_weekends -> bool = s.inner.ignore_weekends;
-    supported_periods -> Vec<(Option<String>, Option<String>)> = iso_periods(s.inner.supported_periods);
+    supported_periods -> Vec<PyPeriod> = iso_periods(s.inner.supported_periods);
+    sources -> Vec<BTreeMap<&'static str, &'static str>> = source_dicts(s.inner.sources);
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "HolidayCalendar")]
@@ -220,7 +242,7 @@ impl PyHolidayCalendar {
 
 py_getters!(PyHolidayCalendar("HolidayCalendar", module = "finstack_quant.core.dates._calendar") |s| {
     metadata -> Option<PyCalendarMetadata> = s.cal.metadata().map(PyCalendarMetadata::from_inner);
-    supported_periods -> Vec<(Option<String>, Option<String>)> = iso_periods(s.cal.supported_periods());
+    supported_periods -> Vec<PyPeriod> = iso_periods(s.cal.supported_periods());
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.dates._calendar", "adjust")]

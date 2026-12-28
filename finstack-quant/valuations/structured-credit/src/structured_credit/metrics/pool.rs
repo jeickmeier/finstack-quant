@@ -102,7 +102,7 @@ impl MetricCalculator for CprCalculator {
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
         let age = deal
             .pool
-            .seasoning_months(context.as_of, deal.closing_date)
+            .seasoning_months(context.as_of, deal.closing_date)?
             .max(1);
         finstack_quant_cashflows::builder::monthly_to_annual(
             deal.credit_model.prepayment_spec.smm(age)?,
@@ -134,7 +134,7 @@ impl MetricCalculator for CdrCalculator {
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
         let age = deal
             .pool
-            .seasoning_months(context.as_of, deal.closing_date)
+            .seasoning_months(context.as_of, deal.closing_date)?
             .max(1);
         finstack_quant_cashflows::builder::monthly_to_annual(
             deal.credit_model.default_spec.mdr(age)?,

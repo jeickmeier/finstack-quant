@@ -333,7 +333,7 @@ fn test_rate_binding_missing_curve() {
 
     let mut values = IndexMap::new();
     for period in &periods {
-        values.insert(period.id, AmountOrScalar::Scalar(0.05));
+        values.insert(period.get_id(), AmountOrScalar::Scalar(0.05));
     }
     let node = NodeSpec::new("InterestRate", NodeType::Value).with_values(values);
     model.nodes.insert(node.node_id.clone(), node);

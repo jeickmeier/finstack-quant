@@ -31,7 +31,7 @@ pub enum PeriodDateConvention {
 impl PeriodDateConvention {
     fn anchor(self, period: &Period) -> Date {
         match self {
-            Self::Start => period.start,
+            Self::Start => period.get_start(),
             Self::End => crate::capital_structure::period_flows::period_snapshot_date(period),
         }
     }
@@ -130,9 +130,9 @@ impl StatementResult {
             .iter()
             .map(|period| DatedCell {
                 date: date_convention.anchor(period),
-                period_id: period.id,
+                period_id: period.get_id(),
                 cell: cells
-                    .get(&period.id)
+                    .get(&period.get_id())
                     .cloned()
                     .unwrap_or_else(|| ResultCell::without_value(super::CellStatus::Missing)),
             })
@@ -170,7 +170,7 @@ impl StatementResult {
                     "Pricing flow for node '{node_id}' requests period {requested} more than once"
                 )));
             }
-            if !plan.iter().any(|period| period.id == *requested) {
+            if !plan.iter().any(|period| period.get_id() == *requested) {
                 return Err(Error::invalid_input(format!(
                     "Pricing flow for node '{node_id}' requests period {requested}, which is not in \
                      the result"
@@ -178,9 +178,9 @@ impl StatementResult {
             }
         }
         plan.iter()
-            .filter(|period| selection.periods.contains(&period.id))
+            .filter(|period| selection.periods.contains(&period.get_id()))
             .map(|period| {
-                let cell = cells.get(&period.id);
+                let cell = cells.get(&period.get_id());
                 let amount = cell
                     .and_then(|cell| cell.value.as_ref())
                     .and_then(AmountOrScalar::as_money)
@@ -193,7 +193,7 @@ impl StatementResult {
                     Error::invalid_input(format!(
                         "Pricing flow for node '{node_id}' requires an amount in period {}, but the \
                          cell is {found}",
-                        period.id
+                        period.get_id()
                     ))
                 })?;
                 if amount.currency() != selection.currency {
@@ -201,7 +201,7 @@ impl StatementResult {
                         "Pricing flow for node '{node_id}' expects {} but period {} is in {}; no \
                          implicit FX is applied",
                         selection.currency,
-                        period.id,
+                        period.get_id(),
                         amount.currency()
                     )));
                 }
@@ -211,7 +211,7 @@ impl StatementResult {
                         return Err(Error::invalid_input(format!(
                             "Pricing flow for node '{node_id}' is declared an outflow magnitude but \
                              period {} holds the negative amount {amount}",
-                            period.id
+                            period.get_id()
                         )));
                     }
                     FlowSign::OutflowMagnitude => amount.checked_neg(),

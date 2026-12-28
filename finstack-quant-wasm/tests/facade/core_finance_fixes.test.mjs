@@ -117,12 +117,17 @@ test('calendar history and exact joint coverage reach the facade', () => {
     assert.equal(nyse.countBusinessDays(sept(10), sept(18)), 2);
     assert.equal(core.adjust(sept(11), 'following', 'nyse'), sept(17));
     assert.deepEqual(bse.metadata.supported_periods, bse.supportedPeriods);
-    assert.deepEqual(bse.supportedPeriods[0], ['2005-07-27', '2005-07-29']);
+    assert.deepEqual(bse.supportedPeriods[3], {
+      from: '2015-01-01',
+      through: '2026-12-31',
+      basis: 'published',
+    });
+    assert.equal(bse.metadata.purpose, 'exchange_trading');
     assert.throws(
       () => bse.countBusinessDays(core.createDate(2005, 7, 29), core.createDate(2008, 11, 27)),
       (error) => error.kind === 'validation' && /2005-07-30/.test(error.message)
     );
-    assert.equal(joint.supportedPeriods[0][0], '1990-12-19');
+    assert.equal(joint.supportedPeriods[0].from, '1990-12-19');
     assert.throws(
       () => joint.isBusinessDay(core.createDate(1990, 12, 18)),
       (error) => error.kind === 'validation' && /1990-12-18/.test(error.message)
@@ -131,6 +136,21 @@ test('calendar history and exact joint coverage reach the facade', () => {
     bse.free();
     joint.free();
     nyse.free();
+  }
+});
+
+test('holiday-label calendars cannot roll, settle or join', () => {
+  const nerc = new core.HolidayCalendar('nerc');
+  try {
+    assert.equal(nerc.metadata.purpose, 'holiday_labels');
+    assert.equal(nerc.isHoliday(core.createDate(2026, 12, 25)), true);
+    const labelsOnly = (error) =>
+      error.kind === 'validation' && /holiday labels/.test(error.message);
+    assert.throws(() => core.adjust(core.createDate(2026, 7, 4), 'following', 'nerc'), labelsOnly);
+    assert.throws(() => core.addBusinessDays(core.createDate(2026, 7, 2), 1, 'nerc'), labelsOnly);
+    assert.throws(() => new core.HolidayCalendar('nerc+usny'), labelsOnly);
+  } finally {
+    nerc.free();
   }
 });
 

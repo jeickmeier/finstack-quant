@@ -59,8 +59,8 @@ impl Check for DepreciationReconciliation {
         let periods = context.periods();
 
         for i in 1..periods.len() {
-            let prev_pid = &periods[i - 1].id;
-            let curr_pid = &periods[i].id;
+            let prev_pid = &periods[i - 1].get_id();
+            let curr_pid = &periods[i].get_id();
 
             let Some(ppe_prev) = crate::analysis::checks::required(
                 context,

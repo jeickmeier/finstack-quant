@@ -352,23 +352,23 @@ impl LboEarnings {
         let period = results
             .get_periods()
             .iter()
-            .find(|period| period.id == self.period)
+            .find(|period| period.get_id() == self.period)
             .ok_or_else(|| {
                 Error::invalid_input(format!(
                     "LBO selected earnings period {} is absent",
                     self.period
                 ))
             })?;
-        let close = period.end.previous_day();
+        let close = period.get_end().previous_day();
         if entry {
             // A deal closes on or after the last day of the accounts it is
             // priced on: those accounts are published after their close.
-            if !period.is_actual || !close.is_some_and(|close| close <= date) {
+            if !period.is_actual() || !close.is_some_and(|close| close <= date) {
                 return Err(Error::invalid_input(
                     "LBO entry earnings period must be an actual period that closed on or before the entry date",
                 ));
             }
-        } else if period.is_actual || close != Some(date) {
+        } else if period.is_actual() || close != Some(date) {
             return Err(Error::invalid_input(
                 "LBO exit earnings period must be a projected period that closes on the exit date",
             ));
@@ -378,7 +378,11 @@ impl LboEarnings {
                 super::corporate::monetary_node_money(results, &self.node, &self.period, currency)?
             }
             LboEarningsBasis::TrailingAdditive => super::corporate::trailing_year_metric(
-                model, results, &self.node, period.end, currency,
+                model,
+                results,
+                &self.node,
+                period.get_end(),
+                currency,
             )?,
         };
         if earnings.amount_decimal() < rust_decimal::Decimal::ZERO
@@ -727,7 +731,7 @@ pub fn evaluate_lbo(
         && !results
             .get_periods()
             .iter()
-            .any(|period| period.end.previous_day() == Some(entry_date))
+            .any(|period| period.get_end().previous_day() == Some(entry_date))
     {
         return Err(Error::invalid_input(
             "LBO include_waterfall_equity_distributions requires an entry date on a period's last day",
@@ -827,18 +831,22 @@ fn collect_interim_distributions(
             )));
         };
         for period in results.get_periods() {
-            let Some(close) = period.end.previous_day() else {
+            let Some(close) = period.get_end().previous_day() else {
                 continue;
             };
             if close <= entry_date || close > exit_date {
                 continue;
             }
-            if let Some(cell) = node_cells.get(&period.id) {
+            if let Some(cell) = node_cells.get(&period.get_id()) {
                 if cell.status == finstack_quant_statements::evaluator::CellStatus::Missing {
                     continue;
                 }
-                let dist =
-                    super::corporate::monetary_node_money(results, node, &period.id, currency)?;
+                let dist = super::corporate::monetary_node_money(
+                    results,
+                    node,
+                    &period.get_id(),
+                    currency,
+                )?;
                 validate_amount("interim sponsor distribution", dist, currency)?;
                 if dist.amount_decimal() > rust_decimal::Decimal::ZERO {
                     flows.push((close, dist));
@@ -852,13 +860,13 @@ fn collect_interim_distributions(
             )
         })?;
         for period in results.get_periods() {
-            let Some(close) = period.end.previous_day() else {
+            let Some(close) = period.get_end().previous_day() else {
                 continue;
             };
             if close <= entry_date || close > exit_date {
                 continue;
             }
-            if let Some(&dist) = cs.equity_distribution.get(&period.id) {
+            if let Some(&dist) = cs.equity_distribution.get(&period.get_id()) {
                 validate_amount("waterfall equity distribution", dist, currency)?;
                 if dist.amount_decimal() > rust_decimal::Decimal::ZERO {
                     flows.push((close, dist));

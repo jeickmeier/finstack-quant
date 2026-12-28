@@ -45,13 +45,13 @@ fn forecast_targets(model: &FinancialModelSpec, node: &NodeSpec) -> Vec<(PeriodI
     model
         .periods
         .iter()
-        .filter(|period| !period.is_actual)
+        .filter(|period| !period.is_actual())
         .filter_map(|period| {
             let explicit = node
                 .values
                 .as_ref()
-                .is_some_and(|values| values.contains_key(&period.id));
-            (explicit || node.forecast.is_some()).then_some((period.id, explicit))
+                .is_some_and(|values| values.contains_key(&period.get_id()));
+            (explicit || node.forecast.is_some()).then_some((period.get_id(), explicit))
         })
         .collect()
 }
@@ -105,7 +105,7 @@ fn edit_forecast_values(
         .periods
         .iter()
         .enumerate()
-        .map(|(index, period)| (period.id, index))
+        .map(|(index, period)| (period.get_id(), index))
         .collect();
 
     let node = model
@@ -409,8 +409,8 @@ mod tests {
         model.nodes.insert(
             "rate".into(),
             NodeSpec::new("rate", NodeType::Value).with_values(IndexMap::from([
-                (periods[0].id, AmountOrScalar::Scalar(100.0)),
-                (periods[1].id, AmountOrScalar::Scalar(200.0)),
+                (periods[0].get_id(), AmountOrScalar::Scalar(100.0)),
+                (periods[1].get_id(), AmountOrScalar::Scalar(200.0)),
             ])),
         );
         let values = |m: &FinancialModelSpec| {
@@ -506,7 +506,7 @@ mod tests {
         let periods = build_periods("2025Q1..Q1", None)
             .expect("periods")
             .into_periods();
-        let period = periods[0].id;
+        let period = periods[0].get_id();
         let mut model = FinancialModelSpec::new(
             "test",
             finstack_quant_core::dates::PeriodPlan::new(
@@ -628,7 +628,7 @@ mod tests {
         model.nodes.insert(
             "huge_scalar".into(),
             NodeSpec::new("huge_scalar", NodeType::Value).with_values(IndexMap::from([(
-                periods[0].id,
+                periods[0].get_id(),
                 AmountOrScalar::Scalar(1e308),
             )])),
         );
@@ -662,7 +662,7 @@ mod tests {
                 .expect("node")
                 .values
                 .as_ref()
-                .expect("values")[&periods[0].id],
+                .expect("values")[&periods[0].get_id()],
             AmountOrScalar::Scalar(1e308)
         ));
 
@@ -673,7 +673,7 @@ mod tests {
         model.nodes.insert(
             "big_money".into(),
             NodeSpec::new("big_money", NodeType::Value).with_values(IndexMap::from([(
-                periods[0].id,
+                periods[0].get_id(),
                 AmountOrScalar::Amount(base_money),
             )])),
         );
@@ -690,7 +690,7 @@ mod tests {
             .expect("node")
             .values
             .as_ref()
-            .expect("values")[&periods[0].id];
+            .expect("values")[&periods[0].get_id()];
         assert_eq!(updated, AmountOrScalar::Amount(expected_money));
 
         for (base_str, pct, expected_str) in [
@@ -710,7 +710,7 @@ mod tests {
             model.nodes.insert(
                 "tiny_money".into(),
                 NodeSpec::new("tiny_money", NodeType::Value).with_values(IndexMap::from([(
-                    periods[0].id,
+                    periods[0].get_id(),
                     AmountOrScalar::Amount(base),
                 )])),
             );
@@ -727,7 +727,7 @@ mod tests {
                 .expect("node")
                 .values
                 .as_ref()
-                .expect("values")[&periods[0].id];
+                .expect("values")[&periods[0].get_id()];
             assert_eq!(got, AmountOrScalar::Amount(expected));
         }
     }

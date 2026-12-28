@@ -15,6 +15,54 @@ The accepted purposes and the 28-definition selection appendix below preserve th
 
 `weekday-me` joins `weekends_only` as a date convention that belongs to no market. It is open on every weekday except December 25 and January 1, and on the last calendar day of every month even when that is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday. It covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json) · [Engine rule](004-holiday-engine.md#implementation-update-2026-12-23)
 
+## Independent qualification, 2026-12-28
+
+Two calendars are now checked against primary lists pinned by URL, edition, retrieval date and SHA-256 in [published_holiday_sources.json](../../../../finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json). [normalize_published_holidays.py](../../../../finstack-quant/core/tests/dates/normalize_published_holidays.py) verifies each hash and rewrites the fixtures; tests in [calendars.rs](../../../../finstack-quant/core/tests/dates/calendars.rs) call the production calendars.
+
+- **Japan.** The Cabinet Office CSV (1955–2027 edition, Last-Modified 2026-02-02) normalizes from 1970 to [japan_public_holidays.csv](../../../../finstack-quant/core/tests/dates/fixtures/japan_public_holidays.csv), 920 dates. The refreshed file is byte-identical to the September snapshot. `jpto` and `jpx` match it in every year from 1970 through 2027 together with their service closures. This qualifies the 1973 substitution, 1986 citizens' holiday and 2007 extension epochs, the Olympic moves of 2020 and 2021, the 2019 accession days and every equinox holiday through 2027.
+- **Hong Kong.** [hong_kong_general_holidays.csv](../../../../finstack-quant/core/tests/dates/fixtures/hong_kong_general_holidays.csv) holds the 17 gazetted general holidays other than Sundays for 11 years, 187 dates: 1999 from LegCo paper CB(2) 66/98-99(01), 2010, 2012, 2013 and 2020 from the government's gazette press releases, and 2022–2027 from the GovHK lists. `hkhk` equals each year exactly, and `hkex` closes every listed date. The years cover the 1999 Labour Day and Buddha's Birthday adoption and collision rule, the pre-2012 eve-of-New-Year substitute (2010), the 2012 Mid-Autumn/National Day collision, the 2011 amendment's fourth-day substitute (2013 and 2020) and the 2026 Ching Ming/Easter collision.
+- **Coverage edges.** `jpto`, `jpx` and `hkhk` fail on 1969-12-31 and `hkex` on 1986-04-01. All four fail on 2151-01-01. `sse` fails inside its 1991–1999 notice gap and from 2027-01-01. Each error names the uncovered date, and a count across the edge fails. The SG, Indian and Matariki edges were already tested.
+
+Remaining:
+
+- Hong Kong 1970–1998, 2000–2009, 2011, 2014–2019 and 2021 are not compared with a pinned list. The 2015 special holiday and the HKEX suspensions rest on their per-date sources in the calendar JSON.
+- Tokyo's historical Saturday sessions cite the Japanese Bankers Association and BOJ histories without a pinned copy.
+- Japanese dates from 2028 and Hong Kong dates from 2101 are projections that no list covers.
+- No other calendar's full advertised range has an independent list. The QuantLib comparison and the published-year fixtures cover only the windows they name.
+
+## Implementation update, 2026-12-28
+
+Primary sources are pinned for 2015 onward. Each source records its edition, retrieval date and SHA-256 ([engine clause 11](004-holiday-engine.md#implementation-update-2026-12-28)). A year stays `published` only when the authority's own notices confirm every closure and open session in it:
+
+| Calendar | `published` | Earlier years | Pinned authority |
+| --- | --- | --- | --- |
+| `sse` | 2015–2026 | `secondary` | SSE annual and amendment notices |
+| `nse` | 2015–2026 | `recurring_rule` from 2000 | NSE circulars |
+| `bse` | 2015–2026 | `recurring_rule` (2005, 2008 and 2011–2014) | BSE notices |
+| `sifma` | 2015–2027 | `recurring_rule` from 1996 | SIFMA holiday recommendations and archive |
+| `sgsi` | 2015–2027 | `secondary` | MOM, Statutes Online, ELD and data.gov.sg |
+| `ficc_gsd` | 2023-04 and 2023-12-28 to 2026 | `secondary` (2001, 2012, 2016, 2019) | DTCC important notices |
+
+No primary notice changed a date or status. Rows that cited secondary sites were repointed to the authority's notice. Two conflicts remain recorded in the data. SIFMA's 2018 historical list shows Good Friday 2015 as a full close, while its dated 2015 press release and archive show an early close; the data follows the press release. SIFMA's 2024 Good Friday recommendation was a full close, which the rule already produces.
+
+The rule-based calendars keep their bases and now pin the sources for their 2015+ dated exceptions: `asx`, `eurex`, `gblo`, `hkex`, `hkhk`, `jpx`, `nyse`, `nzau` and `sofr`. `nyse`'s two pinned notices are NYSE Regulation notices for its options markets, because the exchange's equity-market releases were not retrievable from its own domain. `nzau`'s Matariki dates for 2028–2052 still cite the Act without a pinned copy. `target2`, `tsx` and `usny` have no dated exceptions from 2015.
+
+## Implementation update, 2026-12-27
+
+The purpose in the matrix below is now part of each calendar's metadata in Rust, Python and WASM. The labels are:
+
+| Purpose | Calendars |
+| --- | --- |
+| `banking_centre` | `auce`, `brbd`, `cato`, `chzh`, `defr`, `gblo`, `hkhk`, `jpto`, `usny` |
+| `exchange_trading` | `asx`, `bse`, `eurex`, `hkex`, `jpx`, `nse`, `nyse`, `sifma`, `six`, `sse`, `tsx` |
+| `settlement` | `ficc_gsd`, `target2` |
+| `reference_rate` | `sofr` |
+| `public_holidays` | `nzau`, `sgsi` |
+| `holiday_labels` | `nerc` |
+| `date_convention` | `weekday-me`, `weekends_only` |
+
+Each coverage period records whether its dates are `published`, `recurring_rule`, `secondary` or `projected` ([engine clause 8](004-holiday-engine.md#implementation-update-2026-12-27)). The `published` calendars are `bse`, `ficc_gsd`, `nse`, `sgsi`, `sifma` and `sse`; the rest are rule-based, with the projected Japanese and Hong Kong ranges split out. The `nerc` row's label-only permission is now enforced by purpose rather than by an ID check in commodity forwards: every business-day roll, business-day addition or joint calendar that names `nerc` is rejected.
+
 ## Accepted decision: jurisdiction calendar purposes and coverage
 
 Accepted on **2026-11-07** after whole-record review. This complete package adopts purpose, legal-rule

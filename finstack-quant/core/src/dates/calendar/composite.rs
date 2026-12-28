@@ -30,7 +30,7 @@
 
 use super::types::Calendar;
 use super::year_cache;
-use crate::dates::{CalendarPeriod, HolidayCalendar};
+use crate::dates::{CalendarPeriod, CalendarPurpose, HolidayCalendar};
 use time::Date;
 
 /// A lightweight view combining several holiday calendars (union semantics).
@@ -48,18 +48,27 @@ impl core::fmt::Debug for CompositeCalendar<'_> {
     }
 }
 
-/// Intersect sorted inclusive ranges. Missing endpoints extend to the date limit.
+/// Intersect sorted inclusive ranges. Missing endpoints extend to the date
+/// limit; an overlap keeps the weaker evidence basis of its two periods.
 fn intersect_periods(left: &[CalendarPeriod], right: &[CalendarPeriod]) -> Vec<CalendarPeriod> {
     let mut result = Vec::new();
-    for &(a, b) in left {
-        for &(c, d) in right {
-            let from = a.max(c);
-            let through = match (b, d) {
+    for a in left {
+        for b in right {
+            let from = a.from.max(b.from);
+            let through = match (a.through, b.through) {
                 (Some(x), Some(y)) => Some(x.min(y)),
-                _ => b.or(d),
+                (x, y) => x.or(y),
             };
             if from.unwrap_or(Date::MIN) <= through.unwrap_or(Date::MAX) {
-                result.push((from, through));
+                let basis = match (a.basis, b.basis) {
+                    (Some(x), Some(y)) => Some(x.max(y)),
+                    _ => None,
+                };
+                result.push(CalendarPeriod {
+                    from,
+                    through,
+                    basis,
+                });
             }
         }
     }
@@ -79,16 +88,26 @@ impl<'a> CompositeCalendar<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Error::Validation`] when `calendars` is empty or when
-    /// member `supported_periods` intervals do not overlap.
+    /// Returns [`crate::Error::Validation`] when `calendars` is empty, when a
+    /// member is a holiday-label calendar ([`CalendarPurpose::HolidayLabels`]),
+    /// or when member `supported_periods` intervals do not overlap.
     pub(crate) fn try_new(calendars: Vec<&'a Calendar>) -> crate::Result<Self> {
-        if calendars.is_empty() {
+        if let Some(labels) = calendars
+            .iter()
+            .find(|calendar| calendar.purpose == CalendarPurpose::HolidayLabels)
+        {
+            return Err(crate::Error::Validation(format!(
+                "calendar '{}' carries holiday labels only and cannot join a business-day calendar",
+                labels.id
+            )));
+        }
+        let Some((first, rest)) = calendars.split_first() else {
             return Err(crate::Error::Validation(
                 "composite calendar requires at least one member calendar".to_string(),
             ));
-        }
-        let mut periods = vec![(None, None)];
-        for calendar in &calendars {
+        };
+        let mut periods = first.supported_periods().to_vec();
+        for calendar in rest {
             periods = intersect_periods(&periods, calendar.supported_periods());
             if periods.is_empty() {
                 return Err(crate::Error::Validation(
@@ -269,28 +288,47 @@ mod tests {
         let history = Calendar::new(
             "history",
             "History",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
             &[
-                (None, Some(date!(2024 - 02 - 01))),
-                (Some(date!(2024 - 03 - 01)), None),
+                crate::dates::CalendarPeriod {
+                    from: None,
+                    through: Some(date!(2024 - 02 - 01)),
+                    basis: None,
+                },
+                crate::dates::CalendarPeriod {
+                    from: Some(date!(2024 - 03 - 01)),
+                    through: None,
+                    basis: None,
+                },
             ],
             &[],
         );
         let contract = Calendar::new(
             "contract",
             "Contract",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(Some(date!(2024 - 01 - 15)), Some(date!(2024 - 03 - 15)))],
+            &[crate::dates::CalendarPeriod {
+                from: Some(date!(2024 - 01 - 15)),
+                through: Some(date!(2024 - 03 - 15)),
+                basis: None,
+            }],
             &[],
         );
         let gap = Calendar::new(
             "gap",
             "Gap",
+            crate::dates::CalendarPurpose::BankingCentre,
             false,
             &[],
-            &[(Some(date!(2024 - 02 - 02)), Some(date!(2024 - 02 - 29)))],
+            &[crate::dates::CalendarPeriod {
+                from: Some(date!(2024 - 02 - 02)),
+                through: Some(date!(2024 - 02 - 29)),
+                basis: None,
+            }],
             &[],
         );
         let members = vec![&history, &contract];
@@ -298,8 +336,16 @@ mod tests {
         assert_eq!(
             joint.supported_periods(),
             &[
-                (Some(date!(2024 - 01 - 15)), Some(date!(2024 - 02 - 01))),
-                (Some(date!(2024 - 03 - 01)), Some(date!(2024 - 03 - 15)))
+                crate::dates::CalendarPeriod {
+                    from: Some(date!(2024 - 01 - 15)),
+                    through: Some(date!(2024 - 02 - 01)),
+                    basis: None
+                },
+                crate::dates::CalendarPeriod {
+                    from: Some(date!(2024 - 03 - 01)),
+                    through: Some(date!(2024 - 03 - 15)),
+                    basis: None
+                }
             ]
         );
         assert!(joint.metadata().is_none());
@@ -309,6 +355,46 @@ mod tests {
                 .is_err()
         );
         assert!(CompositeCalendar::try_new(vec![&history, &gap]).is_err());
+    }
+
+    #[test]
+    fn closed_member_does_not_hide_an_uncovered_member_in_either_order() {
+        use crate::dates::{BusinessDayConvention, adjust};
+        use time::macros::date;
+
+        static EARLY: [CalendarPeriod; 1] = [CalendarPeriod {
+            from: None,
+            through: Some(date!(2024 - 02 - 01)),
+            basis: None,
+        }];
+        static ALWAYS: [CalendarPeriod; 1] = [CalendarPeriod::UNBOUNDED];
+        let uncovered = Calendar::new(
+            "early",
+            "Early",
+            CalendarPurpose::BankingCentre,
+            false,
+            &[],
+            &EARLY,
+            &[],
+        );
+        let closed = Calendar::new(
+            "always",
+            "Always",
+            CalendarPurpose::BankingCentre,
+            false,
+            &[],
+            &ALWAYS,
+            &[],
+        );
+        // Saturday: `closed` covers it and is shut; `uncovered` has no data.
+        let saturday = date!(2024 - 02 - 10);
+        assert!(!closed.is_business_day(saturday).expect("covered weekend"));
+        for members in [vec![&closed, &uncovered], vec![&uncovered, &closed]] {
+            let joint = CompositeCalendar::try_new(members).expect("overlapping periods");
+            assert!(joint.is_business_day(saturday).is_err());
+            assert!(joint.is_holiday(saturday).is_err());
+            assert!(adjust(saturday, BusinessDayConvention::Following, &joint).is_err());
+        }
     }
 
     #[test]

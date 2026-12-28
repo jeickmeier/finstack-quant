@@ -132,7 +132,7 @@ impl ModelBuilder {
         let observations: Vec<_> = self
             .periods_slice()
             .iter()
-            .map(|period| (period.id, value))
+            .map(|period| (period.get_id(), value))
             .collect();
         Ok(self.value(node_id, &observations))
     }

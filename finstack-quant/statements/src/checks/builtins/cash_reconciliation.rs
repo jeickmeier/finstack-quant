@@ -109,13 +109,13 @@ impl Check for CashReconciliation {
         )?;
         let periods = context.periods();
         if let Some(first) = periods.first()
-            && self.opening_balance.date != first.start
+            && self.opening_balance.date != first.get_start()
         {
             return Err(crate::Error::invalid_input(format!(
                 "{}: opening_balance is dated {} but the first period starts on {}",
                 self.id(),
                 self.opening_balance.date,
-                first.start
+                first.get_start()
             )));
         }
 
@@ -124,18 +124,18 @@ impl Check for CashReconciliation {
         let mut evaluated = 0_usize;
 
         for (index, period) in periods.iter().enumerate() {
-            let pid = period.id;
+            let pid = period.get_id();
             evaluated += 1;
             // Opening cash: the explicit opening, then each adjacent close.
             let mut missing = Vec::new();
             let opening: Option<AmountOrScalar> = match index.checked_sub(1) {
                 None => Some(self.opening_balance.value),
-                Some(prior) if periods[prior].end == period.start => {
+                Some(prior) if periods[prior].get_end() == period.get_start() => {
                     match read_cells(
                         self.id(),
                         context,
                         &[&self.cash_balance_node],
-                        &periods[prior].id,
+                        &periods[prior].get_id(),
                     )? {
                         Ok(values) => Some(values[0]),
                         Err(nodes) => {
@@ -197,7 +197,7 @@ impl Check for CashReconciliation {
 
         if components.len() == 3 {
             for period in periods {
-                let pid = period.id;
+                let pid = period.get_id();
                 evaluated += 1;
                 let operands: Vec<&NodeId> = std::iter::once(&self.total_cash_flow_node)
                     .chain(&components)

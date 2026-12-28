@@ -14,11 +14,11 @@ pub fn snapshot(model: &mut FinancialModelSpec) {
         .get_or_insert_with(|| model.id.to_string());
     for node in model.nodes.values_mut() {
         if let Some(values) = &node.values {
-            for period in model.periods.iter().filter(|period| period.is_actual) {
-                if values.contains_key(&period.id) {
+            for period in model.periods.iter().filter(|period| period.is_actual()) {
+                if values.contains_key(&period.get_id()) {
                     node.availability_dates
-                        .entry(period.id)
-                        .or_insert_with(|| period.end.previous_day().expect("period close"));
+                        .entry(period.get_id())
+                        .or_insert_with(|| period.get_end().previous_day().expect("period close"));
                 }
             }
         }
@@ -29,9 +29,9 @@ pub fn forecast_start(model: &FinancialModelSpec) -> Date {
     model
         .periods
         .iter()
-        .find(|period| !period.is_actual)
+        .find(|period| !period.is_actual())
         .expect("forecast fixture")
-        .start
+        .get_start()
 }
 
 pub fn request(
@@ -43,9 +43,9 @@ pub fn request(
     let terminal_date = model
         .periods
         .iter()
-        .rfind(|period| !period.is_actual)
+        .rfind(|period| !period.is_actual())
         .expect("forecast fixture")
-        .end
+        .get_end()
         .previous_day()
         .expect("period close");
     let normalized_annual_fcff = match inputs.terminal_value {

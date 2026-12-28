@@ -262,7 +262,7 @@ impl ModelBuilder {
                 "Set the model timeline before importing observations",
             ));
         };
-        let plan_ids: IndexSet<PeriodId> = plan.iter().map(|period| period.id).collect();
+        let plan_ids: IndexSet<PeriodId> = plan.iter().map(|period| period.get_id()).collect();
         let mut problems = Vec::new();
 
         match &self.taxonomy {

@@ -115,9 +115,11 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
         assert_eq!(preflight.len(), 19);
         for (period, total) in periods.iter().zip(expected) {
             if total == 0.0 {
-                assert!(!preflight.contains_key(&period.id));
+                assert!(!preflight.contains_key(&period.get_id()));
             } else {
-                let by_currency = preflight.get(&period.id).expect("occupied nominal bucket");
+                let by_currency = preflight
+                    .get(&period.get_id())
+                    .expect("occupied nominal bucket");
                 assert_eq!(by_currency.len(), 1);
                 let amount = by_currency.get(&Currency::USD).expect("USD aggregation");
                 assert_eq!(amount.currency(), Currency::USD);
@@ -165,7 +167,7 @@ fn bench_aggregate_by_period(c: &mut Criterion) {
                     serde_json::from_str(include_str!("data/buckets.json")).unwrap();
                 assert_eq!(buckets.len(), periods.len());
                 for (period, totals) in periods.iter().zip(buckets) {
-                    let actual_by_ccy = preflight.get(&period.id).expect("occupied period");
+                    let actual_by_ccy = preflight.get(&period.get_id()).expect("occupied period");
                     assert_eq!(actual_by_ccy.len(), 4);
                     for (ccy, expected) in
                         [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY]

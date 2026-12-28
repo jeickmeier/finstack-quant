@@ -14,15 +14,44 @@ first if you are writing a new suite. This file documents what lives here.
 golden/
 ├── README.md
 ├── mod.rs                          declares the fixture suites
+├── business_day_quantlib_tests.rs
 ├── calendar_quantlib_tests.rs
-├── daycount_quantlib_tests.rs
-├── schedule_quantlib_tests.rs
+├── cashflow_quantlib_tests.rs
+├── daycount_reference_tests.rs
+├── extract_daycount_isda_30_360.py
+├── extract_sifma_settlements.py
+├── fx_forward_quantlib_tests.rs
+├── fx_quote_units_tests.rs
+├── irr_reference_tests.rs
+├── money_decimal_tests.rs
+├── period_reference_tests.rs
+├── rating_reference_tests.rs
+├── roll_date_reference_tests.rs
+├── schedule_reference_tests.rs
+├── sifma_reference_tests.rs
 ├── variance_tests.rs
 └── data/
-    ├── calendar_quantlib.json      10 cases
-    ├── daycount_quantlib.json      37 cases
-    ├── schedule_quantlib.json      14 cases
-    └── realized_variance.json       4 cases
+    ├── business_day_quantlib.json     214 cases
+    ├── calendar_quantlib.json         10 cases
+    ├── daycount_formula.json          44 cases
+    ├── daycount_isda_30_360.json      181 cases
+    ├── daycount_quantlib.json         87 cases
+    ├── flat_discount_factor.json      12 cases
+    ├── fx_forward_quantlib.json       3 cases (4,160 rows)
+    ├── fx_quote_units.json            cited-formula FX quote units
+    ├── icma_stub_quantlib.json        5 cases
+    ├── irr_reference.json             29 roots (18 periodic, 11 dated)
+    ├── money_decimal.json             cited-formula Money/Decimal boundaries (587 cases)
+    ├── npv_quantlib.json              6 cases
+    ├── period_calendar_reference.json 277 cases
+    ├── rating_reference.json          rating ladder, aliases and scorecard bands
+    ├── realized_variance.json         4 cases
+    ├── roll_date_formula.json         56 cases
+    ├── roll_date_quantlib.json        98 cases
+    ├── schedule_formula.json          68 cases
+    ├── schedule_quantlib.json         47 cases
+    ├── sifma_settlement_search.json   565 cases
+    └── sifma_settlement_source.json   48 months
 ```
 
 Cargo discovers [`tests/core.rs`](../core.rs) as the `core` test target.
@@ -30,37 +59,64 @@ The golden module declares the fixture suites in [mod.rs](mod.rs).
 
 ## Suites
 
-### `daycount_quantlib.json` — 37 cases
+### Day counts — `daycount_quantlib.json`, `daycount_isda_30_360.json`, `daycount_formula.json`
 
-Day-count year fractions and 30/360 synthetic day counts, driven by
-`daycount_quantlib_tests.rs` through the public `DayCount::year_fraction`.
-Regenerate with
+Day-count year fractions, 30/360 synthetic day counts and Bus/252 business-day
+counts, driven by `daycount_reference_tests.rs` through the public
+`DayCount::year_fraction` (or `signed_year_fraction` for a `signed` case). Each
+case runs twice: with its runtime `DayCountContext`, and with that context
+snapshotted as `DayCountContextState`, sent through JSON and restored. A custom
+calendar has no registered identifier, so its snapshot must be rejected.
+
+**`daycount_quantlib.json` — 87 cases.** Regenerate with
 `uv run --no-sync python finstack-quant/core/tests/golden/generate_daycount_quantlib.py`,
-which runs QuantLib (1.43 at the last
-generation). Cases by `convention` tag:
+which runs QuantLib (1.44.1 at the last generation). Every case is QuantLib
+output; `quantlib_convention` names the exact day counter, because vendor enum
+names are not portable identities (QuantLib `BondBasis` is `Thirty360Isda`,
+QuantLib `ISDA` is `ThirtyE360Isda`). 30E/360 ISDA cases record
+`end_is_termination_date`, passed to QuantLib as its termination date;
+ACT/ACT ICMA cases record `frequency` and the `coupon_period` passed as
+QuantLib's reference period; Bus/252 cases record a registered `calendar`
+(`target2` paired with `TARGET()`) or the `holidays` of a QuantLib
+`BespokeCalendar`, an optional `bus_basis`, and QuantLib's
+`expected.business_days`. Leap, century and QuantLib's 1901–2199 date-range
+cases cover the actual-day conventions.
 
-| Tag | `DayCount` | Source | Cases |
-|-----|------------|--------|-------|
-| `30_360` | `Thirty360` | quantlib | 7 |
-| `act_act_isma` | `ActActIsma` | hand | 7 |
-| `30e_360_isda` | `ThirtyE360Isda` | quantlib | 4 |
-| `act_365l` | `Act365L` | hand | 4 |
-| `30_360_isda` | `Thirty360Isda` | quantlib | 3 |
-| `act_act` | `ActAct` | quantlib | 3 |
-| `act_act_afb` | `ActActAfb` | quantlib | 3 |
-| `30_360_it` | `Thirty360It` | quantlib | 2 |
-| `30e_360` | `ThirtyE360` | quantlib | 2 |
-| `act_360` | `Act360` | quantlib | 1 |
-| `act_365f` | `Act365F` | quantlib | 1 |
+| Tag | `DayCount` | Cases |
+|-----|------------|-------|
+| `act_act_isma` | `ActActIsma` | 18 |
+| `act_act` | `ActAct` | 11 |
+| `act_act_afb` | `ActActAfb` | 9 |
+| `bus_252` | `Bus252` | 9 |
+| `nl_365` | `Nl365` | 8 |
+| `30_360` | `Thirty360` | 7 |
+| `act_360` | `Act360` | 6 |
+| `act_365f` | `Act365F` | 6 |
+| `30e_360_isda` | `ThirtyE360Isda` | 4 |
+| `30_360_isda` | `Thirty360Isda` | 3 |
+| `30e_360` | `ThirtyE360` | 2 |
+| `30_360_it` | `Thirty360It` | 2 |
+| `one_one` | `OneOne` | 2 |
 
-`source: "quantlib"` cases are QuantLib output; `quantlib_convention` names the
-exact day counter, because vendor enum names are not portable identities
-(QuantLib `BondBasis` is `Thirty360Isda`, QuantLib `ISDA` is `ThirtyE360Isda`).
-30E/360 ISDA cases record `end_is_termination_date`, passed to QuantLib as its
-termination date. `source: "hand"` cases (ACT/ACT ICMA, which QuantLib computes
-from a schedule, and ACT/365L, which QuantLib lacks) are hand-computed from the
-accepted formulas, not vendor output; the suite status is therefore
-`provisional`.
+**`daycount_isda_30_360.json` — 181 cases.** Transcribed by
+`uv run --no-sync --with xlrd==2.0.1 python finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py`
+from ISDA's workbook of worked examples for the 2006 ISDA Definitions section
+4.16(f)–(h), `https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls` (retrieved
+2026-12-28, sha256
+`31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`; the script
+refuses any other file). Each case cites its sheet and row: 22 comparison rows
+for bond basis (`30_360_isda`), 30E/360, 30E/360 ISDA and Actual/360, and
+every worked example of the three per-convention sheets. 30E/360 ISDA cases
+take `end_is_termination_date` from the termination date printed under their
+table.
+
+**`daycount_formula.json` — 44 cases.** Written by
+`uv run --no-sync python scripts/golden/academic/daycount_formula_reference.py --write`
+with exact rational arithmetic from the definition cited in each case's
+`reference`: ACT/365L (ISDA's 2022 A009 response), 30U/360 EOM (Strata; SIA
+1993), signed, equal-date, synthetic-zero and nonadditive 30/360 boundaries
+(2006 ISDA §4.16), and the engine's `-9999-01-01`/`9999-12-31` date limits,
+which lie outside QuantLib's range.
 
 Convention notes that matter when reading a failure:
 
@@ -69,13 +125,15 @@ Convention notes that matter when reading a failure:
 - 30E/360 is ISDA 2006 §4.16(g); 30E/360 ISDA is §4.16(h).
 - Act/Act ISDA — year-boundary splitting, ISDA 2006 §4.16(b).
 - Act/Act ICMA — coupon-period basis, ICMA Rule 251. Every case carries a
-  `frequency`; an irregular span also carries its regular `coupon_period`.
+  `frequency` and the regular nominal `coupon_period` containing it.
 - Act/365L — ISDA coupon-end-year rule (366 when the period ends in a leap
   year), **not** ACT/ACT AFB.
 
-Each case's `expected` object holds `year_fraction`, a plain `tolerance`, and
-either `days` (30/360 family, checked directly by `quantlib_synthetic_days` at the integer kernels) or
-`actual_days` (documentation).
+Each case's `expected` object holds `year_fraction` and a plain `tolerance`
+(1e-14, widened to 1e-11 for fractions of ten years or more), plus `days`
+(30/360 family, checked as `360 * year_fraction`), `business_days` (Bus/252,
+checked against the calendar's `count_business_days`) or `actual_days`
+(documentation).
 
 ### `calendar_quantlib.json` — 10 cases
 
@@ -126,24 +184,150 @@ stay out. The generator's docstring cites the source for each:
 | `sse` | `China(SSE)` | QuantLib applies the 2008 Qingming, Dragon Boat and Mid-Autumn dates to every earlier year |
 | `nse` | `India(NSE)` | QuantLib's NSE calendar lists clearing holidays, not trading holidays |
 
-### `schedule_quantlib.json` — 14 cases
+### `business_day_quantlib.json` — 214 cases
 
-Coupon schedule generation, driven by `schedule_quantlib_tests.rs` through
-`Schedule::from_spec`. Regenerate with
+Business-day adjustment, offsets and counts, driven by
+`business_day_quantlib_tests.rs` through the public `adjust`,
+`DateExt::add_business_days`, `DateExt::add_weekdays` and
+`HolidayCalendar::count_business_days`. Regenerate with
+`uv run --no-sync python finstack-quant/core/tests/golden/generate_business_day_quantlib.py`,
+which runs QuantLib (1.44.1 at the last generation).
+
+| Operation | QuantLib | Cases |
+|-----------|----------|------:|
+| `adjust`, six conventions | `Calendar.adjust` | 168 |
+| `add_business_days`, `n != 0` | `Calendar.advance(date, n, Days)` | 21 |
+| `add_weekdays`, `n != 0` | `WeekendsOnly().advance(date, n, Days)` | 11 |
+| `count_business_days`, `[start, end)` | `Calendar.businessDaysBetween(start, end, True, False)` | 14 |
+
+A case names a registered calendar paired with QuantLib as in
+`calendar_quantlib.json` (`target2`, `gblo`, `usny`, `nyse`, and
+`weekends_only` with `WeekendsOnly()`), a joint `gblo+target2` or `gblo+nyse`
+(QuantLib `JoinHolidays`), or lists the closed ranges of a custom calendar that
+also closes weekends (a QuantLib `BespokeCalendar`): a Nearest tie, a
+four-month closure, a fully closed June and a year-end closure. Every
+registered or joint case runs again on the calendar restored from a
+`DayCountContextState` JSON snapshot, and every count runs both the calendar's
+own count and the trait's day-by-day scan. QuantLib adjusts the start of a
+zero-day `advance`, which CORE-CONVENTIONS-006 rejects, so no zero offset is
+generated. Range-end failures and missing calendar data are outside QuantLib's
+1901-2199 range and are covered by the closure tests in
+`src/dates/calendar/tests/closures.rs`.
+
+### Roll dates — `roll_date_quantlib.json`, `roll_date_formula.json`
+
+Unadjusted roll dates, driven by `roll_date_reference_tests.rs` through the
+public functions of `dates::imm`. A `{"error": "validation"}` expectation
+requires `Error::Validation`.
+
+`roll_date_quantlib.json` (98 cases) is regenerated by
+`uv run --no-sync python finstack-quant/core/tests/golden/generate_roll_date_quantlib.py`
+from QuantLib (1.44.1 at the last generation): third Wednesday and Friday of
+every month of 2024 and 2025, century Februaries and both ends of QuantLib's
+range (`Date.nthWeekday`); strict `next_imm` (`IMM.nextDate(date, True)`);
+`is_imm_date` (`IMM.isIMMdate(date, True)`, so a February third Wednesday is
+not an IMM date); and strict `next_third_friday`. Cases whose raw third Friday
+is Good Friday 2014 or 2025 carry `nyse_closed`, and the test checks the
+registered `nyse` calendar is closed on the returned date.
+
+`roll_date_formula.json` (56 cases) is written by
+`uv run --no-sync python scripts/golden/academic/roll_date_formula_reference.py --write`
+from the cited lattice definitions: the ISDA CDS 20 March/June/September/December
+lattice with strict next and previous search, the inclusive March/September
+floor and June/December ceiling of the December 2015 semiannual roll,
+membership on weekend twentieths, year transitions across year 0, and every
+search and third-weekday request at the engine's -9999 and 9999 year limits.
+
+### Schedules — `schedule_quantlib.json`, `schedule_formula.json`
+
+Coupon schedule generation, driven by `schedule_reference_tests.rs` through
+`Schedule::from_spec`. Every generated schedule must also survive a JSON round
+trip unchanged.
+
+`schedule_quantlib.json` (47 cases) is regenerated with
 `uv run --no-sync python finstack-quant/core/tests/golden/generate_schedule_quantlib.py`,
-which runs QuantLib's `Schedule`. Each case is a complete `ScheduleSpec`;
-Finstack's unadjusted grid must equal QuantLib's schedule on `NullCalendar`,
-and Finstack's payment dates must equal QuantLib's adjusted dates after the
-first, on the QuantLib calendar that `calendar_quantlib.json` pins to the
-Finstack calendar (`target2`, `usny`, `gblo`).
+which runs QuantLib's `Schedule`. Each case is a complete `ScheduleSpec`.
+Finstack's unadjusted grid must equal QuantLib's schedule on `NullCalendar`.
+Its payment dates must equal each period end adjusted on the QuantLib calendar
+that `calendar_quantlib.json` pins to the Finstack calendar (`target2`, `usny`,
+`gblo`, `weekends_only` and the joint `gblo+target2`), then advanced by the
+payment lag, as QuantLib's coupon legs do. Its fixing dates must equal each
+period start adjusted and moved back by the fixing lag, as
+`IborCoupon::fixingDate` does. The cases cover every stub policy, including
+long stubs on aligned and single-period legs, backward rolls from 31 August
+and 30 April, forward rolls from 29 February, the end-of-month grid
+(`endOfMonth`), the quarterly IMM grid (`ThirdWednesday`, forward only), daily,
+weekly and 28-day tenors, the record 008 boundary examples, payment and fixing
+lags, Preceding payments before the raw end, and colliding payment and fixing
+dates kept one per period. QuantLib forms a long stub only from an explicit
+`firstDate` or `nextToLastDate`; the generator reads those from QuantLib's own
+short-stub schedule of the same leg and merges only a period QuantLib marks
+irregular.
 
-The cases cover no stub, short and long front and back stubs, backward rolls
-from 31 August, forward rolls from 29 February, the end-of-month grid
-(`endOfMonth`), the quarterly IMM grid (`ThirdWednesday`, forward only), weekly
-and 28-day tenors, and the Following, Modified Following and Preceding
-conventions. QuantLib forms a long stub only from an explicit `firstDate` or
-`nextToLastDate`; the generator reads those from QuantLib's own short-stub
-schedule of the same leg.
+`schedule_formula.json` (68 cases) is regenerated with
+`uv run --no-sync python scripts/golden/academic/schedule_formula_reference.py --write`
+from the accepted CORE-CONVENTIONS-008 rules, with Python's `datetime` and the
+CME third-Wednesday IMM lattice. It covers backward quarterly IMM grids,
+grids finishing at 9999-12-31 without an unrepresentable successor, the
+100,000-date ceiling in both directions (a merged long-stub boundary does not
+count), calendar use by role (identity operations classify no date; required
+queries outside TARGET2 coverage and unknown identifiers fail), rejected
+specifications and restored `Schedule` shapes. A rejected specification is
+checked twice: deserialization must reject it, and the same values built
+directly must fail at execution with the expected error.
+
+### `fx_forward_quantlib.json` — 3 cases
+
+FX forward value dates, driven by `fx_forward_quantlib_tests.rs` through the
+public `fx_forward_date` (record CORE-CONVENTIONS-011 #7–#10). Regenerate with
+`uv run --no-sync python finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py`.
+The script runs QuantLib's `Calendar.adjust` (natural branch) and `Calendar.advance` with
+`endOfMonth` (business month-end preservation) on `target2`, `target2+usny`
+and a bespoke weekends-plus-closures calendar the test rebuilds. Each row is
+`[spot, tenor, convention, preserve, expected]`. A `null` expected is a result
+the record rejects (closed, not after spot, or a preserved month end outside a
+wholly closed target month); `fx_forward_date` must fail with a validation error.
+The generator's docstring explains the `Unadjusted` preserved rows, where
+QuantLib's `advance` uses the calendar month end.
+
+### `fx_quote_units.json`
+
+FX rate points (`pips * pip_size`) and reciprocals (`1 / rate`), written by
+`scripts/golden/academic/fx_quote_units_reference.py` with exact decimal
+arithmetic, and the inputs record 011 rejects. `fx_quote_units_tests.rs` calls
+`FxPairConvention` and `invert_fx_rate`; results must be within four ulps.
+
+### `money_decimal.json` — 587 cases
+
+Money and Decimal boundaries from record CORE-CONVENTIONS-012, written by
+`scripts/golden/academic/money_decimal_reference.py` with exact rational
+arithmetic and 80-digit `decimal` quantization: text and binary64 admission,
+the `amount()` view, sums under owner decision D7, Decimal scalar transforms,
+ratios, explicit rounding in every mode, resolved-rate conversion and value
+equality. `money_decimal_tests.rs` calls the public Rust operations; Decimal
+results must match exactly, `amount()` views bit for bit and ratios within
+`1.5 * f64::EPSILON` relative.
+
+### SIFMA settlement dates — `sifma_settlement_source.json`, `sifma_settlement_search.json`
+
+Published TBA settlement dates, driven by `sifma_reference_tests.rs` through
+`sifma_settlement_date` and `next_sifma_settlement`.
+
+`sifma_settlement_source.json` (48 months, 2024-01 to 2027-12) is transcribed
+with
+`uv run --no-sync --with openpyxl==3.1.5 python finstack-quant/core/tests/golden/extract_sifma_settlements.py`
+from SIFMA's "MBS Notification and Settlement Dates" workbook, pinned by URL,
+retrieval date and SHA-256. It keeps both the Notification and the Settlement
+row of every month. Every Settlement cell inside the class coverage declared in
+`core/data/sifma_settlements.provenance.json` must be returned unchanged; every
+other published cell must be a not-found error.
+
+`sifma_settlement_search.json` (565 cases) is regenerated with
+`uv run --no-sync python scripts/golden/academic/sifma_settlement_reference.py --write`
+from the transcription, the declared coverage and the strict-next rule of
+CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
+around each settlement, equality and the month end, the month before each
+class's coverage, and lookups and searches at the -9999..9999 year limits.
 
 ### `realized_variance.json` — 4 cases
 

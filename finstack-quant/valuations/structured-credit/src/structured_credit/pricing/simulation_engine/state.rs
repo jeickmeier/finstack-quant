@@ -334,7 +334,7 @@ impl StateTemplate {
                 .cmp(&tranches.tranches[a].payment_priority)
         });
 
-        let closing_seasoning_months = pool.seasoning_months(closing_date, closing_date);
+        let closing_seasoning_months = pool.seasoning_months(closing_date, closing_date)?;
 
         let mut initial_recovery_queue = RecoveryQueue::new();
         let mut pending_recovery_total = 0.0;
