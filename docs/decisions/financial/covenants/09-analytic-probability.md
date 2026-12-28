@@ -16,7 +16,7 @@
 
 ## Observed model and formula
 
-Analytic forecasting is selected explicitly with `ForecastMode::Analytic { volatility, reference_date }` and requires finite annualized log-volatility `volatility >= 0` and an explicit `reference_date` on or before every test date. `breach_probability_cutoff` must be finite in `[0, 1]` across all modes. No volatility is calibrated or inferred.
+Analytic forecasting is selected explicitly with `ForecastMode::Analytic { volatility, reference_date }` and requires finite annualized log-volatility `volatility >= 0`, an explicit `reference_date` on or before every test date, and `Some(cutoff)` with finite `breach_probability_cutoff` in `[0, 1]` (deterministic mode requires `breach_probability_cutoff: None`). No volatility is calibrated or inferred.
 
 For each active finite positive base projection `b`, elapsed time is `T = whole_calendar_days(test_date - reference_date) / 365.25` (ACT/365.25). The overlay is `V(T) = b * exp(-0.5 * sigma^2 * T + sigma * W(T))`, holding denominators and trigger observations fixed. Valid nonpositive finite base projections, indeterminate ratios, incomplete inputs, and unassessed outcomes (`Inactive`, `Waived`, `Untriggered`, `RequiresExternalAssessment`) retain their explicit deterministic `CovenantOutcome` and emit `None` for `breach_probability` and `breach_probability_stderr`.
 

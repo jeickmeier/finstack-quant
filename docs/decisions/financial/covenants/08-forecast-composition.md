@@ -17,7 +17,7 @@
 
 ## Observed single-spec forecast
 
-Callers select `ForecastMode` explicitly (`Deterministic`, `Analytic`, or `MonteCarlo`) in `CovenantForecastConfig`, along with `scope` and a finite `breach_probability_cutoff` in `[0, 1]`. Both stochastic modes require an explicit `reference_date` (on or before all test dates) and finite non-negative annualized `volatility`. Period validation enforces nonempty periods, `start <= end`, strictly increasing `end` dates, and `end >= reference_date` when a reference date is present.
+Callers select `ForecastMode` explicitly (`Deterministic`, `Analytic`, or `MonteCarlo`) in `CovenantForecastConfig` alongside `scope`. Both stochastic modes require an explicit `reference_date` (on or before all test dates), finite non-negative annualized `volatility`, and `Some(cutoff)` with finite `breach_probability_cutoff` in `[0, 1]`; deterministic mode requires `breach_probability_cutoff: None` (rejecting any `Some(_)`). Period validation enforces nonempty periods, `start <= end`, strictly increasing `end` dates, and `end >= reference_date` when a reference date is present.
 
 At each test date, effective threshold resolution, active/waiver/springing gates, metric/denominator lookups, and contractual `ComparisonRounding` produce an explicit `CovenantOutcome`, optional `projected_values`, `thresholds`, `threshold_sources`, `indeterminate_reasons`, `missing_metrics`, separate `headroom` (relative) and `headroom_raw` (absolute, with `headroom_overflow` when out of range), `breach_probability`, `breach_probability_stderr`, and `sampling_endpoint_flags`.
 
