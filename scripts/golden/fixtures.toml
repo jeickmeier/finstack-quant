@@ -34,6 +34,12 @@ files = [
     "finstack-quant/core/tests/golden/data/irr_reference.json",
 ]
 
+[cited_formula.rating_reference]
+script = "scripts/golden/academic/rating_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/rating_reference.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [

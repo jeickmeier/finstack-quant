@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-019: Ordinal credit ratings and configurable scorecard scale data
 
 - Decision status: **Accepted — complete ratings/scorecard package, 2026-11-07**.
-- Implementation status: **Reconciled 2026-11-12** (`CreditRating` on 2026-11-09: ladder, partial order, fallible notches/Moody rendering, alias tables, hosts. Registry and scorecards on 2026-11-12: embedded `rating_scales.v2.json`, `embedded_registry`, default score/scale and `UnknownScalePolicy` removed; caller-supplied registry with nonblank source and strict normalized ids; private validated levels/scales/entries; `ScorecardScale::classify` with full `[0, 100]` coverage and representative self-membership; `CreditScorecardExtension::new(config, &registry)` snapshots the selected entry and rejects unknown or repeated threshold/minimum labels; Rust, Python and WASM).
+- Implementation status: **Reconciled 2026-11-12; symbol, alias, wire, band and registry qualification 2026-12-28 (see below)** (`CreditRating` on 2026-11-09: ladder, partial order, fallible notches/Moody rendering, alias tables, hosts. Registry and scorecards on 2026-11-12: embedded `rating_scales.v2.json`, `embedded_registry`, default score/scale and `UnknownScalePolicy` removed; caller-supplied registry with nonblank source and strict normalized ids; private validated levels/scales/entries; `ScorecardScale::classify` with full `[0, 100]` coverage and representative self-membership; `CreditScorecardExtension::new(config, &registry)` snapshots the selected entry and rejects unknown or repeated threshold/minimum labels; Rust, Python and WASM).
 - Validation status: **Evidence inspected; independent symbol/band examples and semantic review passed; production qualification pending**. Exact alias/rank/grade and illustrative score-boundary examples passed, and an independent calculation found 40 of 43 embedded representatives classify into another band. Linked Rust/host tests were located or inspected, not run; these checks do not certify current runtime/host behavior or agency calibration.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -14,6 +14,34 @@ WARF, recovery, regulatory eligibility or proof of an assigned agency rating.
 The complete package below replaces the observed rank/default/parser/data
 choices without adopting the separately owned credit-model tables or scorecard
 weighting/formula policy.
+
+## Independent qualification, 2026-12-28
+
+Qualified against tables derived by hand from the published long-term symbol lists (S&P Global Ratings 2024, Moody's Investors Service 2024, Fitch Ratings 2025) and the accepted rules #1–#5 and #9. The derivation script does not import the engine.
+[Fixture](../../../../finstack-quant/core/tests/golden/data/rating_reference.json) · [Reference](../../../../scripts/golden/academic/rating_reference.py) · [Test](../../../../finstack-quant/core/tests/golden/rating_reference_tests.rs)
+
+- **Ladder and grades (23 labels).** Ladder position, investment and speculative grade, the D marker, `bucket` and Moody's rendering for AAA through D and NR. D renders no Moody's grade; NR renders as status text.
+- **Comparison and notches (529 ordered pairs).** `partial_cmp` and `notches_to` for every pair: rated pairs follow the ladder, NR versus rated is incomparable, NR/NR is equal, and every distance involving NR is an error.
+- **Human aliases.** 142 accepted spellings: every generic and Moody's symbol in upper, lower and padded forms, the bare `Aa`, and the NR and D status aliases. 23 rejected spellings: AAA+, C3, D1, NR-, BBB2, CAA+, bare Baa/Ba/Caa, SD/RD/WD, watch, unsolicited, short-term and internal-space forms.
+- **Wire form.** The 23 canonical labels round-trip; DEFAULT, Baa2, lower case, padded, alias, numeric, null and empty values are rejected.
+- **Full-domain band classification.** Two scales (three bands, and five bands with a non-integer minimum) classify every boundary, both adjacent binary64 values, every representative, 0, the smallest subnormal and 100 to the band the reference states. Scores just outside `[0, 100]`, −1, 100.5, NaN and ±∞ are errors.
+- **Scale and registry boundary rows (literal inputs).**
+  - A Medium representative of 80 under a High minimum of 80 is rejected.
+  - A lowest minimum of 0.01 is rejected as an unclassified gap.
+  - Labels AAA and ' aaa ', and scale ids Foo and ' foo ', collide.
+  - Unsorted levels and numeric unrated bands are rejected.
+  - An unknown band label is an error.
+  - A custom scale id other than sp or moodys is valid.
+  - Missing, misspelled and brand ids (`sp`, `moodys`) are errors.
+  - A full registry snapshot replays row order, ids and source exactly.
+  - JSON restore re-validates representatives, coverage, score range and unknown fields.
+
+Existing inline tests cover config-extension absence and schema errors, blank ids and sources, and scorecard threshold and minimum-rating label checks in `statements-analytics`.
+
+Still open:
+
+- Python and WASM host error mapping for these rows; this slice qualified the Rust surface only.
+- Atomicity of invalid updates and replacement of the scorecard snapshot. Levels, scales and entries have no setters, so no update path exists to test.
 
 ## Accepted decision: generic ratings and explicit scorecard scales
 
