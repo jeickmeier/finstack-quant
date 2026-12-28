@@ -367,15 +367,14 @@ What a fit does with them:
   infeasibility leans on: the inequality with the largest weight, or, when
   the certificate rests on equalities, the equality that comes closest to
   repeating the others.
-- **Equalities that repeat one another are one equality.** The solver holds
-  equalities whose rows differ from one another by at least one part in
-  100,000, choosing each time the one farthest from those already chosen.
-  An equality that was not chosen has to be met, within
-  `feasibility_tolerance`, by the fit that holds the chosen ones; the first
-  that is not, in declared order, is the validation error above. A grid
-  with many more points than the curve has coefficients is therefore held
-  by a few well-separated rows, and an `eq` comparison on such a grid is
-  fitted whenever a curve meets it.
+- **The equality cutoff is a conditioning check, not proof of contradiction.**
+  The solver chooses well-separated equality rows, each with more than one
+  part in 100,000 of its whitened normal left after projecting out the
+  chosen rows. Omitted rows must agree within `feasibility_tolerance`.
+  If one does not, an impossible zero row or conflicting exactly proportional
+  rows are a validation error. A conflict the reduction cannot prove is
+  `solve_failed` with reason `stopped`. Dense equality grids can still be
+  held by a few well-separated rows.
 - **A solve the constraints defeat is an outcome.** When the solver stops
   without a fit and without a proof that none exists, or returns a fit that
   leaves a row outside `feasibility_tolerance`, the cohorts of that problem
@@ -405,13 +404,11 @@ Limits, measured:
   close to the pivot threshold (smallest pivot `5.6e-10`, coefficients near
   `3.7e5`) a tolerance of `1e-9` left a row at `-1.1e-9`, and the cohort
   ended as `solve_failed`.
-- **Two equalities closer than one part in 100,000 are read as one, even
-  when a curve could meet both.** Two pins on a synthetic curve with knots
-  at 1, 3, 5 and 10: up to `1e-5` apart in `x` the second is a validation
-  error, whether the two values are one apart or the same, because the fit
-  that holds the first is not within `1e-9` of the second; from `3e-5`
-  apart the curve passes through both. Where the band ends depends on the
-  design. State an equality once, or at points the curve can tell apart.
+- **Close pins can stop a solve even when a curve could meet both.** In
+  the regression case, pins `1e-7` apart in `x` stop the solve for equal
+  and unequal targets. The unequal targets fit when the pins are `0.001`
+  apart. The separation needed to resolve the pins depends on the spline
+  and data, not on a fixed distance in `x`.
 - **Close to the pivot threshold the reweighting can be slow.** The same
   design under binding rows met `tolerance` `1e-6` in 46 reweighted solves
   and `1e-8` in 79, and needed 7,745 for `1e-10`. A well-conditioned design

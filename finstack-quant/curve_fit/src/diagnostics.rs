@@ -138,10 +138,10 @@ pub enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SolveFailure {
-    /// It stopped without a fit and without a proof that the constraints
-    /// cannot hold: it used up its own iterations or lost its footing
-    /// numerically, or, under the Huber loss, called infeasible under new
-    /// weights the rows it had satisfied before.
+    /// No fit or proof of contradiction was found: the equality reduction
+    /// could not resolve a discarded row, the solver ran out of iterations
+    /// or failed numerically, or it reported infeasibility after a feasible
+    /// Huber iteration.
     Stopped,
     /// Its fit left a constraint row outside
     /// `control.feasibility_tolerance`. That tolerance is an absolute

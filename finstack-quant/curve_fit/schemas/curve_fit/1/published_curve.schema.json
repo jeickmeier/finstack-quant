@@ -1200,7 +1200,7 @@
       "oneOf": [
         {
           "const": "stopped",
-          "description": "It stopped without a fit and without a proof that the constraints\ncannot hold: it used up its own iterations or lost its footing\nnumerically, or, under the Huber loss, called infeasible under new\nweights the rows it had satisfied before.",
+          "description": "No fit or proof of contradiction was found: the equality reduction\ncould not resolve a discarded row, the solver ran out of iterations\nor failed numerically, or it reported infeasibility after a feasible\nHuber iteration.",
           "type": "string"
         },
         {

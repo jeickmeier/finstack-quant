@@ -1,8 +1,8 @@
 # Curve-fitting toolkit: penalized additive spread-curve fits
 
 **Historical proposal.** The [implementation record](../complete/CURVE-FITTING-TOOLKIT-IMPLEMENTATION-PLAN.md)
-and [open work](../todo/CURVE-FITTING-TOOLKIT-REMAINDER.md) track current
-status. This move does not resolve the specification's disposition.
+and [completed solver follow-up](../complete/CURVE-FITTING-TOOLKIT-REMAINDER.md)
+track delivered work. This move does not resolve the specification's disposition.
 
 At proposal time, the owner decided on 2026-12-10 that
 this is a new crate named `curve_fit` (D1, D2). Decisions D3 to D9

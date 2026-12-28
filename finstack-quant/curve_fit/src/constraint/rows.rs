@@ -485,8 +485,8 @@ impl Plan {
         let (row, what) = match refusal {
             Refusal::Inconsistent { row } => (
                 row,
-                "is an equality that contradicts the other equalities: its row repeats theirs \
-                 to within one part in 100,000, and the fit that holds them does not meet it",
+                "is an equality that contradicts the other equalities: its bound conflicts \
+                 with an exactly proportional row or its coefficients are all zero",
             ),
             Refusal::Infeasible { row } => (
                 row,

@@ -772,13 +772,12 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
         If a column the spec names is absent or has the wrong type, or a
         value is missing, non-finite, a weight that is not positive, an
         empty level or an undeclared cohort. The message names the column
-        and the first offending row, counted from zero. Also if no
-        coefficients satisfy the constraints, or an equality repeats the
-        other equalities and contradicts them, naming the constraint, its
-        two sides and the grid point; or if a stepped grid would have more
-        than 10,000 points. Two equalities repeat one another when their
-        rows differ by less than one part in 100,000, as two pins at
-        points a ten-millionth apart do.
+        and the first offending row, counted from zero. Also if the
+        constraints are proved contradictory,
+        naming the constraint, its two sides and the grid point; or if a
+        stepped grid would have more than 10,000 points. Equalities that
+        are too close to resolve but not proved contradictory produce the
+        cohort outcome ``"solve_failed"`` with failure ``"stopped"``.
     RuntimeError
         If the solver's library rejects the program it is handed, which no
         input is known to cause. A constrained solve that does not finish,
