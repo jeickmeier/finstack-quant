@@ -215,6 +215,10 @@ fn week_bounds(year: i32, w: u16) -> crate::Result<(Date, Date)> {
     Ok((start, start.add_days(7)?))
 }
 
+/// Shortest fiscal year: openings are one calendar year apart, with a
+/// February 29 opening clamped to February 28 in common years.
+const MIN_FISCAL_YEAR_DAYS: u16 = 365;
+
 fn fiscal_daily_bounds(
     fiscal_year: i32,
     ordinal: u16,
@@ -227,8 +231,14 @@ fn fiscal_daily_bounds(
         ));
     }
     let fy_start = config.year_start(fiscal_year)?;
-    let fy_end = config.year_start(checked_year_offset(fiscal_year, 1)?)?;
     let start = fy_start.add_days(i64::from(ordinal - 1))?;
+    // A fiscal year spans at least 365 days, so only ordinal 366 and beyond
+    // needs the next opening; resolving it eagerly would reject representable
+    // days of the last representable fiscal year.
+    if ordinal <= MIN_FISCAL_YEAR_DAYS {
+        return Ok((start, start.add_days(1)?));
+    }
+    let fy_end = config.year_start(checked_year_offset(fiscal_year, 1)?)?;
     if start >= fy_end {
         return Err(invalid_period(
             &format!("FY{fiscal_year}D{ordinal}"),
@@ -257,8 +267,12 @@ fn fiscal_week_bounds(
         ));
     }
     let fy_start = config.year_start(fiscal_year)?;
-    let fy_end = config.year_start(checked_year_offset(fiscal_year, 1)?)?;
     let start = fy_start.add_days(i64::from(w - 1) * 7)?;
+    // Weeks 1-52 end by day 364 and are always full blocks inside the year.
+    if i64::from(w) * 7 <= i64::from(MIN_FISCAL_YEAR_DAYS) {
+        return Ok((start, start.add_days(7)?));
+    }
+    let fy_end = config.year_start(checked_year_offset(fiscal_year, 1)?)?;
     if start >= fy_end {
         return Err(invalid_period(
             &format!("FY{fiscal_year}W{w:02}"),

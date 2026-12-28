@@ -40,6 +40,10 @@ files = [
     "finstack-quant/core/tests/golden/data/money_decimal.json",
 ]
 
+[cited_formula.period_calendar_reference]
+script = "scripts/golden/academic/period_calendar_reference.py"
+files = ["finstack-quant/core/tests/golden/data/period_calendar_reference.json"]
+
 [cited_formula.rating_reference]
 script = "scripts/golden/academic/rating_reference.py"
 files = [

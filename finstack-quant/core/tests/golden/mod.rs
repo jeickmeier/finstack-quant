@@ -25,6 +25,8 @@
 //!   high-precision flat discount factors
 //! - `sifma_reference_tests`: published SIFMA settlement dates against the
 //!   frozen SIFMA workbook and the record 010 strict-next rule
+//! - `period_reference_tests`: reporting periods and LTM windows against an
+//!   independent ISO 8601 / proleptic Gregorian reference (CORE-CONVENTIONS-014)
 
 mod business_day_quantlib_tests;
 mod calendar_quantlib_tests;
@@ -34,6 +36,7 @@ mod fx_forward_quantlib_tests;
 mod fx_quote_units_tests;
 mod irr_reference_tests;
 mod money_decimal_tests;
+mod period_reference_tests;
 mod rating_reference_tests;
 mod roll_date_reference_tests;
 mod schedule_reference_tests;

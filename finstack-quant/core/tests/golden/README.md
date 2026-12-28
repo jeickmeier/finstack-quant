@@ -24,6 +24,7 @@ golden/
 ├── fx_quote_units_tests.rs
 ├── irr_reference_tests.rs
 ├── money_decimal_tests.rs
+├── period_reference_tests.rs
 ├── rating_reference_tests.rs
 ├── roll_date_reference_tests.rs
 ├── schedule_reference_tests.rs
@@ -42,6 +43,7 @@ golden/
     ├── irr_reference.json             29 roots (18 periodic, 11 dated)
     ├── money_decimal.json             cited-formula Money/Decimal boundaries (587 cases)
     ├── npv_quantlib.json              6 cases
+    ├── period_calendar_reference.json 277 cases
     ├── rating_reference.json          rating ladder, aliases and scorecard bands
     ├── realized_variance.json         4 cases
     ├── roll_date_formula.json         56 cases
