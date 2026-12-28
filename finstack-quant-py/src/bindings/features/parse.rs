@@ -175,12 +175,13 @@ where
     ))
 }
 
+/// A column's label and its values, both as Python objects.
+type LabeledColumn<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>);
+
 /// Labels and columns of a pandas, Polars or Arrow table in table order, or
 /// `None` for any other object. Columns are read by position, so labels may
 /// repeat and need not be text.
-fn table_columns<'py>(
-    obj: &Bound<'py, PyAny>,
-) -> PyResult<Option<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>>> {
+fn table_columns<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Vec<LabeledColumn<'py>>>> {
     use crate::bindings::dataframe_utils::{
         has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input,
     };

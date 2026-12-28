@@ -1077,11 +1077,11 @@ impl EwmaMoments {
     }
 }
 
-/// One side of an [`EwmaCorrelation`], in units of `2^exp`, the scale of the
-/// largest observation so far.
+/// One side of an [`EwmaCorrelation`], in units of `2^exp`, the scale of its
+/// largest member or of the newest observation.
 ///
 /// The scale keeps tiny observations clear of underflow and large ones clear of
-/// overflow. `mean + carry` holds the mean to twice the working precision, so a
+/// overflow. It falls again once an extreme observation has faded. `mean + carry` holds the mean to twice the working precision, so a
 /// high level does not swallow small moves around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct EwmaAxis {
@@ -1092,9 +1092,9 @@ struct EwmaAxis {
 }
 
 impl EwmaAxis {
-    /// State before any observation, below the scale of every `f64`.
+    /// State before any observation.
     const EMPTY: Self = Self {
-        exp: -1074,
+        exp: 0,
         mean: 0.0,
         carry: 0.0,
         std_dev: 0.0,
@@ -1108,10 +1108,11 @@ impl EwmaAxis {
             }
             .into());
         }
-        if value == 0.0 {
+        let nonzero = |x: f64| (x != 0.0).then(|| frexp_exp(x));
+        let held = nonzero(self.mean).max(nonzero(self.std_dev));
+        let Some(exp) = held.map(|exp| exp + self.exp).max(nonzero(value)) else {
             return Ok((self, 0.0));
-        }
-        let exp = self.exp.max(frexp_exp(value));
+        };
         let shift = self.exp - exp;
         let state = Self {
             exp,

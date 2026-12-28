@@ -325,8 +325,10 @@ def neutralize(
         ``fit_intercept=False`` is combined with ``output="zscore"``, ``groups``
         or empty ``exposures``, ``weights`` is combined with
         ``output="zscore"``, or a residual cannot be represented. Also if a date
-        has too few usable rows for its terms, or an exposure that is constant
-        inside every group; the error names the ``time_key``.
+        has too few usable rows for its terms, an exposure that is constant
+        inside every group, or weights so far apart that the ratio of the
+        smallest to the largest rounds to zero; the error names the
+        ``time_key``.
 
     Notes
     -----

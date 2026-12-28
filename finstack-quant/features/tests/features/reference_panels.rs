@@ -256,4 +256,16 @@ fn combine_columns_keeps_tiny_shares_and_the_largest_values() {
     let tiny = run([0.0, 1e200], [1e200, 1e-200])[0].unwrap();
     assert!((tiny / 1e-200 - 1.0).abs() < 1e-15, "{tiny}");
     assert_eq!(run([f64::MAX; 2], [2.0, 3.0]), [Some(f64::MAX)]);
+    // Integer products that cancel leave nothing behind.
+    assert_eq!(run([3e16, -1e16], [1.0, 3.0]), [Some(0.0)]);
+}
+
+#[test]
+fn neutralize_names_the_date_whose_weights_are_too_far_apart() {
+    let dates = vec!["d1".to_string(); 2];
+    let weights = [Some(1e300), Some(1e-300)];
+    let values = [Some(1.0), Some(2.0)];
+    let error = neutralize(&values, &dates, &[], None, None, Some(&weights)).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Validation);
+    assert!(error.to_string().contains("'d1'"), "{error}");
 }

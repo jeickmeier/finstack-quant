@@ -1611,6 +1611,10 @@ fn ewma_correlation_is_scale_free_and_stays_within_one() {
     let clean = (0..400).map(|i| pairs[i % 4]).collect::<Vec<_>>();
     let gap = run(&faded, 0.5).unwrap() - run(&clean, 0.5).unwrap();
     assert!(gap.abs() < 1e-14, "{gap}");
+    let mut faded = vec![(1e200, 0.0)];
+    faded.extend([(-1e-200, -1.0), (1e-200, 1.0)].repeat(1500));
+    let rho = run(&faded, 0.5).unwrap();
+    assert!((rho - 1.0).abs() < 1e-14, "{rho}");
 
     for slope in [0.3, -0.3] {
         let line = std::array::from_fn::<_, 200, _>(|i| {

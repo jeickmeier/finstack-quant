@@ -157,8 +157,9 @@ pub fn combine_columns(
 /// differ from `values`, a negative weight, a non-boolean `fit_intercept`, an
 /// invalid `output`, `fit_intercept = false` with `output = "zscore"`, `groups`
 /// or empty `exposures`, `weights` with `output = "zscore"`, a date with too few
-/// usable rows for its terms or an exposure that is constant inside every group
-/// (the error names the `timeKey`), unrepresentable residuals, or a result that
+/// usable rows for its terms, an exposure that is constant inside every group or
+/// weights so far apart that the ratio of the smallest to the largest rounds to
+/// zero (the error names the `timeKey`), unrepresentable residuals, or a result that
 /// cannot be serialized to JavaScript.
 /// @param values - Numeric observations to neutralize; null and non-finite inputs are missing.
 /// @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.

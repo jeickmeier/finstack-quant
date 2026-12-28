@@ -126,7 +126,6 @@ pub fn combine_columns(
     let mut output = vec![None; n_rows];
     let mut row_weights = Vec::with_capacity(used.len());
     let mut row_values = Vec::with_capacity(used.len());
-    let mut shares = Vec::with_capacity(used.len());
     for (row, cell) in output.iter_mut().enumerate() {
         row_weights.clear();
         row_values.clear();
@@ -139,22 +138,21 @@ pub fn combine_columns(
         if row_values.len() < min_count {
             continue;
         }
-        // Dividing by the largest first keeps the sum of any finite weights finite.
-        let largest = row_weights.iter().fold(0.0_f64, |max, w| max.max(w.abs()));
-        let gross: f64 = row_weights.iter().map(|w| (w / largest).abs()).sum();
-        shares.clear();
-        shares.extend(row_weights.iter().map(|weight| weight / largest / gross));
-        let exact = || {
-            let pairs = row_values.iter().zip(&row_weights);
-            exact::WeightedTotals::new(pairs.map(|(x, w)| (x * w.signum(), w.abs())).collect())?
-                .mean(None)
-        };
-        // A share too small for full precision, or shares that round to a sum
-        // above one on values at the end of the range, need the exact mean.
-        let mean = if shares.iter().any(|share| share.abs() < f64::MIN_POSITIVE) {
-            exact()
-        } else {
-            scaled_dot(&shares, &row_values).or_else(|_| exact())
+        let gross: f64 = row_weights.iter().map(|w| w.abs()).sum();
+        let mean = match scaled_dot(&row_weights, &row_values) {
+            Ok(total)
+                if gross.is_normal()
+                    && (total == 0.0 || total.is_normal())
+                    && (total / gross).is_finite() =>
+            {
+                Ok(total / gross)
+            }
+            // The sums leave the normal range, although the mean may not.
+            _ => {
+                let pairs = row_values.iter().zip(&row_weights);
+                exact::WeightedTotals::new(pairs.map(|(x, w)| (x * w.signum(), w.abs())).collect())
+                    .and_then(|totals| totals.mean(None))
+            }
         };
         *cell = Some(at_row(row, mean)?);
     }
@@ -201,9 +199,10 @@ pub fn combine_columns(
 /// `fit_intercept = false`. A date with some complete rows also fails, and is
 /// named with its rows and terms, when it has fewer rows than terms (exposures
 /// plus groups present, or plus one without groups), or when an exposure is
-/// constant inside every group or follows from the others. A residual that
-/// cannot be represented names a row of its date. Solver nonconvergence is a
-/// computation error.
+/// constant inside every group or follows from the others. So does a date with a
+/// weight so far below its largest that their ratio rounds to zero. A residual
+/// that cannot be represented names a row of its date. Solver nonconvergence is
+/// a computation error.
 pub fn neutralize(
     values: &[Option<f64>],
     time_key: &[String],
@@ -276,6 +275,14 @@ pub fn neutralize(
         });
         if rows.is_empty() {
             continue;
+        }
+        if let Some(weights) = &row_weights {
+            let largest = weights.iter().copied().fold(0.0, f64::max);
+            if weights.iter().any(|weight| weight / largest == 0.0) {
+                return Err(Error::Validation(format!(
+                    "neutralize weights for time_key '{key}' are too far apart: the smallest share of {largest} rounds to zero"
+                )));
+            }
         }
         // One 0/1 column per group present, less the first, beside the intercept.
         let mut present = groups.map_or_else(Vec::new, |groups| {
