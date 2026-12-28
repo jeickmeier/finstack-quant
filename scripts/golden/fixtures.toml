@@ -67,6 +67,18 @@ files = [
     "finstack-quant/core/tests/golden/data/npv_quantlib.json",
 ]
 
+[external_generator.exotics_barrier_boundary_quantlib]
+script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
+files = [
+    "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
+]
+
+[external_generator.fx_barrier_boundary_quantlib]
+script = "finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py"
+files = [
+    "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
+]
+
 [external_generator.core_daycount_quantlib]
 script = "finstack-quant/core/tests/golden/generate_daycount_quantlib.py"
 files = [
