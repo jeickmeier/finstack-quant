@@ -18,6 +18,7 @@ golden/
 ├── daycount_quantlib_tests.rs
 ├── fx_forward_quantlib_tests.rs
 ├── fx_quote_units_tests.rs
+├── money_decimal_tests.rs
 ├── schedule_quantlib_tests.rs
 ├── variance_tests.rs
 └── data/
@@ -25,6 +26,7 @@ golden/
     ├── daycount_quantlib.json      37 cases
     ├── fx_forward_quantlib.json     3 cases (4,160 rows)
     ├── fx_quote_units.json         cited-formula FX quote units
+    ├── money_decimal.json          cited-formula Money/Decimal boundaries (587 cases)
     ├── schedule_quantlib.json      14 cases
     └── realized_variance.json       4 cases
 ```
@@ -169,6 +171,17 @@ FX rate points (`pips * pip_size`) and reciprocals (`1 / rate`), written by
 `scripts/golden/academic/fx_quote_units_reference.py` with exact decimal
 arithmetic, and the inputs record 011 rejects. `fx_quote_units_tests.rs` calls
 `FxPairConvention` and `invert_fx_rate`; results must be within four ulps.
+
+### `money_decimal.json` — 587 cases
+
+Money and Decimal boundaries from record CORE-CONVENTIONS-012, written by
+`scripts/golden/academic/money_decimal_reference.py` with exact rational
+arithmetic and 80-digit `decimal` quantization: text and binary64 admission,
+the `amount()` view, sums under owner decision D7, Decimal scalar transforms,
+ratios, explicit rounding in every mode, resolved-rate conversion and value
+equality. `money_decimal_tests.rs` calls the public Rust operations; Decimal
+results must match exactly, `amount()` views bit for bit and ratios within
+`1.5 * f64::EPSILON` relative.
 
 ### `realized_variance.json` — 4 cases
 

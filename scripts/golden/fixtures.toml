@@ -16,6 +16,12 @@ files = [
     "finstack-quant/core/tests/golden/data/fx_quote_units.json",
 ]
 
+[cited_formula.money_decimal_reference]
+script = "scripts/golden/academic/money_decimal_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/money_decimal.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [
@@ -374,6 +380,7 @@ files = [
     "finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json",
     "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
     "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
+    "finstack-quant/core/tests/money/fixtures/iso_4217_six.csv",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json",
