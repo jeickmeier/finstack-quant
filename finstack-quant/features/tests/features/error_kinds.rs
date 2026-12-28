@@ -10,7 +10,10 @@ fn labels(n: usize) -> (Vec<String>, Vec<String>) {
     (vec!["A".into(); n], (0..n).map(|i| i.to_string()).collect())
 }
 
-fn assert_validation(what: &str, result: finstack_quant_core::Result<Vec<Option<f64>>>) -> Error {
+fn assert_validation<T: std::fmt::Debug>(
+    what: &str,
+    result: finstack_quant_core::Result<T>,
+) -> Error {
     let err = result.expect_err(what);
     assert_eq!(err.kind(), ErrorKind::Validation, "{what}: {err}");
     err
@@ -67,14 +70,17 @@ fn unrepresentable_cross_sectional_results_are_validation_errors() {
 fn unrepresentable_ols_residuals_are_validation_errors() {
     let values = [Some(-MAX), Some(MAX), Some(MAX)];
     let (label, order) = labels(values.len());
-    let err = assert_validation("neutralize", neutralize(&values, &label, &[], None));
+    let err = assert_validation(
+        "neutralize",
+        neutralize(&values, &label, &[], None, None, None),
+    );
     assert!(err.to_string().contains("row 0"), "{err}");
 
     // The last row is the current row, so its residual is the one that overflows.
     let values = [Some(MAX), Some(MAX), Some(-MAX)];
     let err = assert_validation(
-        "rolling_regression_residual",
-        rolling_regression_residual(&values, &[], &label, &order, Some(&json!({"window": 3}))),
+        "rolling_regression",
+        rolling_regression(&values, &[], &label, &order, Some(&json!({"window": 3}))),
     );
     assert!(err.to_string().contains("row 2"), "{err}");
 }

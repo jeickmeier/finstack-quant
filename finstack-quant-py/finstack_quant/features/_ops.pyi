@@ -32,6 +32,7 @@ class TimeSeriesOp(_FactoryOnly):
     ROLLING_MIN: TimeSeriesOp
     ROLLING_MAX: TimeSeriesOp
     ROLLING_ZSCORE: TimeSeriesOp
+    ROLLING_ROBUST_ZSCORE: TimeSeriesOp
     ROLLING_RANK: TimeSeriesOp
     ROLLING_QUANTILE: TimeSeriesOp
     ROLLING_SKEW: TimeSeriesOp
@@ -285,7 +286,7 @@ class CrossSectionalOp(_FactoryOnly):
 
 class PairwiseOp(_FactoryOnly):
     """
-    Pairwise rolling operation selector (cov / corr / beta).
+    Pairwise operation selector (rolling cov / corr / beta, EWMA corr).
 
     Use an ``UPPER_CASE`` class constant (``PairwiseOp.ROLLING_BETA``) or parse
     from its snake_case name via :meth:`from_name`. :meth:`values` lists every
@@ -304,6 +305,7 @@ class PairwiseOp(_FactoryOnly):
     ROLLING_COV: PairwiseOp
     ROLLING_CORR: PairwiseOp
     ROLLING_BETA: PairwiseOp
+    EWMA_CORR: PairwiseOp
 
     @classmethod
     def from_name(cls, name: str) -> PairwiseOp:

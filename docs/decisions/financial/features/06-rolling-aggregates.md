@@ -1,6 +1,6 @@
 # FEATURES-006: Trailing-row aggregates and current-value sample z-scores
 
-**Decision status:** Accepted 2026-11-17.
+**Decision status:** Accepted 2026-11-17. Amended 2026-12-27: a rolling robust score is added, and the ceiling of the plain score is recorded.
 
 **Implementation status:** Inclusive windows and observation eligibility are implemented. Checked scaled accumulation and z-score evaluation require reconciliation.
 
@@ -13,6 +13,10 @@
 1. Use inclusive trailing row windows and the shared window controls. Mean, sum, minimum, maximum, and sample standard deviation may return an estimate at a missing current row if enough finite observations remain. Sample standard deviation requires at least max(min_periods, 2) finite observations. Return missing when the applicable count is insufficient.
 2. Rolling z-score requires a finite current observation and at least max(min_periods, 2) finite observations. Score it against the inclusive window mean and sample standard deviation. Use zero for a genuinely constant eligible window. Retain the dimensionless result. With [2, 4, missing], window 3, and minimum count 2, the last row has mean 3, sum 6, sample standard deviation √2, and a missing z-score. [Shared statistics](04-scaled-statistics-and-quantiles.md).
 3. Use checked, scaled, compensated summation. Preserve representable sums such as f64::MAX + f64::MAX − f64::MAX, and fail the whole call when the final statistic is unrepresentable. [Failure policy](02-parameters-missing-and-failure.md).
+4. The window of the rolling z-score includes the current row, so with n values it cannot pass (n − 1)/√n in size: 2.04 for 6 values, and 3 only from 11. Say so wherever the operation is documented.
+5. `rolling_robust_zscore` returns 0.6745 × (x − median)/MAD of the inclusive window, on the median and MAD kernel of the [Hampel filter](22-hampel-filter.md) and the [cross-sectional robust score](14-cross-sectional-standardization.md). It requires a finite current observation and at least max(min_periods, 2) finite observations. A constant window gives zero. A varying window with zero MAD, where more than half the values are equal, gives missing, as across issuers. A daily change of a bond marked on half the days is missing in about 43% of 60-day windows for that reason.
+
+For 242.59, 249.65, 249.02, 246.21, 249.29 and 343.03 the last robust score is 36.81, against 2.04 for the plain one.
 
 ## Observed scope and selection
 

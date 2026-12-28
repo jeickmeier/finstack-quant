@@ -29,11 +29,11 @@ missing. Rolling windows default to 63; neutralize uses 3 factors.
 |--------------|---------------|
 | `bench_timeseries_linear` | `returns`, `log_returns`, `lag`, `drawdown`, `ewma_mean`, `ewma_zscore` |
 | `bench_timeseries_rolling` | `rolling_mean` at w=21 and w=63, `rolling_std`, `rolling_zscore`, `rolling_min` |
-| `bench_timeseries_advanced` | `rolling_rank`, `rolling_quantile`, `rolling_skew`, `rolling_sharpe`, `rolling_winsorize`, `hampel_filter`, `exp_decay_weights` |
+| `bench_timeseries_advanced` | `rolling_rank`, `rolling_quantile`, `rolling_skew`, `rolling_sharpe`, `rolling_winsorize`, `rolling_robust_zscore`, `hampel_filter`, `exp_decay_weights` |
 | `bench_cross_sectional` | `zscore`, `rank`, `winsorize`, `robust_zscore`, `long_short_weights`, `normal_score` |
 | `cross_section::weights_from_rank` | Long-short weighting of fixed rounded ranks, measured separately from ranking and the full panel |
 | `panel_transport` | Native and tie-heavy host fixtures, 252 and 504 dates, typed and JSON end to end |
-| `bench_multi` | `rolling_corr`, `rolling_beta`, `grouped zscore`, `neutralize`, `neutralize::zscore`, `rolling_regression_residual`, `panel::rank_to_weights`, `risk_scaled_weights`, `cross_sectional winsorize`, `cross_sectional zscore` |
+| `bench_multi` | `rolling_corr`, `ewma_corr`, `rolling_beta`, `grouped zscore`, `combine_columns`, `neutralize`, `neutralize::groups+weights`, `neutralize::zscore`, `rolling_regression`, `panel::rank_to_weights`, `risk_scaled_weights`, `cross_sectional winsorize`, `cross_sectional zscore` |
 | `bench_panel_pipeline` | typed `transform_panel` and JSON `transform_panel_json` for returns + rolling std + rank |
 
 `lag` is the cheap O(n) baseline after the shared entity/order sort. Compare it
@@ -50,9 +50,12 @@ to `rolling_*` to isolate window work from grouping.
 | `scaling_hampel_window` | w = 21 / 63 / 126 at 100 × 252 | One in-place sort and a merge of distances in reusable window storage |
 | `scaling_zscore_names` | 50 / 100 / 200 / 400 names × 252 | Cross-section width |
 | `scaling_grouped_zscore` | 50 / 100 / 200 names × 252 | Composite-key grouping and per-group normalization |
-| `scaling_neutralize_factors` | k = 1 / 2 / 3 / 5 at 100 × 252 | Per-date Cholesky |
+| `scaling_combine_columns` | 2 / 4 / 8 columns at 100 × 252 | Per-cell cost must stay flat |
+| `scaling_neutralize_factors` | k = 1 / 2 / 3 / 5 at 100 × 252 | Per-date SVD |
+| `scaling_neutralize_groups` | 50 / 100 / 200 names × 252, 10 groups, weighted | Nine 0/1 columns beside three exposures |
 | `scaling_pairwise_corr_window` | w = 21 / 63 / 126 at 100 × 252 | Two Vecs collected per row |
-| `scaling_rolling_regression_window` | w = 21 / 63 at 50 × 126 | Refit OLS every row |
+| `scaling_ewma_corr_rows` | 50 / 100 / 200 names × 252 | Sort + one state update per row |
+| `scaling_rolling_regression_window` | w = 21 / 63 at 50 × 126 | Refit OLS and project the residual every row |
 | `scaling_exp_decay_window` | w = 21 / 63 / 126 / 252 at 100 × 252 | Geometric sum rebuilt per row |
 | `scaling_partition` | 1 / 2 / 95 / 100 / 1,000 / 10,000 rows per group, 1 to 10,000 groups | Rank, robust z-score, ordinary and risk-scaled normalization |
 | `scaling_partition/*/sparse_ties` | 384 groups of 100 with 100, 1 or 0 observations | Alternate constant and sparse groups with exact zero and null controls |

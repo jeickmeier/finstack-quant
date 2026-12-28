@@ -13,7 +13,7 @@ from finstack_quant.features import (
     PanelTransformSpec,
     neutralize,
     risk_scaled_weights,
-    rolling_regression_residual,
+    rolling_regression,
     transform_cross_sectional,
     transform_panel,
     transform_timeseries,
@@ -132,13 +132,13 @@ def test_finance_specific_transform_entrypoints() -> None:
     # Three-point OLS slope 9/14. The second regression ends with a residual of 1/3.
     assert beta[2] == pytest.approx(0.6428571428571429)
 
-    rolling_residual = rolling_regression_residual(
+    rolling_residual = rolling_regression(
         [1.0, 2.0, 5.0],
-        [[0.0, 1.0, 2.0]],
+        {"x": [0.0, 1.0, 2.0]},
         entity,
         order,
         {"window": 3, "min_periods": 3},
-    )
+    ).get_column("residual")
     assert rolling_residual[:2] == [None, None]
     assert rolling_residual[2] == pytest.approx(0.3333333333333333)
 
@@ -237,7 +237,7 @@ def test_op_enums_and_key_coercion() -> None:
     assert TimeSeriesOp.from_name("returns") == TimeSeriesOp.RETURNS
     assert TimeSeriesOp.values()[0] == "returns"
     assert CrossSectionalOp.WINSORIZE.param_keys == ["lower", "upper"]
-    assert PairwiseOp.values() == ["rolling_cov", "rolling_corr", "rolling_beta"]
+    assert PairwiseOp.values() == ["rolling_cov", "rolling_corr", "rolling_beta", "ewma_corr"]
     assert repr(TimeSeriesOp.from_name("ewma_vol")) == "TimeSeriesOp.EWMA_VOL"
     with pytest.raises(ValueError, match="accepted ops"):
         TimeSeriesOp.from_name("bogus")
