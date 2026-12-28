@@ -513,22 +513,40 @@ fn resolved_value(
     )?))
 }
 
-/// End of the contractual coupon period behind `flow`. Amortization and rate
-/// resets split one coupon into slices, none of which is earned before it.
-pub(super) fn coupon_period_end(flow: &CashFlow) -> Option<Date> {
-    flow.get_accrual()
-        .as_ref()
-        .map(|slice| slice.get_coupon_period().unwrap_or(slice).get_end())
+/// Date from which `flow` belongs to the holder whatever is exercised later:
+/// its payment, or the coupon period end or principal reduction it settles if
+/// that is earlier. Amortization and rate resets split one coupon into slices,
+/// none of which is earned before the whole contractual period ends.
+pub(super) fn entitlement_date(flow: &CashFlow) -> Date {
+    let earned = if flow.get_kind().is_principal_like() {
+        flow.get_balance_date()
+    } else {
+        flow.get_accrual()
+            .as_ref()
+            .map(|slice| slice.get_coupon_period().unwrap_or(slice).get_end())
+    };
+    earned.map_or(flow.get_date(), |date| date.min(flow.get_date()))
 }
 
-pub(crate) fn earned_coupon(flow: &CashFlow, exercise: Date) -> bool {
+/// Whether `flow` is the redemption that a conversion at maturity replaces.
+pub(crate) fn is_final_redemption(flow: &CashFlow, maturity: Date) -> bool {
+    flow.get_kind().is_principal_like()
+        && flow.get_kind().is_cash_settlement()
+        && flow.get_amount().amount() > 0.0
+        && flow
+            .get_balance_date()
+            .is_some_and(|balance| balance >= maturity)
+}
+
+/// Whether `flow` is cash the holder keeps after converting on `exercise`.
+pub(crate) fn survives_conversion(flow: &CashFlow, exercise: Date, maturity: Date) -> bool {
     flow.get_kind().is_cash_settlement()
-        && !flow.get_kind().is_principal_like()
-        && coupon_period_end(flow).is_some_and(|end| end <= exercise)
+        && !is_final_redemption(flow, maturity)
+        && entitlement_date(flow) <= exercise
 }
 
 /// Value at the original cut of cash still unpaid after mandatory delivery
-/// or maturity. Only a redemption, never a conversion, leaves principal.
+/// or maturity. A conversion leaves only principal already due before it.
 fn pending_cash_value(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -546,7 +564,7 @@ fn pending_cash_value(
         .filter(|cf| cf.get_date() > paid_through && cf.get_kind().is_cash_settlement())
     {
         let pending_redemption = mandatory_date.is_none() && cf.get_kind().is_principal_like();
-        if earned_coupon(cf, ended) || pending_redemption {
+        if survives_conversion(cf, ended, bond.maturity) || pending_redemption {
             let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
             let recovery = if pending_redemption {
                 factors.recovery
@@ -567,7 +585,7 @@ fn pending_cash_value(
 /// - a recorded exercise awaiting delivery: its `recovery_basis`; zero once
 ///   delivered;
 /// - a contract past maturity: its pending principal redemptions; zero from
-///   a mandatory conversion date, whose remaining coupons carry no recovery;
+///   a mandatory conversion date, whose remaining cash carries no recovery;
 /// - otherwise the outstanding principal, including capitalized PIK and net of
 ///   prior amortization.
 pub(crate) fn recoverable_principal(

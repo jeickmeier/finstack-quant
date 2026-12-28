@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::cashflow::CashFlow;
+use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -12,7 +12,8 @@ use finstack_quant_core::math::time_grid::map_date_to_step;
 use finstack_quant_core::{Error, Result};
 
 use super::engine::{
-    ConvertibleModel, PricingInputs, coupon_period_end, mandatory_conversion_date,
+    ConvertibleModel, PricingInputs, entitlement_date, is_final_redemption,
+    mandatory_conversion_date,
 };
 use super::soft_call::SoftCallProbability;
 use crate::convertible::ConvertibleBond;
@@ -78,119 +79,132 @@ enum ConversionWindow {
     Never,
 }
 
-fn coupon_date(flow: &CashFlow) -> Date {
-    let payment = flow.get_date();
-    coupon_period_end(flow).map_or(payment, |end| payment.min(end))
-}
-
 /// Dated events on the equity grid, in contractual order.
+///
+/// A payment may share a step with an exercise on or after its entitlement
+/// date, but not with an earlier one: the exercise would collect it.
 struct EventSteps<N> {
     /// ACT/365F nearest step of a date.
     nearest: N,
-    /// Last expiry that would round onto the terminal step of a later coupon,
-    /// and the step before it. Events through that date go no later.
+    /// Last exercise that would round onto the terminal step of a later
+    /// payment, and the step before it. Events through that date go no later.
     before_terminal: Option<(Date, usize)>,
-    /// Coupons moved past an earlier expiry: vesting date to first step.
+    /// Payments moved past an earlier exercise: entitlement date to the first
+    /// step allowed for that payment and every later event.
     shifts: BTreeMap<Date, usize>,
+    /// Date at which each step accrues interest and measures principal: its
+    /// grid date, or the exercise date where the two sides of a payment had
+    /// to be separated.
+    exercise_dates: Vec<Date>,
 }
 
 impl<N: Fn(Date) -> Result<usize>> EventSteps<N> {
-    /// Nearest step of `date`, kept off a terminal step it must precede.
-    fn unshifted(&self, date: Date) -> Result<usize> {
-        let step = (self.nearest)(date)?;
-        Ok(match self.before_terminal {
-            Some((last, cap)) if date <= last => step.min(cap),
-            _ => step,
-        })
+    /// Order the payments of `schedule` against the last date of every
+    /// conversion, call and put right, and the first date of every call, on
+    /// the grid `step_dates`.
+    ///
+    /// A payment that rounds onto an earlier exercise moves to the next step
+    /// and later events follow it. No step follows the terminal one, so there
+    /// the exercise moves back instead.
+    fn new(
+        bond: &ConvertibleBond,
+        schedule: &CashFlowSchedule,
+        step_dates: &[Date],
+        nearest: N,
+    ) -> Result<Self> {
+        let base_date = step_dates[0];
+        let conversion_end = match &bond.conversion.policy {
+            ConversionPolicy::Window { end, .. } => Some(*end),
+            policy => mandatory_conversion_date(policy),
+        };
+        // The issuer gains by calling before a payment, so the start of a call
+        // counts too. A holder with an open right waits for the payment.
+        let cash_exits = bond.call_put.iter().flat_map(|schedule| {
+            let calls = schedule
+                .calls
+                .iter()
+                .flat_map(|call| [call.start, call.end]);
+            calls.chain(schedule.puts.iter().map(|put| put.end))
+        });
+        let mut events = Vec::new();
+        for date in conversion_end.into_iter().chain(cash_exits) {
+            if date > base_date && date <= bond.maturity {
+                events.push((date, true));
+            }
+        }
+        for flow in schedule.get_flows() {
+            let kind = flow.get_kind();
+            let amount = flow.get_amount().amount();
+            // PIK pays no cash but raises the principal a later exercise gets.
+            // Negative principal is the purchase draw, which no exercise avoids.
+            let owed = if kind.is_principal_like() {
+                amount > 0.0
+            } else {
+                kind.is_cash_settlement() && amount != 0.0
+            };
+            if owed || kind == CFKind::Pik {
+                let date = entitlement_date(flow);
+                if date > base_date {
+                    events.push((date, false));
+                }
+            }
+        }
+        // On equal dates the payment vests before the exercise.
+        events.sort_unstable();
+        let mut steps = Self {
+            nearest,
+            before_terminal: None,
+            shifts: BTreeMap::new(),
+            exercise_dates: step_dates.to_vec(),
+        };
+        let terminal = step_dates.len() - 1;
+        // The root is today, so it cannot stand in for a future exercise.
+        if terminal > 1
+            && let Some(last_payment) = events.iter().rposition(|&(_, is_exercise)| !is_exercise)
+            && let Some(&(exercise, _)) = events[..last_payment]
+                .iter()
+                .rfind(|(_, is_exercise)| *is_exercise)
+            && (steps.nearest)(exercise)? == terminal
+        {
+            steps.before_terminal = Some((exercise, terminal - 1));
+        }
+        let (mut exercise, mut exercise_step) = (base_date, 0);
+        for (date, is_exercise) in events {
+            let step = steps.step(date)?;
+            if is_exercise {
+                if step != (steps.nearest)(date)? {
+                    steps.exercise_dates[step] = date;
+                }
+                (exercise, exercise_step) = (date, step);
+            } else if step == exercise_step {
+                if step == terminal {
+                    return Err(Error::Validation(format!(
+                        "convertible payment on {date} must follow exercise on {exercise}; increase tree_steps"
+                    )));
+                }
+                // The grid date can already include the later payment.
+                steps.exercise_dates[step] = exercise;
+                steps.shifts.insert(date, step + 1);
+            }
+        }
+        Ok(steps)
     }
 
-    /// Step of a coupon or right, no earlier than any displaced coupon.
+    /// Step of the event on `date`: the nearest one that keeps the order.
     fn step(&self, date: Date) -> Result<usize> {
+        let mut step = (self.nearest)(date)?;
+        if let Some((last, cap)) = self.before_terminal
+            && date <= last
+        {
+            step = step.min(cap);
+        }
         let floor = self
             .shifts
             .range(..=date)
             .next_back()
             .map_or(0, |(_, &step)| step);
-        Ok(self.unshifted(date)?.max(floor))
+        Ok(step.max(floor))
     }
-}
-
-/// A coupon may share a step with an exercise on its vesting date, but
-/// not with an earlier expiry. Keep later rights with any displaced coupon.
-/// No step follows the terminal one, so there the expiry moves back instead.
-fn event_steps<N: Fn(Date) -> Result<usize>>(
-    bond: &ConvertibleBond,
-    schedule: &CashFlowSchedule,
-    exercise_dates: &mut [Date],
-    nearest: N,
-) -> Result<EventSteps<N>> {
-    let base_date = exercise_dates[0];
-    let conversion_end = match &bond.conversion.policy {
-        ConversionPolicy::Window { end, .. } => Some(*end),
-        policy => mandatory_conversion_date(policy),
-    };
-    let cash_exits = bond.call_put.iter().flat_map(|schedule| {
-        schedule
-            .calls
-            .iter()
-            .chain(&schedule.puts)
-            .map(|right| right.end)
-    });
-    let mut events = Vec::new();
-    for date in conversion_end.into_iter().chain(cash_exits) {
-        if date > base_date && date <= bond.maturity {
-            events.push((date, true));
-        }
-    }
-    for flow in schedule.get_flows() {
-        if flow.get_kind().is_cash_settlement() && !flow.get_kind().is_principal_like() {
-            let date = coupon_date(flow);
-            if date > base_date && flow.get_amount().amount() != 0.0 {
-                events.push((date, false));
-            }
-        }
-    }
-    // On equal dates, vest the coupon before closing the exercise window.
-    events.sort_unstable();
-    let mut steps = EventSteps {
-        nearest,
-        before_terminal: None,
-        shifts: BTreeMap::new(),
-    };
-    let terminal = exercise_dates.len() - 1;
-    // The root is today, so it cannot stand in for a future expiry.
-    if terminal > 1
-        && let Some(last_coupon) = events.iter().rposition(|&(_, is_expiry)| !is_expiry)
-        && let Some(&(expiry, _)) = events[..last_coupon]
-            .iter()
-            .rfind(|(_, is_expiry)| *is_expiry)
-        && (steps.nearest)(expiry)? == terminal
-    {
-        steps.before_terminal = Some((expiry, terminal - 1));
-    }
-    let (mut expiry, mut expiry_step) = (base_date, 0);
-    let mut first_step = 0;
-    for (date, is_expiry) in events {
-        let step = steps.unshifted(date)?.max(first_step);
-        if is_expiry {
-            if step != (steps.nearest)(date)? {
-                exercise_dates[step] = date;
-            }
-            (expiry, expiry_step) = (date, step);
-        } else if step == expiry_step {
-            if step == terminal {
-                return Err(Error::Validation(format!(
-                    "convertible coupon on {date} must follow exercise on {expiry}; increase tree_steps"
-                )));
-            }
-            // Accrue a cash exit to the earlier exercise, not a grid date
-            // that can already include the next coupon.
-            exercise_dates[step] = expiry;
-            first_step = step + 1;
-            steps.shifts.insert(date, first_step);
-        }
-    }
-    Ok(steps)
 }
 
 impl ConvertibleBondValuator {
@@ -240,8 +254,8 @@ impl ConvertibleBondValuator {
             };
             step_dates.push(base_date + time::Duration::days(offset_days));
         }
-        let mut exercise_dates = step_dates.clone();
-        let events = event_steps(bond, cashflow_schedule, &mut exercise_dates, nearest)?;
+        let events = EventSteps::new(bond, cashflow_schedule, &step_dates, nearest)?;
+        let exercise_dates = &events.exercise_dates;
         let to_step = |date: Date| events.step(date);
 
         let rf_curve = market_context.get_discount(bond.discount_curve_id.as_str())?;
@@ -264,23 +278,21 @@ impl ConvertibleBondValuator {
         // Exercise and make-whole amounts must exclude separately booked cash.
         let mut booked: Vec<(usize, &CashFlow)> = Vec::new();
         let mut paid_through = exercise_dates.clone();
-        let mut effective_step_dates = step_dates.clone();
+        let mut effective_step_dates = exercise_dates.clone();
         for cf in cashflow_schedule.get_flows() {
             if cf.get_date() <= base_date || !cf.get_kind().is_cash_settlement() {
                 continue;
             }
-            // A completed coupon belongs to the holder even if payment lags.
-            // Book it outside the exercise choice, at its value on that step.
-            let step = if cf.get_kind().is_principal_like() {
-                events.unshifted(cf.get_date())?
-            } else {
-                to_step(coupon_date(cf))?
-            };
+            // A completed coupon or repayment belongs to the holder even if
+            // payment lags. Book it outside the exercise choice, at its value
+            // on that step.
+            let entitled = entitlement_date(cf);
+            let step = to_step(entitled)?;
             booked.push((step, cf));
             paid_through[step] = paid_through[step].max(cf.get_date());
             if cf.get_date() <= bond.maturity && cf.get_kind().is_principal_like() {
                 for slot in &mut effective_step_dates[step..] {
-                    *slot = (*slot).max(cf.get_date());
+                    *slot = (*slot).max(entitled);
                 }
             }
             // Preserve the contractual payment PV when a date is rounded onto
@@ -325,14 +337,7 @@ impl ConvertibleBondValuator {
         principal_by_step[steps] = cashflow_schedule
             .get_flows()
             .iter()
-            .filter(|cf| {
-                cf.get_kind().is_principal_like()
-                    && cf.get_kind().is_cash_settlement()
-                    && cf.get_amount().amount() > 0.0
-                    && cf
-                        .get_balance_date()
-                        .is_some_and(|balance| balance >= bond.maturity)
-            })
+            .filter(|cf| is_final_redemption(cf, bond.maturity))
             .map(|cf| cf.get_amount().amount())
             .sum();
 

@@ -33,9 +33,9 @@ pub(super) struct NodeExercise {
 
 /// Values of one level after conversion, call and put, kink-corrected.
 ///
-/// The issuer can cap the debt but not the conversion right. A soft call
-/// mixes callable and uncallable values before the put. A decision applies over each
-/// run of adjacent nodes that carry it; a run boundary is a jump in the
+/// The issuer can cap the debt but neither the conversion right nor the put. A
+/// soft call mixes the callable and uncallable values, each resolved in full,
+/// by the trigger probability. A decision applies over each run of adjacent nodes that carry it; a run boundary is a jump in the
 /// contract terms (a conversion window or soft-call trigger), not a kink,
 /// and is left alone.
 ///
@@ -43,25 +43,26 @@ pub(super) struct NodeExercise {
 ///
 /// * `nodes` - Exercise terms per node, ordered by share price.
 pub(super) fn corrected_values(nodes: &[NodeExercise]) -> Vec<f64> {
-    let mut values: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
-    // min(max(H, X), max(K, X)) = max(min(H, K), X). Resolve the
+    let hold: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
+    // min(max(H, P, X), max(K, P, X)) = max(min(H, K), P, X). Resolve the
     // cash bounds first: smoothing a superseded H/X crossing otherwise
     // leaves spurious sensitivity to the debt extinguished at exercise.
-    over_runs(&mut values, nodes, |node| node.call, smoothed_min);
+    let holder_response = |mut values: Vec<f64>| {
+        over_runs(&mut values, nodes, |node| node.put, smoothed_max);
+        over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+        values
+    };
+    let mut callable = hold.clone();
+    over_runs(&mut callable, nodes, |node| node.call, smoothed_min);
+    let mut values = holder_response(callable);
     if nodes
         .iter()
         .any(|n| n.call.is_some() && n.call_probability < 1.0)
     {
-        let mut held: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
-        over_runs(&mut held, nodes, |node| node.conversion, smoothed_max);
-        over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+        let held = holder_response(hold);
         for ((value, held), node) in values.iter_mut().zip(held).zip(nodes) {
             *value = held + node.call_probability * (*value - held);
         }
-        over_runs(&mut values, nodes, |node| node.put, smoothed_max);
-    } else {
-        over_runs(&mut values, nodes, |node| node.put, smoothed_max);
-        over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
     }
     values
 }
@@ -167,6 +168,39 @@ mod tests {
         let put = spots.map(|x| node(92.0, Some(x), None, Some(100.0)));
         assert_eq!(corrected_values(&called), corrected_values(&redemption));
         assert_eq!(corrected_values(&put), corrected_values(&redemption));
+    }
+
+    #[test]
+    fn a_soft_call_resolves_the_put_before_mixing_by_trigger_probability() {
+        let soft = |mut node: NodeExercise, probability: f64| {
+            node.call_probability = probability;
+            node
+        };
+        // The put above the debt leaves redemption at 100 whether or not the
+        // nonbinding call can be exercised, and whatever the debt is worth.
+        let spots = [85.0, 95.0, 105.0, 115.0];
+        let redemption = corrected_values(&spots.map(|x| node(100.0, Some(x), None, None)));
+        for probability in [0.0, 0.5, 1.0] {
+            for hold in [90.0, 92.0, 94.0] {
+                let nodes =
+                    spots.map(|x| soft(node(hold, Some(x), Some(108.0), Some(100.0)), probability));
+                assert_eq!(corrected_values(&nodes), redemption);
+            }
+        }
+        // Away from any crossing: debt 120 called at 110, then the holder
+        // putting at 100 in response to a call at 90.
+        for (probability, called, put) in [
+            (0.0, 120.0, 110.0),
+            (0.25, 117.5, 107.5),
+            (1.0, 110.0, 100.0),
+        ] {
+            let nodes =
+                [80.0, 85.0].map(|x| soft(node(120.0, Some(x), Some(110.0), None), probability));
+            assert_eq!(corrected_values(&nodes), [called; 2]);
+            let nodes = [80.0, 85.0]
+                .map(|x| soft(node(110.0, Some(x), Some(90.0), Some(100.0)), probability));
+            assert_eq!(corrected_values(&nodes), [put; 2]);
+        }
     }
 
     #[test]

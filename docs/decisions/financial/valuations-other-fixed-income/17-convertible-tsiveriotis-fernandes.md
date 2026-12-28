@@ -43,7 +43,8 @@ issuer default or stock-dependent credit spreads.
    conversion, then apply the issuer call and finally the holder put. Each
    action requires strict improvement; on a call response tie the holder
    takes cash. A cash exit replaces `B` with the redemption amount.
-   Conversion extinguishes principal cash, **not** an earned coupon.
+   Conversion extinguishes principal cash, **not** an earned coupon or a
+   repayment already due. A live put floors the cash taken on a call.
    At maturity compare eligible conversion with redemption including the
    put floor. The live terminal split uses one log-spot cell across that
    boundary; exact-date valuation uses the actual branch.
@@ -52,8 +53,8 @@ issuer default or stock-dependent credit spreads.
    The shared [exercise correction](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs)
    applies deterministic cash caps and floors before smoothing the remaining
    conversion kink. Otherwise the discarded continuation contributes spurious
-   rate risk. For a soft call, correct the callable and uncallable branches
-   separately, weight by trigger probability, then apply the put. The
+   rate risk. For a soft call, resolve the callable and uncallable branches
+   in full, including the put, then weight by trigger probability. The
    correction changes totals, not the recorded decision or interior cash split.
 
 ### Coupon entitlement and settlement
@@ -70,18 +71,22 @@ Exclude that payment from cash-exit accrued and make-whole amounts through
 the lag; new-period accrual can still be payable on a cash exit. Principal
 due during the lag stays in the make-whole amount until its own step.
 
-On a nearest-step grid, a future coupon cannot vest at the root or at an
-earlier mandatory date or conversion, call or put expiry. Move it to the
-next step and keep same-date and later rights no earlier than that step.
-No step follows maturity: when the expiry itself rounds there, move it and
-earlier events back one step and accrue a cash exit to the expiry date. If
+On a nearest-step grid, a future payment (coupon, repayment, redemption or
+capitalized interest) cannot vest at the root, at an earlier mandatory date
+or conversion, call or put expiry, or at the opening of an earlier call. Move
+it to the next step and keep same-date and later events no earlier than that
+step. A repayment vests when principal falls due, even if paid later. A
+holder's window that opens just before a payment is not split, because the
+holder can wait for the payment.
+No step follows maturity: when the exercise itself rounds there, move it and
+earlier events back one step and accrue a cash exit to its own date. If
 neither side has a free step, fail validation and require more `tree_steps`.
 This preserves the ordering, not exact timing of every event.
 
 The [pricing and settlement paths](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs)
 use the same cash discount outside the tree. Without a delivery record,
 mandatory shares deliver on exercise. Thereafter only earned unpaid coupons
-remain, also in [cashflow reporting](../../../../finstack-quant/valuations/fixed-income/src/convertible/types.rs).
+and repayments already due remain, also in [cashflow reporting](../../../../finstack-quant/valuations/fixed-income/src/convertible/types.rs).
 A recorded exercise replaces the schedule: its cash must include any retained
 coupons. Reject a future exercise record. Value pending shares prepaid at
 dividend carry and cash to delivery; do not recover the former principal.

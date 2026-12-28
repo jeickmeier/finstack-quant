@@ -375,22 +375,24 @@ impl<'a> CreditTreeEngine<'a> {
                 }));
 
                 if call_allowed && let Some(call_price) = call_price_here {
-                    // Holder converts in response to a call only if
+                    // A live put floors the cash the holder accepts. The
+                    // holder converts in response to a call only if
                     // conversion is genuinely permitted here and is worth
-                    // more than the cash call price.
-                    let holder_converts = can_convert && conversion_val > call_price;
+                    // more than that cash.
+                    let cash_exit = put_price_here.map_or(call_price, |put| call_price.max(put));
+                    let holder_converts = can_convert && conversion_val > cash_exit;
                     let value_if_called = if holder_converts {
                         conversion_val
                     } else {
-                        call_price
+                        cash_exit
                     };
 
                     // Issuer calls iff it strictly lowers the bond value, on
                     // the paths where the trigger allows it. A cash redemption
-                    // at the call price is wholly cash (credit-risky); a forced
+                    // is wholly cash (credit-risky); a forced
                     // conversion is wholly equity.
                     if final_total > value_if_called {
-                        let cash_if_called = if holder_converts { 0.0 } else { call_price };
+                        let cash_if_called = if holder_converts { 0.0 } else { cash_exit };
                         final_total += call_probability * (value_if_called - final_total);
                         final_cash += call_probability * (cash_if_called - final_cash);
                         // The capture reports the issuer's decision when the
@@ -398,6 +400,8 @@ impl<'a> CreditTreeEngine<'a> {
                         if call_probability >= 0.5 {
                             action = if holder_converts {
                                 "call_convert"
+                            } else if cash_exit > call_price {
+                                "put"
                             } else {
                                 "call"
                             };

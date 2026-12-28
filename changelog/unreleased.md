@@ -25,13 +25,20 @@ These change prices, risk and reported cashflows.
   whose contractual period ended on or before exercise, at its payment-date
   value, on both lattices. A coupon split by amortization or a rate reset is
   earned only when the whole period ends.
-- **Exercise and coupon order.** A right that expires before a coupon date no
-  longer collects that coupon when both round to one tree step. Rights ending
-  just before maturity price on the default grid. A grid too coarse to keep the
+- **Exercise and payment order.** A right that expires before a coupon,
+  repayment or PIK capitalization no longer collects it when both round to one
+  tree step, and a put there is paid on the principal still outstanding. A call
+  window that opens before a coupon can be used without paying the coupon in
+  full. Rights ending just before maturity price on the default grid. A grid too coarse to keep the
   order fails with a message to increase `tree_steps`.
 - **Call and put risk.** A binding cash exit is applied before the conversion
   boundary is smoothed, which removes spurious DV01 from debt already
   extinguished. 11 regression values were repriced.
+- **Soft calls with a put** resolve the put before weighting by the trigger
+  probability, so debt the put replaces no longer affects value.
+- **Repayments and conversion.** Principal due on or before a mandatory
+  conversion stays payable, and is reported, even if it is paid that day or
+  later.
 - **Make-whole calls** count principal due while an earlier coupon is still in
   its payment lag.
 - **Settlement.** Clean price and accrued exclude claims already delivered to

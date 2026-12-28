@@ -1488,6 +1488,195 @@ fn convertible_make_whole_keeps_principal_due_during_a_coupon_payment_lag() {
 }
 
 #[test]
+fn convertible_call_just_before_maturity_is_not_lost_on_the_terminal_step() {
+    use crate::bond::{CallPut, CallPutSchedule};
+    use time::macros::date;
+
+    // A zero-coupon bond at zero rates, called at 90% the day before maturity.
+    let call = date!(2025 - 12 - 31);
+    for steps in [50, 365] {
+        let mut bond = with_tree_steps(&lifecycle_bond(), steps);
+        bond.cashflow_spec = crate::bond::CashflowSpec::default();
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: call,
+                end: call,
+                price_pct_of_par: 90.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        });
+        let value = price_convertible_bond(
+            &bond,
+            &lifecycle_market(bond.issue_date, 1.0),
+            bond.issue_date,
+        )
+        .expect("late call")
+        .amount();
+        assert!((value - 900.0).abs() < 1e-8, "steps={steps}: {value}");
+    }
+}
+
+/// Bond to 2027 on `steps` steps that converts only at maturity.
+fn two_year_bond(mut bond: ConvertibleBond, steps: usize) -> ConvertibleBond {
+    bond = with_tree_steps(&bond, steps);
+    bond.maturity = time::macros::date!(2027 - 01 - 01);
+    bond.conversion.policy = ConversionPolicy::Window {
+        start: bond.maturity,
+        end: bond.maturity,
+    };
+    bond
+}
+
+#[test]
+fn convertible_call_window_opening_before_a_coupon_forces_conversion_without_it() {
+    use crate::bond::{CallPut, CallPutSchedule};
+    use time::macros::date;
+
+    // Zero rates. The issuer calls on June 30, the day before a USD 25 coupon
+    // vests. The holder converts into ten shares at USD 150, or without that
+    // right takes par and 179 days of 30/360 accrued at 5%. On the ten-day
+    // grid the whole window and the coupon round to one step.
+    for steps in [73, 730] {
+        let mut bond = two_year_bond(lifecycle_bond(), steps);
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: date!(2025 - 06 - 30),
+                end: date!(2025 - 07 - 02),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        });
+        let market = lifecycle_market(bond.issue_date, 150.0);
+        for (policy, expected) in [
+            (ConversionPolicy::Voluntary, 1_500.0),
+            (bond.conversion.policy.clone(), 1_024.861_111_111_111),
+        ] {
+            bond.conversion.policy = policy;
+            let value = price_convertible_bond(&bond, &market, bond.issue_date)
+                .expect("call window")
+                .amount();
+            assert!((value - expected).abs() < 1e-8, "steps={steps}: {value}");
+        }
+    }
+}
+
+#[test]
+fn convertible_put_is_paid_on_principal_not_yet_repaid_or_capitalized() {
+    use crate::bond::{CallPut, CallPutSchedule, CashflowSpec};
+    use time::macros::date;
+
+    let put = |bond: &mut ConvertibleBond| {
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![],
+            puts: vec![CallPut {
+                start: date!(2025 - 06 - 30),
+                end: date!(2025 - 06 - 30),
+                price_pct_of_par: 130.0,
+                make_whole: None,
+            }],
+        });
+    };
+    // 130% of USD 1,000 and 179 days of 30/360 accrued at 5%. The July 3
+    // repayment and the July 1 capitalization both follow the June 30 put,
+    // though each can round to its step.
+    for steps in [73, 104, 730] {
+        let mut bond = two_year_bond(
+            amortizing_lifecycle_bond(date!(2025 - 07 - 03), 500, 0),
+            steps,
+        );
+        put(&mut bond);
+        let market = lifecycle_market(bond.issue_date, 1.0);
+        let value = price_convertible_bond(&bond, &market, bond.issue_date)
+            .expect("put before repayment")
+            .amount();
+        assert!(
+            (value - 1_324.861_111_111_111).abs() < 1e-8,
+            "steps={steps}: {value}"
+        );
+
+        // PIK interest does not accrue into a cash exit.
+        let mut bond = two_year_bond(lifecycle_bond(), steps);
+        if let CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec {
+            coupon.coupon_type = CouponType::Pik;
+        }
+        put(&mut bond);
+        let value = price_convertible_bond(&bond, &market, bond.issue_date)
+            .expect("put before capitalization")
+            .amount();
+        assert!((value - 1_300.0).abs() < 1e-8, "PIK steps={steps}: {value}");
+    }
+}
+
+#[test]
+fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
+    use crate::bond::CashflowSpec;
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use time::macros::date;
+
+    let exercise = date!(2025 - 07 - 01);
+    let reported = |bond: &ConvertibleBond, as_of: Date| -> Vec<(Date, f64)> {
+        bond.dated_cashflows(&lifecycle_market(as_of, 150.0), as_of)
+            .expect("reported cash")
+            .into_iter()
+            .map(|(date, amount)| (date, amount.amount()))
+            .collect()
+    };
+
+    // A repayment dated on the conversion is paid before it.
+    let mut bond = amortizing_lifecycle_bond(exercise, 500, 0);
+    bond.conversion.policy = ConversionPolicy::MandatoryOn(exercise);
+    assert_eq!(
+        reported(&bond, exercise),
+        [(exercise, 25.0), (exercise, 500.0)]
+    );
+
+    // Half the principal falls due with the coupon and is paid two days later.
+    // It stays payable after conversion of the other half: USD 25, USD 500
+    // and five shares at USD 150.
+    let mut lagged = with_tree_steps(&lifecycle_bond(), 365);
+    if let CashflowSpec::Fixed(coupon) = &mut lagged.cashflow_spec {
+        coupon.schedule.payment_lag_days = 2;
+    }
+    lagged.cashflow_spec = CashflowSpec::amortizing(
+        lagged.cashflow_spec.clone(),
+        AmortizationSpec::PercentOfRemainingPerPeriod {
+            fraction: rust_decimal::Decimal::new(5, 1),
+        },
+    );
+    lagged.conversion.policy = ConversionPolicy::MandatoryOn(exercise);
+    let payment = date!(2025 - 07 - 03);
+    assert_eq!(
+        reported(&lagged, exercise),
+        [(payment, 25.0), (payment, 500.0)]
+    );
+    for (as_of, expected) in [
+        (lagged.issue_date, 1_275.0),
+        (exercise, 1_275.0),
+        (date!(2025 - 07 - 02), 525.0),
+        (payment, 0.0),
+    ] {
+        let value = price_convertible_bond(&lagged, &lifecycle_market(as_of, 150.0), as_of)
+            .expect("lagged repayment")
+            .amount();
+        assert!((value - expected).abs() < 1e-8, "{as_of}: {value}");
+    }
+
+    // A payment rolled back from Sunday June 1 falls on a Friday conversion.
+    let friday = date!(2025 - 05 - 30);
+    let mut rolled = lifecycle_bond();
+    rolled.issue_date = date!(2024 - 12 - 01);
+    rolled.maturity = date!(2025 - 12 - 01);
+    if let CashflowSpec::Fixed(coupon) = &mut rolled.cashflow_spec {
+        coupon.schedule.business_day_convention = BusinessDayConvention::Preceding;
+    }
+    rolled.conversion.policy = ConversionPolicy::MandatoryOn(friday);
+    assert_eq!(reported(&rolled, friday), [(friday, 25.0)]);
+}
+
+#[test]
 fn convertible_rejects_a_negative_share_price() {
     let bond = create_test_bond();
     let negative = Money::from((-150_i64, Currency::USD));

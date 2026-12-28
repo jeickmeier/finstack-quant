@@ -1002,7 +1002,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
         if let Some(date) = mandatory.filter(|date| *date <= as_of) {
             let (mut flows, notional, day_count, meta) = schedule.into_parts();
             flows.retain(|flow| {
-                flow.get_date() < date || pricing::engine::earned_coupon(flow, date)
+                !pricing::engine::is_final_redemption(flow, self.maturity)
+                    && (flow.get_date() <= date
+                        || pricing::engine::survives_conversion(flow, date, self.maturity))
             });
             return CashFlowSchedule::from_flows(flows, notional, day_count, meta);
         }
