@@ -172,7 +172,7 @@ fn panel_admission_matches_registered_bundled_and_execution_contracts() {
     let document = cache.document(artifact.id).unwrap().unwrap();
     let bundled = bundle(document, &|_| None).unwrap();
     let bundled = cache.build_validator(&bundled).unwrap();
-    assert_eq!(cases.len(), 102);
+    assert_eq!(cases.len(), 106);
     let mut seen = BTreeSet::new();
     for case in cases {
         assert!(seen.insert(case.id.clone()));

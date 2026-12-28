@@ -7,6 +7,7 @@
 //! by only one target look unused to the other.
 #![allow(dead_code)]
 
+use finstack_quant_features::PanelTransformColumn;
 use serde_json::{Value, json};
 
 /// Default research-year panel used by the absolute-cost benches: 100 names
@@ -152,17 +153,30 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
     }
 }
 
+impl FeaturePanel {
+    /// The exposure columns under the names `f0`, `f1` and so on.
+    #[must_use]
+    pub fn factors(&self) -> Vec<PanelTransformColumn> {
+        let named = |(at, values): (usize, &Vec<Option<f64>>)| PanelTransformColumn {
+            name: format!("f{at}"),
+            values: values.clone(),
+        };
+        self.exposures.iter().enumerate().map(named).collect()
+    }
+}
+
 // NumPy least squares with intercept on the first entity's first two
 // complete windows. The absolute tolerance covers double precision SVD noise.
 pub fn check_residuals(panel: &FeaturePanel, params: &Value, controls: [(usize, f64); 2]) {
-    let actual = finstack_quant_features::rolling_regression_residual(
+    let fit = finstack_quant_features::rolling_regression(
         &panel.values,
-        &panel.exposures,
+        &panel.factors(),
         &panel.entity,
         &panel.order,
         Some(params),
     )
     .expect("rolling regression");
+    let actual = fit.get_column("residual").expect("residual column");
     assert_eq!(actual.len(), panel.n_rows);
     for (idx, target) in controls {
         assert!((actual[idx].expect("full rank window") - target).abs() < 1e-12);

@@ -28,14 +28,17 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *   ]
  * });
  * if (features.panelTransformResultGetColumn(panel, "w")[0] !== -0.5) throw new Error("unexpected weights");
+ * const combined = features.combineColumns([[1, -0.5], [0.5, null]], { weights: [1, -1], min_count: 1 });
+ * if (combined[0] !== 0.25 || combined[1] !== -0.5) throw new Error("unexpected average");
  * const scores = features.neutralize([3, 5, 7], ["d", "d", "d"], [[1, 2, 3]], { output: "zscore" });
  * if (scores.some(value => value !== 0)) throw new Error("expected an exact fit");
  * ```
  */
 export const features = {
+  combineColumns: wasm.combineColumns,
   neutralize: wasm.neutralize,
   riskScaledWeights: wasm.riskScaledWeights,
-  rollingRegressionResidual: wasm.rollingRegressionResidual,
+  rollingRegression: wasm.rollingRegression,
   transformTimeseries: wasm.transformTimeseries,
   transformTimeseriesPairwise: wasm.transformTimeseriesPairwise,
   transformCrossSectional: wasm.transformCrossSectional,

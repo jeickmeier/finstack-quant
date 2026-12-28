@@ -2,8 +2,8 @@
 
 use crate::index::trailing_windows;
 use crate::types::{
-    at_row, f64_param, finite, impl_op_enum, reject_unknown_params, required_f64_param,
-    usize_param, validate_lengths, validate_output, window_params,
+    at_row, ewma_params, f64_param, finite, impl_op_enum, reject_unknown_params,
+    required_f64_param, usize_param, validate_lengths, validate_output, window_params,
 };
 use finstack_quant_core::math::{
     elementary, proportional_change, stable_signed_log_ratio,
@@ -37,7 +37,14 @@ pub enum TimeSeriesOp {
     /// Maximum over the trailing window.
     RollingMax,
     /// Z-score of the current value against the trailing sample mean/std.
+    ///
+    /// The window holds the current value, so a score cannot pass
+    /// `(n - 1) / sqrt(n)` for `n` values: 2.04 for 6, and 3 needs 11.
     RollingZscore,
+    /// Distance of the current value from the trailing median, in
+    /// normal-consistent median absolute deviations. `None` when more than half
+    /// of a varying window holds one value.
+    RollingRobustZscore,
     /// Percentile rank of the current value against the trailing window.
     RollingRank,
     /// Quantile over the trailing window (`quantile`, default `0.5`).
@@ -67,6 +74,9 @@ pub enum TimeSeriesOp {
     /// Exponentially weighted volatility of a return series (`span` required).
     EwmaVol,
     /// Return z-score against shared EWMA mean/variance (`span` required).
+    ///
+    /// The mean and variance include the current return, so a score cannot pass
+    /// `sqrt((1 - alpha) / alpha)`: 1.58 at span 6.
     EwmaZscore,
 }
 
@@ -84,6 +94,7 @@ impl_op_enum!(
         RollingMin,
         RollingMax,
         RollingZscore,
+        RollingRobustZscore,
         RollingRank,
         RollingQuantile,
         RollingSkew,
@@ -112,6 +123,7 @@ impl TimeSeriesOp {
             | Self::RollingMin
             | Self::RollingMax
             | Self::RollingZscore
+            | Self::RollingRobustZscore
             | Self::RollingRank
             | Self::RollingSkew
             | Self::RollingKurtosis
@@ -204,6 +216,7 @@ pub(crate) enum RollingOp {
     Min,
     Max,
     Zscore,
+    RobustZscore,
     Rank,
     Quantile(f64),
     Skew,
@@ -237,6 +250,7 @@ impl ResolvedTimeSeriesOp {
             TimeSeriesOp::RollingMin => rolling(RollingOp::Min),
             TimeSeriesOp::RollingMax => rolling(RollingOp::Max),
             TimeSeriesOp::RollingZscore => rolling(RollingOp::Zscore),
+            TimeSeriesOp::RollingRobustZscore => rolling(RollingOp::RobustZscore),
             TimeSeriesOp::RollingRank => rolling(RollingOp::Rank),
             TimeSeriesOp::RollingQuantile => rolling(RollingOp::Quantile(probability_param(
                 params, "quantile", 0.5,
@@ -364,13 +378,7 @@ fn probability_param(params: Option<&Value>, key: &str, default: f64) -> Result<
 }
 
 fn ewma_alpha(params: Option<&Value>) -> Result<f64> {
-    let span = required_f64_param(params, "span")?;
-    if span < 1.0 {
-        return Err(Error::Validation(
-            "panel transform parameter 'span' must be at least 1".to_string(),
-        ));
-    }
-    Ok(2.0 / (span + 1.0))
+    ewma_params(params).map(|(_, alpha)| alpha)
 }
 
 /// Combine each finite value with the one `periods` finite observations
@@ -421,6 +429,15 @@ impl RollingOp {
                     return Ok(Some(0.0));
                 }
                 fit.standardize_sample(current)
+            }
+            Self::RobustZscore => {
+                let Some(current) = current.filter(|_| sample.len() > 1) else {
+                    return Ok(None);
+                };
+                match stats::scaled_median_mad_in_place(sample)? {
+                    Some(mad) => mad.scorer(stats::NORMAL_MAD)?(current),
+                    None => Ok(None),
+                }
             }
             Self::Rank => Ok(current.map(|value| {
                 let (less, _) = stats::count_less_and_equal(sample, value);

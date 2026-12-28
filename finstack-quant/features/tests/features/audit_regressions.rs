@@ -37,6 +37,13 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
+fn factor(name: &str, values: &[Option<f64>]) -> PanelTransformColumn {
+    PanelTransformColumn {
+        name: name.to_string(),
+        values: values.to_vec(),
+    }
+}
+
 #[test]
 fn dimensionless_features_do_not_depend_on_measurement_units() {
     // For [0,1,1,4], the centered sums of powers 2,3,4 are 9,12,44.25.
@@ -309,7 +316,7 @@ fn ols_residuals_are_invariant_to_exposure_units() {
     let y = [Some(1.), Some(0.), Some(0.)];
     for scale in [1e-150, 1e-7, 1., 1e7, 1e150] {
         let x = vec![vec![Some(scale), Some(2. * scale), Some(3. * scale)]];
-        let result = neutralize(&y, &time, &x, None).unwrap();
+        let result = neutralize(&y, &time, &x, None, None, None).unwrap();
         for (actual, expected) in result.iter().zip([
             0.16666666666666666,
             -0.3333333333333333,
@@ -317,10 +324,26 @@ fn ols_residuals_are_invariant_to_exposure_units() {
         ]) {
             close(actual.unwrap(), expected);
         }
-        let residual =
-            rolling_regression_residual(&y, &x, &time, &order, Some(&json!({"window":3}))).unwrap();
-        close(residual[2].unwrap(), 0.16666666666666666);
-        assert_rejected(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], None));
+        let fit = rolling_regression(
+            &y,
+            &[factor("x", &x[0])],
+            &time,
+            &order,
+            Some(&json!({"window":3})),
+        )
+        .unwrap();
+        close(
+            fit.get_column("residual").unwrap()[2].unwrap(),
+            0.16666666666666666,
+        );
+        assert_rejected(neutralize(
+            &y,
+            &time,
+            &[x[0].clone(), x[0].clone()],
+            None,
+            None,
+            None,
+        ));
     }
 }
 
@@ -330,7 +353,15 @@ fn standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff() {
     let x = vec![vec![Some(1.), Some(2.), Some(3.)]];
 
     let z_params = json!({"output": "zscore"});
-    let residual = neutralize(&[Some(1.), Some(0.), Some(0.)], &time, &x, Some(&z_params)).unwrap();
+    let residual = neutralize(
+        &[Some(1.), Some(0.), Some(0.)],
+        &time,
+        &x,
+        Some(&z_params),
+        None,
+        None,
+    )
+    .unwrap();
     // Population standardization of [1/6, -1/3, 1/6].
     for (value, expected) in residual.iter().zip([
         std::f64::consts::FRAC_1_SQRT_2,
@@ -340,7 +371,15 @@ fn standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff() {
         close(value.unwrap(), expected);
     }
     assert_eq!(
-        neutralize(&[Some(3.), Some(5.), Some(7.)], &time, &x, Some(&z_params)).unwrap(),
+        neutralize(
+            &[Some(3.), Some(5.), Some(7.)],
+            &time,
+            &x,
+            Some(&z_params),
+            None,
+            None
+        )
+        .unwrap(),
         vec![Some(0.); 3]
     );
 }
@@ -432,18 +471,22 @@ fn ewma_vol_is_bit_identical_across_build_targets() {
 fn rolling_regression_requires_the_configured_complete_row_count() {
     let (entity, order) = keys(5);
     let values = [Some(1.), Some(4.), None, Some(5.), Some(8.)];
-    let exposures = [vec![Some(1.), Some(2.), Some(3.), Some(4.), Some(5.)]];
+    let exposures = [factor(
+        "x",
+        &[Some(1.), Some(2.), Some(3.), Some(4.), Some(5.)],
+    )];
     let params = json!({"window": 5, "min_periods": 4});
-    let residual =
-        rolling_regression_residual(&values, &exposures, &entity, &order, Some(&params)).unwrap();
+    let fit = rolling_regression(&values, &exposures, &entity, &order, Some(&params)).unwrap();
+    let residual = fit.get_column("residual").unwrap();
     assert_eq!(&residual[..4], &[None, None, None, None]);
     close(residual[4].unwrap(), 0.5);
     let singular = [vec![Some(1.); 5]];
-    assert_eq!(
-        rolling_regression_residual(&values, &singular, &entity, &order, Some(&params)).unwrap(),
-        vec![None; 5]
-    );
-    assert_rejected(neutralize(&values, &entity, &singular, None));
+    let factors = [factor("x", &singular[0])];
+    let fit = rolling_regression(&values, &factors, &entity, &order, Some(&params)).unwrap();
+    for column in &fit.columns {
+        assert_eq!(column.values, vec![None; 5], "{}", column.name);
+    }
+    assert_rejected(neutralize(&values, &entity, &singular, None, None, None));
 }
 
 #[test]
@@ -896,13 +939,13 @@ fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
     let time = vec!["2026-01-01".to_string(); 3];
     let x = vec![vec![Some(-1.0), Some(0.0), Some(1.0)]];
     let y = vec![Some(1.0e15), Some(1_000_000_000_000_003.0), Some(1.0e15)];
-    let raw = neutralize(&y, &time, &x, None).unwrap();
+    let raw = neutralize(&y, &time, &x, None, None, None).unwrap();
     close(raw[0].unwrap(), -1.0);
     close(raw[1].unwrap(), 2.0);
     close(raw[2].unwrap(), -1.0);
 
     let z_params = json!({"output": "zscore"});
-    let z_high = neutralize(&y, &time, &x, Some(&z_params)).unwrap();
+    let z_high = neutralize(&y, &time, &x, Some(&z_params), None, None).unwrap();
     close(z_high[0].unwrap(), -std::f64::consts::FRAC_1_SQRT_2);
     close(z_high[1].unwrap(), std::f64::consts::SQRT_2);
     close(z_high[2].unwrap(), -std::f64::consts::FRAC_1_SQRT_2);
@@ -911,15 +954,22 @@ fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
     let x_exact = vec![vec![Some(0.984375), Some(1.0), Some(1.015625)]];
     let y_exact = vec![Some(-0.01), Some(0.0), Some(0.01)];
     assert_eq!(
-        neutralize(&y_exact, &time, &x_exact, Some(&z_params)).unwrap(),
+        neutralize(&y_exact, &time, &x_exact, Some(&z_params), None, None).unwrap(),
         vec![Some(0.0), Some(0.0), Some(0.0)]
     );
 
-    for value in neutralize(&y_exact, &time, &x_exact, None).unwrap() {
+    for value in neutralize(&y_exact, &time, &x_exact, None, None, None).unwrap() {
         close(value.unwrap(), 0.);
     }
     for params in [None, Some(&z_params)] {
-        assert_rejected(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], params));
+        assert_rejected(neutralize(
+            &y,
+            &time,
+            &[x[0].clone(), x[0].clone()],
+            params,
+            None,
+            None,
+        ));
     }
 
     // Real small signal orthogonal to exposure survives whole-vector suppression.
@@ -932,7 +982,7 @@ fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
         Some(1.000244140625),
     ];
     // Orthogonal residual with norm 2^-11, one signed 2^-12 per row.
-    let raw_real = neutralize(&y_real, &time4, &x4, None).unwrap();
+    let raw_real = neutralize(&y_real, &time4, &x4, None, None, None).unwrap();
     for (value, expected) in raw_real.iter().zip([
         -0.000244140625,
         -0.000244140625,
@@ -941,7 +991,7 @@ fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
     ]) {
         close(value.unwrap(), expected);
     }
-    let z_real = neutralize(&y_real, &time4, &x4, Some(&z_params)).unwrap();
+    let z_real = neutralize(&y_real, &time4, &x4, Some(&z_params), None, None).unwrap();
     for (score, expected) in z_real.iter().zip([-1.0, -1.0, 1.0, 1.0]) {
         close(score.unwrap(), expected);
     }
@@ -950,21 +1000,30 @@ fn small_residuals_survive_and_exact_fits_standardize_to_zero() {
 #[test]
 fn intercept_only_designs_fit_and_empty_designs_fail() {
     let time = vec!["2026-01-01".to_string(); 3];
-    // Intercept-only designs are valid in both neutralize and rolling residuals.
+    // Intercept-only designs are valid in both neutralize and rolling regression.
     let no_exposures: Vec<Vec<Option<f64>>> = Vec::new();
-    let demeaned = neutralize(&[Some(1.0), Some(3.0)], &time[..2], &no_exposures, None).unwrap();
+    let demeaned = neutralize(
+        &[Some(1.0), Some(3.0)],
+        &time[..2],
+        &no_exposures,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     close(demeaned[0].unwrap(), -1.0);
     close(demeaned[1].unwrap(), 1.0);
 
     let (entity, order) = keys(3);
-    let rolling_int = rolling_regression_residual(
+    let fit = rolling_regression(
         &[Some(1.0), Some(2.0), Some(6.0)],
-        &no_exposures,
+        &[],
         &entity,
         &order,
         Some(&json!({"window": 3, "min_periods": 3, "fit_intercept": true})),
     )
     .unwrap();
+    let rolling_int = fit.get_column("residual").unwrap();
     assert_eq!(rolling_int[0], None);
     assert_eq!(rolling_int[1], None);
     close(rolling_int[2].unwrap(), 3.0);
@@ -976,15 +1035,17 @@ fn intercept_only_designs_fit_and_empty_designs_fail() {
             &time[..1],
             &no_exposures,
             Some(&json!({"fit_intercept": false})),
+            None,
+            None
         )
         .unwrap_err()
         .kind(),
         ErrorKind::Validation
     );
     assert_eq!(
-        rolling_regression_residual(
+        rolling_regression(
             &[Some(1.0)],
-            &no_exposures,
+            &[],
             &entity[..1],
             &order[..1],
             Some(&json!({"fit_intercept": false})),
@@ -1004,6 +1065,8 @@ fn saturated_fits_are_zero_and_tiny_exposures_keep_residuals() {
         &time[..2],
         &[vec![Some(1.0), Some(2.0)]],
         None,
+        None,
+        None,
     )
     .unwrap();
     assert_eq!(sat, vec![Some(0.0), Some(0.0)]);
@@ -1012,6 +1075,8 @@ fn saturated_fits_are_zero_and_tiny_exposures_keep_residuals() {
         &[Some(1.0), Some(2.0), Some(4.0)],
         &time,
         &[vec![Some(-1.0e-310), Some(0.0), Some(1.0e-310)]],
+        None,
+        None,
         None,
     )
     .unwrap();
@@ -1126,6 +1191,8 @@ fn panel_partition_and_validation_contracts() {
         &vec!["t1".into(); 3],
         &[vec![Some(0.0), Some(1.0), Some(2.0)]],
         Some(&json!({"fit_intercept": false, "output": "zscore"})),
+        None,
+        None,
     ));
     for bad in [json!({"output": "unknown"}), json!({"output": null})] {
         assert_rejected(neutralize(
@@ -1133,6 +1200,8 @@ fn panel_partition_and_validation_contracts() {
             &vec!["t1".into(); 3],
             &[vec![Some(0.0), Some(1.0), Some(2.0)]],
             Some(&bad),
+            None,
+            None,
         ));
     }
 

@@ -187,7 +187,11 @@ fn required_keys<'a>(
 }
 
 /// Reject a blank, reserved or repeated name. `what` says what is being named.
-fn check_name<'a>(what: &str, name: &'a str, seen: &mut BTreeSet<&'a str>) -> Result<()> {
+pub(crate) fn check_name<'a>(
+    what: &str,
+    name: &'a str,
+    seen: &mut BTreeSet<&'a str>,
+) -> Result<()> {
     let problem = if name.trim().is_empty() {
         format!("panel transform {what} name must not be empty")
     } else if name == "values" {
@@ -285,21 +289,21 @@ impl PanelOperation {
     }
 }
 
-/// A named output column from a panel transform pipeline.
+/// A named column aligned to the rows of a panel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PanelTransformColumn {
-    /// Output column name.
+    /// Column name.
     pub name: String,
-    /// Output values aligned to the input `values` column.
+    /// Values aligned to the input `values` column.
     pub values: Vec<Option<f64>>,
 }
 
-/// Ordered result columns from a panel transform pipeline.
+/// Ordered result columns of a panel transform pipeline or a rolling regression.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "PanelTransformResultWire")]
 pub struct PanelTransformResult {
-    /// Output columns in the same order as requested operations.
+    /// Output columns, for a pipeline in the order of its operations.
     pub columns: Vec<PanelTransformColumn>,
 }
 

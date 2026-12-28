@@ -2496,6 +2496,7 @@
   "features": {
     "kind": "namespace",
     "keys": [
+      "combineColumns",
       "crossSectionalOpParamKeys",
       "crossSectionalOpValues",
       "neutralize",
@@ -2503,7 +2504,7 @@
       "pairwiseOpValues",
       "panelTransformResultGetColumn",
       "riskScaledWeights",
-      "rollingRegressionResidual",
+      "rollingRegression",
       "timeSeriesOpParamKeys",
       "timeSeriesOpValues",
       "transformCrossSectional",
@@ -2513,13 +2514,16 @@
       "transformTimeseriesPairwise"
     ]
   },
+  "features.combineColumns": {
+    "kind": "function"
+  },
   "features.neutralize": {
     "kind": "function"
   },
   "features.riskScaledWeights": {
     "kind": "function"
   },
-  "features.rollingRegressionResidual": {
+  "features.rollingRegression": {
     "kind": "function"
   },
   "features.transformTimeseries": {

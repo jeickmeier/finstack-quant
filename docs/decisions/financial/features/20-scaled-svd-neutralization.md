@@ -1,6 +1,6 @@
 # FEATURES-020: Scaled full-rank SVD neutralization and standardized residuals
 
-**Decision status:** Accepted 2026-11-17. Amended 2026-12-27: a time partition without a complete row stays missing.
+**Decision status:** Accepted 2026-11-17. Amended 2026-12-27: a time partition without a complete row stays missing; group effects and regression weights are added.
 
 **Implementation status:** Scaled full-rank OLS is implemented. Raw residual preservation and whole-vector roundoff handling before standardization require reconciliation.
 
@@ -13,12 +13,18 @@
 1. Fit equal-weighted OLS on complete rows in each exact time partition, with an intercept by default. Keep scaled SVD and the rank cutoff ε × max(n, p) × σmax, where p counts fitted coefficients. Allow exactly determined full-rank fits. A partition without a complete row has nothing to fit and stays missing, so an exposure that starts later than the response, such as a rolling feature, does not fail the call. Any other underdetermined or rank-deficient partition fails the call with partition context.
 2. Return checked observed minus fitted residuals in response units. Exactly determined full-rank fits yield zero residuals in exact arithmetic. Preserve small representable residuals from overdetermined fits.
 3. In neutralize_and_zscore, always fit an intercept and standardize residuals using population standard deviation. Return zero scores if the entire residual vector is within a qualified solver-roundoff bound. Otherwise standardize the full vector. [Population standardization](14-cross-sectional-standardization.md).
+4. Give each group present on the date its own level when `groups` is supplied. The design holds the intercept and one 0/1 column for each group but the first in name order, so raising an exposure's level does not lose digits: a level of 1e12 moved the residuals by 8e−15, against 7e−4 with one column per group and no intercept. Groups require the intercept. A name alone in its group has a residual of zero up to rounding.
+5. Accept row-aligned regression weights on any common scale. They set how much a row counts in the fit and are not positions. A negative weight fails the call. A row with a zero or missing weight is left out of the fit and of the output.
+6. Reject weights together with `output = "zscore"`. A weighted fit makes the weighted mean of the residuals zero, not their plain mean, so standardizing would shift them off neutral.
+7. Count the terms as exposures plus groups present. A date with fewer rows than terms, or with an exposure that is constant inside every group, fails the call, and the error names the date, its rows and its terms. The documentation tells callers to drop thin dates first.
+
+Each date has its own slopes. One slope for all dates, with standard errors, is the task of `fixed_effects` in the econ crate ([econ record 002](../econ/02-panel.md)). Fitted on one date the two agree to 2e−13. Fitted over all dates at once they differ, by up to 7.6 on residuals of up to 18 in the test panel.
 
 For exposures [1, 2, 3] and responses [1, 1, 2], the residuals are [1/6, −1/3, 1/6]. Their sum and exposure dot product are both zero.
 
 ## Observed scope and actual selection
 
-`neutralize` performs equal-weighted OLS separately by exact time key, with `fit_intercept=true` by default (the only parameter). Exposure input is column-major: each numeric optional column must match the response length. Missing/nonfinite response or any exposure excludes that row from both fitting and residual output. The same solver supplies [rolling residuals](21-rolling-regression-residuals.md), whose failure/output policy differs.
+`neutralize` at the audited revision performed equal-weighted OLS separately by exact time key, with `fit_intercept=true` by default (the only parameter). Exposure input is column-major: each numeric optional column must match the response length. Missing/nonfinite response or any exposure excludes that row from both fitting and residual output. The same solver supplies [rolling residuals](21-rolling-regression-residuals.md), whose failure/output policy differs.
 
 ## Ordered fit and evaluation
 
