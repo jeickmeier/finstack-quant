@@ -868,8 +868,8 @@ def build_stress_attribution(
         Unique nonblank position identifiers. May be ``None`` when ``position_pnls`` is a
         pandas DataFrame, Polars DataFrame, or Arrow table (its column labels
         are used). When a table is given as well, the identifiers must equal its
-        column labels in the same order. Default column names (``"0"``, ``"1"``
-        or ``"column_0"``, ``"column_1"``) count as unnamed and are read by position.
+        column labels in the same order. The text labels ``"0"``, ``"1"`` or
+        ``"column_0"``, ``"column_1"`` count as unnamed and are read by position.
     position_pnls : sequence[sequence[float]] | numpy.ndarray | pd.DataFrame | pl.DataFrame | Any
         P&L matrix, losses negative. A pandas/Polars DataFrame or Arrow table is
         read as rows = scenarios, columns = positions. A nested list or 2-D
@@ -894,6 +894,9 @@ def build_stress_attribution(
         position id, a table's column labels differ from ``position_ids`` or are
         in another order, identifiers repeat, confidence is outside ``(0.5, 1)``,
         a nonempty book has less than two observations of tail mass, or any P&L is non-finite.
+    TypeError
+        If a pandas DataFrame has column labels that are not strings, such as the
+        integers pandas assigns when none are given.
 
     Examples
     --------

@@ -48,8 +48,8 @@
   `ValueError` when `position_ids` and the table's column labels differ or stand
   in another order. It ignored the labels before, so losses could be reported
   under the wrong position. Pass `None` to take the ids from the table, or
-  reorder it with `frame[position_ids]`. Default column names are still read by
-  position.
+  reorder it with `frame[position_ids]`. The text labels `"0"`, `"1"` or
+  `"column_0"`, `"column_1"` are still read by position.
 
 ### Scenario helpers that other crates share (Rust, breaking)
 
