@@ -427,13 +427,13 @@ fn fa1_t1_schedule_stubs_grids_and_payment_fixing_lags() -> Res {
 fn fa1_t1_periods_gregorian_fiscal_and_ltm_windows() -> Res {
     let plan = build_periods("2024Q1..2025Q4", Some("2025Q1"))?;
     plan.validate_canonical()?;
-    assert!(plan.len() == 8 && plan[..5].iter().all(|p| p.is_actual));
-    assert!(plan[5..].iter().all(|p| !p.is_actual));
+    assert!(plan.len() == 8 && plan[..5].iter().all(|p| p.is_actual()));
+    assert!(plan[5..].iter().all(|p| !p.is_actual()));
     let w = ltm_window(PeriodId::quarter(2025, 2)?, &plan)?;
     assert!(w.is_complete() && w.required() == 4 && w.slots[0] == PeriodId::quarter(2024, 3)?);
     let fc = FiscalConfig::new(10, 1)?;
     let fp = build_fiscal_periods("FY2024Q1..FY2025Q4", fc, Some("FY2025Q1"))?;
-    assert!(fp[0].start == dt(2023, 10, 1) && fp[0].end == dt(2024, 1, 1));
+    assert!(fp[0].get_start() == dt(2023, 10, 1) && fp[0].get_end() == dt(2024, 1, 1));
     let fw = ltm_window("FY2025Q2".parse()?, &fp)?;
     assert!(fw.is_complete() && fw.slots[0] == "FY2024Q3".parse()?);
     let dw = ltm_window(
@@ -442,7 +442,7 @@ fn fa1_t1_periods_gregorian_fiscal_and_ltm_windows() -> Res {
     )?;
     assert!(dw.is_complete() && dw.slots.len() == 365);
     let wp = build_fiscal_periods("FY2025W52..FY2025W53", fc, None)?;
-    assert!((1..=2).contains(&(wp[1].end - wp[1].start).whole_days()));
+    assert!((1..=2).contains(&(wp[1].get_end() - wp[1].get_start()).whole_days()));
     Ok(())
 }
 

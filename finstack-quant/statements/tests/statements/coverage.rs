@@ -316,7 +316,7 @@ fn a_row_reported_only_year_to_date_gives_no_data() {
         let values = model
             .periods
             .iter()
-            .filter(|period| result.get(&metric.id, &period.id).is_some())
+            .filter(|period| result.get(&metric.id, &period.get_id()).is_some())
             .count();
         match metric.status {
             MetricStatus::Blocked => assert!(!model.nodes.contains_key(metric.id.as_str())),

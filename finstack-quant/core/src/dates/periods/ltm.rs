@@ -122,12 +122,7 @@ mod tests {
 
     fn day(date: Date) -> Period {
         let id = PeriodId::day(date.year(), date.ordinal()).expect("day id");
-        Period {
-            id,
-            start: date,
-            end: date.next_day().expect("next day"),
-            is_actual: true,
-        }
+        Period::new(id, PeriodCalendar::Gregorian, true).expect("day period")
     }
 
     fn daily_plan(from: Date, to: Date, business_only: bool) -> PeriodPlan {
@@ -256,13 +251,7 @@ mod tests {
     fn interior_gap_and_mismatched_target_kind_handled_via_binary_search() {
         let q = |y: i32, idx: u8| -> Period {
             let id = PeriodId::quarter(y, idx).expect("quarter");
-            let (start, end) = id.bounds().expect("bounds");
-            Period {
-                id,
-                start,
-                end,
-                is_actual: true,
-            }
+            Period::new(id, PeriodCalendar::Gregorian, true).expect("quarter period")
         };
         let plan = PeriodPlan::new(
             PeriodCalendar::Gregorian,

@@ -14,7 +14,7 @@ impl StatementResult {
     /// ascending identifier order.
     fn table_periods(&self) -> Vec<PeriodId> {
         if let Some(plan) = &self.periods {
-            return plan.iter().map(|period| period.id).collect();
+            return plan.iter().map(|period| period.get_id()).collect();
         }
         let mut periods: Vec<PeriodId> = self
             .cells
@@ -231,16 +231,19 @@ impl StatementResult {
         })?;
         let selected: Vec<PeriodId> = match periods {
             Some(periods) => periods.to_vec(),
-            None => plan.iter().map(|period| period.id).collect(),
+            None => plan.iter().map(|period| period.get_id()).collect(),
         };
         let mut dates = Vec::with_capacity(selected.len());
         for id in &selected {
-            let period = plan.iter().find(|period| period.id == *id).ok_or_else(|| {
-                crate::error::Error::invalid_input(format!(
-                    "Period {id} is not in the result's period plan"
-                ))
-            })?;
-            dates.push(period.end.previous_day().ok_or_else(|| {
+            let period = plan
+                .iter()
+                .find(|period| period.get_id() == *id)
+                .ok_or_else(|| {
+                    crate::error::Error::invalid_input(format!(
+                        "Period {id} is not in the result's period plan"
+                    ))
+                })?;
+            dates.push(period.get_end().previous_day().ok_or_else(|| {
                 crate::error::Error::invalid_input(format!("Period {id} has no last day"))
             })?);
         }

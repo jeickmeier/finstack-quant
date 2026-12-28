@@ -467,7 +467,7 @@ impl FinancialModelSpec {
         let peer = match forecast {
             // A growth curve covers exactly the model's forecast periods.
             ForecastSpec::CurvePct(params) => {
-                let horizon = self.periods.iter().filter(|p| !p.is_actual).count();
+                let horizon = self.periods.iter().filter(|p| !p.is_actual()).count();
                 if params.curve.len() != horizon {
                     return Err(Error::build(format!(
                         "Node '{node_id}': the growth curve has {} rates but the model has \
@@ -482,7 +482,7 @@ impl FinancialModelSpec {
                 for key in params.overrides.keys() {
                     let in_plan = key
                         .parse::<PeriodId>()
-                        .is_ok_and(|id| self.periods.iter().any(|period| period.id == id));
+                        .is_ok_and(|id| self.periods.iter().any(|period| period.get_id() == id));
                     if !in_plan {
                         return Err(Error::build(format!(
                             "Node '{node_id}': forecast override key '{key}' is not a period of \

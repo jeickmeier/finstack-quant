@@ -200,7 +200,7 @@ impl BoundStatement<'_> {
         self.results
             .get_periods()
             .iter()
-            .find(|period| period.id == *id)
+            .find(|period| period.get_id() == *id)
             .ok_or_else(|| {
                 invalid(format!(
                     "Covenant period {id} is absent from the admitted run"
@@ -274,12 +274,12 @@ impl ModelTimeSeries for BoundStatement<'_> {
     }
 
     fn period_start_date(&self, period: &PeriodId) -> Result<Date> {
-        Ok(self.period(period)?.start)
+        Ok(self.period(period)?.get_start())
     }
 
     fn period_end_date(&self, period: &PeriodId) -> Result<Date> {
         self.period(period)?
-            .end
+            .get_end()
             .previous_day()
             .ok_or_else(|| invalid("Covenant period has no included last day"))
     }
@@ -336,7 +336,7 @@ pub fn assess_statement_covenants(
     if ordered.is_empty()
         || ordered
             .windows(2)
-            .any(|window| window[0].end >= window[1].end)
+            .any(|window| window[0].get_end() >= window[1].get_end())
     {
         return Err(invalid(
             "Covenant assessment needs distinct periods in statement order",
@@ -344,15 +344,15 @@ pub fn assess_statement_covenants(
     }
     let mut rows = Vec::with_capacity(ordered.len());
     for period in ordered {
-        let date = source.period_end_date(&period.id)?;
-        if period.is_actual && date > spec.observed_through {
+        let date = source.period_end_date(&period.get_id())?;
+        if period.is_actual() && date > spec.observed_through {
             return Err(invalid(
                 "Actual covenant period closes after the elected information cutoff",
             ));
         }
         let period_source = PeriodSource {
             source: &source,
-            period: period.id,
+            period: period.get_id(),
             observations: Mutex::default(),
         };
         let assessments =
@@ -362,9 +362,9 @@ pub fn assess_statement_covenants(
             .into_inner()
             .map_err(|error| Error::Internal(error.to_string()))?;
         rows.push(StatementCovenantPeriod {
-            period: period.id,
+            period: period.get_id(),
             date,
-            is_actual: period.is_actual,
+            is_actual: period.is_actual(),
             assessments,
             observations,
         });

@@ -514,7 +514,7 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
         .periods
         .iter()
         .rev()
-        .find(|period| period.end <= as_of)
+        .find(|period| period.get_end() <= as_of)
         .expect("balance-sheet period before valuation date");
     let dcf = result
         .dcf_instrument
@@ -530,7 +530,7 @@ fn test_dcf_uses_as_of_for_valuation_date_and_auto_net_debt() {
         "auto net debt should come from the latest balance sheet before as-of"
     );
     assert_eq!(
-        last_available_period.id,
+        last_available_period.get_id(),
         PeriodId::quarter(2025, 2).expect("valid period fixture")
     );
 }

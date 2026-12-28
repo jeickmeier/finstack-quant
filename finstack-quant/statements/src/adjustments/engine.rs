@@ -70,7 +70,7 @@ pub fn normalize(
     let periods = results.get_periods();
     periods
         .iter()
-        .map(|period| bridge(results, config, value_type, period.id))
+        .map(|period| bridge(results, config, value_type, period.get_id()))
         .collect()
 }
 
@@ -194,7 +194,7 @@ fn validate(results: &StatementResult, config: &NormalizationConfig) -> Result<N
         match &adjustment.value {
             AdjustmentValue::Fixed { amounts } => {
                 for (period, amount) in amounts {
-                    if !plan.iter().any(|known| known.id == *period) {
+                    if !plan.iter().any(|known| known.get_id() == *period) {
                         return Err(Error::invalid_input(format!(
                             "Adjustment '{id}' has an amount for {period}, which is not a \
                              period of the results"

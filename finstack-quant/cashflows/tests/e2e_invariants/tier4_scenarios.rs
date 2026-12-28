@@ -574,13 +574,12 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
     let quarters: Vec<Period> = (0..40)
         .map(|idx| {
             let id = PeriodId::quarter(2025 + (idx / 4), (idx % 4) as u8 + 1).expect("qid");
-            let (start, end) = id.bounds().expect("bounds");
-            Period {
+            Period::new(
                 id,
-                start,
-                end,
-                is_actual: false,
-            }
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period")
         })
         .collect();
     // Calendar buckets are half-open, unlike the contractual CFADS windows.
@@ -594,7 +593,9 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
     assert_eq!(agg_cfads.len(), calendar_amounts.len());
     assert_eq!(quarters.len(), calendar_amounts.len());
     for (q, expected) in quarters.iter().zip(calendar_amounts) {
-        let amount = agg_cfads.get_amount(q.id, Currency::USD).expect("CFADS");
+        let amount = agg_cfads
+            .get_amount(q.get_id(), Currency::USD)
+            .expect("CFADS");
         assert!((amount.amount() - expected).abs() < 1e-6);
     }
     let ladder = res.schedule.calendar_year_ladder().expect("PF ladder");
@@ -1190,13 +1191,12 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     let periods: Vec<Period> = (0..21)
         .map(|idx| {
             let id = PeriodId::quarter(2025 + (idx / 4), (idx % 4) as u8 + 1).expect("qid");
-            let (start, end) = id.bounds().expect("bounds");
-            Period {
+            Period::new(
                 id,
-                start,
-                end,
-                is_actual: false,
-            }
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period")
         })
         .collect();
 

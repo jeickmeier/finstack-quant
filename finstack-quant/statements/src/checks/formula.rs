@@ -106,23 +106,24 @@ impl Check for FormulaCheckSpec {
         for period in context.periods() {
             let in_scope = match self.scope {
                 PeriodScope::AllPeriods => true,
-                PeriodScope::ActualsOnly => period.is_actual,
-                PeriodScope::ForecastOnly => !period.is_actual,
+                PeriodScope::ActualsOnly => period.is_actual(),
+                PeriodScope::ForecastOnly => !period.is_actual(),
             };
             if !in_scope {
                 continue;
             }
             let mut evaluation = EvaluationContext::new_with_history(
-                period.id,
+                period.get_id(),
                 Arc::clone(&history),
                 Arc::clone(&historical_cashflows),
             );
-            evaluation.capital_structure_cashflows = historical_cashflows.get(&period.id).cloned();
+            evaluation.capital_structure_cashflows =
+                historical_cashflows.get(&period.get_id()).cloned();
             // The typed cells of the run: a cell without a value stays
             // without one, and is consumed only if evaluation reaches it.
             for (column, (_, cells)) in inputs.iter().enumerate() {
                 let cell = cells
-                    .get(&period.id)
+                    .get(&period.get_id())
                     .map_or(crate::evaluator::cell::Cell::Missing, |cell| cell.to_cell());
                 evaluation.set_cell_at(column, cell);
             }
@@ -134,7 +135,10 @@ impl Check for FormulaCheckSpec {
                     _ => {
                         evaluated += 1;
                         findings.push(
-                            self.incomplete(period.id, "the eligibility condition has no value"),
+                            self.incomplete(
+                                period.get_id(),
+                                "the eligibility condition has no value",
+                            ),
                         );
                         continue;
                     }
@@ -149,7 +153,7 @@ impl Check for FormulaCheckSpec {
             let breach_comparison = match (self.mode, value) {
                 (_, Value::Unavailable(_)) => {
                     findings.push(self.incomplete(
-                        period.id,
+                        period.get_id(),
                         "the formula needed an observation that has no value (a missing or \
                          unavailable cell, or a lag or window reaching before the first period)",
                     ));
@@ -166,7 +170,7 @@ impl Check for FormulaCheckSpec {
                     };
                     let comparison = CheckComparison {
                         identity: self.id.clone(),
-                        period: Some(period.id),
+                        period: Some(period.get_id()),
                         actual: match residual {
                             Value::Money(money) => AmountOrScalar::Amount(money),
                             other => AmountOrScalar::scalar(other.float()),
@@ -197,8 +201,8 @@ impl Check for FormulaCheckSpec {
                 severity: self.severity,
                 message: self
                     .message_template
-                    .replace("{period}", &period.id.to_string()),
-                period: Some(period.id),
+                    .replace("{period}", &period.get_id().to_string()),
+                period: Some(period.get_id()),
                 materiality: None,
                 nodes: vec![],
                 comparison: breach_comparison,
@@ -302,13 +306,13 @@ fn period_history(
     for period in periods {
         let cells: Vec<Option<crate::evaluator::cell::Cell>> = inputs
             .iter()
-            .map(|(_, cells)| cells.get(&period.id).map(|cell| cell.to_cell()))
+            .map(|(_, cells)| cells.get(&period.get_id()).map(|cell| cell.to_cell()))
             .collect();
         let row = cells
             .iter()
             .map(|cell| cell.map(|cell| cell.numeric().unwrap_or(f64::NAN)))
             .collect();
-        history.push_typed_row(period.id, row, cells);
+        history.push_typed_row(period.get_id(), row, cells);
     }
     history
 }
@@ -323,6 +327,6 @@ fn period_cashflows(
 
     periods
         .iter()
-        .map(|period| (period.id, cashflows.period_snapshot(period.id)))
+        .map(|period| (period.get_id(), cashflows.period_snapshot(period.get_id())))
         .collect()
 }

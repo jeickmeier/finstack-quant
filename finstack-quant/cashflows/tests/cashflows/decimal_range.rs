@@ -308,7 +308,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
     let by_year = aggregate_by_period(&flows, &years).expect("yearly totals");
     let yearly = years
         .iter()
-        .filter_map(|year| by_year.get_period(year.id))
+        .filter_map(|year| by_year.get_period(year.get_id()))
         .map(|totals| totals[&Currency::USD]);
     let recombined = Money::zero(Currency::USD).checked_sum(yearly).expect("sum");
     assert!(

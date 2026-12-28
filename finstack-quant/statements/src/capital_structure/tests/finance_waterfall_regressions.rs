@@ -36,7 +36,7 @@ fn context_for(period: &Period, values: &[(&str, f64)]) -> EvaluationContext {
         .map(|(index, (name, _))| (NodeId::new(*name), index))
         .collect();
     let mut context = EvaluationContext::new(
-        period.id,
+        period.get_id(),
         &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
             vec![period.clone()],

@@ -68,7 +68,7 @@ pub(crate) fn evaluate_forecast(
     mc_z_cache: &mut Option<&mut IndexMap<NodeId, IndexMap<PeriodId, f64>>>,
 ) -> Result<ForecastCell> {
     let model = eval.model;
-    let period_id = &eval.period.id;
+    let period_id = &eval.period.get_id();
     ensure_run(
         node_spec,
         model,
@@ -189,20 +189,23 @@ fn generate_run(
     // canonical plan places after every actual period. Explicit values
     // inside the suffix replace outputs; they do not reset the elapsed
     // steps, phase or draw sequence.
-    let Some(opening) = model.periods.iter().position(|p| !p.is_actual) else {
+    let Some(opening) = model.periods.iter().position(|p| !p.is_actual()) else {
         return Err(Error::eval(format!(
             "Node '{}' was asked for a forecast in {period_id}, but the model has no forecast \
              periods. Use .periods(range, Some(actuals_cutoff)) to define them.",
             node_spec.node_id
         )));
     };
-    let forecast_periods: Vec<PeriodId> = model.periods[opening..].iter().map(|p| p.id).collect();
+    let forecast_periods: Vec<PeriodId> = model.periods[opening..]
+        .iter()
+        .map(|p| p.get_id())
+        .collect();
 
     // The base is the selected start level, or else the published value of
     // the slot immediately before the suffix. A masked, missing or
     // unavailable slot is not a base.
     let preceding_value = opening.checked_sub(1).and_then(|index| {
-        let slot = &model.periods[index].id;
+        let slot = &model.periods[index].get_id();
         match context
             .history
             .get_operand(node_spec.node_id.as_str(), slot)?

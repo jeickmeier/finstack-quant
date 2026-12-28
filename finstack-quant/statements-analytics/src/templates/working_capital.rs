@@ -141,8 +141,8 @@ fn periods_per_year(builder: &ModelBuilder) -> Result<f64> {
             "Working capital template requires periods to be configured on the ModelBuilder first",
         )
     })?;
-    let kind = first.id.kind();
-    if periods.iter().any(|p| p.id.kind() != kind) {
+    let kind = first.get_id().kind();
+    if periods.iter().any(|p| p.get_id().kind() != kind) {
         return Err(Error::invalid_input(
             "Working capital template requires a uniform period cadence across the model",
         ));
@@ -223,7 +223,7 @@ pub fn add_working_capital_schedule(
     }
 
     let ppy = periods_per_year(builder)?;
-    let first_period_id = builder.periods_slice()[0].id;
+    let first_period_id = builder.periods_slice()[0].get_id();
     let ppy_lit = fmt_f64(ppy);
     let days_lit = fmt_f64(spec.days_basis);
 

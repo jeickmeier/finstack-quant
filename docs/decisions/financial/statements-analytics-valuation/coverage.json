@@ -167,7 +167,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-07"
       ],
       "reason": "Prepares repeated statement evaluation, mutates one typed driver cell, selects Brent bounds/fallback, verifies residual and reconstructs optional validated result model.",
-      "sha256": "33ee743e645917b3beb289bd5e909c9433359b02b4cacb2d1c202d1bc44d3095"
+      "sha256": "c55e1a70c4794e9e79da6ef7ca086a589e8b491f2d62df072b7c63f350f66e7c"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/introspection.rs",
@@ -200,7 +200,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-04"
       ],
       "reason": "Constructs P&L tables, complete-LTM leverage/coverage and credit assessments, choosing missing/finite/type handling and text display units.",
-      "sha256": "5e087695f5228bb96cfe7d9084b6a5c590e7e4f1037bf50f21c053121e8caa17"
+      "sha256": "9bb3c5c909ce3abc6c2e1772a09c4b1d472b960097191454f40aa1a7d2f69998"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/mod.rs",
@@ -221,7 +221,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-11"
       ],
       "reason": "Resolves ancestry/cycles, merges separate override maps, applies typed forecast changes and evaluates results; chooses comparison baseline/periods/relative change.",
-      "sha256": "ba103de4adbfa51249f5f628cd612774e49e3c3b0320ecf8378c0c92e00ddbfe"
+      "sha256": "3a7e32356b5e9b3d9cd808e8bba1e807115e3974a83cadd4535f02fb58ecf45e"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/sensitivity.rs",
@@ -230,7 +230,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-10"
       ],
       "reason": "Validates grid cardinality/work, executes prepared diagonal/Cartesian/tornado scenarios and constructs finite endpoint-based tornado entries.",
-      "sha256": "fab77ed7afb02d6cb7b92c18316eb69e6341a0e74c80689d4b45aac5556ffebd"
+      "sha256": "b56847e57821e59dea624b21f7eb0e6552a34a50f9f0c8b80f4eff064eb794df"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/scenarios/types.rs",
@@ -277,7 +277,7 @@
         "STATEMENTS-ANALYTICS-VALUATION-03"
       ],
       "reason": "Validates transaction/metric domains, calculates entry uses and residual equity, exit equity MOIC and optional nonblocking check reports.",
-      "sha256": "6c9193c6c203542ef95657f1ba5cb1194443b7a3f65754082f3173bef31267ad"
+      "sha256": "1efebf5320bb4b4b18c9c505a290e7eee5bebcb3e73f1e485e4cdd8c570f1c1b"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/valuation/mod.rs",

@@ -369,7 +369,7 @@
         "CORE-CONVENTIONS-014"
       ],
       "reason": "Fixed-count non-daily LTM slots versus twelve-month daily grid selection and leading-coverage missingness.",
-      "sha256": "038a5fd005abb50c3f8466a5138bd3480e0f5fdcf3947a9e66c9c9160189a292"
+      "sha256": "201058c2d8ea3da28e18d8a3254707af2e8efcea6bef9333c4e1a844fd3d785d"
     },
     {
       "path": "finstack-quant/core/src/dates/periods/mod.rs",

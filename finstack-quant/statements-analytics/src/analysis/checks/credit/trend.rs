@@ -61,8 +61,8 @@ impl Check for TrendCheck {
         let mut consecutive_bad: usize = 0;
 
         for i in 1..periods.len() {
-            let prev_pid = &periods[i - 1].id;
-            let curr_pid = &periods[i].id;
+            let prev_pid = &periods[i - 1].get_id();
+            let curr_pid = &periods[i].get_id();
 
             // A period without a value breaks the streak and is reported as
             // a coverage gap; the gap is reported once, in its own period.

@@ -56,15 +56,15 @@ impl Check for MissingValueCheck {
         for period in context.periods() {
             let in_scope = match self.scope {
                 PeriodScope::AllPeriods => true,
-                PeriodScope::ActualsOnly => period.is_actual,
-                PeriodScope::ForecastOnly => !period.is_actual,
+                PeriodScope::ActualsOnly => period.is_actual(),
+                PeriodScope::ForecastOnly => !period.is_actual(),
             };
             if !in_scope {
                 continue;
             }
             for node in &self.required_nodes {
                 evaluated += 1;
-                let cell = context.results.get_cell(node.as_str(), &period.id);
+                let cell = context.results.get_cell(node.as_str(), &period.get_id());
                 let state = match cell.map(|cell| (cell.status, cell.reason)) {
                     Some((CellStatus::Value, _)) => continue,
                     Some((CellStatus::Unavailable, Some(reason))) => {
@@ -79,9 +79,9 @@ impl Check for MissingValueCheck {
                     severity: Severity::Warning,
                     message: format!(
                         "Required observation '{node}' is {state} in period {}",
-                        period.id
+                        period.get_id()
                     ),
-                    period: Some(period.id),
+                    period: Some(period.get_id()),
                     materiality: None,
                     nodes: vec![node.clone()],
                     comparison: None,

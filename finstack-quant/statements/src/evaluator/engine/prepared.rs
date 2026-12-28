@@ -119,10 +119,10 @@ pub(super) fn formula_fingerprint(model: &FinancialModelSpec) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for period in &model.periods {
-        period.id.hash(&mut hasher);
-        period.start.hash(&mut hasher);
-        period.end.hash(&mut hasher);
-        period.is_actual.hash(&mut hasher);
+        period.get_id().hash(&mut hasher);
+        period.get_start().hash(&mut hasher);
+        period.get_end().hash(&mut hasher);
+        period.is_actual().hash(&mut hasher);
     }
     for (node_id, spec) in &model.nodes {
         node_id.as_str().hash(&mut hasher);

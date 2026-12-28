@@ -990,8 +990,8 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
     let plan = build_fiscal_periods("FY2022Q1..FY2025Q4", fiscal, Some("FY2024Q4")).expect("fp");
     plan.validate_canonical().expect("canon");
     assert_eq!(plan.len(), 16);
-    assert_eq!(plan.iter().filter(|p| p.is_actual).count(), 12);
-    assert_eq!(plan.iter().filter(|p| !p.is_actual).count(), 4);
+    assert_eq!(plan.iter().filter(|p| p.is_actual()).count(), 12);
+    assert_eq!(plan.iter().filter(|p| !p.is_actual()).count(), 4);
 
     // Explicit quarterly reports and independent trailing-four-quarter totals.
     let q_rev = [
@@ -1002,12 +1002,16 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
         22.0, 23.5, 25.0, 26.5, 28.0, 29.5, 31.0, 32.5, 34.0, 35.5, 37.0, 38.5, 40.0, 41.5, 43.0,
         44.5,
     ];
-    let idx_by_id: BTreeMap<_, usize> = plan.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
+    let idx_by_id: BTreeMap<_, usize> = plan
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.get_id(), i))
+        .collect();
 
     let mut ltm_rev = Vec::with_capacity(16);
     let mut ltm_ebitda = Vec::with_capacity(16);
     for (i, p) in plan.iter().enumerate() {
-        let win = ltm_window(p.id, &plan).expect("ltm");
+        let win = ltm_window(p.get_id(), &plan).expect("ltm");
         if i < 3 {
             assert!(!win.is_complete());
             assert_eq!(win.missing, (3 - i) as u32);

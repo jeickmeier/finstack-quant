@@ -332,18 +332,22 @@ impl CreditScorecardExtension {
                     "Invalid scorecard period '{period_str}': {e}"
                 ))
             })?;
-            return model.periods.iter().find(|p| p.id == pid).ok_or_else(|| {
-                finstack_quant_statements::Error::invalid_input(format!(
-                    "Scorecard period '{period_str}' not found in model periods"
-                ))
-            });
+            return model
+                .periods
+                .iter()
+                .find(|p| p.get_id() == pid)
+                .ok_or_else(|| {
+                    finstack_quant_statements::Error::invalid_input(format!(
+                        "Scorecard period '{period_str}' not found in model periods"
+                    ))
+                });
         }
 
         model
             .periods
             .iter()
             .rev()
-            .find(|p| p.is_actual)
+            .find(|p| p.is_actual())
             .or_else(|| model.periods.last())
             .ok_or_else(|| finstack_quant_statements::Error::invalid_input("No periods in model"))
     }
@@ -473,7 +477,7 @@ impl CreditScorecardExtension {
         );
         data.insert(
             PERIOD.into(),
-            serde_json::json!(target_period.id.to_string()),
+            serde_json::json!(target_period.get_id().to_string()),
         );
 
         // Stamp partial-ness: when any configured factor failed or was
@@ -517,22 +521,22 @@ impl CreditScorecardExtension {
         // the target period (no look-ahead past the rated period).
         let mut historical_results = indexmap::IndexMap::new();
         for period in &model.periods {
-            if period.id >= target_period.id {
+            if period.get_id() >= target_period.get_id() {
                 continue;
             }
             let mut period_values = indexmap::IndexMap::new();
             for (node_id, node_periods) in &results.cells {
-                if let Some(cell) = node_periods.get(&period.id) {
+                if let Some(cell) = node_periods.get(&period.get_id()) {
                     period_values.insert(node_id.clone(), cell.numeric().unwrap_or(f64::NAN));
                 }
             }
             if !period_values.is_empty() {
-                historical_results.insert(period.id, period_values);
+                historical_results.insert(period.get_id(), period_values);
             }
         }
 
         let mut eval_context = finstack_quant_statements::evaluator::EvaluationContext::new(
-            target_period.id,
+            target_period.get_id(),
             &model.periods,
             std::sync::Arc::new(node_to_column),
             std::sync::Arc::new(historical_results),
@@ -543,7 +547,7 @@ impl CreditScorecardExtension {
         }
 
         for (node_id, node_values) in &results.cells {
-            if let Some(cell) = node_values.get(&target_period.id)
+            if let Some(cell) = node_values.get(&target_period.get_id())
                 && eval_context.node_to_column.contains_key(node_id.as_str())
             {
                 eval_context.set_value(node_id, cell.numeric().unwrap_or(f64::NAN))?;

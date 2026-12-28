@@ -1125,16 +1125,16 @@ fn test_cash_shortfall_accrues_and_carries_forward() {
 
     // Period 2: 200 of cash funds the 100 coupon plus the carried 40 claim.
     state.advance_period();
-    let next = finstack_quant_core::dates::Period {
-        id: PeriodId::quarter(2025, 2).expect("Q2"),
-        start: time::macros::date!(2025 - 04 - 01),
-        end: time::macros::date!(2025 - 07 - 01),
-        is_actual: false,
-    };
+    let next = finstack_quant_core::dates::Period::new(
+        PeriodId::quarter(2025, 2).expect("Q2"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     state
         .set_period_principal_flows("TL-1", &next, Vec::new())
         .expect("Q2 claims");
-    let ctx_recovered = build_context(next.id, &[("cash_available", 200.0)]);
+    let ctx_recovered = build_context(next.get_id(), &[("cash_available", 200.0)]);
     let result_recovered =
         run_waterfall(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
             .expect("waterfall should execute");
@@ -1214,12 +1214,12 @@ fn test_principal_shortfall_carries_forward_as_amortization_claim() {
     );
 
     state.advance_period();
-    let next = finstack_quant_core::dates::Period {
-        id: PeriodId::quarter(2025, 2).expect("Q2"),
-        start: time::macros::date!(2025 - 04 - 01),
-        end: time::macros::date!(2025 - 07 - 01),
-        is_actual: false,
-    };
+    let next = finstack_quant_core::dates::Period::new(
+        PeriodId::quarter(2025, 2).expect("Q2"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     state
         .set_period_principal_flows(
             "TL-1",
@@ -1232,7 +1232,7 @@ fn test_principal_shortfall_carries_forward_as_amortization_claim() {
         )
         .expect("Q2 claims");
     contractual_flows["TL-1"].debt_balance = Money::from((800_i64, Currency::USD));
-    let ctx_recovered = build_context(next.id, &[("cash_available", 200.0)]);
+    let ctx_recovered = build_context(next.get_id(), &[("cash_available", 200.0)]);
     let result_recovered =
         run_waterfall(&ctx_recovered, &waterfall, &mut state, &contractual_flows)
             .expect("waterfall should execute");
@@ -1591,7 +1591,7 @@ fn breakdown_without_principal_components_deserializes() {
 #[test]
 fn the_waterfall_reports_its_postings_and_pik_request() {
     let period = q1_2025();
-    let id = period.id;
+    let id = period.get_id();
     let usd = |amount: i64| Money::from((amount, Currency::USD));
     let mut flow = CashflowBreakdown::with_currency(Currency::USD);
     flow.interest_expense_cash = usd(30);
@@ -1648,7 +1648,7 @@ fn the_waterfall_reports_its_postings_and_pik_request() {
 
 #[test]
 fn a_missing_cash_node_cannot_fund_the_waterfall() {
-    let context = build_context(q1_2025().id, &[]);
+    let context = build_context(q1_2025().get_id(), &[]);
     let mut state = CapitalStructureState::new();
     let mut flow = CashflowBreakdown::with_currency(Currency::USD);
     flow.debt_balance = Money::from((100_i64, Currency::USD));

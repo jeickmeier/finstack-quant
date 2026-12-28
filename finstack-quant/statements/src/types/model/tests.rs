@@ -13,11 +13,12 @@ use finstack_quant_core::dates::{Date, Period, PeriodId};
 use time::Month;
 
 fn period(id: PeriodId, is_actual: bool) -> Period {
-    let range = finstack_quant_core::dates::build_periods(&format!("{id}..{id}"), None)
-        .expect("single-period range");
-    let mut p = range.into_periods().into_iter().next().expect("one period");
-    p.is_actual = is_actual;
-    p
+    Period::new(
+        id,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        is_actual,
+    )
+    .expect("Gregorian period")
 }
 
 fn model_with_periods(periods: Vec<Period>) -> FinancialModelSpec {
@@ -30,7 +31,7 @@ fn model_with_periods(periods: Vec<Period>) -> FinancialModelSpec {
         .expect("valid period plan"),
     );
     // A trivial node so the model is otherwise valid.
-    let first = model.periods.first().expect("period").id;
+    let first = model.periods.first().expect("period").get_id();
     model.nodes.insert(
         "revenue".into(),
         NodeSpec::new("revenue", NodeType::Value).with_values(

@@ -157,7 +157,7 @@ impl NodeSpec {
         &self,
         period: &finstack_quant_core::dates::Period,
     ) -> Option<finstack_quant_core::dates::Date> {
-        self.availability_dates.get(&period.id).copied()
+        self.availability_dates.get(&period.get_id()).copied()
     }
 
     /// Set the formula text.

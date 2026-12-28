@@ -49,7 +49,7 @@ impl Check for LeverageRangeCheck {
         let mut findings = Vec::new();
 
         for period_spec in context.periods() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
             crate::analysis::units::validate_matching_units(
                 context.results,
                 self.debt_node.as_str(),

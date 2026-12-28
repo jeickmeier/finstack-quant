@@ -35,7 +35,7 @@ pub(crate) fn offset_period(context: &EvaluationContext, offset: i32) -> Result<
         && let Some(index) = (prefix.len() - 1).checked_add_signed(offset as isize)
         && let Some(target) = prefix.get(index)
     {
-        return Ok(Some(target.id));
+        return Ok(Some(target.get_id()));
     }
     let calendar = context.history.model_plan()?.get_calendar();
     period.shift(0, calendar)?;
@@ -323,7 +323,10 @@ pub(super) fn trailing_slots(context: &EvaluationContext, count: u16) -> Result<
     if let Some(prefix) = context.history.contiguous_prefix(context.period_id)
         && let Some(start) = prefix.len().checked_sub(usize::from(count))
     {
-        return Ok(prefix[start..].iter().map(|period| period.id).collect());
+        return Ok(prefix[start..]
+            .iter()
+            .map(|period| period.get_id())
+            .collect());
     }
     let calendar = context.history.model_plan()?.get_calendar();
     (0..i32::from(count))

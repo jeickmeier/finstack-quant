@@ -327,7 +327,7 @@ mod period_flow_waterfall_integration {
         builder.waterfall(waterfall);
         builder.value(
             "cash_available",
-            &[(period.id, AmountOrScalar::scalar(100_000.0))],
+            &[(period.get_id(), AmountOrScalar::scalar(100_000.0))],
         );
         let model = builder.build().expect("valid waterfall");
         let result = Evaluator::new()
@@ -335,11 +335,11 @@ mod period_flow_waterfall_integration {
             .expect("debt service")
             .cs_cashflows
             .expect("debt flows");
-        let tl = &result.by_instrument["TL-1"][&period.id];
-        let equity = result.equity_distribution[&period.id].amount();
+        let tl = &result.by_instrument["TL-1"][&period.get_id()];
+        let equity = result.equity_distribution[&period.get_id()].amount();
         assert_eq!(tl.fees.amount(), 0.0);
         assert_eq!(tl.debt_balance.amount(), 950_000.0);
-        assert_eq!(result.available_cash[&period.id].amount(), 100_000.0);
+        assert_eq!(result.available_cash[&period.get_id()].amount(), 100_000.0);
         assert!((tl.interest_expense_cash.amount() - 10_000.0).abs() < 1e-9);
         assert!((tl.principal_payment.amount() - 50_000.0).abs() < 1e-9);
         assert!((equity - 40_000.0).abs() < 1e-9);

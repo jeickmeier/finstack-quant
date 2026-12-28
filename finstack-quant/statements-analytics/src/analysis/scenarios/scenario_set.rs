@@ -1021,8 +1021,8 @@ fn apply_overrides(model: &mut FinancialModelSpec, overrides: &ResolvedOverrides
     let forecast_period_ids: Vec<PeriodId> = model
         .periods
         .iter()
-        .filter(|p| !p.is_actual)
-        .map(|p| p.id)
+        .filter(|p| !p.is_actual())
+        .map(|p| p.get_id())
         .collect();
 
     for (node_id, value) in &overrides.model_wide {

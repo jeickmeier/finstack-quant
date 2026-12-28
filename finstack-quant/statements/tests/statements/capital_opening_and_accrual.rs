@@ -240,7 +240,7 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
 
     // Q1: issued 100, repaid 100 on its balance date, capitalized 5. The late
     // repayment cash and the early redraw cash do not move the balance.
-    let opening = scheduled_opening_principal(&schedule, periods[0].start).expect("opening");
+    let opening = scheduled_opening_principal(&schedule, periods[0].get_start()).expect("opening");
     assert_eq!(opening.amount(), 0.0);
     let (q1, q1_close, q1_funding) = flows_of(0, opening).expect("Q1");
     assert_eq!(q1_close.amount(), 5.0);
@@ -251,7 +251,7 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
     // Q2 opens where Q1 closed: the redraw is effective on 2 April and the
     // repayment cash of 100 settles on 5 April without moving the balance.
     assert_eq!(
-        scheduled_opening_principal(&schedule, periods[1].start)
+        scheduled_opening_principal(&schedule, periods[1].get_start())
             .expect("opening")
             .amount(),
         5.0
@@ -425,12 +425,13 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
     loan.rate = RateSpec::Floating(spec);
     loan.notional_limit = usd(100_000_000.0);
     let cutoff = date!(2025 - 03 - 17);
-    let period = Period {
-        id: PeriodId::month(2025, 3).expect("March"),
-        start: cutoff,
-        end: date!(2025 - 03 - 18),
-        is_actual: false,
-    };
+    // The reporting day [2025-03-17, 2025-03-18) closes at the cutoff.
+    let period = Period::new(
+        PeriodId::day(2025, 76).expect("March 17"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     let history = ScalarTimeSeries::new(
         "FIXING:USD-SOFR",
         (0..14)

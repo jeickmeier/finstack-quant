@@ -90,13 +90,13 @@ impl Series {
 pub(super) fn prefix_slots(context: &EvaluationContext) -> Result<Vec<PeriodId>> {
     let current = context.period_id;
     if let Some(prefix) = context.history.contiguous_prefix(current) {
-        return Ok(prefix.iter().map(|period| period.id).collect());
+        return Ok(prefix.iter().map(|period| period.get_id()).collect());
     }
     let first = context
         .history
         .model_plan()
         .ok()
-        .and_then(|plan| Some((plan.first()?.id, plan.get_calendar())));
+        .and_then(|plan| Some((plan.first()?.get_id(), plan.get_calendar())));
     let Some((first, calendar)) = first else {
         return Ok(super::formula::expression_periods(context)
             .into_iter()

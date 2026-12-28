@@ -2,19 +2,21 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, Period, PeriodId, PeriodKind};
+use finstack_quant_core::dates::{Period, PeriodId, PeriodKind};
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::{Evaluator, RollupSpec};
 use finstack_quant_statements::types::{
     AmountOrScalar, FinancialModelSpec, NodeSpec, NodeType, NodeValueType, RollupMethod,
 };
 use indexmap::IndexMap;
-use time::Month;
 
 /// The plan of these fixtures: fiscal ids use the October 1 opening every
 /// fiscal fixture in this file is built with; unprefixed ids are Gregorian.
 fn fixture_plan(periods: Vec<Period>) -> finstack_quant_core::dates::PeriodPlan {
-    let calendar = if periods.first().is_some_and(|period| period.id.is_fiscal()) {
+    let calendar = if periods
+        .first()
+        .is_some_and(|period| period.get_id().is_fiscal())
+    {
         finstack_quant_core::dates::PeriodCalendar::Fiscal(
             finstack_quant_core::dates::FiscalConfig::new(10, 1).expect("valid fiscal start"),
         )
@@ -22,10 +24,6 @@ fn fixture_plan(periods: Vec<Period>) -> finstack_quant_core::dates::PeriodPlan 
         finstack_quant_core::dates::PeriodCalendar::Gregorian
     };
     finstack_quant_core::dates::PeriodPlan::new(calendar, periods).expect("valid period plan")
-}
-
-fn date(year: i32, month: Month, day: u8) -> Date {
-    Date::from_calendar_date(year, month, day).expect("valid date")
 }
 
 fn q(year: i32, quarter: u8) -> PeriodId {
@@ -193,7 +191,7 @@ fn a_target_period_with_any_forecast_source_is_not_actual() {
         annual
             .get_periods()
             .iter()
-            .map(|period| period.is_actual)
+            .map(|period| period.is_actual())
             .collect::<Vec<_>>(),
         [true, false]
     );
@@ -456,19 +454,19 @@ fn quarterly_results_roll_up_to_annual_flows_balances_and_ratios() {
     assert_eq!(
         annual.get_periods(),
         [
-            Period {
-                id: y2024,
-                start: date(2024, Month::January, 1),
-                end: date(2025, Month::January, 1),
-                // Every 2024 quarter is an actual.
-                is_actual: true,
-            },
-            Period {
-                id: y2025,
-                start: date(2025, Month::January, 1),
-                end: date(2026, Month::January, 1),
-                is_actual: false,
-            },
+            // Every 2024 quarter is an actual.
+            Period::new(
+                y2024,
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                true,
+            )
+            .expect("canonical period"),
+            Period::new(
+                y2025,
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period"),
         ]
     );
     assert_eq!(
@@ -563,7 +561,7 @@ fn fiscal_quarters_roll_up_to_fiscal_years_and_halves() {
     let values: Vec<_> = periods
         .iter()
         .zip([1.0, 2.0, 4.0, 8.0])
-        .map(|(period, value)| (period.id, AmountOrScalar::scalar(value)))
+        .map(|(period, value)| (period.get_id(), AmountOrScalar::scalar(value)))
         .collect();
     let model = {
         let mut model_builder = ModelBuilder::new("fiscal-rollup");

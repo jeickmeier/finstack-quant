@@ -179,16 +179,16 @@ impl FinancialModelSpec {
     pub fn actual_periods(&self) -> impl Iterator<Item = PeriodId> + '_ {
         self.periods
             .iter()
-            .filter(|period| period.is_actual)
-            .map(|period| period.id)
+            .filter(|period| period.is_actual())
+            .map(|period| period.get_id())
     }
 
     /// Identifiers of forecast periods in model timeline order.
     pub fn forecast_periods(&self) -> impl Iterator<Item = PeriodId> + '_ {
         self.periods
             .iter()
-            .filter(|period| !period.is_actual)
-            .map(|period| period.id)
+            .filter(|period| !period.is_actual())
+            .map(|period| period.get_id())
     }
 
     /// Copy the model with one literal metadata key inserted or replaced.
@@ -236,7 +236,7 @@ impl FinancialModelSpec {
     pub(crate) fn validate_explicit_values(
         &self,
     ) -> Result<IndexMap<NodeId, crate::types::NodeValueType>> {
-        let periods: IndexSet<_> = self.periods.iter().map(|period| period.id).collect();
+        let periods: IndexSet<_> = self.periods.iter().map(|period| period.get_id()).collect();
         let mut inferred_types = IndexMap::new();
         for (node_id, node) in &self.nodes {
             if node.node_type == NodeType::Calculated && node.values.is_some() {
@@ -301,15 +301,15 @@ impl FinancialModelSpec {
         }
         for (node_id, node) in &self.nodes {
             let Some(values) = &node.values else { continue };
-            for period in self.periods.iter().filter(|period| period.is_actual) {
-                if values.contains_key(&period.id)
-                    && !node.availability_dates.contains_key(&period.id)
+            for period in self.periods.iter().filter(|period| period.is_actual()) {
+                if values.contains_key(&period.get_id())
+                    && !node.availability_dates.contains_key(&period.get_id())
                 {
                     return Err(Error::build(format!(
                         "Node '{node_id}' has no availability date for its {} observation; an \
                          evaluation with an observation cutoff needs an explicit publication \
                          date for every observation in an actual period",
-                        period.id
+                        period.get_id()
                     )));
                 }
             }
@@ -579,16 +579,16 @@ impl FinancialModelSpec {
             .validate_canonical()
             .map_err(|error| Error::build(format!("Model timeline is not canonical: {error}")))?;
 
-        if let Some(first_forecast) = periods.iter().position(|p| !p.is_actual)
+        if let Some(first_forecast) = periods.iter().position(|p| !p.is_actual())
             && let Some(stray) = periods
                 .iter()
                 .skip(first_forecast)
-                .find(|p| p.is_actual)
-                .map(|p| p.id)
+                .find(|p| p.is_actual())
+                .map(|p| p.get_id())
         {
             let first_forecast_id = periods
                 .get(first_forecast)
-                .map(|p| p.id.to_string())
+                .map(|p| p.get_id().to_string())
                 .unwrap_or_default();
             return Err(Error::build(format!(
                 "Actual periods must form a prefix of the timeline, but actual period {stray} \

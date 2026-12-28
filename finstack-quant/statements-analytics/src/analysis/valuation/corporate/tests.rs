@@ -29,8 +29,14 @@ fn request(
     inputs: DcfInputs,
     options: DcfOptions,
 ) -> CorporateDcfRequest {
-    let as_of = model.periods[0].start;
-    let terminal_date = model.periods.last().unwrap().end.previous_day().unwrap();
+    let as_of = model.periods[0].get_start();
+    let terminal_date = model
+        .periods
+        .last()
+        .unwrap()
+        .get_end()
+        .previous_day()
+        .unwrap();
     let normalized_annual_fcff = match inputs.terminal_value {
         TerminalValueSpec::ExitMultiple { .. } => None,
         _ => Some(TerminalFcffBasis::TrailingAdditive),
@@ -918,7 +924,12 @@ fn exit_multiple_metric_requires_complete_trailing_year() {
         let vals: Vec<_> = plan
             .iter()
             .zip([10., 20., 30., 40.])
-            .map(|(p, amount)| (p.id, AmountOrScalar::amount(amount, Currency::USD).unwrap()))
+            .map(|(p, amount)| {
+                (
+                    p.get_id(),
+                    AmountOrScalar::amount(amount, Currency::USD).unwrap(),
+                )
+            })
             .collect();
         let mut model = {
             let mut model_builder_1 = ModelBuilder::new("ltm");

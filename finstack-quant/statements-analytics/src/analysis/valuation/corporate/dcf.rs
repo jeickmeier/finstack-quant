@@ -92,17 +92,17 @@ pub(super) fn evaluate_dcf_from_results_impl(
     let mut flow_periods = Vec::new();
     let mut starts = Vec::new();
     for period in &model.periods {
-        if period.is_actual {
+        if period.is_actual() {
             continue;
         }
-        let date = period.end - time::Duration::days(1);
+        let date = period.get_end() - time::Duration::days(1);
         if date <= valuation_date {
             continue;
         }
-        let (node, start) = if period.start < valuation_date {
+        let (node, start) = if period.get_start() < valuation_date {
             let node = projection.forward_remainder_node.as_deref().ok_or_else(|| {
                 Error::invalid_input(format!(
-                    "Period {} crosses the DCF valuation date and requires a modeled forward remainder", period.id
+                    "Period {} crosses the DCF valuation date and requires a modeled forward remainder", period.get_id()
                 ))
             })?;
             if node == ufcf_node {
@@ -112,13 +112,13 @@ pub(super) fn evaluate_dcf_from_results_impl(
             }
             (node, valuation_date)
         } else {
-            (ufcf_node, period.start)
+            (ufcf_node, period.get_start())
         };
         flows.push((
             date,
-            monetary_node_money(results, node, &period.id, currency)?,
+            monetary_node_money(results, node, &period.get_id(), currency)?,
         ));
-        flow_periods.push(period.id);
+        flow_periods.push(period.get_id());
         starts.push(start);
     }
 
@@ -174,9 +174,9 @@ pub(super) fn evaluate_dcf_from_results_impl(
     let net_debt_period = model
         .periods
         .iter()
-        .filter(|period| period.end - time::Duration::days(1) <= valuation_date)
-        .max_by_key(|period| period.end)
-        .map(|period| period.id);
+        .filter(|period| period.get_end() - time::Duration::days(1) <= valuation_date)
+        .max_by_key(|period| period.get_end())
+        .map(|period| period.get_id());
     // One EV-to-equity channel: an explicit bridge wins; otherwise a flat
     // net-debt override (debt only); otherwise debt and cash from the model.
     let equity_bridge = if let Some(bridge) = &options.equity_bridge {
@@ -405,13 +405,13 @@ pub(super) fn resolve_exit_multiple_metric(
 
 /// Trailing-year sum of `node` ending at the model's last forecast boundary.
 fn exit_metric(model: &FinancialModelSpec, results: &StatementResult, node: &str) -> Result<Money> {
-    let Some(last_forecast) = model.periods.iter().rfind(|period| !period.is_actual) else {
+    let Some(last_forecast) = model.periods.iter().rfind(|period| !period.is_actual()) else {
         return Err(finstack_quant_statements::Error::Eval(
             "Exit-multiple metric node requires a forecast period".into(),
         ));
     };
     let currency = extract_currency_from_model(model)?;
-    trailing_year_metric(model, results, node, last_forecast.end, currency)
+    trailing_year_metric(model, results, node, last_forecast.get_end(), currency)
 }
 
 pub(crate) fn trailing_year_metric(
@@ -438,16 +438,24 @@ pub(crate) fn trailing_year_metric(
         .periods
         .iter()
         .rev()
-        .filter(|period| period.end <= end)
+        .filter(|period| period.get_end() <= end)
     {
         if cursor == start {
             break;
         }
-        if period.end != cursor || period.start < start || period.start >= period.end {
+        if period.get_end() != cursor
+            || period.get_start() < start
+            || period.get_start() >= period.get_end()
+        {
             return Err(incomplete());
         }
-        metric = metric.checked_add(monetary_node_money(results, node, &period.id, currency)?)?;
-        cursor = period.start;
+        metric = metric.checked_add(monetary_node_money(
+            results,
+            node,
+            &period.get_id(),
+            currency,
+        )?)?;
+        cursor = period.get_start();
     }
     if cursor != start {
         return Err(incomplete());

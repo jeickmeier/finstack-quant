@@ -8,7 +8,7 @@ use finstack_quant_cashflows::aggregation::{
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Period, PeriodId};
+use finstack_quant_core::dates::{Date, DayCount, FiscalConfig, Period, PeriodCalendar, PeriodId};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError};
 use indexmap::IndexMap;
@@ -28,13 +28,12 @@ use super::super::support::{
 #[test]
 fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
     let q1 = PeriodId::quarter(2025, 1).expect("Q1");
-    let (start, end) = q1.bounds().expect("bounds");
-    let periods = [Period {
-        id: q1,
-        start,
-        end,
-        is_actual: false,
-    }];
+    let periods = [Period::new(
+        q1,
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period")];
     let dt = d(2025, Month::February, 1);
 
     // 1. Wide canceling precision-loss trap: [+1e20, +0.0000000001, -1e20] == 0.0000000001.
@@ -174,81 +173,31 @@ fn tier2_aggregate_by_period_validation_even_on_empty_flows() {
     let q1 = PeriodId::quarter(2025, 1).expect("Q1");
     let q2 = PeriodId::quarter(2025, 2).expect("Q2");
 
+    let quarter =
+        |id: PeriodId| Period::new(id, PeriodCalendar::Gregorian, false).expect("canonical period");
+    // A fiscal identifier carries no configuration, so FY2025Q1 opening
+    // April 1 ([2024-04-01, 2024-07-01)) and opening January 1
+    // ([2025-01-01, 2025-04-01)) share an identifier without overlapping.
+    let fy2025q1 = "FY2025Q1".parse::<PeriodId>().expect("FY2025Q1");
+    let fiscal = |start_month: u8| {
+        Period::new(
+            fy2025q1,
+            PeriodCalendar::Fiscal(FiscalConfig::new(start_month, 1).expect("fiscal config")),
+            false,
+        )
+        .expect("canonical fiscal period")
+    };
+
     let bad_plans = [
-        // start == end
-        (
-            vec![Period {
-                id: q1,
-                start: d(2025, Month::January, 1),
-                end: d(2025, Month::January, 1),
-                is_actual: false,
-            }],
-            "strictly before",
-        ),
-        // start > end
-        (
-            vec![Period {
-                id: q1,
-                start: d(2025, Month::April, 1),
-                end: d(2025, Month::January, 1),
-                is_actual: false,
-            }],
-            "strictly before",
-        ),
         // unsorted starts
+        (vec![quarter(q2), quarter(q1)], "sorted by start date"),
+        // overlapping [start, end): 2025M03 starts inside 2025Q1
         (
-            vec![
-                Period {
-                    id: q2,
-                    start: d(2025, Month::April, 1),
-                    end: d(2025, Month::July, 1),
-                    is_actual: false,
-                },
-                Period {
-                    id: q1,
-                    start: d(2025, Month::January, 1),
-                    end: d(2025, Month::April, 1),
-                    is_actual: false,
-                },
-            ],
-            "sorted by start date",
-        ),
-        // overlapping [start, end)
-        (
-            vec![
-                Period {
-                    id: q1,
-                    start: d(2025, Month::January, 1),
-                    end: d(2025, Month::April, 2),
-                    is_actual: false,
-                },
-                Period {
-                    id: q2,
-                    start: d(2025, Month::April, 1),
-                    end: d(2025, Month::July, 1),
-                    is_actual: false,
-                },
-            ],
+            vec![quarter(q1), quarter(PeriodId::month(2025, 3).expect("M3"))],
             "overlap",
         ),
         // duplicate PeriodId
-        (
-            vec![
-                Period {
-                    id: q1,
-                    start: d(2025, Month::January, 1),
-                    end: d(2025, Month::April, 1),
-                    is_actual: false,
-                },
-                Period {
-                    id: q1,
-                    start: d(2025, Month::April, 1),
-                    end: d(2025, Month::July, 1),
-                    is_actual: false,
-                },
-            ],
-            "duplicate",
-        ),
+        (vec![fiscal(4), fiscal(1)], "duplicate"),
     ];
 
     for (plan, needle) in bad_plans {
@@ -373,13 +322,12 @@ fn quarterly_bucket_boundaries_and_cancellation() {
         PeriodId::quarter(2025, 2).expect("Q2"),
     ]
     .map(|id| {
-        let (start, end) = id.bounds().expect("quarter");
-        Period {
+        Period::new(
             id,
-            start,
-            end,
-            is_actual: false,
-        }
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period")
     });
     let flows = [
         (d(2024, Month::December, 31), usd_i(100)),
@@ -396,15 +344,15 @@ fn quarterly_bucket_boundaries_and_cancellation() {
     let actual = aggregate_by_period(&flows, &periods).expect("quarter buckets");
     assert_eq!(actual.rows().len(), 3);
     assert_eq!(
-        actual.get(&periods[0].id).expect("Q1")[&Currency::USD],
+        actual.get(&periods[0].get_id()).expect("Q1")[&Currency::USD],
         usd_i(20)
     );
     assert_eq!(
-        actual.get(&periods[0].id).expect("Q1")[&Currency::EUR],
+        actual.get(&periods[0].get_id()).expect("Q1")[&Currency::EUR],
         money_dec(dec!(13.5), Currency::EUR)
     );
     assert_eq!(
-        actual.get(&periods[1].id).expect("Q2")[&Currency::USD],
+        actual.get(&periods[1].get_id()).expect("Q2")[&Currency::USD],
         usd_i(51)
     );
 }
@@ -424,8 +372,7 @@ proptest! {
         let mut periods = Vec::with_capacity(period_count);
         for q in 0..period_count {
             let id = PeriodId::quarter(2025 + (q / 4) as i32, (q % 4) as u8 + 1).expect("qid");
-            let (start, end) = id.bounds().expect("bounds");
-            periods.push(Period { id, start, end, is_actual: false });
+            periods.push(Period::new(id, PeriodCalendar::Gregorian, false).expect("canonical period"));
         }
         let ccys = [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY];
         let mut flows: Vec<(Date, Money)> = raw_flows
@@ -437,7 +384,7 @@ proptest! {
             })
             .collect();
         if inject_max_cancel {
-            let mid = periods[0].start + Duration::days(5);
+            let mid = periods[0].get_start() + Duration::days(5);
             flows.push((mid, usd_dec(Decimal::MAX)));
             flows.push((mid, usd_dec(Decimal::MIN)));
         }
@@ -469,7 +416,7 @@ proptest! {
                 let matching: Vec<(Date, Money)> = flows
                     .iter()
                     .copied()
-                    .filter(|(dt, m)| *dt >= p.start && *dt < p.end && m.currency() == ccy)
+                    .filter(|(dt, m)| *dt >= p.get_start() && *dt < p.get_end() && m.currency() == ccy)
                     .collect();
                 let expected = if matching.is_empty() {
                     None
@@ -481,7 +428,7 @@ proptest! {
                     )
                 };
                 let got = agg_orig
-                    .get(&p.id)
+                    .get(&p.get_id())
                     .and_then(|m| m.get(&ccy))
                     .map(|m| m.amount_decimal());
                 prop_assert_eq!(got, expected);
@@ -494,7 +441,7 @@ proptest! {
                 .iter()
                 .copied()
                 .filter(|(dt, m)| {
-                    m.currency() == ccy && periods.iter().any(|p| *dt >= p.start && *dt < p.end)
+                    m.currency() == ccy && periods.iter().any(|p| *dt >= p.get_start() && *dt < p.get_end())
                 })
                 .collect();
             let direct_total = cash_total(&in_range, ccy).expect("total sum");

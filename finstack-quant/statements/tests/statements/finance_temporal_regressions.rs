@@ -20,7 +20,10 @@ use std::sync::Arc;
 /// The plan of these fixtures: fiscal ids use the October 1 opening every
 /// fiscal fixture in this file is built with; unprefixed ids are Gregorian.
 fn fixture_plan(periods: Vec<Period>) -> finstack_quant_core::dates::PeriodPlan {
-    let calendar = if periods.first().is_some_and(|period| period.id.is_fiscal()) {
+    let calendar = if periods
+        .first()
+        .is_some_and(|period| period.get_id().is_fiscal())
+    {
         finstack_quant_core::dates::PeriodCalendar::Fiscal(
             FiscalConfig::new(10, 1).expect("valid fiscal start"),
         )
@@ -38,7 +41,7 @@ fn offset_model(periods: Vec<Period>, observations: &[f64]) -> FinancialModelSpe
     let values: Vec<_> = periods
         .iter()
         .zip(observations)
-        .map(|(period, value)| (period.id, AmountOrScalar::scalar(*value)))
+        .map(|(period, value)| (period.get_id(), AmountOrScalar::scalar(*value)))
         .collect();
     {
         let mut model_builder = ModelBuilder::new("fiscal-offsets");
@@ -66,18 +69,30 @@ fn fiscal_weekly_offsets_include_the_short_final_week() {
     )
     .unwrap()
     .into_periods();
-    assert_eq!(periods[1].id.index(), 53);
-    assert_eq!((periods[1].end - periods[1].start).whole_days(), 2);
+    assert_eq!(periods[1].get_id().index(), 53);
+    assert_eq!(
+        (periods[1].get_end() - periods[1].get_start()).whole_days(),
+        2
+    );
     let model = offset_model(periods.clone(), &[100.0, 110.0, 121.0, 133.1]);
     let result = Evaluator::new().evaluate(&model).unwrap();
 
     for (index, previous) in [(1, 100.0), (2, 110.0), (3, 121.0)] {
-        close(result.get("prior", &periods[index].id).unwrap(), previous);
-        close(result.get("shifted", &periods[index].id).unwrap(), previous);
-        close(result.get("change", &periods[index].id).unwrap(), 0.1);
+        close(
+            result.get("prior", &periods[index].get_id()).unwrap(),
+            previous,
+        );
+        close(
+            result.get("shifted", &periods[index].get_id()).unwrap(),
+            previous,
+        );
+        close(result.get("change", &periods[index].get_id()).unwrap(), 0.1);
     }
-    close(result.get("difference", &periods[2].id).unwrap(), 11.0);
-    close(result.get("nested", &periods[2].id).unwrap(), 105.0);
+    close(
+        result.get("difference", &periods[2].get_id()).unwrap(),
+        11.0,
+    );
+    close(result.get("nested", &periods[2].get_id()).unwrap(), 105.0);
 
     fixture_plan(vec![periods[0].clone(), periods[2].clone()])
         .validate_canonical()
@@ -96,15 +111,18 @@ fn fiscal_daily_offsets_cross_leap_and_nonleap_fiscal_years() {
         )
         .unwrap()
         .into_periods();
-        assert_eq!(periods[1].id.index(), expected_final_ordinal);
-        assert_eq!(periods[2].id.index(), 1);
+        assert_eq!(periods[1].get_id().index(), expected_final_ordinal);
+        assert_eq!(periods[2].get_id().index(), 1);
         let model = offset_model(periods.clone(), &[100.0, 110.0, 121.0, 133.1]);
         let result = Evaluator::new().evaluate(&model).unwrap();
-        close(result.get("prior", &periods[1].id).unwrap(), 100.0);
-        close(result.get("prior", &periods[2].id).unwrap(), 110.0);
-        close(result.get("difference", &periods[2].id).unwrap(), 11.0);
-        close(result.get("change", &periods[2].id).unwrap(), 0.1);
-        close(result.get("nested", &periods[2].id).unwrap(), 105.0);
+        close(result.get("prior", &periods[1].get_id()).unwrap(), 100.0);
+        close(result.get("prior", &periods[2].get_id()).unwrap(), 110.0);
+        close(
+            result.get("difference", &periods[2].get_id()).unwrap(),
+            11.0,
+        );
+        close(result.get("change", &periods[2].get_id()).unwrap(), 0.1);
+        close(result.get("nested", &periods[2].get_id()).unwrap(), 105.0);
 
         fixture_plan(vec![periods[0].clone(), periods[2].clone()])
             .validate_canonical()
@@ -138,7 +156,7 @@ fn growth_rate_annualizes_quarterly_and_monthly_observations() {
         let values: Vec<_> = periods
             .iter()
             .zip(history)
-            .map(|(period, amount)| (period.id, AmountOrScalar::scalar(amount)))
+            .map(|(period, amount)| (period.get_id(), AmountOrScalar::scalar(amount)))
             .collect();
         let model = {
             let mut model_builder = ModelBuilder::new("annual-growth");
@@ -158,7 +176,7 @@ fn growth_rate_annualizes_quarterly_and_monthly_observations() {
             model_builder.build().unwrap()
         };
         let result = Evaluator::new().evaluate(&model).unwrap();
-        let final_period = periods.last().unwrap().id;
+        let final_period = periods.last().unwrap().get_id();
         for (node, reference) in ["one_year", "one_period", "expression"]
             .into_iter()
             .zip(expected)
@@ -207,7 +225,7 @@ fn daily_and_weekly_growth_use_actual_365_fixed_between_period_end_dates() {
         let values: Vec<_> = periods
             .iter()
             .zip(history)
-            .map(|(period, amount)| (period.id, AmountOrScalar::scalar(amount)))
+            .map(|(period, amount)| (period.get_id(), AmountOrScalar::scalar(amount)))
             .collect();
         let model = {
             let mut model_builder = ModelBuilder::new("dated-growth");
@@ -220,7 +238,7 @@ fn daily_and_weekly_growth_use_actual_365_fixed_between_period_end_dates() {
         };
         let result = Evaluator::new().evaluate(&model).unwrap();
         for (period, reference) in periods.iter().skip(1).zip(expected) {
-            close(result.get("growth", &period.id).unwrap(), reference);
+            close(result.get("growth", &period.get_id()).unwrap(), reference);
         }
     }
 }
@@ -366,7 +384,7 @@ fn ytd_starts_at_the_first_fiscal_period_of_the_fiscal_year() {
     let values: Vec<_> = periods
         .iter()
         .zip([1.0, 2.0, 4.0, 8.0])
-        .map(|(period, value)| (period.id, AmountOrScalar::scalar(value)))
+        .map(|(period, value)| (period.get_id(), AmountOrScalar::scalar(value)))
         .collect();
     let model = {
         let mut model_builder = ModelBuilder::new("fiscal-ytd");
@@ -381,10 +399,13 @@ fn ytd_starts_at_the_first_fiscal_period_of_the_fiscal_year() {
     // The plan starts in FY2024Q3, so the FY2024 windows lack Q1 and Q2 and
     // are unavailable; a partial sum would not be a year-to-date figure.
     for index in [0, 1] {
-        assert_eq!(result.get("to_date", &periods[index].id), None);
+        assert_eq!(result.get("to_date", &periods[index].get_id()), None);
     }
     for (index, expected) in [(2, 4.0), (3, 12.0)] {
-        close(result.get("to_date", &periods[index].id).unwrap(), expected);
+        close(
+            result.get("to_date", &periods[index].get_id()).unwrap(),
+            expected,
+        );
     }
 }
 
@@ -398,8 +419,8 @@ fn daily_ttm_sums_twelve_calendar_months_of_calendar_and_business_days() {
         // weekend observations out.
         let values: Vec<_> = all_days
             .iter()
-            .filter(|p| !business_only || p.start.weekday().number_days_from_monday() < 5)
-            .map(|period| (period.id, AmountOrScalar::scalar(1.0)))
+            .filter(|p| !business_only || p.get_start().weekday().number_days_from_monday() < 5)
+            .map(|period| (period.get_id(), AmountOrScalar::scalar(1.0)))
             .collect();
         let mut model_builder = ModelBuilder::new("daily-ttm");
         model_builder
@@ -468,7 +489,7 @@ fn weekly_ttm_is_an_evaluation_error() {
     ] {
         let values: Vec<_> = plan
             .iter()
-            .map(|period| (period.id, AmountOrScalar::scalar(1.0)))
+            .map(|period| (period.get_id(), AmountOrScalar::scalar(1.0)))
             .collect();
         let mut model_builder = ModelBuilder::new("weekly-ttm");
         model_builder.periods_explicit(plan).unwrap();
@@ -693,7 +714,7 @@ fn month_to_quarter_windows_follow_the_fiscal_quarter() {
     let values: Vec<_> = periods
         .iter()
         .zip(1..)
-        .map(|(period, value)| (period.id, AmountOrScalar::scalar(f64::from(value))))
+        .map(|(period, value)| (period.get_id(), AmountOrScalar::scalar(f64::from(value))))
         .collect();
     let build = |formula: &str| {
         let mut builder = ModelBuilder::new("fiscal-months");
@@ -707,10 +728,13 @@ fn month_to_quarter_windows_follow_the_fiscal_quarter() {
     let result = build("qtd(x)").unwrap();
     // Fiscal month 4 opens the second fiscal quarter.
     for (index, expected) in [(0, 1.0), (2, 6.0), (3, 4.0), (5, 15.0)] {
-        close(result.get("window", &periods[index].id).unwrap(), expected);
+        close(
+            result.get("window", &periods[index].get_id()).unwrap(),
+            expected,
+        );
     }
     let result = build("ytd(x)").unwrap();
-    close(result.get("window", &periods[5].id).unwrap(), 21.0);
+    close(result.get("window", &periods[5].get_id()).unwrap(), 21.0);
     // A fiscal plan carries its own reporting year.
     let error = build("fiscal_ytd(x, 10)").expect_err("fiscal plan");
     assert!(

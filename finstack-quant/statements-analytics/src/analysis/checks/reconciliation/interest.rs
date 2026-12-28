@@ -56,7 +56,7 @@ impl Check for InterestExpenseReconciliation {
         let periods = context.periods();
 
         for (period_idx, period_spec) in periods.iter().enumerate() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
 
             let Some(interest) = crate::analysis::checks::required(
                 context,
@@ -125,7 +125,9 @@ impl Check for InterestExpenseReconciliation {
                 // interest is zero for debt that opens at zero, and unknown
                 // for debt that existed before the model.
                 let prior_unpaid = match period_idx.checked_sub(1).and_then(|i| periods.get(i)) {
-                    Some(prior) => totals.and_then(|totals| totals.get(&prior.id)).map(unpaid),
+                    Some(prior) => totals
+                        .and_then(|totals| totals.get(&prior.get_id()))
+                        .map(unpaid),
                     None => match total.and_then(|total| total.opening_balance) {
                         Some(opening) if opening.amount() == 0.0 => Some(0.0),
                         Some(_) => continue,
@@ -201,7 +203,7 @@ impl Check for InterestExpenseReconciliation {
             let prev_pid = period_idx
                 .checked_sub(1)
                 .and_then(|i| periods.get(i))
-                .map(|p| p.id);
+                .map(|p| p.get_id());
 
             for (balance_node, rate_node) in &self.debt_balance_nodes {
                 let Some(balance) = crate::analysis::checks::required(

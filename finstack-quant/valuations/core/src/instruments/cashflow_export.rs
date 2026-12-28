@@ -1399,7 +1399,6 @@ mod tests {
     fn period_reporting_preserves_exact_pv_money_and_qualified_zeroes() {
         use finstack_quant_core::dates::{Period, PeriodId};
         use finstack_quant_core::money::Money;
-        use time::macros::date;
 
         // At 2^53 the reporting column cannot represent the extra cent.
         let envelope = envelope(
@@ -1435,24 +1434,24 @@ mod tests {
         };
         assert_eq!(native[1], Some(0.0));
         assert_eq!(native[3], None);
-        let year = Period {
-            id: PeriodId::annual(2026).expect("annual"),
-            start: date!(2026 - 01 - 01),
-            end: date!(2027 - 01 - 01),
-            is_actual: false,
-        };
+        let year = Period::new(
+            PeriodId::annual(2026).expect("annual"),
+            finstack_quant_core::dates::PeriodCalendar::Gregorian,
+            false,
+        )
+        .expect("canonical period");
         let totals = envelope
             .native_pv_by_period(std::slice::from_ref(&year))
             .expect("period report");
         assert_eq!(
-            totals.get_amount(year.id, Currency::USD),
+            totals.get_amount(year.get_id(), Currency::USD),
             Some(Money::from_decimal_str("0.01", Currency::USD).unwrap())
         );
         assert_eq!(
-            totals.get_amount(year.id, Currency::EUR),
+            totals.get_amount(year.get_id(), Currency::EUR),
             Some(Money::zero(Currency::EUR))
         );
-        assert_eq!(totals.get_amount(year.id, Currency::GBP), None);
+        assert_eq!(totals.get_amount(year.get_id(), Currency::GBP), None);
     }
 
     #[test]

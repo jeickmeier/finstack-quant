@@ -161,7 +161,7 @@ pub fn add_leveraged_tax_schedule(
                 "Leveraged tax template requires periods to be configured on the ModelBuilder first",
             )
         })?
-        .id;
+        .get_id();
 
     for (field, id) in [
         ("ebit_node", spec.ebit_node.as_str()),

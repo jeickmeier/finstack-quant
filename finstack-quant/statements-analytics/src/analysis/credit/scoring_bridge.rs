@@ -82,11 +82,14 @@ pub fn score_statement(
     let plan = results.periods.as_ref().ok_or_else(|| {
         Error::invalid_input("A credit score requires statement results carrying a period plan")
     })?;
-    let period_row = plan.iter().find(|row| row.id == *period).ok_or_else(|| {
-        Error::invalid_input(format!(
-            "Credit score period {period} is not present in the statement period plan"
-        ))
-    })?;
+    let period_row = plan
+        .iter()
+        .find(|row| row.get_id() == *period)
+        .ok_or_else(|| {
+            Error::invalid_input(format!(
+                "Credit score period {period} is not present in the statement period plan"
+            ))
+        })?;
     let window = ltm_window(*period, plan)
         .map_err(|error| Error::invalid_input(format!("Credit score trailing window: {error}")))?;
     if !window.is_complete() {
@@ -98,22 +101,24 @@ pub fn score_statement(
         )));
     }
     let close = period_row
-        .end
+        .get_end()
         .previous_day()
         .ok_or_else(|| Error::invalid_input("Invalid score closing date"))?;
     let assets = results
-        .get_money("total_assets", &period_row.id)
+        .get_money("total_assets", &period_row.get_id())
         .ok_or_else(|| {
             Error::invalid_input("Credit score total assets require a monetary observation")
         })?;
     let currency = assets.currency();
     let stock_amount = |node: &str| -> Result<f64> {
-        let money = results.get_money(node, &period_row.id).ok_or_else(|| {
-            Error::invalid_input(format!(
-                "Credit score requires monetary item '{node}' on {}",
-                period_row.id
-            ))
-        })?;
+        let money = results
+            .get_money(node, &period_row.get_id())
+            .ok_or_else(|| {
+                Error::invalid_input(format!(
+                    "Credit score requires monetary item '{node}' on {}",
+                    period_row.get_id()
+                ))
+            })?;
         if money.currency() != currency {
             return Err(Error::CurrencyMismatch(currency, money.currency()));
         }
@@ -125,7 +130,7 @@ pub fn score_statement(
             let money = results.get_money(node, slot).ok_or_else(|| {
                 Error::invalid_input(format!(
                     "Credit score requires monetary flow item '{node}' on {slot} for LTM ending {}",
-                    period_row.id
+                    period_row.get_id()
                 ))
             })?;
             if money.currency() != currency {

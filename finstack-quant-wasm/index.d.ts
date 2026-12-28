@@ -2597,9 +2597,9 @@ export interface CashflowsNamespace {
    * Sum dated amounts into reporting periods, keeping currencies separate.
    *
    * @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow. A flow falls in the period whose `[start, end)` contains its date; flows outside every period are dropped.
-   * @param periods - `Period` wire objects (`{ id, start, end, is_actual }`), sorted by date and non-overlapping.
+   * @param periods - `Period` wire objects (`{ id, start, end, is_actual }`) with Gregorian ids whose `start`/`end` are the id's canonical bounds, sorted by date and non-overlapping.
    * @returns `PeriodAggregation`: `{ periodId: { currency: Money } }`, with only periods that received a flow.
-   * @throws If an argument does not match its wire type, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
+   * @throws If an argument does not match its wire type, a period has a fiscal id or non-canonical bounds, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
    */
   readonly aggregateByPeriod: typeof wasm.aggregateByPeriod;
   /**
@@ -8889,9 +8889,9 @@ export interface ValuationsInstrumentsNamespace {
    * Bucket model-priced native cash and default recovery by period and currency.
    *
    * @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
-   * @param periods - Ordered, non-overlapping half-open periods containing the payment or recovery interval end date.
+   * @param periods - Ordered, non-overlapping half-open `Period` wire objects with Gregorian ids and their canonical `start`/`end` bounds, containing the payment or recovery interval end date.
    * @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
-   * @throws Error - Throws a validation error if the envelope or period grid is malformed or a total is out of range.
+   * @throws Error - Throws a validation error if the envelope or period grid is malformed, a period has a fiscal id or non-canonical bounds, or a total is out of range.
    */
   readonly nativePvByPeriod: typeof wasm.nativePvByPeriod;
   /**

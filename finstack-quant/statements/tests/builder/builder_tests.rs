@@ -28,11 +28,11 @@ fn test_periods_parsing() {
 
     assert_eq!(model.periods.len(), 4);
     assert_eq!(
-        model.periods[0].id,
+        model.periods[0].get_id(),
         PeriodId::quarter(2025, 1).expect("valid period fixture")
     );
     assert_eq!(
-        model.periods[3].id,
+        model.periods[3].get_id(),
         PeriodId::quarter(2025, 4).expect("valid period fixture")
     );
 }
@@ -49,12 +49,12 @@ fn test_periods_with_actuals_cutoff() {
     assert_eq!(model.periods.len(), 4);
 
     // Q1 and Q2 should be actuals
-    assert!(model.periods[0].is_actual);
-    assert!(model.periods[1].is_actual);
+    assert!(model.periods[0].is_actual());
+    assert!(model.periods[1].is_actual());
 
     // Q3 and Q4 should be forecast
-    assert!(!model.periods[2].is_actual);
-    assert!(!model.periods[3].is_actual);
+    assert!(!model.periods[2].is_actual());
+    assert!(!model.periods[3].is_actual());
 }
 
 #[test]
@@ -400,10 +400,10 @@ fn test_basic_pl_model() {
     assert_eq!(model.nodes.len(), 6);
 
     // Verify actuals periods
-    assert!(model.periods[0].is_actual);
-    assert!(model.periods[1].is_actual);
-    assert!(!model.periods[2].is_actual);
-    assert!(!model.periods[3].is_actual);
+    assert!(model.periods[0].is_actual());
+    assert!(model.periods[1].is_actual());
+    assert!(!model.periods[2].is_actual());
+    assert!(!model.periods[3].is_actual());
 
     // Verify node types
     assert_eq!(

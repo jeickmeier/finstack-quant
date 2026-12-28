@@ -147,8 +147,8 @@ fn test_statements_rate_bindings_curve() {
     let mut revenue_values = IndexMap::new();
     let mut rate_values = IndexMap::new();
     for period in &periods {
-        revenue_values.insert(period.id, AmountOrScalar::Scalar(1000.0));
-        rate_values.insert(period.id, AmountOrScalar::Scalar(0.02));
+        revenue_values.insert(period.get_id(), AmountOrScalar::Scalar(1000.0));
+        rate_values.insert(period.get_id(), AmountOrScalar::Scalar(0.02));
     }
 
     model.nodes.insert(
@@ -437,8 +437,8 @@ fn test_multiple_statement_operations() {
     let mut revenue_values = IndexMap::new();
     let mut cost_values = IndexMap::new();
     for period in &periods {
-        revenue_values.insert(period.id, AmountOrScalar::Scalar(1000.0));
-        cost_values.insert(period.id, AmountOrScalar::Scalar(600.0));
+        revenue_values.insert(period.get_id(), AmountOrScalar::Scalar(1000.0));
+        cost_values.insert(period.get_id(), AmountOrScalar::Scalar(600.0));
     }
 
     model.nodes.insert(

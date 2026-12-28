@@ -928,13 +928,12 @@ fn tier3_merge_schedules_materialize_fixings_aggregate_by_period_and_ladder() {
         .map(|idx| {
             let id =
                 PeriodId::quarter(2025 + (idx - 1) / 4, ((idx - 1) % 4) as u8 + 1).expect("qid");
-            let (start, end) = id.bounds().expect("bounds");
-            Period {
+            Period::new(
                 id,
-                start,
-                end,
-                is_actual: false,
-            }
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                false,
+            )
+            .expect("canonical period")
         })
         .collect();
     let agg = aggregate_by_period(&all_dated, &periods).expect("multi-ccy period agg");

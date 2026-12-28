@@ -203,12 +203,12 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     assert!(envelope.flows.iter().any(|row| {
         row.currency == Currency::USD && row.discount_curve_id.as_str() == "USD-OIS"
     }));
-    let far_period = finstack_quant_core::dates::Period {
-        id: finstack_quant_core::dates::PeriodId::quarter(2024, 4).expect("quarter"),
-        start: date!(2024 - 10 - 01),
-        end: date!(2025 - 01 - 01),
-        is_actual: false,
-    };
+    let far_period = finstack_quant_core::dates::Period::new(
+        finstack_quant_core::dates::PeriodId::quarter(2024, 4).expect("quarter"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     let totals = envelope
         .native_pv_by_period(&[far_period])
         .expect("native PV buckets");

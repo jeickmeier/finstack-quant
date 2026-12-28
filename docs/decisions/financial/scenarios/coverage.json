@@ -163,7 +163,7 @@
         "SCENARIOS-012"
       ],
       "reason": "Updates existing forecast cells, preserves money representation, and converts discount/forward log growth to bound rate conventions.",
-      "sha256": "4a410334925ef673a19f70bc67575b1d2ada737a8492b7535e6907e27a81e009"
+      "sha256": "f7550eca3201d6b39e78ab121bfe91f58018c2f190793a34ae4205a7bd0a0b90"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/structured_credit.rs",

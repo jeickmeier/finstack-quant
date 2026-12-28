@@ -225,7 +225,7 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
             &periods[0],
             usd(0.0),
             &market,
-            periods[0].start,
+            periods[0].get_start(),
             None,
         )
         .expect("newly funded period flows");

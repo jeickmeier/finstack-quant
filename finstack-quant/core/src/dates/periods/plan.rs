@@ -131,22 +131,173 @@ impl FiscalConfig {
     }
 }
 
-/// A concrete period with start/end dates and actual/forecast flag.
+/// A concrete reporting period: an identifier, its canonical `[start, end)`
+/// bounds in a [`PeriodCalendar`], and an actual/forecast flag.
+///
+/// The state is private and validated: [`Period::new`] derives the bounds
+/// from the calendar, so a period always carries the exact positive bounds
+/// of its identifier (record CORE-CONVENTIONS-014 #10). Deserialization of
+/// a standalone period accepts only Gregorian identifiers whose supplied
+/// bounds equal the canonical ones; a fiscal period carries no fiscal
+/// configuration and restores only inside a [`PeriodPlan`].
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "PeriodWire")]
+#[schemars(
+    !try_from,
+    deny_unknown_fields,
+    description = "A concrete period with start/end dates and actual/forecast flag."
+)]
 pub struct Period {
     /// Identifier of this period.
-    pub id: PeriodId,
+    pub(super) id: PeriodId,
     /// Inclusive start date.
     #[schemars(with = "String", extend("format" = "date"))]
-    pub start: Date,
+    pub(super) start: Date,
     /// Exclusive end date.
     #[schemars(with = "String", extend("format" = "date"))]
-    pub end: Date,
+    pub(super) end: Date,
     /// True when this period is part of the "actuals" subset.
-    pub is_actual: bool,
+    pub(super) is_actual: bool,
+}
+
+/// Wire row of a [`Period`], validated against a calendar before use.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PeriodWire {
+    id: PeriodId,
+    start: Date,
+    end: Date,
+    is_actual: bool,
+}
+
+impl PeriodWire {
+    /// Resolve the row under `calendar`, requiring the supplied bounds to
+    /// equal the canonical bounds of its identifier.
+    fn into_period(self, calendar: PeriodCalendar) -> crate::Result<Period> {
+        let period = Period::new(self.id, calendar, self.is_actual)?;
+        if (self.start, self.end) != (period.start, period.end) {
+            return Err(invalid_period(
+                &self.id.to_string(),
+                &format!(
+                    "reporting dates [{}, {}) must match the calendar bounds [{}, {}) of the period identifier",
+                    self.start, self.end, period.start, period.end
+                ),
+            ));
+        }
+        Ok(period)
+    }
+}
+
+impl TryFrom<PeriodWire> for Period {
+    type Error = crate::Error;
+
+    fn try_from(wire: PeriodWire) -> crate::Result<Self> {
+        if wire.id.is_fiscal() {
+            return Err(invalid_period(
+                &wire.id.to_string(),
+                "a standalone fiscal period carries no fiscal calendar; restore it inside a PeriodPlan, which retains its calendar",
+            ));
+        }
+        wire.into_period(PeriodCalendar::Gregorian)
+    }
+}
+
+impl Period {
+    /// Build a period from its identifier and calendar.
+    ///
+    /// The `[start, end)` bounds are derived from `calendar`; there is no
+    /// way to supply other dates.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Period identifier; a fiscal (`FY`) identifier needs a fiscal
+    ///   `calendar` and an unprefixed one the Gregorian calendar.
+    /// * `calendar` - Calendar that defines the canonical bounds of `id`:
+    ///   ISO 8601 weeks and calendar years for Gregorian, the configured
+    ///   opening month and day for fiscal.
+    /// * `is_actual` - `true` for a period of reported actuals, `false` for
+    ///   a forecast period.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `id` is fiscal and `calendar` is not
+    /// (or the reverse), when `id` does not exist in `calendar` (such as
+    /// day 366 of a 365-day year), when a bound falls outside the supported
+    /// date range, or when the bounds are not strictly increasing.
+    ///
+    /// # Example
+    /// ```
+    /// use finstack_quant_core::dates::{create_date, Period, PeriodCalendar, PeriodId};
+    /// use time::Month;
+    ///
+    /// let period = Period::new(PeriodId::quarter(2025, 2)?, PeriodCalendar::Gregorian, true)?;
+    /// assert_eq!(period.get_start(), create_date(2025, Month::April, 1)?);
+    /// assert_eq!(period.get_end(), create_date(2025, Month::July, 1)?);
+    /// assert!(period.is_actual());
+    ///
+    /// let fiscal = "FY2025Q1".parse::<PeriodId>()?;
+    /// assert!(Period::new(fiscal, PeriodCalendar::Gregorian, false).is_err());
+    /// # Ok::<(), finstack_quant_core::Error>(())
+    /// ```
+    pub fn new(id: PeriodId, calendar: PeriodCalendar, is_actual: bool) -> crate::Result<Self> {
+        if id.is_fiscal() != calendar.is_fiscal() {
+            return Err(invalid_period(
+                &id.to_string(),
+                &format!(
+                    "a {} period identifier cannot be resolved in a {} calendar",
+                    if id.is_fiscal() {
+                        "fiscal"
+                    } else {
+                        "Gregorian"
+                    },
+                    if calendar.is_fiscal() {
+                        "fiscal"
+                    } else {
+                        "Gregorian"
+                    }
+                ),
+            ));
+        }
+        let (start, end) = calendar.bounds(id.year(), id.kind(), id.index())?;
+        if start >= end {
+            return Err(invalid_period(
+                &id.to_string(),
+                &format!("period bounds [{start}, {end}) are not positive"),
+            ));
+        }
+        Ok(Self {
+            id,
+            start,
+            end,
+            is_actual,
+        })
+    }
+
+    /// Identifier of this period.
+    #[must_use]
+    pub fn get_id(&self) -> PeriodId {
+        self.id
+    }
+
+    /// Inclusive start date of this period.
+    #[must_use]
+    pub fn get_start(&self) -> Date {
+        self.start
+    }
+
+    /// Exclusive end date of this period.
+    #[must_use]
+    pub fn get_end(&self) -> Date {
+        self.end
+    }
+
+    /// Whether this period is part of the actuals, as opposed to a forecast.
+    #[must_use]
+    pub fn is_actual(&self) -> bool {
+        self.is_actual
+    }
 }
 
 /// Builder/plan for a contiguous sequence of periods and their actual/forecast split.
@@ -171,14 +322,19 @@ pub struct PeriodPlan {
 #[serde(deny_unknown_fields)]
 struct PeriodPlanWire {
     calendar: PeriodCalendar,
-    periods: Vec<Period>,
+    periods: Vec<PeriodWire>,
 }
 
 impl TryFrom<PeriodPlanWire> for PeriodPlan {
     type Error = crate::Error;
 
     fn try_from(wire: PeriodPlanWire) -> crate::Result<Self> {
-        Self::new(wire.calendar, wire.periods)
+        let periods = wire
+            .periods
+            .into_iter()
+            .map(|row| row.into_period(wire.calendar))
+            .collect::<crate::Result<Vec<_>>>()?;
+        Self::new(wire.calendar, periods)
     }
 }
 
@@ -358,8 +514,8 @@ impl<'a> IntoIterator for &'a PeriodPlan {
 ///
 /// let plan = build_periods("2025Q1..Q4", Some("2025Q2"))?;
 /// assert_eq!(plan.len(), 4);
-/// assert!(plan[1].is_actual);
-/// assert!(!plan[2].is_actual);
+/// assert!(plan[1].is_actual());
+/// assert!(!plan[2].is_actual());
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub fn build_periods(range: &str, actuals_until: Option<&str>) -> crate::Result<PeriodPlan> {

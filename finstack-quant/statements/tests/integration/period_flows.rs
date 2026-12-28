@@ -24,13 +24,12 @@ fn test_schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashF
 #[test]
 fn negative_debt_coupon_is_booked_as_issuer_income() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
 
     let schedule = test_schedule(
         vec![
@@ -85,13 +84,12 @@ fn negative_debt_coupon_is_booked_as_issuer_income() {
 #[test]
 fn swap_net_receipt_is_booked_as_income_not_expense() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     let pay_date = Date::from_calendar_date(2025, Month::February, 15).expect("valid date");
 
     // Pay fixed 4% (outflow), receive floating 5.3% (inflow) => net receipt.
@@ -159,13 +157,12 @@ fn swap_net_receipt_is_booked_as_income_not_expense() {
 #[test]
 fn swap_net_payment_is_booked_as_expense() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     let pay_date = Date::from_calendar_date(2025, Month::February, 15).expect("valid date");
 
     // Pay fixed 4% (outflow), receive floating 1% (inflow) => net payment.
@@ -216,13 +213,12 @@ fn swap_net_payment_is_booked_as_expense() {
 #[test]
 fn calculate_period_flows_zero_opening_balance_preserves_new_draws() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
 
     let schedule = test_schedule(
         vec![{
@@ -330,13 +326,12 @@ fn boundary_dated_amortization_matches_raw_schedule_without_scale_warning() {
 #[test]
 fn an_opening_balance_that_disagrees_with_the_schedule_is_an_error() {
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
     let issue = Date::from_calendar_date(2024, Month::October, 1).expect("valid date");
     let schedule = test_schedule(
         vec![
@@ -402,13 +397,12 @@ fn an_opening_balance_that_disagrees_with_the_schedule_is_an_error() {
 fn first_period_opening_books_boundary_dated_jan1_flows() {
     let issue = Date::from_calendar_date(2024, Month::October, 1).expect("valid date");
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let end = Date::from_calendar_date(2025, Month::April, 1).expect("valid date");
-    let period = Period {
-        id: PeriodId::quarter(2025, 1).expect("valid period fixture"),
-        start,
-        end,
-        is_actual: false,
-    };
+    let period = Period::new(
+        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period");
 
     let schedule = test_schedule(
         vec![

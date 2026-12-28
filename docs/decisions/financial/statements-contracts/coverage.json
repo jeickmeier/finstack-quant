@@ -112,7 +112,7 @@
         "STATEMENTS-CONTRACTS-006"
       ],
       "reason": "Inspected period authoring, replacement semantics, node promotion, last-node predicates, registry inclusion and semantic-build boundary.",
-      "sha256": "e287a6c3b7f4aaa8dc44eaba15bcd84efe99c5792009afed2df530df9fae9132"
+      "sha256": "19062dc420634a998bf9d35c212eaf31f975f49dfa61dee7eb6bbc355d9361e1"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/balance_sheet.rs",
@@ -122,7 +122,7 @@
         "STATEMENTS-CONTRACTS-014"
       ],
       "reason": "Inspected nonempty account groups, finite operands, sums, scaled tolerance, materiality, overflow and skip/failure behavior.",
-      "sha256": "82af69495ebbefe77f9e987688f536454621500035bb5be7a356bad3e1f6bd73"
+      "sha256": "951d31c10a18cf21569e0d3fd0505d2d654b6371d4cf21a3018eb1e9ebe33525"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/cash_reconciliation.rs",
@@ -132,7 +132,7 @@
         "STATEMENTS-CONTRACTS-014"
       ],
       "reason": "Inspected adjacent-period cash roll-forward and independently evaluated CFO/CFI/CFF components, references and missingness.",
-      "sha256": "4765f2fa846fe3ba2f2ae27a64c51fe470c99ce55b231a3b5baf0214c53c3555"
+      "sha256": "5ba6a8507ba39f8df788d4cb49796736f32dece019bdfc73293990876d69b3e0"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/missing_values.rs",
@@ -141,7 +141,7 @@
         "STATEMENTS-CONTRACTS-013"
       ],
       "reason": "Inspected absent-cell predicate, actual/forecast scope and Error-versus-Warning policy.",
-      "sha256": "6bd093da470e83905823c16584ecb66af889846c4494fbb396608111f9eaaff0"
+      "sha256": "1b8c1bfa1895cfd98f75eec26b36a98558afe1ddf0688f9ebf0a33728d087dee"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/mod.rs",
@@ -162,7 +162,7 @@
         "STATEMENTS-CONTRACTS-013"
       ],
       "reason": "Inspected all-result versus selected-node scan, missing-node omission and non-finite Error findings.",
-      "sha256": "2bbd6cea239753e52cb06460babae3d069987783e49721298b4b00f7d830050f"
+      "sha256": "51d33d3cf26154a5275d0c55b80385c146c253582b4b523fcca508fb53ddcae4"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/retained_earnings.rs",
@@ -172,7 +172,7 @@
         "STATEMENTS-CONTRACTS-014"
       ],
       "reason": "Inspected adjacent retained-earnings identity, dividend sign modes, optional-input guards, adjustments and overflow checks.",
-      "sha256": "67fd747fc04b1555a8345b400e7e6ad46b11d0669253bc42ed9f8a41a84ffacd"
+      "sha256": "5b8e6bcd8911b27cbf03ad11052c5bec252c506479b38902db2148e5fb7e8453"
     },
     {
       "path": "finstack-quant/statements/src/checks/builtins/sign_convention.rs",
@@ -181,7 +181,7 @@
         "STATEMENTS-CONTRACTS-013"
       ],
       "reason": "Inspected sign groups, zero acceptance, missing-cell omission and advisory non-finite handling.",
-      "sha256": "a97fbccda0b746edfa78b5c74e4d6cd9767502ee9c0d314005cd6c3ce1bd2071"
+      "sha256": "93bd826c8071a3b2fca71082f9e86ca47a4f58c4734232bc8162e45797f9ee54"
     },
     {
       "path": "finstack-quant/statements/src/checks/formula.rs",
@@ -190,7 +190,7 @@
         "STATEMENTS-CONTRACTS-015"
       ],
       "reason": "Inspected dimension validation, full history, syntactic preflight, canonical evaluation, residual/boolean tests and insufficient-data classification.",
-      "sha256": "66b03c6e59f206a4dd11dc7f2494a74f2815c92603fb3d5d6efcc60a90f6e0a2"
+      "sha256": "7bfd9c45d10181dcd4f11272a04ec6012f3e18743dfe0c97fe5cf8f2f2261afd"
     },
     {
       "path": "finstack-quant/statements/src/checks/helpers.rs",
@@ -398,7 +398,7 @@
         "STATEMENTS-CONTRACTS-003"
       ],
       "reason": "Inspected observation availability/cutoff predicates, node and rollup choices, forecast constructors and typed parameter conversion.",
-      "sha256": "a83f62fb384abe8bf557a0c383f7cd9e80757c8bd6a90d373db187a5a1d900b7"
+      "sha256": "593ffc19e0fded8a640e9ef211bb9a7c92c18ea257aa0cc170f655ded9c08457"
     },
     {
       "path": "finstack-quant/statements/src/types/value.rs",

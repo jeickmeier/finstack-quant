@@ -65,7 +65,7 @@ impl Check for CapexReconciliation {
         }
 
         for period_spec in context.periods() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
 
             let Some(capex_cf) = crate::analysis::checks::required(
                 context,

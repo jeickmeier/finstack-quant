@@ -304,7 +304,7 @@ fn growth_terminal_flow_rejects_missing_calendar_quarters() {
     );
     let missing_period = PeriodId::quarter(2026, 1).unwrap();
     let mut rows = model.periods.to_vec();
-    rows.retain(|period| period.id != missing_period);
+    rows.retain(|period| period.get_id() != missing_period);
     model.periods =
         finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     model
@@ -381,20 +381,56 @@ fn growth_terminal_flow_rejects_partial_week_at_calendar_year_boundary() {
     assert!(error.to_string().contains("complete contiguous history"));
 }
 
+/// A valuation date inside the annual 2025 period leaves a July-December
+/// stub. The annual identifier always spans the whole calendar year, so the
+/// DCF refuses to discount it as the stub's flow without a modeled forward
+/// remainder.
 #[test]
 fn growth_terminal_flow_rejects_annual_identifier_on_partial_year() {
-    use finstack_quant_core::dates::{Period, PeriodCalendar, PeriodPlan};
-    let error = PeriodPlan::new(
-        PeriodCalendar::Gregorian,
-        vec![Period {
-            id: PeriodId::annual(2025).unwrap(),
-            start: time::macros::date!(2025 - 07 - 01),
-            end: time::macros::date!(2026 - 01 - 01),
-            is_actual: false,
-        }],
+    use finstack_quant_core::{currency::Currency, money::Money};
+    use finstack_quant_statements_analytics::analysis::{DcfInputs, DcfOptions, evaluate_dcf};
+    use finstack_quant_valuations::instruments::equity::dcf_equity::TerminalValueSpec;
+    let actual = PeriodId::annual(2024).expect("valid annual period");
+    let forecast = PeriodId::annual(2025).expect("valid annual period");
+    let mut model = {
+        let mut model_builder = ModelBuilder::new("annual period across the valuation date");
+        model_builder.source_snapshot("goal-seek-fixture");
+        model_builder.periods("2024..2025", Some("2024")).unwrap();
+        model_builder.value_money(
+            "ufcf",
+            &[
+                (actual, Money::from((100_i64, Currency::USD))),
+                (forecast, Money::from((100_i64, Currency::USD))),
+            ],
+        );
+        model_builder.with_meta("currency", serde_json::json!("USD"));
+        model_builder.build().unwrap()
+    };
+    dcf::snapshot(&mut model);
+    let error = evaluate_dcf(
+        &model,
+        &dcf::request(
+            &model,
+            DcfInputs {
+                wacc: 0.10,
+                terminal_value: TerminalValueSpec::GordonGrowth {
+                    stable_growth_rate: 0.02,
+                },
+                ufcf_node: "ufcf".to_string(),
+                net_debt_override: Some(0.0),
+            },
+            DcfOptions::default(),
+            date!(2025 - 07 - 01),
+        ),
+        None,
     )
-    .expect_err("annual stub must be rejected before valuation");
-    assert!(error.to_string().contains("calendar bounds"));
+    .expect_err("an annual flow cannot stand in for its stub");
+    assert!(
+        error
+            .to_string()
+            .contains("crosses the DCF valuation date and requires a modeled forward remainder"),
+        "{error}"
+    );
 }
 
 #[test]

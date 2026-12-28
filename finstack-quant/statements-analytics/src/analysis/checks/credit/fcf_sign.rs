@@ -44,7 +44,7 @@ impl Check for FcfSignCheck {
         let mut consecutive_negative: usize = 0;
 
         for period_spec in context.periods() {
-            let pid = &period_spec.id;
+            let pid = &period_spec.get_id();
 
             let Some(fcf) = crate::analysis::checks::required(
                 context,

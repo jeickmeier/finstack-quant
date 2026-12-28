@@ -158,7 +158,7 @@ fn observation_import_is_plan_validated_sparse_and_atomic() {
         "{error}"
     );
     assert!(
-        model.periods[0].is_actual,
+        model.periods[0].is_actual(),
         "the plan keeps its actuals flags"
     );
 
@@ -373,20 +373,21 @@ fn named_capital_structure_formulas_keep_native_instrument_currency() {
     assert!(error.to_string().contains("Dimensional mismatch"));
 }
 
-/// A plan's intervals cannot disagree with their identifiers: the plan
-/// constructor refuses them, so only a gap can reach model validation.
+/// A plan's intervals cannot disagree with their identifiers: restoring a
+/// plan refuses them, so only a gap can reach model validation.
 #[test]
 fn model_period_intervals_must_match_their_identifiers_and_be_contiguous() {
     use finstack_quant_core::dates::PeriodPlan;
     let model = forecast_model();
     let calendar = model.periods.get_calendar();
 
-    let mut empty = model.periods.to_vec();
-    empty[0].end = empty[0].start;
-    let mut overlapping = model.periods.to_vec();
-    overlapping[1].start = date!(2025 - 03 - 31);
+    let wire = serde_json::to_value(&model.periods).unwrap();
+    let mut empty = wire.clone();
+    empty["periods"][0]["end"] = empty["periods"][0]["start"].clone();
+    let mut overlapping = wire;
+    overlapping["periods"][1]["start"] = serde_json::json!("2025-03-31");
     for rows in [empty, overlapping] {
-        let error = PeriodPlan::new(calendar, rows).unwrap_err();
+        let error = serde_json::from_value::<PeriodPlan>(rows).unwrap_err();
         assert!(error.to_string().contains("calendar bounds"), "{error}");
     }
 

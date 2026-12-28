@@ -102,7 +102,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-04"
       ],
       "reason": "Signed-denominator adjacent-period growth, actual/forecast scope and finite/tiny-base skips.",
-      "sha256": "272e99d7901293ec4ba3a5d5b46605c344fd5542527acea1b39ac2882650807b"
+      "sha256": "db7e83c87166db8bf87539763d391f4fc63a5b1d4a0532992dd2d464f72341be"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/consistency/mod.rs",
@@ -122,7 +122,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-05"
       ],
       "reason": "Positive-pretax-income effective tax ratio, informational bands and excluded observations.",
-      "sha256": "65cb2bdb14828b528171f63481fc2ba7fbad220e552053d75edec70615cb016d"
+      "sha256": "8fbc5de1767c3448628bf8ddd6a2f6abd3e8531e56b1e4d691847a144cde4efb"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/consistency/working_capital.rs",
@@ -131,7 +131,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "NWC sums and negative balance-sheet delta, unit validation, optional-zero components and tolerance comparison.",
-      "sha256": "c675a9f5229694aec66083d8ca2a537da4869a31311bbcc7761e1c9ff78356cd"
+      "sha256": "e2b47843aa261e7388741653d48312ced9821975ec9dd1283dc24ed693423c18"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/coverage.rs",
@@ -140,7 +140,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-06"
       ],
       "reason": "Current-period coverage ratio, unit/finite checks and negative/zero denominator and error-floor behavior.",
-      "sha256": "e006a19c4d5e0bc3d7081fd52b9e4d0f79078dbe81f747ea58b67a4c5fd70979"
+      "sha256": "cea3ed711903dc07555e4b224132935ffcdb45888b0a1e36308e0bdf22f99901"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/fcf_sign.rs",
@@ -149,7 +149,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-08"
       ],
       "reason": "Consecutive negative-FCF state, reset rules and severity count selection.",
-      "sha256": "7856b9944dcaf9c09dfb99d6b029364f077cbc153a8d3b7813c2b853057d9f90"
+      "sha256": "c916125123443c82eba70e9aad09a5b0fa1b8eabccb36df683ba7be2c06b1e79"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/leverage.rs",
@@ -158,7 +158,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-06"
       ],
       "reason": "Current debt versus full trailing-year earnings, missing-window and nonpositive earnings policy and bands.",
-      "sha256": "77ede940a16279ebac2c351c1bdb1e6bdcb8562d72c5e0d8ebcbbceddf810a4c"
+      "sha256": "45ee255d79415f029a451b9bd816c02f3297ed29ac4f1f88958e4c767551411a"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/liquidity.rs",
@@ -167,7 +167,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-07"
       ],
       "reason": "Cash-to-positive-period-burn runway, nominal frequency-to-month conversion and severity thresholds.",
-      "sha256": "911d123b84555e031acc0eb30ca871c877f2e9ec704181c367ff42c440ed8a2e"
+      "sha256": "4c146b6d32a47ed641c2d73d7b44a97e0f48f0d9b46872e98272cd24fa2d08a8"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/credit/mod.rs",
@@ -187,7 +187,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-08"
       ],
       "reason": "Direction-dependent adverse-transition counter, equality/missing resets and non-finite warning.",
-      "sha256": "1adf00efd556b0e6ed4413a3f4ea82df0a4a56850925ecf2523f3fda668162a7"
+      "sha256": "23544c259d64559504ee0386d837c1ab39f64feb78aeae3d39bf38f06f8919fa"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/policy.rs",
@@ -215,7 +215,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Capex versus component-addition identity, sign warnings, optional-zero substitutions and tolerance diagnostics.",
-      "sha256": "e1de8c03707760899675c403f79b610d788d364b77d4e230241689eebefa1bfc"
+      "sha256": "4addf90f77f30cc01b71f8944da9bfdf7e9efb0bd594ec2a6499e0a40ed0ebf9"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/depreciation.rs",
@@ -224,7 +224,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Adjacent-period PPE roll-forward with capex, depreciation and optional disposals; sign/tolerance policy.",
-      "sha256": "9071e0142fabfc56cf81ff782386f7c0629546031daa22385611ab07029e6043"
+      "sha256": "ed14dea69db5c6997db35eb8b209d69c850d8c8f55656879fc2bf81f8f023521"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/dividends.rs",
@@ -233,7 +233,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-02"
       ],
       "reason": "Cash/equity dividend equality, sign and non-finite warnings and absolute comparison diagnostics.",
-      "sha256": "02b4f54baae4a91f03a32d827188f185bbc6310025d2460ea4a2cb19a90d3231"
+      "sha256": "4cd16c1f696f80e80d2c65f5b6c84b556054ca48c6f586cda42627903205817a"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/interest.rs",
@@ -242,7 +242,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-03"
       ],
       "reason": "Direct CS-interest precedence or average/current-balance-times-rate estimate with partial-pair skips.",
-      "sha256": "210d661a3062c4c6fd9df420add94602e7673bb07526c52f5dbb7a0e90eacd5e"
+      "sha256": "6dfbedcd9ee1bd12f75a8815cf5aa73f4d0fc4b86f38bf9cb8ea0a89a4e1a0e2"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/checks/reconciliation/mod.rs",
@@ -277,7 +277,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-08"
       ],
       "reason": "Mapping-conditioned suite assembly, fixed plausibility/credit thresholds, data-quality coverage and LBO override.",
-      "sha256": "09fe69bba5732ebf0ac84a76c4fb7098272ccb1bce9aa3b8ef96a9978fce65e6"
+      "sha256": "907e57601b3d639791de584f1563d72ff8e2403ff94bcaf61cbae050c812fd93"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/credit/capital_structure.rs",
@@ -286,7 +286,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-09"
       ],
       "reason": "Debt-kind filtering, seniority grouping, currency-safe balances, full-LTM earnings/interest ratios, maturity wall and table projection.",
-      "sha256": "a54c772eb9cc28c33fb08399f1eae11170449ea07408a7b2eba46644522930ea"
+      "sha256": "9005a0ba27273171e5062662363c7b49197183da8c08d2699663f2b715bda1bd"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/credit/covenants.rs",
@@ -304,7 +304,7 @@
         "STATEMENTS-ANALYTICS-CREDIT-10"
       ],
       "reason": "Instrument cash/total/fee DSCR, interest coverage and LTV with reporting-currency checks and available-only minima.",
-      "sha256": "79b8ca8cbd7b09b14c40543e3015a2d329183ddb849f4900da2d21a36de28473"
+      "sha256": "82d1f969d856c52da6cb240bb02999a084d9ad0094d2b7140d28029ecf65fddc"
     },
     {
       "path": "finstack-quant/statements-analytics/src/analysis/credit/mod.rs",

@@ -467,9 +467,9 @@ fn lag_and_windows_preserve_gaps_in_standalone_plans() {
     let plan = build_periods("2025Q1..Q3", None).unwrap();
     let sparse =
         PeriodPlan::new(plan.get_calendar(), vec![plan[0].clone(), plan[2].clone()]).unwrap();
-    let history = IndexMap::from([(plan[0].id, IndexMap::from([("x".to_string(), 10.0)]))]);
+    let history = IndexMap::from([(plan[0].get_id(), IndexMap::from([("x".to_string(), 10.0)]))]);
     let mut context =
-        EvaluationContext::new(plan[2].id, &sparse, Arc::default(), Arc::new(history));
+        EvaluationContext::new(plan[2].get_id(), &sparse, Arc::default(), Arc::new(history));
     context.set_value("x", 30.0).unwrap();
 
     for (func, count) in [(Function::Lag, 1.0), (Function::RollingMean, 2.0)] {

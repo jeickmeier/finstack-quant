@@ -501,7 +501,9 @@ class Period(_FactoryOnly):
     """
     A concrete period with start/end dates and an actual/forecast flag.
 
-    Immutable value type returned by period-building functions.
+    Immutable value type returned by period-building functions. Its start
+    and end are always the canonical ``[start, end)`` bounds of its
+    identifier in the calendar it was built under.
 
     Examples
     --------
@@ -618,7 +620,11 @@ class Period(_FactoryOnly):
         Raises
         ------
         ValueError
-            If *json* is malformed.
+            If *json* is malformed, names a fiscal identifier (a fiscal
+            period restores only inside a :class:`PeriodPlan`, which
+            carries its fiscal configuration), or its ``start``/``end``
+            differ from the identifier's canonical Gregorian bounds.
+
         Examples
         --------
         >>> from finstack_quant.core.dates import Period, build_periods
@@ -640,6 +646,8 @@ class Period(_FactoryOnly):
         -------
         tuple[object, tuple[str]]
             The ``from_json`` callable and its single canonical JSON string argument.
+            Unpickling a fiscal period raises ``ValueError``, as
+            :meth:`from_json` does; pickle the enclosing :class:`PeriodPlan`.
         """
         ...
 

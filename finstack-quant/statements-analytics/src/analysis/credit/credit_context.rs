@@ -367,8 +367,8 @@ pub fn evaluate_credit_context(
             results
                 .get_periods()
                 .iter()
-                .find(|period| period.id == *id)
-                .and_then(|period| period.end.previous_day())
+                .find(|period| period.get_id() == *id)
+                .and_then(|period| period.get_end().previous_day())
                 .map(|date| (*id, date))
                 .ok_or_else(|| {
                     Error::invalid_input(format!("Credit period {id} is not in the statement run"))

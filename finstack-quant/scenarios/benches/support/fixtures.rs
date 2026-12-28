@@ -243,7 +243,7 @@ pub fn financial_model() -> FinancialModelSpec {
             1_000_000., 1_050_000., 1_100_000., 1_150_000., 1_200_000., 1_250_000., 1_300_000.,
             1_350_000.,
         ])
-        .map(|(period, amount)| (period.id, AmountOrScalar::Scalar(amount)))
+        .map(|(period, amount)| (period.get_id(), AmountOrScalar::Scalar(amount)))
         .collect();
     model.nodes.insert(
         "Revenue".into(),
@@ -255,7 +255,7 @@ pub fn financial_model() -> FinancialModelSpec {
         .zip([
             600_000., 624_000., 648_000., 672_000., 696_000., 720_000., 744_000., 768_000.,
         ])
-        .map(|(period, amount)| (period.id, AmountOrScalar::Scalar(amount)))
+        .map(|(period, amount)| (period.get_id(), AmountOrScalar::Scalar(amount)))
         .collect();
     model.nodes.insert(
         "COGS".into(),
@@ -264,7 +264,7 @@ pub fn financial_model() -> FinancialModelSpec {
 
     let mut rate_values = IndexMap::new();
     for period in &periods {
-        rate_values.insert(period.id, AmountOrScalar::Scalar(0.045));
+        rate_values.insert(period.get_id(), AmountOrScalar::Scalar(0.045));
     }
     model.nodes.insert(
         "InterestRate".into(),

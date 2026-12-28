@@ -99,7 +99,7 @@
         "STATEMENTS-CAPITAL-004"
       ],
       "reason": "Instrument-kind and schedule dispatch, signed cash classification, funding face, scaling, period balances/accrual and dated claim extraction.",
-      "sha256": "34780cd2c9287e2feed5472857c80ccd0afd2002a0396ed3ed792b0976bd37a9"
+      "sha256": "b0c27411538a0c193b842a2192f9ba03783a507c316215623622d2a05ed384fd"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/principal.rs",
@@ -108,7 +108,7 @@
         "STATEMENTS-CAPITAL-004"
       ],
       "reason": "Economic/settlement principal capacity, dated arrears/advance reserves, payment caps and aggregate fallback.",
-      "sha256": "f5264bdd6dc964def23bf874a616cfaf23e2338c896cc2358cd00c249cb74f4b"
+      "sha256": "04ccadf16d84ca3fa7d169f1dfb3ca7e48a9de3005d8ae1b6d6de591f3a2960a"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/residual_schedule.rs",
@@ -140,7 +140,7 @@
         "STATEMENTS-CAPITAL-008"
       ],
       "reason": "Dedicated residual date, split-coupon, advance and PIK regression fixtures.",
-      "sha256": "7c00594fd5635f364740f5e4951600e0c35bc7cc9f8997aa5bdf6c0bb78a265a"
+      "sha256": "6d381e87cdbb268e56cce01aa0cc4146c0f696d4c6b773beb02568fecf974e61"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/tests/finance_waterfall_regressions.rs",
@@ -152,7 +152,7 @@
         "STATEMENTS-CAPITAL-008"
       ],
       "reason": "Dedicated priority, ECF, arrears, economic/settlement and PIK regression fixtures.",
-      "sha256": "72819030da113bfb6d92c14ac675df828c08441d659781fb116ed5dbbf5ccbe1"
+      "sha256": "4c19bec2622665823c651b45b7df9d2d64b5f687581e24893c5b90c8724bdf25"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/tests/mod.rs",
@@ -177,7 +177,7 @@
         "STATEMENTS-CAPITAL-008"
       ],
       "reason": "Dedicated declared-kind, placeholder, PIK-domain, issuance/OID and prepayment regression fixtures.",
-      "sha256": "bffad525b91991a300906c4269a00da794f0d793c7c93368748ec20557578b55"
+      "sha256": "6f3c1acb4be02369274e8a992cf8d9ae3f6690af955b098a0b1b376f6fcb834d"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/tests/waterfall_integration.rs",
@@ -190,7 +190,7 @@
         "STATEMENTS-CAPITAL-009"
       ],
       "reason": "Dedicated model/waterfall integration fixtures and expected reporting behavior.",
-      "sha256": "1c26e3269e57c3afef5e9e743b543bff3909c91c4a6144d73ade7d5194e439b1"
+      "sha256": "096ffed6c069135d92940f1c985cd81050eb3ee36a5477ba4a01ea3cb933a684"
     },
     {
       "path": "finstack-quant/statements/src/capital_structure/waterfall/cash_distribution.rs",

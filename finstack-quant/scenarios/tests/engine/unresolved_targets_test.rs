@@ -59,7 +59,7 @@ fn rate_model() -> FinancialModelSpec {
     );
     let values: IndexMap<_, _> = periods
         .iter()
-        .map(|p| (p.id, AmountOrScalar::Scalar(0.05)))
+        .map(|p| (p.get_id(), AmountOrScalar::Scalar(0.05)))
         .collect();
     model.nodes.insert(
         "Rate".into(),

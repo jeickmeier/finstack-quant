@@ -196,41 +196,39 @@ fn aggregate_bucket(
 /// start date, overlap (a period starts before the previous period ends), or
 /// share a `PeriodId`.
 fn validate_periods(periods: &[Period]) -> finstack_quant_core::Result<()> {
-    for p in periods {
-        if p.start >= p.end {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "aggregation period '{}' must have start {} strictly before end {}",
-                p.id, p.start, p.end
-            )));
-        }
-    }
     if periods.len() <= 1 {
         return Ok(());
     }
     for w in periods.windows(2) {
-        if w[1].start < w[0].start {
+        if w[1].get_start() < w[0].get_start() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "aggregation periods must be sorted by start date: period '{}' (start {}) follows period '{}' (start {})",
-                w[1].id, w[1].start, w[0].id, w[0].start
+                w[1].get_id(),
+                w[1].get_start(),
+                w[0].get_id(),
+                w[0].get_start()
             )));
         }
-        if w[1].start < w[0].end {
+        if w[1].get_start() < w[0].get_end() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "aggregation periods must be non-overlapping (half-open [start, end)): period '{}' starts {} before period '{}' ends {}",
-                w[1].id, w[1].start, w[0].id, w[0].end
+                w[1].get_id(),
+                w[1].get_start(),
+                w[0].get_id(),
+                w[0].get_end()
             )));
         }
     }
-    if periods.windows(2).all(|w| w[0].id < w[1].id) {
+    if periods.windows(2).all(|w| w[0].get_id() < w[1].get_id()) {
         return Ok(());
     }
     let mut seen: finstack_quant_core::FxHashSet<PeriodId> =
         finstack_quant_core::FxHashSet::with_capacity_and_hasher(periods.len(), Default::default());
     for p in periods {
-        if !seen.insert(p.id) {
+        if !seen.insert(p.get_id()) {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "aggregation periods contain duplicate PeriodId '{}'",
-                p.id
+                p.get_id()
             )));
         }
     }
@@ -307,15 +305,15 @@ pub fn aggregate_by_period(
     let mut out = IndexMap::with_capacity(periods.len().min(sorted.len()));
     let mut cursor = 0;
     for period in periods {
-        while cursor < sorted.len() && sorted[cursor].0 < period.start {
+        while cursor < sorted.len() && sorted[cursor].0 < period.get_start() {
             cursor += 1;
         }
         let start = cursor;
-        while cursor < sorted.len() && sorted[cursor].0 < period.end {
+        while cursor < sorted.len() && sorted[cursor].0 < period.get_end() {
             cursor += 1;
         }
         if start < cursor {
-            out.insert(period.id, aggregate_bucket(&sorted[start..cursor])?);
+            out.insert(period.get_id(), aggregate_bucket(&sorted[start..cursor])?);
         }
     }
     Ok(PeriodAggregation(out))

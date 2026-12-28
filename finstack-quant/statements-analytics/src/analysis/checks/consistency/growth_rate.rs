@@ -49,12 +49,12 @@ impl Check for GrowthRateConsistency {
                 let prev_spec = &periods[i - 1];
                 let curr_spec = &periods[i];
 
-                if !scope_matches(self.scope, curr_spec.is_actual) {
+                if !scope_matches(self.scope, curr_spec.is_actual()) {
                     continue;
                 }
 
-                let prev_pid = &prev_spec.id;
-                let curr_pid = &curr_spec.id;
+                let prev_pid = &prev_spec.get_id();
+                let curr_pid = &curr_spec.get_id();
 
                 let Some(prev_val) =
                     crate::analysis::checks::required(context, self, node, prev_pid, &mut findings)

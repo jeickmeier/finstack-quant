@@ -61,7 +61,7 @@ fn sparse_period_plans_are_rejected() {
         model_builder.build().unwrap()
     };
     let mut rows = model.periods.to_vec();
-    rows.retain(|period| period.id != q(2024, 2));
+    rows.retain(|period| period.get_id() != q(2024, 2));
     model.periods =
         finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();
     let error = Evaluator::new()

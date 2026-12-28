@@ -5,6 +5,10 @@
 - Validation status: **Evidence inspected; independent date/convention examples passed; production qualification pending**. Documentation links/status/count checks and independent ISO/fiscal/leap/LTM examples passed, including positive anchored partitions across a 400-year Gregorian cycle. Linked Rust/host tests were located or inspected, not run; these checks do not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
+## Implementation update, 2026-12-27
+
+The Period part of clause 10 is implemented. `Period` state is private and read through `get_id`, `get_start`, `get_end` and `is_actual`. The one constructor, `Period::new(id, calendar, is_actual)`, rejects an identifier whose fiscal or Gregorian kind does not match the calendar and derives the positive `[start, end)` bounds from the calendar. No constructor takes caller-supplied dates. A standalone Period restores from JSON only with a Gregorian identifier whose `start` and `end` equal its canonical bounds. A fiscal row restores only inside a PeriodPlan, which validates each row against the plan calendar through the same path. Python `Period.from_json` and unpickling therefore reject a standalone fiscal period, and the WASM period-grid arguments accept Gregorian rows only. A statement rollup builds each target period from the plan calendar and rejects member periods whose span differs from the target's canonical bounds. A DCF stub now comes from a valuation date inside a canonical period, not from shortened period bounds. The wire shape and JSON schema are unchanged. [Period](../../../../finstack-quant/core/src/dates/periods/plan.rs) · [Rollup](../../../../finstack-quant/statements/src/evaluator/rollup.rs)
+
 ## Choice, scope and rationale
 
 This record owns reporting-period identities, Gregorian/fiscal partitioning,

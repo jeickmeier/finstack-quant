@@ -436,7 +436,7 @@ pub(super) fn make_dense_multicurrency_flows(
         for slot in 0..per_period {
             let ordinal = p_idx * per_period + slot;
             // For per_period = 25: 24 * 3 = 72 < 90 days, strictly inside [start, end).
-            let date = period.start + time::Duration::days((slot as i64) * 3);
+            let date = period.get_start() + time::Duration::days((slot as i64) * 3);
             let ccy = CCYS[ordinal % 4];
             let cents = 100_000_i64 + ((ordinal as i64 * 37) % 50_000);
             let amount = Money::from_decimal(Decimal::new(cents, 2), ccy);

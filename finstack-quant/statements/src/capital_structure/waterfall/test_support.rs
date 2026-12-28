@@ -29,12 +29,12 @@ pub(crate) fn run_waterfall(
 }
 
 pub(crate) fn q1_2025() -> Period {
-    Period {
-        id: PeriodId::quarter(2025, 1).expect("quarter"),
-        start: date!(2025 - 01 - 01),
-        end: date!(2025 - 04 - 01),
-        is_actual: false,
-    }
+    Period::new(
+        PeriodId::quarter(2025, 1).expect("quarter"),
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        false,
+    )
+    .expect("canonical period")
 }
 
 pub(crate) fn march_claim(amount: i64) -> PrincipalClaim {

@@ -274,19 +274,21 @@ fn business_day_fixture() -> (StatementResult, FinancialModelSpec, Vec<PeriodId>
     while day <= date!(2025 - 12 - 31) {
         if day.weekday().number_days_from_monday() < 5 {
             let id = PeriodId::from_date(day, PeriodKind::Daily, None).expect("day");
-            reporting_days.push(Period {
-                id,
-                start: day,
-                end: day.next_day().expect("next day"),
-                is_actual: true,
-            });
+            reporting_days.push(
+                Period::new(
+                    id,
+                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                    true,
+                )
+                .expect("canonical period"),
+            );
         }
         day = day.next_day().expect("next day");
     }
     model.periods =
         finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), reporting_days)
             .expect("business days");
-    let days: Vec<PeriodId> = model.periods.iter().map(|p| p.id).collect();
+    let days: Vec<PeriodId> = model.periods.iter().map(|p| p.get_id()).collect();
     let mut cashflows = CapitalStructureCashflows::new();
     cashflows
         .by_instrument
@@ -315,7 +317,7 @@ fn daily_ltm_needs_every_calendar_day_of_the_year() {
 fn missing_second_day_prevents_trailing_leverage() {
     let (mut results, mut model, _) = business_day_fixture();
     let full = finstack_quant_core::dates::build_periods("2025D001..D365", None).unwrap();
-    let ids: Vec<_> = full.iter().map(|row| row.id).collect();
+    let ids: Vec<_> = full.iter().map(|row| row.get_id()).collect();
     let target = *ids.last().unwrap();
     results
         .cs_cashflows
@@ -469,7 +471,7 @@ fn a_missing_ebitda_value_in_the_window_gives_null_ratios() {
 fn a_calendar_gap_in_the_model_is_a_short_window() {
     let (results, mut model) = fixture();
     let mut rows = model.periods.to_vec();
-    rows.retain(|period| period.id != q(4));
+    rows.retain(|period| period.get_id() != q(4));
     rows.extend(periods("2026Q1..2026Q1"));
     model.periods =
         finstack_quant_core::dates::PeriodPlan::new(model.periods.get_calendar(), rows).unwrap();

@@ -89,7 +89,7 @@ impl Check for BalanceSheetArticulation {
         let mut comparisons = Vec::new();
 
         for period in context.periods() {
-            let pid = period.id;
+            let pid = period.get_id();
             let operands: Vec<&NodeId> = self
                 .assets_nodes
                 .iter()
