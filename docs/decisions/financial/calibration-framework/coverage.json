@@ -254,7 +254,7 @@
         "CALIBRATION-FRAMEWORK-007"
       ],
       "reason": "CDS registry, date rolls, par/upfront and accrued premium construction",
-      "sha256": "d164fac9c0828635555d91029f77d83fe6c4571201e7d21fc2dff21c223784be"
+      "sha256": "8e7f9f9d2054ea748d69e5bac846ddfa3da0d4dbdd7ae7c7f2fbbc3cae172d1d"
     },
     {
       "path": "finstack-quant/calibration/src/build/cds_tranche.rs",
@@ -263,7 +263,7 @@
         "CALIBRATION-FRAMEWORK-008"
       ],
       "reason": "Tranche-width notional, upfront and date/schedule override normalization",
-      "sha256": "9af582a2c2b0d417615a27c53f8294af4ad000200631eb989bab1796b377223e"
+      "sha256": "d955a14005876ce84e95491414234abc63b85a3dde5570aac4bc700539fad22c"
     },
     {
       "path": "finstack-quant/calibration/src/build/context.rs",
@@ -286,7 +286,7 @@
         "CALIBRATION-FRAMEWORK-007"
       ],
       "reason": "CDS quote convention, accrual start, maturity and instrument construction",
-      "sha256": "61be06608e58e153d258c340d8c090d1da49f10c1c3cd9fa7bde4ac8e156a297"
+      "sha256": "8e7f9f9d2054ea748d69e5bac846ddfa3da0d4dbdd7ae7c7f2fbbc3cae172d1d"
     },
     {
       "path": "finstack-quant/calibration/src/build/cds_tranche.rs",
@@ -295,7 +295,7 @@
         "CALIBRATION-FRAMEWORK-008"
       ],
       "reason": "Tranche notional, date regime, schedule and instrument construction",
-      "sha256": "67edf188ac85e1d9f03d495def6db5c5dcb28656338014b932ef3ed6427415f3"
+      "sha256": "d955a14005876ce84e95491414234abc63b85a3dde5570aac4bc700539fad22c"
     },
     {
       "path": "finstack-quant/calibration/src/build/spot_date.rs",
@@ -354,7 +354,7 @@
         "CALIBRATION-FRAMEWORK-008"
       ],
       "reason": "Dedicated CDS and tranche quote construction regressions",
-      "sha256": "cac15727df88daf5ee4c31d66a29011694ecb07615b7df682b619cd8368cf4fb"
+      "sha256": "612cd55e8f43043dbda5a85e8e74ef3d5b0782ae713b5720f36b4209f67eff07"
     },
     {
       "path": "finstack-quant/calibration/src/build/tests/quote_construction.rs",
@@ -367,7 +367,7 @@
         "CALIBRATION-FRAMEWORK-009"
       ],
       "reason": "Dedicated quote-to-instrument construction and dates tests",
-      "sha256": "72d16665cc44989daeb804a2e0633ea81bbb783383144c041aa8915ae55d4eae"
+      "sha256": "afedebb626ff1c3771c7100781d25fcc6b4c4eb739718ef0d89bf173abda17f2"
     },
     {
       "path": "finstack-quant/calibration/src/build/tests/rates.rs",
@@ -456,7 +456,7 @@
         "CALIBRATION-FRAMEWORK-023"
       ],
       "reason": "Lossless hazard policy replay, identity, spread/recovery/deal/horizon actions and cache keys",
-      "sha256": "113388ee6ff151f8d35f162cae50b248ab00265c8a04428db2f8c3638b3c7b94"
+      "sha256": "802420df59ecf15c20e6365d1e79681966e07b8a740a6a23c55370da358bd986"
     },
     {
       "path": "finstack-quant/calibration/src/recalibration/mod.rs",

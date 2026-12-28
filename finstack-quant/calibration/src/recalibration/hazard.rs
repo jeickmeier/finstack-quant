@@ -394,7 +394,10 @@ pub fn hazard_tenor_pillar_time(
     {
         return Ok(None);
     }
-    let maturity = crate::build::cds::resolve_cds_tenor_maturity(params.base_date, tenor)?;
+    let maturity = finstack_quant_valuations_credit::CdsDateRegime::Standard.maturity(
+        params.base_date,
+        finstack_quant_valuations_credit::cds::CdsMaturity::Tenor(*tenor),
+    )?;
     Ok(Some(hazard.day_count().year_fraction(
         params.base_date,
         maturity,

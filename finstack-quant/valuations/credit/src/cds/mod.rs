@@ -138,12 +138,14 @@
 //! - `ProtectionLegSpec` for protection leg configuration
 //! - CDS metrics module for CDS risk metrics (CS01, DV01, recovery sensitivity)
 
+pub(crate) mod dates;
 pub(crate) mod isda_schedule;
 pub(crate) mod marginable;
 pub(crate) mod metrics;
 pub(crate) mod pricing;
 mod types;
 
+pub use dates::{CdsContractDates, CdsDateTerms, CdsMaturity};
 pub use isda_schedule::IsdaCdsSchedule;
 pub use pricing::PreparedCds;
 pub use types::CdsTradeParams;

@@ -1,142 +1,23 @@
 //! Builders for credit instruments from market quotes.
 
 use crate::build::CreditBuildCtx;
-use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::Pillar;
 use crate::quotes::{CdsQuote, CdsUpfrontBasis};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{
-    Date, DateExt, Tenor, TenorUnit, adjust, calendar_by_id_strict, is_cds_date, prev_cds_date,
-    prev_cds_semiannual_roll,
-};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::{CdsConventionSpec, ConventionRegistry};
-use finstack_quant_valuations_credit::cds::{CreditDefaultSwap, IsdaCdsSchedule};
-use finstack_quant_valuations_credit::{PremiumLegSpec, ProtectionLegSpec};
+use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+use finstack_quant_valuations_credit::cds::{CdsDateTerms, CdsMaturity, CreditDefaultSwap};
+use finstack_quant_valuations_credit::{CdsDateRegime, PremiumLegSpec, ProtectionLegSpec};
 
-/// Resolved CDS dates used by both builders and calibration prepared quotes.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CdsResolvedDates {
-    pub(crate) spot: Date,
-    pub(crate) start: Date,
-    pub(crate) maturity: Date,
-}
-
-/// Return the unadjusted quarterly coupon anchor on or before a reference date.
-///
-/// # Arguments
-///
-/// * `reference_date` - Calendar step-in for clean quotes or trade date for
-///   unadjusted schedules. An exact quarterly roll is included.
-pub(crate) fn cds_accrual_start(reference_date: Date) -> Result<Date> {
-    if is_cds_date(reference_date) {
-        Ok(reference_date)
-    } else {
-        prev_cds_date(reference_date)
-    }
-}
-
-/// Resolve a tenor quote to its scheduled termination date under the
-/// post-2015 single-name regime (record CALIBRATION-FRAMEWORK-007, O7).
-///
-/// The maturity is the latest March/September 20 roll on or before the trade
-/// date, plus three months, plus the tenor: a 2015-12-22 trade matures on
-/// 2016-03-20 for 3M and 2016-09-20 for 9M, and whole-year tenors on June or
-/// December 20.
-///
-/// # Arguments
-///
-/// * `trade_date` - Trade date selecting the semiannual March/September roll
-///   on or before the trade, independently of cash settlement.
-/// * `tenor` - Positive contract tenor in whole quarters (months or years).
-///
-/// # Errors
-///
-/// Returns an error for a tenor the regime does not determine (days, weeks,
-/// or a month count that is not a positive multiple of three) and for a date
-/// outside the supported range.
-pub(crate) fn resolve_cds_tenor_maturity(trade_date: Date, tenor: &Tenor) -> Result<Date> {
-    let months = match tenor.unit() {
-        TenorUnit::Months => i64::from(tenor.count()),
-        TenorUnit::Years => i64::from(tenor.count()) * 12,
-        TenorUnit::Days | TenorUnit::Weeks => 0,
-    };
-    if months <= 0 || months % 3 != 0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "the post-2015 single-name CDS regime determines maturities only for positive \
-             whole-quarter tenors; got {tenor}"
-        )));
-    }
-    let months = i32::try_from(months + 3).map_err(|_| {
-        finstack_quant_core::Error::Validation(format!("CDS tenor {tenor} is out of range"))
-    })?;
-    let maturity = prev_cds_semiannual_roll(trade_date)?.add_months(months)?;
-    debug_assert!(maturity > trade_date);
-    Ok(maturity)
-}
-
-/// Scheduled CDS termination date for a quote pillar.
-///
-/// Tenor pillars follow the post-2015 single-name regime
-/// ([`resolve_cds_tenor_maturity`]); an explicit date pillar is the literal
-/// contractual maturity (record CALIBRATION-FRAMEWORK-007, O7).
-///
-/// # Arguments
-///
-/// * `trade_date` - Trade (as-of) date anchoring tenor pillars.
-/// * `pillar` - Quote maturity as a tenor or an explicit date.
-pub(crate) fn cds_pillar_maturity(trade_date: Date, pillar: &Pillar) -> Result<Date> {
+/// Quoted CDS maturity of a quote pillar.
+pub(crate) fn cds_maturity(pillar: &Pillar) -> CdsMaturity {
     match pillar {
-        Pillar::Tenor(t) => resolve_cds_tenor_maturity(trade_date, t),
-        Pillar::Date(d) => Ok(*d),
+        Pillar::Tenor(tenor) => CdsMaturity::Tenor(*tenor),
+        Pillar::Date(date) => CdsMaturity::Date(*date),
     }
-}
-
-fn resolve_cds_dates(
-    trade: Date,
-    conv: &CdsConventionSpec,
-    pillar: &Pillar,
-    clean: bool,
-) -> Result<CdsResolvedDates> {
-    let maturity = cds_pillar_maturity(trade, pillar)?;
-    let (spot, start) = if clean {
-        let calendar = calendar_by_id_strict(&conv.calendar_id)?;
-        let spot = IsdaCdsSchedule::spot_settlement(trade, calendar)?;
-        // A new spot contract starts at the latest adjusted quarterly roll
-        // on or before step-in. Cash settlement may cross a later coupon.
-        let step_in = trade.add_days(1)?;
-        let anchor = cds_accrual_start(step_in)?;
-        let adjusted = adjust(anchor, conv.business_day_convention, calendar)?;
-        // A final coupon includes maturity. Step-in on the last protected
-        // day still belongs to that period when repricing a dated pillar.
-        let start = if adjusted > step_in || adjusted >= maturity {
-            adjust(
-                prev_cds_date(anchor)?,
-                conv.business_day_convention,
-                calendar,
-            )?
-        } else {
-            adjusted
-        };
-        (spot, start)
-    } else {
-        let spot = resolve_spot_date(
-            trade,
-            &conv.calendar_id,
-            i32::from(conv.settlement_days),
-            conv.business_day_convention,
-        )?;
-        (spot, cds_accrual_start(trade)?)
-    };
-
-    Ok(CdsResolvedDates {
-        spot,
-        start,
-        maturity,
-    })
 }
 
 /// Build a Credit Default Swap instrument from a [`CdsQuote`].
@@ -161,15 +42,11 @@ fn resolve_cds_dates(
 ///
 /// # CDS Date Conventions
 ///
-/// Clean quotes accrue from the adjusted quarterly roll on or before the
-/// calendar day after trade. Protection pays at default. The upfront and
-/// accrued rebate settle together three business days after trade.
-/// Dirty quotes retain the unadjusted trade-date roll and regional lag.
-/// For tenor pillars, the scheduled termination date follows the post-2015
-/// ISDA semi-annual roll: the
-/// semi-annual roll anchor (20-Mar/20-Sep) on or before the trade date, plus
-/// the tenor, extended to the next standard maturity (20-Jun/20-Dec). Explicit
-/// date pillars keep their literal maturity.
+/// The contract dates come from the standard CDS date regime
+/// ([`CdsDateRegime::resolve`]) with the valuation date as trade date and the
+/// registry convention's calendar, business-day convention and settlement
+/// lag. The builder stores the resolved accrual start, maturity, default
+/// payment delay and upfront settlement date.
 ///
 /// # See Also
 ///
@@ -198,7 +75,15 @@ pub(crate) fn build_cds_instrument(
     let conv = registry.resolve_cds(convention_key)?;
     let valuation_convention = ctx.cds_valuation_convention.unwrap_or_default();
     let clean = valuation_convention.uses_clean_price();
-    let dates = resolve_cds_dates(ctx.as_of, conv, pillar, clean)?;
+    let dates = CdsDateRegime::Standard.resolve(&CdsDateTerms {
+        trade_date: ctx.as_of,
+        maturity: cds_maturity(pillar),
+        accrual_start: None,
+        calendar_id: &conv.calendar_id,
+        business_day_convention: conv.business_day_convention,
+        settlement_days: conv.settlement_days,
+        valuation_convention,
+    })?;
 
     let mut cds = CreditDefaultSwap {
         include_valuation_date_cashflows: false,
@@ -208,8 +93,8 @@ pub(crate) fn build_cds_instrument(
         side: PayReceive::Pay,
         convention: conv.family,
         premium_leg: PremiumLegSpec {
-            date_regime: finstack_quant_valuations_credit::CdsDateRegime::Standard,
-            start: dates.start,
+            date_regime: CdsDateRegime::Standard,
+            start: dates.accrual_start,
             end: dates.maturity,
             frequency: conv.frequency,
             stub: conv.stub,
@@ -222,7 +107,7 @@ pub(crate) fn build_cds_instrument(
         protection_leg: ProtectionLegSpec {
             credit_curve_id: ctx.credit_curve_id.clone(),
             recovery_rate: quote.recovery_rate(),
-            settlement_delay: if clean { 0 } else { conv.settlement_days },
+            settlement_delay: dates.default_payment_delay,
         },
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
@@ -249,7 +134,7 @@ pub(crate) fn build_cds_instrument(
             }
         };
         cds.upfront = Some((
-            dates.spot,
+            dates.upfront_settlement,
             Money::new(ctx.notional * booked_fraction, convention_key.currency)?,
         ));
     }
@@ -352,83 +237,6 @@ mod tests {
             "on-the-run CDS maturity must be 20-Jun or 20-Dec, got {:?}",
             cds.premium_leg.end.month()
         );
-
-        Ok(())
-    }
-
-    /// Post-2015 single-name regime against the official December 2015 table
-    /// (record CALIBRATION-FRAMEWORK-007, O7).
-    #[test]
-    fn post_2015_single_name_tenors_match_the_official_fixtures() -> Result<()> {
-        let trade = Date::from_calendar_date(2015, Month::December, 22).expect("trade date");
-        let tenor = |text: &str| -> Tenor { text.parse().expect("tenor") };
-        assert_eq!(
-            resolve_cds_tenor_maturity(trade, &tenor("3M"))?,
-            Date::from_calendar_date(2016, Month::March, 20).expect("date")
-        );
-        assert_eq!(
-            resolve_cds_tenor_maturity(trade, &tenor("9M"))?,
-            Date::from_calendar_date(2016, Month::September, 20).expect("date")
-        );
-        for text in ["1M", "2W", "10D"] {
-            assert!(
-                resolve_cds_tenor_maturity(trade, &tenor(text)).is_err(),
-                "{text}"
-            );
-        }
-        Ok(())
-    }
-
-    /// An explicit maturity is literal; it is not rolled to a CDS date.
-    #[test]
-    fn explicit_cds_maturity_stays_literal() -> Result<()> {
-        let trade = Date::from_calendar_date(2024, Month::January, 2).expect("trade date");
-        let literal = Date::from_calendar_date(2027, Month::May, 3).expect("maturity");
-        assert_eq!(cds_pillar_maturity(trade, &Pillar::Date(literal))?, literal);
-        Ok(())
-    }
-
-    /// Semi-annual maturity roll across all four calendar windows.
-    #[test]
-    fn test_cds_5y_maturity_all_four_quarters() -> Result<()> {
-        let cases = [
-            // (trade date, expected 5Y scheduled termination)
-            ((2024, Month::January, 15), (2028, Month::December, 20)),
-            ((2026, Month::May, 2), (2031, Month::June, 20)),
-            ((2026, Month::July, 1), (2031, Month::June, 20)),
-            ((2024, Month::October, 1), (2029, Month::December, 20)),
-            ((2025, Month::March, 20), (2030, Month::June, 20)),
-            ((2025, Month::March, 19), (2029, Month::December, 20)),
-        ];
-
-        for ((ty, tm, td), (ey, em, ed)) in cases {
-            let as_of =
-                Date::from_calendar_date(ty, tm, td).expect("valid CDS trade-date test case");
-            let ctx = CreditBuildCtx::new(as_of, 10_000_000.0, "USD-OIS", "ABC-CORP");
-
-            let quote = CdsQuote::CdsParSpread {
-                id: QuoteId::new("CDS-TEST-5Y"),
-                entity: "Test Corp".to_string(),
-                convention: CdsConventionKey {
-                    currency: Currency::USD,
-                    doc_clause: CdsDocClause::IsdaNa,
-                },
-                pillar: Pillar::Tenor("5Y".parse().expect("valid 5Y CDS tenor")),
-                spread_bp: 100.0,
-                recovery_rate: 0.40,
-            };
-
-            let instrument = build_cds_instrument(&quote, &ctx)?;
-            let cds = instrument;
-
-            let expected =
-                Date::from_calendar_date(ey, em, ed).expect("valid expected CDS maturity");
-            assert_eq!(
-                cds.premium_leg.end, expected,
-                "trade {as_of}: expected 5Y maturity {expected}, got {}",
-                cds.premium_leg.end
-            );
-        }
 
         Ok(())
     }

@@ -1,7 +1,6 @@
 //! Builders for CDS Tranche instruments from market quotes.
 
 use crate::build::CreditBuildCtx;
-use crate::build::cds::cds_accrual_start;
 use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
 use finstack_quant_cashflows::builder::RollRule;
@@ -11,8 +10,11 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+use finstack_quant_valuations_core::market::conventions::{
+    CdsValuationConvention, ConventionRegistry,
+};
 use finstack_quant_valuations_credit::CdsDateRegime;
+use finstack_quant_valuations_credit::cds::{CdsDateTerms, CdsMaturity};
 use finstack_quant_valuations_credit::cds_tranche::{CdsTranche, CdsTrancheParams};
 
 /// Build a CDS Tranche instrument from a [`CdsTrancheQuote`].
@@ -64,7 +66,20 @@ pub(crate) fn build_cds_tranche_instrument(
                     quote.id
                 )));
             }
-            cds_accrual_start(ctx.as_of)?
+            // Tranche premium accrues on the dirty basis: from the
+            // unadjusted roll on or before the trade date. The quote states
+            // its own cash settlement date.
+            CdsDateRegime::Standard
+                .resolve(&CdsDateTerms {
+                    trade_date: ctx.as_of,
+                    maturity: CdsMaturity::Date(maturity),
+                    accrual_start: None,
+                    calendar_id: &conv.calendar_id,
+                    business_day_convention: conv.business_day_convention,
+                    settlement_days: conv.settlement_days,
+                    valuation_convention: CdsValuationConvention::IsdaDirty,
+                })?
+                .accrual_start
         }
         CdsDateRegime::Bespoke => resolve_spot_date(
             ctx.as_of,

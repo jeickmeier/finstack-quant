@@ -38,11 +38,10 @@ Checked 2026-12-27. These items from the run have since closed:
    - Make `Period` fields private and validated
      (`core/src/dates/periods/plan.rs`; record 014 #10). Canonical bounds need
      the owner's decision on the two stub-year fixtures first.
-   - Implement one product-owned five-date CDS resolver per date regime:
-     premium start/end, protection effective date and valuation convention,
-     upfront date, protection settlement delay. Today the dates are separate
-     product fields; the only joint resolution is calibration's private
-     `resolve_cds_dates` in `calibration/src/build/cds.rs`.
+   - Route the remaining CDS start derivations through
+     `CdsDateRegime::resolve` (credit `cds/dates.rs`, landed 2026-12-28):
+     the CDS option's spot underlying start, the tranche's pricing-time
+     start fallback and the bespoke tranche builder's spot start.
    - Record 007: choose the structured-credit month-count measures. Each site
      still keeps a named pre-007 count.
 2. **Complete calendar data work (H3–H5).**

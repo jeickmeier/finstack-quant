@@ -141,6 +141,60 @@ register.
    states its own frequency, stub and boundaries; no other regime is
    inferred.
 
+### Implementation update, 2026-12-28
+
+`CdsDateRegime::resolve` in
+[cds/dates.rs](../../../../finstack-quant/valuations/credit/src/cds/dates.rs)
+derives all five dates of a CDS trade from its trade terms
+(`CdsDateTerms`: trade date, quoted tenor or literal maturity, stated
+accrual start, calendar, business-day convention, regional settlement lag
+and valuation convention) and returns `CdsContractDates`. Its maturity step,
+`CdsDateRegime::maturity`, carries the post-2015 single-name tenor rule.
+
+- The standard regime carries the rules calibration used before, unchanged:
+  the tenor rule, or a literal date. Under a clean valuation convention,
+  accrual starts on the adjusted roll on or before step-in, cash settles at
+  T+3 and protection pays at default. Under a dirty convention, accrual
+  starts on the unadjusted trade-date roll, and both cash settlement and
+  the default payment use the regional lag. It rejects a stated accrual
+  start.
+- The bespoke regime derives no grid boundary. It needs a stated accrual
+  start and a literal maturity, rejects a tenor, and rejects a start after
+  the maturity. Cash settlement and the default payment delay follow the
+  same valuation-convention rules as the standard regime.
+- The protection start is the valuation convention's first protected day at
+  the trade date. Spot products do not store a separate
+  `protection_effective_date`, because the convention derives the same day
+  from the stored accrual start.
+
+Calibration's CDS builder and its standard tranche builder, the hazard
+tenor-pillar time and the quote fixtures now call the resolver. The private
+`resolve_cds_dates`, `resolve_cds_tenor_maturity`, `cds_pillar_maturity` and
+`cds_accrual_start` are removed, and calibration outputs are unchanged.
+
+The CDS and CDS index `validate` check only the stored dates that hold for
+every correctly resolved trade:
+
+- the accrual start is on or before maturity;
+- a dated upfront settles no later than maturity.
+
+Two other candidate invariants fail for live paths, so neither is checked:
+
+- the accrual start is a quarterly roll — the CDS option's spot underlying
+  accrues from the day after a roll;
+- the upfront settles on or after the accrual start — a forward-starting
+  index trade pays its upfront first.
+
+`CreditDefaultSwap::from_convention` and the wire `CdsTradeParams` still
+take explicit start and end dates. The resolver is Rust-only, because no
+host exposes a composed CDS date helper.
+
+Three date derivations remain outside the resolver:
+
+- the CDS option's spot underlying start;
+- the tranche's pricing-time start fallback;
+- the bespoke tranche builder's stated start (the regional spot date).
+
 ## Evidence limits
 
 Same-kernel zero-PV replay establishes internal consistency. Qualify
@@ -150,11 +204,13 @@ settlement-cash outputs against dated external fixtures.
 
 ## Source and validation evidence
 
-- Implementation: [build/cds.rs](../../../../finstack-quant/calibration/src/build/cds.rs) — quarterly/semiannual date rules, upfront conversion, side and valuation override.
+- Implementation: [cds/dates.rs](../../../../finstack-quant/valuations/credit/src/cds/dates.rs) — the regime-owned five-date resolver (tenor maturity rule, accrual start, step-in, cash settlement, default payment delay).
+- Implementation: [build/cds.rs](../../../../finstack-quant/calibration/src/build/cds.rs) — quote-to-CDS construction through the standard date regime, upfront conversion, side and valuation override.
 - Implementation: [build/prepared.rs](../../../../finstack-quant/calibration/src/build/prepared.rs) — CDS pillar cache.
 - Implementation: [build/context.rs](../../../../finstack-quant/calibration/src/build/context.rs) — valuation-convention override.
-- Test evidence: [src/build/tests/credit.rs](../../../../finstack-quant/calibration/src/build/tests/credit.rs) — quarterly roll sweep and distinction among accrual/settlement/protection dates; inspected or located, not executed.
-- Test evidence: [src/build/cds.rs](../../../../finstack-quant/calibration/src/build/cds.rs) — tenor and explicit-date roll tests; inspected or located, not executed.
+- Test evidence: [cds/dates.rs](../../../../finstack-quant/valuations/credit/src/cds/dates.rs) — official 2015-12-22 tenor fixtures, 5Y maturity in every roll window, literal maturity, clean step-in roll sweep, T+3 versus regional-lag cash, distinction among accrual/settlement/protection dates under each valuation convention, bespoke boundaries.
+- Test evidence: [src/build/tests/credit.rs](../../../../finstack-quant/calibration/src/build/tests/credit.rs) — tranche roll sweep and CDS/tranche shared cash settlement; inspected or located, not executed.
+- Test evidence: [src/build/cds.rs](../../../../finstack-quant/calibration/src/build/cds.rs) — builder maturity wiring for tenor and explicit-date pillars; inspected or located, not executed.
 - Test evidence: [src/build/tests/quote_construction.rs](../../../../finstack-quant/calibration/src/build/tests/quote_construction.rs) — par/upfront construction coverage; inspected or located, not executed.
 - Reference context: [ISDA CDS standard model](../../../REFERENCES.md#isda-cds-standard-model) — reference family; this audit does not validate any named model release; a catalogue entry is not proof of implementation equivalence.
 

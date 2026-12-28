@@ -568,12 +568,11 @@ impl CreditDefaultSwap {
     /// # }
     /// ```
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        // Validate date ordering (start must not be after end)
-        // Note: start == end is allowed for "expired" CDS (valuation handles this edge case)
-        validation::validate_date_range_non_strict(
-            self.premium_leg.start,
-            self.premium_leg.end,
-            "CDS premium",
+        // start == end is allowed for an expired CDS.
+        crate::cds::dates::check_stored_dates(
+            &self.premium_leg,
+            self.upfront.map(|(date, _)| date),
+            "CDS",
         )?;
 
         // Validate recovery rate (must be in [0, 1])
@@ -954,5 +953,28 @@ mod tests {
         );
 
         cds.validate().expect("classified CDS");
+    }
+
+    #[test]
+    fn validate_rejects_an_accrual_start_after_maturity() {
+        let mut cds = CreditDefaultSwap::example().expect("example");
+        cds.premium_leg.start = date!(2031 - 01 - 02);
+        cds.premium_leg.end = date!(2030 - 12 - 20);
+
+        let error = cds.validate().expect_err("start after maturity");
+        assert!(error.to_string().contains("must not be after end date"));
+    }
+
+    #[test]
+    fn validate_rejects_upfront_cash_after_maturity() {
+        let mut cds = CreditDefaultSwap::example().expect("example");
+        cds.premium_leg.end = date!(2030 - 12 - 20);
+        cds.upfront = Some((
+            date!(2030 - 12 - 21),
+            Money::new(10_000.0, cds.notional.currency()).expect("upfront amount"),
+        ));
+
+        let error = cds.validate().expect_err("upfront after maturity");
+        assert!(error.to_string().contains("after maturity 2030-12-20"));
     }
 }

@@ -300,6 +300,60 @@ standard regime the grid runs quarterly on CDS roll dates from the accrual
 start roll to an on-grid maturity, so no stub arises; an off-grid maturity is
 a bespoke schedule that states its own stub.
 
+### Implementation update, 2026-12-28
+
+`CdsDateRegime::resolve` in
+[cds/dates.rs](../../../../finstack-quant/valuations/credit/src/cds/dates.rs)
+derives all five dates of a CDS trade from its trade terms
+(`CdsDateTerms`: trade date, quoted tenor or literal maturity, stated
+accrual start, calendar, business-day convention, regional settlement lag
+and valuation convention) and returns `CdsContractDates`. Its maturity step,
+`CdsDateRegime::maturity`, carries the post-2015 single-name tenor rule.
+
+- The standard regime carries the rules calibration used before, unchanged:
+  the tenor rule, or a literal date. Under a clean valuation convention,
+  accrual starts on the adjusted roll on or before step-in, cash settles at
+  T+3 and protection pays at default. Under a dirty convention, accrual
+  starts on the unadjusted trade-date roll, and both cash settlement and
+  the default payment use the regional lag. It rejects a stated accrual
+  start.
+- The bespoke regime derives no grid boundary. It needs a stated accrual
+  start and a literal maturity, rejects a tenor, and rejects a start after
+  the maturity. Cash settlement and the default payment delay follow the
+  same valuation-convention rules as the standard regime.
+- The protection start is the valuation convention's first protected day at
+  the trade date. Spot products do not store a separate
+  `protection_effective_date`, because the convention derives the same day
+  from the stored accrual start.
+
+Calibration's CDS builder and its standard tranche builder, the hazard
+tenor-pillar time and the quote fixtures now call the resolver. The private
+`resolve_cds_dates`, `resolve_cds_tenor_maturity`, `cds_pillar_maturity` and
+`cds_accrual_start` are removed, and calibration outputs are unchanged.
+
+The CDS and CDS index `validate` check only the stored dates that hold for
+every correctly resolved trade:
+
+- the accrual start is on or before maturity;
+- a dated upfront settles no later than maturity.
+
+Two other candidate invariants fail for live paths, so neither is checked:
+
+- the accrual start is a quarterly roll — the CDS option's spot underlying
+  accrues from the day after a roll;
+- the upfront settles on or after the accrual start — a forward-starting
+  index trade pays its upfront first.
+
+`CreditDefaultSwap::from_convention` and the wire `CdsTradeParams` still
+take explicit start and end dates. The resolver is Rust-only, because no
+host exposes a composed CDS date helper.
+
+Three date derivations remain outside the resolver:
+
+- the CDS option's spot underlying start;
+- the tranche's pricing-time start fallback;
+- the bespoke tranche builder's stated start (the regional spot date).
+
 ### Limitations, failure and fallback
 
 Integration is exact only for inferred piecewise-constant window rates, not for arbitrary interpolated curves; date mapping and settlement discontinuities are approximated. Direct exponential differences risk cancellation near but above the small-k branch. Nondeclining survival windows are skipped.
