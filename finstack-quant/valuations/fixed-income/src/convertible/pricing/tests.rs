@@ -1322,7 +1322,8 @@ fn convertible_rejects_a_coupon_that_cannot_follow_an_earlier_exercise() {
     use super::{ConvertibleModel, price_convertible_bond_with_model};
     use time::macros::date;
 
-    let mut bond = with_tree_steps(&lagged_coupon_bond(), 50);
+    // The only step before maturity is the valuation date itself.
+    let mut bond = with_tree_steps(&lagged_coupon_bond(), 1);
     bond.maturity = date!(2025 - 07 - 01);
     bond.conversion.policy = ConversionPolicy::MandatoryOn(date!(2025 - 06 - 30));
     let market = lagged_coupon_market(bond.issue_date, 150.0);
@@ -1334,6 +1335,217 @@ fn convertible_rejects_a_coupon_that_cannot_follow_an_earlier_exercise() {
             .expect_err("both dates rounded to maturity");
         assert!(error.to_string().contains("increase tree_steps"), "{error}");
     }
+}
+
+#[test]
+fn convertible_rights_ending_just_before_maturity_price_on_the_default_grid() {
+    use crate::bond::{CallPut, CallPutSchedule};
+    use time::macros::date;
+
+    // Steps are nine days apart, so each expiry rounds to maturity. Rates and
+    // dividends are zero: nine USD 25 coupons are earned, the tenth is not.
+    let mut bond = lifecycle_bond();
+    bond.maturity = date!(2030 - 01 - 01);
+    let market = lifecycle_market(bond.issue_date, 150.0);
+    for expiry in [
+        date!(2029 - 12 - 29),
+        date!(2029 - 12 - 30),
+        date!(2029 - 12 - 31),
+    ] {
+        // USD 225 of coupons plus ten shares at USD 150.
+        bond.conversion.policy = ConversionPolicy::MandatoryOn(expiry);
+        let value = price_convertible_bond(&bond, &market, bond.issue_date)
+            .expect("mandatory conversion before maturity")
+            .amount();
+        assert!((value - 1_725.0).abs() < 1e-8, "{expiry}: {value}");
+    }
+
+    // USD 225 of coupons, a 105% put and 179 days of 30/360 accrued at 5%.
+    let expiry = date!(2029 - 12 - 30);
+    bond.conversion.policy = ConversionPolicy::Window {
+        start: bond.maturity,
+        end: bond.maturity,
+    };
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![],
+        puts: vec![CallPut {
+            start: expiry,
+            end: expiry,
+            price_pct_of_par: 105.0,
+            make_whole: None,
+        }],
+    });
+    let value = price_convertible_bond(
+        &bond,
+        &lifecycle_market(bond.issue_date, 1.0),
+        bond.issue_date,
+    )
+    .expect("put before maturity")
+    .amount();
+    assert!((value - 1_299.861_111_111_111).abs() < 1e-8, "{value}");
+}
+
+/// `lifecycle_bond` repaying `repaid` USD of principal on `date`.
+fn amortizing_lifecycle_bond(date: Date, repaid: i64, lag_days: i32) -> ConvertibleBond {
+    use crate::bond::CashflowSpec;
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+
+    let mut bond = with_tree_steps(&lifecycle_bond(), 365);
+    if let CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec {
+        coupon.schedule.payment_lag_days = lag_days;
+    }
+    bond.cashflow_spec = CashflowSpec::amortizing(
+        bond.cashflow_spec.clone(),
+        AmortizationSpec::CustomPrincipal {
+            items: vec![(date, Money::from((repaid, Currency::USD)))],
+        },
+    );
+    bond
+}
+
+#[test]
+fn convertible_split_coupon_is_earned_only_at_its_contractual_period_end() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use time::macros::date;
+
+    // The April repayment splits the January-July coupon into USD 12.5 and 5.
+    let mut bond = amortizing_lifecycle_bond(date!(2025 - 04 - 01), 600, 2);
+    let mid_period = date!(2025 - 05 - 01);
+    bond.conversion.policy = ConversionPolicy::MandatoryOn(mid_period);
+    // USD 600 repaid, then the other 40% of ten shares at USD 150.
+    let value = price_convertible_bond(
+        &bond,
+        &lifecycle_market(bond.issue_date, 150.0),
+        bond.issue_date,
+    )
+    .expect("conversion inside the coupon period")
+    .amount();
+    assert!((value - 1_200.0).abs() < 1e-8, "{value}");
+    assert!(
+        bond.dated_cashflows(&lifecycle_market(mid_period, 150.0), mid_period)
+            .expect("converted")
+            .is_empty()
+    );
+    let next_day = date!(2025 - 05 - 02);
+    assert_eq!(
+        price_convertible_bond(&bond, &lifecycle_market(next_day, 150.0), next_day)
+            .expect("nothing pending")
+            .amount(),
+        0.0
+    );
+
+    let period_end = date!(2025 - 07 - 01);
+    let payment = date!(2025 - 07 - 03);
+    bond.conversion.policy = ConversionPolicy::MandatoryOn(period_end);
+    let retained: Vec<_> = bond
+        .dated_cashflows(&lifecycle_market(period_end, 150.0), period_end)
+        .expect("earned coupon")
+        .into_iter()
+        .map(|(date, amount)| (date, amount.amount()))
+        .collect();
+    assert_eq!(retained, [(payment, 5.0), (payment, 12.5)]);
+}
+
+#[test]
+fn convertible_make_whole_keeps_principal_due_during_a_coupon_payment_lag() {
+    use crate::bond::{CallPut, CallPutSchedule, MakeWholeSpec};
+    use time::macros::date;
+
+    let call = date!(2025 - 07 - 01);
+    // Zero rates: USD 25 earned, USD 500 due July 2, USD 500 at maturity and
+    // the second coupon, one 30/360 day on USD 1,000 and 179 on USD 500 at 5%.
+    // A coupon payment lag changes none of these amounts.
+    for lag_days in [0, 2] {
+        let mut bond = amortizing_lifecycle_bond(date!(2025 - 07 - 02), 500, lag_days);
+        bond.conversion.policy = ConversionPolicy::Window {
+            start: bond.maturity,
+            end: bond.maturity,
+        };
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: call,
+                end: call,
+                price_pct_of_par: 50.0,
+                make_whole: Some(MakeWholeSpec {
+                    reference_curve_id: "USD-OIS".into(),
+                    spread_bp: 0.0,
+                }),
+            }],
+            puts: vec![],
+        });
+        let value = price_convertible_bond(
+            &bond,
+            &lifecycle_market(bond.issue_date, 1.0),
+            bond.issue_date,
+        )
+        .expect("make-whole call")
+        .amount();
+        assert!(
+            (value - 1_037.569_444_444_444).abs() < 1e-8,
+            "lag={lag_days}: {value}"
+        );
+    }
+}
+
+#[test]
+fn convertible_rejects_a_negative_share_price() {
+    let bond = create_test_bond();
+    let negative = Money::from((-150_i64, Currency::USD));
+    for scalar in [
+        MarketScalar::unitless(-150.0).expect("scalar"),
+        MarketScalar::price(negative),
+    ] {
+        let market = create_test_market_context().insert_price("AAPL", scalar);
+        let error =
+            price_convertible_bond(&bond, &market, bond.issue_date).expect_err("negative spot");
+        assert!(error.to_string().contains("nonnegative"), "{error}");
+    }
+}
+
+#[test]
+fn convertible_buyer_settling_at_or_after_maturity_receives_no_exercise_value() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use time::macros::date;
+
+    let mut bond = lifecycle_bond();
+    bond.settlement_days = Some(2);
+    // The seller holds ten shares at USD 150 and the final USD 25 coupon.
+    for as_of in [date!(2025 - 12 - 30), date!(2025 - 12 - 31)] {
+        let result = bond
+            .price_with_metrics(
+                &lifecycle_market(as_of, 150.0),
+                as_of,
+                &[MetricId::CleanPrice, MetricId::Accrued],
+                PricingOptions::default(),
+            )
+            .expect("settlement price");
+        assert!((result.value.amount() - 1_525.0).abs() < 1e-8, "{as_of}");
+        assert_eq!(result.measures["clean_price"], 0.0, "{as_of}");
+        assert_eq!(result.measures["accrued"], 0.0, "{as_of}");
+    }
+}
+
+#[test]
+fn convertible_jump_to_default_has_no_recovery_on_the_mandatory_date() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use time::macros::date;
+
+    let exercise = date!(2025 - 07 - 01);
+    let mut bond = lagged_coupon_bond();
+    bond.conversion.policy = ConversionPolicy::MandatoryOn(exercise);
+    let result = bond
+        .price_with_metrics(
+            &lagged_coupon_market(exercise, 150.0),
+            exercise,
+            &[MetricId::JumpToDefault],
+            PricingOptions::default(),
+        )
+        .expect("jump to default");
+    // Ten shares and a USD 25 coupon two days out at 5% hazard are lost.
+    let jump = result.measures["jump_to_default"];
+    assert!((jump + 1_524.993_151_623_108).abs() < 1e-8, "{jump}");
 }
 
 #[test]

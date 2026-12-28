@@ -734,26 +734,34 @@ impl ConvertibleBond {
     /// # Errors
     ///
     /// Returns `Error::CurrencyMismatch` when the price is quoted in a
-    /// currency other than the notional currency.
+    /// currency other than the notional currency and `Error::Validation` when
+    /// it is negative or not finite.
     pub(crate) fn spot_value(
         &self,
         scalar: &finstack_quant_core::market_data::scalars::MarketScalar,
     ) -> finstack_quant_core::Result<f64> {
-        if let Some(value) = scalar.get_unitless() {
-            return Ok(value);
-        }
-        if let Some(money) = scalar.get_price() {
-            if money.currency() == self.notional.currency() {
-                return Ok(money.amount());
+        let spot = if let Some(value) = scalar.get_unitless() {
+            value
+        } else if let Some(money) = scalar.get_price() {
+            if money.currency() != self.notional.currency() {
+                return Err(Error::CurrencyMismatch {
+                    expected: self.notional.currency(),
+                    actual: money.currency(),
+                });
             }
-            return Err(Error::CurrencyMismatch {
-                expected: self.notional.currency(),
-                actual: money.currency(),
-            });
+            money.amount()
+        } else {
+            return Err(Error::Validation(
+                "Unsupported market scalar variant".into(),
+            ));
+        };
+        if !spot.is_finite() || spot < 0.0 {
+            return Err(Error::Validation(format!(
+                "convertible share price '{}' must be finite and nonnegative, got {spot}",
+                self.spot_id.as_str()
+            )));
         }
-        Err(Error::Validation(
-            "Unsupported market scalar variant".into(),
-        ))
+        Ok(spot)
     }
 
     /// Calculate policy-specific equity conversion value divided by notional.

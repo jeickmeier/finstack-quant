@@ -17,6 +17,29 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Convertible bonds: coupons, exercise dates and settlement
+
+These change prices, risk and reported cashflows.
+
+- **Earned coupons survive conversion.** Converting keeps every cash coupon
+  whose contractual period ended on or before exercise, at its payment-date
+  value, on both lattices. A coupon split by amortization or a rate reset is
+  earned only when the whole period ends.
+- **Exercise and coupon order.** A right that expires before a coupon date no
+  longer collects that coupon when both round to one tree step. Rights ending
+  just before maturity price on the default grid. A grid too coarse to keep the
+  order fails with a message to increase `tree_steps`.
+- **Call and put risk.** A binding cash exit is applied before the conversion
+  boundary is smoothed, which removes spurious DV01 from debt already
+  extinguished. 11 regression values were repriced.
+- **Make-whole calls** count principal due while an earlier coupon is still in
+  its payment lag.
+- **Settlement.** Clean price and accrued exclude claims already delivered to
+  the seller. A buyer settling on or after maturity or mandatory conversion
+  receives only cash still unpaid.
+- **`jump_to_default`** recovers no principal on the mandatory conversion date.
+- **Negative share prices** are a validation error.
+
 ### Factor schemas belong to the factor crate (breaking)
 
 - **Location:** the 14 factor-model and risk JSON schemas live in

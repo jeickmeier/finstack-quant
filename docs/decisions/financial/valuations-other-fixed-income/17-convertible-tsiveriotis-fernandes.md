@@ -59,19 +59,23 @@ issuer default or stock-dependent credit spreads.
 ### Coupon entitlement and settlement
 
 The contract retains cash coupons for periods completed **on or before**
-exercise. A payment already made is not due again. A future period does not
+exercise. A coupon split by amortization or a rate reset completes with its
+whole contractual period, not with each slice. A payment already made is not due again. A future period does not
 survive conversion. The [date mapper](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs)
 books each coupon outside the choice at the earlier of payment and accrual
 end, no earlier than the valuation cut. It adds the coupon once to both `V`
 and `B`, preserving the actual payment-date PV with the ratio of dated cash
 discount factors. This also covers weekend rolls and payment after maturity.
 Exclude that payment from cash-exit accrued and make-whole amounts through
-the lag; new-period accrual can still be payable on a cash exit.
+the lag; new-period accrual can still be payable on a cash exit. Principal
+due during the lag stays in the make-whole amount until its own step.
 
 On a nearest-step grid, a future coupon cannot vest at the root or at an
 earlier mandatory date or conversion, call or put expiry. Move it to the
 next step and keep same-date and later rights no earlier than that step.
-If there is no later step, fail validation and require more `tree_steps`.
+No step follows maturity: when the expiry itself rounds there, move it and
+earlier events back one step and accrue a cash exit to the expiry date. If
+neither side has a free step, fail validation and require more `tree_steps`.
 This preserves the ordering, not exact timing of every event.
 
 The [pricing and settlement paths](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs)
@@ -83,6 +87,8 @@ coupons. Reject a future exercise record. Value pending shares prepaid at
 dividend carry and cash to delivery; do not recover the former principal.
 Accrued stops when the claim replaces the debt. A later settlement transfers
 only undelivered claims and uses risk-free financing from the original cut.
+Settlement on or after the mandatory date or maturity transfers only cash
+still unpaid. From the mandatory date no principal is recoverable.
 
 ### Risk and quote contract
 

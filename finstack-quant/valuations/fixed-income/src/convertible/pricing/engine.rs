@@ -513,13 +513,18 @@ fn resolved_value(
     )?))
 }
 
+/// End of the contractual coupon period behind `flow`. Amortization and rate
+/// resets split one coupon into slices, none of which is earned before it.
+pub(super) fn coupon_period_end(flow: &CashFlow) -> Option<Date> {
+    flow.get_accrual()
+        .as_ref()
+        .map(|slice| slice.get_coupon_period().unwrap_or(slice).get_end())
+}
+
 pub(crate) fn earned_coupon(flow: &CashFlow, exercise: Date) -> bool {
     flow.get_kind().is_cash_settlement()
         && !flow.get_kind().is_principal_like()
-        && flow
-            .get_accrual()
-            .as_ref()
-            .is_some_and(|period| period.get_end() <= exercise)
+        && coupon_period_end(flow).is_some_and(|end| end <= exercise)
 }
 
 /// Value at the original cut of cash still unpaid after mandatory delivery
@@ -561,7 +566,7 @@ fn pending_cash_value(
 /// default, after the events dated `as_of`:
 /// - a recorded exercise awaiting delivery: its `recovery_basis`; zero once
 ///   delivered;
-/// - a contract past maturity: its pending principal redemptions; zero after
+/// - a contract past maturity: its pending principal redemptions; zero from
 ///   a mandatory conversion date, whose remaining coupons carry no recovery;
 /// - otherwise the outstanding principal, including capitalized PIK and net of
 ///   prior amortization.
@@ -577,7 +582,7 @@ pub(crate) fn recoverable_principal(
             claim.recovery_basis.amount()
         });
     }
-    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date < as_of) {
+    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date <= as_of) {
         return Ok(0.0);
     }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
@@ -1098,9 +1103,8 @@ pub(crate) fn settlement_dirty_price(
     if claim.is_some() {
         return Ok(present_value / financing);
     }
-    if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date <= settle)
-        || as_of > bond.maturity
-    {
+    // Every exercise is delivered to the seller once the contract has ended.
+    if mandatory_conversion_date(&bond.conversion.policy).unwrap_or(bond.maturity) <= settle {
         return Ok(pending_cash_value(bond, market, as_of, settle, model)? / financing);
     }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
