@@ -339,8 +339,9 @@ every correctly resolved trade:
 
 Two other candidate invariants fail for live paths, so neither is checked:
 
-- the accrual start is a quarterly roll — the CDS option's spot underlying
-  accrues from the day after a roll;
+- the accrual start is a quarterly roll — a clean standard trade accrues
+  from the business-day-adjusted roll, and a bespoke trade from its stated
+  start;
 - the upfront settles on or after the accrual start — a forward-starting
   index trade pays its upfront first.
 
@@ -348,11 +349,16 @@ Two other candidate invariants fail for live paths, so neither is checked:
 take explicit start and end dates. The resolver is Rust-only, because no
 host exposes a composed CDS date helper.
 
-Three date derivations remain outside the resolver:
-
-- the CDS option's spot underlying start;
-- the tranche's pricing-time start fallback;
-- the bespoke tranche builder's stated start (the regional spot date).
+On 2026-12-28 the CDS option's spot underlying start moved onto the
+resolver: without a stated `underlying_start_date`, the synthetic
+underlying accrues from the standard clean accrual start of a CDS traded on
+the valuation date (the adjusted quarterly roll on or before step-in), not
+the day after the unadjusted roll. A 2025-01-01 valuation now accrues from
+2024-12-20 instead of 2024-12-21. Two derivations stay outside the resolver
+by design: the tranche's pricing-time start fallback is the unadjusted roll
+on or before the valuation date, which is the resolver's dirty-convention
+rule, and the bespoke tranche builder's start is a stated date (the regional
+spot date).
 
 ### Limitations, failure and fallback
 

@@ -33,6 +33,11 @@
 - **CDS dates (Rust):** `CdsDateRegime::resolve` returns `CdsContractDates`
   (accrual start, protection start, upfront settlement, maturity and the
   default-payment lag). Calibration builds its CDS quotes through it.
+- **CDS options:** without an `underlying_start_date`, the spot underlying
+  accrues from the standard accrual start (the business-day-adjusted
+  quarterly roll on or before step-in) instead of the day after the
+  unadjusted roll. A 2025-01-01 valuation now accrues from 2024-12-20, not
+  2024-12-21, which moves option values by one day of premium accrual.
 - **Structured credit:** every month count uses the record 007 completed-month
   count. Pool seasoning returns an error for a reversed or invalid date range
   instead of reporting 0 months.

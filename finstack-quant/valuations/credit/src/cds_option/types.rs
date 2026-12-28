@@ -506,14 +506,15 @@ impl CdsOption {
     /// Effective accrual-start date for the synthetic underlying CDS. When
     /// the user specifies `underlying_start_date` explicitly we honour
     /// it (e.g. Bloomberg CDSW screen value). Otherwise the typed protection
-    /// convention selects either standard spot-protection accrual from the
-    /// prior CDS roll relative to valuation date, or forward accrual from
-    /// legal option expiry.
+    /// convention selects either the standard spot accrual start that
+    /// [`crate::CdsDateRegime::resolve`] gives a clean CDS traded on `as_of`
+    /// (the adjusted quarterly roll on or before step-in), or forward accrual
+    /// from legal option expiry.
     ///
     /// # Errors
     ///
-    /// Returns an error when the prior CDS roll before `as_of` is outside the
-    /// date range.
+    /// Returns an error when the underlying convention or its calendar is
+    /// unknown, or a resolved date is outside the supported range.
     pub(crate) fn effective_underlying_effective_date(
         &self,
         as_of: Date,
@@ -523,13 +524,21 @@ impl CdsOption {
         }
         match self.protection_start_convention {
             ProtectionStartConvention::Spot => {
-                // Quarterly CDS roll (20 Mar/Jun/Sep/Dec) on or before `as_of`.
-                let roll = if finstack_quant_core::dates::is_cds_date(as_of) {
-                    as_of
-                } else {
-                    finstack_quant_core::dates::prev_cds_date(as_of)?
-                };
-                Ok(roll.saturating_add(time::Duration::days(1)).min(as_of))
+                let spec = crate::cds::CreditDefaultSwap::market_conventions(
+                    self.underlying_convention,
+                    self.notional.currency(),
+                )?;
+                let dates = crate::CdsDateRegime::Standard.resolve(&crate::cds::CdsDateTerms {
+                    trade_date: as_of,
+                    maturity: crate::cds::CdsMaturity::Date(self.underlying_maturity),
+                    accrual_start: None,
+                    calendar_id: &spec.calendar_id,
+                    business_day_convention: spec.business_day_convention,
+                    settlement_days: spec.settlement_days,
+                    valuation_convention:
+                        finstack_quant_valuations_core::market::conventions::CdsValuationConvention::BloombergCdswClean,
+                })?;
+                Ok(dates.accrual_start)
             }
             ProtectionStartConvention::Forward => Ok(self.expiry),
         }
@@ -644,13 +653,14 @@ mod tests {
         option.validate().expect("valid option invariants");
 
         let as_of = date!(2026 - 05 - 02);
-        // No explicit underlying_start_date → default Spot convention uses
-        // the standard prior CDS roll relative to valuation date.
+        // No explicit underlying_start_date → the default Spot convention
+        // accrues from the quarterly roll on or before step-in: Friday
+        // 2026-03-20, a business day, so no adjustment applies.
         assert_eq!(
             option
                 .effective_underlying_effective_date(as_of)
                 .expect("prior roll"),
-            date!(2026 - 03 - 21)
+            date!(2026 - 03 - 20)
         );
     }
 

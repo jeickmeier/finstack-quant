@@ -543,10 +543,11 @@ fn daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
     // Keep the last-day option close enough to par for observable time decay.
+    // The underlying accrues from the 2024-12-20 roll (standard spot start).
     let mut contract = option(as_of, OptionType::Call, 118, 0.3);
     for (expiry, expected) in [
         (date!(2026 - 01 - 01), -66.549_906_190_950_42),
-        (date!(2025 - 01 - 02), -1_879.213_110_076_707_4),
+        (date!(2025 - 01 - 02), -1_878.505_340_855_131_6),
     ] {
         contract.expiry = expiry;
         let actual = contract
@@ -624,9 +625,10 @@ fn theta_components_stop_at_cash_expiry() {
         .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
         .expect("cash option at expiry needs no volatility quote");
     let exercised = option.value(&market, as_of).expect("cash exercise");
-    // Deterministic exercise, including the January 6 accrued-premium rebate.
-    assert!((exercised.amount() - 83_889.954_998_452_45).abs() < THETA_TOLERANCE);
-    assert!((result.value.amount() - 83_889.954_998_452_45).abs() < THETA_TOLERANCE);
+    // Deterministic exercise, including the January 6 accrued-premium rebate
+    // on an underlying accruing from the 2024-12-20 roll.
+    assert!((exercised.amount() - 83_891.612_652_586_8).abs() < THETA_TOLERANCE);
+    assert!((result.value.amount() - 83_891.612_652_586_8).abs() < THETA_TOLERANCE);
     for id in ids {
         assert_eq!(result.metric(id), Some(0.0));
     }

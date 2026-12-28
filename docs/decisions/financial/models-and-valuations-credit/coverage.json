@@ -1111,7 +1111,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-16"
       ],
       "reason": "Option financial invariants, factor/loss consistency, dates, coupon default and direct risk entry points.",
-      "sha256": "1fd1f2ca1cbcefdc7dd2f081f9b083babf8b3c289ea227fbde904574b4e56993"
+      "sha256": "9656ee3eb93cfd633073fc53e570ecfbd02af77526605f8d46140941e47f9f1c"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/metrics/cs01.rs",
