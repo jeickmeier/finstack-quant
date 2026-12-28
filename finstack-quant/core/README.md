@@ -311,6 +311,9 @@ data files, so editing the CSV alone changes nothing:
 `currency_generated.rs` is `include!`d from `src/currency.rs`. `cny_generated.rs`
 and `festivals_generated.rs` are `include!`d from `src/dates/calendar/algo.rs`.
 `sifma_settlements_generated.rs` is `include!`d from `src/dates/imm.rs`.
+`data/sifma_settlements.provenance.json` pins the SIFMA workbook the CSV is
+transcribed from (URL, edition, retrieval date, SHA-256) and each class's
+maintained month range.
 Regenerate currency, Chinese New Year, festival and equinox tables with
 `uv run --no-project python finstack-quant/core/build/generate_reference_data.py`
 (add `--check` to verify); `mise run gen-write` and `mise run gen-check` include

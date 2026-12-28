@@ -1,8 +1,8 @@
 # CORE-CONVENTIONS-010: Published TBA settlement dates and explicit class selection
 
 - Decision status: **Accepted — complete published-settlement package, 2026-11-07**.
-- Implementation status: **Partly reconciled 2026-11-08**: items 1, 2, 4, 6, 7, 10 (fixed-date tests) and 11 landed, and TBA/dollar-roll require an explicit class (12, per owner resolution O2); items 8 and 9 (data pin and admission) remain. Scoped to SIFMA functions in `dates/imm.rs` and `generated/sifma_settlements_generated.rs`.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation, source-date spot-checks and independent CSV/search/calendar examples passed; production Rust/host tests and full source-table qualification were not executed for this review.
+- Implementation status: **Partly reconciled 2026-11-08**: items 1, 2, 4, 6, 7, 10 (fixed-date tests) and 11 landed, and TBA/dollar-roll require an explicit class (12, per owner resolution O2); item 8 (data pin) landed 2026-12-28 with `data/sifma_settlements.provenance.json`; item 9's canonical Date-domain admission in the generator remains. Scoped to SIFMA functions in `dates/imm.rs` and `generated/sifma_settlements_generated.rs`.
+- Validation status: **Independently qualified 2026-12-28** for source-row extraction, per-class gaps, equality, month-end bypass, date extremes and frozen-edition replay: 192 published Settlement cells of the pinned SIFMA workbook (108 maintained, 84 unmaintained) and 565 strict-next and lookup cases. Generator Date-domain admission and product consumers remain open. See [independent qualification](#independent-qualification-2026-12-28).
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -193,7 +193,7 @@ The former business-day-index estimator `estimated_sifma_settlement_date` was re
 
 ## Observed limitations, failure and alternatives
 
-Exact local data coverage is finite and includes unmaintained class cells in 2025; there are no maintained cells after 2027. The source/generator describes blank cells as unpublished without an attached edition/coverage record proving that status. Calling `next_sifma_settlement` does not select a class from an instrument; the caller supplies it. The accepted package removes estimation/default/classification paths rather than adding a richer generic mapping or projection framework.
+Exact local data coverage is finite and includes unmaintained class cells in 2025; there are no maintained cells after 2027. Since 2026-12-28, `data/sifma_settlements.provenance.json` records the source edition and each class's maintained month range; the pinned edition also publishes the blank 2025 Class B/C/D cells and all of 2024, which are not maintained. Calling `next_sifma_settlement` does not select a class from an instrument; the caller supplies it. The accepted package removes estimation/default/classification paths rather than adding a richer generic mapping or projection framework.
 
 ## Evidence
 
@@ -206,6 +206,32 @@ matched all four maintained Settlement cells to the official page. Independent
 CSV coverage, required-cell/search and calendar-arithmetic examples passed.
 These checks did not refresh maintained/generated data, establish the historical
 source edition for every cell or qualify every published class/month.
+
+## Independent qualification, 2026-12-28
+
+The [SIFMA runner](../../../../finstack-quant/core/tests/golden/sifma_reference_tests.rs) calls `sifma_settlement_date` and `next_sifma_settlement` on every case of two fixtures. A `not_found` expectation requires `InputError::NotFound` naming the month; a `validation` expectation requires `Error::Validation`. No expected date is computed in Rust.
+
+- **Source and pin (#8).** SIFMA's workbook [`SIFMASettlementDatesCalendar-2026-2027.xlsx`](https://www.sifma.org/wp-content/uploads/2024/08/SIFMASettlementDatesCalendar-2026-2027.xlsx), linked from the [source page](https://www.sifma.org/resources/general/mbs-notification-and-settlement-dates), workbook modified 2026-01-29, retrieved 2026-12-28, SHA-256 `17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702`. Its sheet "2024 onward readable format" publishes a Notification and a Settlement row for every month from 2024-01 to 2027-12, for all four classes. [`sifma_settlements.provenance.json`](../../../../finstack-quant/core/data/sifma_settlements.provenance.json), beside the CSV, records this pin, the Settlement-row extraction and each class's maintained range: Class A 2025-01 to 2027-12, Classes B, C and D 2026-01 to 2027-12, without gaps.
+- [`sifma_settlement_source.json`](../../../../finstack-quant/core/tests/golden/data/sifma_settlement_source.json), 48 months, transcribed by [`extract_sifma_settlements.py`](../../../../finstack-quant/core/tests/golden/extract_sifma_settlements.py), which refuses any other file hash.
+- [`sifma_settlement_search.json`](../../../../finstack-quant/core/tests/golden/data/sifma_settlement_search.json), 565 cases, from the [cited-formula script](../../../../scripts/golden/academic/sifma_settlement_reference.py), which applies #2, #4 and #11 to the transcription and the declared coverage and pins both inputs by SHA-256.
+
+All cases pass against unchanged production code and data; nothing was excluded.
+
+Qualified for this record:
+
+- **Source-row extraction (#3, #9).** The extractor requires the sheet's exact header, Notification and Settlement rows in pairs under one month label, a date in every class cell inside the labelled month, and each month once in calendar order. It reads the irregular "June2027" label and records SIFMA's note on the November 2025 Notification row. All 108 maintained cells equal the source's Settlement row, so the CSV did not take a Notification date: January 2026 Class B returns January 20, not the January 15 notification.
+- **Frozen-edition replay (#2, #5, #8).** Each of the 192 published Settlement cells is looked up. The 108 cells inside the declared coverage return the published date unchanged. The 84 published but unmaintained cells (all of 2024 and the 2025 Class B, C and D cells) are `NotFound` errors and are not inferred from another class. The runner also checks that the provenance record and the transcription pin the same edition.
+- **Equality and strict search (#4).** For each maintained class and month, the searches from the first of the month, the day before, the day of and the day after the settlement and the month's last day. Equality advances to the following month's cell, including across year ends.
+- **Gaps (#4, #5).** In the month before each class's coverage, a mid-month search needs the unmaintained current cell and fails, while a month-end search bypasses it and returns the first maintained settlement (2025-12-31 Class B returns 2026-01-20). A search after December 2027's settlement and a lookup of January 2028 fail, without skipping to a later row.
+- **Month-end bypass (#4).** On every maintained month's last day, including 28 February, the current cell is not consulted.
+- **Date extremes (#4, #11).** `Date::MAX` fails with a validation error without a lookup. 9999-12-30, `Date::MIN` and the transition from -0001-12-31 into year 0 fail with `NotFound` for the required month. Lookups in years 9999 and -9999 are `NotFound`; years 10000 and -10000 are rejected with a validation error before coverage.
+
+Remains open:
+
+- **Generator admission (#9).** `build/generate_reference_data.py` still validates years with Python's calendar rather than the canonical -9999..9999 Date domain. The cross-check against the pinned Settlement rows runs in the Rust replay above, not in the generator.
+- **Data refresh (#10).** Whether to maintain the published 2024 cells and the 2025 Class B, C and D cells is a reviewed refresh decision for the reference-data maintainers; it would change the boundary examples above.
+- **Consumers (#12).** TBA and dollar-roll class selection and settlement are qualified by their product owners.
+- **Prior editions.** Only the current workbook is pinned; historical information-cutoff workflows need the edition available at their as-of date.
 
 ## Follow-up tracking
 

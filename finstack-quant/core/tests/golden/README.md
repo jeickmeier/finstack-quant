@@ -23,6 +23,8 @@ golden/
 ├── money_decimal_tests.rs
 ├── roll_date_reference_tests.rs
 ├── schedule_reference_tests.rs
+├── extract_sifma_settlements.py
+├── sifma_reference_tests.rs
 ├── variance_tests.rs
 └── data/
     ├── business_day_quantlib.json 214 cases
@@ -37,6 +39,8 @@ golden/
     ├── roll_date_formula.json      56 cases
     ├── schedule_quantlib.json      47 cases
     ├── schedule_formula.json       68 cases
+    ├── sifma_settlement_source.json 48 months
+    ├── sifma_settlement_search.json 565 cases
     └── realized_variance.json       4 cases
 ```
 
@@ -293,6 +297,27 @@ ratios, explicit rounding in every mode, resolved-rate conversion and value
 equality. `money_decimal_tests.rs` calls the public Rust operations; Decimal
 results must match exactly, `amount()` views bit for bit and ratios within
 `1.5 * f64::EPSILON` relative.
+
+### SIFMA settlement dates — `sifma_settlement_source.json`, `sifma_settlement_search.json`
+
+Published TBA settlement dates, driven by `sifma_reference_tests.rs` through
+`sifma_settlement_date` and `next_sifma_settlement`.
+
+`sifma_settlement_source.json` (48 months, 2024-01 to 2027-12) is transcribed
+with
+`uv run --no-sync --with openpyxl==3.1.5 python finstack-quant/core/tests/golden/extract_sifma_settlements.py`
+from SIFMA's "MBS Notification and Settlement Dates" workbook, pinned by URL,
+retrieval date and SHA-256. It keeps both the Notification and the Settlement
+row of every month. Every Settlement cell inside the class coverage declared in
+`core/data/sifma_settlements.provenance.json` must be returned unchanged; every
+other published cell must be a not-found error.
+
+`sifma_settlement_search.json` (565 cases) is regenerated with
+`uv run --no-sync python scripts/golden/academic/sifma_settlement_reference.py --write`
+from the transcription, the declared coverage and the strict-next rule of
+CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
+around each settlement, equality and the month end, the month before each
+class's coverage, and lookups and searches at the -9999..9999 year limits.
 
 ### `realized_variance.json` — 4 cases
 

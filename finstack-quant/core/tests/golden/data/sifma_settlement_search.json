@@ -1,0 +1,5709 @@
+{
+  "meta": {
+    "description": "Strict-next SIFMA settlement search and exact-lookup limits (CORE-CONVENTIONS-010 #2, #4, #11)",
+    "generator": "scripts/golden/academic/sifma_settlement_reference.py",
+    "inputs": {
+      "finstack-quant/core/tests/golden/data/sifma_settlement_source.json": "12af5e395f8c0fd2c946bec83f1181fb34cb6bf314e4dda7319954ed9c44d45b",
+      "finstack-quant/core/data/sifma_settlements.provenance.json": "859dffb7c84e625e71f10f47436394a208e1d45348b6a8e5d38c9ac610cb4110"
+    },
+    "source_sha256": "17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702"
+  },
+  "cases": [
+    {
+      "id": "next_a_2025_01_first",
+      "description": "Class A strict next from the first of the month, 2025-01",
+      "operation": "next",
+      "date": "2025-01-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-01-14"
+      }
+    },
+    {
+      "id": "next_a_2025_01_before",
+      "description": "Class A strict next from the day before the settlement, 2025-01",
+      "operation": "next",
+      "date": "2025-01-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-01-14"
+      }
+    },
+    {
+      "id": "next_a_2025_01_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-01",
+      "operation": "next",
+      "date": "2025-01-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-02-13"
+      }
+    },
+    {
+      "id": "next_a_2025_01_after",
+      "description": "Class A strict next from the day after the settlement, 2025-01",
+      "operation": "next",
+      "date": "2025-01-15",
+      "class": "a",
+      "expected": {
+        "date": "2025-02-13"
+      }
+    },
+    {
+      "id": "next_a_2025_01_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-01",
+      "operation": "next",
+      "date": "2025-01-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-02-13"
+      }
+    },
+    {
+      "id": "next_a_2025_02_first",
+      "description": "Class A strict next from the first of the month, 2025-02",
+      "operation": "next",
+      "date": "2025-02-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-02-13"
+      }
+    },
+    {
+      "id": "next_a_2025_02_before",
+      "description": "Class A strict next from the day before the settlement, 2025-02",
+      "operation": "next",
+      "date": "2025-02-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-02-13"
+      }
+    },
+    {
+      "id": "next_a_2025_02_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-02",
+      "operation": "next",
+      "date": "2025-02-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-03-13"
+      }
+    },
+    {
+      "id": "next_a_2025_02_after",
+      "description": "Class A strict next from the day after the settlement, 2025-02",
+      "operation": "next",
+      "date": "2025-02-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-03-13"
+      }
+    },
+    {
+      "id": "next_a_2025_02_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-02",
+      "operation": "next",
+      "date": "2025-02-28",
+      "class": "a",
+      "expected": {
+        "date": "2025-03-13"
+      }
+    },
+    {
+      "id": "next_a_2025_03_first",
+      "description": "Class A strict next from the first of the month, 2025-03",
+      "operation": "next",
+      "date": "2025-03-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-03-13"
+      }
+    },
+    {
+      "id": "next_a_2025_03_before",
+      "description": "Class A strict next from the day before the settlement, 2025-03",
+      "operation": "next",
+      "date": "2025-03-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-03-13"
+      }
+    },
+    {
+      "id": "next_a_2025_03_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-03",
+      "operation": "next",
+      "date": "2025-03-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-04-14"
+      }
+    },
+    {
+      "id": "next_a_2025_03_after",
+      "description": "Class A strict next from the day after the settlement, 2025-03",
+      "operation": "next",
+      "date": "2025-03-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-04-14"
+      }
+    },
+    {
+      "id": "next_a_2025_03_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-03",
+      "operation": "next",
+      "date": "2025-03-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-04-14"
+      }
+    },
+    {
+      "id": "next_a_2025_04_first",
+      "description": "Class A strict next from the first of the month, 2025-04",
+      "operation": "next",
+      "date": "2025-04-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-04-14"
+      }
+    },
+    {
+      "id": "next_a_2025_04_before",
+      "description": "Class A strict next from the day before the settlement, 2025-04",
+      "operation": "next",
+      "date": "2025-04-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-04-14"
+      }
+    },
+    {
+      "id": "next_a_2025_04_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-04",
+      "operation": "next",
+      "date": "2025-04-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-05-13"
+      }
+    },
+    {
+      "id": "next_a_2025_04_after",
+      "description": "Class A strict next from the day after the settlement, 2025-04",
+      "operation": "next",
+      "date": "2025-04-15",
+      "class": "a",
+      "expected": {
+        "date": "2025-05-13"
+      }
+    },
+    {
+      "id": "next_a_2025_04_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-04",
+      "operation": "next",
+      "date": "2025-04-30",
+      "class": "a",
+      "expected": {
+        "date": "2025-05-13"
+      }
+    },
+    {
+      "id": "next_a_2025_05_first",
+      "description": "Class A strict next from the first of the month, 2025-05",
+      "operation": "next",
+      "date": "2025-05-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-05-13"
+      }
+    },
+    {
+      "id": "next_a_2025_05_before",
+      "description": "Class A strict next from the day before the settlement, 2025-05",
+      "operation": "next",
+      "date": "2025-05-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-05-13"
+      }
+    },
+    {
+      "id": "next_a_2025_05_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-05",
+      "operation": "next",
+      "date": "2025-05-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-06-12"
+      }
+    },
+    {
+      "id": "next_a_2025_05_after",
+      "description": "Class A strict next from the day after the settlement, 2025-05",
+      "operation": "next",
+      "date": "2025-05-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-06-12"
+      }
+    },
+    {
+      "id": "next_a_2025_05_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-05",
+      "operation": "next",
+      "date": "2025-05-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-06-12"
+      }
+    },
+    {
+      "id": "next_a_2025_06_first",
+      "description": "Class A strict next from the first of the month, 2025-06",
+      "operation": "next",
+      "date": "2025-06-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-06-12"
+      }
+    },
+    {
+      "id": "next_a_2025_06_before",
+      "description": "Class A strict next from the day before the settlement, 2025-06",
+      "operation": "next",
+      "date": "2025-06-11",
+      "class": "a",
+      "expected": {
+        "date": "2025-06-12"
+      }
+    },
+    {
+      "id": "next_a_2025_06_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-06",
+      "operation": "next",
+      "date": "2025-06-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-07-14"
+      }
+    },
+    {
+      "id": "next_a_2025_06_after",
+      "description": "Class A strict next from the day after the settlement, 2025-06",
+      "operation": "next",
+      "date": "2025-06-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-07-14"
+      }
+    },
+    {
+      "id": "next_a_2025_06_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-06",
+      "operation": "next",
+      "date": "2025-06-30",
+      "class": "a",
+      "expected": {
+        "date": "2025-07-14"
+      }
+    },
+    {
+      "id": "next_a_2025_07_first",
+      "description": "Class A strict next from the first of the month, 2025-07",
+      "operation": "next",
+      "date": "2025-07-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-07-14"
+      }
+    },
+    {
+      "id": "next_a_2025_07_before",
+      "description": "Class A strict next from the day before the settlement, 2025-07",
+      "operation": "next",
+      "date": "2025-07-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-07-14"
+      }
+    },
+    {
+      "id": "next_a_2025_07_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-07",
+      "operation": "next",
+      "date": "2025-07-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-08-13"
+      }
+    },
+    {
+      "id": "next_a_2025_07_after",
+      "description": "Class A strict next from the day after the settlement, 2025-07",
+      "operation": "next",
+      "date": "2025-07-15",
+      "class": "a",
+      "expected": {
+        "date": "2025-08-13"
+      }
+    },
+    {
+      "id": "next_a_2025_07_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-07",
+      "operation": "next",
+      "date": "2025-07-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-08-13"
+      }
+    },
+    {
+      "id": "next_a_2025_08_first",
+      "description": "Class A strict next from the first of the month, 2025-08",
+      "operation": "next",
+      "date": "2025-08-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-08-13"
+      }
+    },
+    {
+      "id": "next_a_2025_08_before",
+      "description": "Class A strict next from the day before the settlement, 2025-08",
+      "operation": "next",
+      "date": "2025-08-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-08-13"
+      }
+    },
+    {
+      "id": "next_a_2025_08_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-08",
+      "operation": "next",
+      "date": "2025-08-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-09-15"
+      }
+    },
+    {
+      "id": "next_a_2025_08_after",
+      "description": "Class A strict next from the day after the settlement, 2025-08",
+      "operation": "next",
+      "date": "2025-08-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-09-15"
+      }
+    },
+    {
+      "id": "next_a_2025_08_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-08",
+      "operation": "next",
+      "date": "2025-08-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-09-15"
+      }
+    },
+    {
+      "id": "next_a_2025_09_first",
+      "description": "Class A strict next from the first of the month, 2025-09",
+      "operation": "next",
+      "date": "2025-09-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-09-15"
+      }
+    },
+    {
+      "id": "next_a_2025_09_before",
+      "description": "Class A strict next from the day before the settlement, 2025-09",
+      "operation": "next",
+      "date": "2025-09-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-09-15"
+      }
+    },
+    {
+      "id": "next_a_2025_09_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-09",
+      "operation": "next",
+      "date": "2025-09-15",
+      "class": "a",
+      "expected": {
+        "date": "2025-10-14"
+      }
+    },
+    {
+      "id": "next_a_2025_09_after",
+      "description": "Class A strict next from the day after the settlement, 2025-09",
+      "operation": "next",
+      "date": "2025-09-16",
+      "class": "a",
+      "expected": {
+        "date": "2025-10-14"
+      }
+    },
+    {
+      "id": "next_a_2025_09_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-09",
+      "operation": "next",
+      "date": "2025-09-30",
+      "class": "a",
+      "expected": {
+        "date": "2025-10-14"
+      }
+    },
+    {
+      "id": "next_a_2025_10_first",
+      "description": "Class A strict next from the first of the month, 2025-10",
+      "operation": "next",
+      "date": "2025-10-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-10-14"
+      }
+    },
+    {
+      "id": "next_a_2025_10_before",
+      "description": "Class A strict next from the day before the settlement, 2025-10",
+      "operation": "next",
+      "date": "2025-10-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-10-14"
+      }
+    },
+    {
+      "id": "next_a_2025_10_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-10",
+      "operation": "next",
+      "date": "2025-10-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-11-13"
+      }
+    },
+    {
+      "id": "next_a_2025_10_after",
+      "description": "Class A strict next from the day after the settlement, 2025-10",
+      "operation": "next",
+      "date": "2025-10-15",
+      "class": "a",
+      "expected": {
+        "date": "2025-11-13"
+      }
+    },
+    {
+      "id": "next_a_2025_10_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-10",
+      "operation": "next",
+      "date": "2025-10-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-11-13"
+      }
+    },
+    {
+      "id": "next_a_2025_11_first",
+      "description": "Class A strict next from the first of the month, 2025-11",
+      "operation": "next",
+      "date": "2025-11-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-11-13"
+      }
+    },
+    {
+      "id": "next_a_2025_11_before",
+      "description": "Class A strict next from the day before the settlement, 2025-11",
+      "operation": "next",
+      "date": "2025-11-12",
+      "class": "a",
+      "expected": {
+        "date": "2025-11-13"
+      }
+    },
+    {
+      "id": "next_a_2025_11_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-11",
+      "operation": "next",
+      "date": "2025-11-13",
+      "class": "a",
+      "expected": {
+        "date": "2025-12-11"
+      }
+    },
+    {
+      "id": "next_a_2025_11_after",
+      "description": "Class A strict next from the day after the settlement, 2025-11",
+      "operation": "next",
+      "date": "2025-11-14",
+      "class": "a",
+      "expected": {
+        "date": "2025-12-11"
+      }
+    },
+    {
+      "id": "next_a_2025_11_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-11",
+      "operation": "next",
+      "date": "2025-11-30",
+      "class": "a",
+      "expected": {
+        "date": "2025-12-11"
+      }
+    },
+    {
+      "id": "next_a_2025_12_first",
+      "description": "Class A strict next from the first of the month, 2025-12",
+      "operation": "next",
+      "date": "2025-12-01",
+      "class": "a",
+      "expected": {
+        "date": "2025-12-11"
+      }
+    },
+    {
+      "id": "next_a_2025_12_before",
+      "description": "Class A strict next from the day before the settlement, 2025-12",
+      "operation": "next",
+      "date": "2025-12-10",
+      "class": "a",
+      "expected": {
+        "date": "2025-12-11"
+      }
+    },
+    {
+      "id": "next_a_2025_12_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2025-12",
+      "operation": "next",
+      "date": "2025-12-11",
+      "class": "a",
+      "expected": {
+        "date": "2026-01-14"
+      }
+    },
+    {
+      "id": "next_a_2025_12_after",
+      "description": "Class A strict next from the day after the settlement, 2025-12",
+      "operation": "next",
+      "date": "2025-12-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-01-14"
+      }
+    },
+    {
+      "id": "next_a_2025_12_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2025-12",
+      "operation": "next",
+      "date": "2025-12-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-01-14"
+      }
+    },
+    {
+      "id": "next_a_2026_01_first",
+      "description": "Class A strict next from the first of the month, 2026-01",
+      "operation": "next",
+      "date": "2026-01-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-01-14"
+      }
+    },
+    {
+      "id": "next_a_2026_01_before",
+      "description": "Class A strict next from the day before the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-01-14"
+      }
+    },
+    {
+      "id": "next_a_2026_01_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-01",
+      "operation": "next",
+      "date": "2026-01-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-02-12"
+      }
+    },
+    {
+      "id": "next_a_2026_01_after",
+      "description": "Class A strict next from the day after the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-15",
+      "class": "a",
+      "expected": {
+        "date": "2026-02-12"
+      }
+    },
+    {
+      "id": "next_a_2026_01_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-01",
+      "operation": "next",
+      "date": "2026-01-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-02-12"
+      }
+    },
+    {
+      "id": "next_a_2026_02_first",
+      "description": "Class A strict next from the first of the month, 2026-02",
+      "operation": "next",
+      "date": "2026-02-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-02-12"
+      }
+    },
+    {
+      "id": "next_a_2026_02_before",
+      "description": "Class A strict next from the day before the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-11",
+      "class": "a",
+      "expected": {
+        "date": "2026-02-12"
+      }
+    },
+    {
+      "id": "next_a_2026_02_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-02",
+      "operation": "next",
+      "date": "2026-02-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-03-12"
+      }
+    },
+    {
+      "id": "next_a_2026_02_after",
+      "description": "Class A strict next from the day after the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-03-12"
+      }
+    },
+    {
+      "id": "next_a_2026_02_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-02",
+      "operation": "next",
+      "date": "2026-02-28",
+      "class": "a",
+      "expected": {
+        "date": "2026-03-12"
+      }
+    },
+    {
+      "id": "next_a_2026_03_first",
+      "description": "Class A strict next from the first of the month, 2026-03",
+      "operation": "next",
+      "date": "2026-03-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-03-12"
+      }
+    },
+    {
+      "id": "next_a_2026_03_before",
+      "description": "Class A strict next from the day before the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-11",
+      "class": "a",
+      "expected": {
+        "date": "2026-03-12"
+      }
+    },
+    {
+      "id": "next_a_2026_03_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-03",
+      "operation": "next",
+      "date": "2026-03-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-04-13"
+      }
+    },
+    {
+      "id": "next_a_2026_03_after",
+      "description": "Class A strict next from the day after the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-04-13"
+      }
+    },
+    {
+      "id": "next_a_2026_03_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-03",
+      "operation": "next",
+      "date": "2026-03-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-04-13"
+      }
+    },
+    {
+      "id": "next_a_2026_04_first",
+      "description": "Class A strict next from the first of the month, 2026-04",
+      "operation": "next",
+      "date": "2026-04-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-04-13"
+      }
+    },
+    {
+      "id": "next_a_2026_04_before",
+      "description": "Class A strict next from the day before the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-04-13"
+      }
+    },
+    {
+      "id": "next_a_2026_04_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-04",
+      "operation": "next",
+      "date": "2026-04-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-05-13"
+      }
+    },
+    {
+      "id": "next_a_2026_04_after",
+      "description": "Class A strict next from the day after the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-05-13"
+      }
+    },
+    {
+      "id": "next_a_2026_04_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-04",
+      "operation": "next",
+      "date": "2026-04-30",
+      "class": "a",
+      "expected": {
+        "date": "2026-05-13"
+      }
+    },
+    {
+      "id": "next_a_2026_05_first",
+      "description": "Class A strict next from the first of the month, 2026-05",
+      "operation": "next",
+      "date": "2026-05-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-05-13"
+      }
+    },
+    {
+      "id": "next_a_2026_05_before",
+      "description": "Class A strict next from the day before the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-05-13"
+      }
+    },
+    {
+      "id": "next_a_2026_05_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-05",
+      "operation": "next",
+      "date": "2026-05-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-06-11"
+      }
+    },
+    {
+      "id": "next_a_2026_05_after",
+      "description": "Class A strict next from the day after the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-06-11"
+      }
+    },
+    {
+      "id": "next_a_2026_05_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-05",
+      "operation": "next",
+      "date": "2026-05-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-06-11"
+      }
+    },
+    {
+      "id": "next_a_2026_06_first",
+      "description": "Class A strict next from the first of the month, 2026-06",
+      "operation": "next",
+      "date": "2026-06-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-06-11"
+      }
+    },
+    {
+      "id": "next_a_2026_06_before",
+      "description": "Class A strict next from the day before the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-10",
+      "class": "a",
+      "expected": {
+        "date": "2026-06-11"
+      }
+    },
+    {
+      "id": "next_a_2026_06_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-06",
+      "operation": "next",
+      "date": "2026-06-11",
+      "class": "a",
+      "expected": {
+        "date": "2026-07-13"
+      }
+    },
+    {
+      "id": "next_a_2026_06_after",
+      "description": "Class A strict next from the day after the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-07-13"
+      }
+    },
+    {
+      "id": "next_a_2026_06_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-06",
+      "operation": "next",
+      "date": "2026-06-30",
+      "class": "a",
+      "expected": {
+        "date": "2026-07-13"
+      }
+    },
+    {
+      "id": "next_a_2026_07_first",
+      "description": "Class A strict next from the first of the month, 2026-07",
+      "operation": "next",
+      "date": "2026-07-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-07-13"
+      }
+    },
+    {
+      "id": "next_a_2026_07_before",
+      "description": "Class A strict next from the day before the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-07-13"
+      }
+    },
+    {
+      "id": "next_a_2026_07_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-07",
+      "operation": "next",
+      "date": "2026-07-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-08-13"
+      }
+    },
+    {
+      "id": "next_a_2026_07_after",
+      "description": "Class A strict next from the day after the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-08-13"
+      }
+    },
+    {
+      "id": "next_a_2026_07_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-07",
+      "operation": "next",
+      "date": "2026-07-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-08-13"
+      }
+    },
+    {
+      "id": "next_a_2026_08_first",
+      "description": "Class A strict next from the first of the month, 2026-08",
+      "operation": "next",
+      "date": "2026-08-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-08-13"
+      }
+    },
+    {
+      "id": "next_a_2026_08_before",
+      "description": "Class A strict next from the day before the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-08-13"
+      }
+    },
+    {
+      "id": "next_a_2026_08_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-08",
+      "operation": "next",
+      "date": "2026-08-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-09-14"
+      }
+    },
+    {
+      "id": "next_a_2026_08_after",
+      "description": "Class A strict next from the day after the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-09-14"
+      }
+    },
+    {
+      "id": "next_a_2026_08_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-08",
+      "operation": "next",
+      "date": "2026-08-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-09-14"
+      }
+    },
+    {
+      "id": "next_a_2026_09_first",
+      "description": "Class A strict next from the first of the month, 2026-09",
+      "operation": "next",
+      "date": "2026-09-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-09-14"
+      }
+    },
+    {
+      "id": "next_a_2026_09_before",
+      "description": "Class A strict next from the day before the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-09-14"
+      }
+    },
+    {
+      "id": "next_a_2026_09_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-09",
+      "operation": "next",
+      "date": "2026-09-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-10-13"
+      }
+    },
+    {
+      "id": "next_a_2026_09_after",
+      "description": "Class A strict next from the day after the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-15",
+      "class": "a",
+      "expected": {
+        "date": "2026-10-13"
+      }
+    },
+    {
+      "id": "next_a_2026_09_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-09",
+      "operation": "next",
+      "date": "2026-09-30",
+      "class": "a",
+      "expected": {
+        "date": "2026-10-13"
+      }
+    },
+    {
+      "id": "next_a_2026_10_first",
+      "description": "Class A strict next from the first of the month, 2026-10",
+      "operation": "next",
+      "date": "2026-10-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-10-13"
+      }
+    },
+    {
+      "id": "next_a_2026_10_before",
+      "description": "Class A strict next from the day before the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-10-13"
+      }
+    },
+    {
+      "id": "next_a_2026_10_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-10",
+      "operation": "next",
+      "date": "2026-10-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "next_a_2026_10_after",
+      "description": "Class A strict next from the day after the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-14",
+      "class": "a",
+      "expected": {
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "next_a_2026_10_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-10",
+      "operation": "next",
+      "date": "2026-10-31",
+      "class": "a",
+      "expected": {
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "next_a_2026_11_first",
+      "description": "Class A strict next from the first of the month, 2026-11",
+      "operation": "next",
+      "date": "2026-11-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "next_a_2026_11_before",
+      "description": "Class A strict next from the day before the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-11",
+      "class": "a",
+      "expected": {
+        "date": "2026-11-12"
+      }
+    },
+    {
+      "id": "next_a_2026_11_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-11",
+      "operation": "next",
+      "date": "2026-11-12",
+      "class": "a",
+      "expected": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "next_a_2026_11_after",
+      "description": "Class A strict next from the day after the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-13",
+      "class": "a",
+      "expected": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "next_a_2026_11_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-11",
+      "operation": "next",
+      "date": "2026-11-30",
+      "class": "a",
+      "expected": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "next_a_2026_12_first",
+      "description": "Class A strict next from the first of the month, 2026-12",
+      "operation": "next",
+      "date": "2026-12-01",
+      "class": "a",
+      "expected": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "next_a_2026_12_before",
+      "description": "Class A strict next from the day before the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-09",
+      "class": "a",
+      "expected": {
+        "date": "2026-12-10"
+      }
+    },
+    {
+      "id": "next_a_2026_12_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2026-12",
+      "operation": "next",
+      "date": "2026-12-10",
+      "class": "a",
+      "expected": {
+        "date": "2027-01-14"
+      }
+    },
+    {
+      "id": "next_a_2026_12_after",
+      "description": "Class A strict next from the day after the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-11",
+      "class": "a",
+      "expected": {
+        "date": "2027-01-14"
+      }
+    },
+    {
+      "id": "next_a_2026_12_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2026-12",
+      "operation": "next",
+      "date": "2026-12-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-01-14"
+      }
+    },
+    {
+      "id": "next_a_2027_01_first",
+      "description": "Class A strict next from the first of the month, 2027-01",
+      "operation": "next",
+      "date": "2027-01-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-01-14"
+      }
+    },
+    {
+      "id": "next_a_2027_01_before",
+      "description": "Class A strict next from the day before the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-01-14"
+      }
+    },
+    {
+      "id": "next_a_2027_01_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-01",
+      "operation": "next",
+      "date": "2027-01-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-02-11"
+      }
+    },
+    {
+      "id": "next_a_2027_01_after",
+      "description": "Class A strict next from the day after the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-02-11"
+      }
+    },
+    {
+      "id": "next_a_2027_01_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-01",
+      "operation": "next",
+      "date": "2027-01-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-02-11"
+      }
+    },
+    {
+      "id": "next_a_2027_02_first",
+      "description": "Class A strict next from the first of the month, 2027-02",
+      "operation": "next",
+      "date": "2027-02-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-02-11"
+      }
+    },
+    {
+      "id": "next_a_2027_02_before",
+      "description": "Class A strict next from the day before the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-10",
+      "class": "a",
+      "expected": {
+        "date": "2027-02-11"
+      }
+    },
+    {
+      "id": "next_a_2027_02_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-02",
+      "operation": "next",
+      "date": "2027-02-11",
+      "class": "a",
+      "expected": {
+        "date": "2027-03-11"
+      }
+    },
+    {
+      "id": "next_a_2027_02_after",
+      "description": "Class A strict next from the day after the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-03-11"
+      }
+    },
+    {
+      "id": "next_a_2027_02_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-02",
+      "operation": "next",
+      "date": "2027-02-28",
+      "class": "a",
+      "expected": {
+        "date": "2027-03-11"
+      }
+    },
+    {
+      "id": "next_a_2027_03_first",
+      "description": "Class A strict next from the first of the month, 2027-03",
+      "operation": "next",
+      "date": "2027-03-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-03-11"
+      }
+    },
+    {
+      "id": "next_a_2027_03_before",
+      "description": "Class A strict next from the day before the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-10",
+      "class": "a",
+      "expected": {
+        "date": "2027-03-11"
+      }
+    },
+    {
+      "id": "next_a_2027_03_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-03",
+      "operation": "next",
+      "date": "2027-03-11",
+      "class": "a",
+      "expected": {
+        "date": "2027-04-13"
+      }
+    },
+    {
+      "id": "next_a_2027_03_after",
+      "description": "Class A strict next from the day after the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-04-13"
+      }
+    },
+    {
+      "id": "next_a_2027_03_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-03",
+      "operation": "next",
+      "date": "2027-03-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-04-13"
+      }
+    },
+    {
+      "id": "next_a_2027_04_first",
+      "description": "Class A strict next from the first of the month, 2027-04",
+      "operation": "next",
+      "date": "2027-04-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-04-13"
+      }
+    },
+    {
+      "id": "next_a_2027_04_before",
+      "description": "Class A strict next from the day before the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-04-13"
+      }
+    },
+    {
+      "id": "next_a_2027_04_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-04",
+      "operation": "next",
+      "date": "2027-04-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-05-13"
+      }
+    },
+    {
+      "id": "next_a_2027_04_after",
+      "description": "Class A strict next from the day after the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-05-13"
+      }
+    },
+    {
+      "id": "next_a_2027_04_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-04",
+      "operation": "next",
+      "date": "2027-04-30",
+      "class": "a",
+      "expected": {
+        "date": "2027-05-13"
+      }
+    },
+    {
+      "id": "next_a_2027_05_first",
+      "description": "Class A strict next from the first of the month, 2027-05",
+      "operation": "next",
+      "date": "2027-05-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-05-13"
+      }
+    },
+    {
+      "id": "next_a_2027_05_before",
+      "description": "Class A strict next from the day before the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-05-13"
+      }
+    },
+    {
+      "id": "next_a_2027_05_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-05",
+      "operation": "next",
+      "date": "2027-05-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-06-14"
+      }
+    },
+    {
+      "id": "next_a_2027_05_after",
+      "description": "Class A strict next from the day after the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-06-14"
+      }
+    },
+    {
+      "id": "next_a_2027_05_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-05",
+      "operation": "next",
+      "date": "2027-05-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-06-14"
+      }
+    },
+    {
+      "id": "next_a_2027_06_first",
+      "description": "Class A strict next from the first of the month, 2027-06",
+      "operation": "next",
+      "date": "2027-06-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-06-14"
+      }
+    },
+    {
+      "id": "next_a_2027_06_before",
+      "description": "Class A strict next from the day before the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-06-14"
+      }
+    },
+    {
+      "id": "next_a_2027_06_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-06",
+      "operation": "next",
+      "date": "2027-06-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-07-14"
+      }
+    },
+    {
+      "id": "next_a_2027_06_after",
+      "description": "Class A strict next from the day after the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-07-14"
+      }
+    },
+    {
+      "id": "next_a_2027_06_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-06",
+      "operation": "next",
+      "date": "2027-06-30",
+      "class": "a",
+      "expected": {
+        "date": "2027-07-14"
+      }
+    },
+    {
+      "id": "next_a_2027_07_first",
+      "description": "Class A strict next from the first of the month, 2027-07",
+      "operation": "next",
+      "date": "2027-07-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-07-14"
+      }
+    },
+    {
+      "id": "next_a_2027_07_before",
+      "description": "Class A strict next from the day before the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-07-14"
+      }
+    },
+    {
+      "id": "next_a_2027_07_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-07",
+      "operation": "next",
+      "date": "2027-07-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-08-12"
+      }
+    },
+    {
+      "id": "next_a_2027_07_after",
+      "description": "Class A strict next from the day after the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-08-12"
+      }
+    },
+    {
+      "id": "next_a_2027_07_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-07",
+      "operation": "next",
+      "date": "2027-07-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-08-12"
+      }
+    },
+    {
+      "id": "next_a_2027_08_first",
+      "description": "Class A strict next from the first of the month, 2027-08",
+      "operation": "next",
+      "date": "2027-08-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-08-12"
+      }
+    },
+    {
+      "id": "next_a_2027_08_before",
+      "description": "Class A strict next from the day before the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-11",
+      "class": "a",
+      "expected": {
+        "date": "2027-08-12"
+      }
+    },
+    {
+      "id": "next_a_2027_08_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-08",
+      "operation": "next",
+      "date": "2027-08-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-09-14"
+      }
+    },
+    {
+      "id": "next_a_2027_08_after",
+      "description": "Class A strict next from the day after the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-09-14"
+      }
+    },
+    {
+      "id": "next_a_2027_08_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-08",
+      "operation": "next",
+      "date": "2027-08-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-09-14"
+      }
+    },
+    {
+      "id": "next_a_2027_09_first",
+      "description": "Class A strict next from the first of the month, 2027-09",
+      "operation": "next",
+      "date": "2027-09-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-09-14"
+      }
+    },
+    {
+      "id": "next_a_2027_09_before",
+      "description": "Class A strict next from the day before the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-09-14"
+      }
+    },
+    {
+      "id": "next_a_2027_09_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-09",
+      "operation": "next",
+      "date": "2027-09-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-10-14"
+      }
+    },
+    {
+      "id": "next_a_2027_09_after",
+      "description": "Class A strict next from the day after the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-10-14"
+      }
+    },
+    {
+      "id": "next_a_2027_09_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-09",
+      "operation": "next",
+      "date": "2027-09-30",
+      "class": "a",
+      "expected": {
+        "date": "2027-10-14"
+      }
+    },
+    {
+      "id": "next_a_2027_10_first",
+      "description": "Class A strict next from the first of the month, 2027-10",
+      "operation": "next",
+      "date": "2027-10-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-10-14"
+      }
+    },
+    {
+      "id": "next_a_2027_10_before",
+      "description": "Class A strict next from the day before the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-13",
+      "class": "a",
+      "expected": {
+        "date": "2027-10-14"
+      }
+    },
+    {
+      "id": "next_a_2027_10_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-10",
+      "operation": "next",
+      "date": "2027-10-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-11-15"
+      }
+    },
+    {
+      "id": "next_a_2027_10_after",
+      "description": "Class A strict next from the day after the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-11-15"
+      }
+    },
+    {
+      "id": "next_a_2027_10_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-10",
+      "operation": "next",
+      "date": "2027-10-31",
+      "class": "a",
+      "expected": {
+        "date": "2027-11-15"
+      }
+    },
+    {
+      "id": "next_a_2027_11_first",
+      "description": "Class A strict next from the first of the month, 2027-11",
+      "operation": "next",
+      "date": "2027-11-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-11-15"
+      }
+    },
+    {
+      "id": "next_a_2027_11_before",
+      "description": "Class A strict next from the day before the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-14",
+      "class": "a",
+      "expected": {
+        "date": "2027-11-15"
+      }
+    },
+    {
+      "id": "next_a_2027_11_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-11",
+      "operation": "next",
+      "date": "2027-11-15",
+      "class": "a",
+      "expected": {
+        "date": "2027-12-13"
+      }
+    },
+    {
+      "id": "next_a_2027_11_after",
+      "description": "Class A strict next from the day after the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-16",
+      "class": "a",
+      "expected": {
+        "date": "2027-12-13"
+      }
+    },
+    {
+      "id": "next_a_2027_11_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-11",
+      "operation": "next",
+      "date": "2027-11-30",
+      "class": "a",
+      "expected": {
+        "date": "2027-12-13"
+      }
+    },
+    {
+      "id": "next_a_2027_12_first",
+      "description": "Class A strict next from the first of the month, 2027-12",
+      "operation": "next",
+      "date": "2027-12-01",
+      "class": "a",
+      "expected": {
+        "date": "2027-12-13"
+      }
+    },
+    {
+      "id": "next_a_2027_12_before",
+      "description": "Class A strict next from the day before the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-12",
+      "class": "a",
+      "expected": {
+        "date": "2027-12-13"
+      }
+    },
+    {
+      "id": "next_a_2027_12_on",
+      "description": "Class A strict next from the settlement date itself (equality advances), 2027-12",
+      "operation": "next",
+      "date": "2027-12-13",
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_a_2027_12_after",
+      "description": "Class A strict next from the day after the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-14",
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_a_2027_12_month_end",
+      "description": "Class A strict next from the month's last day (current cell bypassed), 2027-12",
+      "operation": "next",
+      "date": "2027-12-31",
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_b_2026_01_first",
+      "description": "Class B strict next from the first of the month, 2026-01",
+      "operation": "next",
+      "date": "2026-01-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-01-20"
+      }
+    },
+    {
+      "id": "next_b_2026_01_before",
+      "description": "Class B strict next from the day before the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-19",
+      "class": "b",
+      "expected": {
+        "date": "2026-01-20"
+      }
+    },
+    {
+      "id": "next_b_2026_01_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-01",
+      "operation": "next",
+      "date": "2026-01-20",
+      "class": "b",
+      "expected": {
+        "date": "2026-02-17"
+      }
+    },
+    {
+      "id": "next_b_2026_01_after",
+      "description": "Class B strict next from the day after the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-21",
+      "class": "b",
+      "expected": {
+        "date": "2026-02-17"
+      }
+    },
+    {
+      "id": "next_b_2026_01_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-01",
+      "operation": "next",
+      "date": "2026-01-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-02-17"
+      }
+    },
+    {
+      "id": "next_b_2026_02_first",
+      "description": "Class B strict next from the first of the month, 2026-02",
+      "operation": "next",
+      "date": "2026-02-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-02-17"
+      }
+    },
+    {
+      "id": "next_b_2026_02_before",
+      "description": "Class B strict next from the day before the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-02-17"
+      }
+    },
+    {
+      "id": "next_b_2026_02_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-02",
+      "operation": "next",
+      "date": "2026-02-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-03-17"
+      }
+    },
+    {
+      "id": "next_b_2026_02_after",
+      "description": "Class B strict next from the day after the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-03-17"
+      }
+    },
+    {
+      "id": "next_b_2026_02_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-02",
+      "operation": "next",
+      "date": "2026-02-28",
+      "class": "b",
+      "expected": {
+        "date": "2026-03-17"
+      }
+    },
+    {
+      "id": "next_b_2026_03_first",
+      "description": "Class B strict next from the first of the month, 2026-03",
+      "operation": "next",
+      "date": "2026-03-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-03-17"
+      }
+    },
+    {
+      "id": "next_b_2026_03_before",
+      "description": "Class B strict next from the day before the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-03-17"
+      }
+    },
+    {
+      "id": "next_b_2026_03_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-03",
+      "operation": "next",
+      "date": "2026-03-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-04-16"
+      }
+    },
+    {
+      "id": "next_b_2026_03_after",
+      "description": "Class B strict next from the day after the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-04-16"
+      }
+    },
+    {
+      "id": "next_b_2026_03_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-03",
+      "operation": "next",
+      "date": "2026-03-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-04-16"
+      }
+    },
+    {
+      "id": "next_b_2026_04_first",
+      "description": "Class B strict next from the first of the month, 2026-04",
+      "operation": "next",
+      "date": "2026-04-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-04-16"
+      }
+    },
+    {
+      "id": "next_b_2026_04_before",
+      "description": "Class B strict next from the day before the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-15",
+      "class": "b",
+      "expected": {
+        "date": "2026-04-16"
+      }
+    },
+    {
+      "id": "next_b_2026_04_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-04",
+      "operation": "next",
+      "date": "2026-04-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-05-18"
+      }
+    },
+    {
+      "id": "next_b_2026_04_after",
+      "description": "Class B strict next from the day after the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-05-18"
+      }
+    },
+    {
+      "id": "next_b_2026_04_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-04",
+      "operation": "next",
+      "date": "2026-04-30",
+      "class": "b",
+      "expected": {
+        "date": "2026-05-18"
+      }
+    },
+    {
+      "id": "next_b_2026_05_first",
+      "description": "Class B strict next from the first of the month, 2026-05",
+      "operation": "next",
+      "date": "2026-05-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-05-18"
+      }
+    },
+    {
+      "id": "next_b_2026_05_before",
+      "description": "Class B strict next from the day before the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-05-18"
+      }
+    },
+    {
+      "id": "next_b_2026_05_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-05",
+      "operation": "next",
+      "date": "2026-05-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-06-16"
+      }
+    },
+    {
+      "id": "next_b_2026_05_after",
+      "description": "Class B strict next from the day after the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-19",
+      "class": "b",
+      "expected": {
+        "date": "2026-06-16"
+      }
+    },
+    {
+      "id": "next_b_2026_05_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-05",
+      "operation": "next",
+      "date": "2026-05-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-06-16"
+      }
+    },
+    {
+      "id": "next_b_2026_06_first",
+      "description": "Class B strict next from the first of the month, 2026-06",
+      "operation": "next",
+      "date": "2026-06-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-06-16"
+      }
+    },
+    {
+      "id": "next_b_2026_06_before",
+      "description": "Class B strict next from the day before the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-15",
+      "class": "b",
+      "expected": {
+        "date": "2026-06-16"
+      }
+    },
+    {
+      "id": "next_b_2026_06_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-06",
+      "operation": "next",
+      "date": "2026-06-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-07-16"
+      }
+    },
+    {
+      "id": "next_b_2026_06_after",
+      "description": "Class B strict next from the day after the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-07-16"
+      }
+    },
+    {
+      "id": "next_b_2026_06_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-06",
+      "operation": "next",
+      "date": "2026-06-30",
+      "class": "b",
+      "expected": {
+        "date": "2026-07-16"
+      }
+    },
+    {
+      "id": "next_b_2026_07_first",
+      "description": "Class B strict next from the first of the month, 2026-07",
+      "operation": "next",
+      "date": "2026-07-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-07-16"
+      }
+    },
+    {
+      "id": "next_b_2026_07_before",
+      "description": "Class B strict next from the day before the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-15",
+      "class": "b",
+      "expected": {
+        "date": "2026-07-16"
+      }
+    },
+    {
+      "id": "next_b_2026_07_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-07",
+      "operation": "next",
+      "date": "2026-07-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-08-18"
+      }
+    },
+    {
+      "id": "next_b_2026_07_after",
+      "description": "Class B strict next from the day after the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-08-18"
+      }
+    },
+    {
+      "id": "next_b_2026_07_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-07",
+      "operation": "next",
+      "date": "2026-07-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-08-18"
+      }
+    },
+    {
+      "id": "next_b_2026_08_first",
+      "description": "Class B strict next from the first of the month, 2026-08",
+      "operation": "next",
+      "date": "2026-08-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-08-18"
+      }
+    },
+    {
+      "id": "next_b_2026_08_before",
+      "description": "Class B strict next from the day before the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-08-18"
+      }
+    },
+    {
+      "id": "next_b_2026_08_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-08",
+      "operation": "next",
+      "date": "2026-08-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-09-17"
+      }
+    },
+    {
+      "id": "next_b_2026_08_after",
+      "description": "Class B strict next from the day after the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-19",
+      "class": "b",
+      "expected": {
+        "date": "2026-09-17"
+      }
+    },
+    {
+      "id": "next_b_2026_08_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-08",
+      "operation": "next",
+      "date": "2026-08-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-09-17"
+      }
+    },
+    {
+      "id": "next_b_2026_09_first",
+      "description": "Class B strict next from the first of the month, 2026-09",
+      "operation": "next",
+      "date": "2026-09-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-09-17"
+      }
+    },
+    {
+      "id": "next_b_2026_09_before",
+      "description": "Class B strict next from the day before the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-09-17"
+      }
+    },
+    {
+      "id": "next_b_2026_09_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-09",
+      "operation": "next",
+      "date": "2026-09-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-10-15"
+      }
+    },
+    {
+      "id": "next_b_2026_09_after",
+      "description": "Class B strict next from the day after the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-10-15"
+      }
+    },
+    {
+      "id": "next_b_2026_09_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-09",
+      "operation": "next",
+      "date": "2026-09-30",
+      "class": "b",
+      "expected": {
+        "date": "2026-10-15"
+      }
+    },
+    {
+      "id": "next_b_2026_10_first",
+      "description": "Class B strict next from the first of the month, 2026-10",
+      "operation": "next",
+      "date": "2026-10-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-10-15"
+      }
+    },
+    {
+      "id": "next_b_2026_10_before",
+      "description": "Class B strict next from the day before the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-14",
+      "class": "b",
+      "expected": {
+        "date": "2026-10-15"
+      }
+    },
+    {
+      "id": "next_b_2026_10_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-10",
+      "operation": "next",
+      "date": "2026-10-15",
+      "class": "b",
+      "expected": {
+        "date": "2026-11-17"
+      }
+    },
+    {
+      "id": "next_b_2026_10_after",
+      "description": "Class B strict next from the day after the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-11-17"
+      }
+    },
+    {
+      "id": "next_b_2026_10_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-10",
+      "operation": "next",
+      "date": "2026-10-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-11-17"
+      }
+    },
+    {
+      "id": "next_b_2026_11_first",
+      "description": "Class B strict next from the first of the month, 2026-11",
+      "operation": "next",
+      "date": "2026-11-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-11-17"
+      }
+    },
+    {
+      "id": "next_b_2026_11_before",
+      "description": "Class B strict next from the day before the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-16",
+      "class": "b",
+      "expected": {
+        "date": "2026-11-17"
+      }
+    },
+    {
+      "id": "next_b_2026_11_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-11",
+      "operation": "next",
+      "date": "2026-11-17",
+      "class": "b",
+      "expected": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "id": "next_b_2026_11_after",
+      "description": "Class B strict next from the day after the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-18",
+      "class": "b",
+      "expected": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "id": "next_b_2026_11_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-11",
+      "operation": "next",
+      "date": "2026-11-30",
+      "class": "b",
+      "expected": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "id": "next_b_2026_12_first",
+      "description": "Class B strict next from the first of the month, 2026-12",
+      "operation": "next",
+      "date": "2026-12-01",
+      "class": "b",
+      "expected": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "id": "next_b_2026_12_before",
+      "description": "Class B strict next from the day before the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-14",
+      "class": "b",
+      "expected": {
+        "date": "2026-12-15"
+      }
+    },
+    {
+      "id": "next_b_2026_12_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2026-12",
+      "operation": "next",
+      "date": "2026-12-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-01-19"
+      }
+    },
+    {
+      "id": "next_b_2026_12_after",
+      "description": "Class B strict next from the day after the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-01-19"
+      }
+    },
+    {
+      "id": "next_b_2026_12_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2026-12",
+      "operation": "next",
+      "date": "2026-12-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-01-19"
+      }
+    },
+    {
+      "id": "next_b_2027_01_first",
+      "description": "Class B strict next from the first of the month, 2027-01",
+      "operation": "next",
+      "date": "2027-01-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-01-19"
+      }
+    },
+    {
+      "id": "next_b_2027_01_before",
+      "description": "Class B strict next from the day before the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-01-19"
+      }
+    },
+    {
+      "id": "next_b_2027_01_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-01",
+      "operation": "next",
+      "date": "2027-01-19",
+      "class": "b",
+      "expected": {
+        "date": "2027-02-16"
+      }
+    },
+    {
+      "id": "next_b_2027_01_after",
+      "description": "Class B strict next from the day after the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-20",
+      "class": "b",
+      "expected": {
+        "date": "2027-02-16"
+      }
+    },
+    {
+      "id": "next_b_2027_01_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-01",
+      "operation": "next",
+      "date": "2027-01-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-02-16"
+      }
+    },
+    {
+      "id": "next_b_2027_02_first",
+      "description": "Class B strict next from the first of the month, 2027-02",
+      "operation": "next",
+      "date": "2027-02-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-02-16"
+      }
+    },
+    {
+      "id": "next_b_2027_02_before",
+      "description": "Class B strict next from the day before the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-02-16"
+      }
+    },
+    {
+      "id": "next_b_2027_02_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-02",
+      "operation": "next",
+      "date": "2027-02-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-03-15"
+      }
+    },
+    {
+      "id": "next_b_2027_02_after",
+      "description": "Class B strict next from the day after the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-03-15"
+      }
+    },
+    {
+      "id": "next_b_2027_02_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-02",
+      "operation": "next",
+      "date": "2027-02-28",
+      "class": "b",
+      "expected": {
+        "date": "2027-03-15"
+      }
+    },
+    {
+      "id": "next_b_2027_03_first",
+      "description": "Class B strict next from the first of the month, 2027-03",
+      "operation": "next",
+      "date": "2027-03-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-03-15"
+      }
+    },
+    {
+      "id": "next_b_2027_03_before",
+      "description": "Class B strict next from the day before the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-14",
+      "class": "b",
+      "expected": {
+        "date": "2027-03-15"
+      }
+    },
+    {
+      "id": "next_b_2027_03_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-03",
+      "operation": "next",
+      "date": "2027-03-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-04-15"
+      }
+    },
+    {
+      "id": "next_b_2027_03_after",
+      "description": "Class B strict next from the day after the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-04-15"
+      }
+    },
+    {
+      "id": "next_b_2027_03_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-03",
+      "operation": "next",
+      "date": "2027-03-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-04-15"
+      }
+    },
+    {
+      "id": "next_b_2027_04_first",
+      "description": "Class B strict next from the first of the month, 2027-04",
+      "operation": "next",
+      "date": "2027-04-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-04-15"
+      }
+    },
+    {
+      "id": "next_b_2027_04_before",
+      "description": "Class B strict next from the day before the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-14",
+      "class": "b",
+      "expected": {
+        "date": "2027-04-15"
+      }
+    },
+    {
+      "id": "next_b_2027_04_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-04",
+      "operation": "next",
+      "date": "2027-04-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-05-17"
+      }
+    },
+    {
+      "id": "next_b_2027_04_after",
+      "description": "Class B strict next from the day after the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-05-17"
+      }
+    },
+    {
+      "id": "next_b_2027_04_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-04",
+      "operation": "next",
+      "date": "2027-04-30",
+      "class": "b",
+      "expected": {
+        "date": "2027-05-17"
+      }
+    },
+    {
+      "id": "next_b_2027_05_first",
+      "description": "Class B strict next from the first of the month, 2027-05",
+      "operation": "next",
+      "date": "2027-05-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-05-17"
+      }
+    },
+    {
+      "id": "next_b_2027_05_before",
+      "description": "Class B strict next from the day before the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-05-17"
+      }
+    },
+    {
+      "id": "next_b_2027_05_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-05",
+      "operation": "next",
+      "date": "2027-05-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-06-16"
+      }
+    },
+    {
+      "id": "next_b_2027_05_after",
+      "description": "Class B strict next from the day after the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-06-16"
+      }
+    },
+    {
+      "id": "next_b_2027_05_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-05",
+      "operation": "next",
+      "date": "2027-05-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-06-16"
+      }
+    },
+    {
+      "id": "next_b_2027_06_first",
+      "description": "Class B strict next from the first of the month, 2027-06",
+      "operation": "next",
+      "date": "2027-06-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-06-16"
+      }
+    },
+    {
+      "id": "next_b_2027_06_before",
+      "description": "Class B strict next from the day before the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-06-16"
+      }
+    },
+    {
+      "id": "next_b_2027_06_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-06",
+      "operation": "next",
+      "date": "2027-06-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-07-19"
+      }
+    },
+    {
+      "id": "next_b_2027_06_after",
+      "description": "Class B strict next from the day after the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-07-19"
+      }
+    },
+    {
+      "id": "next_b_2027_06_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-06",
+      "operation": "next",
+      "date": "2027-06-30",
+      "class": "b",
+      "expected": {
+        "date": "2027-07-19"
+      }
+    },
+    {
+      "id": "next_b_2027_07_first",
+      "description": "Class B strict next from the first of the month, 2027-07",
+      "operation": "next",
+      "date": "2027-07-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-07-19"
+      }
+    },
+    {
+      "id": "next_b_2027_07_before",
+      "description": "Class B strict next from the day before the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-07-19"
+      }
+    },
+    {
+      "id": "next_b_2027_07_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-07",
+      "operation": "next",
+      "date": "2027-07-19",
+      "class": "b",
+      "expected": {
+        "date": "2027-08-17"
+      }
+    },
+    {
+      "id": "next_b_2027_07_after",
+      "description": "Class B strict next from the day after the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-20",
+      "class": "b",
+      "expected": {
+        "date": "2027-08-17"
+      }
+    },
+    {
+      "id": "next_b_2027_07_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-07",
+      "operation": "next",
+      "date": "2027-07-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-08-17"
+      }
+    },
+    {
+      "id": "next_b_2027_08_first",
+      "description": "Class B strict next from the first of the month, 2027-08",
+      "operation": "next",
+      "date": "2027-08-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-08-17"
+      }
+    },
+    {
+      "id": "next_b_2027_08_before",
+      "description": "Class B strict next from the day before the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-08-17"
+      }
+    },
+    {
+      "id": "next_b_2027_08_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-08",
+      "operation": "next",
+      "date": "2027-08-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-09-16"
+      }
+    },
+    {
+      "id": "next_b_2027_08_after",
+      "description": "Class B strict next from the day after the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-09-16"
+      }
+    },
+    {
+      "id": "next_b_2027_08_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-08",
+      "operation": "next",
+      "date": "2027-08-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-09-16"
+      }
+    },
+    {
+      "id": "next_b_2027_09_first",
+      "description": "Class B strict next from the first of the month, 2027-09",
+      "operation": "next",
+      "date": "2027-09-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-09-16"
+      }
+    },
+    {
+      "id": "next_b_2027_09_before",
+      "description": "Class B strict next from the day before the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-09-16"
+      }
+    },
+    {
+      "id": "next_b_2027_09_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-09",
+      "operation": "next",
+      "date": "2027-09-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-10-18"
+      }
+    },
+    {
+      "id": "next_b_2027_09_after",
+      "description": "Class B strict next from the day after the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-10-18"
+      }
+    },
+    {
+      "id": "next_b_2027_09_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-09",
+      "operation": "next",
+      "date": "2027-09-30",
+      "class": "b",
+      "expected": {
+        "date": "2027-10-18"
+      }
+    },
+    {
+      "id": "next_b_2027_10_first",
+      "description": "Class B strict next from the first of the month, 2027-10",
+      "operation": "next",
+      "date": "2027-10-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-10-18"
+      }
+    },
+    {
+      "id": "next_b_2027_10_before",
+      "description": "Class B strict next from the day before the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-10-18"
+      }
+    },
+    {
+      "id": "next_b_2027_10_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-10",
+      "operation": "next",
+      "date": "2027-10-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-11-17"
+      }
+    },
+    {
+      "id": "next_b_2027_10_after",
+      "description": "Class B strict next from the day after the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-19",
+      "class": "b",
+      "expected": {
+        "date": "2027-11-17"
+      }
+    },
+    {
+      "id": "next_b_2027_10_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-10",
+      "operation": "next",
+      "date": "2027-10-31",
+      "class": "b",
+      "expected": {
+        "date": "2027-11-17"
+      }
+    },
+    {
+      "id": "next_b_2027_11_first",
+      "description": "Class B strict next from the first of the month, 2027-11",
+      "operation": "next",
+      "date": "2027-11-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-11-17"
+      }
+    },
+    {
+      "id": "next_b_2027_11_before",
+      "description": "Class B strict next from the day before the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-16",
+      "class": "b",
+      "expected": {
+        "date": "2027-11-17"
+      }
+    },
+    {
+      "id": "next_b_2027_11_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-11",
+      "operation": "next",
+      "date": "2027-11-17",
+      "class": "b",
+      "expected": {
+        "date": "2027-12-16"
+      }
+    },
+    {
+      "id": "next_b_2027_11_after",
+      "description": "Class B strict next from the day after the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-18",
+      "class": "b",
+      "expected": {
+        "date": "2027-12-16"
+      }
+    },
+    {
+      "id": "next_b_2027_11_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-11",
+      "operation": "next",
+      "date": "2027-11-30",
+      "class": "b",
+      "expected": {
+        "date": "2027-12-16"
+      }
+    },
+    {
+      "id": "next_b_2027_12_first",
+      "description": "Class B strict next from the first of the month, 2027-12",
+      "operation": "next",
+      "date": "2027-12-01",
+      "class": "b",
+      "expected": {
+        "date": "2027-12-16"
+      }
+    },
+    {
+      "id": "next_b_2027_12_before",
+      "description": "Class B strict next from the day before the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-15",
+      "class": "b",
+      "expected": {
+        "date": "2027-12-16"
+      }
+    },
+    {
+      "id": "next_b_2027_12_on",
+      "description": "Class B strict next from the settlement date itself (equality advances), 2027-12",
+      "operation": "next",
+      "date": "2027-12-16",
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_b_2027_12_after",
+      "description": "Class B strict next from the day after the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-17",
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_b_2027_12_month_end",
+      "description": "Class B strict next from the month's last day (current cell bypassed), 2027-12",
+      "operation": "next",
+      "date": "2027-12-31",
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_c_2026_01_first",
+      "description": "Class C strict next from the first of the month, 2026-01",
+      "operation": "next",
+      "date": "2026-01-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-01-22"
+      }
+    },
+    {
+      "id": "next_c_2026_01_before",
+      "description": "Class C strict next from the day before the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-01-22"
+      }
+    },
+    {
+      "id": "next_c_2026_01_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-01",
+      "operation": "next",
+      "date": "2026-01-22",
+      "class": "c",
+      "expected": {
+        "date": "2026-02-19"
+      }
+    },
+    {
+      "id": "next_c_2026_01_after",
+      "description": "Class C strict next from the day after the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-23",
+      "class": "c",
+      "expected": {
+        "date": "2026-02-19"
+      }
+    },
+    {
+      "id": "next_c_2026_01_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-01",
+      "operation": "next",
+      "date": "2026-01-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-02-19"
+      }
+    },
+    {
+      "id": "next_c_2026_02_first",
+      "description": "Class C strict next from the first of the month, 2026-02",
+      "operation": "next",
+      "date": "2026-02-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-02-19"
+      }
+    },
+    {
+      "id": "next_c_2026_02_before",
+      "description": "Class C strict next from the day before the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-18",
+      "class": "c",
+      "expected": {
+        "date": "2026-02-19"
+      }
+    },
+    {
+      "id": "next_c_2026_02_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-02",
+      "operation": "next",
+      "date": "2026-02-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-03-19"
+      }
+    },
+    {
+      "id": "next_c_2026_02_after",
+      "description": "Class C strict next from the day after the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-03-19"
+      }
+    },
+    {
+      "id": "next_c_2026_02_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-02",
+      "operation": "next",
+      "date": "2026-02-28",
+      "class": "c",
+      "expected": {
+        "date": "2026-03-19"
+      }
+    },
+    {
+      "id": "next_c_2026_03_first",
+      "description": "Class C strict next from the first of the month, 2026-03",
+      "operation": "next",
+      "date": "2026-03-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-03-19"
+      }
+    },
+    {
+      "id": "next_c_2026_03_before",
+      "description": "Class C strict next from the day before the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-18",
+      "class": "c",
+      "expected": {
+        "date": "2026-03-19"
+      }
+    },
+    {
+      "id": "next_c_2026_03_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-03",
+      "operation": "next",
+      "date": "2026-03-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-04-21"
+      }
+    },
+    {
+      "id": "next_c_2026_03_after",
+      "description": "Class C strict next from the day after the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-04-21"
+      }
+    },
+    {
+      "id": "next_c_2026_03_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-03",
+      "operation": "next",
+      "date": "2026-03-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-04-21"
+      }
+    },
+    {
+      "id": "next_c_2026_04_first",
+      "description": "Class C strict next from the first of the month, 2026-04",
+      "operation": "next",
+      "date": "2026-04-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-04-21"
+      }
+    },
+    {
+      "id": "next_c_2026_04_before",
+      "description": "Class C strict next from the day before the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-04-21"
+      }
+    },
+    {
+      "id": "next_c_2026_04_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-04",
+      "operation": "next",
+      "date": "2026-04-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-05-20"
+      }
+    },
+    {
+      "id": "next_c_2026_04_after",
+      "description": "Class C strict next from the day after the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-22",
+      "class": "c",
+      "expected": {
+        "date": "2026-05-20"
+      }
+    },
+    {
+      "id": "next_c_2026_04_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-04",
+      "operation": "next",
+      "date": "2026-04-30",
+      "class": "c",
+      "expected": {
+        "date": "2026-05-20"
+      }
+    },
+    {
+      "id": "next_c_2026_05_first",
+      "description": "Class C strict next from the first of the month, 2026-05",
+      "operation": "next",
+      "date": "2026-05-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-05-20"
+      }
+    },
+    {
+      "id": "next_c_2026_05_before",
+      "description": "Class C strict next from the day before the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-05-20"
+      }
+    },
+    {
+      "id": "next_c_2026_05_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-05",
+      "operation": "next",
+      "date": "2026-05-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-06-22"
+      }
+    },
+    {
+      "id": "next_c_2026_05_after",
+      "description": "Class C strict next from the day after the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-06-22"
+      }
+    },
+    {
+      "id": "next_c_2026_05_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-05",
+      "operation": "next",
+      "date": "2026-05-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-06-22"
+      }
+    },
+    {
+      "id": "next_c_2026_06_first",
+      "description": "Class C strict next from the first of the month, 2026-06",
+      "operation": "next",
+      "date": "2026-06-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-06-22"
+      }
+    },
+    {
+      "id": "next_c_2026_06_before",
+      "description": "Class C strict next from the day before the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-06-22"
+      }
+    },
+    {
+      "id": "next_c_2026_06_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-06",
+      "operation": "next",
+      "date": "2026-06-22",
+      "class": "c",
+      "expected": {
+        "date": "2026-07-20"
+      }
+    },
+    {
+      "id": "next_c_2026_06_after",
+      "description": "Class C strict next from the day after the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-23",
+      "class": "c",
+      "expected": {
+        "date": "2026-07-20"
+      }
+    },
+    {
+      "id": "next_c_2026_06_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-06",
+      "operation": "next",
+      "date": "2026-06-30",
+      "class": "c",
+      "expected": {
+        "date": "2026-07-20"
+      }
+    },
+    {
+      "id": "next_c_2026_07_first",
+      "description": "Class C strict next from the first of the month, 2026-07",
+      "operation": "next",
+      "date": "2026-07-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-07-20"
+      }
+    },
+    {
+      "id": "next_c_2026_07_before",
+      "description": "Class C strict next from the day before the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-07-20"
+      }
+    },
+    {
+      "id": "next_c_2026_07_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-07",
+      "operation": "next",
+      "date": "2026-07-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-08-20"
+      }
+    },
+    {
+      "id": "next_c_2026_07_after",
+      "description": "Class C strict next from the day after the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-08-20"
+      }
+    },
+    {
+      "id": "next_c_2026_07_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-07",
+      "operation": "next",
+      "date": "2026-07-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-08-20"
+      }
+    },
+    {
+      "id": "next_c_2026_08_first",
+      "description": "Class C strict next from the first of the month, 2026-08",
+      "operation": "next",
+      "date": "2026-08-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-08-20"
+      }
+    },
+    {
+      "id": "next_c_2026_08_before",
+      "description": "Class C strict next from the day before the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-08-20"
+      }
+    },
+    {
+      "id": "next_c_2026_08_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-08",
+      "operation": "next",
+      "date": "2026-08-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-09-21"
+      }
+    },
+    {
+      "id": "next_c_2026_08_after",
+      "description": "Class C strict next from the day after the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-09-21"
+      }
+    },
+    {
+      "id": "next_c_2026_08_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-08",
+      "operation": "next",
+      "date": "2026-08-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-09-21"
+      }
+    },
+    {
+      "id": "next_c_2026_09_first",
+      "description": "Class C strict next from the first of the month, 2026-09",
+      "operation": "next",
+      "date": "2026-09-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-09-21"
+      }
+    },
+    {
+      "id": "next_c_2026_09_before",
+      "description": "Class C strict next from the day before the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-09-21"
+      }
+    },
+    {
+      "id": "next_c_2026_09_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-09",
+      "operation": "next",
+      "date": "2026-09-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-10-20"
+      }
+    },
+    {
+      "id": "next_c_2026_09_after",
+      "description": "Class C strict next from the day after the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-22",
+      "class": "c",
+      "expected": {
+        "date": "2026-10-20"
+      }
+    },
+    {
+      "id": "next_c_2026_09_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-09",
+      "operation": "next",
+      "date": "2026-09-30",
+      "class": "c",
+      "expected": {
+        "date": "2026-10-20"
+      }
+    },
+    {
+      "id": "next_c_2026_10_first",
+      "description": "Class C strict next from the first of the month, 2026-10",
+      "operation": "next",
+      "date": "2026-10-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-10-20"
+      }
+    },
+    {
+      "id": "next_c_2026_10_before",
+      "description": "Class C strict next from the day before the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-10-20"
+      }
+    },
+    {
+      "id": "next_c_2026_10_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-10",
+      "operation": "next",
+      "date": "2026-10-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-11-19"
+      }
+    },
+    {
+      "id": "next_c_2026_10_after",
+      "description": "Class C strict next from the day after the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-21",
+      "class": "c",
+      "expected": {
+        "date": "2026-11-19"
+      }
+    },
+    {
+      "id": "next_c_2026_10_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-10",
+      "operation": "next",
+      "date": "2026-10-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-11-19"
+      }
+    },
+    {
+      "id": "next_c_2026_11_first",
+      "description": "Class C strict next from the first of the month, 2026-11",
+      "operation": "next",
+      "date": "2026-11-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-11-19"
+      }
+    },
+    {
+      "id": "next_c_2026_11_before",
+      "description": "Class C strict next from the day before the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-18",
+      "class": "c",
+      "expected": {
+        "date": "2026-11-19"
+      }
+    },
+    {
+      "id": "next_c_2026_11_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-11",
+      "operation": "next",
+      "date": "2026-11-19",
+      "class": "c",
+      "expected": {
+        "date": "2026-12-17"
+      }
+    },
+    {
+      "id": "next_c_2026_11_after",
+      "description": "Class C strict next from the day after the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-20",
+      "class": "c",
+      "expected": {
+        "date": "2026-12-17"
+      }
+    },
+    {
+      "id": "next_c_2026_11_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-11",
+      "operation": "next",
+      "date": "2026-11-30",
+      "class": "c",
+      "expected": {
+        "date": "2026-12-17"
+      }
+    },
+    {
+      "id": "next_c_2026_12_first",
+      "description": "Class C strict next from the first of the month, 2026-12",
+      "operation": "next",
+      "date": "2026-12-01",
+      "class": "c",
+      "expected": {
+        "date": "2026-12-17"
+      }
+    },
+    {
+      "id": "next_c_2026_12_before",
+      "description": "Class C strict next from the day before the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-16",
+      "class": "c",
+      "expected": {
+        "date": "2026-12-17"
+      }
+    },
+    {
+      "id": "next_c_2026_12_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2026-12",
+      "operation": "next",
+      "date": "2026-12-17",
+      "class": "c",
+      "expected": {
+        "date": "2027-01-21"
+      }
+    },
+    {
+      "id": "next_c_2026_12_after",
+      "description": "Class C strict next from the day after the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-18",
+      "class": "c",
+      "expected": {
+        "date": "2027-01-21"
+      }
+    },
+    {
+      "id": "next_c_2026_12_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2026-12",
+      "operation": "next",
+      "date": "2026-12-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-01-21"
+      }
+    },
+    {
+      "id": "next_c_2027_01_first",
+      "description": "Class C strict next from the first of the month, 2027-01",
+      "operation": "next",
+      "date": "2027-01-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-01-21"
+      }
+    },
+    {
+      "id": "next_c_2027_01_before",
+      "description": "Class C strict next from the day before the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-01-21"
+      }
+    },
+    {
+      "id": "next_c_2027_01_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-01",
+      "operation": "next",
+      "date": "2027-01-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-02-18"
+      }
+    },
+    {
+      "id": "next_c_2027_01_after",
+      "description": "Class C strict next from the day after the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-02-18"
+      }
+    },
+    {
+      "id": "next_c_2027_01_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-01",
+      "operation": "next",
+      "date": "2027-01-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-02-18"
+      }
+    },
+    {
+      "id": "next_c_2027_02_first",
+      "description": "Class C strict next from the first of the month, 2027-02",
+      "operation": "next",
+      "date": "2027-02-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-02-18"
+      }
+    },
+    {
+      "id": "next_c_2027_02_before",
+      "description": "Class C strict next from the day before the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-17",
+      "class": "c",
+      "expected": {
+        "date": "2027-02-18"
+      }
+    },
+    {
+      "id": "next_c_2027_02_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-02",
+      "operation": "next",
+      "date": "2027-02-18",
+      "class": "c",
+      "expected": {
+        "date": "2027-03-18"
+      }
+    },
+    {
+      "id": "next_c_2027_02_after",
+      "description": "Class C strict next from the day after the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-03-18"
+      }
+    },
+    {
+      "id": "next_c_2027_02_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-02",
+      "operation": "next",
+      "date": "2027-02-28",
+      "class": "c",
+      "expected": {
+        "date": "2027-03-18"
+      }
+    },
+    {
+      "id": "next_c_2027_03_first",
+      "description": "Class C strict next from the first of the month, 2027-03",
+      "operation": "next",
+      "date": "2027-03-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-03-18"
+      }
+    },
+    {
+      "id": "next_c_2027_03_before",
+      "description": "Class C strict next from the day before the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-17",
+      "class": "c",
+      "expected": {
+        "date": "2027-03-18"
+      }
+    },
+    {
+      "id": "next_c_2027_03_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-03",
+      "operation": "next",
+      "date": "2027-03-18",
+      "class": "c",
+      "expected": {
+        "date": "2027-04-20"
+      }
+    },
+    {
+      "id": "next_c_2027_03_after",
+      "description": "Class C strict next from the day after the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-04-20"
+      }
+    },
+    {
+      "id": "next_c_2027_03_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-03",
+      "operation": "next",
+      "date": "2027-03-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-04-20"
+      }
+    },
+    {
+      "id": "next_c_2027_04_first",
+      "description": "Class C strict next from the first of the month, 2027-04",
+      "operation": "next",
+      "date": "2027-04-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-04-20"
+      }
+    },
+    {
+      "id": "next_c_2027_04_before",
+      "description": "Class C strict next from the day before the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-04-20"
+      }
+    },
+    {
+      "id": "next_c_2027_04_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-04",
+      "operation": "next",
+      "date": "2027-04-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-05-19"
+      }
+    },
+    {
+      "id": "next_c_2027_04_after",
+      "description": "Class C strict next from the day after the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-05-19"
+      }
+    },
+    {
+      "id": "next_c_2027_04_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-04",
+      "operation": "next",
+      "date": "2027-04-30",
+      "class": "c",
+      "expected": {
+        "date": "2027-05-19"
+      }
+    },
+    {
+      "id": "next_c_2027_05_first",
+      "description": "Class C strict next from the first of the month, 2027-05",
+      "operation": "next",
+      "date": "2027-05-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-05-19"
+      }
+    },
+    {
+      "id": "next_c_2027_05_before",
+      "description": "Class C strict next from the day before the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-18",
+      "class": "c",
+      "expected": {
+        "date": "2027-05-19"
+      }
+    },
+    {
+      "id": "next_c_2027_05_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-05",
+      "operation": "next",
+      "date": "2027-05-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-06-21"
+      }
+    },
+    {
+      "id": "next_c_2027_05_after",
+      "description": "Class C strict next from the day after the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-06-21"
+      }
+    },
+    {
+      "id": "next_c_2027_05_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-05",
+      "operation": "next",
+      "date": "2027-05-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-06-21"
+      }
+    },
+    {
+      "id": "next_c_2027_06_first",
+      "description": "Class C strict next from the first of the month, 2027-06",
+      "operation": "next",
+      "date": "2027-06-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-06-21"
+      }
+    },
+    {
+      "id": "next_c_2027_06_before",
+      "description": "Class C strict next from the day before the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-06-21"
+      }
+    },
+    {
+      "id": "next_c_2027_06_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-06",
+      "operation": "next",
+      "date": "2027-06-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-07-21"
+      }
+    },
+    {
+      "id": "next_c_2027_06_after",
+      "description": "Class C strict next from the day after the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-07-21"
+      }
+    },
+    {
+      "id": "next_c_2027_06_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-06",
+      "operation": "next",
+      "date": "2027-06-30",
+      "class": "c",
+      "expected": {
+        "date": "2027-07-21"
+      }
+    },
+    {
+      "id": "next_c_2027_07_first",
+      "description": "Class C strict next from the first of the month, 2027-07",
+      "operation": "next",
+      "date": "2027-07-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-07-21"
+      }
+    },
+    {
+      "id": "next_c_2027_07_before",
+      "description": "Class C strict next from the day before the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-07-21"
+      }
+    },
+    {
+      "id": "next_c_2027_07_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-07",
+      "operation": "next",
+      "date": "2027-07-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-08-19"
+      }
+    },
+    {
+      "id": "next_c_2027_07_after",
+      "description": "Class C strict next from the day after the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-08-19"
+      }
+    },
+    {
+      "id": "next_c_2027_07_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-07",
+      "operation": "next",
+      "date": "2027-07-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-08-19"
+      }
+    },
+    {
+      "id": "next_c_2027_08_first",
+      "description": "Class C strict next from the first of the month, 2027-08",
+      "operation": "next",
+      "date": "2027-08-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-08-19"
+      }
+    },
+    {
+      "id": "next_c_2027_08_before",
+      "description": "Class C strict next from the day before the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-18",
+      "class": "c",
+      "expected": {
+        "date": "2027-08-19"
+      }
+    },
+    {
+      "id": "next_c_2027_08_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-08",
+      "operation": "next",
+      "date": "2027-08-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-09-21"
+      }
+    },
+    {
+      "id": "next_c_2027_08_after",
+      "description": "Class C strict next from the day after the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-09-21"
+      }
+    },
+    {
+      "id": "next_c_2027_08_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-08",
+      "operation": "next",
+      "date": "2027-08-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-09-21"
+      }
+    },
+    {
+      "id": "next_c_2027_09_first",
+      "description": "Class C strict next from the first of the month, 2027-09",
+      "operation": "next",
+      "date": "2027-09-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-09-21"
+      }
+    },
+    {
+      "id": "next_c_2027_09_before",
+      "description": "Class C strict next from the day before the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-09-21"
+      }
+    },
+    {
+      "id": "next_c_2027_09_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-09",
+      "operation": "next",
+      "date": "2027-09-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-10-21"
+      }
+    },
+    {
+      "id": "next_c_2027_09_after",
+      "description": "Class C strict next from the day after the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-10-21"
+      }
+    },
+    {
+      "id": "next_c_2027_09_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-09",
+      "operation": "next",
+      "date": "2027-09-30",
+      "class": "c",
+      "expected": {
+        "date": "2027-10-21"
+      }
+    },
+    {
+      "id": "next_c_2027_10_first",
+      "description": "Class C strict next from the first of the month, 2027-10",
+      "operation": "next",
+      "date": "2027-10-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-10-21"
+      }
+    },
+    {
+      "id": "next_c_2027_10_before",
+      "description": "Class C strict next from the day before the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-20",
+      "class": "c",
+      "expected": {
+        "date": "2027-10-21"
+      }
+    },
+    {
+      "id": "next_c_2027_10_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-10",
+      "operation": "next",
+      "date": "2027-10-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-11-22"
+      }
+    },
+    {
+      "id": "next_c_2027_10_after",
+      "description": "Class C strict next from the day after the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-11-22"
+      }
+    },
+    {
+      "id": "next_c_2027_10_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-10",
+      "operation": "next",
+      "date": "2027-10-31",
+      "class": "c",
+      "expected": {
+        "date": "2027-11-22"
+      }
+    },
+    {
+      "id": "next_c_2027_11_first",
+      "description": "Class C strict next from the first of the month, 2027-11",
+      "operation": "next",
+      "date": "2027-11-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-11-22"
+      }
+    },
+    {
+      "id": "next_c_2027_11_before",
+      "description": "Class C strict next from the day before the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-21",
+      "class": "c",
+      "expected": {
+        "date": "2027-11-22"
+      }
+    },
+    {
+      "id": "next_c_2027_11_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-11",
+      "operation": "next",
+      "date": "2027-11-22",
+      "class": "c",
+      "expected": {
+        "date": "2027-12-20"
+      }
+    },
+    {
+      "id": "next_c_2027_11_after",
+      "description": "Class C strict next from the day after the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-23",
+      "class": "c",
+      "expected": {
+        "date": "2027-12-20"
+      }
+    },
+    {
+      "id": "next_c_2027_11_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-11",
+      "operation": "next",
+      "date": "2027-11-30",
+      "class": "c",
+      "expected": {
+        "date": "2027-12-20"
+      }
+    },
+    {
+      "id": "next_c_2027_12_first",
+      "description": "Class C strict next from the first of the month, 2027-12",
+      "operation": "next",
+      "date": "2027-12-01",
+      "class": "c",
+      "expected": {
+        "date": "2027-12-20"
+      }
+    },
+    {
+      "id": "next_c_2027_12_before",
+      "description": "Class C strict next from the day before the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-19",
+      "class": "c",
+      "expected": {
+        "date": "2027-12-20"
+      }
+    },
+    {
+      "id": "next_c_2027_12_on",
+      "description": "Class C strict next from the settlement date itself (equality advances), 2027-12",
+      "operation": "next",
+      "date": "2027-12-20",
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_c_2027_12_after",
+      "description": "Class C strict next from the day after the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-21",
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_c_2027_12_month_end",
+      "description": "Class C strict next from the month's last day (current cell bypassed), 2027-12",
+      "operation": "next",
+      "date": "2027-12-31",
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_d_2026_01_first",
+      "description": "Class D strict next from the first of the month, 2026-01",
+      "operation": "next",
+      "date": "2026-01-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-01-27"
+      }
+    },
+    {
+      "id": "next_d_2026_01_before",
+      "description": "Class D strict next from the day before the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-26",
+      "class": "d",
+      "expected": {
+        "date": "2026-01-27"
+      }
+    },
+    {
+      "id": "next_d_2026_01_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-01",
+      "operation": "next",
+      "date": "2026-01-27",
+      "class": "d",
+      "expected": {
+        "date": "2026-02-24"
+      }
+    },
+    {
+      "id": "next_d_2026_01_after",
+      "description": "Class D strict next from the day after the settlement, 2026-01",
+      "operation": "next",
+      "date": "2026-01-28",
+      "class": "d",
+      "expected": {
+        "date": "2026-02-24"
+      }
+    },
+    {
+      "id": "next_d_2026_01_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-01",
+      "operation": "next",
+      "date": "2026-01-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-02-24"
+      }
+    },
+    {
+      "id": "next_d_2026_02_first",
+      "description": "Class D strict next from the first of the month, 2026-02",
+      "operation": "next",
+      "date": "2026-02-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-02-24"
+      }
+    },
+    {
+      "id": "next_d_2026_02_before",
+      "description": "Class D strict next from the day before the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-02-24"
+      }
+    },
+    {
+      "id": "next_d_2026_02_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-02",
+      "operation": "next",
+      "date": "2026-02-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-03-23"
+      }
+    },
+    {
+      "id": "next_d_2026_02_after",
+      "description": "Class D strict next from the day after the settlement, 2026-02",
+      "operation": "next",
+      "date": "2026-02-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-03-23"
+      }
+    },
+    {
+      "id": "next_d_2026_02_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-02",
+      "operation": "next",
+      "date": "2026-02-28",
+      "class": "d",
+      "expected": {
+        "date": "2026-03-23"
+      }
+    },
+    {
+      "id": "next_d_2026_03_first",
+      "description": "Class D strict next from the first of the month, 2026-03",
+      "operation": "next",
+      "date": "2026-03-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-03-23"
+      }
+    },
+    {
+      "id": "next_d_2026_03_before",
+      "description": "Class D strict next from the day before the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-22",
+      "class": "d",
+      "expected": {
+        "date": "2026-03-23"
+      }
+    },
+    {
+      "id": "next_d_2026_03_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-03",
+      "operation": "next",
+      "date": "2026-03-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-04-23"
+      }
+    },
+    {
+      "id": "next_d_2026_03_after",
+      "description": "Class D strict next from the day after the settlement, 2026-03",
+      "operation": "next",
+      "date": "2026-03-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-04-23"
+      }
+    },
+    {
+      "id": "next_d_2026_03_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-03",
+      "operation": "next",
+      "date": "2026-03-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-04-23"
+      }
+    },
+    {
+      "id": "next_d_2026_04_first",
+      "description": "Class D strict next from the first of the month, 2026-04",
+      "operation": "next",
+      "date": "2026-04-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-04-23"
+      }
+    },
+    {
+      "id": "next_d_2026_04_before",
+      "description": "Class D strict next from the day before the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-22",
+      "class": "d",
+      "expected": {
+        "date": "2026-04-23"
+      }
+    },
+    {
+      "id": "next_d_2026_04_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-04",
+      "operation": "next",
+      "date": "2026-04-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-05-26"
+      }
+    },
+    {
+      "id": "next_d_2026_04_after",
+      "description": "Class D strict next from the day after the settlement, 2026-04",
+      "operation": "next",
+      "date": "2026-04-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-05-26"
+      }
+    },
+    {
+      "id": "next_d_2026_04_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-04",
+      "operation": "next",
+      "date": "2026-04-30",
+      "class": "d",
+      "expected": {
+        "date": "2026-05-26"
+      }
+    },
+    {
+      "id": "next_d_2026_05_first",
+      "description": "Class D strict next from the first of the month, 2026-05",
+      "operation": "next",
+      "date": "2026-05-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-05-26"
+      }
+    },
+    {
+      "id": "next_d_2026_05_before",
+      "description": "Class D strict next from the day before the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-05-26"
+      }
+    },
+    {
+      "id": "next_d_2026_05_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-05",
+      "operation": "next",
+      "date": "2026-05-26",
+      "class": "d",
+      "expected": {
+        "date": "2026-06-24"
+      }
+    },
+    {
+      "id": "next_d_2026_05_after",
+      "description": "Class D strict next from the day after the settlement, 2026-05",
+      "operation": "next",
+      "date": "2026-05-27",
+      "class": "d",
+      "expected": {
+        "date": "2026-06-24"
+      }
+    },
+    {
+      "id": "next_d_2026_05_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-05",
+      "operation": "next",
+      "date": "2026-05-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-06-24"
+      }
+    },
+    {
+      "id": "next_d_2026_06_first",
+      "description": "Class D strict next from the first of the month, 2026-06",
+      "operation": "next",
+      "date": "2026-06-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-06-24"
+      }
+    },
+    {
+      "id": "next_d_2026_06_before",
+      "description": "Class D strict next from the day before the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-06-24"
+      }
+    },
+    {
+      "id": "next_d_2026_06_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-06",
+      "operation": "next",
+      "date": "2026-06-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-07-23"
+      }
+    },
+    {
+      "id": "next_d_2026_06_after",
+      "description": "Class D strict next from the day after the settlement, 2026-06",
+      "operation": "next",
+      "date": "2026-06-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-07-23"
+      }
+    },
+    {
+      "id": "next_d_2026_06_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-06",
+      "operation": "next",
+      "date": "2026-06-30",
+      "class": "d",
+      "expected": {
+        "date": "2026-07-23"
+      }
+    },
+    {
+      "id": "next_d_2026_07_first",
+      "description": "Class D strict next from the first of the month, 2026-07",
+      "operation": "next",
+      "date": "2026-07-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-07-23"
+      }
+    },
+    {
+      "id": "next_d_2026_07_before",
+      "description": "Class D strict next from the day before the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-22",
+      "class": "d",
+      "expected": {
+        "date": "2026-07-23"
+      }
+    },
+    {
+      "id": "next_d_2026_07_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-07",
+      "operation": "next",
+      "date": "2026-07-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-08-25"
+      }
+    },
+    {
+      "id": "next_d_2026_07_after",
+      "description": "Class D strict next from the day after the settlement, 2026-07",
+      "operation": "next",
+      "date": "2026-07-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-08-25"
+      }
+    },
+    {
+      "id": "next_d_2026_07_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-07",
+      "operation": "next",
+      "date": "2026-07-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-08-25"
+      }
+    },
+    {
+      "id": "next_d_2026_08_first",
+      "description": "Class D strict next from the first of the month, 2026-08",
+      "operation": "next",
+      "date": "2026-08-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-08-25"
+      }
+    },
+    {
+      "id": "next_d_2026_08_before",
+      "description": "Class D strict next from the day before the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-08-25"
+      }
+    },
+    {
+      "id": "next_d_2026_08_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-08",
+      "operation": "next",
+      "date": "2026-08-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-09-24"
+      }
+    },
+    {
+      "id": "next_d_2026_08_after",
+      "description": "Class D strict next from the day after the settlement, 2026-08",
+      "operation": "next",
+      "date": "2026-08-26",
+      "class": "d",
+      "expected": {
+        "date": "2026-09-24"
+      }
+    },
+    {
+      "id": "next_d_2026_08_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-08",
+      "operation": "next",
+      "date": "2026-08-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-09-24"
+      }
+    },
+    {
+      "id": "next_d_2026_09_first",
+      "description": "Class D strict next from the first of the month, 2026-09",
+      "operation": "next",
+      "date": "2026-09-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-09-24"
+      }
+    },
+    {
+      "id": "next_d_2026_09_before",
+      "description": "Class D strict next from the day before the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-09-24"
+      }
+    },
+    {
+      "id": "next_d_2026_09_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-09",
+      "operation": "next",
+      "date": "2026-09-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-10-22"
+      }
+    },
+    {
+      "id": "next_d_2026_09_after",
+      "description": "Class D strict next from the day after the settlement, 2026-09",
+      "operation": "next",
+      "date": "2026-09-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-10-22"
+      }
+    },
+    {
+      "id": "next_d_2026_09_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-09",
+      "operation": "next",
+      "date": "2026-09-30",
+      "class": "d",
+      "expected": {
+        "date": "2026-10-22"
+      }
+    },
+    {
+      "id": "next_d_2026_10_first",
+      "description": "Class D strict next from the first of the month, 2026-10",
+      "operation": "next",
+      "date": "2026-10-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-10-22"
+      }
+    },
+    {
+      "id": "next_d_2026_10_before",
+      "description": "Class D strict next from the day before the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-21",
+      "class": "d",
+      "expected": {
+        "date": "2026-10-22"
+      }
+    },
+    {
+      "id": "next_d_2026_10_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-10",
+      "operation": "next",
+      "date": "2026-10-22",
+      "class": "d",
+      "expected": {
+        "date": "2026-11-24"
+      }
+    },
+    {
+      "id": "next_d_2026_10_after",
+      "description": "Class D strict next from the day after the settlement, 2026-10",
+      "operation": "next",
+      "date": "2026-10-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-11-24"
+      }
+    },
+    {
+      "id": "next_d_2026_10_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-10",
+      "operation": "next",
+      "date": "2026-10-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-11-24"
+      }
+    },
+    {
+      "id": "next_d_2026_11_first",
+      "description": "Class D strict next from the first of the month, 2026-11",
+      "operation": "next",
+      "date": "2026-11-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-11-24"
+      }
+    },
+    {
+      "id": "next_d_2026_11_before",
+      "description": "Class D strict next from the day before the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-23",
+      "class": "d",
+      "expected": {
+        "date": "2026-11-24"
+      }
+    },
+    {
+      "id": "next_d_2026_11_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-11",
+      "operation": "next",
+      "date": "2026-11-24",
+      "class": "d",
+      "expected": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "id": "next_d_2026_11_after",
+      "description": "Class D strict next from the day after the settlement, 2026-11",
+      "operation": "next",
+      "date": "2026-11-25",
+      "class": "d",
+      "expected": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "id": "next_d_2026_11_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-11",
+      "operation": "next",
+      "date": "2026-11-30",
+      "class": "d",
+      "expected": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "id": "next_d_2026_12_first",
+      "description": "Class D strict next from the first of the month, 2026-12",
+      "operation": "next",
+      "date": "2026-12-01",
+      "class": "d",
+      "expected": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "id": "next_d_2026_12_before",
+      "description": "Class D strict next from the day before the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-21",
+      "class": "d",
+      "expected": {
+        "date": "2026-12-22"
+      }
+    },
+    {
+      "id": "next_d_2026_12_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2026-12",
+      "operation": "next",
+      "date": "2026-12-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-01-25"
+      }
+    },
+    {
+      "id": "next_d_2026_12_after",
+      "description": "Class D strict next from the day after the settlement, 2026-12",
+      "operation": "next",
+      "date": "2026-12-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-01-25"
+      }
+    },
+    {
+      "id": "next_d_2026_12_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2026-12",
+      "operation": "next",
+      "date": "2026-12-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-01-25"
+      }
+    },
+    {
+      "id": "next_d_2027_01_first",
+      "description": "Class D strict next from the first of the month, 2027-01",
+      "operation": "next",
+      "date": "2027-01-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-01-25"
+      }
+    },
+    {
+      "id": "next_d_2027_01_before",
+      "description": "Class D strict next from the day before the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-01-25"
+      }
+    },
+    {
+      "id": "next_d_2027_01_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-01",
+      "operation": "next",
+      "date": "2027-01-25",
+      "class": "d",
+      "expected": {
+        "date": "2027-02-23"
+      }
+    },
+    {
+      "id": "next_d_2027_01_after",
+      "description": "Class D strict next from the day after the settlement, 2027-01",
+      "operation": "next",
+      "date": "2027-01-26",
+      "class": "d",
+      "expected": {
+        "date": "2027-02-23"
+      }
+    },
+    {
+      "id": "next_d_2027_01_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-01",
+      "operation": "next",
+      "date": "2027-01-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-02-23"
+      }
+    },
+    {
+      "id": "next_d_2027_02_first",
+      "description": "Class D strict next from the first of the month, 2027-02",
+      "operation": "next",
+      "date": "2027-02-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-02-23"
+      }
+    },
+    {
+      "id": "next_d_2027_02_before",
+      "description": "Class D strict next from the day before the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-02-23"
+      }
+    },
+    {
+      "id": "next_d_2027_02_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-02",
+      "operation": "next",
+      "date": "2027-02-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-03-23"
+      }
+    },
+    {
+      "id": "next_d_2027_02_after",
+      "description": "Class D strict next from the day after the settlement, 2027-02",
+      "operation": "next",
+      "date": "2027-02-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-03-23"
+      }
+    },
+    {
+      "id": "next_d_2027_02_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-02",
+      "operation": "next",
+      "date": "2027-02-28",
+      "class": "d",
+      "expected": {
+        "date": "2027-03-23"
+      }
+    },
+    {
+      "id": "next_d_2027_03_first",
+      "description": "Class D strict next from the first of the month, 2027-03",
+      "operation": "next",
+      "date": "2027-03-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-03-23"
+      }
+    },
+    {
+      "id": "next_d_2027_03_before",
+      "description": "Class D strict next from the day before the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-03-23"
+      }
+    },
+    {
+      "id": "next_d_2027_03_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-03",
+      "operation": "next",
+      "date": "2027-03-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-04-22"
+      }
+    },
+    {
+      "id": "next_d_2027_03_after",
+      "description": "Class D strict next from the day after the settlement, 2027-03",
+      "operation": "next",
+      "date": "2027-03-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-04-22"
+      }
+    },
+    {
+      "id": "next_d_2027_03_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-03",
+      "operation": "next",
+      "date": "2027-03-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-04-22"
+      }
+    },
+    {
+      "id": "next_d_2027_04_first",
+      "description": "Class D strict next from the first of the month, 2027-04",
+      "operation": "next",
+      "date": "2027-04-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-04-22"
+      }
+    },
+    {
+      "id": "next_d_2027_04_before",
+      "description": "Class D strict next from the day before the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-21",
+      "class": "d",
+      "expected": {
+        "date": "2027-04-22"
+      }
+    },
+    {
+      "id": "next_d_2027_04_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-04",
+      "operation": "next",
+      "date": "2027-04-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-05-24"
+      }
+    },
+    {
+      "id": "next_d_2027_04_after",
+      "description": "Class D strict next from the day after the settlement, 2027-04",
+      "operation": "next",
+      "date": "2027-04-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-05-24"
+      }
+    },
+    {
+      "id": "next_d_2027_04_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-04",
+      "operation": "next",
+      "date": "2027-04-30",
+      "class": "d",
+      "expected": {
+        "date": "2027-05-24"
+      }
+    },
+    {
+      "id": "next_d_2027_05_first",
+      "description": "Class D strict next from the first of the month, 2027-05",
+      "operation": "next",
+      "date": "2027-05-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-05-24"
+      }
+    },
+    {
+      "id": "next_d_2027_05_before",
+      "description": "Class D strict next from the day before the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-05-24"
+      }
+    },
+    {
+      "id": "next_d_2027_05_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-05",
+      "operation": "next",
+      "date": "2027-05-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-06-23"
+      }
+    },
+    {
+      "id": "next_d_2027_05_after",
+      "description": "Class D strict next from the day after the settlement, 2027-05",
+      "operation": "next",
+      "date": "2027-05-25",
+      "class": "d",
+      "expected": {
+        "date": "2027-06-23"
+      }
+    },
+    {
+      "id": "next_d_2027_05_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-05",
+      "operation": "next",
+      "date": "2027-05-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-06-23"
+      }
+    },
+    {
+      "id": "next_d_2027_06_first",
+      "description": "Class D strict next from the first of the month, 2027-06",
+      "operation": "next",
+      "date": "2027-06-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-06-23"
+      }
+    },
+    {
+      "id": "next_d_2027_06_before",
+      "description": "Class D strict next from the day before the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-06-23"
+      }
+    },
+    {
+      "id": "next_d_2027_06_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-06",
+      "operation": "next",
+      "date": "2027-06-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-07-22"
+      }
+    },
+    {
+      "id": "next_d_2027_06_after",
+      "description": "Class D strict next from the day after the settlement, 2027-06",
+      "operation": "next",
+      "date": "2027-06-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-07-22"
+      }
+    },
+    {
+      "id": "next_d_2027_06_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-06",
+      "operation": "next",
+      "date": "2027-06-30",
+      "class": "d",
+      "expected": {
+        "date": "2027-07-22"
+      }
+    },
+    {
+      "id": "next_d_2027_07_first",
+      "description": "Class D strict next from the first of the month, 2027-07",
+      "operation": "next",
+      "date": "2027-07-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-07-22"
+      }
+    },
+    {
+      "id": "next_d_2027_07_before",
+      "description": "Class D strict next from the day before the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-21",
+      "class": "d",
+      "expected": {
+        "date": "2027-07-22"
+      }
+    },
+    {
+      "id": "next_d_2027_07_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-07",
+      "operation": "next",
+      "date": "2027-07-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-08-23"
+      }
+    },
+    {
+      "id": "next_d_2027_07_after",
+      "description": "Class D strict next from the day after the settlement, 2027-07",
+      "operation": "next",
+      "date": "2027-07-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-08-23"
+      }
+    },
+    {
+      "id": "next_d_2027_07_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-07",
+      "operation": "next",
+      "date": "2027-07-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-08-23"
+      }
+    },
+    {
+      "id": "next_d_2027_08_first",
+      "description": "Class D strict next from the first of the month, 2027-08",
+      "operation": "next",
+      "date": "2027-08-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-08-23"
+      }
+    },
+    {
+      "id": "next_d_2027_08_before",
+      "description": "Class D strict next from the day before the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-08-23"
+      }
+    },
+    {
+      "id": "next_d_2027_08_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-08",
+      "operation": "next",
+      "date": "2027-08-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-09-23"
+      }
+    },
+    {
+      "id": "next_d_2027_08_after",
+      "description": "Class D strict next from the day after the settlement, 2027-08",
+      "operation": "next",
+      "date": "2027-08-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-09-23"
+      }
+    },
+    {
+      "id": "next_d_2027_08_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-08",
+      "operation": "next",
+      "date": "2027-08-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-09-23"
+      }
+    },
+    {
+      "id": "next_d_2027_09_first",
+      "description": "Class D strict next from the first of the month, 2027-09",
+      "operation": "next",
+      "date": "2027-09-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-09-23"
+      }
+    },
+    {
+      "id": "next_d_2027_09_before",
+      "description": "Class D strict next from the day before the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-09-23"
+      }
+    },
+    {
+      "id": "next_d_2027_09_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-09",
+      "operation": "next",
+      "date": "2027-09-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-10-25"
+      }
+    },
+    {
+      "id": "next_d_2027_09_after",
+      "description": "Class D strict next from the day after the settlement, 2027-09",
+      "operation": "next",
+      "date": "2027-09-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-10-25"
+      }
+    },
+    {
+      "id": "next_d_2027_09_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-09",
+      "operation": "next",
+      "date": "2027-09-30",
+      "class": "d",
+      "expected": {
+        "date": "2027-10-25"
+      }
+    },
+    {
+      "id": "next_d_2027_10_first",
+      "description": "Class D strict next from the first of the month, 2027-10",
+      "operation": "next",
+      "date": "2027-10-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-10-25"
+      }
+    },
+    {
+      "id": "next_d_2027_10_before",
+      "description": "Class D strict next from the day before the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-10-25"
+      }
+    },
+    {
+      "id": "next_d_2027_10_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-10",
+      "operation": "next",
+      "date": "2027-10-25",
+      "class": "d",
+      "expected": {
+        "date": "2027-11-23"
+      }
+    },
+    {
+      "id": "next_d_2027_10_after",
+      "description": "Class D strict next from the day after the settlement, 2027-10",
+      "operation": "next",
+      "date": "2027-10-26",
+      "class": "d",
+      "expected": {
+        "date": "2027-11-23"
+      }
+    },
+    {
+      "id": "next_d_2027_10_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-10",
+      "operation": "next",
+      "date": "2027-10-31",
+      "class": "d",
+      "expected": {
+        "date": "2027-11-23"
+      }
+    },
+    {
+      "id": "next_d_2027_11_first",
+      "description": "Class D strict next from the first of the month, 2027-11",
+      "operation": "next",
+      "date": "2027-11-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-11-23"
+      }
+    },
+    {
+      "id": "next_d_2027_11_before",
+      "description": "Class D strict next from the day before the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-22",
+      "class": "d",
+      "expected": {
+        "date": "2027-11-23"
+      }
+    },
+    {
+      "id": "next_d_2027_11_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-11",
+      "operation": "next",
+      "date": "2027-11-23",
+      "class": "d",
+      "expected": {
+        "date": "2027-12-22"
+      }
+    },
+    {
+      "id": "next_d_2027_11_after",
+      "description": "Class D strict next from the day after the settlement, 2027-11",
+      "operation": "next",
+      "date": "2027-11-24",
+      "class": "d",
+      "expected": {
+        "date": "2027-12-22"
+      }
+    },
+    {
+      "id": "next_d_2027_11_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-11",
+      "operation": "next",
+      "date": "2027-11-30",
+      "class": "d",
+      "expected": {
+        "date": "2027-12-22"
+      }
+    },
+    {
+      "id": "next_d_2027_12_first",
+      "description": "Class D strict next from the first of the month, 2027-12",
+      "operation": "next",
+      "date": "2027-12-01",
+      "class": "d",
+      "expected": {
+        "date": "2027-12-22"
+      }
+    },
+    {
+      "id": "next_d_2027_12_before",
+      "description": "Class D strict next from the day before the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-21",
+      "class": "d",
+      "expected": {
+        "date": "2027-12-22"
+      }
+    },
+    {
+      "id": "next_d_2027_12_on",
+      "description": "Class D strict next from the settlement date itself (equality advances), 2027-12",
+      "operation": "next",
+      "date": "2027-12-22",
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_d_2027_12_after",
+      "description": "Class D strict next from the day after the settlement, 2027-12",
+      "operation": "next",
+      "date": "2027-12-23",
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_d_2027_12_month_end",
+      "description": "Class D strict next from the month's last day (current cell bypassed), 2027-12",
+      "operation": "next",
+      "date": "2027-12-31",
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "gap_a_mid_month_before_coverage",
+      "description": "Class A from 2024-12-15 needs the unmaintained current cell",
+      "operation": "next",
+      "date": "2024-12-15",
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2024-12"
+      }
+    },
+    {
+      "id": "gap_a_month_end_before_coverage",
+      "description": "Class A from 2024-12-31 bypasses the unmaintained current cell",
+      "operation": "next",
+      "date": "2024-12-31",
+      "class": "a",
+      "expected": {
+        "date": "2025-01-14"
+      }
+    },
+    {
+      "id": "lookup_a_before_coverage",
+      "description": "Class A 2024-12 is published but not maintained",
+      "operation": "lookup",
+      "year": 2024,
+      "month": 12,
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2024-12"
+      }
+    },
+    {
+      "id": "lookup_a_after_coverage",
+      "description": "Class A 2028-01 is beyond the published edition",
+      "operation": "lookup",
+      "year": 2028,
+      "month": 1,
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "gap_b_mid_month_before_coverage",
+      "description": "Class B from 2025-12-15 needs the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-15",
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "gap_b_month_end_before_coverage",
+      "description": "Class B from 2025-12-31 bypasses the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-31",
+      "class": "b",
+      "expected": {
+        "date": "2026-01-20"
+      }
+    },
+    {
+      "id": "lookup_b_before_coverage",
+      "description": "Class B 2025-12 is published but not maintained",
+      "operation": "lookup",
+      "year": 2025,
+      "month": 12,
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "lookup_b_after_coverage",
+      "description": "Class B 2028-01 is beyond the published edition",
+      "operation": "lookup",
+      "year": 2028,
+      "month": 1,
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "gap_c_mid_month_before_coverage",
+      "description": "Class C from 2025-12-15 needs the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-15",
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "gap_c_month_end_before_coverage",
+      "description": "Class C from 2025-12-31 bypasses the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-31",
+      "class": "c",
+      "expected": {
+        "date": "2026-01-22"
+      }
+    },
+    {
+      "id": "lookup_c_before_coverage",
+      "description": "Class C 2025-12 is published but not maintained",
+      "operation": "lookup",
+      "year": 2025,
+      "month": 12,
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "lookup_c_after_coverage",
+      "description": "Class C 2028-01 is beyond the published edition",
+      "operation": "lookup",
+      "year": 2028,
+      "month": 1,
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "gap_d_mid_month_before_coverage",
+      "description": "Class D from 2025-12-15 needs the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-15",
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "gap_d_month_end_before_coverage",
+      "description": "Class D from 2025-12-31 bypasses the unmaintained current cell",
+      "operation": "next",
+      "date": "2025-12-31",
+      "class": "d",
+      "expected": {
+        "date": "2026-01-27"
+      }
+    },
+    {
+      "id": "lookup_d_before_coverage",
+      "description": "Class D 2025-12 is published but not maintained",
+      "operation": "lookup",
+      "year": 2025,
+      "month": 12,
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2025-12"
+      }
+    },
+    {
+      "id": "lookup_d_after_coverage",
+      "description": "Class D 2028-01 is beyond the published edition",
+      "operation": "lookup",
+      "year": 2028,
+      "month": 1,
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 2028-01"
+      }
+    },
+    {
+      "id": "next_date_max",
+      "description": "Date::MAX has no later month",
+      "operation": "next",
+      "date": "9999-12-31",
+      "class": "a",
+      "expected": {
+        "error": "validation",
+        "message": "no SIFMA settlement month after"
+      }
+    },
+    {
+      "id": "next_day_before_date_max",
+      "description": "9999-12-30 needs the unmaintained December 9999 cell",
+      "operation": "next",
+      "date": "9999-12-30",
+      "class": "d",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 9999-12"
+      }
+    },
+    {
+      "id": "next_date_min",
+      "description": "Date::MIN needs the unmaintained January -9999 cell",
+      "operation": "next",
+      "date": "-9999-01-01",
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for -9999-01"
+      }
+    },
+    {
+      "id": "next_month_end_before_year_zero",
+      "description": "-0001-12-31 looks up January of year 0",
+      "operation": "next",
+      "date": "-0001-12-31",
+      "class": "c",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 0-01"
+      }
+    },
+    {
+      "id": "lookup_year_max",
+      "description": "Year 9999 is representable but not maintained",
+      "operation": "lookup",
+      "year": 9999,
+      "month": 12,
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 9999-12"
+      }
+    },
+    {
+      "id": "lookup_year_min",
+      "description": "Year -9999 is representable but not maintained",
+      "operation": "lookup",
+      "year": -9999,
+      "month": 1,
+      "class": "b",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for -9999-01"
+      }
+    },
+    {
+      "id": "lookup_year_above_range",
+      "description": "Year 10000 is rejected before coverage",
+      "operation": "lookup",
+      "year": 10000,
+      "month": 1,
+      "class": "a",
+      "expected": {
+        "error": "validation",
+        "message": "outside the supported date range"
+      }
+    },
+    {
+      "id": "lookup_year_below_range",
+      "description": "Year -10000 is rejected before coverage",
+      "operation": "lookup",
+      "year": -10000,
+      "month": 1,
+      "class": "a",
+      "expected": {
+        "error": "validation",
+        "message": "outside the supported date range"
+      }
+    },
+    {
+      "id": "lookup_1990",
+      "description": "A historical month before the edition",
+      "operation": "lookup",
+      "year": 1990,
+      "month": 3,
+      "class": "a",
+      "expected": {
+        "error": "not_found",
+        "message": "settlement for 1990-03"
+      }
+    }
+  ]
+}

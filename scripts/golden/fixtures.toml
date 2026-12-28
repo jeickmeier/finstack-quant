@@ -58,6 +58,12 @@ files = [
     "finstack-quant/core/tests/golden/data/schedule_formula.json",
 ]
 
+[cited_formula.sifma_settlement_reference]
+script = "scripts/golden/academic/sifma_settlement_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/sifma_settlement_search.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [
@@ -448,6 +454,7 @@ files = [
     "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
     "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
     "finstack-quant/core/tests/golden/data/daycount_isda_30_360.json",
+    "finstack-quant/core/tests/golden/data/sifma_settlement_source.json",
     "finstack-quant/core/tests/money/fixtures/iso_4217_six.csv",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json",

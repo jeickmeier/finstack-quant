@@ -23,6 +23,8 @@
 //! - `rating_reference_tests`: hand-derived rating ladder, alias and scorecard band tables
 //! - `cashflow_quantlib_tests`: QuantLib NPV and ICMA long-coupon parity, and
 //!   high-precision flat discount factors
+//! - `sifma_reference_tests`: published SIFMA settlement dates against the
+//!   frozen SIFMA workbook and the record 010 strict-next rule
 
 mod business_day_quantlib_tests;
 mod calendar_quantlib_tests;
@@ -35,4 +37,5 @@ mod money_decimal_tests;
 mod rating_reference_tests;
 mod roll_date_reference_tests;
 mod schedule_reference_tests;
+mod sifma_reference_tests;
 mod variance_tests;
