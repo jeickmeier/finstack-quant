@@ -2,7 +2,7 @@
 
 **Decision status:** Accepted 2026-11-17 for checked covariance and sensitivity matrices.
 
-**Implementation status:** Implemented in part; compared with the code on 2026-12-27. Exact symmetry, mixed-scale PSD admission and typed errors for unknown factor IDs are in place. Nonblank covariance IDs, unique nonblank sensitivity IDs, a checked capacity for `zeros`, checked writes and an undefined correlation for a zero-variance factor remain pending.
+**Implementation status:** Implemented in part; compared with the code on 2026-12-27. Exact symmetry, mixed-scale PSD admission and typed errors for unknown factor IDs are in place. Nonblank covariance IDs, unique nonblank sensitivity IDs, a checked capacity for `zeros`, checked writes, typed errors for out-of-range indices in covariance reads and sensitivity writes, and an undefined correlation for a zero-variance factor remain pending.
 
 **Validation status:** All 343 Factor Rust tests and 30 focused matrix tests passed on 2026-11-17 against current behavior. The accepted admission, mutation and lookup rules still need qualification.
 
@@ -47,7 +47,7 @@ Zero pivot tolerance permits computed semidefinite structure. Finite-precision a
 - [src/covariance.rs](../../../../finstack-quant/factor/src/covariance.rs) — inspected implementation.
 - [src/sensitivity_matrix.rs](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) — inspected implementation.
 
-[Covariance](../../../../finstack-quant/factor/src/covariance.rs) and [sensitivity matrix](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) tests cover exact symmetry, mixed-scale and rank-deficient PSD cases and unknown IDs. Qualify empty dimensions, checked writes and the undefined zero-variance correlation under the accepted contract.
+[Covariance](../../../../finstack-quant/factor/src/covariance.rs) and [sensitivity matrix](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) tests cover exact symmetry, mixed-scale and rank-deficient PSD cases and unknown IDs. Qualify empty dimensions, checked writes, out-of-range indices and the undefined zero-variance correlation under the accepted contract.
 
 ## Follow-up tracking
 
