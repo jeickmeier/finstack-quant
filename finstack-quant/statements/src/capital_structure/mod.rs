@@ -125,6 +125,7 @@ pub use cashflows::{
 };
 pub use covenants::{
     CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+    TermLoanConsequenceAdapter,
 };
 pub use integration::build_instrument_from_spec;
 pub use period_flows::{

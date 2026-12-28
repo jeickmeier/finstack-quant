@@ -124,6 +124,7 @@ from finstack_quant._wire._common import (
     BalanceSheetArticulation as BalanceSheetArticulation,
     BootstrapParams as BootstrapParams,
     BoundsParams as BoundsParams,
+    BreachInclusionReason as BreachInclusionReason,
     BuiltinCheckSpec as BuiltinCheckSpec,
     CashReconciliation as CashReconciliation,
     CellSource as CellSource,
@@ -138,14 +139,18 @@ from finstack_quant._wire._common import (
     CheckSuiteSpec as CheckSuiteSpec,
     CheckSummary as CheckSummary,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
+    ComparisonRounding as ComparisonRounding,
     Covenant as Covenant,
     CovenantConsequence as CovenantConsequence,
+    CovenantForecastConfig as CovenantForecastConfig,
     CovenantObservationBinding as CovenantObservationBinding,
+    CovenantOutcome as CovenantOutcome,
     CovenantReport as CovenantReport,
     CovenantScope as CovenantScope,
     CovenantSpec as CovenantSpec,
     CovenantStatementUnit as CovenantStatementUnit,
     CovenantType as CovenantType,
+    CovenantValue as CovenantValue,
     Currency as Currency,
     CurvePctParams as CurvePctParams,
     DateWire as DateWire,
@@ -160,6 +165,7 @@ from finstack_quant._wire._common import (
     FiscalConfig as FiscalConfig,
     ForecastBootstrapMode as ForecastBootstrapMode,
     ForecastFadeShape as ForecastFadeShape,
+    ForecastMode as ForecastMode,
     ForecastSpec as ForecastSpec,
     ForecastStream as ForecastStream,
     ForecastTrendMethod as ForecastTrendMethod,
@@ -168,11 +174,15 @@ from finstack_quant._wire._common import (
     FutureBreach as FutureBreach,
     FxConversionRecord as FxConversionRecord,
     GrowthPctParams as GrowthPctParams,
+    HeadroomOverflow as HeadroomOverflow,
     Id as Id,
+    IndeterminatePolicy as IndeterminatePolicy,
+    IndeterminateReason as IndeterminateReason,
     Materiality as Materiality,
     MeanRevertingParams as MeanRevertingParams,
     MissingValueCheck as MissingValueCheck,
     Money as Money,
+    MonteCarloSamplingMeta as MonteCarloSamplingMeta,
     NodeSelection as NodeSelection,
     NodeType as NodeType,
     NonFiniteCheck as NonFiniteCheck,
@@ -186,11 +196,13 @@ from finstack_quant._wire._common import (
     PositiveF64Wire as PositiveF64Wire,
     RecoveryAllocation as RecoveryAllocation,
     RecoveryWaterfallResult as RecoveryWaterfallResult,
+    ReportCureStatus as ReportCureStatus,
     ResultsMeta as ResultsMeta,
     RetainedEarningsReconciliation as RetainedEarningsReconciliation,
     RoundingContext as RoundingContext,
     RoundingMode as RoundingMode,
     RunProvenance as RunProvenance,
+    SamplingEndpointFlag as SamplingEndpointFlag,
     SeasonalMode as SeasonalMode,
     SeasonalParams as SeasonalParams,
     SeedWire as SeedWire,
@@ -201,6 +213,7 @@ from finstack_quant._wire._common import (
     TenorUnit as TenorUnit,
     TerminalValueSpec as TerminalValueSpec,
     ThresholdSchedule as ThresholdSchedule,
+    ThresholdSource as ThresholdSource,
     ThresholdTest as ThresholdTest,
     TimeSeriesParams as TimeSeriesParams,
     ToleranceConfig as ToleranceConfig,
@@ -450,10 +463,39 @@ CorkscrewStatus: TypeAlias = Literal["success", "failed"]
 Status of a corkscrew validation run.
 """
 
-CovenantAssessmentState: TypeAlias = Literal["inactive", "waived", "untriggered", "assessed", "incomplete"]
-"""
-Availability and contractual applicability of an individual test.
-"""
+class CovenantAssessment(TypedDict):
+    """
+    Evidence for an explicitly selected covenant on one observation date.
+    """
+
+    covenant_id: str
+    """
+    Stable covenant instance key.
+    """
+    effective_threshold: NotRequired[CovenantValue | None]
+    """
+    Effective threshold after the active schedule and lender amendments.
+    """
+    missing_metric: NotRequired[str | None]
+    """
+    Missing metric identifier when `outcome` is `Incomplete`.
+    """
+    outcome: CovenantOutcome
+    """
+    Explicit evaluation outcome.
+    """
+    report: NotRequired[CovenantReport | None]
+    """
+    Full self-describing report produced for the test date.
+    """
+    terms: NotRequired[CovenantSpec | None]
+    """
+    Effective terms selected on the observation date when applicable.
+    """
+    threshold_source: NotRequired[ThresholdSource | None]
+    """
+    Source that produced `effective_threshold`.
+    """
 
 class CovenantCushionBinding(TypedDict):
     """
@@ -494,27 +536,37 @@ class CovenantCushionRowDict(TypedDict):
     """
     debt_paydown_required: NotRequired[Money | None]
     """
-    Non-negative monetary debt paydown required to satisfy a max-leverage
-    test (`0` when passing; `debt - threshold * ebitda` when breaching;
-    `None` for non-leverage covenants or when debt/EBITDA bindings are absent).
+    Non-negative monetary debt paydown required to satisfy an EBITDA
+    max-leverage test (`0` when passing or in net cash;
+    `debt - threshold * ebitda` when breaching with `ebitda > 0`). `None`
+    for non-leverage covenants, non-positive EBITDA with positive debt, or
+    when debt/EBITDA bindings are absent.
     """
     denominator_cushion_amount: NotRequired[Money | None]
     """
     Signed monetary EBITDA cushion before breach (negative when in breach),
-    derived from the bound component nodes in their currency.
+    derived from the bound component nodes in their currency. `None` for
+    non-EBITDA covenants, net-cash leverage (`debt < 0`), non-positive
+    coverage debt service, or unguarded negative-EBITDA fallback cases.
     """
     ebitda_cushion_fraction: NotRequired[float | None]
     """
     Percentage drop in EBITDA before breaching as a decimal (`0.25` means
     EBITDA can fall 25% before breach; negative means EBITDA must rise to
-    cure). Computed as `1 - actual / threshold` for max-leverage tests and
-    `1 - threshold / actual` for min-coverage/DSCR tests.
+    cure). Computed as `1 - actual / threshold` for EBITDA max-leverage tests
+    (`MaxDebtToEbitda`, `MaxTotalLeverage`, `MaxSeniorLeverage`,
+    `MaxNetDebtToEbitda`) and `1 - threshold / actual` for EBITDA
+    min-coverage tests (`MinInterestCoverage`, `MinFixedChargeCoverage`,
+    `MinDscr`). `None` for non-EBITDA covenants, net-cash leverage
+    (`actual < 0` or negative numerator), or non-positive EBITDA / service.
     """
     equity_cure_required: NotRequired[Money | None]
     """
-    Non-negative monetary EBITDA equity cure required to satisfy the test
-    (`0` when passing; `debt / threshold - ebitda` for max-leverage breaches
-    and `threshold * service - ebitda` for min-coverage breaches).
+    Non-negative monetary EBITDA equity cure required to satisfy an EBITDA
+    ratio test (`0` when passing or in net cash; `debt / threshold - ebitda`
+    for max-leverage breaches with `debt >= 0` and `threshold * service -
+    ebitda` for min-coverage breaches with `service > 0`). `None` for
+    non-EBITDA covenants or invalid denominator domains.
     """
     passed: NotRequired[bool | None]
     """
@@ -3260,6 +3312,32 @@ Each variant captures the specific values that triggered the classification,
 enabling regulatory reporting and model governance review.
 """
 
+class StatementCovenantPeriod(TypedDict):
+    """
+    Covenant results over one verified statement reporting interval.
+    """
+
+    assessments: list[CovenantAssessment]
+    """
+    Individual effective terms, status and reports from the covenant owner.
+    """
+    date: DateWire
+    """
+    Last included day of the stored fiscal or calendar interval.
+    """
+    is_actual: bool
+    """
+    Whether observations in this period are historical actuals.
+    """
+    observations: dict[str, AmountOrScalar]
+    """
+    Available typed observations by contractual metric identity.
+    """
+    period: PeriodId
+    """
+    Stored reporting period selected by the caller.
+    """
+
 class StatementCovenantSpecDict(TypedDict):
     """
     Named covenants, result periods, publication cutoff and units.
@@ -4102,36 +4180,6 @@ class CorporateValuationResultDict(TypedDict):
 
     `None` only for a result deserialized from JSON written before this
     field existed.
-    """
-
-class CovenantAssessment(TypedDict):
-    """
-    Evidence for an explicitly selected covenant on one observation date.
-    """
-
-    covenant_id: str
-    """
-    Stable covenant instance key.
-    """
-    effective_threshold: NotRequired[float | None]
-    """
-    Threshold after the active schedule and lender amendments, when applicable.
-    """
-    missing_metric: NotRequired[str | None]
-    """
-    Missing metric identifier when the assessment could not complete.
-    """
-    report: NotRequired[CovenantReport | None]
-    """
-    Report produced by the engine for an assessed test.
-    """
-    state: CovenantAssessmentState
-    """
-    Applicability and evidence state of the test.
-    """
-    terms: NotRequired[CovenantSpec | None]
-    """
-    Effective terms selected on the observation date when applicable.
     """
 
 class CreditAssessmentDict(TypedDict):
@@ -5943,30 +5991,48 @@ class StageResultDict(TypedDict):
     Which trigger(s) caused the classification.
     """
 
-class StatementCovenantPeriod(TypedDict):
+class StatementCovenantAssessmentDict(TypedDict):
     """
-    Covenant results over one verified statement reporting interval.
+    Effective covenant terms and available evidence by dated period.
     """
 
-    assessments: list[CovenantAssessment]
+    periods: list[StatementCovenantPeriod]
     """
-    Individual effective terms, status and reports from the covenant owner.
+    Historical and projected observations in request order.
     """
-    date: DateWire
+    provenance: RunProvenance
     """
-    Last included day of the stored fiscal or calendar interval.
+    Run identity of the admitted statement.
     """
-    is_actual: bool
+    scope: CovenantScope
     """
-    Whether observations in this period are historical actuals.
+    Maintenance or incurrence selection.
     """
-    observations: dict[str, AmountOrScalar]
+
+class StatementCovenantForecastDict(TypedDict):
     """
-    Available typed observations by contractual metric identity.
+    Qualified forecast, breach evidence and per-period coverage.
     """
-    period: PeriodId
+
+    assessment: StatementCovenantAssessment
     """
-    Stored reporting period selected by the caller.
+    Evidence and availability for every elected projected period.
+    """
+    breaches: list[FutureBreach]
+    """
+    Base-case breaches and stochastic probability alerts from assessed dates.
+    """
+    config: CovenantForecastConfig
+    """
+    Resolved forecast configuration used to produce this forecast.
+    """
+    reference_date: NotRequired[DateWire | None]
+    """
+    Explicit stochastic reference date (`None` in deterministic mode).
+    """
+    sampling_meta: NotRequired[MonteCarloSamplingMeta | None]
+    """
+    Monte Carlo sampling metadata when run in Monte Carlo mode.
     """
 
 class VarianceReportDict(TypedDict):
@@ -6448,42 +6514,6 @@ class ScenarioDiffDict(TypedDict):
     Underlying variance report.
     """
 
-class StatementCovenantAssessmentDict(TypedDict):
-    """
-    Effective covenant terms and available evidence by dated period.
-    """
-
-    periods: list[StatementCovenantPeriod]
-    """
-    Historical and projected observations in request order.
-    """
-    provenance: RunProvenance
-    """
-    Run identity of the admitted statement.
-    """
-    scope: CovenantScope
-    """
-    Maintenance or incurrence selection.
-    """
-
-class StatementCovenantForecastDict(TypedDict):
-    """
-    Qualified forecast, breach evidence and per-period coverage.
-    """
-
-    assessment: StatementCovenantAssessment
-    """
-    Evidence and availability for every elected projected period.
-    """
-    breaches: list[FutureBreach]
-    """
-    Native breach probabilities or deterministic breaches from assessed dates.
-    """
-    reference_date: DateWire
-    """
-    Elected stochastic reference date.
-    """
-
 class WeightedImpairedEclResultDict(TypedDict):
     """
     Weighted impairment and dated recovery scenario contributions.
@@ -6753,6 +6783,7 @@ __all__ = [
     "BalanceSheetArticulation",
     "BootstrapParams",
     "BoundsParams",
+    "BreachInclusionReason",
     "BridgeChart",
     "BridgeStep",
     "BuiltinCheckSpec",
@@ -6778,6 +6809,7 @@ __all__ = [
     "ClosedUnitIntervalF64Wire",
     "CompanyId",
     "CompanyMetrics",
+    "ComparisonRounding",
     "CompositeExclusion",
     "CorkscrewAccount",
     "CorkscrewConfig",
@@ -6790,16 +6822,18 @@ __all__ = [
     "CorporateValuationResult",
     "Covenant",
     "CovenantAssessment",
-    "CovenantAssessmentState",
     "CovenantConsequence",
     "CovenantCushionBinding",
     "CovenantCushionRow",
+    "CovenantForecastConfig",
     "CovenantObservationBinding",
+    "CovenantOutcome",
     "CovenantReport",
     "CovenantScope",
     "CovenantSpec",
     "CovenantStatementUnit",
     "CovenantType",
+    "CovenantValue",
     "CreditAssessment",
     "CreditAssessmentPoint",
     "CreditContextReport",
@@ -6876,6 +6910,7 @@ __all__ = [
     "ForecastBootstrapMode",
     "ForecastFadeShape",
     "ForecastMetrics",
+    "ForecastMode",
     "ForecastSpec",
     "ForecastStream",
     "ForecastTrendMethod",
@@ -6890,11 +6925,14 @@ __all__ = [
     "GoalSeekSpec",
     "GoalSeekTarget",
     "GrowthPctParams",
+    "HeadroomOverflow",
     "Id",
     "ImpairedEclOutcome",
     "ImpairedEclResult",
     "ImpairedEclScenario",
     "ImpairedExposure",
+    "IndeterminatePolicy",
+    "IndeterminateReason",
     "LboAcquisition",
     "LboCheckPolicies",
     "LboCheckSuite",
@@ -6921,6 +6959,7 @@ __all__ = [
     "MetricExtractor",
     "MissingValueCheck",
     "Money",
+    "MonteCarloSamplingMeta",
     "Multiple",
     "NodeSelection",
     "NodeType",
@@ -6961,6 +7000,7 @@ __all__ = [
     "RenewalSpec",
     "RentRollOutputNodes",
     "RentStepSpec",
+    "ReportCureStatus",
     "ResultsMeta",
     "RetainedEarningsReconciliation",
     "ReversionMethod",
@@ -6978,6 +7018,7 @@ __all__ = [
     "RunProvenance",
     "SaleLine",
     "SalesBridge",
+    "SamplingEndpointFlag",
     "ScenarioDefinition",
     "ScenarioDiff",
     "ScenarioResults",
@@ -7014,6 +7055,7 @@ __all__ = [
     "TerminalValueSpec",
     "ThreeStatementPolicy",
     "ThresholdSchedule",
+    "ThresholdSource",
     "ThresholdTest",
     "TimeSeriesParams",
     "ToleranceConfig",

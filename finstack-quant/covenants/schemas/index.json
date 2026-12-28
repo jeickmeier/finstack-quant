@@ -1,53 +1,71 @@
 {
   "artifacts": [
     {
+      "$id": "https://finstack_quant.dev/schemas/covenants/1/batch_covenant_forecast.schema.json",
+      "bytes": 44916,
+      "kind": "output",
+      "path": "schemas/covenants/1/batch_covenant_forecast.schema.json",
+      "summary": "Batch covenant forecast separating coverage, base-case breaches, and probability alerts.",
+      "title": "BatchCovenantForecast",
+      "type_name": "BatchCovenantForecast"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_execution_report.schema.json",
+      "bytes": 9574,
+      "kind": "output",
+      "path": "schemas/covenants/1/consequence_execution_report.schema.json",
+      "summary": "Result of executing covenant breach consequences with partial-commit visibility.",
+      "title": "ConsequenceExecutionReport",
+      "type_name": "ConsequenceExecutionReport"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
-      "bytes": 32526,
+      "bytes": 70890,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_engine.schema.json",
-      "summary": "Covenant engine for evaluation and breach tracking.",
+      "summary": "Covenant engine for evaluation, chronological breach tracking, and consequence execution.",
       "title": "CovenantEngine",
       "type_name": "CovenantEngine"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast.schema.json",
-      "bytes": 5119,
+      "bytes": 42498,
       "kind": "output",
       "path": "schemas/covenants/1/covenant_forecast.schema.json",
-      "summary": "Forecast output with headroom analytics.",
+      "summary": "Single-covenant forecast output with effective terms, provenance, and separate headroom summaries.",
       "title": "CovenantForecast",
       "type_name": "CovenantForecast"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
-      "bytes": 5562,
+      "bytes": 6070,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_forecast_config.schema.json",
-      "summary": "Covenant forecast configuration.",
+      "summary": "Explicit covenant forecast configuration.",
       "title": "CovenantForecastConfig",
       "type_name": "CovenantForecastConfig"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_report.schema.json",
-      "bytes": 9177,
+      "bytes": 39206,
       "kind": "output",
       "path": "schemas/covenants/1/covenant_report.schema.json",
-      "summary": "Covenant check result.",
+      "summary": "Self-describing covenant check result.",
       "title": "CovenantReport",
       "type_name": "CovenantReport"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
-      "bytes": 5217,
+      "bytes": 50390,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_template.schema.json",
-      "summary": "One standard covenant package and its thresholds.",
+      "summary": "Named covenant package assembled solely from explicit agreement terms.",
       "title": "CovenantTemplate",
       "type_name": "CovenantTemplate"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_covenant_reports.schema.json",
-      "bytes": 11140,
+      "bytes": 41324,
       "kind": "output",
       "path": "schemas/covenants/1/dated_covenant_reports.schema.json",
       "summary": "Covenant reports produced for one test date of a series evaluation.",
@@ -56,19 +74,19 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/dated_metrics.schema.json",
-      "bytes": 1176,
+      "bytes": 23543,
       "kind": "input",
       "path": "schemas/covenants/1/dated_metrics.schema.json",
-      "summary": "Covenant metric values observed on one date.",
+      "summary": "Typed covenant metric values observed or projected on one date.",
       "title": "DatedMetrics",
       "type_name": "DatedMetrics"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/future_breach.schema.json",
-      "bytes": 2084,
+      "bytes": 31096,
       "kind": "output",
       "path": "schemas/covenants/1/future_breach.schema.json",
-      "summary": "A projected covenant breach.",
+      "summary": "A projected base-case covenant breach or stochastic probability alert.",
       "title": "FutureBreach",
       "type_name": "FutureBreach"
     }

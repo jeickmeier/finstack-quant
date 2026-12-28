@@ -10,7 +10,7 @@
         },
         {
           "const": "incurrence",
-          "description": "Tested only upon specific actions (e.g., incurrence of debt).",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
           "type": "string"
         }
       ]
@@ -19,6 +19,92 @@
       "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
       "format": "date",
       "type": "string"
+    },
+    "ForecastMode": {
+      "description": "Explicit covenant forecast mode (no hidden default mode or seed).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Unshocked base-case assessment; no stochastic reference date required.",
+          "properties": {
+            "kind": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Closed-form mean-preserving lognormal marginal breach probability.",
+          "properties": {
+            "kind": {
+              "const": "analytic",
+              "type": "string"
+            },
+            "reference_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Explicit horizon anchor date (must be on or before all test dates)."
+            },
+            "volatility": {
+              "description": "Finite non-negative annualized log-volatility on the ACT/365.25 basis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volatility",
+            "reference_date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Path-consistent Brownian Monte Carlo on a shared chronological grid per metric.",
+          "properties": {
+            "antithetic": {
+              "description": "Simulate `(Z, -Z)` antithetic pairs treated as single sampling units.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "monte_carlo",
+              "type": "string"
+            },
+            "num_paths": {
+              "description": "Exact path count (`>= 2` plain, or even `>= 4` with `antithetic == true`).",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reference_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Explicit horizon anchor date (must be on or before all test dates)."
+            },
+            "seed": {
+              "$ref": "#/$defs/SeedWire",
+              "description": "Explicit RNG seed (encoded as a decimal string on JSON wire)."
+            },
+            "volatility": {
+              "description": "Finite non-negative annualized log-volatility on the ACT/365.25 basis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volatility",
+            "reference_date",
+            "num_paths",
+            "seed",
+            "antithetic"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SeedWire": {
       "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
@@ -29,90 +115,46 @@
   "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast_config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Covenant forecast configuration.",
+  "description": "Explicit covenant forecast configuration.",
   "examples": [
     {
-      "antithetic": false,
-      "breach_probability_threshold": 0.05,
-      "num_paths": 0,
-      "random_seed": null,
-      "scope": "maintenance",
-      "stochastic": false,
-      "volatility": null
+      "mode": {
+        "kind": "deterministic"
+      },
+      "scope": "maintenance"
     },
     {
-      "antithetic": false,
-      "breach_probability_threshold": 0.05,
-      "num_paths": 0,
-      "random_seed": null,
-      "reference_date": "2026-01-01",
-      "scope": "maintenance",
-      "stochastic": true,
-      "volatility": 0.25
+      "breach_probability_cutoff": 0.05,
+      "mode": {
+        "kind": "analytic",
+        "reference_date": "2026-01-01",
+        "volatility": 0.25
+      },
+      "scope": "maintenance"
     }
   ],
   "properties": {
-    "antithetic": {
-      "default": false,
-      "description": "Enables antithetic variate pairing in Monte Carlo mode.\n\nEach simulated unit draws `Z` and reuses `-Z` as a paired path,\nhalving the number of independent RNG draws and reducing estimator\nvariance for payoffs that are monotone in `Z` (Glasserman 2003,\n*Monte Carlo Methods in Financial Engineering*, §4.1). Only\nmeaningful when `num_paths > 0`; `antithetic == true` with\n`num_paths == 0` is rejected during validation as an inert flag.",
-      "type": "boolean"
-    },
-    "breach_probability_threshold": {
-      "default": 0.05,
-      "description": "Minimum stochastic breach probability to include in batch breach output.",
-      "format": "double",
-      "type": "number"
-    },
-    "num_paths": {
-      "default": 0,
-      "description": "Selects the stochastic sub-mode: closed-form analytic vs. Monte Carlo.\n\n`0` (the default) uses the closed-form analytic lognormal\nprobabilities via [`norm_cdf`]. A value greater than `0` switches to\npath-consistent Monte Carlo simulation with that many paths; with\n`antithetic` enabled, paths are simulated in `(Z, -Z)` pairs and this\ncount is rounded up to a whole number of pairs. Ignored when\n`stochastic` is `false`.",
-      "format": "uint",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "random_seed": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SeedWire"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "description": "RNG seed for Monte Carlo mode (`num_paths > 0`).\n\n`None` uses the crate-internal `DEFAULT_MC_SEED` (`0`). Ignored in analytic mode\n(`num_paths == 0`) and when `stochastic` is `false`."
-    },
-    "reference_date": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/DateWire"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "description": "Reference date for time-scaling lognormal shocks. When set, shocks scale with\n`sqrt(T)` where T is the year-fraction from this date to the test date.\nWhen `None`, the engine uses the end date of the period immediately\npreceding the first forecast period, so the first simulated point still\nhas a non-zero forecast horizon. A dated-row series\n(`series::forecast_covenant` / `series::forecast_breaches`) carries no\nperiod starts, so it requires this field for stochastic forecasts."
-    },
-    "scope": {
-      "$ref": "#/$defs/CovenantScope",
-      "default": "maintenance",
-      "description": "Scope selected by batch forecasts: maintenance by default. Incurrence\nforecasts are hypothetical capacity checks, not actual breach events."
-    },
-    "stochastic": {
-      "default": false,
-      "description": "Whether to use stochastic (as opposed to deterministic) breach probabilities.",
-      "type": "boolean"
-    },
-    "volatility": {
-      "default": null,
-      "description": "Volatility for stochastic scenarios (annualized).",
+    "breach_probability_cutoff": {
+      "description": "Explicit probability-alert cutoff in `[0, 1]` required for stochastic batch\nforecasts and forbidden (`None`) for deterministic forecasts.\n\nStochastic alerts are admitted only when `p > 0.0 && p >= cutoff`, so\ncutoff `0.0` admits all strictly positive probabilities and excludes `0.0`.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
+    },
+    "mode": {
+      "$ref": "#/$defs/ForecastMode",
+      "description": "Explicit forecast calculation mode (`deterministic`, `analytic`, or `monte_carlo`)."
+    },
+    "scope": {
+      "$ref": "#/$defs/CovenantScope",
+      "description": "Maintenance or incurrence scope selected for batch forecasts."
     }
   },
+  "required": [
+    "scope",
+    "mode"
+  ],
   "title": "CovenantForecastConfig",
   "type": "object"
 }

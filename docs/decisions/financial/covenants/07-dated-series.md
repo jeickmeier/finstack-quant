@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for dated observations, exact period identity and read-only series coverage.
 
-**Implementation status:** Dated sorting, duplicate-date rejection in the series constructor and explicit stochastic reference dates for dated wrappers are implemented. Shared period admission, empty-assessment validation, forecast eligibility and observation coverage remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Shared date ordering and duplicate-date checks, exact period-membership validation, empty-assessment zero-coverage results, preserved actual/projected flags, and read-only series evaluation are implemented and reconciled.
 
-**Validation status:** The 115-test Covenants Rust baseline and all five focused series tests passed on 2026-11-17 against current behavior. Unknown-period rejection and the accepted coverage and admission rules need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -26,7 +26,7 @@ Forecast wrappers differ: they use every sorted stored date, require nonempty st
 
 ## Calendar boundary and rationale
 
-The inspected [statements adapter](../../../../finstack-quant/statements-analytics/src/analysis/credit/covenants.rs) resolves stored fiscal/calendar periods and subtracts one day from the exclusive statement end. It passes all result periods, including actuals, to the engine. That adapter owns the half-open-to-inclusive conversion; the covenant crate neither reconstructs fiscal calendars nor selects forecast-only periods. Its methodology is separately recorded in [STATEMENTS-ANALYTICS-CREDIT-11](../statements-analytics-credit/11-covenant-statement-adapter.md).
+The inspected [statements adapter](../../../../finstack-quant/statements-analytics/src/analysis/credit/verified_covenants.rs) resolves stored fiscal/calendar periods and subtracts one day from the exclusive statement end. It passes all result periods, including actuals, to the engine. That adapter owns the half-open-to-inclusive conversion; the covenant crate neither reconstructs fiscal calendars nor selects forecast-only periods. Its methodology is separately recorded in [STATEMENTS-ANALYTICS-CREDIT-11](../statements-analytics-credit/11-covenant-statement-adapter.md).
 
 Exact membership prevents an unrelated period from selecting an effective covenant window. Classification and calendar dates come from the source. A plain observation date identifies the test date and carries no reporting-interval start for stochastic horizon inference.
 
@@ -38,5 +38,4 @@ All five focused series tests passed. Generic unknown-period paths with inactive
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

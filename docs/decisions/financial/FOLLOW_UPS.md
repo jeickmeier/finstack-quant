@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **652 review items across 32 source scopes with open items**
+This backlog consolidates **634 review items across 31 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,16 +19,16 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (32): a static implementation, contract, dispatch or
+- **Observed** (31): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
 - **Decision** (11): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (559): implementation and verification work against an
+- **Reconciliation** (542): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (40): a particular primary-reference, empirical-calibration,
+- **Evidence** (39): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -69,14 +69,13 @@ product consequences remain in their product scope.
 | [Margin: collateral and initial margin](#margin-collateral-and-initial-margin) | 28 |
 | [Statements: capital structure](#statements-capital-structure) | 3 |
 | [Statements analytics: valuation, comparisons and templates](#statements-analytics-valuation-comparisons-and-templates) | 18 |
-| [Statements analytics: credit checks and impairment](#statements-analytics-credit-checks-and-impairment) | 18 |
+| [Statements analytics: credit checks and impairment](#statements-analytics-credit-checks-and-impairment) | 17 |
 | [Scenarios](#scenarios) | 17 |
 | [Portfolio execution](#portfolio-execution) | 20 |
 | [Portfolio attribution](#portfolio-attribution) | 19 |
 | [Attribution](#attribution) | 19 |
 | [Margin regulatory capital and XVA](#margin-regulatory-capital-and-xva) | 30 |
 | [Factor models](#factor-models) | 22 |
-| [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
 | [Curve fit](#curve-fit) | 16 |
 | [Arrow interchange](#arrow-interchange) | 5 |
@@ -1089,8 +1088,6 @@ records the approved distinction, independent comparisons and host checks.
 
 - **Reconciliation — WARM performing pools, sourced loss rates and knot-aligned exposure-years.** Enforce verified eligibility, separate impaired recovery assessment, a sourced exposure-matched annual net loss fraction and explicit treatment of incompatible settings. Reconcile the audited midpoint approximation with checked integration through every knot and the exact horizon. Independently qualify pool and loss-rate provenance, adjustments, incomplete eligibility evidence, arbitrary knot placement, zero and long lifetimes, dynamic range, and allowances above opening exposure. [Accepted STATEMENTS-ANALYTICS-CREDIT-18](statements-analytics-credit/18-cecl-warm.md#accepted-decision-for-warm-exposure-years-and-annual-loss-rates).
 
-- **Reconciliation — Verified statement covenant observations and read-only assessments.** Replace all-period raw-metric delegation with explicit terms, typed mappings, selected periods and verified provenance. With the covenant engine owners, independently qualify fiscal boundaries, springing and waived tests, metric precision, projected periods, effective terms, explicit volatility, breach probabilities, empty-list coverage and read-only history access. [Covenant engine inventory](covenants/README.md) · [Accepted STATEMENTS-ANALYTICS-CREDIT-11](statements-analytics-credit/11-covenant-statement-adapter.md#accepted-decision-for-verified-statement-covenant-assessments).
-
 ## Scenarios
 
 [Scope inventory](scenarios/README.md).
@@ -1370,44 +1367,6 @@ records the approved distinction, independent comparisons and host checks.
 - **Accepted, implementation pending — Check credit issuer identity and require explicit proxies.** Use the unique calibrated row for known issuers, validate signed betas and retain zero and fold evidence. Require authorized and sourced proxies with declared factor IDs and finite loadings. Otherwise return typed unmatched coverage. Check the full canonical bucket identity consistently across calibration, matching and snapshots. Qualify malformed IDs, out-of-universe emissions, Strict and Warn coverage and proxy consumers. Record: [004](factor/credit-matching.md).
 
 - **Accepted, implementation pending — Admit explicit factor configurations and validate the shared basis.** Require exact ordered axes, declared covariance horizon and reporting currency for sensitivities. Reject incompatible mappings, invalid bucket grids, duplicate targets, undeclared matcher outputs and unknown bump IDs through shared Rust validation. Require explicit finite-difference magnitudes, typed volatility and custom units, and explicit risk selection. Preserve Strict as the default with structured incomplete reports under Warn. Qualify construction, restoration and downstream host and portfolio consumers. Record: [001](factor/factor-configuration.md).
-
-## Covenants
-
-[Scope inventory](covenants/README.md).
-
-- **Accepted, implementation pending — Enforce the named project-finance DSCR tiers.** Bind default and lockup to the same DSCR definition and require the lockup floor to be strictly higher. The current template test accepts 1.1× lockup below a 1.2× default floor. Reconcile validation, examples and tests, including equal and inverted tiers. Use individual specs for different definitions and leave senior versus total leverage ordering to the agreement. Record: [COVENANTS-11](covenants/11-package-templates.md).
-
-- **Accepted, implementation pending — Validate period membership and disclose assessment coverage.** Check exact period membership and daily frequency for dated rows before metric reads. Validate engine and scope for empty assessments and return zero coverage. Preserve source actual/projected classification, forecast the selected projected observations and surface missing required reads as incomplete. Qualify unknown periods in inactive and empty sets and empty assessments. Record: [COVENANTS-07](covenants/07-dated-series.md).
-
-- **Accepted, implementation pending — Report effective covenant terms.** Show the effective threshold and its source in assessments and forecasts, align descriptions with the selected terms, and expose full waivers as waived outcomes. Correct `validate` documentation to describe nonoverlap and order-independent window selection. Report metadata still defaults to `FinstackConfig`, and forecast output still omits resolved volatility, seed and reference provenance. [COVENANTS-12](covenants/12-reports-and-json.md) owns broader report provenance. Record: [COVENANTS-02](covenants/02-effective-terms.md).
-
-- **Accepted, implementation pending — Make breach tracking chronological and replay-safe.** Capture first breach terms. Keep one open maintenance episode per continuing obligation and key incurrence episodes by obligation and completed-action ID. Treat identical replays as no-ops. Reject conflicting repeats and new backdated mutations, and validate the resulting history before commit. Qualify same-day fail/cure/fail, distinct same-day incurrence actions and invalid imported history. Record: [COVENANTS-05](covenants/05-breach-and-cure.md).
-
-- **Accepted, implementation pending — Stabilize analytic marginal breach probabilities.** Use an explicit reference date. Evaluate the selected tail directly with a stable log ratio and validate output. Qualify extreme scales, rare tails, zero time and volatility, and deterministic-only and indeterminate outcomes. Record: [COVENANTS-09](covenants/09-analytic-probability.md).
-
-- **Accepted, implementation pending — Distinguish indeterminate ratios and headroom measures.** Require explicit denominators for built-in leverage and coverage. Report invalid ratio domains as indeterminate with reasons, and omit modeled breach probability. Record a contractual breach only under an explicit agreement election. Compare at contractual precision and report separate absolute and relative headroom. Qualify invalid denominators, negative gross and net values, signed zero, tiny thresholds and arithmetic overflow. Record: [COVENANTS-03](covenants/03-comparison-and-headroom.md).
-
-- **Accepted, implementation pending — Make scope and activation outcomes explicit.** Require scope in multi-covenant operations and a completed-action ID and occurrence date for incurrence tracking. The caller owns cadence. Preserve inactive, waived, untriggered, incomplete and external-assessment outcomes and surface them in forecast coverage. Use inclusive, deterministic trigger inputs in all modes. Qualify gate ordering, skipped metric reads, missing versus invalid triggers and qualitative tests, including the CovLite restriction. Records: [COVENANTS-04](covenants/04-activation-and-scope.md), [COVENANTS-11](covenants/11-package-templates.md).
-
-- **Accepted, implementation pending — Make contract terms and metric bindings explicit.** Require an exact metric ID for numeric tests, an explicit net-leverage denominator and explicit scope, activation, frequency and cure-period choice. Retire inferred metric names, the default `ebitda` binding and the generic 30-day cure. Reject blank IDs and duplicate keys at ingestion. Preserve producer-owned measure definitions, adjustments, units, currency and period, and retain the required precision of contractual monetary comparisons. Qualify shared Rust validation across entry points. Other denominator requirements and indeterminate comparisons remain with [COVENANTS-03](covenants/03-comparison-and-headroom.md). Record: [COVENANTS-01](covenants/01-terms-and-metric-selection.md).
-
-- **Accepted, implementation pending — Validate waiver applicability.** Require an exact label effective during at least part of the waiver interval and reject amendments to nonnumeric tests. Preserve inclusive replacement windows, exact identity for continuing obligations and amendment precedence. Qualify overlapping endpoints, open-ended waivers and labels that occur only in a replacement window. Record: [COVENANTS-02](covenants/02-effective-terms.md).
-
-- **Accepted, implementation pending — Capture cure rules and record dated evidence.** Use checked calendar days and an inclusive deadline. Zero days protects the breach date; no cure period gives immediate eligibility and disables automatic numerical cure. Record cure date, basis and evidence under the captured rule. Later amendments or waivers alone leave the episode open. Qualify deadline boundaries, imported cure evidence and preservation of completed consequences. Record: [COVENANTS-05](covenants/05-breach-and-cure.md).
-
-- **Accepted, implementation pending — Make consequence ordering and partial commits observable.** Resolve stable episode IDs and preserve captured action order. Order independent episodes by breach date and stable ID. Resolve competing terms under the agreement before mutation. Commit each action with a dated record and return prior commits with a later failure. Qualify retry isolation, fractional basis points, sweep units, maturity acceleration and missing typed inputs for TermLoan default, cash sweep and collateral. Record: [COVENANTS-06](covenants/06-consequence-execution.md).
-
-- **Accepted, implementation pending — Separate forecast coverage, base-case breaches and probability alerts.** Require explicit forecast mode and stochastic reference date. Report every selected test outcome. Admit only positive stochastic probabilities at or above the explicit cutoff, identify inclusion reasons and retain Monte Carlo standard error. Qualify zero cutoff, comparable headroom ties and deterministic single/batch parity at the calendar minimum. Record: [COVENANTS-08](covenants/08-forecast-composition.md).
-
-- **Accepted, implementation pending — Use a shared Monte Carlo grid per metric and disclose sampling error.** Require explicit seed. Preserve paths across effective-term and waiver changes on the same selected grid. Require even antithetic path counts. Compare in log space and surface failed arithmetic as a computation error. Report sample counts and flag all-hit and zero-hit samples. Record: [COVENANTS-10](covenants/10-monte-carlo.md).
-
-- **Evidence — Probability qualification remains open.** Current analytic and Monte Carlo tests passed in the Rust review. They cover a moderate near-threshold fixture, internal agreement and one antithetic-error comparison. Qualify the accepted clock, stable tails, fixed-grid path continuity, count admission, endpoint sampling flags and extreme scales independently. Records: [COVENANTS-09](covenants/09-analytic-probability.md), [COVENANTS-10](covenants/10-monte-carlo.md).
-
-- **Accepted, implementation pending — Assemble named packages from explicit agreement terms.** Retain the four named structures and retire embedded cures, rate increases and sweep terms. Require explicit metric and denominator bindings, labels, thresholds, scope, activation, cadence, cure and consequence choices under shared specification validation. Qualify template and individual-spec parity, qualitative cov-lite coverage and competing CRE sweeps. Record: [COVENANTS-11](covenants/11-package-templates.md).
-
-- **Accepted, implementation pending — Record truthful covenant report provenance and validate restored results.** Record test date, exact identity and scope, actual or projected status, effective terms, typed values, outcome and separate cure state. Preserve supplied source identity and actual applied policy, record the resolved forecast configuration and sampling metadata, and leave unknown facts unrecorded. Check report field consistency, forecast alignment and probability and standard-error ranges on restore. Preserve exact Decimal values and semantic array order through core canonical JSON. Record: [COVENANTS-12](covenants/12-reports-and-json.md).
-
-- **Accepted, implementation pending — Unify covenant wire admission across hosts.** Use a canonical bare metric map, ISO date strings and tuple schedules. Check required fields, structured unknown fields and raw duplicate keys at admission. Share Rust semantic checks for construction and restoration. Regenerate schemas and WASM declarations, align Python stubs and the parity ledger, and qualify positive and negative cases for every published root and host surface. Record: [COVENANTS-13](covenants/13-schema-contracts.md).
 
 ## Features
 

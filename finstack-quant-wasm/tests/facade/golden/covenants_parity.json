@@ -1,287 +1,281 @@
 {
   "covenant_types": [
     {
-      "max_debt_to_ebitda": {
-        "threshold": 4.5
+      "kind": "max_debt_to_ebitda",
+      "threshold": 4.5
+    },
+    {
+      "kind": "min_interest_coverage",
+      "threshold": 2
+    },
+    {
+      "kind": "min_fixed_charge_coverage",
+      "threshold": 1.2
+    },
+    {
+      "kind": "max_total_leverage",
+      "threshold": 6
+    },
+    {
+      "kind": "max_senior_leverage",
+      "threshold": 4
+    },
+    {
+      "kind": "min_asset_coverage",
+      "threshold": 1.5
+    },
+    {
+      "kind": "negative",
+      "restriction": "no additional senior debt"
+    },
+    {
+      "kind": "affirmative",
+      "requirement": "deliver audited financials within 90 days"
+    },
+    {
+      "kind": "custom",
+      "metric": "net_working_capital",
+      "test": {
+        "kind": "minimum",
+        "value": "25"
       }
     },
     {
-      "min_interest_coverage": {
-        "threshold": 2
+      "kind": "custom",
+      "metric": "capex_to_sales",
+      "test": {
+        "kind": "maximum",
+        "value": 0.08
       }
     },
     {
-      "min_fixed_charge_coverage": {
-        "threshold": 1.2
-      }
+      "kind": "basket",
+      "name": "restricted_payments",
+      "limit": "5000000"
     },
     {
-      "max_total_leverage": {
-        "threshold": 6
-      }
+      "kind": "min_dscr",
+      "threshold": 1.25
     },
     {
-      "max_senior_leverage": {
-        "threshold": 4
-      }
+      "kind": "max_net_debt_to_ebitda",
+      "threshold": 3.5
     },
     {
-      "min_asset_coverage": {
-        "threshold": 1.5
-      }
+      "kind": "max_capex",
+      "threshold": "10000000"
     },
     {
-      "negative": {
-        "restriction": "no additional senior debt"
-      }
+      "kind": "min_liquidity",
+      "threshold": "2500000"
     },
     {
-      "affirmative": {
-        "requirement": "deliver audited financials within 90 days"
-      }
+      "kind": "max_ltv",
+      "threshold": 0.65
     },
     {
-      "custom": {
-        "metric": "net_working_capital",
-        "test": {
-          "minimum": 25
-        }
-      }
-    },
-    {
-      "custom": {
-        "metric": "capex_to_sales",
-        "test": {
-          "maximum": 0.08
-        }
-      }
-    },
-    {
-      "basket": {
-        "name": "restricted_payments",
-        "limit": 5000000
-      }
-    },
-    {
-      "min_dscr": {
-        "threshold": 1.25
-      }
-    },
-    {
-      "max_net_debt_to_ebitda": {
-        "threshold": 3.5
-      }
-    },
-    {
-      "max_capex": {
-        "threshold": 10000000
-      }
-    },
-    {
-      "min_liquidity": {
-        "threshold": 2500000
-      }
+      "kind": "min_debt_yield",
+      "threshold": 0.08
     }
   ],
   "consequences": [
-    "default",
     {
-      "rate_increase": {
-        "bp_increase": 200
-      }
+      "kind": "default"
     },
     {
-      "cash_sweep": {
-        "sweep_fraction": 0.5
-      }
-    },
-    "block_distributions",
-    {
-      "require_collateral": {
-        "description": "first lien on receivables"
-      }
+      "kind": "rate_increase",
+      "bp_increase": "200"
     },
     {
-      "accelerate_maturity": {
-        "new_maturity": "2027-12-31"
-      }
+      "kind": "cash_sweep",
+      "sweep_fraction": "0.5"
+    },
+    {
+      "kind": "block_distributions"
+    },
+    {
+      "kind": "require_collateral",
+      "description": "first lien on receivables"
+    },
+    {
+      "kind": "accelerate_maturity",
+      "new_maturity": "2027-12-31"
+    },
+    {
+      "kind": "draw_stop"
+    },
+    {
+      "kind": "cash_trap",
+      "trap_fraction": "0.5",
+      "reserve_id": "dsra"
     }
   ],
   "covenant_modifiers": [
     {
       "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
       },
-      "cure_period_days": 30,
-      "consequences": [],
-      "is_active": true,
-      "scope": "maintenance",
-      "springing_condition": null,
-      "label": "max_leverage",
       "test_frequency": {
         "count": 3,
         "unit": "months"
-      }
-    },
-    {
-      "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
-      },
-      "cure_period_days": 30,
-      "consequences": [],
-      "is_active": true,
-      "scope": "maintenance",
-      "springing_condition": null,
-      "label": "max_leverage",
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      }
-    },
-    {
-      "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
       },
       "cure_period_days": null,
       "consequences": [],
       "is_active": true,
       "scope": "maintenance",
-      "springing_condition": null,
       "label": "max_leverage",
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      }
+      "indeterminate_policy": "indeterminate"
     },
     {
       "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
+      },
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
       },
       "cure_period_days": 30,
+      "consequences": [],
+      "is_active": true,
+      "scope": "maintenance",
+      "label": "max_leverage",
+      "indeterminate_policy": "indeterminate"
+    },
+    {
+      "covenant_type": {
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
+      },
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      },
+      "cure_period_days": null,
+      "consequences": [],
+      "is_active": true,
+      "scope": "maintenance",
+      "label": "max_leverage",
+      "indeterminate_policy": "indeterminate"
+    },
+    {
+      "covenant_type": {
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
+      },
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      },
+      "cure_period_days": null,
       "consequences": [
         {
-          "rate_increase": {
-            "bp_increase": 200
-          }
+          "kind": "rate_increase",
+          "bp_increase": "200"
         }
       ],
       "is_active": true,
       "scope": "maintenance",
-      "springing_condition": null,
       "label": "max_leverage",
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      }
+      "indeterminate_policy": "indeterminate"
     },
     {
       "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
       },
-      "cure_period_days": 30,
+      "test_frequency": {
+        "count": 3,
+        "unit": "months"
+      },
+      "cure_period_days": null,
       "consequences": [],
       "is_active": true,
       "scope": "incurrence",
-      "springing_condition": null,
       "label": "max_leverage",
-      "test_frequency": {
-        "count": 3,
-        "unit": "months"
-      }
+      "indeterminate_policy": "indeterminate"
     },
     {
       "covenant_type": {
-        "max_debt_to_ebitda": {
-          "threshold": 4.5
-        }
+        "kind": "max_debt_to_ebitda",
+        "threshold": 4.5
       },
-      "cure_period_days": 30,
-      "consequences": [],
-      "is_active": true,
-      "scope": "maintenance",
-      "springing_condition": {
-        "metric_id": "revolver_utilization",
-        "test": {
-          "minimum": 0.35
-        }
-      },
-      "label": "max_leverage",
       "test_frequency": {
         "count": 3,
         "unit": "months"
+      },
+      "cure_period_days": null,
+      "consequences": [],
+      "is_active": true,
+      "scope": "maintenance",
+      "label": "max_leverage",
+      "indeterminate_policy": "indeterminate",
+      "springing_condition": {
+        "metric_id": "revolver_utilization",
+        "test": {
+          "kind": "minimum",
+          "value": 0.35
+        }
       }
     }
   ],
   "spec_modifiers": {
-    "new": {
+    "qualitative": {
       "covenant": {
         "covenant_type": {
-          "max_net_debt_to_ebitda": {
-            "threshold": 3.5
-          }
+          "kind": "negative",
+          "restriction": "no new liens"
         },
         "test_frequency": {
           "count": 3,
           "unit": "months"
         },
-        "cure_period_days": 30,
+        "cure_period_days": null,
         "consequences": [],
         "is_active": true,
         "scope": "maintenance",
-        "springing_condition": null,
-        "label": "max_net_leverage"
-      },
-      "metric_id": null,
-      "denominator_metric_id": "ebitda"
+        "label": "neg_liens",
+        "indeterminate_policy": "indeterminate"
+      }
     },
     "with_metric": [
       {
         "covenant": {
           "covenant_type": {
-            "max_debt_to_ebitda": {
-              "threshold": 4.5
-            }
+            "kind": "max_debt_to_ebitda",
+            "threshold": 4.5
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_leverage"
+          "label": "max_leverage",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "debt_to_ebitda"
+        "metric_id": "debt_to_ebitda",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "max_net_debt_to_ebitda": {
-              "threshold": 3.5
-            }
+            "kind": "max_net_debt_to_ebitda",
+            "threshold": 3.5
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_net_leverage"
+          "label": "max_net_leverage",
+          "indeterminate_policy": "indeterminate"
         },
         "metric_id": "net_debt",
         "denominator_metric_id": "ebitda"
@@ -290,20 +284,19 @@
     "with_denominator_metric": {
       "covenant": {
         "covenant_type": {
-          "max_net_debt_to_ebitda": {
-            "threshold": 3.5
-          }
+          "kind": "max_net_debt_to_ebitda",
+          "threshold": 3.5
         },
         "test_frequency": {
           "count": 3,
           "unit": "months"
         },
-        "cure_period_days": 30,
+        "cure_period_days": null,
         "consequences": [],
         "is_active": true,
         "scope": "maintenance",
-        "springing_condition": null,
-        "label": "max_net_leverage"
+        "label": "max_net_leverage",
+        "indeterminate_policy": "indeterminate"
       },
       "metric_id": "net_debt",
       "denominator_metric_id": "adjusted_ebitda"
@@ -311,22 +304,22 @@
     "with_threshold_schedule": {
       "covenant": {
         "covenant_type": {
-          "max_debt_to_ebitda": {
-            "threshold": 4.5
-          }
+          "kind": "max_debt_to_ebitda",
+          "threshold": 4.5
         },
         "test_frequency": {
           "count": 3,
           "unit": "months"
         },
-        "cure_period_days": 30,
+        "cure_period_days": null,
         "consequences": [],
         "is_active": true,
         "scope": "maintenance",
-        "springing_condition": null,
-        "label": "max_leverage"
+        "label": "max_leverage",
+        "indeterminate_policy": "indeterminate"
       },
       "metric_id": "debt_to_ebitda",
+      "denominator_metric_id": "ebitda",
       "threshold_schedule": [
         ["2026-01-01", 4.5],
         ["2026-07-01", 4]
@@ -339,86 +332,79 @@
       {
         "covenant": {
           "covenant_type": {
-            "max_debt_to_ebitda": {
-              "threshold": 5
-            }
+            "kind": "max_debt_to_ebitda",
+            "threshold": 5
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
-          "consequences": [
-            {
-              "rate_increase": {
-                "bp_increase": 200
-              }
-            }
-          ],
-          "is_active": true,
-          "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_debt_ebitda"
-        },
-        "metric_id": "debt_to_ebitda"
-      },
-      {
-        "covenant": {
-          "covenant_type": {
-            "min_interest_coverage": {
-              "threshold": 1.5
-            }
-          },
-          "test_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "cure_period_days": 30,
-          "consequences": ["block_distributions"],
-          "is_active": true,
-          "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_interest_coverage"
-        },
-        "metric_id": "interest_coverage"
-      },
-      {
-        "covenant": {
-          "covenant_type": {
-            "min_fixed_charge_coverage": {
-              "threshold": 1.2
-            }
-          },
-          "test_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_fcc"
+          "label": "max_debt_ebitda",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "fixed_charge_coverage"
+        "metric_id": "debt_to_ebitda",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "max_capex": {
-              "threshold": 10000000
-            }
+            "kind": "min_interest_coverage",
+            "threshold": 1.5
           },
           "test_frequency": {
-            "count": 1,
-            "unit": "years"
+            "count": 3,
+            "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_capex"
+          "label": "min_interest_coverage",
+          "indeterminate_policy": "indeterminate"
+        },
+        "metric_id": "interest_coverage",
+        "denominator_metric_id": "interest_expense"
+      },
+      {
+        "covenant": {
+          "covenant_type": {
+            "kind": "min_fixed_charge_coverage",
+            "threshold": 1.2
+          },
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "cure_period_days": null,
+          "consequences": [],
+          "is_active": true,
+          "scope": "maintenance",
+          "label": "min_fcc",
+          "indeterminate_policy": "indeterminate"
+        },
+        "metric_id": "fixed_charge_coverage",
+        "denominator_metric_id": "fixed_charges"
+      },
+      {
+        "covenant": {
+          "covenant_type": {
+            "kind": "max_capex",
+            "threshold": "10000000"
+          },
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "cure_period_days": null,
+          "consequences": [],
+          "is_active": true,
+          "scope": "maintenance",
+          "label": "max_capex",
+          "indeterminate_policy": "indeterminate"
         },
         "metric_id": "capex"
       }
@@ -427,222 +413,200 @@
       {
         "covenant": {
           "covenant_type": {
-            "max_total_leverage": {
-              "threshold": 7
-            }
+            "kind": "max_total_leverage",
+            "threshold": 7
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "max_total_leverage"
+          "label": "max_total_leverage",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "total_leverage"
+        "metric_id": "total_leverage",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "max_senior_leverage": {
-              "threshold": 4.5
-            }
+            "kind": "max_senior_leverage",
+            "threshold": 4.5
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "max_senior_leverage"
+          "label": "max_senior_leverage",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "senior_leverage"
+        "metric_id": "senior_leverage",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "negative": {
-              "restriction": "No additional secured debt without consent"
-            }
+            "kind": "negative",
+            "restriction": "No additional senior debt"
           },
           "test_frequency": {
-            "count": 1,
-            "unit": "years"
+            "count": 3,
+            "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "negative"
-        },
-        "metric_id": "negative_debt"
+          "label": "negative",
+          "indeterminate_policy": "indeterminate"
+        }
       }
     ],
     [
       {
         "covenant": {
           "covenant_type": {
-            "min_dscr": {
-              "threshold": 1.25
-            }
+            "kind": "min_dscr",
+            "threshold": 1.25
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
-          "consequences": [
-            {
-              "cash_sweep": {
-                "sweep_fraction": 1
-              }
-            }
-          ],
-          "is_active": true,
-          "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_dscr"
-        },
-        "metric_id": "dscr"
-      },
-      {
-        "covenant": {
-          "covenant_type": {
-            "custom": {
-              "metric": "debt_yield",
-              "test": {
-                "minimum": 0.08
-              }
-            }
-          },
-          "test_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_debt_yield"
+          "label": "min_dscr",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "debt_yield"
+        "metric_id": "dscr",
+        "denominator_metric_id": "debt_service"
       },
       {
         "covenant": {
           "covenant_type": {
-            "custom": {
-              "metric": "ltv",
-              "test": {
-                "maximum": 0.65
-              }
-            }
+            "kind": "min_debt_yield",
+            "threshold": 0.08
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
-          "consequences": [
-            {
-              "cash_sweep": {
-                "sweep_fraction": 0.5
-              }
-            }
-          ],
+          "cure_period_days": null,
+          "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_ltv"
+          "label": "min_debt_yield",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "ltv"
+        "metric_id": "debt_yield",
+        "denominator_metric_id": "debt"
+      },
+      {
+        "covenant": {
+          "covenant_type": {
+            "kind": "max_ltv",
+            "threshold": 0.65
+          },
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "cure_period_days": null,
+          "consequences": [],
+          "is_active": true,
+          "scope": "maintenance",
+          "label": "max_ltv",
+          "indeterminate_policy": "indeterminate"
+        },
+        "metric_id": "ltv",
+        "denominator_metric_id": "property_value"
       }
     ],
     [
       {
         "covenant": {
           "covenant_type": {
-            "min_dscr": {
-              "threshold": 1.3
-            }
+            "kind": "min_dscr",
+            "threshold": 1.15
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 60,
-          "consequences": ["default"],
-          "is_active": true,
-          "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_dscr_default"
-        },
-        "metric_id": "dscr"
-      },
-      {
-        "covenant": {
-          "covenant_type": {
-            "min_dscr": {
-              "threshold": 1.15
-            }
-          },
-          "test_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "cure_period_days": 30,
-          "consequences": ["block_distributions"],
-          "is_active": true,
-          "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_dscr_lockup"
-        },
-        "metric_id": "dscr"
-      },
-      {
-        "covenant": {
-          "covenant_type": {
-            "min_liquidity": {
-              "threshold": 5000000
-            }
-          },
-          "test_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "min_liquidity"
+          "label": "min_dscr_default",
+          "indeterminate_policy": "indeterminate"
+        },
+        "metric_id": "dscr",
+        "denominator_metric_id": "debt_service"
+      },
+      {
+        "covenant": {
+          "covenant_type": {
+            "kind": "min_dscr",
+            "threshold": 1.3
+          },
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "cure_period_days": null,
+          "consequences": [],
+          "is_active": true,
+          "scope": "maintenance",
+          "label": "min_dscr_lockup",
+          "indeterminate_policy": "indeterminate"
+        },
+        "metric_id": "dscr",
+        "denominator_metric_id": "debt_service"
+      },
+      {
+        "covenant": {
+          "covenant_type": {
+            "kind": "min_liquidity",
+            "threshold": "5000000"
+          },
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          },
+          "cure_period_days": null,
+          "consequences": [],
+          "is_active": true,
+          "scope": "maintenance",
+          "label": "min_liquidity",
+          "indeterminate_policy": "indeterminate"
         },
         "metric_id": "liquidity"
       },
       {
         "covenant": {
           "covenant_type": {
-            "max_net_debt_to_ebitda": {
-              "threshold": 4
-            }
+            "kind": "max_net_debt_to_ebitda",
+            "threshold": 4
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "maintenance",
-          "springing_condition": null,
-          "label": "max_net_debt_ebitda"
+          "label": "max_net_debt_ebitda",
+          "indeterminate_policy": "indeterminate"
         },
         "metric_id": "net_debt_to_ebitda",
         "denominator_metric_id": "ebitda"
@@ -652,204 +616,130 @@
   "engine_evaluate": {
     "pass": {
       "max_total_leverage": {
-        "covenant_type": "Total Leverage <= 7.00x",
         "covenant_id": "max_total_leverage",
-        "passed": true,
+        "covenant_type": "Total Leverage <= 7.00x",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "passed",
         "actual_value": 5,
         "threshold": 7,
-        "details": null,
+        "threshold_source": "static",
         "headroom": 0.2857142857142857,
-        "headroom_raw": 2,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "headroom_raw": 2
       },
       "max_senior_leverage": {
-        "covenant_type": "Senior Leverage <= 4.50x",
         "covenant_id": "max_senior_leverage",
-        "passed": true,
+        "covenant_type": "Senior Leverage <= 4.50x",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "passed",
         "actual_value": 3,
         "threshold": 4.5,
-        "details": null,
+        "threshold_source": "static",
         "headroom": 0.3333333333333333,
-        "headroom_raw": 1.5,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "headroom_raw": 1.5
       },
       "negative": {
-        "covenant_type": "Negative: No additional secured debt without consent",
         "covenant_id": "negative",
-        "passed": true,
-        "actual_value": null,
-        "threshold": null,
-        "details": null,
-        "headroom": null,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "covenant_type": "Negative: No additional senior debt",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "requires_external_assessment",
+        "details": "Requires external assessment"
       }
     },
     "breach": {
       "max_total_leverage": {
-        "covenant_type": "Total Leverage <= 7.00x",
         "covenant_id": "max_total_leverage",
-        "passed": false,
+        "covenant_type": "Total Leverage <= 7.00x",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "breached",
         "actual_value": 7.5,
         "threshold": 7,
-        "details": null,
+        "threshold_source": "static",
         "headroom": -0.07142857142857142,
-        "headroom_raw": -0.5,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "headroom_raw": -0.5
       },
       "max_senior_leverage": {
-        "covenant_type": "Senior Leverage <= 4.50x",
         "covenant_id": "max_senior_leverage",
-        "passed": true,
+        "covenant_type": "Senior Leverage <= 4.50x",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "passed",
         "actual_value": 3,
         "threshold": 4.5,
-        "details": null,
+        "threshold_source": "static",
         "headroom": 0.3333333333333333,
-        "headroom_raw": 1.5,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "headroom_raw": 1.5
       },
       "negative": {
-        "covenant_type": "Negative: No additional secured debt without consent",
         "covenant_id": "negative",
-        "passed": true,
-        "actual_value": null,
-        "threshold": null,
-        "details": null,
-        "headroom": null,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "covenant_type": "Negative: No additional senior debt",
+        "as_of": "2026-03-31",
+        "scope": "incurrence",
+        "outcome": "requires_external_assessment",
+        "details": "Requires external assessment"
       }
     },
     "specs": [
       {
         "covenant": {
           "covenant_type": {
-            "max_total_leverage": {
-              "threshold": 7
-            }
+            "kind": "max_total_leverage",
+            "threshold": 7
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "max_total_leverage"
+          "label": "max_total_leverage",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "total_leverage"
+        "metric_id": "total_leverage",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "max_senior_leverage": {
-              "threshold": 4.5
-            }
+            "kind": "max_senior_leverage",
+            "threshold": 4.5
           },
           "test_frequency": {
             "count": 3,
             "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "max_senior_leverage"
+          "label": "max_senior_leverage",
+          "indeterminate_policy": "indeterminate"
         },
-        "metric_id": "senior_leverage"
+        "metric_id": "senior_leverage",
+        "denominator_metric_id": "ebitda"
       },
       {
         "covenant": {
           "covenant_type": {
-            "negative": {
-              "restriction": "No additional secured debt without consent"
-            }
+            "kind": "negative",
+            "restriction": "No additional senior debt"
           },
           "test_frequency": {
-            "count": 1,
-            "unit": "years"
+            "count": 3,
+            "unit": "months"
           },
-          "cure_period_days": 30,
+          "cure_period_days": null,
           "consequences": [],
           "is_active": true,
           "scope": "incurrence",
-          "springing_condition": null,
-          "label": "negative"
-        },
-        "metric_id": "negative_debt"
+          "label": "negative",
+          "indeterminate_policy": "indeterminate"
+        }
       }
     ],
     "waivers": [],
@@ -858,64 +748,72 @@
   "engine_track_waive_and_round_trip": {
     "breached": {
       "max_leverage": {
-        "covenant_type": "Debt/EBITDA <= 4.50x",
         "covenant_id": "max_leverage",
-        "passed": false,
+        "covenant_type": "Debt/EBITDA <= 4.50x",
+        "as_of": "2026-03-31",
+        "scope": "maintenance",
+        "outcome": "breached",
         "actual_value": 5,
         "threshold": 4.5,
-        "details": null,
+        "threshold_source": "static",
         "headroom": -0.1111111111111111,
-        "headroom_raw": -0.5,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
-        }
+        "headroom_raw": -0.5
       }
     },
     "history": [
       {
+        "episode_id": "maintenance:max_leverage:2026-03-31",
         "covenant_id": "max_leverage",
+        "scope": "maintenance",
         "covenant_type": "Debt/EBITDA <= 4.50x",
+        "bound_kind": "at_most",
         "breach_date": "2026-03-31",
         "actual_value": 5,
         "threshold": 4.5,
-        "cure_deadline": "2026-04-30",
-        "is_cured": false,
+        "threshold_source": "static",
+        "cure_rule": {
+          "kind": "numerical_recovery",
+          "cure_period_days": 30,
+          "deadline": "2026-04-30"
+        },
         "consequences": [],
-        "applied_consequences": []
+        "consequence_applications": []
+      }
+    ],
+    "tracking_log": [
+      {
+        "test_date": "2026-03-31",
+        "tracking": {
+          "kind": "maintenance"
+        },
+        "snapshots": [
+          {
+            "covenant_id": "max_leverage",
+            "outcome": "breached",
+            "actual_value": 5,
+            "threshold": 4.5,
+            "threshold_source": "static"
+          }
+        ]
       }
     ],
     "amended": {
       "max_leverage": {
-        "covenant_type": "Debt/EBITDA <= 4.50x",
         "covenant_id": "max_leverage",
-        "passed": true,
+        "covenant_type": "Debt/EBITDA <= 5.50x",
+        "as_of": "2026-06-30",
+        "scope": "maintenance",
+        "outcome": "passed",
         "actual_value": 5,
         "threshold": 5.5,
-        "details": null,
+        "threshold_source": "amendment",
         "headroom": 0.09090909090909091,
         "headroom_raw": 0.5,
-        "meta": {
-          "numeric_mode": "f64",
-          "rounding": {
-            "ingest_scale_by_currency": {},
-            "output_scale_by_currency": {},
-            "tolerances": {
-              "generic_epsilon": 1e-10
-            },
-            "version": 1
-          },
-          "fx_policy_applied": null,
-          "version": "0.11.0"
+        "cure_status": {
+          "episode_id": "maintenance:max_leverage:2026-03-31",
+          "breach_date": "2026-03-31",
+          "cure_deadline": "2026-04-30",
+          "in_cure_period": false
         }
       }
     },
@@ -929,107 +827,109 @@
       }
     ],
     "engine": {
+      "breach_history": [
+        {
+          "actual_value": 5,
+          "bound_kind": "at_most",
+          "breach_date": "2026-03-31",
+          "consequence_applications": [],
+          "consequences": [],
+          "covenant_id": "max_leverage",
+          "covenant_type": "Debt/EBITDA <= 4.50x",
+          "cure_rule": {
+            "cure_period_days": 30,
+            "deadline": "2026-04-30",
+            "kind": "numerical_recovery"
+          },
+          "episode_id": "maintenance:max_leverage:2026-03-31",
+          "scope": "maintenance",
+          "threshold": 4.5,
+          "threshold_source": "static"
+        }
+      ],
       "specs": [
         {
           "covenant": {
+            "consequences": [],
             "covenant_type": {
-              "max_debt_to_ebitda": {
-                "threshold": 4.5
-              }
+              "kind": "max_debt_to_ebitda",
+              "threshold": 4.5
             },
+            "cure_period_days": 30,
+            "indeterminate_policy": "indeterminate",
+            "is_active": true,
+            "label": "max_leverage",
+            "scope": "maintenance",
             "test_frequency": {
               "count": 3,
               "unit": "months"
-            },
-            "cure_period_days": 30,
-            "consequences": [],
-            "is_active": true,
-            "scope": "maintenance",
-            "springing_condition": null,
-            "label": "max_leverage"
+            }
           },
+          "denominator_metric_id": "ebitda",
           "metric_id": "debt_to_ebitda"
         }
       ],
-      "breach_history": [
+      "tracking_log": [
         {
-          "covenant_id": "max_leverage",
-          "covenant_type": "Debt/EBITDA <= 4.50x",
-          "breach_date": "2026-03-31",
-          "actual_value": 5,
-          "threshold": 4.5,
-          "cure_deadline": "2026-04-30",
-          "is_cured": false,
-          "consequences": [],
-          "applied_consequences": []
+          "snapshots": [
+            {
+              "actual_value": 5,
+              "covenant_id": "max_leverage",
+              "outcome": "breached",
+              "threshold": 4.5,
+              "threshold_source": "static"
+            }
+          ],
+          "test_date": "2026-03-31",
+          "tracking": {
+            "kind": "maintenance"
+          }
         }
       ],
-      "windows": [],
       "waivers": [
         {
-          "covenant_id": "max_leverage",
-          "effective_date": "2026-06-01",
-          "expiry_date": null,
           "amended_threshold": 5.5,
-          "description": "amendment no. 1"
+          "covenant_id": "max_leverage",
+          "description": "amendment no. 1",
+          "effective_date": "2026-06-01",
+          "expiry_date": null
         }
-      ]
+      ],
+      "windows": []
     }
   },
   "engine_evaluate_series": [
     {
-      "as_of": "2026-06-30",
+      "as_of": "2026-03-31",
       "reports": {
         "max_leverage": {
-          "covenant_type": "Debt/EBITDA <= 4.50x",
           "covenant_id": "max_leverage",
-          "passed": false,
-          "actual_value": 4.8,
+          "covenant_type": "Debt/EBITDA <= 4.50x",
+          "as_of": "2026-03-31",
+          "scope": "maintenance",
+          "outcome": "passed",
+          "actual_value": 4,
           "threshold": 4.5,
-          "details": null,
-          "headroom": -0.06666666666666662,
-          "headroom_raw": -0.2999999999999998,
-          "meta": {
-            "numeric_mode": "f64",
-            "rounding": {
-              "ingest_scale_by_currency": {},
-              "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
-            },
-            "fx_policy_applied": null,
-            "version": "0.11.0"
-          }
+          "threshold_source": "static",
+          "headroom": 0.1111111111111111,
+          "headroom_raw": 0.5
         }
       }
     },
     {
-      "as_of": "2026-03-31",
+      "as_of": "2026-06-30",
       "reports": {
         "max_leverage": {
-          "covenant_type": "Debt/EBITDA <= 4.50x",
           "covenant_id": "max_leverage",
-          "passed": true,
-          "actual_value": 4,
+          "covenant_type": "Debt/EBITDA <= 4.50x",
+          "as_of": "2026-06-30",
+          "scope": "maintenance",
+          "outcome": "breached",
+          "actual_value": 4.8,
           "threshold": 4.5,
-          "details": null,
-          "headroom": 0.1111111111111111,
-          "headroom_raw": 0.5,
-          "meta": {
-            "numeric_mode": "f64",
-            "rounding": {
-              "ingest_scale_by_currency": {},
-              "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
-            },
-            "fx_policy_applied": null,
-            "version": "0.11.0"
-          }
+          "threshold_source": "static",
+          "headroom": -0.06666666666666662,
+          "headroom_raw": -0.2999999999999998
         }
       }
     },
@@ -1037,27 +937,16 @@
       "as_of": "2026-09-30",
       "reports": {
         "max_leverage": {
-          "covenant_type": "Debt/EBITDA <= 4.50x",
           "covenant_id": "max_leverage",
-          "passed": true,
+          "covenant_type": "Debt/EBITDA <= 4.50x",
+          "as_of": "2026-09-30",
+          "scope": "maintenance",
+          "outcome": "passed",
           "actual_value": 4.4,
           "threshold": 4.5,
-          "details": null,
+          "threshold_source": "static",
           "headroom": 0.022222222222222143,
-          "headroom_raw": 0.09999999999999964,
-          "meta": {
-            "numeric_mode": "f64",
-            "rounding": {
-              "ingest_scale_by_currency": {},
-              "output_scale_by_currency": {},
-              "tolerances": {
-                "generic_epsilon": 1e-10
-              },
-              "version": 1
-            },
-            "fx_policy_applied": null,
-            "version": "0.11.0"
-          }
+          "headroom_raw": 0.09999999999999964
         }
       }
     }
@@ -1066,92 +955,260 @@
     "deterministic": {
       "covenant_id": "max_leverage",
       "covenant_description": "Debt/EBITDA <= 4.50x",
+      "effective_descriptions": [
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x"
+      ],
       "comparator": "at_most",
+      "resolved_config": {
+        "scope": "maintenance",
+        "mode": {
+          "kind": "deterministic"
+        }
+      },
       "test_dates": ["2026-03-31", "2026-06-30", "2026-09-30"],
+      "outcomes": ["passed", "breached", "passed"],
       "projected_values": [4, 4.8, 4.4],
       "thresholds": [4.5, 4.5, 4.5],
+      "threshold_sources": ["static", "static", "static"],
       "headroom": [0.1111111111111111, -0.06666666666666662, 0.022222222222222143],
       "headroom_raw": [0.5, -0.2999999999999998, 0.09999999999999964],
+      "headroom_overflow": [null, null, null],
+      "indeterminate_reasons": [null, null, null],
+      "missing_metrics": [null, null, null],
       "breach_probability": [0, 1, 0],
       "breach_probability_stderr": [0, 0, 0],
+      "sampling_endpoint_flags": [null, null, null],
       "first_breach_date": "2026-06-30",
       "min_headroom_date": "2026-06-30",
-      "min_headroom_value": -0.06666666666666662
+      "min_headroom_value": -0.06666666666666662,
+      "min_headroom_raw_date": "2026-06-30",
+      "min_headroom_raw_value": -0.2999999999999998
     },
     "stochastic": {
       "covenant_id": "max_leverage",
       "covenant_description": "Debt/EBITDA <= 4.50x",
+      "effective_descriptions": [
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x"
+      ],
       "comparator": "at_most",
+      "resolved_config": {
+        "scope": "maintenance",
+        "mode": {
+          "kind": "analytic",
+          "volatility": 0.2,
+          "reference_date": "2025-12-31"
+        },
+        "breach_probability_cutoff": 0.2
+      },
       "test_dates": ["2026-03-31", "2026-06-30", "2026-09-30"],
+      "outcomes": ["passed", "breached", "passed"],
       "projected_values": [4, 4.8, 4.4],
       "thresholds": [4.5, 4.5, 4.5],
+      "threshold_sources": ["static", "static", "static"],
       "headroom": [0.1111111111111111, -0.06666666666666662, 0.022222222222222143],
       "headroom_raw": [0.5, -0.2999999999999998, 0.09999999999999964],
-      "breach_probability": [0.10822426866627743, 0.650993781376768, 0.41432866686880826],
+      "headroom_overflow": [null, null, null],
+      "indeterminate_reasons": [null, null, null],
+      "missing_metrics": [null, null, null],
+      "breach_probability": [0.10822426866627743, 0.6509937813767679, 0.4143286668688084],
       "breach_probability_stderr": [0, 0, 0],
+      "sampling_endpoint_flags": [null, null, null],
       "first_breach_date": "2026-06-30",
       "min_headroom_date": "2026-06-30",
-      "min_headroom_value": -0.06666666666666662
+      "min_headroom_value": -0.06666666666666662,
+      "min_headroom_raw_date": "2026-06-30",
+      "min_headroom_raw_value": -0.2999999999999998
     },
     "monte_carlo": {
       "covenant_id": "max_leverage",
       "covenant_description": "Debt/EBITDA <= 4.50x",
+      "effective_descriptions": [
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x"
+      ],
       "comparator": "at_most",
+      "resolved_config": {
+        "scope": "maintenance",
+        "mode": {
+          "kind": "monte_carlo",
+          "volatility": 0.2,
+          "reference_date": "2025-12-31",
+          "num_paths": 2000,
+          "seed": "7",
+          "antithetic": true
+        },
+        "breach_probability_cutoff": 0.2
+      },
+      "sampling_meta": {
+        "executed_paths": 2000,
+        "independent_samples": 1000,
+        "antithetic": true
+      },
       "test_dates": ["2026-03-31", "2026-06-30", "2026-09-30"],
+      "outcomes": ["passed", "breached", "passed"],
       "projected_values": [4, 4.8, 4.4],
       "thresholds": [4.5, 4.5, 4.5],
+      "threshold_sources": ["static", "static", "static"],
       "headroom": [0.1111111111111111, -0.06666666666666662, 0.022222222222222143],
       "headroom_raw": [0.5, -0.2999999999999998, 0.09999999999999964],
-      "breach_probability": [0.10099999999999995, 0.6490000000000001, 0.41250000000000003],
+      "headroom_overflow": [null, null, null],
+      "indeterminate_reasons": [null, null, null],
+      "missing_metrics": [null, null, null],
+      "breach_probability": [0.11449999999999966, 0.6395, 0.42099999999999993],
       "breach_probability_stderr": [
-        0.006351325793827572, 0.007235423370567294, 0.006010813578865995
+        0.006647099663306839, 0.0070950750588059395, 0.005769947338779818
       ],
+      "sampling_endpoint_flags": ["interior", "interior", "interior"],
       "first_breach_date": "2026-06-30",
       "min_headroom_date": "2026-06-30",
-      "min_headroom_value": -0.06666666666666662
+      "min_headroom_value": -0.06666666666666662,
+      "min_headroom_raw_date": "2026-06-30",
+      "min_headroom_raw_value": -0.2999999999999998
     },
-    "breaches": [
-      {
-        "covenant_id": "max_leverage",
-        "covenant_description": "Debt/EBITDA <= 4.50x",
-        "breach_date": "2026-06-30",
-        "projected_value": 4.8,
-        "threshold": 4.5,
-        "headroom": -0.06666666666666662,
-        "headroom_raw": -0.2999999999999998,
-        "breach_probability": 1
-      }
-    ],
-    "breaches_stochastic": [
-      {
-        "covenant_id": "max_leverage",
-        "covenant_description": "Debt/EBITDA <= 4.50x",
-        "breach_date": "2026-06-30",
-        "projected_value": 4.8,
-        "threshold": 4.5,
-        "headroom": -0.06666666666666662,
-        "headroom_raw": -0.2999999999999998,
-        "breach_probability": 0.650993781376768
+    "breaches": {
+      "config": {
+        "scope": "maintenance",
+        "mode": {
+          "kind": "deterministic"
+        }
       },
-      {
-        "covenant_id": "max_leverage",
-        "covenant_description": "Debt/EBITDA <= 4.50x",
-        "breach_date": "2026-09-30",
-        "projected_value": 4.4,
-        "threshold": 4.5,
-        "headroom": 0.022222222222222143,
-        "headroom_raw": 0.09999999999999964,
-        "breach_probability": 0.41432866686880826
-      }
-    ],
+      "test_dates": ["2026-03-31", "2026-06-30", "2026-09-30"],
+      "coverage": [
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-03-31",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "passed",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 0,
+          "breach_probability_stderr": 0
+        },
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-06-30",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "breached",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 1,
+          "breach_probability_stderr": 0
+        },
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-09-30",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "passed",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 0,
+          "breach_probability_stderr": 0
+        }
+      ],
+      "breaches": [
+        {
+          "covenant_id": "max_leverage",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "breach_date": "2026-06-30",
+          "outcome": "breached",
+          "projected_value": 4.8,
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "headroom": -0.06666666666666662,
+          "headroom_raw": -0.2999999999999998,
+          "breach_probability": 1,
+          "breach_probability_stderr": 0,
+          "inclusion_reasons": ["base_case_breach"]
+        }
+      ]
+    },
+    "breaches_stochastic": {
+      "config": {
+        "scope": "maintenance",
+        "mode": {
+          "kind": "analytic",
+          "volatility": 0.2,
+          "reference_date": "2025-12-31"
+        },
+        "breach_probability_cutoff": 0.2
+      },
+      "test_dates": ["2026-03-31", "2026-06-30", "2026-09-30"],
+      "coverage": [
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-03-31",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "passed",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 0.10822426866627743,
+          "breach_probability_stderr": 0
+        },
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-06-30",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "breached",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 0.6509937813767679,
+          "breach_probability_stderr": 0
+        },
+        {
+          "covenant_id": "max_leverage",
+          "test_date": "2026-09-30",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "outcome": "passed",
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "breach_probability": 0.4143286668688084,
+          "breach_probability_stderr": 0
+        }
+      ],
+      "breaches": [
+        {
+          "covenant_id": "max_leverage",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "breach_date": "2026-06-30",
+          "outcome": "breached",
+          "projected_value": 4.8,
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "headroom": -0.06666666666666662,
+          "headroom_raw": -0.2999999999999998,
+          "breach_probability": 0.6509937813767679,
+          "breach_probability_stderr": 0,
+          "inclusion_reasons": ["base_case_breach", "probability_alert"]
+        },
+        {
+          "covenant_id": "max_leverage",
+          "covenant_description": "Debt/EBITDA <= 4.50x",
+          "breach_date": "2026-09-30",
+          "outcome": "passed",
+          "projected_value": 4.4,
+          "threshold": 4.5,
+          "threshold_source": "static",
+          "headroom": 0.022222222222222143,
+          "headroom_raw": 0.09999999999999964,
+          "breach_probability": 0.4143286668688084,
+          "breach_probability_stderr": 0,
+          "inclusion_reasons": ["probability_alert"]
+        }
+      ]
+    },
     "with_scope": {
       "scope": "incurrence",
-      "stochastic": true,
-      "num_paths": 0,
-      "volatility": 0.2,
-      "random_seed": null,
-      "antithetic": false,
-      "breach_probability_threshold": 0.05
+      "mode": {
+        "kind": "analytic",
+        "volatility": 0.2,
+        "reference_date": "2025-12-31"
+      },
+      "breach_probability_cutoff": 0.05
     }
   }
 }

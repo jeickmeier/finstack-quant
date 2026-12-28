@@ -1,113 +1,188 @@
-use super::types::{BoundKind, CovenantSpec, CovenantType, ThresholdTest};
+//! Shared numeric evaluation, ratio validity, headroom, and springing trigger helpers.
 
-pub(super) struct SpecEvaluation {
-    pub(super) untriggered: bool,
-    pub(super) passed: bool,
-    pub(super) actual_value: Option<f64>,
-    pub(super) threshold: Option<f64>,
-    pub(super) headroom: Option<f64>,
-    pub(super) headroom_raw: Option<f64>,
-    pub(super) detail: Option<String>,
+use super::types::{BoundKind, CovenantSpec, CovenantType, ThresholdTest};
+use super::value::{
+    ComparisonRounding, CovenantOutcome, CovenantValue, HeadroomOverflow, IndeterminatePolicy,
+    IndeterminateReason, ThresholdSource, normalize_f64_zero,
+};
+use finstack_quant_core::{Error, Result};
+
+pub(crate) struct SpecEvaluation {
+    pub(crate) outcome: CovenantOutcome,
+    pub(crate) actual_value: Option<CovenantValue>,
+    pub(crate) threshold: Option<CovenantValue>,
+    pub(crate) threshold_source: Option<ThresholdSource>,
+    pub(crate) headroom: Option<f64>,
+    pub(crate) headroom_raw: Option<CovenantValue>,
+    pub(crate) headroom_overflow: Option<HeadroomOverflow>,
+    pub(crate) indeterminate_reason: Option<IndeterminateReason>,
+    pub(crate) detail: Option<String>,
 }
 
-/// Relative headroom: signed distance from the threshold, normalized by
-/// `|threshold|` so the sign convention (positive = cushion, negative =
-/// deficit) is preserved for negative thresholds too. A zero threshold falls
-/// back to an absolute distance (denominator 1).
-pub(crate) fn headroom_for(bound: Option<BoundKind>, value: f64, threshold: f64) -> f64 {
-    if !value.is_finite() || !threshold.is_finite() {
-        return f64::NAN;
-    }
-
-    let denom = if threshold.abs() < f64::EPSILON {
-        1.0
-    } else {
-        threshold.abs()
+/// Separate absolute and relative headroom with explicit overflow classification.
+///
+/// Signed absolute distance is `threshold - value` for `AtMost` and
+/// `value - threshold` for `AtLeast`, in the metric's own units and precision.
+/// Relative headroom divides that distance by `|threshold|` in binary64 and is
+/// `None` when `threshold == 0`.
+pub(crate) fn headroom_for(
+    bound: Option<BoundKind>,
+    value: CovenantValue,
+    threshold: CovenantValue,
+) -> Result<(Option<f64>, Option<CovenantValue>, Option<HeadroomOverflow>)> {
+    let Some(bound) = bound else {
+        return Ok((None, None, None));
     };
+    let diff = match bound {
+        BoundKind::AtMost => threshold.checked_sub_same_domain(&value)?,
+        BoundKind::AtLeast => value.checked_sub_same_domain(&threshold)?,
+    };
+    let Some(diff) = diff else {
+        return Ok((None, None, Some(HeadroomOverflow::AbsoluteAndRelative)));
+    };
+    if threshold.is_zero() {
+        return Ok((None, Some(diff), None));
+    }
+    let diff_f64 = diff.to_f64_checked()?;
+    let thr_abs = threshold.to_f64_checked()?.abs();
+    let rel = diff_f64 / thr_abs;
+    if rel.is_finite() {
+        Ok((Some(normalize_f64_zero(rel)), Some(diff), None))
+    } else {
+        Ok((None, Some(diff), Some(HeadroomOverflow::RelativeOnly)))
+    }
+}
 
-    bound.map_or(0.0, |bound| {
-        headroom_raw_for(Some(bound), value, threshold).unwrap_or(f64::NAN) / denom
+/// Whether an inclusive springing trigger condition is met.
+pub(crate) fn springing_condition_met(value: CovenantValue, test: ThresholdTest) -> Result<bool> {
+    value.validate()?;
+    let ordering = value.compare_same_domain(&test.value())?;
+    Ok(match test {
+        ThresholdTest::Maximum(_) => ordering.is_le(),
+        ThresholdTest::Minimum(_) => ordering.is_ge(),
     })
 }
 
-pub(crate) fn headroom_raw_for(
-    bound: Option<BoundKind>,
-    value: f64,
-    threshold: f64,
-) -> Option<f64> {
-    let difference = match bound? {
-        BoundKind::AtMost => threshold - value,
-        BoundKind::AtLeast => value - threshold,
-    };
-    difference.is_finite().then_some(difference)
+/// Validate that a read metric value is finite.
+pub(crate) fn validate_metric(name: &str, value: CovenantValue) -> Result<()> {
+    value
+        .validate()
+        .map_err(|_| Error::Validation(format!("metric '{name}' must be finite")))
 }
 
-/// Whether a springing trigger is met.
-pub(crate) fn springing_condition_met(value: f64, test: ThresholdTest) -> bool {
-    match test {
-        ThresholdTest::Maximum(threshold) => value <= threshold,
-        ThresholdTest::Minimum(threshold) => value >= threshold,
-    }
-}
-
-/// Resolve the metric selected by a covenant. An explicit identifier owns the
-/// lookup; only specs without one use their type's conventional metric name.
-pub(crate) fn spec_metric_name(spec: &CovenantSpec) -> Option<&str> {
-    spec.metric_id
-        .as_ref()
-        .map(|id| id.as_str())
-        .or_else(|| spec.covenant.covenant_type.default_metric_name())
-        .or(match &spec.covenant.covenant_type {
-            CovenantType::Custom { metric, .. } => Some(metric.as_str()),
-            CovenantType::Basket { name, .. } => Some(name.as_str()),
-            _ => None,
-        })
-}
-
-fn is_negative_gross_leverage(covenant_type: &CovenantType, value: f64) -> bool {
-    matches!(
-        covenant_type,
-        CovenantType::MaxDebtToEbitda { .. }
-            | CovenantType::MaxTotalLeverage { .. }
-            | CovenantType::MaxSeniorLeverage { .. }
-    ) && value < 0.0
-}
-
-/// Shared point-in-time and forecast breach convention.
-pub(crate) fn is_covenant_breached(
+/// Check built-in ratio domain validity without sentinel NaN smuggling.
+pub(crate) fn check_ratio_validity(
     covenant_type: &CovenantType,
-    value: f64,
-    threshold: f64,
-) -> bool {
-    if value.is_nan() || is_negative_gross_leverage(covenant_type, value) {
-        return true;
-    }
-    match covenant_type.bound_kind() {
-        Some(BoundKind::AtMost) => value > threshold,
-        Some(BoundKind::AtLeast) => value < threshold,
-        None => false,
+    value: CovenantValue,
+    denominator: Option<CovenantValue>,
+) -> Option<IndeterminateReason> {
+    let non_pos_denom = denominator.is_some_and(|d| !d.is_positive());
+    let neg_gross = covenant_type.is_gross_leverage() && value.is_negative();
+    match (neg_gross, non_pos_denom) {
+        (true, true) => Some(IndeterminateReason::NegativeGrossLeverageAndNonPositiveDenominator),
+        (true, false) => Some(IndeterminateReason::NegativeGrossLeverage),
+        (false, true) => Some(IndeterminateReason::NonPositiveDenominator),
+        (false, false) => None,
     }
 }
 
-pub(crate) fn validate_metric(name: &str, value: f64) -> finstack_quant_core::Result<()> {
-    if !value.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "metric '{name}' must be finite"
+/// Return whether `value` complies with `threshold` under `bound` (inclusive).
+pub(crate) fn satisfies_bound(
+    bound: BoundKind,
+    value: CovenantValue,
+    threshold: CovenantValue,
+) -> Result<bool> {
+    let ordering = value.compare_same_domain(&threshold)?;
+    Ok(match bound {
+        BoundKind::AtMost => ordering.is_le(),
+        BoundKind::AtLeast => ordering.is_ge(),
+    })
+}
+
+/// Apply optional comparison rounding to a value/threshold pair, normalizing zeros when unrounded.
+pub(crate) fn apply_comparison_rounding(
+    value: CovenantValue,
+    threshold: CovenantValue,
+    rounding: Option<ComparisonRounding>,
+) -> Result<(CovenantValue, CovenantValue)> {
+    match rounding {
+        Some(rounding) => Ok((rounding.apply(value)?, rounding.apply(threshold)?)),
+        None => Ok((value.normalize_zero(), threshold.normalize_zero())),
+    }
+}
+
+/// Evaluate a numeric covenant observation against its resolved threshold.
+pub(crate) fn evaluate_numeric(
+    spec: &CovenantSpec,
+    raw_value: CovenantValue,
+    denominator: Option<CovenantValue>,
+    threshold: CovenantValue,
+    threshold_source: ThresholdSource,
+) -> Result<SpecEvaluation> {
+    let cov_type = &spec.covenant.covenant_type;
+    let bound = cov_type.bound_kind().ok_or_else(|| {
+        Error::Validation(format!("covenant '{}' is not numeric", spec.covenant.label))
+    })?;
+    if !raw_value.same_domain(&threshold) {
+        return Err(Error::Validation(format!(
+            "covenant '{}' observation domain/currency does not match threshold",
+            spec.covenant.label
         )));
     }
-    Ok(())
-}
-
-pub(crate) fn validated_ratio_value(
-    spec: &CovenantSpec,
-    value: f64,
-    denominator: Option<f64>,
-) -> f64 {
-    if denominator.is_some_and(|d| d <= 0.0)
-        || is_negative_gross_leverage(&spec.covenant.covenant_type, value)
-    {
-        f64::NAN
-    } else {
-        value
+    if let Some(reason) = check_ratio_validity(cov_type, raw_value, denominator) {
+        let (outcome, detail) = match spec.covenant.indeterminate_policy {
+            IndeterminatePolicy::Indeterminate => (
+                CovenantOutcome::Indeterminate,
+                format!("Indeterminate ratio ({reason:?})"),
+            ),
+            IndeterminatePolicy::ContractualBreach => (
+                CovenantOutcome::Breached,
+                format!(
+                    "Indeterminate ratio ({reason:?}); treated as breach by agreement election"
+                ),
+            ),
+        };
+        return Ok(SpecEvaluation {
+            outcome,
+            actual_value: None,
+            threshold: Some(threshold),
+            threshold_source: Some(threshold_source),
+            headroom: None,
+            headroom_raw: None,
+            headroom_overflow: None,
+            indeterminate_reason: Some(reason),
+            detail: Some(detail),
+        });
     }
+
+    let (cmp_value, cmp_threshold) =
+        apply_comparison_rounding(raw_value, threshold, spec.covenant.comparison_rounding)?;
+    let passed = satisfies_bound(bound, cmp_value, cmp_threshold)?;
+    let (headroom, headroom_raw, headroom_overflow) =
+        headroom_for(Some(bound), cmp_value, cmp_threshold)?;
+    let detail = match headroom_overflow {
+        Some(HeadroomOverflow::AbsoluteAndRelative) => {
+            Some("Headroom arithmetic overflowed".to_string())
+        }
+        Some(HeadroomOverflow::RelativeOnly) => {
+            Some("Relative headroom overflowed; absolute headroom retained".to_string())
+        }
+        None => None,
+    };
+
+    Ok(SpecEvaluation {
+        outcome: if passed {
+            CovenantOutcome::Passed
+        } else {
+            CovenantOutcome::Breached
+        },
+        actual_value: Some(raw_value.normalize_zero()),
+        threshold: Some(threshold.normalize_zero()),
+        threshold_source: Some(threshold_source),
+        headroom,
+        headroom_raw,
+        headroom_overflow,
+        indeterminate_reason: None,
+        detail,
+    })
 }

@@ -2,48 +2,484 @@
 
 from __future__ import annotations
 
-import datetime
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.config import RoundingMode
 from finstack_quant.core.dates import Tenor
-from finstack_quant.covenants import DateLike
+from finstack_quant.core.money import Money
+
+DateLike = date | str
+TenorLike = Tenor | str
+CovenantValue = Money | Decimal | float
+ExactDecimalInput = Decimal | int | str
+CovenantScope = Literal["maintenance", "incurrence"]
+BoundKind = Literal["at_most", "at_least"]
+TestDirection = Literal["maximum", "minimum"]
+IndeterminatePolicy = Literal["indeterminate", "contractual_breach"]
+CureBasis = Literal["numerical_recovery", "documented_cure"]
+RateConflictRule = Literal["cumulative", "max_rate", "reject_conflict"]
+SweepConflictRule = Literal["max_fraction", "reject_conflict"]
+MaturityConflictRule = Literal["earliest_date", "reject_conflict"]
+
+class ComparisonRounding:
+    """Agreement-specified decimal rounding applied before covenant comparison.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import ComparisonRounding
+    >>> rule = ComparisonRounding(2, "midpoint_away_from_zero")
+    >>> rule.scale, rule.mode
+    (2, 'midpoint_away_from_zero')
+    """
+
+    def __init__(self, scale: int, mode: RoundingMode | str) -> None:
+        """Create a validated comparison rounding rule.
+
+        Parameters
+        ----------
+        scale : int
+            Decimal places to round to (``0..=28``).
+        mode : RoundingMode | str
+            Supported rounding mode (``"bankers"``, ``"midpoint_away_from_zero"``,
+            ``"toward_zero"``, ``"floor"``, or ``"ceil"``).
+
+        Raises
+        ------
+        ValueError
+            If ``scale`` exceeds 28 or ``mode`` is invalid/unsupported.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ComparisonRounding:
+        """Deserialize and validate a ``ComparisonRounding`` from JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``ComparisonRounding``.
+
+        Returns
+        -------
+        ComparisonRounding
+            Validated rounding rule.
+
+        Raises
+        ------
+        ValueError
+            If JSON is malformed or violates rounding invariants.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ComparisonRounding
+        >>> r = ComparisonRounding.from_json('{"scale": 2, "mode": "bankers"}')
+        >>> r.scale
+        2
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this rounding rule to JSON text.
+
+        Returns
+        -------
+        str
+            Compact JSON string.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @property
+    def scale(self) -> int:
+        """Return the number of decimal places applied before comparison.
+
+        Returns
+        -------
+        int
+            Scale in ``0..=28``. Does not raise.
+        """
+        ...
+
+    @property
+    def mode(self) -> str:
+        """Return the canonical rounding mode label.
+
+        Returns
+        -------
+        str
+            Snake-case rounding mode string.
+
+        Raises
+        ------
+        ValueError
+            If the stored mode cannot be serialized.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(ComparisonRounding.from_json, (canonical_json,))``.
+        """
+        ...
+
+class ConsequenceConflictPolicy:
+    """Agreement conflict rules for competing covenant breach consequences.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy
+    >>> policy = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> policy.rate_increase
+    'max_rate'
+    """
+
+    def __init__(
+        self,
+        *,
+        rate_increase: RateConflictRule,
+        cash_sweep: SweepConflictRule,
+        cash_trap: SweepConflictRule,
+        accelerate_maturity: MaturityConflictRule,
+    ) -> None:
+        """Create an explicit consequence conflict policy.
+
+        Parameters
+        ----------
+        rate_increase : RateConflictRule
+            ``"cumulative"``, ``"max_rate"``, or ``"reject_conflict"``.
+        cash_sweep : SweepConflictRule
+            ``"max_fraction"`` or ``"reject_conflict"``.
+        cash_trap : SweepConflictRule
+            ``"max_fraction"`` or ``"reject_conflict"``.
+        accelerate_maturity : MaturityConflictRule
+            ``"earliest_date"`` or ``"reject_conflict"``.
+
+        Raises
+        ------
+        ValueError
+            If any rule label is not recognized.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> ConsequenceConflictPolicy:
+        """Deserialize a ``ConsequenceConflictPolicy`` from strict JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``ConsequenceConflictPolicy``.
+
+        Returns
+        -------
+        ConsequenceConflictPolicy
+            Parsed conflict policy.
+
+        Raises
+        ------
+        ValueError
+            If JSON has duplicate keys, unknown fields, or invalid labels.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy
+        >>> p = ConsequenceConflictPolicy.from_json(
+        ...     '{"rate_increase":"cumulative","cash_sweep":"max_fraction","cash_trap":"max_fraction","accelerate_maturity":"earliest_date"}'
+        ... )
+        >>> p.cash_sweep
+        'max_fraction'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this policy to canonical JSON text.
+
+        Returns
+        -------
+        str
+            Compact canonical JSON string.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @property
+    def rate_increase(self) -> RateConflictRule:
+        """Return the conflict rule for ``rate_increase`` consequences.
+
+        Returns
+        -------
+        RateConflictRule
+            Configured rate conflict rule.
+
+        Raises
+        ------
+        ValueError
+            If the stored rule cannot be serialized.
+        """
+        ...
+
+    @property
+    def cash_sweep(self) -> SweepConflictRule:
+        """Return the conflict rule for ``cash_sweep`` consequences.
+
+        Returns
+        -------
+        SweepConflictRule
+            Configured cash-sweep conflict rule.
+
+        Raises
+        ------
+        ValueError
+            If the stored rule cannot be serialized.
+        """
+        ...
+
+    @property
+    def cash_trap(self) -> SweepConflictRule:
+        """Return the conflict rule for ``cash_trap`` consequences.
+
+        Returns
+        -------
+        SweepConflictRule
+            Configured cash-trap conflict rule.
+
+        Raises
+        ------
+        ValueError
+            If the stored rule cannot be serialized.
+        """
+        ...
+
+    @property
+    def accelerate_maturity(self) -> MaturityConflictRule:
+        """Return the conflict rule for ``accelerate_maturity`` consequences.
+
+        Returns
+        -------
+        MaturityConflictRule
+            Configured maturity-acceleration conflict rule.
+
+        Raises
+        ------
+        ValueError
+            If the stored rule cannot be serialized.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(ConsequenceConflictPolicy.from_json, (canonical_json,))``.
+        """
+        ...
+
+class CureRecord:
+    """Dated evidence recording how and when a breach episode cured.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import CureRecord
+    >>> rec = CureRecord("2025-04-15", "documented_cure", "Lender notice #12")
+    >>> rec.basis
+    'documented_cure'
+    """
+
+    def __init__(
+        self,
+        cured_date: DateLike,
+        basis: CureBasis,
+        evidence: str,
+        *,
+        observed_value: CovenantValue | None = None,
+    ) -> None:
+        """Create validated cure evidence.
+
+        Parameters
+        ----------
+        cured_date : date | str
+            Calendar date on which cure occurred.
+        basis : Literal["numerical_recovery", "documented_cure"]
+            Permitted cure basis.
+        evidence : str
+            Non-blank description or document reference.
+        observed_value : Money | Decimal | float | None, default None
+            Observed metric demonstrating recovery (required for ``numerical_recovery``).
+
+        Raises
+        ------
+        TypeError
+            If ``observed_value`` is ``bool`` or unsupported.
+        ValueError
+            If ``evidence`` is blank, ``basis`` is invalid, or ``numerical_recovery``
+            omits ``observed_value``.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CureRecord:
+        """Deserialize and validate a ``CureRecord`` from JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``CureRecord``.
+
+        Returns
+        -------
+        CureRecord
+            Validated cure record.
+
+        Raises
+        ------
+        ValueError
+            If JSON is malformed or fails cure-record invariants.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CureRecord
+        >>> r = CureRecord.from_json('{"cured_date":"2025-04-15","basis":"documented_cure","evidence":"waiver"}')
+        >>> r.evidence
+        'waiver'
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this cure record to JSON text.
+
+        Returns
+        -------
+        str
+            Compact JSON string.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @property
+    def cured_date(self) -> date:
+        """Return the calendar date on which cure occurred.
+
+        Returns
+        -------
+        date
+            Calendar date on which the breach episode was cured.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted to ``datetime.date``.
+        """
+        ...
+
+    @property
+    def basis(self) -> CureBasis:
+        """Return the permitted cure basis label.
+
+        Returns
+        -------
+        CureBasis
+            ``"numerical_recovery"`` or ``"documented_cure"``.
+
+        Raises
+        ------
+        ValueError
+            If the stored basis cannot be serialized.
+        """
+        ...
+
+    @property
+    def observed_value(self) -> CovenantValue | None:
+        """Return the observed metric proving numerical recovery, if supplied.
+
+        Returns
+        -------
+        Money | Decimal | float | None
+            Observed value, or ``None``. Does not raise.
+        """
+        ...
+
+    @property
+    def evidence(self) -> str:
+        """Return the non-blank description or reference for this cure.
+
+        Returns
+        -------
+        str
+            Cure evidence text. Does not raise.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(CureRecord.from_json, (canonical_json,))``.
+        """
+        ...
 
 class CovenantType(_FactoryOnly):
-    """
-    Type of financial or operational covenant with its static threshold.
+    """Financial, monetary, basket, custom, or qualitative covenant type.
 
-    Build with the classmethod matching the Rust variant. Ratio covenants take
-    a threshold in turns; ``max_capex`` / ``min_liquidity`` / ``basket`` take
-    reporting-currency amounts; ``custom`` takes a caller-defined metric with
-    a ``"maximum"`` or ``"minimum"`` bound; ``negative`` / ``affirmative``
-    are never tested numerically. Instances compare equal by value and
-    pickle via their JSON form.
+    Construct via variant staticmethods or :meth:`from_json`.
 
     Examples
     --------
     >>> from finstack_quant.covenants import CovenantType
-    >>> ct = CovenantType.max_debt_to_ebitda(4.5)
-    >>> ct.covenant_id, ct.threshold, ct.bound_kind
+    >>> cov_type = CovenantType.max_debt_to_ebitda(4.5)
+    >>> cov_type.covenant_id, cov_type.threshold, cov_type.bound_kind
     ('max_debt_ebitda', 4.5, 'at_most')
-    >>> str(CovenantType.custom("ltv", "maximum", 0.75))
-    'ltv <= 0.75'
     """
 
     @staticmethod
     def max_debt_to_ebitda(threshold: float) -> CovenantType:
-        """
-        Maximum gross Debt/EBITDA covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a maximum Debt/EBITDA covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Maximum allowed ratio in turns (``4.5`` means 4.5x).
+            Finite non-negative maximum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"max_debt_ebitda"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
@@ -51,517 +487,554 @@ class CovenantType(_FactoryOnly):
         >>> CovenantType.max_debt_to_ebitda(4.5).threshold
         4.5
         """
+        ...
 
     @staticmethod
     def min_interest_coverage(threshold: float) -> CovenantType:
-        """
-        Minimum interest coverage (EBIT / interest) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a minimum interest coverage covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Minimum required coverage in turns.
+            Finite non-negative minimum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"min_interest_coverage"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.min_interest_coverage(2.0).bound_kind
-        'at_least'
+        >>> CovenantType.min_interest_coverage(2.0).threshold
+        2.0
         """
+        ...
 
     @staticmethod
     def min_fixed_charge_coverage(threshold: float) -> CovenantType:
-        """
-        Minimum fixed-charge coverage covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a minimum fixed-charge coverage covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Minimum required coverage in turns.
+            Finite non-negative minimum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"min_fcc"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.min_fixed_charge_coverage(1.1).covenant_id
-        'min_fcc'
+        >>> CovenantType.min_fixed_charge_coverage(1.25).threshold
+        1.25
         """
+        ...
 
     @staticmethod
     def max_total_leverage(threshold: float) -> CovenantType:
-        """
-        Maximum total leverage covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a maximum total leverage covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Maximum allowed leverage in turns.
+            Finite non-negative maximum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"max_total_leverage"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> str(CovenantType.max_total_leverage(7.0))
-        'Total Leverage <= 7.00x'
+        >>> CovenantType.max_total_leverage(6.0).threshold
+        6.0
         """
+        ...
 
     @staticmethod
     def max_senior_leverage(threshold: float) -> CovenantType:
-        """
-        Maximum senior leverage covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a maximum senior leverage covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Maximum allowed senior leverage in turns.
+            Finite non-negative maximum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"max_senior_leverage"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.max_senior_leverage(4.5).threshold
-        4.5
+        >>> CovenantType.max_senior_leverage(4.0).threshold
+        4.0
         """
+        ...
 
     @staticmethod
     def min_asset_coverage(threshold: float) -> CovenantType:
-        """
-        Minimum asset coverage covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a minimum asset coverage covenant (turns).
 
         Parameters
         ----------
         threshold : float
-            Minimum required coverage in turns.
+            Finite non-negative minimum ratio in turns.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"min_asset_coverage"``.
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.min_asset_coverage(1.5).covenant_id
-        'min_asset_coverage'
+        >>> CovenantType.min_asset_coverage(1.5).threshold
+        1.5
         """
+        ...
+
+    @staticmethod
+    def min_dscr(threshold: float) -> CovenantType:
+        """Create a minimum debt service coverage ratio covenant (turns).
+
+        Parameters
+        ----------
+        threshold : float
+            Finite non-negative minimum ratio in turns.
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.min_dscr(1.25).threshold
+        1.25
+        """
+        ...
+
+    @staticmethod
+    def max_net_debt_to_ebitda(threshold: float) -> CovenantType:
+        """Create a maximum net Debt/EBITDA covenant (turns).
+
+        Parameters
+        ----------
+        threshold : float
+            Finite non-negative maximum ratio in turns.
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.max_net_debt_to_ebitda(4.0).threshold
+        4.0
+        """
+        ...
+
+    @staticmethod
+    def max_ltv(threshold: float) -> CovenantType:
+        """Create a maximum loan-to-value covenant (decimal fraction).
+
+        Parameters
+        ----------
+        threshold : float
+            Finite non-negative decimal fraction (e.g., ``0.65`` for 65%).
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.max_ltv(0.65).threshold
+        0.65
+        """
+        ...
+
+    @staticmethod
+    def min_debt_yield(threshold: float) -> CovenantType:
+        """Create a minimum debt-yield covenant (decimal fraction).
+
+        Parameters
+        ----------
+        threshold : float
+            Finite non-negative decimal fraction (e.g., ``0.09`` for 9%).
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``threshold`` is non-finite or negative.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.min_debt_yield(0.09).threshold
+        0.09
+        """
+        ...
+
+    @staticmethod
+    def max_capex(threshold: Money | Decimal) -> CovenantType:
+        """Create a maximum capital-expenditure covenant requiring exact ``Money`` or ``Decimal``.
+
+        Parameters
+        ----------
+        threshold : Money | Decimal
+            Non-negative exact monetary or decimal capex limit.
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        TypeError
+            If ``threshold`` is ``bool`` or unsupported.
+        ValueError
+            If ``threshold`` is a binary ``float`` or negative.
+
+        Examples
+        --------
+        >>> from decimal import Decimal
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.max_capex(Decimal("50000000")).threshold
+        Decimal('50000000')
+        """
+        ...
+
+    @staticmethod
+    def min_liquidity(threshold: Money | Decimal) -> CovenantType:
+        """Create a minimum liquidity covenant requiring exact ``Money`` or ``Decimal``.
+
+        Parameters
+        ----------
+        threshold : Money | Decimal
+            Non-negative exact monetary or decimal liquidity floor.
+
+        Returns
+        -------
+        CovenantType
+            Validated covenant type.
+
+        Raises
+        ------
+        TypeError
+            If ``threshold`` is ``bool`` or unsupported.
+        ValueError
+            If ``threshold`` is a binary ``float`` or negative.
+
+        Examples
+        --------
+        >>> from decimal import Decimal
+        >>> from finstack_quant.covenants import CovenantType
+        >>> CovenantType.min_liquidity(Decimal("10000000")).threshold
+        Decimal('10000000')
+        """
+        ...
 
     @staticmethod
     def negative(restriction: str) -> CovenantType:
-        """
-        Negative covenant (a prohibition); never tested numerically.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a qualitative negative covenant requiring external assessment.
 
         Parameters
         ----------
         restriction : str
-            Description of the restriction.
+            Non-blank description of the prohibited action.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"negative"`` and no threshold.
+            Validated qualitative covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``restriction`` is blank.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.negative("No additional liens").threshold is None
-        True
+        >>> CovenantType.negative("No liens").covenant_id
+        'negative'
         """
+        ...
 
     @staticmethod
     def affirmative(requirement: str) -> CovenantType:
-        """
-        Affirmative covenant (a requirement); never tested numerically.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a qualitative affirmative covenant requiring external assessment.
 
         Parameters
         ----------
         requirement : str
-            Description of the requirement.
+            Non-blank description of the required action.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"affirmative"`` and no threshold.
+            Validated qualitative covenant type.
+
+        Raises
+        ------
+        ValueError
+            If ``requirement`` is blank.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.affirmative("Deliver audited accounts").bound_kind is None
-        True
+        >>> CovenantType.affirmative("Deliver audited financials").covenant_id
+        'affirmative'
         """
+        ...
 
     @staticmethod
-    def custom(metric: str, test: str, value: float) -> CovenantType:
-        """
-        Custom covenant testing a caller-defined metric against a bound.
+    def custom(metric: str, test: TestDirection, value: CovenantValue) -> CovenantType:
+        """Create a custom numeric covenant with an explicit bound direction.
 
         Parameters
         ----------
         metric : str
-            Metric id looked up at evaluation when the spec has no
-            ``metric_id`` of its own.
-        test : str
-            ``"maximum"`` (pass when metric <= ``value``) or ``"minimum"``
-            (pass when metric >= ``value``).
-        value : float
-            Bound in the metric's own units (decimal fraction for rate-style
-            metrics such as LTV).
+            Non-blank custom metric name.
+        test : Literal["maximum", "minimum"]
+            Inclusive comparison direction.
+        value : Money | Decimal | float
+            Finite threshold in the metric's native domain (may be negative).
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"custom"``.
+            Validated custom covenant type.
 
         Raises
         ------
+        TypeError
+            If ``value`` is ``bool`` or unsupported.
         ValueError
-            If ``test`` is neither ``"maximum"`` nor ``"minimum"``.
+            If ``metric`` is blank, ``test`` is invalid, or ``value`` is non-finite.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.custom("ltv", "maximum", 0.75).bound_kind
-        'at_most'
+        >>> CovenantType.custom("ebitda_margin", "minimum", 0.25).bound_kind
+        'at_least'
         """
+        ...
 
     @staticmethod
-    def basket(name: str, limit: float) -> CovenantType:
-        """
-        Basket covenant: utilization must stay at or below the limit.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+    def basket(name: str, limit: CovenantValue) -> CovenantType:
+        """Create a basket utilization upper-bound covenant.
 
         Parameters
         ----------
         name : str
-            Basket identifier, also the default metric id.
-        limit : float
-            Maximum utilization as a reporting-currency amount.
+            Non-blank basket name.
+        limit : Money | Decimal | float
+            Non-negative finite utilization limit.
 
         Returns
         -------
         CovenantType
-            Covenant type with ``covenant_id`` ``"basket"``.
+            Validated basket covenant type.
+
+        Raises
+        ------
+        TypeError
+            If ``limit`` is ``bool`` or unsupported.
+        ValueError
+            If ``name`` is blank or ``limit`` is negative or non-finite.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.basket("general_debt_basket", 25_000_000.0).threshold
-        25000000.0
-        """
-
-    @staticmethod
-    def min_dscr(threshold: float) -> CovenantType:
-        """
-        Minimum debt service coverage ratio (EBITDA / debt service) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Minimum required coverage in turns.
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"min_dscr"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> str(CovenantType.min_dscr(1.25))
-        'DSCR >= 1.25x'
-        """
-
-    @staticmethod
-    def max_net_debt_to_ebitda(threshold: float) -> CovenantType:
-        """
-        Maximum net Debt/EBITDA (net of cash) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Maximum allowed ratio in turns.
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"max_net_debt_ebitda"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.max_net_debt_to_ebitda(4.0).covenant_id
-        'max_net_debt_ebitda'
-        """
-
-    @staticmethod
-    def max_capex(threshold: float) -> CovenantType:
-        """
-        Maximum capital expenditure covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Maximum capex as a reporting-currency amount.
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"max_capex"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.max_capex(50_000_000.0).bound_kind
+        >>> CovenantType.basket("general_debt", Decimal("25000000")).bound_kind
         'at_most'
         """
-
-    @staticmethod
-    def min_liquidity(threshold: float) -> CovenantType:
-        """
-        Minimum liquidity (cash plus available revolver) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Minimum liquidity as a reporting-currency amount.
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"min_liquidity"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.min_liquidity(10_000_000.0).bound_kind
-        'at_least'
-        """
-
-    @staticmethod
-    def max_ltv(threshold: float) -> CovenantType:
-        """
-        Maximum loan-to-value (LTV) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Maximum allowed LTV as a decimal fraction (``0.65`` is 65%).
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"max_ltv"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.max_ltv(0.65).bound_kind
-        'at_most'
-        """
-
-    @staticmethod
-    def min_debt_yield(threshold: float) -> CovenantType:
-        """
-        Minimum debt yield (NOI / debt) covenant.
-
-        Inputs are stored verbatim, so this constructor does not raise.
-
-        Parameters
-        ----------
-        threshold : float
-            Minimum required debt yield as a decimal fraction (``0.09`` is 9%).
-
-        Returns
-        -------
-        CovenantType
-            Covenant type with ``covenant_id`` ``"min_debt_yield"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.min_debt_yield(0.09).bound_kind
-        'at_least'
-        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> CovenantType:
-        """
-        Deserialize from the externally-tagged JSON form.
+        """Deserialize and validate a ``CovenantType`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            JSON such as ``{"max_debt_to_ebitda": {"threshold": 4.5}}``.
+            JSON string matching the tagged ``CovenantType`` schema.
 
         Returns
         -------
         CovenantType
-            Parsed covenant type.
+            Validated covenant type.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed or names an unknown variant.
+            If JSON has duplicate keys, unknown fields, or invalid values.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantType
-        >>> CovenantType.from_json('{"min_dscr": {"threshold": 1.2}}').threshold
-        1.2
+        >>> CovenantType.from_json('{"kind":"max_debt_to_ebitda","threshold":4.5}').threshold
+        4.5
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this covenant type to canonical JSON text.
 
         Returns
         -------
         str
-            Externally-tagged JSON, e.g. ``{"max_debt_to_ebitda":{"threshold":4.5}}``.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def covenant_id(self) -> str:
-        """
-        Stable variant identifier.
-
-        This property does not raise.
+        """Return the stable discriminant identifier for this covenant type.
 
         Returns
         -------
         str
-            ``"max_debt_ebitda"``, ``"min_interest_coverage"``, ``"min_fcc"``,
-            ``"max_total_leverage"``, ``"max_senior_leverage"``,
-            ``"min_asset_coverage"``, ``"min_dscr"``, ``"max_net_debt_ebitda"``,
-            ``"max_capex"``, ``"min_liquidity"``, ``"negative"``,
-            ``"affirmative"``, ``"custom"`` or ``"basket"``. Thresholds are not
-            part of it.
+            For example ``"max_debt_ebitda"`` or ``"negative"``. Does not raise.
         """
+        ...
 
     @property
-    def threshold(self) -> float | None:
-        """
-        Static threshold or limit.
-
-        This property does not raise.
+    def threshold(self) -> CovenantValue | None:
+        """Return the static threshold, or ``None`` for qualitative covenants.
 
         Returns
         -------
-        float | None
-            ``None`` for negative / affirmative covenants.
+        Money | Decimal | float | None
+            Configured typed threshold. Does not raise.
         """
+        ...
 
     @property
-    def bound_kind(self) -> str | None:
-        """
-        Inequality direction of the numeric test.
-
-        This property does not raise.
+    def bound_kind(self) -> BoundKind | None:
+        """Return the inequality direction, or ``None`` for qualitative covenants.
 
         Returns
         -------
-        str | None
-            ``"at_most"``, ``"at_least"``, or ``None`` for non-numeric covenants.
+        Literal["at_most", "at_least"] | None
+            Comparison direction.
+
+        Raises
+        ------
+        ValueError
+            If the stored label cannot be serialized.
         """
+        ...
 
     @property
     def description(self) -> str:
-        """
-        Human-readable description.
-
-        This property does not raise.
+        """Return the human-readable description with the static threshold.
 
         Returns
         -------
         str
-            For example ``"Debt/EBITDA <= 4.50x"``.
+            For example ``"Debt/EBITDA <= 4.50x"``. Does not raise.
         """
+        ...
 
-    def __eq__(self, other: object) -> bool: ...
     def __str__(self) -> str: ...
+    def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(CovenantType.from_json, (canonical_json,))``.
         """
         ...
 
 class CovenantConsequence(_FactoryOnly):
-    """
-    Consequence applied when a covenant breach is not cured in time.
-
-    Build with the classmethod matching the Rust variant. Instances compare
-    equal by value and pickle via JSON.
+    """Contractual action triggered when a covenant breach becomes enforceable.
 
     Examples
     --------
+    >>> from decimal import Decimal
     >>> from finstack_quant.covenants import CovenantConsequence
-    >>> CovenantConsequence.rate_increase(200.0).kind
+    >>> CovenantConsequence.rate_increase(Decimal("12.5")).kind
     'rate_increase'
-    >>> CovenantConsequence.default() == CovenantConsequence.from_json('"default"')
-    True
     """
 
     @staticmethod
     def default() -> CovenantConsequence:
-        """
-        Event of default.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create an event-of-default consequence.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"default"``.
+            Default consequence.
+
+        Does not raise.
 
         Examples
         --------
@@ -569,66 +1042,79 @@ class CovenantConsequence(_FactoryOnly):
         >>> CovenantConsequence.default().kind
         'default'
         """
+        ...
 
     @staticmethod
-    def rate_increase(bp_increase: float) -> CovenantConsequence:
-        """
-        Interest margin step-up.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+    def rate_increase(bp_increase: ExactDecimalInput) -> CovenantConsequence:
+        """Create an exact basis-point margin step-up consequence.
 
         Parameters
         ----------
-        bp_increase : float
-            Margin increase in basis points (``200.0`` is 2.00%).
+        bp_increase : Decimal | int | str
+            Non-negative exact basis points (e.g., ``Decimal("12.5")`` or ``200``);
+            binary ``float`` is rejected.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"rate_increase"``.
+            Validated rate-increase consequence.
+
+        Raises
+        ------
+        TypeError
+            If ``bp_increase`` is a ``float`` or ``bool``.
+        ValueError
+            If ``bp_increase`` is negative or malformed.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.rate_increase(200.0).to_json()
-        '{"rate_increase":{"bp_increase":200.0}}'
+        >>> CovenantConsequence.rate_increase(Decimal("25.5")).kind
+        'rate_increase'
         """
+        ...
 
     @staticmethod
-    def cash_sweep(sweep_fraction: float) -> CovenantConsequence:
-        """
-        Mandatory sweep of excess cash flow.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+    def cash_sweep(sweep_fraction: ExactDecimalInput) -> CovenantConsequence:
+        """Create a mandatory excess cash-flow sweep consequence.
 
         Parameters
         ----------
-        sweep_fraction : float
-            Share of excess cash swept as a decimal fraction (``1.0`` is 100%).
+        sweep_fraction : Decimal | int | str
+            Exact decimal fraction in ``[0, 1]``; binary ``float`` is rejected.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"cash_sweep"``.
+            Validated cash-sweep consequence.
+
+        Raises
+        ------
+        TypeError
+            If ``sweep_fraction`` is a ``float`` or ``bool``.
+        ValueError
+            If ``sweep_fraction`` is outside ``[0, 1]`` or malformed.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.cash_sweep(0.5).kind
+        >>> CovenantConsequence.cash_sweep(Decimal("0.5")).kind
         'cash_sweep'
         """
+        ...
 
     @staticmethod
     def block_distributions() -> CovenantConsequence:
-        """
-        Block distributions to equity holders.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create an equity-distribution restriction consequence.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"block_distributions"``.
+            Distribution-block consequence.
+
+        Does not raise.
 
         Examples
         --------
@@ -636,75 +1122,74 @@ class CovenantConsequence(_FactoryOnly):
         >>> CovenantConsequence.block_distributions().kind
         'block_distributions'
         """
+        ...
 
     @staticmethod
     def require_collateral(description: str) -> CovenantConsequence:
-        """
-        Require additional collateral.
-
-        Record-only: an applied consequence is recorded with its
-        description, but the capital-structure runtime makes no mechanical
-        change (no collateral balance, haircut or cash movement is modelled).
-        Inputs are stored verbatim, so this constructor does not raise.
+        """Create a collateral-posting requirement consequence.
 
         Parameters
         ----------
         description : str
-            Description of the collateral requirement.
+            Non-blank description of required collateral.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"require_collateral"``.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.require_collateral("Pledge receivables").kind
-        'require_collateral'
-        """
-
-    @staticmethod
-    def accelerate_maturity(new_maturity: DateLike) -> CovenantConsequence:
-        """
-        Accelerate the loan maturity.
-
-        Parameters
-        ----------
-        new_maturity : datetime.date | str
-            New maturity date (``datetime.date``, ``pandas.Timestamp`` or ISO
-            ``YYYY-MM-DD`` string).
-
-        Returns
-        -------
-        CovenantConsequence
-            Consequence with ``kind`` ``"accelerate_maturity"``.
+            Validated collateral consequence.
 
         Raises
         ------
         ValueError
-            If the date string is not valid ISO 8601.
-        TypeError
-            If ``new_maturity`` is neither a string nor date-like.
+            If ``description`` is blank.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.accelerate_maturity("2027-12-31").kind
-        'accelerate_maturity'
+        >>> CovenantConsequence.require_collateral("Cash collateral").kind
+        'require_collateral'
         """
+        ...
 
     @staticmethod
-    def draw_stop() -> CovenantConsequence:
-        """
-        Halt new delayed-draw term loan or revolving credit drawings while uncured.
+    def accelerate_maturity(new_maturity: DateLike) -> CovenantConsequence:
+        """Create a maturity-acceleration consequence.
 
-        Inputs are stored verbatim, so this constructor does not raise.
+        Parameters
+        ----------
+        new_maturity : date | str
+            Accelerated maturity date.
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"draw_stop"``.
+            Maturity-acceleration consequence.
+
+        Raises
+        ------
+        TypeError
+            If ``new_maturity`` is not date-like or ISO text.
+        ValueError
+            If ``new_maturity`` is invalid.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantConsequence
+        >>> CovenantConsequence.accelerate_maturity("2026-07-01").kind
+        'accelerate_maturity'
+        """
+        ...
+
+    @staticmethod
+    def draw_stop() -> CovenantConsequence:
+        """Create a draw-stop consequence halting new DDTL/revolver drawings.
+
+        Returns
+        -------
+        CovenantConsequence
+            Draw-stop consequence.
+
+        Does not raise.
 
         Examples
         --------
@@ -712,698 +1197,669 @@ class CovenantConsequence(_FactoryOnly):
         >>> CovenantConsequence.draw_stop().kind
         'draw_stop'
         """
+        ...
 
     @staticmethod
-    def cash_trap(*, reserve_id: str | None = None, trap_fraction: float = 1.0) -> CovenantConsequence:
-        """
-        Trap post-debt-service cash in a reserve account or retained cash.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+    def cash_trap(
+        trap_fraction: ExactDecimalInput,
+        *,
+        reserve_id: str | None = None,
+    ) -> CovenantConsequence:
+        """Create a cash-trap consequence with an explicit exact fraction.
 
         Parameters
         ----------
+        trap_fraction : Decimal | int | str
+            Exact decimal fraction in ``(0, 1]``; binary ``float`` is rejected.
         reserve_id : str | None, default None
-            Optional waterfall reserve account identifier. When ``None``, trapped
-            cash stays in retained cash.
-        trap_fraction : float, default 1.0
-            Fraction of distributable cash to trap in ``(0, 1]`` (``1.0`` traps 100%).
+            Optional non-blank waterfall reserve ID (traps to retained cash if ``None``).
 
         Returns
         -------
         CovenantConsequence
-            Consequence with ``kind`` ``"cash_trap"``.
+            Validated cash-trap consequence.
+
+        Raises
+        ------
+        TypeError
+            If ``trap_fraction`` is a ``float`` or ``bool``.
+        ValueError
+            If ``trap_fraction`` is outside ``(0, 1]`` or ``reserve_id`` is blank.
 
         Examples
         --------
+        >>> from decimal import Decimal
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.cash_trap(reserve_id="dsra", trap_fraction=1.0).kind
+        >>> CovenantConsequence.cash_trap(Decimal("1.0"), reserve_id="dsra").kind
         'cash_trap'
         """
+        ...
 
     @staticmethod
     def from_json(json: str) -> CovenantConsequence:
-        """
-        Deserialize from JSON.
+        """Deserialize and validate a ``CovenantConsequence`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            ``"default"``, ``"block_distributions"`` or an externally-tagged
-            object such as ``{"rate_increase": {"bp_increase": 200.0}}``.
+            JSON string matching the tagged ``CovenantConsequence`` schema.
 
         Returns
         -------
         CovenantConsequence
-            Parsed consequence.
+            Validated consequence.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed.
+            If JSON has duplicate keys, unknown fields, or invalid values.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantConsequence
-        >>> CovenantConsequence.from_json('{"cash_sweep": {"sweep_fraction": 1.0}}').kind
-        'cash_sweep'
+        >>> CovenantConsequence.from_json('{"kind":"draw_stop"}').kind
+        'draw_stop'
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this consequence to canonical JSON text.
 
         Returns
         -------
         str
-            JSON string in the externally-tagged serde form.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def kind(self) -> str:
-        """
-        Consequence variant name in snake_case.
-
-        This property does not raise.
+        """Return the canonical serde tag for this consequence.
 
         Returns
         -------
         str
-            ``"default"``, ``"rate_increase"``, ``"cash_sweep"``,
-            ``"block_distributions"``, ``"require_collateral"`` or
-            ``"accelerate_maturity"``.
+            Consequence kind string. Does not raise.
         """
+        ...
 
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(CovenantConsequence.from_json, (canonical_json,))``.
         """
         ...
 
 class SpringingCondition:
-    """
-    Activation condition for a springing covenant.
-
-    The covenant is tested only while ``metric_id`` satisfies the condition
-    on the test date; otherwise it reports a pass with an explanatory
-    ``details``. The activation metric must be present in the metrics passed
-    to ``evaluate``.
+    """Inclusive deterministic activation trigger for a springing covenant.
 
     Examples
     --------
     >>> from finstack_quant.covenants import SpringingCondition
-    >>> cond = SpringingCondition("revolver_utilization", "minimum", 0.30)
+    >>> cond = SpringingCondition("revolver_util", "minimum", 0.35)
     >>> cond.metric_id, cond.test, cond.value
-    ('revolver_utilization', 'minimum', 0.3)
+    ('revolver_util', 'minimum', 0.35)
     """
 
-    def __init__(self, metric_id: str, test: str, value: float) -> None:
-        """
-        Create a springing condition.
+    def __init__(self, metric_id: str, test: TestDirection, value: CovenantValue) -> None:
+        """Create a validated springing condition.
 
         Parameters
         ----------
         metric_id : str
-            Metric that controls activation (for example revolver utilization).
-        test : str
-            ``"minimum"`` (active when metric >= ``value``) or ``"maximum"``
-            (active when metric <= ``value``).
-        value : float
-            Activation bound in the metric's own units.
+            Non-blank trigger metric identifier.
+        test : Literal["maximum", "minimum"]
+            Inclusive threshold test direction.
+        value : Money | Decimal | float
+            Finite trigger value in the metric's native domain.
 
         Raises
         ------
+        TypeError
+            If ``value`` is ``bool`` or unsupported.
         ValueError
-            If ``test`` is neither ``"maximum"`` nor ``"minimum"``.
+            If ``metric_id`` is blank, ``test`` is invalid, or ``value`` is non-finite.
         """
+        ...
 
     @staticmethod
     def from_json(json: str) -> SpringingCondition:
-        """
-        Deserialize from JSON.
+        """Deserialize and validate a ``SpringingCondition`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            JSON such as ``{"metric_id": "revolver_utilization", "test": {"minimum": 0.3}}``.
+            JSON string matching ``SpringingCondition``.
 
         Returns
         -------
         SpringingCondition
-            Parsed condition.
+            Validated springing condition.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed.
+            If JSON has duplicate keys, unknown fields, or invalid values.
 
         Examples
         --------
         >>> from finstack_quant.covenants import SpringingCondition
-        >>> SpringingCondition.from_json('{"metric_id": "u", "test": {"maximum": 0.5}}').test
-        'maximum'
+        >>> c = SpringingCondition.from_json('{"metric_id":"util","test":{"kind":"minimum","value":0.35}}')
+        >>> c.metric_id
+        'util'
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this condition to canonical JSON text.
 
         Returns
         -------
         str
-            JSON string.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def metric_id(self) -> str:
-        """
-        Activation metric id.
-
-        This property does not raise.
+        """Return the trigger metric identifier.
 
         Returns
         -------
         str
-            Metric key looked up in the evaluation metrics.
+            Trigger metric key. Does not raise.
         """
+        ...
 
     @property
-    def test(self) -> str:
-        """
-        Direction the activation metric is tested in.
-
-        This property does not raise.
+    def test(self) -> TestDirection:
+        """Return the inclusive comparison direction.
 
         Returns
         -------
-        str
-            ``"maximum"`` or ``"minimum"``.
+        Literal["maximum", "minimum"]
+            Test direction label. Does not raise.
         """
+        ...
 
     @property
-    def value(self) -> float:
-        """
-        Activation bound.
-
-        This property does not raise.
+    def value(self) -> CovenantValue:
+        """Return the typed trigger threshold.
 
         Returns
         -------
-        float
-            Bound compared against the activation metric.
+        Money | Decimal | float
+            Trigger threshold value. Does not raise.
         """
+        ...
 
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(SpringingCondition.from_json, (canonical_json,))``.
         """
         ...
 
 class Covenant:
-    """
-    Financial covenant with test frequency, cure period, consequences, scope
-    and optional springing condition.
+    """Financial, monetary, basket, custom, or qualitative covenant terms.
 
-    ``label`` is the covenant's identity: reports, breaches and waivers key
-    off it, so two covenants of the same type must carry distinct labels.
-    Defaults: 30-day cure period, no consequences, active, maintenance scope,
-    no springing condition. The ``with_*`` methods return modified copies.
+    All operative terms (scope, nominal cadence, activation flag, and cure
+    period) must be supplied explicitly.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import Covenant, CovenantConsequence, CovenantType
-    >>> cov = (
-    ...     Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_total_leverage")
-    ...     .with_test_frequency("3M")
-    ...     .with_cure_period(60)
-    ...     .with_consequence(CovenantConsequence.rate_increase(200.0))
-    ...     .with_scope("maintenance")
-    ... )
-    >>> cov.label, cov.cure_period_days, str(cov.test_frequency), cov.scope
-    ('max_total_leverage', 60, '3M', 'maintenance')
-    >>> [c.kind for c in cov.consequences]
-    ['rate_increase']
+    >>> from finstack_quant.covenants import Covenant, CovenantType
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, 30)
+    >>> cov.label, cov.scope, cov.cure_period_days
+    ('lev', 'maintenance', 30)
     """
 
-    def __init__(self, covenant_type: CovenantType, label: str) -> None:
-        """
-        Create a covenant.
+    def __init__(
+        self,
+        covenant_type: CovenantType,
+        label: str,
+        scope: CovenantScope,
+        test_frequency: TenorLike,
+        is_active: bool,
+        cure_period_days: int | None,
+    ) -> None:
+        """Create a validated covenant with explicit operative terms.
 
         Parameters
         ----------
         covenant_type : CovenantType
-            Covenant type carrying the static threshold.
+            Financial, monetary, basket, custom, or qualitative definition.
         label : str
-            Instance label used as the report / breach / waiver key.
-
-        Notes
-        -----
-        This constructor does not raise; the type is validated by the
-        ``CovenantType`` argument and the label is accepted as given.
-        """
-
-    def with_test_frequency(self, test_frequency: Tenor | str) -> Covenant:
-        """
-        Return a copy recording the agreement's nominal test frequency.
-
-        Parameters
-        ----------
+            Exact non-blank instance key used in reports, waivers, and history.
+        scope : Literal["maintenance", "incurrence"]
+            Contractual testing scope.
         test_frequency : Tenor | str
-            Descriptive test frequency, a ``Tenor`` or tenor string such as
-            ``"3M"`` / ``"1Y"``; the engine does not enforce it.
-
-        Returns
-        -------
-        Covenant
-            Copy with ``test_frequency`` set.
+            Nominal testing cadence (metadata; caller selects test dates).
+        is_active : bool
+            Whether the covenant is active in the agreement.
+        cure_period_days : int | None
+            Non-negative calendar-day cure window, or ``None`` for no cure period.
 
         Raises
         ------
         ValueError
-            If the tenor string cannot be parsed.
-        TypeError
-            If ``test_frequency`` is neither a ``Tenor`` nor a string.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import Covenant, CovenantType
-        >>> cov = Covenant(CovenantType.min_dscr(1.2), "min_dscr").with_test_frequency("3M")
-        >>> str(cov.test_frequency)
-        '3M'
+            If any operative term violates domain invariants.
         """
-
-    def with_cure_period(self, days: int | None) -> Covenant:
-        """
-        Return a copy with a different cure period.
-
-        This method builds a value in memory and does not raise.
-
-        Parameters
-        ----------
-        days : int | None
-            Cure period in days; ``None`` removes it so a breach is
-            immediate. Negative values fail engine validation.
-
-        Returns
-        -------
-        Covenant
-            Modified copy.
-        """
+        ...
 
     def with_consequence(self, consequence: CovenantConsequence) -> Covenant:
-        """
-        Return a copy with ``consequence`` appended.
-
-        This method builds a value in memory and does not raise.
+        """Return a copy with one consequence appended in order.
 
         Parameters
         ----------
         consequence : CovenantConsequence
-            Consequence applied after an uncured breach.
+            Action executed if breached past cure.
 
         Returns
         -------
         Covenant
-            Modified copy.
+            Updated covenant copy. Does not raise.
         """
+        ...
 
-    def with_scope(self, scope: str) -> Covenant:
-        """
-        Return a copy with a different scope.
+    def with_consequences(self, consequences: Sequence[CovenantConsequence]) -> Covenant:
+        """Return a copy with its ordered consequences replaced.
 
         Parameters
         ----------
-        scope : str
-            ``"maintenance"`` (tested on a schedule) or ``"incurrence"``
-            (tested on specific actions).
+        consequences : Sequence[CovenantConsequence]
+            Ordered consequences (may be empty).
 
         Returns
         -------
         Covenant
-            Modified copy.
-
-        Raises
-        ------
-        ValueError
-            If ``scope`` is any other string.
+            Updated covenant copy. Does not raise.
         """
+        ...
 
     def with_springing_condition(self, condition: SpringingCondition) -> Covenant:
-        """
-        Return a copy that is active only while ``condition`` is met.
-
-        This method builds a value in memory and does not raise.
+        """Return a copy with a springing activation condition attached.
 
         Parameters
         ----------
         condition : SpringingCondition
-            Activation condition.
+            Activation trigger definition.
 
         Returns
         -------
         Covenant
-            Modified copy.
+            Updated covenant copy. Does not raise.
         """
+        ...
 
-    @staticmethod
-    def from_json(json: str) -> Covenant:
-        """
-        Deserialize from JSON.
+    def with_indeterminate_policy(self, policy: IndeterminatePolicy) -> Covenant:
+        """Return a copy with the chosen invalid-ratio-domain policy.
 
         Parameters
         ----------
-        json : str
-            JSON matching the ``Covenant`` wire schema (``test_frequency`` is
-            ``{"count": 3, "unit": "months"}``; unknown fields are rejected).
+        policy : Literal["indeterminate", "contractual_breach"]
+            Classification policy for invalid ratio domains.
 
         Returns
         -------
         Covenant
-            Parsed covenant.
+            Updated covenant copy.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed or carries unknown fields.
+            If ``policy`` is not a recognized label.
+        """
+        ...
+
+    def with_comparison_rounding(self, rounding: ComparisonRounding) -> Covenant:
+        """Return a copy with agreement-specified comparison rounding attached.
+
+        Parameters
+        ----------
+        rounding : ComparisonRounding
+            Decimal scale and rounding mode applied before comparison.
+
+        Returns
+        -------
+        Covenant
+            Updated covenant copy. Does not raise.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> Covenant:
+        """Deserialize and validate a ``Covenant`` from strict JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``Covenant``.
+
+        Returns
+        -------
+        Covenant
+            Validated covenant.
+
+        Raises
+        ------
+        ValueError
+            If JSON has duplicate keys, unknown fields, missing operative fields,
+            or invalid terms.
 
         Examples
         --------
         >>> from finstack_quant.covenants import Covenant, CovenantType
-        >>> cov = Covenant(CovenantType.min_dscr(1.2), "min_dscr").with_test_frequency("3M")
-        >>> Covenant.from_json(cov.to_json()) == cov
+        >>> c = Covenant(CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, 30)
+        >>> Covenant.from_json(c.to_json()) == c
         True
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this covenant to canonical JSON text.
 
         Returns
         -------
         str
-            JSON string.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def covenant_type(self) -> CovenantType:
-        """
-        Covenant type and static threshold.
-
-        This property does not raise.
+        """Return the underlying covenant type definition.
 
         Returns
         -------
         CovenantType
-            The covenant type.
+            Covenant type value. Does not raise.
         """
+        ...
 
     @property
-    def test_frequency(self) -> Tenor | None:
-        """
-        Descriptive test frequency, when recorded.
-
-        This property does not raise.
+    def test_frequency(self) -> Tenor:
+        """Return the nominal agreement testing cadence.
 
         Returns
         -------
-        Tenor | None
-            Tenor such as ``3M``, or ``None`` when the agreement records none;
-            metadata only.
+        Tenor
+            Testing frequency metadata. Does not raise.
         """
+        ...
 
     @property
     def cure_period_days(self) -> int | None:
-        """
-        Cure period in days.
-
-        This property does not raise.
+        """Return the calendar-day cure window, or ``None`` for no cure period.
 
         Returns
         -------
         int | None
-            ``None`` when a breach is immediate.
+            Cure window in days. Does not raise.
         """
+        ...
 
     @property
     def consequences(self) -> list[CovenantConsequence]:
-        """
-        Consequences applied after an uncured breach.
-
-        This property does not raise.
+        """Return the ordered breach consequences.
 
         Returns
         -------
         list[CovenantConsequence]
-            In the order they were added.
+            Consequence actions in contractual order. Does not raise.
         """
+        ...
 
     @property
     def is_active(self) -> bool:
-        """
-        Whether the covenant is active.
-
-        This property does not raise.
+        """Return whether the covenant is active.
 
         Returns
         -------
         bool
-            Inactive covenants report a pass with ``details`` ``"Covenant inactive"``.
+            Active flag. Does not raise.
         """
+        ...
 
     @property
-    def scope(self) -> str:
-        """
-        When the covenant is tested during the facility's life.
-
-        This property does not raise.
+    def scope(self) -> CovenantScope:
+        """Return the contractual testing scope.
 
         Returns
         -------
-        str
+        CovenantScope
             ``"maintenance"`` or ``"incurrence"``.
+
+        Raises
+        ------
+        ValueError
+            If the stored scope cannot be serialized.
         """
+        ...
 
     @property
     def springing_condition(self) -> SpringingCondition | None:
-        """
-        Activation condition.
-
-        This property does not raise.
+        """Return the springing activation trigger, if any.
 
         Returns
         -------
         SpringingCondition | None
-            ``None`` for an always-on covenant.
+            Activation trigger or ``None``. Does not raise.
         """
+        ...
 
     @property
     def label(self) -> str:
-        """
-        Label this covenant is keyed by in reports and breaches.
-
-        This property does not raise.
+        """Return the unique instance label.
 
         Returns
         -------
         str
-            Key under which reports and breaches are returned.
+            Report, waiver, and history key. Does not raise.
         """
+        ...
+
+    @property
+    def indeterminate_policy(self) -> IndeterminatePolicy:
+        """Return the invalid ratio-domain policy.
+
+        Returns
+        -------
+        IndeterminatePolicy
+            ``"indeterminate"`` or ``"contractual_breach"``.
+
+        Raises
+        ------
+        ValueError
+            If the stored policy cannot be serialized.
+        """
+        ...
+
+    @property
+    def comparison_rounding(self) -> ComparisonRounding | None:
+        """Return the comparison rounding rule, if any.
+
+        Returns
+        -------
+        ComparisonRounding | None
+            Rounding rule or ``None``. Does not raise.
+        """
+        ...
 
     @property
     def description(self) -> str:
-        """
-        Human-readable description of the covenant type.
-
-        This property does not raise.
+        """Return the human-readable description with the static threshold.
 
         Returns
         -------
         str
-            For example ``"Debt/EBITDA <= 4.50x"``.
+            Covenant description text. Does not raise.
         """
+        ...
 
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(Covenant.from_json, (canonical_json,))``.
         """
         ...
 
 class ThresholdSchedule:
-    """
-    Piecewise-constant threshold step-down schedule.
-
-    Attached to a :class:`CovenantSpec` it overrides the static threshold:
-    the threshold in force on a test date is the last entry whose effective
-    date is on or before it, and before the first effective date the static
-    threshold applies.
+    """Time-varying step-down or step-up threshold schedule.
 
     Examples
     --------
-    >>> import datetime
     >>> from finstack_quant.covenants import ThresholdSchedule
-    >>> schedule = ThresholdSchedule([("2026-01-01", 6.5), (datetime.date(2027, 1, 1), 6.0)])
-    >>> schedule.threshold_for("2026-06-30"), schedule.threshold_for("2025-12-31")
-    (6.5, None)
-    >>> len(schedule)
-    2
+    >>> sched = ThresholdSchedule([("2025-01-01", 5.0), ("2026-01-01", 4.5)])
+    >>> sched.threshold_for("2026-03-31")
+    4.5
     """
 
-    def __init__(self, entries: list[tuple[DateLike, float]]) -> None:
-        """
-        Create a schedule.
+    def __init__(self, entries: Sequence[tuple[DateLike, CovenantValue]]) -> None:
+        """Create a validated threshold schedule sorted ascending by date.
 
         Parameters
         ----------
-        entries : list[tuple[datetime.date | str, float]]
-            ``(effective_date, threshold)`` pairs in any order; thresholds in
-            the covenant's units (turns for ratios).
+        entries : Sequence[tuple[date | str, Money | Decimal | float]]
+            Non-empty ``(effective_date, threshold)`` pairs sharing one domain/currency.
 
         Raises
         ------
-        ValueError
-            If a threshold is NaN / infinite, two entries share a date, or a
-            date string is not ISO 8601.
         TypeError
-            If a date is neither a string nor date-like.
+            If a threshold is ``bool`` or unsupported.
+        ValueError
+            If ``entries`` is empty, dates repeat, domains differ, or values are non-finite.
         """
+        ...
+
+    def threshold_for(self, test_date: DateLike) -> CovenantValue | None:
+        """Return the effective threshold on ``test_date``.
+
+        Parameters
+        ----------
+        test_date : date | str
+            Calendar test date.
+
+        Returns
+        -------
+        Money | Decimal | float | None
+            Latest threshold with ``effective_date <= test_date``, or ``None`` if earlier.
+
+        Raises
+        ------
+        TypeError
+            If ``test_date`` is not date-like or ISO text.
+        ValueError
+            If ``test_date`` is invalid.
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> ThresholdSchedule:
-        """
-        Deserialize from the JSON array form.
+        """Deserialize and validate a ``ThresholdSchedule`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            JSON such as ``[["2026-01-01", 6.5], ["2027-01-01", 6.0]]``.
+            JSON string representing sorted ``[iso_date, value]`` pairs.
 
         Returns
         -------
         ThresholdSchedule
-            Parsed schedule.
+            Validated schedule.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed or fails validation.
+            If JSON is malformed, unsorted/duplicated, or mixes domains.
 
         Examples
         --------
         >>> from finstack_quant.covenants import ThresholdSchedule
-        >>> ThresholdSchedule.from_json('[["2026-01-01", 6.5]]').entries[0][1]
-        6.5
+        >>> ThresholdSchedule.from_json('[["2025-01-01",5.0]]').threshold_for("2025-06-30")
+        5.0
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this schedule to canonical JSON text.
 
         Returns
         -------
         str
-            JSON array of ``[date, threshold]`` pairs.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
-
-    def threshold_for(self, test_date: DateLike) -> float | None:
-        """
-        Threshold in force on a date.
-
-        Parameters
-        ----------
-        test_date : datetime.date | str
-            Covenant test date.
-
-        Returns
-        -------
-        float | None
-            Last threshold effective on or before ``test_date``, or ``None``
-            before the first effective date.
-
-        Raises
-        ------
-        ValueError
-            If a date string is not ISO 8601.
-        """
+        ...
 
     @property
-    def entries(self) -> list[tuple[datetime.date, float]]:
-        """
-        Schedule entries.
-
-        This property does not raise.
+    def entries(self) -> list[tuple[date, CovenantValue]]:
+        """Return the sorted ``(effective_date, threshold)`` pairs.
 
         Returns
         -------
-        list[tuple[datetime.date, float]]
-            ``(effective_date, threshold)`` pairs in ascending date order.
+        list[tuple[date, Money | Decimal | float]]
+            Schedule entries.
+
+        Raises
+        ------
+        ValueError
+            If a stored date cannot be converted.
         """
+        ...
 
     def __len__(self) -> int: ...
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(ThresholdSchedule.from_json, (canonical_json,))``.
         """
         ...
 
 class CovenantWaiver:
-    """
-    Lender waiver or amendment for one covenant instance.
-
-    A waiver without ``amended_threshold`` suppresses the test (the report
-    passes with ``details`` ``"Waived by lender agreement"``); with a
-    threshold it is an amendment and the covenant is tested against the
-    amended value instead. ``expiry_date=None`` makes it permanent.
+    """Lender waiver or threshold amendment over an inclusive date window.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, CovenantWaiver, covenant_template
-    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.lbo_standard(4.5, 2.0, 1.1, 50.0)))
-    >>> waiver = CovenantWaiver("max_debt_ebitda", "2026-01-01", "2026-12-31", amended_threshold=6.0)
-    >>> _ = engine.add_waiver(waiver)
-    >>> metrics = {"debt_to_ebitda": 5.0, "interest_coverage": 3.0, "fixed_charge_coverage": 1.5, "capex": 10.0}
-    >>> engine.evaluate(metrics, "2026-03-31")["max_debt_ebitda"].threshold
-    6.0
-    >>> engine.evaluate(metrics, "2027-03-31")["max_debt_ebitda"].passed
-    False
+    >>> from finstack_quant.covenants import CovenantWaiver
+    >>> w = CovenantWaiver("lev", "2025-01-01", "2025-06-30", 5.5, "Q1-Q2 amendment")
+    >>> w.amended_threshold
+    5.5
     """
 
     def __init__(
@@ -1411,332 +1867,347 @@ class CovenantWaiver:
         covenant_id: str,
         effective_date: DateLike,
         expiry_date: DateLike | None = None,
-        amended_threshold: float | None = None,
+        amended_threshold: CovenantValue | None = None,
         description: str = "",
     ) -> None:
-        """
-        Create a waiver.
+        """Create a validated covenant waiver or amendment.
 
         Parameters
         ----------
         covenant_id : str
-            ``Covenant.label`` of the waived covenant.
-        effective_date : datetime.date | str
-            First date the waiver applies.
-        expiry_date : datetime.date | str | None
-            Last date the waiver applies; ``None`` for a permanent amendment.
-        amended_threshold : float | None
-            Amended threshold in the covenant's units; ``None`` for a full
-            waiver.
-        description : str
-            Free-text description of the waiver terms.
+            Non-blank label of the target covenant.
+        effective_date : date | str
+            Inclusive start date.
+        expiry_date : date | str | None, default None
+            Inclusive end date (``None`` for open-ended).
+        amended_threshold : Money | Decimal | float | None, default None
+            Amended threshold (``None`` for a full waiver).
+        description : str, default ""
+            Free-text explanation.
 
         Raises
         ------
-        ValueError
-            If a date string is not ISO 8601.
         TypeError
-            If a date is neither a string nor date-like.
+            If ``amended_threshold`` is ``bool`` or unsupported.
+        ValueError
+            If ``covenant_id`` is blank, ``expiry_date < effective_date``, or value is non-finite.
         """
+        ...
 
     @staticmethod
     def from_json(json: str) -> CovenantWaiver:
-        """
-        Deserialize from JSON.
+        """Deserialize and validate a ``CovenantWaiver`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            JSON matching the ``CovenantWaiver`` wire schema.
+            JSON string matching ``CovenantWaiver``.
 
         Returns
         -------
         CovenantWaiver
-            Parsed waiver.
+            Validated waiver.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed.
+            If JSON has duplicate keys, unknown fields, or invalid values.
 
         Examples
         --------
         >>> from finstack_quant.covenants import CovenantWaiver
-        >>> w = CovenantWaiver("max_debt_ebitda", "2026-01-01")
-        >>> CovenantWaiver.from_json(w.to_json()).expiry_date is None
+        >>> w = CovenantWaiver("lev", "2025-01-01")
+        >>> CovenantWaiver.from_json(w.to_json()) == w
         True
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this waiver to canonical JSON text.
 
         Returns
         -------
         str
-            JSON string.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def covenant_id(self) -> str:
-        """
-        Label of the waived covenant.
-
-        This property does not raise.
+        """Return the target covenant label.
 
         Returns
         -------
         str
-            Matches ``Covenant.label``.
+            Covenant instance identifier. Does not raise.
         """
+        ...
 
     @property
-    def effective_date(self) -> datetime.date:
-        """
-        First date the waiver applies.
-
-        This property does not raise.
+    def effective_date(self) -> date:
+        """Return the inclusive start date.
 
         Returns
         -------
-        datetime.date
-            Effective date.
+        date
+            Effective start date.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
         """
+        ...
 
     @property
-    def expiry_date(self) -> datetime.date | None:
-        """
-        Last date the waiver applies.
-
-        This property does not raise.
+    def expiry_date(self) -> date | None:
+        """Return the inclusive end date, or ``None`` if open-ended.
 
         Returns
         -------
-        datetime.date | None
-            ``None`` for a permanent amendment.
+        date | None
+            Expiry date.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
         """
+        ...
 
     @property
-    def amended_threshold(self) -> float | None:
-        """
-        Amended threshold.
-
-        This property does not raise.
+    def amended_threshold(self) -> CovenantValue | None:
+        """Return the amended threshold, or ``None`` for a full waiver.
 
         Returns
         -------
-        float | None
-            ``None`` for a full waiver.
+        Money | Decimal | float | None
+            Amended threshold value. Does not raise.
         """
+        ...
 
     @property
     def description(self) -> str:
-        """
-        Free-text description of the negotiated waiver terms.
-
-        This property does not raise.
+        """Return the free-text description of the waiver.
 
         Returns
         -------
         str
-            Free text, possibly empty.
+            Waiver description. Does not raise.
         """
+        ...
 
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(CovenantWaiver.from_json, (canonical_json,))``.
         """
         ...
 
-class CovenantSpec:
-    """
-    A covenant paired with the metric it is tested against and an optional
-    step-down schedule.
+class CovenantSpec(_FactoryOnly):
+    """Covenant specification pairing terms with explicit metric and denominator bindings.
+
+    Construct via :meth:`with_metric`, :meth:`qualitative`, or :meth:`from_json`.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType, ThresholdSchedule
-    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(7.0), "max_leverage").with_test_frequency("3M")
-    >>> spec = CovenantSpec(cov, "debt_to_ebitda").with_threshold_schedule(
-    ...     ThresholdSchedule([("2026-01-01", 6.5), ("2027-01-01", 6.0)])
-    ... )
-    >>> engine = CovenantEngine([spec])
-    >>> engine.evaluate({"debt_to_ebitda": 6.2}, "2025-12-31")["max_leverage"].threshold
-    7.0
-    >>> engine.evaluate({"debt_to_ebitda": 6.2}, "2026-03-31")["max_leverage"].threshold
-    6.5
-    >>> engine.evaluate({"debt_to_ebitda": 6.2}, "2027-03-31")["max_leverage"].passed
-    False
+    >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType
+    >>> cov = Covenant(CovenantType.custom("debt_to_ebitda", "maximum", 4.5), "lev", "maintenance", "3M", True, 30)
+    >>> spec = CovenantSpec.with_metric(cov, "debt_to_ebitda").with_denominator_metric("ebitda")
+    >>> spec.metric_id, spec.denominator_metric_id
+    ('debt_to_ebitda', 'ebitda')
     """
 
-    def __init__(self, covenant: Covenant, metric_id: str | None = None) -> None:
-        """
-        Pair a covenant with its metric; net debt/EBITDA also selects ``ebitda``
-        as its required earnings denominator.
-
-        Inputs are stored verbatim, so this constructor does not raise.
+    @staticmethod
+    def with_metric(covenant: Covenant, metric_id: str) -> CovenantSpec:
+        """Create a numeric covenant specification with an explicit metric ID.
 
         Parameters
         ----------
         covenant : Covenant
-            Covenant to evaluate.
-        metric_id : str | None
-            Key looked up in the evaluation metrics. ``None`` falls back to the
-            covenant type's conventional metric (``debt_to_ebitda``,
-            ``interest_coverage``, ``fixed_charge_coverage``,
-            ``total_leverage``, ``senior_leverage``, ``asset_coverage``,
-            ``dscr``, ``net_debt_to_ebitda``, ``capex``, ``liquidity``) or to
-            the ``metric`` / ``name`` of a custom or basket covenant.
+            Operative covenant terms.
+        metric_id : str
+            Exact identifier of the tested metric in the source.
+
+        Returns
+        -------
+        CovenantSpec
+            Numeric specification (built-in ratios also require :meth:`with_denominator_metric`).
+
+        Does not raise.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType
+        >>> cov = Covenant(CovenantType.custom("debt_to_ebitda", "maximum", 4.5), "lev", "maintenance", "3M", True, 30)
+        >>> CovenantSpec.with_metric(cov, "debt_to_ebitda").metric_id
+        'debt_to_ebitda'
         """
+        ...
+
+    @staticmethod
+    def qualitative(covenant: Covenant) -> CovenantSpec:
+        """Create a qualitative (``negative`` / ``affirmative``) specification.
+
+        Parameters
+        ----------
+        covenant : Covenant
+            Qualitative covenant terms.
+
+        Returns
+        -------
+        CovenantSpec
+            Validated qualitative specification.
+
+        Raises
+        ------
+        ValueError
+            If ``covenant`` is numeric or fails validation.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType
+        >>> cov = Covenant(CovenantType.negative("No liens"), "neg", "maintenance", "3M", True, None)
+        >>> CovenantSpec.qualitative(cov).metric_id is None
+        True
+        """
+        ...
 
     def with_denominator_metric(self, metric_id: str) -> CovenantSpec:
-        """Return a copy using the named earnings denominator for a leverage test.
-
-        This method stores the identifier and does not raise.
+        """Return a copy bound to an explicit same-period denominator metric.
 
         Parameters
         ----------
         metric_id : str
-            Finite earnings metric for the same reporting period as the ratio.
-            Net-debt constructors default to ``ebitda``. Non-positive earnings
-            produce a breach with no meaningful ratio or headroom.
+            Exact denominator metric identifier.
 
         Returns
         -------
         CovenantSpec
-            Copy with the selected denominator metric.
+            Updated specification copy. Does not raise.
         """
-
-    @property
-    def denominator_metric_id(self) -> str | None:
-        """Earnings metric used to distinguish net cash from non-positive earnings.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str | None
-            Selected denominator, or ``None`` when no separate denominator is used.
-        """
+        ...
 
     def with_threshold_schedule(self, schedule: ThresholdSchedule) -> CovenantSpec:
-        """
-        Return a copy whose threshold follows a step-down schedule.
-
-        This method builds a value in memory and does not raise.
+        """Return a copy with a time-varying threshold schedule attached.
 
         Parameters
         ----------
         schedule : ThresholdSchedule
-            Effective-dated thresholds overriding the static one.
+            Schedule sharing the covenant threshold domain.
 
         Returns
         -------
         CovenantSpec
-            Modified copy.
+            Updated specification copy. Does not raise.
         """
+        ...
 
     @staticmethod
     def from_json(json: str) -> CovenantSpec:
-        """
-        Deserialize from JSON.
+        """Deserialize and validate a ``CovenantSpec`` from strict JSON text.
 
         Parameters
         ----------
         json : str
-            JSON matching the ``CovenantSpec`` wire schema, for example
-            ``CovenantSpec.to_json()``.
+            JSON string matching ``CovenantSpec``.
 
         Returns
         -------
         CovenantSpec
-            Parsed spec.
+            Validated specification.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed, carries unknown fields, or contains
-            invalid covenant terms or metric identifiers.
+            If JSON has duplicate keys, unknown fields, missing required bindings,
+            or domain/sign mismatches.
 
         Examples
         --------
-        >>> from finstack_quant.covenants import CovenantSpec, CovenantTemplate, covenant_template
-        >>> spec = covenant_template(CovenantTemplate.lbo_standard(5.0, 1.5, 1.2, 10_000_000.0))[0]
-        >>> CovenantSpec.from_json(spec.to_json()).metric_id
-        'debt_to_ebitda'
+        >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType
+        >>> cov = Covenant(CovenantType.negative("No liens"), "neg", "maintenance", "3M", True, None)
+        >>> s = CovenantSpec.qualitative(cov)
+        >>> CovenantSpec.from_json(s.to_json()) == s
+        True
         """
+        ...
 
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this specification to canonical JSON text.
 
         Returns
         -------
         str
-            JSON string accepted by :meth:`from_json`.
+            Compact canonical JSON string.
 
         Raises
         ------
         ValueError
-            If the value cannot be serialized.
+            If validation or serialization fails.
         """
+        ...
 
     @property
     def covenant(self) -> Covenant:
-        """
-        The covenant being evaluated.
-
-        This property does not raise.
+        """Return the operative covenant terms.
 
         Returns
         -------
         Covenant
-            Covenant definition.
+            Covenant instance. Does not raise.
         """
+        ...
 
     @property
     def metric_id(self) -> str | None:
-        """
-        Metric key looked up at evaluation.
-
-        This property does not raise.
+        """Return the bound metric ID, or ``None`` for qualitative covenants.
 
         Returns
         -------
         str | None
-            ``None`` when the covenant type's conventional metric is used.
+            Metric identifier. Does not raise.
         """
+        ...
+
+    @property
+    def denominator_metric_id(self) -> str | None:
+        """Return the bound denominator metric ID, if any.
+
+        Returns
+        -------
+        str | None
+            Denominator identifier. Does not raise.
+        """
+        ...
 
     @property
     def threshold_schedule(self) -> ThresholdSchedule | None:
-        """
-        Step-down schedule.
-
-        This property does not raise.
+        """Return the attached threshold schedule, if any.
 
         Returns
         -------
         ThresholdSchedule | None
-            ``None`` when the static threshold applies.
+            Threshold schedule or ``None``. Does not raise.
         """
+        ...
 
     def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(CovenantSpec.from_json, (canonical_json,))``.
         """
         ...

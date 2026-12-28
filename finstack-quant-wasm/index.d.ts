@@ -3034,6 +3034,55 @@ export interface CashflowsNamespace {
 }
 
 /**
+ * Registry of the JSON Schemas one domain crate publishes.
+ *
+ * Schemas are rendered by this build, so they always describe the wire format it accepts.
+ * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
+ * @example
+ * ```typescript
+ * import init, { covenants } from "finstack-quant-wasm";
+ * await init();
+ * const schema = covenants.schema;
+ * const file = "covenant_engine.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "CovenantEngine") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
+ * ```
+ */
+export interface CovenantsSchemaNamespace {
+  /**
+   * List every JSON Schema this crate publishes.
+   *
+   * Each row carries `path`, `$id`, `title`, `type_name` (the Rust root
+   * type), `summary`, `bytes` and `kind` (`input` for documents you
+   * author, `output` for documents the library emits, `component` for
+   * shared definitions).
+   * @returns `{ artifacts, schema_index_version }`, with one row per published schema.
+   * @throws Error - Throws with kind `internal` if a schema cannot be rendered (does not occur for a released build).
+   */
+  readonly index: () => SchemaIndex;
+  /**
+   * Fetch one published JSON Schema of this crate.
+   * @param selector - Schema `$id`, registry path or trailing filename from `index()`, e.g. `"market_context_state.schema.json"`. Partial filenames do not match.
+   * @param profile - `"canonical"` (the default) for the validation contract, which names shared contracts by absolute `$id`; `"bundled"` for the same contract with every referenced document inlined under `$defs`, for a validator that holds no other document; or `"llm"` for a self-contained projection intended for structured-output generation, which is not a validator.
+   * @returns JSON Schema document.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `profile` is unknown, and kind `invalid_type` if either argument is not a string.
+   */
+  readonly get: (selector: string, profile?: SchemaProfile) => Record<string, unknown>;
+  /**
+   * Validate a payload against one published JSON Schema of this crate.
+   *
+   * A failure inside a tagged union is reported at the offending field of
+   * the branch the payload most nearly matches, not at the union.
+   * @param selector - Schema `$id`, registry path or trailing filename from `index()`.
+   * @param payload - Document to check, as a plain object/array or as JSON text. Pass JSON text for a scalar payload (`'"USD"'`, `'1.5'`).
+   * @returns One `{ pointer, message }` row per failure, where `pointer` is the JSON Pointer of the offending value; empty when the payload is valid.
+   * @throws Error - Throws with kind `not_found` if no schema matches `selector`, kind `validation` if `payload` is JSON text that does not parse, and kind `invalid_type` if `selector` is not a string or `payload` is neither JSON text nor a plain object/array.
+   */
+  readonly validate: (selector: string, payload: string | object) => SchemaValidationFailure[];
+}
+
+/**
  * Covenant definitions, evaluation and forecasting from the Rust
  * `finstack-quant-covenants` crate.
  *
@@ -3045,20 +3094,36 @@ export interface CashflowsNamespace {
  * ```typescript
  * import init, { covenants } from "finstack-quant-wasm";
  * await init();
+ * const terms = (label: string) => ({
+ *   label,
+ *   scope: "maintenance" as const,
+ *   test_frequency: { count: 3, unit: "months" as const },
+ *   is_active: true,
+ *   cure_period_days: 30,
+ *   consequences: [],
+ * });
+ * const policy = {
+ *   rate_increase: "max_rate" as const,
+ *   cash_sweep: "max_fraction" as const,
+ *   cash_trap: "max_fraction" as const,
+ *   accelerate_maturity: "earliest_date" as const,
+ * };
  * const specs = covenants.covenantTemplate({
  *   kind: "lbo_standard",
- *   initial_leverage: 6,
- *   interest_coverage: 2,
- *   fixed_charge_coverage: 1.5,
- *   max_capex: 50_000_000,
+ *   debt_to_ebitda: { terms: terms("max_debt_ebitda"), threshold: 6, metric_id: "debt_to_ebitda", denominator_metric_id: "ebitda" },
+ *   interest_coverage: { terms: terms("min_interest_coverage"), threshold: 2, metric_id: "interest_coverage", denominator_metric_id: "interest_expense" },
+ *   fixed_charge_coverage: { terms: terms("min_fcc"), threshold: 1.5, metric_id: "fixed_charge_coverage", denominator_metric_id: "fixed_charges" },
+ *   max_capex: { terms: terms("max_capex"), threshold: "50000000", metric_id: "capex" },
+ *   conflict_policy: policy,
  * });
  * const engine = covenants.CovenantEngine.fromJson(JSON.stringify({ specs }));
  * const reports = engine.evaluate(
- *   { debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 },
- *   "2026-03-31"
+ *   { debt_to_ebitda: 4.5, ebitda: 100, interest_coverage: 3, interest_expense: 30, fixed_charge_coverage: 2, fixed_charges: 40, capex: "10000000" },
+ *   "2026-03-31",
+ *   "maintenance"
  * );
  * for (const id of ["max_debt_ebitda", "min_interest_coverage", "min_fcc", "max_capex"]) {
- *   if (reports[id]?.passed !== true) throw new Error(id);
+ *   if (reports[id]?.outcome !== "passed") throw new Error(id);
  * }
  * engine.free();
  * ```
@@ -3066,49 +3131,49 @@ export interface CashflowsNamespace {
 export interface CovenantsNamespace {
   readonly CovenantEngine: typeof wasm.CovenantEngine;
   /**
-   * Create a covenant with the Rust defaults.
+   * Create a covenant with all operative agreement terms stated explicitly.
    *
-   * Mirrors Rust `Covenant::new` (the Python `Covenant(...)` constructor): an
-   * active maintenance covenant with no cure period, consequences or
-   * springing condition.
+   * Mirrors Rust `Covenant::new` (the Python `Covenant(...)` constructor). No
+   * scope, cadence, activation flag, or cure period is defaulted.
    *
-   * @param covenantType - `CovenantType` wire value, for example `{ max_debt_to_ebitda: { threshold: 4.5 } }`.
-   * @param label - Instance label; it is the report key and must be unique within an engine on a test date.
+   * @param covenantType - `CovenantType` wire value, for example `{ kind: "max_debt_to_ebitda", threshold: 4.5 }`.
+   * @param label - Non-blank instance label used as the report, waiver, and history key.
+   * @param scope - `"maintenance"` or `"incurrence"`.
+   * @param testFrequency - Agreement test cadence (`Tenor` wire object, e.g. `{ count: 3, unit: "months" }`).
+   * @param isActive - Whether the covenant is active in the agreement.
+   * @param curePeriodDays - Explicit calendar-day cure window (`>= 0`), or `null` for no cure period.
    * @returns `Covenant` wire object.
    * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
    */
   readonly covenantNew: typeof wasm.covenantNew;
   /**
-   * Covenant specification that reads the covenant type's default metric.
+   * Covenant specification for a qualitative (`negative` or `affirmative`) covenant.
    *
-   * Mirrors Rust `CovenantSpec::new` (the Python `CovenantSpec(covenant)`
-   * constructor without a metric id): a net debt / EBITDA covenant also gets
-   * the default `"ebitda"` earnings denominator.
+   * Mirrors Rust `CovenantSpec::qualitative` with no metric, denominator, or threshold schedule.
    *
-   * @param covenant - `Covenant` wire object.
-   * @returns `CovenantSpec` wire object with no `metric_id`; evaluation reads the covenant type's conventional metric (for example `"debt_to_ebitda"`) or the `metric` / `name` of a custom or basket covenant.
-   * @throws If `covenant` is not a `Covenant` (kind `validation`).
-   */
-  readonly covenantSpecNew: typeof wasm.covenantSpecNew;
-  /**
-   * Covenant specification that reads its test value from a named metric.
-   *
-   * Mirrors Rust `CovenantSpec::with_metric` (the Python `CovenantSpec(...)`
-   * constructor with a metric id): a net debt / EBITDA covenant also gets the
-   * default `"ebitda"` earnings denominator.
-   *
-   * @param covenant - `Covenant` wire object.
-   * @param metricId - Identifier of the metric the covenant tests, as supplied in the metric map, for example `"debt_to_ebitda"`.
+   * @param covenant - Qualitative `Covenant` wire object.
    * @returns `CovenantSpec` wire object.
-   * @throws If `covenant` is not a `Covenant` (kind `validation`) or `metricId` is not a string (kind `invalid_type`).
+   * @throws If `covenant` is invalid or fails validation (kind `validation`).
+   */
+  readonly covenantSpecQualitative: typeof wasm.covenantSpecQualitative;
+  /**
+   * Covenant specification for a numeric covenant with an explicit metric ID.
+   *
+   * Mirrors Rust `CovenantSpec::with_metric`. Built-in leverage and coverage
+   * ratios also require an explicit `denominator_metric_id` before evaluation.
+   *
+   * @param covenant - `Covenant` wire object.
+   * @param metricId - Exact identifier of the metric the covenant tests in the metric map.
+   * @returns `CovenantSpec` wire object.
+   * @throws If `covenant` is invalid (kind `validation`) or `metricId` is not a string (kind `invalid_type`).
    */
   readonly covenantSpecWithMetric: typeof wasm.covenantSpecWithMetric;
   /**
-   * Build the covenant specs of one standard package.
+   * Build the covenant specs of one standard package from explicit agreement terms.
    *
-   * @param template - `CovenantTemplate` object or JSON text: `kind` (`"lbo_standard"`, `"cov_lite"`, `"real_estate"` or `"project_finance"`) and that package's thresholds by Rust field name (ratios in turns, `min_debt_yield` and `max_ltv` as decimals, `max_capex` and `min_liquidity` in the reporting currency).
+   * @param template - `CovenantTemplate` object or JSON text with explicit terms, bindings, and `conflict_policy`.
    * @returns `CovenantSpec` wire objects in the package's documented order, ready for the `CovenantEngine` constructor.
-   * @throws If the template is malformed, has an unknown kind or field, or a threshold is NaN, infinite or negative (kind `validation`).
+   * @throws If the template is malformed, has duplicate keys or unknown fields, omits required terms, or violates DSCR tier ordering (kind `validation`).
    */
   readonly covenantTemplate: typeof wasm.covenantTemplate;
   /**
@@ -3137,55 +3202,46 @@ export interface CovenantsNamespace {
    */
   readonly covenantTypeId: typeof wasm.covenantTypeId;
   /**
-   * Read the numeric bound configured by a financial or basket covenant.
+   * Read the typed bound configured by a financial, monetary, custom, or basket covenant.
    *
    * @param covenantType - Covenant type as a tagged wire object. Ratios are
-   * expressed in turns and monetary limits are in the covenant's currency units.
-   * @returns The configured ratio, custom test value, or basket limit. Returns
-   * `null` for affirmative and negative operating covenants.
-   * @throws If `covenantType` cannot be decoded (kind `invalid_type` or `validation`).
+   * expressed in turns and monetary limits as exact `Money` or `Decimal` wire values.
+   * @returns The configured `CovenantValue` (`number`, decimal `string`, or `Money` object), or
+   * `null` for affirmative and negative qualitative covenants.
+   * @throws If `covenantType` cannot be decoded or fails validation (kind `invalid_type` or `validation`).
    */
   readonly covenantTypeGetThreshold: typeof wasm.covenantTypeGetThreshold;
   /**
-   * Forecast every breach of an engine's covenants over dated metric projections.
+   * Forecast every covenant in `config.scope` over projected dates of dated metric projections.
    *
-   * Effective windows, waivers and threshold schedules are honored;
-   * non-numeric covenants are skipped. Deterministic breaches are always
-   * listed; in stochastic mode (which needs `config.reference_date`) dates
-   * whose breach probability reaches `config.breach_probability_threshold` are
-   * listed too.
+   * Returns full per-date coverage alongside sorted base-case breaches and
+   * stochastic probability alerts (`p > 0 && p >= breach_probability_cutoff`).
    *
    * @param engine - `CovenantEngine` handle.
-   * @param metrics - `DatedMetrics` rows (`{ date, metrics }`): projected metric values per ISO-8601 test date, in any order with unique dates. (Python takes a date-indexed DataFrame.)
-   * @param config - Optional `CovenantForecastConfig` wire object; omitted means deterministic maintenance-scope forecasting.
-   * @returns `FutureBreach` wire objects sorted by breach date, then covenant id.
-   * @throws If `metrics` is empty or repeats a date, the engine or configuration is invalid or an observation is non-finite (kind `validation`), or a required metric is missing on a date (kind `not_found`).
+   * @param metrics - `DatedMetrics` rows (`{ date, is_actual?, metrics }`), in any order with unique dates. (Python takes a date-indexed DataFrame or Arrow table.)
+   * @param config - Explicit `CovenantForecastConfig` wire object specifying `scope`, `mode`, and stochastic cutoff when applicable.
+   * @returns `BatchCovenantForecast` wire object containing `config`, `sampling_meta`, `test_dates`, `coverage`, and `breaches`.
+   * @throws If `metrics` is empty, has no projected dates, repeats a date, or the engine/configuration fails validation (kind `validation`).
    */
   readonly forecastBreaches: typeof wasm.forecastBreaches;
   /**
-   * Forecast one numeric covenant over dated metric projections.
+   * Forecast one covenant over the projected dates of dated metric projections.
    *
-   * Deterministic by default: breach probability is `0` for a pass and `1` for
-   * a breach. With `config.stochastic` a lognormal overlay on the metric gives
-   * probabilities, analytic when `num_paths` is `0` and Monte Carlo otherwise.
-   * A stochastic config needs `reference_date`: rows carry only test dates, so
-   * the horizon start (for example the day before the first reporting period
-   * begins) must be stated.
-   *
-   * @param spec - `CovenantSpec` wire object of a numeric covenant.
-   * @param metrics - `DatedMetrics` rows (`{ date, metrics }`): projected metric values per ISO-8601 test date, in any order with unique dates. (Python takes a date-indexed DataFrame.)
-   * @param config - Optional `CovenantForecastConfig` wire object; omitted means the deterministic Rust default.
-   * @returns `CovenantForecast` wire object: per-date projected values, thresholds, headroom and breach probabilities, with the first breach date and minimum headroom.
-   * @throws If `metrics` is empty or repeats a date, the covenant is not numeric, the configuration is invalid or an observation is non-finite (kind `validation`), or the covenant's metric is missing on a date (kind `not_found`).
+   * @param spec - `CovenantSpec` wire object.
+   * @param metrics - `DatedMetrics` rows (`{ date, is_actual?, metrics }`), in any order with unique dates. (Python takes a date-indexed DataFrame or Arrow table.)
+   * @param config - Explicit `CovenantForecastConfig` wire object specifying `scope`, `mode`, and stochastic cutoff when applicable.
+   * @returns `CovenantForecast` wire object with per-date outcomes, values, thresholds, headroom, probabilities, and sampling metadata.
+   * @throws If `metrics` is empty, has no projected dates, repeats a date, or `spec`/`config` fails validation (kind `validation`).
    */
   readonly forecastCovenant: typeof wasm.forecastCovenant;
+  readonly schema: CovenantsSchemaNamespace;
   /**
    * Threshold in force on a test date.
    *
-   * @param schedule - `ThresholdSchedule` wire value: `[isoDate, threshold]` pairs.
+   * @param schedule - `ThresholdSchedule` wire value: `[isoDate, CovenantValue]` pairs.
    * @param testDate - ISO-8601 covenant test date.
-   * @returns The threshold of the latest entry effective on or before `testDate`, or `undefined` when the schedule starts later.
-   * @throws If `schedule` has a non-finite threshold or repeats a date (kind `validation`), or `testDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
+   * @returns The effective `CovenantValue` on or before `testDate`, or `null` when the schedule starts later.
+   * @throws If `schedule` has invalid/mixed domains or repeats a date (kind `validation`), or `testDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
    */
   readonly thresholdScheduleThresholdFor: typeof wasm.thresholdScheduleThresholdFor;
 }
@@ -11866,15 +11922,23 @@ export interface StatementsAnalyticsNamespace {
    */
   readonly assessStatementCovenants: typeof wasm.assessStatementCovenants;
   /**
+   * Export the StatementCovenantAssessment using the Rust table contract.
+   *
+   * @param result - Qualified assessment from the elected statement run and provision terms.
+   * @returns Ordered 10-column rows: `period`, `date`, `is_actual`, `covenant_id`, `outcome`, `passed`, `threshold`, `threshold_source`, `headroom_raw`, and `missing_metric`.
+   * @throws If the result does not decode or its table is malformed (kind `validation`).
+   */
+  readonly statementCovenantAssessmentTable: typeof wasm.statementCovenantAssessmentTable;
+  /**
    * Forecast the selected statement covenant tests on qualified reporting dates.
    *
    * @param engine - Covenant engine holding effective terms, windows and waivers.
    * @param model - Statement model with source and publication dates.
    * @param results - Statement evaluation from the supplied model and selected publication cutoff.
    * @param spec - Exact covenant and period IDs, scope, cutoff and metric bindings.
-   * @param config - Forecast policy with an explicit reference date, scope and any requested volatility.
-   * @returns Qualified forecast results with run provenance and per-period coverage.
-   * @throws If inputs are malformed, provenance differs, or dates, scopes or bindings are invalid.
+   * @param config - Forecast policy with explicit `scope`, `mode` (`deterministic`, `analytic`, or `monte_carlo`), and stochastic cutoff when applicable.
+   * @returns Qualified forecast results containing resolved config, optional sampling metadata, optional reference date, coverage assessment, and sorted breaches.
+   * @throws If inputs are malformed, provenance differs, actual periods are included, or dates, scopes, or bindings are invalid.
    */
   readonly forecastStatementCovenants: typeof wasm.forecastStatementCovenants;
   /**

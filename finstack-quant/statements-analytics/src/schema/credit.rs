@@ -212,7 +212,7 @@ pub(super) fn statement_covenant_assessment_examples() -> Result<Vec<Value>> {
     example(&assessment()?)
 }
 
-/// The forecast breaches dated from the 2024 year-end publication.
+/// Deterministic base-case covenant forecast across the selected projected quarters.
 pub(super) fn statement_covenant_forecast_examples() -> Result<Vec<Value>> {
     let (model, results) = covenant_run()?;
     example(&forecast_statement_covenants(
@@ -220,10 +220,7 @@ pub(super) fn statement_covenant_forecast_examples() -> Result<Vec<Value>> {
         &model,
         &results,
         &covenant_spec()?,
-        CovenantForecastConfig {
-            reference_date: Some(super::fixtures::covenant_cutoff()?),
-            ..CovenantForecastConfig::default()
-        },
+        CovenantForecastConfig::deterministic(finstack_quant_covenants::CovenantScope::Maintenance),
     )?)
 }
 

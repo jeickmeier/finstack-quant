@@ -897,7 +897,7 @@
           "type": "null"
         }
       ],
-      "description": "Non-negative monetary debt paydown required to satisfy a max-leverage\ntest (`0` when passing; `debt - threshold * ebitda` when breaching;\n`None` for non-leverage covenants or when debt/EBITDA bindings are absent)."
+      "description": "Non-negative monetary debt paydown required to satisfy an EBITDA\nmax-leverage test (`0` when passing or in net cash;\n`debt - threshold * ebitda` when breaching with `ebitda > 0`). `None`\nfor non-leverage covenants, non-positive EBITDA with positive debt, or\nwhen debt/EBITDA bindings are absent."
     },
     "denominator_cushion_amount": {
       "anyOf": [
@@ -908,10 +908,10 @@
           "type": "null"
         }
       ],
-      "description": "Signed monetary EBITDA cushion before breach (negative when in breach),\nderived from the bound component nodes in their currency."
+      "description": "Signed monetary EBITDA cushion before breach (negative when in breach),\nderived from the bound component nodes in their currency. `None` for\nnon-EBITDA covenants, net-cash leverage (`debt < 0`), non-positive\ncoverage debt service, or unguarded negative-EBITDA fallback cases."
     },
     "ebitda_cushion_fraction": {
-      "description": "Percentage drop in EBITDA before breaching as a decimal (`0.25` means\nEBITDA can fall 25% before breach; negative means EBITDA must rise to\ncure). Computed as `1 - actual / threshold` for max-leverage tests and\n`1 - threshold / actual` for min-coverage/DSCR tests.",
+      "description": "Percentage drop in EBITDA before breaching as a decimal (`0.25` means\nEBITDA can fall 25% before breach; negative means EBITDA must rise to\ncure). Computed as `1 - actual / threshold` for EBITDA max-leverage tests\n(`MaxDebtToEbitda`, `MaxTotalLeverage`, `MaxSeniorLeverage`,\n`MaxNetDebtToEbitda`) and `1 - threshold / actual` for EBITDA\nmin-coverage tests (`MinInterestCoverage`, `MinFixedChargeCoverage`,\n`MinDscr`). `None` for non-EBITDA covenants, net-cash leverage\n(`actual < 0` or negative numerator), or non-positive EBITDA / service.",
       "format": "double",
       "type": [
         "number",
@@ -927,7 +927,7 @@
           "type": "null"
         }
       ],
-      "description": "Non-negative monetary EBITDA equity cure required to satisfy the test\n(`0` when passing; `debt / threshold - ebitda` for max-leverage breaches\nand `threshold * service - ebitda` for min-coverage breaches)."
+      "description": "Non-negative monetary EBITDA equity cure required to satisfy an EBITDA\nratio test (`0` when passing or in net cash; `debt / threshold - ebitda`\nfor max-leverage breaches with `debt >= 0` and `threshold * service -\nebitda` for min-coverage breaches with `service > 0`). `None` for\nnon-EBITDA covenants or invalid denominator domains."
     },
     "passed": {
       "description": "Whether the covenant passed (`None` if unassessed/waived/inactive).",

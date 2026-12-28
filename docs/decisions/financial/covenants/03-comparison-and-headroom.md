@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for numeric bounds, ratio validity and explicit headroom measures.
 
-**Implementation status:** Inclusive comparisons are implemented for finite scalar inputs. Explicit denominators for all built-in ratios, typed contractual comparisons, indeterminate outcomes and separate headroom measures remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Explicit denominators on all built-in leverage/coverage ratios, contractual rounding rules (`ComparisonRounding`), distinct indeterminate ratio outcomes with reasons and explicit `IndeterminatePolicy`, and separate relative and absolute headroom measures are implemented and reconciled.
 
-**Validation status:** The 115-test Covenants Rust baseline and all nine focused headroom tests passed on 2026-11-17 against current behavior. The accepted changes still need implementation and qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -23,7 +23,7 @@ An indeterminate internal value is a breach with absent actual/projected value a
 
 Finite comparisons are exact, without tolerance: maxima pass at `v <= t`, minima at `v >= t`. Thus equality passes; maximum breach uses `v > t` and minimum breach `v < t`. `Basket` is an upper-bound test of the supplied utilization amount, not a usage ledger, draw engine or capacity decrementer. No threshold rounding is applied before comparison.
 
-For a maximum, headroom is `(t-v)/d`; for a minimum, `(v-t)/d`, where `d=1` if `abs(t) < f64::EPSILON`, otherwise `d=abs(t)`. This condition includes tiny nonzero thresholds, not only zero. Positive means cushion and negative means deficit even for negative thresholds. Near zero the result has the metric's absolute-distance scale instead of a relative fraction. Nonfinite input or nonfinite resulting arithmetic yields no public headroom. A very large finite subtraction can therefore produce a valid pass/fail with absent headroom.
+For a maximum, relative headroom is `(t-v)/abs(t)`; for a minimum, `(v-t)/abs(t)` (with absolute distance `t-v` or `v-t`). Positive means cushion and negative means deficit even for negative thresholds. At `t == 0.0`, relative headroom is undefined (`None`) while absolute distance remains defined internally. Nonfinite input or nonfinite resulting arithmetic yields no public headroom. A very large finite subtraction can therefore produce a valid pass/fail with absent headroom.
 
 ## Rationale, alternatives and adoption boundary
 
@@ -31,11 +31,10 @@ The documented ratio convention prevents a negative gross leverage result from a
 
 ## Evidence
 
-Owning [helpers](../../../../finstack-quant/covenants/src/engine/helpers.rs), [point-in-time evaluation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [spec validation](../../../../finstack-quant/covenants/src/engine/types.rs), and [forecast reuse](../../../../finstack-quant/covenants/src/forward.rs) share this convention. Inspected [engine convention tests](../../../../finstack-quant/covenants/tests/covenants/engine_conventions.rs) cover negative gross/custom values and negative-threshold headroom; [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs) cover net cash versus zero/negative earnings. Inline engine tests cover exact equality and neighboring values.
+Owning [evaluation helpers](../../../../finstack-quant/covenants/src/engine/evaluation.rs), [point-in-time evaluation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs), [spec validation](../../../../finstack-quant/covenants/src/engine/types.rs), and [forecast reuse](../../../../finstack-quant/covenants/src/forward.rs) share this convention. Inspected [engine convention tests](../../../../finstack-quant/covenants/tests/covenants/engine_conventions.rs) cover negative gross/custom values and negative-threshold headroom; [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs) cover net cash versus zero/negative earnings. Inline engine tests cover exact equality and neighboring values.
 
 The Rust baseline covered exact bounds, negative gross and custom ratios, and net cash versus nonpositive earnings. The focused headroom tests exercised the existing shared helper. Independent boundary fixtures for the accepted denominator, outcome and headroom rules remain pending.
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

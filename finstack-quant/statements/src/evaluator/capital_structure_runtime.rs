@@ -211,7 +211,7 @@ impl Evaluator {
 
         // Post-Pass-2 closed-loop maintenance covenant evaluation.
         // All statement and `cs.*` metrics for this period are final; any
-        // consequences take effect starting at `period.end` (period t + 1) so
+        // consequences take effect starting at `period.get_end()` (period t + 1) so
         // same-period DAG acyclicity is preserved.
         if let Some(cs_spec) = &model.capital_structure
             && let Some(covenants_spec) = &cs_spec.covenants
@@ -220,7 +220,7 @@ impl Evaluator {
                 cs_state,
                 covenants_spec,
                 instruments,
-                context,
+                (context, self.node_value_types.as_ref()),
                 period,
                 (market_ctx, as_of),
             )?;
@@ -272,11 +272,10 @@ fn build_waterfall_runtime_meta(
                 .get(id)
                 .copied()
                 .map_or(revolver.maturity, |m| m.min(revolver.maturity));
-            let draw_stopped = cs_state.active_covenant_flags.draw_stop_active
-                || cs_state
-                    .draw_stops
-                    .get(id)
-                    .is_some_and(|ds| period.get_end() >= *ds);
+            let draw_stopped = cs_state
+                .draw_stops
+                .get(id)
+                .is_some_and(|ds| period.get_end() >= *ds);
             let anchor = revolver.issue_date.max(as_of);
             let can_post = revolver.is_deterministic() && period.get_end() > anchor;
             let repay_ok = can_post && period.get_end() <= effective_maturity;
@@ -605,12 +604,15 @@ fn rebuild_instrument_schedule(
 }
 
 /// Evaluate maintenance covenants at period close after Pass 2 and apply any
-/// enforceable consequences to `state` starting at `period.end` (period `t + 1`).
+/// enforceable consequences to `state` starting at `period.get_end()` (period `t + 1`).
 fn evaluate_and_enforce_covenants(
     state: &mut crate::capital_structure::CapitalStructureState,
     spec: &crate::capital_structure::CapitalStructureCovenantsSpec,
     instruments: &Instruments,
-    context: &EvaluationContext,
+    (context, node_value_types): (
+        &EvaluationContext,
+        &IndexMap<crate::types::NodeId, crate::types::NodeValueType>,
+    ),
     period: &Period,
     (market_ctx, as_of): (
         &finstack_quant_core::market_data::context::MarketContext,
@@ -619,17 +621,20 @@ fn evaluate_and_enforce_covenants(
 ) -> Result<Vec<finstack_quant_covenants::CovenantBreach>> {
     use crate::capital_structure::CovenantStatementUnit;
     use crate::evaluator::value::Value;
+    use crate::types::NodeValueType;
+    use finstack_quant_core::decimal::decimal_to_f64_nearest;
     use finstack_quant_covenants::{
-        CovenantConsequence, CovenantMetricId, CovenantMetricSource, CovenantScope,
+        CovenantConsequence, CovenantMetricId, CovenantMetricSource, CovenantValue,
+        MaturityConflictRule, RateConflictRule, SweepConflictRule, TrackingScope,
     };
     use finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep;
     use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
     use rust_decimal::Decimal;
-    use rust_decimal::prelude::FromPrimitive;
 
     struct ContextMetricSource<'a> {
         context: &'a EvaluationContext,
+        node_value_types: &'a IndexMap<crate::types::NodeId, NodeValueType>,
         bindings: &'a std::collections::BTreeMap<
             String,
             crate::capital_structure::CovenantObservationBinding,
@@ -637,28 +642,39 @@ fn evaluate_and_enforce_covenants(
     }
 
     impl CovenantMetricSource for ContextMetricSource<'_> {
-        fn get_metric(&self, metric: &CovenantMetricId) -> finstack_quant_core::Result<f64> {
+        fn get_metric(
+            &self,
+            metric: &CovenantMetricId,
+        ) -> finstack_quant_core::Result<CovenantValue> {
             let name = metric.as_str();
             let binding = self.bindings.get(name).ok_or_else(|| {
                 finstack_quant_core::Error::Validation(format!(
                     "No statement binding configured for covenant metric '{name}'"
                 ))
             })?;
+            let expected = match binding.unit {
+                CovenantStatementUnit::Ratio => NodeValueType::Scalar,
+                CovenantStatementUnit::Money { currency } => NodeValueType::Monetary { currency },
+            };
+            if self.node_value_types.get(binding.node.as_str()) != Some(&expected) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Covenant metric '{name}' bound to node '{}' has a missing node or different stated units",
+                    binding.node
+                )));
+            }
             let operand = self.context.get_operand(&binding.node).map_err(|_| {
                 finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
                     id: name.to_string(),
                 })
             })?;
             match (binding.unit, operand) {
-                (CovenantStatementUnit::Ratio, Value::Scalar(v) | Value::Number(v))
-                    if v.is_finite() =>
-                {
-                    Ok(v)
+                (CovenantStatementUnit::Ratio, Value::Scalar(v)) if v.is_finite() => {
+                    Ok(CovenantValue::Scalar(v))
                 }
                 (CovenantStatementUnit::Money { currency }, Value::Money(money))
                     if money.currency() == currency =>
                 {
-                    Ok(money.amount())
+                    Ok(CovenantValue::Money(money))
                 }
                 (_, Value::Unavailable(_)) => Err(finstack_quant_core::Error::Input(
                     finstack_quant_core::InputError::NotFound {
@@ -666,7 +682,7 @@ fn evaluate_and_enforce_covenants(
                     },
                 )),
                 _ => Err(finstack_quant_core::Error::Validation(format!(
-                    "Covenant metric '{name}' bound to node '{}' has mismatched units",
+                    "Covenant metric '{name}' bound to node '{}' has invalid, mismatched, or unrepresentable units",
                     binding.node
                 ))),
             }
@@ -679,10 +695,11 @@ fn evaluate_and_enforce_covenants(
     let close = crate::capital_structure::period_flows::period_snapshot_date(period);
     let source = ContextMetricSource {
         context,
+        node_value_types,
         bindings: &spec.bindings,
     };
-    let reports = engine
-        .evaluate_and_track(&source, close, CovenantScope::Maintenance)
+    engine
+        .evaluate_and_track(&source, close, TrackingScope::Maintenance)
         .map_err(|err| {
             crate::error::Error::capital_structure(format!(
                 "covenant evaluation failed in period {}: {err}",
@@ -691,86 +708,169 @@ fn evaluate_and_enforce_covenants(
         })?;
 
     if spec.enforce_consequences && !period.is_actual() {
-        // Identify breaches enforceable on `close`: uncured, cure period elapsed
-        // (or no cure period), and the covenant did not pass/waive on `close`.
-        let enforceable: Vec<(String, Date, Vec<CovenantConsequence>)> = engine
+        // Identify breaches enforceable on `close`: uncured, breach occurred on or
+        // before `close`, and any inclusive cure deadline has strictly elapsed.
+        // Order independent episodes oldest-first with episode_id tie-breaking.
+        let mut enforceable: Vec<(Date, String, Vec<CovenantConsequence>, usize)> = engine
             .active_breaches()
             .into_iter()
             .filter(|b| {
-                b.cure_deadline.is_none_or(|deadline| close >= deadline)
-                    && reports
-                        .get(&b.covenant_id)
-                        .is_none_or(|report| !report.passed)
+                close >= b.breach_date && b.cure_deadline().is_none_or(|deadline| close > deadline)
             })
-            .map(|b| (b.covenant_id.clone(), b.breach_date, b.consequences.clone()))
+            .map(|b| {
+                (
+                    b.breach_date,
+                    b.episode_id.clone(),
+                    b.consequences.clone(),
+                    b.consequence_applications.len(),
+                )
+            })
             .collect();
+        enforceable.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+        // Check RejectConflict rules upfront before recording or mutating state.
+        let mut rate_count = 0usize;
+        let mut sweep_count = 0usize;
+        let mut accel_count = 0usize;
+        let mut trap_counts: IndexMap<Option<&str>, usize> = IndexMap::new();
+        for (_, _, consequences, _) in &enforceable {
+            for consequence in consequences {
+                match consequence {
+                    CovenantConsequence::RateIncrease { .. } => rate_count += 1,
+                    CovenantConsequence::CashSweep { .. } => sweep_count += 1,
+                    CovenantConsequence::CashTrap { reserve_id, .. } => {
+                        *trap_counts.entry(reserve_id.as_deref()).or_insert(0) += 1;
+                    }
+                    CovenantConsequence::AccelerateMaturity { .. } => accel_count += 1,
+                    _ => {}
+                }
+            }
+        }
+        let policy = spec.conflict_policy;
+        if policy.rate_increase == RateConflictRule::RejectConflict && rate_count > 1 {
+            return Err(crate::error::Error::capital_structure(
+                "conflicting rate_increase consequences rejected by conflict_policy",
+            ));
+        }
+        if policy.cash_sweep == SweepConflictRule::RejectConflict && sweep_count > 1 {
+            return Err(crate::error::Error::capital_structure(
+                "conflicting cash_sweep consequences rejected by conflict_policy",
+            ));
+        }
+        if policy.cash_trap == SweepConflictRule::RejectConflict
+            && trap_counts.values().any(|&c| c > 1)
+        {
+            return Err(crate::error::Error::capital_structure(
+                "conflicting cash_trap consequences rejected by conflict_policy",
+            ));
+        }
+        if policy.accelerate_maturity == MaturityConflictRule::RejectConflict && accel_count > 1 {
+            return Err(crate::error::Error::capital_structure(
+                "conflicting accelerate_maturity consequences rejected by conflict_policy",
+            ));
+        }
+
+        let next_effective = period.get_end();
+        for (_, ep_id, consequences, applied_len) in &enforceable {
+            for (action_idx, consequence) in consequences.iter().enumerate() {
+                if action_idx >= *applied_len
+                    && let CovenantConsequence::AccelerateMaturity { new_maturity } = consequence
+                    && *new_maturity < next_effective
+                {
+                    return Err(crate::error::Error::capital_structure(format!(
+                        "accelerated maturity {new_maturity} for episode '{ep_id}' precedes next-period effective date {next_effective}"
+                    )));
+                }
+            }
+        }
 
         let mut block_distributions = false;
-        let mut sweep_floor = 0.0_f64;
-        let mut draw_stop_active = false;
-        let mut trapped_reserves: IndexMap<Option<String>, f64> = IndexMap::new();
+        let mut sweep_floor_dec = Decimal::ZERO;
+        let mut apply_draw_stop = false;
+        let mut trapped_reserves_dec: IndexMap<Option<String>, Decimal> = IndexMap::new();
         let mut desired_penalty_bp = Decimal::ZERO;
         let mut desired_accel: Option<Date> = None;
 
-        for (cid, breach_date, consequences) in &enforceable {
+        for (_, ep_id, consequences, _) in &enforceable {
             for consequence in consequences {
-                engine
-                    .record_applied_consequence(cid, *breach_date, consequence.clone())
-                    .map_err(|err| {
-                        crate::error::Error::capital_structure(format!(
-                            "failed recording covenant consequence for '{cid}': {err}"
-                        ))
-                    })?;
                 match consequence {
                     CovenantConsequence::Default => {
                         block_distributions = true;
-                        draw_stop_active = true;
+                        apply_draw_stop = true;
                     }
                     CovenantConsequence::RateIncrease { bp_increase } => {
-                        let bp = Decimal::from_f64(*bp_increase).ok_or_else(|| {
-                            crate::error::Error::capital_structure(format!(
-                                "non-representable covenant rate increase {bp_increase} bp"
-                            ))
-                        })?;
-                        desired_penalty_bp += bp;
+                        desired_penalty_bp = match policy.rate_increase {
+                            RateConflictRule::Cumulative => desired_penalty_bp
+                                .checked_add(*bp_increase)
+                                .ok_or_else(|| {
+                                    crate::error::Error::capital_structure(format!(
+                                        "cumulative covenant rate increase overflowed after adding {bp_increase} bp"
+                                    ))
+                                })?,
+                            RateConflictRule::MaxRate => desired_penalty_bp.max(*bp_increase),
+                            RateConflictRule::RejectConflict => *bp_increase,
+                        };
                     }
                     CovenantConsequence::CashSweep { sweep_fraction } => {
-                        sweep_floor = sweep_floor.max(*sweep_fraction);
+                        sweep_floor_dec = match policy.cash_sweep {
+                            SweepConflictRule::MaxFraction => sweep_floor_dec.max(*sweep_fraction),
+                            SweepConflictRule::RejectConflict => *sweep_fraction,
+                        };
                     }
                     CovenantConsequence::BlockDistributions => {
                         block_distributions = true;
                     }
                     CovenantConsequence::DrawStop => {
-                        draw_stop_active = true;
+                        apply_draw_stop = true;
                     }
                     CovenantConsequence::CashTrap {
                         reserve_id,
                         trap_fraction,
                     } => {
-                        let entry = trapped_reserves.entry(reserve_id.clone()).or_insert(0.0);
-                        *entry = entry.max(*trap_fraction);
+                        let entry = trapped_reserves_dec
+                            .entry(reserve_id.clone())
+                            .or_insert(Decimal::ZERO);
+                        *entry = match policy.cash_trap {
+                            SweepConflictRule::MaxFraction => (*entry).max(*trap_fraction),
+                            SweepConflictRule::RejectConflict => *trap_fraction,
+                        };
                     }
                     CovenantConsequence::AccelerateMaturity { new_maturity } => {
-                        let candidate = (*new_maturity).max(period.get_end());
-                        desired_accel = Some(match desired_accel {
-                            Some(existing) => existing.min(candidate),
-                            None => candidate,
+                        desired_accel = Some(match (policy.accelerate_maturity, desired_accel) {
+                            (MaturityConflictRule::EarliestDate, Some(existing)) => {
+                                existing.min(*new_maturity)
+                            }
+                            _ => *new_maturity,
                         });
                     }
-                    // Record-only: recorded above as an applied consequence,
+                    // Record-only: recorded below as an applied consequence,
                     // with no mechanical effect on the capital structure.
                     CovenantConsequence::RequireCollateral { .. } => {}
                 }
+                engine
+                    .record_applied_consequence(
+                        ep_id,
+                        "capital_structure",
+                        close,
+                        consequence.clone(),
+                    )
+                    .map_err(|err| {
+                        crate::error::Error::capital_structure(format!(
+                            "failed recording covenant consequence for '{ep_id}': {err}"
+                        ))
+                    })?;
             }
         }
 
         state.active_covenant_flags.block_distributions = block_distributions;
-        state.active_covenant_flags.covenant_sweep_floor = sweep_floor;
-        state.active_covenant_flags.draw_stop_active = draw_stop_active;
-        state.active_covenant_flags.trapped_reserves = trapped_reserves;
+        state.active_covenant_flags.covenant_sweep_floor = decimal_to_f64_nearest(sweep_floor_dec);
+        state.active_covenant_flags.trapped_reserves = trapped_reserves_dec
+            .into_iter()
+            .map(|(k, v)| (k, decimal_to_f64_nearest(v)))
+            .collect();
 
-        // Apply instrument-level adjustments (margin step-up / cure step-down,
-        // draw stops, and accelerated maturity) to targeted loans and revolvers.
+        // Apply instrument-level adjustments (margin step-up, draw stops,
+        // and accelerated maturity) to targeted loans and revolvers.
         let mut changed_instruments: Vec<String> = Vec::new();
         for (instrument_id, instrument) in instruments {
             if !spec.consequence_targets.includes(instrument_id) {
@@ -804,7 +904,13 @@ fn evaluate_and_enforce_covenants(
                 .get(instrument_id)
                 .copied()
                 .unwrap_or(Decimal::ZERO);
-            let diff = desired_penalty_bp - prev_penalty;
+            let diff = desired_penalty_bp
+                .checked_sub(prev_penalty)
+                .ok_or_else(|| {
+                    crate::error::Error::capital_structure(format!(
+                        "covenant rate penalty delta overflowed for instrument '{instrument_id}'"
+                    ))
+                })?;
             if !diff.is_zero() {
                 state
                     .margin_steps
@@ -821,7 +927,7 @@ fn evaluate_and_enforce_covenants(
                 changed = true;
             }
 
-            if draw_stop_active {
+            if apply_draw_stop {
                 if !state.draw_stops.contains_key(instrument_id) {
                     state
                         .draw_stops
@@ -962,7 +1068,7 @@ fn compute_contractual_flows(
 /// Build the reporting-FX context for one period's `cs.*` totals.
 ///
 /// Aggregated `cs.*` cash items and balances convert on the inclusive
-/// period-end snapshot (`period.end - 1 day` under half-open `[start, end)`)
+/// period-end snapshot (`period.get_end() - 1 day` under half-open `[start, end)`)
 /// with `CapitalStructureSpec.fx_policy`. There is no default policy: a
 /// cross-currency conversion without one is an error. Per-flow FX is not
 /// applied here.
@@ -1254,7 +1360,7 @@ mod opening_tests {
         assert_eq!(
             opening.amount(),
             1_000_000.0,
-            "opening must be the pre-payment outstanding, not the post-amort snapshot on period.start"
+            "opening must be the pre-payment outstanding, not the post-amort snapshot on period.get_start()"
         );
         assert_eq!(opening.currency(), Currency::USD);
     }

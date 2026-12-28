@@ -15,16 +15,1149 @@
         }
       ]
     },
+    "CovenantForecastConfig": {
+      "additionalProperties": false,
+      "description": "Explicit forecast configuration with no hidden defaults.",
+      "properties": {
+        "breach_probability_cutoff": {
+          "description": "Explicit probability-alert cutoff in `[0, 1]` required for stochastic batch\nforecasts and forbidden (`None`) for deterministic forecasts.\n\nStochastic alerts are admitted only when `p > 0.0 && p >= cutoff`, so\ncutoff `0.0` admits all strictly positive probabilities and excludes `0.0`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ForecastMode",
+          "description": "Explicit forecast calculation mode (`deterministic`, `analytic`, or `monte_carlo`)."
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Maintenance or incurrence scope selected for batch forecasts."
+        }
+      },
+      "required": [
+        "scope",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "CovenantOutcome": {
+      "description": "Outcome of evaluating one covenant test on one date.\n\nOnly `Passed` and `Breached` represent a contractual pass/fail result.",
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "Assessed test complied with its effective threshold.",
+          "type": "string"
+        },
+        {
+          "const": "breached",
+          "description": "Assessed test breached its effective threshold (or was elected as a\ncontractual breach from an indeterminate ratio).",
+          "type": "string"
+        },
+        {
+          "const": "indeterminate",
+          "description": "Ratio domain was invalid (non-positive denominator or negative gross\nleverage) and the agreement did not elect contractual-breach treatment.",
+          "type": "string"
+        },
+        {
+          "const": "inactive",
+          "description": "Selected covenant was marked inactive or outside the effective window.",
+          "type": "string"
+        },
+        {
+          "const": "waived",
+          "description": "Full lender waiver applied on the test date.",
+          "type": "string"
+        },
+        {
+          "const": "untriggered",
+          "description": "Springing activation condition was evaluated and not met.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "Applicable test lacked a required metric, denominator, or trigger input.",
+          "type": "string"
+        },
+        {
+          "const": "requires_external_assessment",
+          "description": "Applicable qualitative covenant (`Negative`/`Affirmative`) requires external review.",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantScope": {
+      "description": "Whether a covenant is tested periodically or only upon an action.",
+      "oneOf": [
+        {
+          "const": "maintenance",
+          "description": "Tested on a schedule (e.g., quarterly leverage tests).",
+          "type": "string"
+        },
+        {
+          "const": "incurrence",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
     "DateWire": {
       "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
       "format": "date",
       "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "ForecastMode": {
+      "description": "Explicit covenant forecast mode (no hidden default mode or seed).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Unshocked base-case assessment; no stochastic reference date required.",
+          "properties": {
+            "kind": {
+              "const": "deterministic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Closed-form mean-preserving lognormal marginal breach probability.",
+          "properties": {
+            "kind": {
+              "const": "analytic",
+              "type": "string"
+            },
+            "reference_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Explicit horizon anchor date (must be on or before all test dates)."
+            },
+            "volatility": {
+              "description": "Finite non-negative annualized log-volatility on the ACT/365.25 basis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volatility",
+            "reference_date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Path-consistent Brownian Monte Carlo on a shared chronological grid per metric.",
+          "properties": {
+            "antithetic": {
+              "description": "Simulate `(Z, -Z)` antithetic pairs treated as single sampling units.",
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "monte_carlo",
+              "type": "string"
+            },
+            "num_paths": {
+              "description": "Exact path count (`>= 2` plain, or even `>= 4` with `antithetic == true`).",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reference_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Explicit horizon anchor date (must be on or before all test dates)."
+            },
+            "seed": {
+              "$ref": "#/$defs/SeedWire",
+              "description": "Explicit RNG seed (encoded as a decimal string on JSON wire)."
+            },
+            "volatility": {
+              "description": "Finite non-negative annualized log-volatility on the ACT/365.25 basis.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volatility",
+            "reference_date",
+            "num_paths",
+            "seed",
+            "antithetic"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HeadroomOverflow": {
+      "description": "Arithmetic overflow encountered when computing headroom measures.",
+      "oneOf": [
+        {
+          "const": "absolute_and_relative",
+          "description": "Neither absolute nor relative headroom could be represented.",
+          "type": "string"
+        },
+        {
+          "const": "relative_only",
+          "description": "Absolute headroom succeeded, but normalizing by `|threshold|` overflowed binary64.",
+          "type": "string"
+        }
+      ]
+    },
+    "IndeterminateReason": {
+      "description": "Reason a built-in ratio covenant could not be meaningfully assessed.",
+      "oneOf": [
+        {
+          "const": "non_positive_denominator",
+          "description": "Supplied denominator metric was zero or negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage",
+          "description": "Supplied gross leverage ratio was strictly negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage_and_non_positive_denominator",
+          "description": "Supplied gross leverage ratio was negative and denominator was non-positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "MonteCarloSamplingMeta": {
+      "additionalProperties": false,
+      "description": "Monte Carlo sample count metadata disclosed on forecast outputs.",
+      "properties": {
+        "antithetic": {
+          "description": "Whether `(Z, -Z)` antithetic pairing was used.",
+          "type": "boolean"
+        },
+        "executed_paths": {
+          "description": "Total simulated paths (equals `num_paths`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "independent_samples": {
+          "description": "Independent sampling units (`num_paths / 2` when antithetic, else `num_paths`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "executed_paths",
+        "independent_samples",
+        "antithetic"
+      ],
+      "type": "object"
+    },
+    "SamplingEndpointFlag": {
+      "description": "Discloses whether a Monte Carlo estimate hit an endpoint (zero SE conveys no certainty).",
+      "oneOf": [
+        {
+          "const": "interior",
+          "description": "At least one breach and at least one non-breach occurred across paths.",
+          "type": "string"
+        },
+        {
+          "const": "zero_hit",
+          "description": "Zero paths breached (observed SE is 0; does not prove true probability is 0).",
+          "type": "string"
+        },
+        {
+          "const": "all_hit",
+          "description": "Every path breached (observed SE is 0; does not prove true probability is 1).",
+          "type": "string"
+        }
+      ]
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "ThresholdSource": {
+      "description": "Source that produced the effective covenant threshold on a test date.",
+      "oneOf": [
+        {
+          "const": "static",
+          "description": "Static threshold declared directly on `CovenantType`.",
+          "type": "string"
+        },
+        {
+          "const": "schedule",
+          "description": "Scheduled threshold from `CovenantSpec::threshold_schedule`.",
+          "type": "string"
+        },
+        {
+          "const": "amendment",
+          "description": "Lender threshold amendment from an active `CovenantWaiver`.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_forecast.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Forecast output with headroom analytics.",
+  "description": "Single-covenant forecast output with effective terms, provenance, and separate headroom summaries.",
   "examples": [
     {
       "breach_probability": [
@@ -42,6 +1175,12 @@
       "comparator": "at_most",
       "covenant_description": "Debt/EBITDA <= 4.50x",
       "covenant_id": "max_total_leverage",
+      "effective_descriptions": [
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.50x",
+        "Debt/EBITDA <= 4.25x",
+        "Debt/EBITDA <= 4.25x"
+      ],
       "first_breach_date": "2026-09-30",
       "headroom": [
         0.133333333333,
@@ -49,25 +1188,69 @@
         -0.0352941176471,
         0.0588235294118
       ],
+      "headroom_overflow": [
+        null,
+        null,
+        null,
+        null
+      ],
       "headroom_raw": [
         0.6,
         0.4,
         -0.15,
         0.25
       ],
+      "indeterminate_reasons": [
+        null,
+        null,
+        null,
+        null
+      ],
       "min_headroom_date": "2026-09-30",
+      "min_headroom_raw_date": "2026-09-30",
+      "min_headroom_raw_value": -0.15,
       "min_headroom_value": -0.0352941176471,
+      "missing_metrics": [
+        null,
+        null,
+        null,
+        null
+      ],
+      "outcomes": [
+        "passed",
+        "passed",
+        "breached",
+        "passed"
+      ],
       "projected_values": [
         3.9,
         4.1,
         4.4,
         4.0
       ],
+      "resolved_config": {
+        "mode": {
+          "kind": "deterministic"
+        },
+        "scope": "maintenance"
+      },
+      "sampling_endpoint_flags": [
+        null,
+        null,
+        null,
+        null
+      ],
       "test_dates": [
         "2026-03-31",
         "2026-06-30",
         "2026-09-30",
         "2026-12-31"
+      ],
+      "threshold_sources": [
+        "schedule",
+        "schedule",
+        "schedule",
+        "schedule"
       ],
       "thresholds": [
         4.5,
@@ -79,33 +1262,52 @@
   ],
   "properties": {
     "breach_probability": {
-      "description": "Marginal breach probability at each test date; not a first-passage probability.",
+      "description": "Modeled marginal breach probability (`None` when deterministic-only,\nnon-positive base under stochastic mode, indeterminate, or unassessed).",
       "items": {
         "format": "double",
-        "type": "number"
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "type": "array"
     },
     "breach_probability_stderr": {
-      "default": [],
-      "description": "Standard error of the breach probability estimate.\n\nAnalytic stochastic probabilities have zero estimator error.",
+      "description": "Monte Carlo standard error aligned with `breach_probability` (`Some(0.0)`\nfor analytic/deterministic-point probabilities; `None` when probability is `None`).",
       "items": {
         "format": "double",
-        "type": "number"
+        "type": [
+          "number",
+          "null"
+        ]
       },
       "type": "array"
     },
     "comparator": {
-      "$ref": "#/$defs/BoundKind",
-      "description": "Comparison direction for the covenant threshold test."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoundKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Comparison direction (`None` for qualitative covenants)."
     },
     "covenant_description": {
-      "description": "Human-readable covenant description.",
+      "description": "Static covenant description (or default description for non-assessed dates).",
       "type": "string"
     },
     "covenant_id": {
-      "description": "Stable covenant instance identifier.",
+      "description": "Stable covenant instance identifier (`Covenant::label`).",
       "type": "string"
+    },
+    "effective_descriptions": {
+      "description": "Per-date descriptions aligned with the effective threshold on each date.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "first_breach_date": {
       "anyOf": [
@@ -116,10 +1318,10 @@
           "type": "null"
         }
       ],
-      "description": "Date of first projected breach (if any)"
+      "description": "Earliest date with `outcome == CovenantOutcome::Breached` in base projections."
     },
     "headroom": {
-      "description": "Headroom (distance from breach) at each test date.\n\n`None` means the covenant is inactive for the period or the headroom is\nnot meaningful under the applicable covenant convention.",
+      "description": "Relative headroom divided by `|threshold|`.",
       "items": {
         "format": "double",
         "type": [
@@ -129,13 +1331,44 @@
       },
       "type": "array"
     },
-    "headroom_raw": {
-      "description": "Signed cushion in the metric's own units, aligned with the test dates.",
+    "headroom_overflow": {
+      "description": "Overflow indicator when headroom arithmetic exceeded representable bounds.",
       "items": {
-        "format": "double",
-        "type": [
-          "number",
-          "null"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/HeadroomOverflow"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "headroom_raw": {
+      "description": "Signed absolute headroom in native metric units and precision.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CovenantValue"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "indeterminate_reasons": {
+      "description": "Invalid ratio reason when applicable.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/IndeterminateReason"
+          },
+          {
+            "type": "null"
+          }
         ]
       },
       "type": "array"
@@ -149,39 +1382,130 @@
           "type": "null"
         }
       ],
-      "description": "Date with minimum finite headroom."
+      "description": "Earliest date achieving minimum comparable relative headroom."
+    },
+    "min_headroom_raw_date": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DateWire"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Earliest date achieving minimum comparable absolute headroom."
+    },
+    "min_headroom_raw_value": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CovenantValue"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Minimum comparable absolute headroom value."
     },
     "min_headroom_value": {
-      "description": "Minimum finite headroom value across all active test dates.",
+      "description": "Minimum finite relative headroom value.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
     },
-    "projected_values": {
-      "description": "Projected metric values at each test date.\n\n`None` means the covenant is inactive or its earnings denominator makes\nthe ratio indeterminate. Non-finite caller observations are rejected.",
+    "missing_metrics": {
+      "description": "Missing metric ID when `outcome` is `Incomplete`.",
       "items": {
-        "format": "double",
         "type": [
-          "number",
+          "string",
           "null"
         ]
       },
       "type": "array"
     },
+    "outcomes": {
+      "description": "Explicit evaluation outcome at each test date.",
+      "items": {
+        "$ref": "#/$defs/CovenantOutcome"
+      },
+      "type": "array"
+    },
+    "projected_values": {
+      "description": "Projected metric values when numerically assessed.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CovenantValue"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "resolved_config": {
+      "$ref": "#/$defs/CovenantForecastConfig",
+      "description": "Resolved configuration used to generate this forecast."
+    },
+    "sampling_endpoint_flags": {
+      "description": "Endpoint sampling flag for Monte Carlo probability estimates.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/SamplingEndpointFlag"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "sampling_meta": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MonteCarloSamplingMeta"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Monte Carlo sampling counts when generated in Monte Carlo mode."
+    },
     "test_dates": {
-      "description": "Future test dates for covenant evaluation",
+      "description": "Strictly increasing forecast test dates.",
       "items": {
         "$ref": "#/$defs/DateWire"
       },
       "type": "array"
     },
-    "thresholds": {
-      "description": "Covenant thresholds at each test date",
+    "threshold_sources": {
+      "description": "Source of each effective threshold.",
       "items": {
-        "format": "double",
-        "type": "number"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ThresholdSource"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "thresholds": {
+      "description": "Effective thresholds at each test date (`None` for unassessed/qualitative dates).",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CovenantValue"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "type": "array"
     }
@@ -189,13 +1513,21 @@
   "required": [
     "covenant_id",
     "covenant_description",
-    "comparator",
+    "effective_descriptions",
+    "resolved_config",
     "test_dates",
+    "outcomes",
     "projected_values",
     "thresholds",
+    "threshold_sources",
     "headroom",
     "headroom_raw",
-    "breach_probability"
+    "headroom_overflow",
+    "indeterminate_reasons",
+    "missing_metrics",
+    "breach_probability",
+    "breach_probability_stderr",
+    "sampling_endpoint_flags"
   ],
   "title": "CovenantForecast",
   "type": "object"

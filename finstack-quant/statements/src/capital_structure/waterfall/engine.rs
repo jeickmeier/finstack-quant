@@ -296,6 +296,32 @@ pub(super) fn apply_named_prepay(
     Ok((requested, paid))
 }
 
+fn apply_untargeted_cash_trap(
+    excess: Money,
+    reserved: Money,
+    state: &CapitalStructureState,
+) -> Result<(Money, Money)> {
+    let untargeted_trap_fraction = state
+        .active_covenant_flags
+        .trapped_reserves
+        .get(&None)
+        .copied()
+        .unwrap_or(0.0);
+    if untargeted_trap_fraction > 0.0 && excess.amount_decimal() > rust_decimal::Decimal::ZERO {
+        let trapped = excess
+            .checked_mul_f64(untargeted_trap_fraction)?
+            .round(finstack_quant_core::config::RoundingMode::MidpointAwayFromZero);
+        let trapped = if trapped.amount_decimal() > excess.amount_decimal() {
+            excess
+        } else {
+            trapped
+        };
+        Ok((excess.checked_sub(trapped)?, reserved.checked_add(trapped)?))
+    } else {
+        Ok((excess, reserved))
+    }
+}
+
 /// Execute waterfall logic for a single period.
 ///
 /// This function:
@@ -387,7 +413,7 @@ pub(crate) fn execute_waterfall(
                     None => true,
                 };
             if gate_open {
-                (excess, reserved)
+                apply_untargeted_cash_trap(excess, reserved, state)?
             } else {
                 if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
                     warnings.push(EvalWarning::CapitalStructure {
@@ -636,12 +662,11 @@ pub(crate) fn execute_waterfall(
         }
     }
 
-    // --- Step 4b: Dynamic revolver auto-draw (forecast periods only, halted by DrawStop) ---
+    // --- Step 4b: Dynamic revolver auto-draw (forecast periods only; per-facility DrawStop via revolver_draw_capacity) ---
     let mut total_revolver_draws = zero_cash;
     let mut revolver_drawn_this_period: std::collections::HashSet<String> =
         std::collections::HashSet::new();
     if !runtime.is_actual
-        && !state.active_covenant_flags.draw_stop_active
         && let Some(rl) = &waterfall_spec.revolver_liquidity
         && rl.auto_draw
     {
@@ -1201,29 +1226,8 @@ pub(crate) fn execute_waterfall(
                     None => true,
                 };
             if gate_open {
-                let untargeted_trap_fraction = state
-                    .active_covenant_flags
-                    .trapped_reserves
-                    .get(&None)
-                    .copied()
-                    .unwrap_or(0.0);
-                if untargeted_trap_fraction > 0.0
-                    && excess.amount_decimal() > rust_decimal::Decimal::ZERO
-                {
-                    let trapped = excess
-                        .checked_mul_f64(untargeted_trap_fraction)?
-                        .round(finstack_quant_core::config::RoundingMode::MidpointAwayFromZero);
-                    let trapped = if trapped.amount_decimal() > excess.amount_decimal() {
-                        excess
-                    } else {
-                        trapped
-                    };
-                    equity_distribution = excess.checked_sub(trapped)?;
-                    retained_cash = reserved.checked_add(trapped)?;
-                } else {
-                    equity_distribution = excess;
-                    retained_cash = reserved;
-                }
+                (equity_distribution, retained_cash) =
+                    apply_untargeted_cash_trap(excess, reserved, state)?;
             } else {
                 if excess.amount_decimal() > rust_decimal::Decimal::ZERO {
                     let blocked = excess;

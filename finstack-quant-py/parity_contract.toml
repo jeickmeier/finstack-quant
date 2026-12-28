@@ -314,6 +314,9 @@ rust_crate = "finstack-quant-covenants"
 rust_lib   = "finstack-quant/covenants/src/lib.rs"
 python_package = "finstack_quant.covenants"
 public = [
+    "BatchCovenantForecast",
+    "ComparisonRounding",
+    "ConsequenceConflictPolicy",
     "Covenant",
     "CovenantBreach",
     "CovenantConsequence",
@@ -325,6 +328,8 @@ public = [
     "CovenantTemplate",
     "CovenantType",
     "CovenantWaiver",
+    "CovenantWindow",
+    "CureRecord",
     "FutureBreach",
     "SpringingCondition",
     "ThresholdSchedule",
@@ -334,16 +339,16 @@ public = [
     "forecast_covenant",
     "reports_table",
 ]
-note = "Python binds the typed engine surface flat on finstack_quant.covenants (Covenant, CovenantType, CovenantSpec (with_denominator_metric selects required net-leverage earnings), ThresholdSchedule, CovenantWaiver, SpringingCondition, CovenantConsequence, CovenantEngine, CovenantBreach), the typed templates, and DataFrame-backed forecasting. Both hosts load and validate through CovenantEngine.from_json / validate / to_json and call evaluate. WASM binds CovenantEngine as a class; the definition types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
+note = "Python binds the typed engine surface flat on finstack_quant.covenants (Covenant, CovenantType, CovenantSpec (with_metric / qualitative / with_denominator_metric), ThresholdSchedule, CovenantWaiver, CovenantWindow, SpringingCondition, ComparisonRounding, ConsequenceConflictPolicy, CureRecord, CovenantConsequence, CovenantEngine, CovenantBreach), the typed templates, DataFrame-backed forecasting (including BatchCovenantForecast), and the covenants.schema registry. Both hosts load and validate through strict Rust from_json / to_json (`rust_json`) and evaluate with explicit scope. WASM binds CovenantEngine as a class; the definition and result types cross as plain objects whose constructors and methods are free functions (see the [parity] ledger)."
 
 [crates.covenants.modules]
-report = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantReport is a frozen Python wrapper with Rust equality and a Python representation. `CovenantEngine.evaluate` returns dict[str, CovenantReport], and `reports_table(dict) -> ArrowTable` converts the native keyed projection to Arrow. WASM `CovenantEngine.evaluate` returns a typed plain-object map keyed by covenant instance, as enforced by the TypeScript declaration gate. In Python, evaluate a covenant or use from_json to construct a report. The Rust CovenantReport::passed and CovenantReport::failed builders use names reserved for Python properties." }
-engine    = { python = "finstack_quant.covenants", status = "flattened", note = "Typed Covenant / CovenantType (one staticmethod per Rust variant; ThresholdTest is spelled as the string pair (\"maximum\"|\"minimum\", value) in CovenantType.custom and SpringingCondition) / CovenantSpec / CovenantWaiver / SpringingCondition / CovenantConsequence / CovenantEngine (evaluate_and_track requires explicit scope; breaches retain original consequences; new(specs=None), from_template, add_spec, add_waiver, validate, evaluate, evaluate_and_track, evaluate_series (Rust CovenantEngine::evaluate_series over DatedMetrics rows; Python reads a tabular DataFrame input and returns an ArrowTable), specs, waivers, breach_history, to_json/from_json) / CovenantBreach exposed flat. `CovenantScope` and `BoundKind` are spelled as strings (\"maintenance\"|\"incurrence\", \"at_most\"|\"at_least\"). Rust-only: CovenantWindow / add_window (reachable through engine JSON only). WASM: CovenantEngine class with the same members; add_spec / add_waiver mutate in place and return nothing." }
-forward   = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantForecastConfig, CovenantForecast (to_arrow/to_pandas/to_polars) and FutureBreach exposed flat; `forecast_covenant(spec, metrics, config)` and `forecast_breaches(engine, metrics, config)` bind Rust forecast_covenant / forecast_breaches, which run forecast_covenant_generic / forecast_breaches_generic over a Rust DatedMetricSeries (each date becomes a daily PeriodId whose period end is the date; empty input and duplicate dates are rejected in Rust; rows carry no period start, so a stochastic forecast requires config.reference_date). Batch forecasts default to maintenance and with_scope selects incurrence; missing required observations fail. Python reads the series from a date-indexed DataFrame or Arrow table (duplicate columns are rejected in the binding); WASM takes DatedMetrics rows (`forecastCovenant` / `forecastBreaches`). ModelTimeSeries itself is a Rust trait and stays Rust-only. Python-only helper: breaches_table. Statements analytics evaluates provenance-checked statement covenant requests through its own verified entry points." }
+report = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantReport is a frozen Python wrapper with Rust equality and a Python representation carrying explicit `outcome`, nullable `passed`, `CovenantValue` fields, `cure_status`, `applied_rounding`, `source_id`, and `meta`. `CovenantEngine.evaluate` returns dict[str, CovenantReport], and `reports_table(dict) -> ArrowTable` converts the native keyed projection to Arrow. WASM `CovenantEngine.evaluate` returns a typed plain-object map keyed by covenant instance, as enforced by the TypeScript declaration gate." }
+engine    = { python = "finstack_quant.covenants", status = "flattened", note = "Typed Covenant (6 explicit args) / CovenantType / CovenantSpec (with_metric / qualitative / with_denominator_metric) / CovenantWaiver / CovenantWindow / SpringingCondition / ComparisonRounding / ConsequenceConflictPolicy / CureRecord / CovenantConsequence (exact Decimal fractions/bps) / CovenantEngine (add_spec, add_window, add_waiver, validate, active_breaches, record_cure, evaluate(metrics, as_of, scope), evaluate_and_track, evaluate_series(metrics, scope), specs, windows, waivers, breach_history, tracking_log, to_json/from_json) / CovenantBreach exposed flat. WASM exposes CovenantEngine with TrackingScope on evaluateAndTrack, addWindow, recordCure, activeBreaches, windows, and trackingLog." }
+forward   = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantForecastConfig (explicit deterministic / analytic / monte_carlo modes and cutoff), CovenantForecast, FutureBreach, and BatchCovenantForecast (full coverage + breaches + coverage_table) exposed flat; `forecast_covenant(spec, metrics, config)` and `forecast_breaches(engine, metrics, config)` require explicit `config` and run over projected rows of a DatedMetricSeries (with optional `is_actual_col`). Antithetic MC requires even num_paths >= 4 and shares Brownian paths by metric name across covenants, waivers, and windows. Python reads the series from a date-indexed DataFrame or Arrow table; WASM takes DatedMetrics rows (`forecastCovenant` / `forecastBreaches`). ModelTimeSeries is a Rust trait and stays Rust-only. Python-only helper: breaches_table. Statements analytics evaluates provenance-checked statement covenant requests through its own verified entry points." }
 metric    = { python = "finstack_quant.covenants.metric",    status = "missing", note = "CovenantMetricId/CovenantMetricSource/HashMapMetricSource are Rust trait plumbing; Python and WASM pass metrics as a map to CovenantEngine.evaluate" }
-schedule  = { python = "finstack_quant.covenants", status = "flattened", note = "ThresholdSchedule (step-down limits) exposed flat: constructor from (date, value) pairs, `entries`, `threshold_for(date)`, to_json/from_json." }
-schema    = { python = "finstack_quant.covenants.schema", status = "missing", note = "Compiled-in Rust JSON Schema registry; not yet bound as a host sub-namespace." }
-templates = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantTemplate (Rust tagged enum; one staticmethod per variant: lbo_standard, cov_lite, real_estate, project_finance) and covenant_template(template) -> list[CovenantSpec] exposed flat; WASM covenantTemplate takes the CovenantTemplate wire object. All template thresholds are validated finite and non-negative in Rust (ValueError)." }
+schedule  = { python = "finstack_quant.covenants", status = "flattened", note = "ThresholdSchedule (step-down limits) exposed flat: constructor from (date, CovenantValue) pairs, `entries`, `threshold_for(date)`, to_json/from_json." }
+schema    = { python = "finstack_quant.covenants.schema", status = "exists", note = "Compiled-in Rust JSON Schema registry bound on both Python (finstack_quant.covenants.schema) and WASM (covenants.schema) with index, get, and validate." }
+templates = { python = "finstack_quant.covenants", status = "flattened", note = "CovenantTemplate (lbo_standard, cov_lite, real_estate, project_finance) carries explicit agreement terms and conflict_policy; covenant_template(template) -> list[CovenantSpec] expands and validates all specs with no defaults. Project finance requires lockup_dscr > default_dscr." }
 
 [crates.margin]
 rust_crate = "finstack-quant-margin"
@@ -1578,6 +1583,7 @@ public = [
     "classify_stage",
     "compute_cecl",
     "compute_covenant_cushions",
+    "covenant_cushions_table",
     "compute_ecl",
     "compute_ecl_weighted",
     "compute_impaired_ecl",
@@ -2432,6 +2438,7 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 "finstack_quant.statements_analytics.financial_review_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_table."
 "finstack_quant.statements_analytics.financial_review_variance_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_variance_table."
 "finstack_quant.statements_analytics.financial_review_flags_table" = "Python reviews are plain dicts; the free function converts the dict to Rust FinancialReview and calls FinancialReview::to_flags_table."
+"finstack_quant.statements_analytics.covenant_cushions_table" = "Free function exposing Rust CovenantCushionRow::to_table over a sequence of CovenantCushionRow wrappers."
 "finstack_quant.statements_analytics.credit_downside_table" = "Python downside results are plain dicts; the free function converts the dict to Rust CreditDownside and calls CreditDownside::to_table."
 "finstack_quant.statements.StatementResult.to_arrow_dated" = "Arrow export of Rust StatementResult::to_table_dated, named like the Python to_arrow exits of to_table_long / to_table_wide."
 "finstack_quant.calibration.CalibrationReport.solver_max_iterations" = "The report prefixes the effective solver option exposed by Rust SolverConfig::max_iterations."
@@ -2644,9 +2651,12 @@ js = "core"
 
 [parity.modules."finstack_quant.covenants"]
 js = "covenants"
-constructors = { Covenant = "covenants.covenantNew", CovenantSpec = "covenants.covenantSpecNew" }
-types = { Covenant = "Covenant", CovenantBreach = "CovenantBreach", CovenantConsequence = "CovenantConsequence", CovenantForecast = "CovenantForecast", CovenantForecastConfig = "CovenantForecastConfig", CovenantReport = "CovenantReport", CovenantSpec = "CovenantSpec", CovenantTemplate = "CovenantTemplate", CovenantType = "CovenantType", CovenantWaiver = "CovenantWaiver", FutureBreach = "FutureBreach", SpringingCondition = "SpringingCondition", ThresholdSchedule = "ThresholdSchedule" }
+constructors = { Covenant = "covenants.covenantNew" }
+types = { BatchCovenantForecast = "BatchCovenantForecast", ComparisonRounding = "ComparisonRounding", ConsequenceConflictPolicy = "ConsequenceConflictPolicy", Covenant = "Covenant", CovenantBreach = "CovenantBreach", CovenantConsequence = "CovenantConsequence", CovenantForecast = "CovenantForecast", CovenantForecastConfig = "CovenantForecastConfig", CovenantReport = "CovenantReport", CovenantSpec = "CovenantSpec", CovenantTemplate = "CovenantTemplate", CovenantType = "CovenantType", CovenantWaiver = "CovenantWaiver", CovenantWindow = "CovenantWindow", CureRecord = "CureRecord", FutureBreach = "FutureBreach", SpringingCondition = "SpringingCondition", ThresholdSchedule = "ThresholdSchedule" }
 excluded = { breaches_table = "arrow", reports_table = "arrow" }
+
+[parity.modules."finstack_quant.covenants.schema"]
+js = "covenants.schema"
 
 [parity.modules."finstack_quant.curve_fit"]
 js = "curve_fit"
@@ -3014,9 +3024,6 @@ attributePnlManyWithReport = "WASM batching entry point for the browser worker. 
 [parity.js."core".wasm_only]
 createDate = "Rust create_date; Python has datetime.date(year, month, day), so the function is not bound there"
 
-[parity.js."covenants".wasm_only]
-covenantSpecWithMetric = "twin of the Python CovenantSpec(covenant, metric_id) constructor (Rust CovenantSpec::with_metric); WASM CovenantSpec values are plain objects"
-
 [parity.js."features".wasm_only]
 transformPanelJson = "Rust transform_panel_json JSON entry point; the Python form is transform_panel(PanelTransformSpec.from_json(spec_json)).to_json()"
 
@@ -3155,7 +3162,7 @@ explainFormulaText = "Text rendering of explain_formula in one call; Python call
 plSummaryReportText = "Text rendering of a PLSummaryReport in one call; Python calls PLSummaryReport.to_text on the returned report"
 capitalStructureSummaryTable = "twin of Python CapitalStructureSummary.to_arrow / to_pandas (WASM summaries are plain objects, so Rust CapitalStructureSummary::to_table is a function taking it)"
 recoveryWaterfallTable = "twin of Python RecoveryWaterfallReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust RecoveryWaterfallReport::to_table is a function taking it)"
-covenantCushionsTable = "Rust CovenantCushionRow::to_table exported for JS/TS callers over CovenantCushionRow arrays"
+statementCovenantAssessmentTable = "twin of Python StatementCovenantAssessment.to_arrow; the JavaScript function takes the plain assessment value and calls Rust StatementCovenantAssessment::to_table"
 lboResultTable = "twin of Python LboResult.to_arrow; the JavaScript function takes the plain result value and calls Rust LboResult::to_table"
 statementCovenantForecastTable = "twin of Python StatementCovenantForecast.to_arrow; the JavaScript function takes the plain forecast value and calls Rust StatementCovenantForecast::to_table"
 relativeValueReportTable = "twin of Python RelativeValueReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust RelativeValueReport::to_table is a function taking it)"
@@ -3273,12 +3280,18 @@ renames = { with_coupon_period = { js = "core.cashFlowAccrualWithCouponPeriod", 
 [parity.members."finstack_quant.core.cashflow.CashFlow"]
 renames = { balance_date = { js = "core.cashFlowGetBalanceDate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::get_balance_date function is a free function over the wire value" }, validate = { js = "core.cashFlowValidate", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::validate function is a free function over the wire value" }, with_accrual = { js = "core.cashFlowWithAccrual", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_accrual validated update is a free function over the wire value" }, with_principal = { js = "core.cashFlowWithPrincipal", reason = "WASM CashFlow values are plain objects; the Rust CashFlow::with_principal validated update is a free function over the wire value" } }
 
+[parity.members."finstack_quant.covenants.BatchCovenantForecast".excluded]
+coverage_table = "arrow"
+
 [parity.members."finstack_quant.covenants.Covenant"]
 renames = { description = { js = "covenants.covenantTypeDescriptionText", reason = "Rust Covenant::description formats its covenant_type; pass that same wire field to the shared display function" } }
-excluded = { with_consequence = "literal", with_cure_period = "literal", with_scope = "literal", with_springing_condition = "literal", with_test_frequency = "literal" }
+excluded = { with_comparison_rounding = "literal", with_consequence = "literal", with_consequences = "literal", with_indeterminate_policy = "literal", with_springing_condition = "literal" }
+
+[parity.members."finstack_quant.covenants.CovenantBreach".excluded]
+cure_deadline = "literal"
+is_cured = "literal"
 
 [parity.members."finstack_quant.covenants.CovenantConsequence".excluded]
-kind = "literal"
 accelerate_maturity = "literal"
 block_distributions = "literal"
 cash_sweep = "literal"
@@ -3289,11 +3302,18 @@ rate_increase = "literal"
 require_collateral = "literal"
 
 [parity.members."finstack_quant.covenants.CovenantForecastConfig".excluded]
-with_scope = "literal"
+analytic = "literal"
+deterministic = "literal"
+mode_kind = "literal"
+monte_carlo = "literal"
+reference_date = "literal"
 
-[parity.members."finstack_quant.covenants.CovenantSpec".excluded]
-with_denominator_metric = "literal"
-with_threshold_schedule = "literal"
+[parity.members."finstack_quant.covenants.CovenantReport".excluded]
+passed = "literal"
+
+[parity.members."finstack_quant.covenants.CovenantSpec"]
+renames = { qualitative = { js = "covenants.covenantSpecQualitative", reason = "WASM CovenantSpec values are plain objects; Rust CovenantSpec::qualitative is a free function" }, with_metric = { js = "covenants.covenantSpecWithMetric", reason = "WASM CovenantSpec values are plain objects; Rust CovenantSpec::with_metric is a free function" } }
+excluded = { with_denominator_metric = "literal", with_threshold_schedule = "literal" }
 
 [parity.members."finstack_quant.covenants.CovenantTemplate".excluded]
 cov_lite = "literal"
@@ -3305,7 +3325,7 @@ real_estate = "literal"
 renames = { bound_kind = { js = "covenants.covenantTypeBoundKind", reason = "Rust CovenantType::bound_kind selects the inequality direction" }, covenant_id = { js = "covenants.covenantTypeId", reason = "Rust CovenantType::covenant_id selects the stable engine identifier" }, description = { js = "covenants.covenantTypeDescriptionText", reason = "The Rust CovenantType display formats the condition for both hosts" }, threshold = { js = "covenants.covenantTypeGetThreshold", reason = "Rust CovenantType::get_threshold selects the variant-specific numeric bound" } }
 excluded = { affirmative = "literal", basket = "literal", custom = "literal", max_capex = "literal", max_debt_to_ebitda = "literal", max_ltv = "literal", max_net_debt_to_ebitda = "literal", max_senior_leverage = "literal", max_total_leverage = "literal", min_asset_coverage = "literal", min_debt_yield = "literal", min_dscr = "literal", min_fixed_charge_coverage = "literal", min_interest_coverage = "literal", min_liquidity = "literal", negative = "literal" }
 
-# ThresholdTest carries the numeric bound under its maximum or minimum tag.
+# ThresholdTest carries kind ("maximum"|"minimum") and value.
 [parity.members."finstack_quant.covenants.SpringingCondition"]
 excluded = { value = "literal" }
 

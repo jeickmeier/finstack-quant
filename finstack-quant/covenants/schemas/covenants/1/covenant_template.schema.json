@@ -1,148 +1,1689 @@
 {
+  "$defs": {
+    "ComparisonRounding": {
+      "additionalProperties": false,
+      "description": "Agreement-specified rounding applied before covenant compliance comparison.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "description": "Rounding mode specified by the credit agreement."
+        },
+        "scale": {
+          "description": "Decimal places to round to (`0..=28`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scale",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ConsequenceConflictPolicy": {
+      "additionalProperties": false,
+      "description": "Agreement-specified conflict resolution rules for competing breach consequences.",
+      "properties": {
+        "accelerate_maturity": {
+          "$ref": "#/$defs/MaturityConflictRule",
+          "description": "Rule for combining multiple `AccelerateMaturity` actions."
+        },
+        "cash_sweep": {
+          "$ref": "#/$defs/SweepConflictRule",
+          "description": "Rule for combining multiple `CashSweep` actions."
+        },
+        "cash_trap": {
+          "$ref": "#/$defs/SweepConflictRule",
+          "description": "Rule for combining multiple `CashTrap` actions targeting the same reserve."
+        },
+        "rate_increase": {
+          "$ref": "#/$defs/RateConflictRule",
+          "description": "Rule for combining multiple `RateIncrease` actions."
+        }
+      },
+      "required": [
+        "rate_increase",
+        "cash_sweep",
+        "cash_trap",
+        "accelerate_maturity"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of a covenant breach.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Event of default.",
+          "properties": {
+            "kind": {
+              "const": "default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase in exact basis points.",
+          "properties": {
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bp_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow.",
+          "properties": {
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "sweep_fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "trap_fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CovenantScope": {
+      "description": "Whether a covenant is tested periodically or only upon an action.",
+      "oneOf": [
+        {
+          "const": "maintenance",
+          "description": "Tested on a schedule (e.g., quarterly leverage tests).",
+          "type": "string"
+        },
+        {
+          "const": "incurrence",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
+          "type": "string"
+        }
+      ]
+    },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
+    "IndeterminatePolicy": {
+      "description": "Policy electing how invalid ratio domains are reported.",
+      "oneOf": [
+        {
+          "const": "indeterminate",
+          "description": "Report `CovenantOutcome::Indeterminate` with no modeled breach probability.",
+          "type": "string"
+        },
+        {
+          "const": "contractual_breach",
+          "description": "Record a contractual `CovenantOutcome::Breached` with `indeterminate_reason`\npreserved and no modeled breach probability.",
+          "type": "string"
+        }
+      ]
+    },
+    "MaturityConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `AccelerateMaturity`.",
+      "oneOf": [
+        {
+          "const": "earliest_date",
+          "description": "Apply the earliest effective accelerated maturity date.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active maturity accelerations before mutation.",
+          "type": "string"
+        }
+      ]
+    },
+    "MonetaryTemplateTerm": {
+      "additionalProperties": false,
+      "description": "Explicit agreement inputs for a monetary covenant (`MaxCapex` / `MinLiquidity`).",
+      "properties": {
+        "metric_id": {
+          "description": "Exact metric identifier supplying the monetary observation.",
+          "type": "string"
+        },
+        "terms": {
+          "$ref": "#/$defs/TemplateCovenantTerms",
+          "description": "Operative covenant terms."
+        },
+        "threshold": {
+          "$ref": "#/$defs/CovenantValue",
+          "description": "Exact non-negative `Money` or `Decimal` threshold."
+        }
+      },
+      "required": [
+        "terms",
+        "threshold",
+        "metric_id"
+      ],
+      "type": "object"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "ProjectFinanceDscrTiers": {
+      "additionalProperties": false,
+      "description": "Paired project-finance DSCR tiers sharing one explicit DSCR definition.",
+      "properties": {
+        "default_dscr": {
+          "description": "Minimum default DSCR floor in turns.",
+          "format": "double",
+          "type": "number"
+        },
+        "default_terms": {
+          "$ref": "#/$defs/TemplateCovenantTerms",
+          "description": "Operative terms for the default DSCR test."
+        },
+        "denominator_metric_id": {
+          "description": "Exact denominator metric identifier shared by both tests.",
+          "type": "string"
+        },
+        "lockup_dscr": {
+          "description": "Strictly higher DSCR threshold in turns triggering distribution lock-up.",
+          "format": "double",
+          "type": "number"
+        },
+        "lockup_terms": {
+          "$ref": "#/$defs/TemplateCovenantTerms",
+          "description": "Operative terms for the distribution lock-up DSCR test."
+        },
+        "metric_id": {
+          "description": "Exact metric identifier shared by both default and lock-up DSCR tests.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric_id",
+        "denominator_metric_id",
+        "default_dscr",
+        "default_terms",
+        "lockup_dscr",
+        "lockup_terms"
+      ],
+      "type": "object"
+    },
+    "QualitativeTemplateTerm": {
+      "additionalProperties": false,
+      "description": "Explicit agreement inputs for a qualitative (`Negative` / `Affirmative`) covenant.",
+      "properties": {
+        "description": {
+          "description": "Non-blank description of the restriction or requirement.",
+          "type": "string"
+        },
+        "terms": {
+          "$ref": "#/$defs/TemplateCovenantTerms",
+          "description": "Operative covenant terms."
+        }
+      },
+      "required": [
+        "terms",
+        "description"
+      ],
+      "type": "object"
+    },
+    "RateConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `RateIncrease`.",
+      "oneOf": [
+        {
+          "const": "cumulative",
+          "description": "Sum basis-point increments across enforceable episodes.",
+          "type": "string"
+        },
+        {
+          "const": "max_rate",
+          "description": "Apply the single largest basis-point increment.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active rate increases before mutation.",
+          "type": "string"
+        }
+      ]
+    },
+    "RatioTemplateTerm": {
+      "additionalProperties": false,
+      "description": "Explicit agreement inputs for a built-in ratio covenant inside a template.",
+      "properties": {
+        "denominator_metric_id": {
+          "description": "Exact metric identifier supplying the same-period denominator.",
+          "type": "string"
+        },
+        "metric_id": {
+          "description": "Exact metric identifier supplying the ratio.",
+          "type": "string"
+        },
+        "terms": {
+          "$ref": "#/$defs/TemplateCovenantTerms",
+          "description": "Operative covenant terms (label, scope, cadence, activation, cure, consequences)."
+        },
+        "threshold": {
+          "description": "Finite non-negative ratio threshold (turns or decimal fraction per variant).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "terms",
+        "threshold",
+        "metric_id",
+        "denominator_metric_id"
+      ],
+      "type": "object"
+    },
+    "RoundingMode": {
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "oneOf": [
+        {
+          "const": "bankers",
+          "description": "Nearest; an exact midpoint goes to the even coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "midpoint_away_from_zero",
+          "description": "Nearest; an exact midpoint increases absolute magnitude. Other\nfractions round to nearest (`1.1` -> `1`), not away from zero.",
+          "type": "string"
+        },
+        {
+          "const": "toward_zero",
+          "description": "Round toward zero (truncate).",
+          "type": "string"
+        },
+        {
+          "const": "floor",
+          "description": "Round toward negative infinity.",
+          "type": "string"
+        },
+        {
+          "const": "ceil",
+          "description": "Round toward positive infinity.",
+          "type": "string"
+        }
+      ]
+    },
+    "SpringingCondition": {
+      "additionalProperties": false,
+      "description": "Optional activation condition for springing covenants.",
+      "properties": {
+        "metric_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Metric that controls activation (e.g., revolver utilization)."
+        },
+        "test": {
+          "$ref": "#/$defs/ThresholdTest",
+          "description": "Inclusive threshold test applied deterministically to the metric."
+        }
+      },
+      "required": [
+        "metric_id",
+        "test"
+      ],
+      "type": "object"
+    },
+    "SweepConflictRule": {
+      "description": "Resolution rule when multiple active episodes emit `CashSweep` or `CashTrap`.",
+      "oneOf": [
+        {
+          "const": "max_fraction",
+          "description": "Apply the highest fraction among competing sweeps/traps.",
+          "type": "string"
+        },
+        {
+          "const": "reject_conflict",
+          "description": "Reject conflicting active sweeps/traps before mutation.",
+          "type": "string"
+        }
+      ]
+    },
+    "TemplateCovenantTerms": {
+      "additionalProperties": false,
+      "description": "Shared operative terms explicitly supplied by the credit agreement for one template entry.",
+      "properties": {
+        "comparison_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional comparison rounding rule specified by the agreement."
+        },
+        "consequences": {
+          "description": "Explicit ordered breach consequences (may be empty `[]`).",
+          "items": {
+            "$ref": "#/$defs/CovenantConsequence"
+          },
+          "type": "array"
+        },
+        "cure_period_days": {
+          "description": "Explicit calendar-day cure period, or `None` for no cure period.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "indeterminate_policy": {
+          "$ref": "#/$defs/IndeterminatePolicy",
+          "default": "indeterminate",
+          "description": "Policy for invalid ratio domains."
+        },
+        "is_active": {
+          "description": "Whether the covenant is active in the agreement.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "Exact non-blank instance label used in reports, history, and waivers.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Maintenance or incurrence scope."
+        },
+        "springing_condition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpringingCondition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional springing activation trigger."
+        },
+        "test_frequency": {
+          "$ref": "#/$defs/Tenor",
+          "description": "Nominal agreement testing frequency (caller owns actual test dates)."
+        }
+      },
+      "required": [
+        "label",
+        "scope",
+        "test_frequency",
+        "is_active",
+        "cure_period_days",
+        "consequences"
+      ],
+      "type": "object"
+    },
+    "Tenor": {
+      "additionalProperties": false,
+      "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
+      "properties": {
+        "count": {
+          "description": "Number of `unit` periods in the tenor. Must be at least 1; `0` is\nrejected because a zero-length period makes schedule generation loop.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unit": {
+          "$ref": "#/$defs/TenorUnit",
+          "description": "Calendar unit the count is expressed in, such as days, weeks, months,\nor years."
+        }
+      },
+      "required": [
+        "count",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "TenorUnit": {
+      "description": "Unit of a tenor period.",
+      "oneOf": [
+        {
+          "const": "days",
+          "description": "Days (D)",
+          "type": "string"
+        },
+        {
+          "const": "weeks",
+          "description": "Weeks (W)",
+          "type": "string"
+        },
+        {
+          "const": "months",
+          "description": "Months (M)",
+          "type": "string"
+        },
+        {
+          "const": "years",
+          "description": "Years (Y)",
+          "type": "string"
+        }
+      ]
+    },
+    "ThresholdTest": {
+      "description": "Threshold test direction and typed bound.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Maximum allowed value (inclusive).",
+          "properties": {
+            "kind": {
+              "const": "maximum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Minimum required value (inclusive).",
+          "properties": {
+            "kind": {
+              "const": "minimum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One standard covenant package and its thresholds.",
+  "description": "Named covenant package assembled solely from explicit agreement terms.",
   "examples": [
     {
-      "fixed_charge_coverage": 1.25,
-      "initial_leverage": 5.0,
-      "interest_coverage": 2.0,
+      "conflict_policy": {
+        "accelerate_maturity": "earliest_date",
+        "cash_sweep": "max_fraction",
+        "cash_trap": "max_fraction",
+        "rate_increase": "cumulative"
+      },
+      "debt_to_ebitda": {
+        "denominator_metric_id": "ebitda",
+        "metric_id": "debt_to_ebitda",
+        "terms": {
+          "consequences": [],
+          "cure_period_days": 30,
+          "indeterminate_policy": "indeterminate",
+          "is_active": true,
+          "label": "max_debt_ebitda",
+          "scope": "maintenance",
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          }
+        },
+        "threshold": 5.0
+      },
+      "fixed_charge_coverage": {
+        "denominator_metric_id": "fixed_charges",
+        "metric_id": "fixed_charge_coverage",
+        "terms": {
+          "consequences": [],
+          "cure_period_days": 30,
+          "indeterminate_policy": "indeterminate",
+          "is_active": true,
+          "label": "min_fcc",
+          "scope": "maintenance",
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          }
+        },
+        "threshold": 1.25
+      },
+      "interest_coverage": {
+        "denominator_metric_id": "cash_interest",
+        "metric_id": "interest_coverage",
+        "terms": {
+          "consequences": [],
+          "cure_period_days": 30,
+          "indeterminate_policy": "indeterminate",
+          "is_active": true,
+          "label": "min_interest_coverage",
+          "scope": "maintenance",
+          "test_frequency": {
+            "count": 3,
+            "unit": "months"
+          }
+        },
+        "threshold": 2.0
+      },
       "kind": "lbo_standard",
-      "max_capex": 25000000.0
+      "max_capex": {
+        "metric_id": "capex",
+        "terms": {
+          "consequences": [],
+          "cure_period_days": 30,
+          "indeterminate_policy": "indeterminate",
+          "is_active": true,
+          "label": "max_capex",
+          "scope": "maintenance",
+          "test_frequency": {
+            "count": 1,
+            "unit": "years"
+          }
+        },
+        "threshold": "25000000"
+      }
     }
   ],
   "oneOf": [
     {
       "additionalProperties": false,
-      "description": "Sponsor-backed leveraged loan: quarterly maintenance tests for maximum\nDebt / EBITDA, minimum interest and fixed-charge coverage, and an annual\nmaximum capex. Leverage and interest coverage carry 30-day cure\nperiods; a leverage breach steps the rate up 200bp and an\ninterest-coverage breach blocks distributions.",
+      "description": "Leveraged buyout package: debt/EBITDA, interest coverage, FCC, and capex.",
       "properties": {
-        "fixed_charge_coverage": {
-          "description": "Minimum fixed-charge-coverage threshold in turns.",
-          "format": "double",
-          "type": "number"
+        "conflict_policy": {
+          "$ref": "#/$defs/ConsequenceConflictPolicy",
+          "description": "Explicit agreement conflict policy for competing actions."
         },
-        "initial_leverage": {
-          "description": "Maximum debt-to-EBITDA threshold in turns.",
-          "format": "double",
-          "type": "number"
+        "debt_to_ebitda": {
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Maximum debt-to-EBITDA covenant."
+        },
+        "fixed_charge_coverage": {
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Minimum fixed-charge-coverage covenant."
         },
         "interest_coverage": {
-          "description": "Minimum interest-coverage threshold in turns.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Minimum interest-coverage covenant."
         },
         "kind": {
           "const": "lbo_standard",
           "type": "string"
         },
         "max_capex": {
-          "description": "Maximum annual capital expenditure in the reporting currency. The\nannual test compares it with the `capex` metric supplied at the\ntest date, which must hold the year's capex (fiscal year or\ntrailing twelve months), not one quarter's.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/MonetaryTemplateTerm",
+          "description": "Maximum capital-expenditure covenant (exact `Money`/`Decimal`)."
         }
       },
       "required": [
         "kind",
-        "initial_leverage",
+        "debt_to_ebitda",
         "interest_coverage",
         "fixed_charge_coverage",
-        "max_capex"
+        "max_capex",
+        "conflict_policy"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Covenant-lite leveraged loan: quarterly incurrence tests for maximum\ntotal and senior leverage, and an annual negative covenant on\nadditional secured debt. No maintenance covenants.",
+      "description": "Covenant-lite package: total leverage, senior leverage, and qualitative negative restriction.",
       "properties": {
+        "conflict_policy": {
+          "$ref": "#/$defs/ConsequenceConflictPolicy",
+          "description": "Explicit agreement conflict policy for competing actions."
+        },
         "kind": {
           "const": "cov_lite",
           "type": "string"
         },
-        "max_leverage": {
-          "description": "Maximum total debt-to-EBITDA incurrence threshold in turns.",
-          "format": "double",
-          "type": "number"
+        "negative_restriction": {
+          "$ref": "#/$defs/QualitativeTemplateTerm",
+          "description": "Qualitative restriction requiring external assessment."
         },
-        "max_senior_leverage": {
-          "description": "Maximum senior-debt-to-EBITDA incurrence threshold in turns.",
-          "format": "double",
-          "type": "number"
+        "senior_leverage": {
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Maximum senior leverage covenant."
+        },
+        "total_leverage": {
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Maximum total leverage covenant."
         }
       },
       "required": [
         "kind",
-        "max_leverage",
-        "max_senior_leverage"
+        "total_leverage",
+        "senior_leverage",
+        "negative_restriction",
+        "conflict_policy"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Commercial real estate: quarterly maintenance tests for minimum DSCR\n(30-day cure, 100% cash sweep), minimum debt yield and maximum\nloan-to-value (50% cash sweep).",
+      "description": "Commercial real-estate package: DSCR, debt yield, and LTV.",
       "properties": {
+        "conflict_policy": {
+          "$ref": "#/$defs/ConsequenceConflictPolicy",
+          "description": "Explicit agreement conflict policy governing competing sweeps/actions."
+        },
         "kind": {
           "const": "real_estate",
           "type": "string"
         },
         "max_ltv": {
-          "description": "Maximum loan-to-value ratio as a decimal fraction.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Maximum LTV covenant."
         },
         "min_debt_yield": {
-          "description": "Minimum debt yield as a decimal fraction.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Minimum debt-yield covenant."
         },
         "min_dscr": {
-          "description": "Minimum debt-service-coverage ratio in turns.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Minimum DSCR covenant."
         }
       },
       "required": [
         "kind",
         "min_dscr",
         "min_debt_yield",
-        "max_ltv"
+        "max_ltv",
+        "conflict_policy"
       ],
       "type": "object"
     },
     {
       "additionalProperties": false,
-      "description": "Infrastructure / project finance: quarterly maintenance tests for a\ndefault DSCR (60-day cure, event of default), a higher distribution\nlock-up DSCR (blocks distributions only), minimum debt-service-reserve\nliquidity and maximum net Debt / EBITDA.",
+      "description": "Project-finance package: paired DSCR default/lock-up tiers, liquidity, and net leverage.",
       "properties": {
-        "distribution_lockup_dscr": {
-          "description": "Higher DSCR threshold in turns that blocks distributions.",
-          "format": "double",
-          "type": "number"
+        "conflict_policy": {
+          "$ref": "#/$defs/ConsequenceConflictPolicy",
+          "description": "Explicit agreement conflict policy for competing actions."
+        },
+        "dscr_tiers": {
+          "$ref": "#/$defs/ProjectFinanceDscrTiers",
+          "description": "Shared DSCR default and strictly higher lock-up tiers."
         },
         "kind": {
           "const": "project_finance",
           "type": "string"
         },
         "max_net_leverage": {
-          "description": "Maximum net-debt-to-EBITDA threshold in turns.",
-          "format": "double",
-          "type": "number"
-        },
-        "min_dscr": {
-          "description": "Minimum default DSCR in turns.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/RatioTemplateTerm",
+          "description": "Maximum net debt-to-EBITDA covenant."
         },
         "min_liquidity": {
-          "description": "Minimum debt-service-reserve amount in the reporting currency.",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/MonetaryTemplateTerm",
+          "description": "Minimum liquidity reserve covenant (exact `Money`/`Decimal`)."
         }
       },
       "required": [
         "kind",
-        "min_dscr",
-        "distribution_lockup_dscr",
+        "dscr_tiers",
         "min_liquidity",
-        "max_net_leverage"
+        "max_net_leverage",
+        "conflict_policy"
       ],
       "type": "object"
     }

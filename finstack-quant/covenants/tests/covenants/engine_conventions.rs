@@ -1,10 +1,16 @@
 //! Regression tests for covenant engine identity and evaluation conventions.
 
 use finstack_quant_core::dates::{Date, Tenor};
-use finstack_quant_covenants::{
-    Covenant, CovenantConsequence, CovenantEngine, CovenantMetricId, CovenantSpec, CovenantType,
-    CovenantWindow, HashMapMetricSource, ThresholdSchedule, ThresholdTest, templates,
+use finstack_quant_covenants::templates::{
+    self, MonetaryTemplateTerm, ProjectFinanceDscrTiers, RatioTemplateTerm, TemplateCovenantTerms,
 };
+use finstack_quant_covenants::{
+    ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantEngine, CovenantOutcome,
+    CovenantScope, CovenantSpec, CovenantType, CovenantValue, CovenantWindow, HashMapMetricSource,
+    IndeterminatePolicy, IndeterminateReason, MaturityConflictRule, RateConflictRule,
+    SweepConflictRule, ThresholdSchedule, ThresholdTest, TrackingScope,
+};
+use rust_decimal_macros::dec;
 use time::Month;
 
 fn d(year: i32, month: u8, day: u8) -> Date {
@@ -12,410 +18,411 @@ fn d(year: i32, month: u8, day: u8) -> Date {
         .expect("valid date")
 }
 
-/// Regression: DSCR between the lockup threshold (1.25) and the primary
-/// default threshold (1.05) must breach ONLY the lockup covenant
-/// (`BlockDistributions`), never the primary covenant's `Default`
-/// consequence, and both covenants must appear in the report map.
+fn terms(
+    label: &str,
+    cure_period_days: Option<i32>,
+    consequences: Vec<CovenantConsequence>,
+) -> TemplateCovenantTerms {
+    TemplateCovenantTerms {
+        label: label.to_owned(),
+        scope: CovenantScope::Maintenance,
+        test_frequency: Tenor::quarterly(),
+        is_active: true,
+        cure_period_days,
+        consequences,
+        springing_condition: None,
+        indeterminate_policy: IndeterminatePolicy::Indeterminate,
+        comparison_rounding: None,
+    }
+}
+
+fn policy() -> ConsequenceConflictPolicy {
+    ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    }
+}
+
+fn lev_spec(label: &str, threshold: f64) -> CovenantSpec {
+    CovenantSpec::with_metric(
+        Covenant::new(
+            CovenantType::MaxDebtToEbitda { threshold },
+            label,
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            Some(30),
+        ),
+        "debt_to_ebitda",
+    )
+    .with_denominator_metric("ebitda")
+}
+
 #[test]
 fn project_finance_lockup_breach_blocks_distributions_without_default() {
-    let mut engine = CovenantEngine::default();
     let template = templates::CovenantTemplate::ProjectFinance {
-        min_dscr: 1.05,
-        distribution_lockup_dscr: 1.25,
-        min_liquidity: 5_000_000.0,
-        max_net_leverage: 6.0,
+        dscr_tiers: ProjectFinanceDscrTiers {
+            metric_id: "dscr".into(),
+            denominator_metric_id: "debt_service".into(),
+            default_dscr: 1.05,
+            default_terms: terms(
+                "min_dscr_default",
+                Some(60),
+                vec![CovenantConsequence::Default],
+            ),
+            lockup_dscr: 1.25,
+            lockup_terms: terms(
+                "min_dscr_lockup",
+                None,
+                vec![CovenantConsequence::BlockDistributions],
+            ),
+        },
+        min_liquidity: MonetaryTemplateTerm {
+            terms: terms("min_liquidity", Some(30), Vec::new()),
+            threshold: CovenantValue::Decimal(dec!(5_000_000)),
+            metric_id: "liquidity".into(),
+        },
+        max_net_leverage: RatioTemplateTerm {
+            terms: terms("max_net_debt_ebitda", Some(30), Vec::new()),
+            threshold: 6.0,
+            metric_id: "net_debt_to_ebitda".into(),
+            denominator_metric_id: "ebitda".into(),
+        },
+        conflict_policy: policy(),
     };
-    for spec in templates::covenant_template(&template).expect("valid template") {
-        engine.add_spec(spec);
-    }
-
-    // DSCR 1.15: above the 1.05 default trigger, below the 1.25 lockup.
+    let mut engine = CovenantEngine::from_template(&template).expect("valid template");
     let metrics = HashMapMetricSource::from_pairs([
-        ("dscr", 1.15),
-        ("liquidity", 10_000_000.0),
-        ("net_debt_to_ebitda", 3.0),
-        ("ebitda", 100.0),
-    ]);
+        ("dscr", CovenantValue::Scalar(1.15)),
+        ("debt_service", CovenantValue::Scalar(10.0)),
+        ("liquidity", CovenantValue::Decimal(dec!(10_000_000))),
+        ("net_debt_to_ebitda", CovenantValue::Scalar(3.0)),
+        ("ebitda", CovenantValue::Scalar(100.0)),
+    ])
+    .unwrap();
 
-    let test_date = d(2025, 3, 31);
     let reports = engine
-        .evaluate_and_track(
-            &metrics,
-            test_date,
-            finstack_quant_covenants::CovenantScope::Maintenance,
-        )
-        .expect("evaluation should succeed");
-
-    // Both MinDscr covenants are present under distinct keys.
-    assert!(
-        reports.contains_key("min_dscr_default"),
-        "primary DSCR covenant missing from reports: {:?}",
-        reports.keys().collect::<Vec<_>>()
-    );
-    assert!(
-        reports.contains_key("min_dscr_lockup"),
-        "lockup DSCR covenant missing from reports"
-    );
-    assert_eq!(reports.len(), 4, "all four covenants must be reported");
-
-    assert!(reports["min_dscr_default"].passed, "1.15 >= 1.05 must pass");
-    assert!(!reports["min_dscr_lockup"].passed, "1.15 < 1.25 must fail");
-
-    let breaches = &engine.breach_history;
-    assert_eq!(breaches.len(), 1);
-    assert_eq!(breaches[0].covenant_id, "min_dscr_lockup");
+        .evaluate_and_track(&metrics, d(2025, 3, 31), TrackingScope::Maintenance)
+        .expect("evaluation succeeds");
+    assert_eq!(reports.len(), 4);
+    assert_eq!(reports["min_dscr_default"].outcome, CovenantOutcome::Passed);
     assert_eq!(
-        breaches[0].consequences,
+        reports["min_dscr_lockup"].outcome,
+        CovenantOutcome::Breached
+    );
+    assert_eq!(engine.breach_history.len(), 1);
+    assert_eq!(engine.breach_history[0].covenant_id, "min_dscr_lockup");
+    assert_eq!(
+        engine.breach_history[0].consequences,
         vec![CovenantConsequence::BlockDistributions]
     );
 }
 
 #[test]
 fn duplicate_instance_keys_are_rejected_at_evaluation() {
-    let mut engine = CovenantEngine::default();
-    // Two same-type covenants without labels collide on "min_dscr".
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(CovenantType::MinDscr { threshold: 1.05 }, "min_dscr")
-            .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("dscr"),
-    ));
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(CovenantType::MinDscr { threshold: 1.25 }, "min_dscr")
-            .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("dscr"),
-    ));
-
-    let metrics = HashMapMetricSource::from_pairs([("dscr", 1.15)]);
+    let engine = CovenantEngine::new(vec![
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MinDscr { threshold: 1.05 },
+                "min_dscr",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            ),
+            "dscr",
+        )
+        .with_denominator_metric("debt_service"),
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MinDscr { threshold: 1.25 },
+                "min_dscr",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(30),
+            ),
+            "dscr",
+        )
+        .with_denominator_metric("debt_service"),
+    ]);
+    let metrics =
+        HashMapMetricSource::from_pairs([("dscr", 1.15), ("debt_service", 10.0)]).unwrap();
     let err = engine
-        .evaluate(&metrics, d(2025, 3, 31))
-        .expect_err("duplicate instance keys must be a validation error");
-    assert!(
-        err.to_string().contains("duplicate covenant instance key"),
-        "unexpected error: {err}"
+        .evaluate(&metrics, d(2025, 3, 31), CovenantScope::Maintenance)
+        .expect_err("duplicate instance keys must error");
+    assert!(err.to_string().contains("duplicate covenant instance key"));
+}
+
+#[test]
+fn negative_gross_leverage_is_indeterminate_unless_elected_as_breach() {
+    let engine = CovenantEngine::new(vec![lev_spec("max_debt_ebitda", 4.0)]);
+    let metrics =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", -10.0), ("ebitda", 100.0)]).unwrap();
+    let report = &engine
+        .evaluate(&metrics, d(2025, 3, 31), CovenantScope::Maintenance)
+        .unwrap()["max_debt_ebitda"];
+    assert_eq!(report.outcome, CovenantOutcome::Indeterminate);
+    assert_eq!(report.passed(), None);
+    assert_eq!(
+        report.indeterminate_reason,
+        Some(IndeterminateReason::NegativeGrossLeverage)
+    );
+
+    let mut elected = lev_spec("max_debt_ebitda", 4.0);
+    elected.covenant.indeterminate_policy = IndeterminatePolicy::ContractualBreach;
+    let elected_report = &CovenantEngine::new(vec![elected])
+        .evaluate(&metrics, d(2025, 3, 31), CovenantScope::Maintenance)
+        .unwrap()["max_debt_ebitda"];
+    assert_eq!(elected_report.outcome, CovenantOutcome::Breached);
+    assert_eq!(elected_report.passed(), Some(false));
+    assert_eq!(
+        elected_report.indeterminate_reason,
+        Some(IndeterminateReason::NegativeGrossLeverage)
     );
 }
 
 #[test]
-fn negative_ebitda_leverage_breaches_max_ratio_covenant() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
-        )
-        .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("debt_to_ebitda"),
-    ));
-
-    // Negative EBITDA → negative ratio. Naively -10 <= 4 would "pass".
-    let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", -10.0)]);
-    let reports = engine
-        .evaluate(&metrics, d(2025, 3, 31))
-        .expect("evaluation should succeed");
-
-    let report = &reports["max_debt_ebitda"];
-    assert!(
-        !report.passed,
-        "negative leverage ratio (NM) must breach a max covenant"
-    );
-    assert!(
-        report
-            .details
-            .as_deref()
-            .is_some_and(|s| s.contains("not meaningful"))
-    );
-}
-
-#[test]
-fn negative_metric_still_passes_custom_maximum() {
-    // Custom maximum covenants keep plain IEEE semantics: negative values
-    // may be legitimate (e.g. net-short exposure caps).
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::Custom {
-                metric: "net_exposure".to_string(),
-                test: ThresholdTest::Maximum(0.5),
-            },
-            "custom",
-        )
-        .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("net_exposure"),
-    ));
-
-    let metrics = HashMapMetricSource::from_pairs([("net_exposure", -0.2)]);
-    let reports = engine
-        .evaluate(&metrics, d(2025, 3, 31))
-        .expect("evaluation should succeed");
-    assert!(reports["custom"].passed);
-}
-
-#[test]
-fn relative_headroom_keeps_sign_for_negative_threshold() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
+fn negative_metric_still_passes_custom_maximum_and_keeps_headroom_sign() {
+    let custom_max = CovenantSpec::with_metric(
         Covenant::new(
             CovenantType::Custom {
                 metric: "net_position".to_string(),
-                test: ThresholdTest::Maximum(-1.0),
+                test: ThresholdTest::Maximum(CovenantValue::Scalar(-1.0)),
             },
             "custom",
-        )
-        .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("net_position"),
-    ));
-
-    let metrics = HashMapMetricSource::from_pairs([("net_position", -2.0)]);
-    let reports = engine
-        .evaluate(&metrics, d(2025, 3, 31))
-        .expect("evaluation should succeed");
-    let report = &reports["custom"];
-    assert!(report.passed);
-    let headroom = report.headroom.expect("headroom should be present");
-    assert!(
-        headroom > 0.0,
-        "passing covenant must report positive headroom, got {headroom}"
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            None,
+        ),
+        "net_position",
     );
-    // (threshold - value) / |threshold| = (-1 - (-2)) / 1 = 1.0
-    assert!((headroom - 1.0).abs() < 1e-12);
-
-    // And a failing value above the cap reports negative headroom.
-    let metrics = HashMapMetricSource::from_pairs([("net_position", -0.5)]);
-    let reports = engine
-        .evaluate(&metrics, d(2025, 3, 31))
-        .expect("evaluation should succeed");
-    let report = &reports["custom"];
-    assert!(!report.passed);
-    assert_eq!(report.headroom, Some(-0.5));
-}
-
-#[test]
-fn persistent_breach_is_one_episode() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
-        )
-        .with_test_frequency(Tenor::quarterly())
-        .with_cure_period(Some(30))
-        .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 }),
-        CovenantMetricId::from("debt_to_ebitda"),
-    ));
-
-    let first_date = d(2025, 3, 31);
-    let second_date = d(2025, 6, 30);
-    engine
-        .evaluate_and_track(
-            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]),
-            first_date,
-            finstack_quant_covenants::CovenantScope::Maintenance,
-        )
-        .expect("first breach should track");
-    engine
-        .evaluate_and_track(
-            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.5)]),
-            second_date,
-            finstack_quant_covenants::CovenantScope::Maintenance,
-        )
-        .expect("persistent breach should evaluate");
-
-    assert_eq!(
-        engine.breach_history.len(),
-        1,
-        "continuous breach must remain one active episode"
-    );
-    assert_eq!(engine.breach_history[0].breach_date, first_date);
-    assert_eq!(engine.breach_history[0].cure_deadline, Some(d(2025, 4, 30)));
-    assert_eq!(
-        engine.breach_history[0].consequences,
-        vec![CovenantConsequence::RateIncrease { bp_increase: 200.0 }]
-    );
-}
-
-#[test]
-fn recovery_before_cure_deadline_marks_breach_cured() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
-        )
-        .with_test_frequency(Tenor::quarterly())
-        .with_cure_period(Some(30))
-        .with_consequence(CovenantConsequence::Default),
-        CovenantMetricId::from("debt_to_ebitda"),
-    ));
-
-    engine
-        .evaluate_and_track(
-            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0)]),
+    let engine = CovenantEngine::new(vec![custom_max]);
+    let pass_report = &engine
+        .evaluate(
+            &HashMapMetricSource::from_pairs([("net_position", -2.0)]).unwrap(),
             d(2025, 3, 31),
-            finstack_quant_covenants::CovenantScope::Maintenance,
+            CovenantScope::Maintenance,
         )
-        .expect("breach should track");
+        .unwrap()["custom"];
+    assert_eq!(pass_report.outcome, CovenantOutcome::Passed);
+    assert_eq!(pass_report.headroom, Some(1.0));
+    assert_eq!(pass_report.headroom_raw, Some(CovenantValue::Scalar(1.0)));
+
+    let fail_report = &engine
+        .evaluate(
+            &HashMapMetricSource::from_pairs([("net_position", -0.5)]).unwrap(),
+            d(2025, 3, 31),
+            CovenantScope::Maintenance,
+        )
+        .unwrap()["custom"];
+    assert_eq!(fail_report.outcome, CovenantOutcome::Breached);
+    assert_eq!(fail_report.headroom, Some(-0.5));
+    assert_eq!(fail_report.headroom_raw, Some(CovenantValue::Scalar(-0.5)));
+}
+
+#[test]
+fn persistent_breach_is_one_episode_and_recovers_before_deadline() {
+    let mut spec = lev_spec("max_debt_ebitda", 4.0);
+    spec.covenant
+        .consequences
+        .push(CovenantConsequence::RateIncrease {
+            bp_increase: dec!(200),
+        });
+    let mut engine = CovenantEngine::new(vec![spec]);
     engine
         .evaluate_and_track(
-            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.5)]),
-            d(2025, 4, 15),
-            finstack_quant_covenants::CovenantScope::Maintenance,
+            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0), ("ebitda", 100.0)]).unwrap(),
+            d(2025, 3, 31),
+            TrackingScope::Maintenance,
         )
-        .expect("recovery should evaluate");
-
+        .unwrap();
+    engine
+        .evaluate_and_track(
+            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.5), ("ebitda", 100.0)]).unwrap(),
+            d(2025, 4, 10),
+            TrackingScope::Maintenance,
+        )
+        .unwrap();
     assert_eq!(engine.breach_history.len(), 1);
-    assert!(
-        engine.breach_history[0].is_cured,
-        "passing before cure deadline must mark active breach cured"
+    assert_eq!(engine.breach_history[0].breach_date, d(2025, 3, 31));
+    assert_eq!(
+        engine.breach_history[0].cure_deadline(),
+        Some(d(2025, 4, 30))
+    );
+    assert!(!engine.breach_history[0].is_cured());
+
+    engine
+        .evaluate_and_track(
+            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.5), ("ebitda", 100.0)]).unwrap(),
+            d(2025, 4, 15),
+            TrackingScope::Maintenance,
+        )
+        .unwrap();
+    assert!(engine.breach_history[0].is_cured());
+    assert_eq!(
+        engine.breach_history[0].cure.as_ref().unwrap().cured_date,
+        d(2025, 4, 15)
     );
 }
 
 #[test]
 fn validation_rejects_negative_cure_duplicate_schedule_and_overlapping_windows() {
-    let mut negative_cure = CovenantEngine::default();
-    negative_cure.add_spec(CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
+    let bad_cure = CovenantEngine::new(vec![
+        CovenantSpec::with_metric(
+            Covenant::new(
+                CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                "max_debt_ebitda",
+                CovenantScope::Maintenance,
+                Tenor::quarterly(),
+                true,
+                Some(-1),
+            ),
+            "debt_to_ebitda",
         )
-        .with_test_frequency(Tenor::quarterly())
-        .with_cure_period(Some(-1)),
-        CovenantMetricId::from("debt_to_ebitda"),
-    ));
-    assert!(negative_cure.validate().is_err());
+        .with_denominator_metric("ebitda"),
+    ]);
+    assert!(bad_cure.validate().is_err());
 
-    let duplicate_schedule =
-        ThresholdSchedule::new(vec![(d(2025, 1, 1), 4.5), (d(2025, 1, 1), 4.0)]);
-    assert!(duplicate_schedule.is_err());
-
-    let non_finite_schedule = ThresholdSchedule::new(vec![(d(2025, 1, 1), f64::NAN)]);
-    assert!(non_finite_schedule.is_err());
-
-    let mut overlapping = CovenantEngine::default();
-    let spec = CovenantSpec::with_metric(
-        Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
-        )
-        .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("debt_to_ebitda"),
+    assert!(
+        ThresholdSchedule::new(vec![
+            (d(2025, 1, 1), CovenantValue::Scalar(4.5)),
+            (d(2025, 1, 1), CovenantValue::Scalar(4.0)),
+        ])
+        .is_err()
     );
+    assert!(
+        ThresholdSchedule::new(vec![(d(2025, 1, 1), CovenantValue::Scalar(f64::NAN))]).is_err()
+    );
+
+    let mut overlapping = CovenantEngine::new(Vec::new());
     overlapping.add_window(CovenantWindow {
         start: d(2025, 1, 1),
         end: d(2025, 6, 30),
-        covenants: vec![spec.clone()],
+        covenants: vec![lev_spec("a", 4.0)],
     });
     overlapping.add_window(CovenantWindow {
-        start: d(2025, 6, 1),
+        start: d(2025, 6, 30),
         end: d(2025, 12, 31),
-        covenants: vec![spec],
+        covenants: vec![lev_spec("a", 4.0)],
     });
     assert!(overlapping.validate().is_err());
 }
 
 #[test]
-fn window_fallback_to_base_specs_is_explicit() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::with_metric(
+fn ltv_consequence_tracking_uses_episode_id_and_dated_records() {
+    let ltv = CovenantSpec::with_metric(
         Covenant::new(
-            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
-            "max_debt_ebitda",
+            CovenantType::MaxLtv { threshold: 0.65 },
+            "ltv_test",
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            Some(0),
         )
-        .with_test_frequency(Tenor::quarterly()),
-        CovenantMetricId::from("debt_to_ebitda"),
-    ));
-    engine.add_window(CovenantWindow {
-        start: d(2025, 1, 1),
-        end: d(2025, 3, 31),
-        covenants: vec![CovenantSpec::with_metric(
-            Covenant::new(
-                CovenantType::MinInterestCoverage { threshold: 2.0 },
-                "min_interest_coverage",
-            )
-            .with_test_frequency(Tenor::quarterly()),
-            CovenantMetricId::from("interest_coverage"),
-        )],
-    });
+        .with_consequence(CovenantConsequence::DrawStop)
+        .with_consequence(CovenantConsequence::CashTrap {
+            reserve_id: Some("dsra".into()),
+            trap_fraction: dec!(1.0),
+        }),
+        "ltv",
+    )
+    .with_denominator_metric("property_value");
 
-    let reports = engine
-        .evaluate(
-            &HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.0)]),
-            d(2025, 6, 30),
-        )
-        .expect("outside all windows should fall back to base specs");
-    assert!(reports.contains_key("max_debt_ebitda"));
-}
-
-#[test]
-fn ltv_debt_yield_and_consequence_tracking() {
-    let mut engine = CovenantEngine::default();
-    engine.add_spec(CovenantSpec::new(
-        Covenant::new(CovenantType::MaxLtv { threshold: 0.65 }, "ltv_test")
-            .with_test_frequency(Tenor::quarterly())
-            .with_cure_period(Some(0))
-            .with_consequence(CovenantConsequence::DrawStop)
-            .with_consequence(CovenantConsequence::CashTrap {
-                reserve_id: Some("dsra".into()),
-                trap_fraction: 1.0,
-            }),
-    ));
-    engine.add_spec(CovenantSpec::new(
-        Covenant::new(
-            CovenantType::MinDebtYield { threshold: 0.09 },
-            "debt_yield_test",
-        )
-        .with_test_frequency(Tenor::quarterly())
-        .with_cure_period(Some(0)),
-    ));
-
+    let mut engine = CovenantEngine::new(vec![ltv]);
     let test_date = d(2025, 3, 31);
-    let reports = engine
-        .evaluate_and_track(
-            &HashMapMetricSource::from_pairs([("ltv", 0.72), ("debt_yield", 0.10)]),
-            test_date,
-            finstack_quant_covenants::CovenantScope::Maintenance,
-        )
-        .expect("ltv and debt yield evaluate");
-    assert!(!reports["ltv_test"].passed);
-    assert!(reports["debt_yield_test"].passed);
-    assert_eq!(engine.active_breaches().len(), 1);
+    let metrics =
+        HashMapMetricSource::from_pairs([("ltv", 0.72), ("property_value", 100.0)]).unwrap();
+    engine
+        .evaluate_and_track(&metrics, test_date, TrackingScope::Maintenance)
+        .unwrap();
+    let ep_id = engine.breach_history[0].episode_id.clone();
 
-    // Out-of-order consequence recording is rejected; prefix order succeeds idempotently.
+    // Same-day enforcement is blocked by Some(0) inclusive cure protection.
     assert!(
         engine
-            .record_applied_consequence(
-                "ltv_test",
-                test_date,
-                CovenantConsequence::CashTrap {
-                    reserve_id: Some("dsra".into()),
-                    trap_fraction: 1.0,
-                },
-            )
+            .record_applied_consequence(&ep_id, "tl-1", test_date, CovenantConsequence::DrawStop)
             .is_err()
     );
+    let exec_date = d(2025, 4, 1);
     assert!(
         engine
-            .record_applied_consequence("ltv_test", test_date, CovenantConsequence::DrawStop)
-            .expect("first consequence")
+            .record_applied_consequence(&ep_id, "tl-1", exec_date, CovenantConsequence::DrawStop)
+            .unwrap()
     );
     assert!(
         !engine
-            .record_applied_consequence("ltv_test", test_date, CovenantConsequence::DrawStop)
-            .expect("idempotent repeat")
+            .record_applied_consequence(&ep_id, "tl-1", exec_date, CovenantConsequence::DrawStop)
+            .unwrap()
     );
     assert!(
         engine
             .record_applied_consequence(
-                "ltv_test",
-                test_date,
+                &ep_id,
+                "tl-1",
+                exec_date,
                 CovenantConsequence::CashTrap {
                     reserve_id: Some("dsra".into()),
-                    trap_fraction: 1.0,
+                    trap_fraction: dec!(1.0),
                 },
             )
-            .expect("second consequence")
+            .unwrap()
     );
-    engine
-        .validate()
-        .expect("engine stays valid after recording");
-    assert_eq!(engine.active_breaches()[0].applied_consequences.len(), 2);
+    engine.validate().unwrap();
+    assert_eq!(
+        engine.active_breaches()[0].consequence_applications.len(),
+        2
+    );
+}
+
+#[test]
+fn real_estate_template_matches_explicit_specs_and_policy() {
+    let re = templates::CovenantTemplate::RealEstate {
+        min_dscr: RatioTemplateTerm {
+            terms: terms(
+                "min_dscr",
+                None,
+                vec![CovenantConsequence::CashSweep {
+                    sweep_fraction: dec!(1.0),
+                }],
+            ),
+            threshold: 1.25,
+            metric_id: "dscr".into(),
+            denominator_metric_id: "debt_service".into(),
+        },
+        min_debt_yield: RatioTemplateTerm {
+            terms: terms("min_debt_yield", Some(30), Vec::new()),
+            threshold: 0.08,
+            metric_id: "debt_yield".into(),
+            denominator_metric_id: "debt".into(),
+        },
+        max_ltv: RatioTemplateTerm {
+            terms: terms(
+                "max_ltv",
+                None,
+                vec![CovenantConsequence::CashSweep {
+                    sweep_fraction: dec!(0.5),
+                }],
+            ),
+            threshold: 0.75,
+            metric_id: "ltv".into(),
+            denominator_metric_id: "asset_value".into(),
+        },
+        conflict_policy: policy(),
+    };
+    let specs = templates::covenant_template(&re).expect("valid template");
+    assert_eq!(specs.len(), 3);
+    assert_eq!(
+        specs
+            .iter()
+            .map(|s| s.covenant.description())
+            .collect::<Vec<_>>(),
+        ["DSCR >= 1.25x", "Debt Yield >= 0.08", "LTV <= 0.75"]
+    );
+    assert_eq!(
+        re.conflict_policy().cash_sweep,
+        SweepConflictRule::MaxFraction
+    );
 }

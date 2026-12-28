@@ -70,7 +70,7 @@ def ts_direct_fields(ts_type: str) -> set[str]:
 
 def test_wire_fields_exclude_nested_variant_and_reference_fields() -> None:
     """A variant payload or referenced type does not add outer record fields."""
-    assert ts_direct_fields("CovenantType") == set()
+    assert ts_direct_fields("CovenantType") == {"kind"}
     assert ts_direct_fields("PrepaymentPenalty") == {"kind"}
     assert "annualized_return" in ts_direct_fields("HorizonSummary")
     assert ts_direct_fields("HorizonReport") == ts_direct_fields("HorizonResult") | {"summary"}

@@ -15,7 +15,12 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, FutureBreach
 from finstack_quant.reporting.accessors import StatementCovenantAssessmentPlots
 from finstack_quant.statements import FinancialModelSpec, StatementResult
-from finstack_quant._wire.statements_analytics import CovenantObservationBinding
+from finstack_quant._wire.statements_analytics import (
+    CovenantCushionBinding,
+    CovenantObservationBinding,
+    RunProvenance,
+    StatementCovenantPeriod,
+)
 
 class StatementCovenantSpec:
     """Select effective covenant terms and qualified statement observations.
@@ -195,7 +200,7 @@ class StatementCovenantAssessment(_FactoryOnly):
     --------
     >>> from datetime import date
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, CovenantTemplate
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import StatementCovenantSpec
     >>> from finstack_quant.statements_analytics import assess_statement_covenants, forecast_statement_covenants
@@ -203,16 +208,50 @@ class StatementCovenantAssessment(_FactoryOnly):
     >>> _ = builder.periods("2025Q1..Q2", None)
     >>> _ = builder.source_snapshot("approved-forecast")
     >>> _ = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)])
     >>> model = builder.build()
     >>> cutoff = date(2024, 12, 31)
     >>> results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1", "2025Q2"],
     ...     observed_through=cutoff,
-    ...     bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
     >>> assessment = assess_statement_covenants(engine, model, results, spec)
     >>> assessment.to_pandas()["passed"].tolist()
@@ -257,12 +296,12 @@ class StatementCovenantAssessment(_FactoryOnly):
         ...
 
     @property
-    def provenance(self) -> dict[str, Any]:
+    def provenance(self) -> RunProvenance:
         """Return source identity and dates for the admitted statement evaluation.
 
         Returns
         -------
-        dict[str, Any]
+        RunProvenance
             Run identity, model and information cutoff used for the report.
 
         Raises
@@ -273,14 +312,15 @@ class StatementCovenantAssessment(_FactoryOnly):
         ...
 
     @property
-    def periods(self) -> list[dict[str, Any]]:
+    def periods(self) -> list[StatementCovenantPeriod]:
         """Return dated covenant assessment evidence for every selected period.
 
         Returns
         -------
-        list[dict[str, Any]]
+        list[StatementCovenantPeriod]
             Ordered period records containing reporting dates, observations,
-            effective terms, and per-covenant pass/fail outcomes.
+            effective terms, and per-covenant outcomes (including
+            ``"requires_external_assessment"`` for descriptive covenants).
 
         Raises
         ------
@@ -295,7 +335,9 @@ class StatementCovenantAssessment(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row per period and selected covenant, including availability and raw headroom.
+            One row per period and selected covenant, including ``state``
+            (such as ``"requires_external_assessment"``), availability, and raw
+            headroom.
 
         Raises
         ------
@@ -414,7 +456,12 @@ class StatementCovenantForecast(_FactoryOnly):
     --------
     >>> from datetime import date
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, CovenantTemplate
+    >>> from finstack_quant.covenants import (
+    ...     ConsequenceConflictPolicy,
+    ...     CovenantEngine,
+    ...     CovenantForecastConfig,
+    ...     CovenantTemplate,
+    ... )
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import StatementCovenantSpec
     >>> from finstack_quant.statements_analytics import assess_statement_covenants, forecast_statement_covenants
@@ -422,22 +469,83 @@ class StatementCovenantForecast(_FactoryOnly):
     >>> _ = builder.periods("2025Q1..Q2", None)
     >>> _ = builder.source_snapshot("approved-forecast")
     >>> _ = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)])
     >>> model = builder.build()
     >>> cutoff = date(2024, 12, 31)
     >>> results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1", "2025Q2"],
     ...     observed_through=cutoff,
-    ...     bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
-    >>> config = CovenantForecastConfig(reference_date=cutoff).with_scope("incurrence")
+    >>> config = CovenantForecastConfig.deterministic("incurrence")
     >>> forecast = forecast_statement_covenants(engine, model, results, spec, config)
     >>> [breach.breach_date.isoformat() for breach in forecast.breaches]
     ['2025-06-30']
     """
+
+    @property
+    def config(self) -> CovenantForecastConfig:
+        """Return the resolved forecast configuration used for this run.
+
+        Returns
+        -------
+        CovenantForecastConfig
+            Resolved configuration carrying scope, mode, and optional cutoff. Does not raise.
+        """
+        ...
+
+    @property
+    def sampling_meta(self) -> dict[str, Any] | None:
+        """Return Monte Carlo sampling counts when run in Monte Carlo mode.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Sampling counts mapping, or ``None`` for deterministic/analytic runs.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
 
     @property
     def assessment(self) -> StatementCovenantAssessment:
@@ -466,17 +574,17 @@ class StatementCovenantForecast(_FactoryOnly):
         ...
 
     @property
-    def reference_date(self) -> date:
-        """Return the elected forecast as-of date.
+    def reference_date(self) -> date | None:
+        """Return the explicit stochastic forecast anchor date, or ``None`` if deterministic.
 
         Returns
         -------
-        date
-            Elected base date for projecting future covenant tests.
+        date | None
+            Anchor date for stochastic runs, or ``None`` in deterministic mode.
 
         Raises
         ------
-        OverflowError
+        ValueError
             If the date falls outside the Python calendar range.
         """
         ...
@@ -628,7 +736,7 @@ def assess_statement_covenants(
     --------
     >>> from datetime import date
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, CovenantTemplate
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import StatementCovenantSpec
     >>> from finstack_quant.statements_analytics import assess_statement_covenants, forecast_statement_covenants
@@ -636,16 +744,50 @@ def assess_statement_covenants(
     >>> _ = builder.periods("2025Q1..Q2", None)
     >>> _ = builder.source_snapshot("approved-forecast")
     >>> _ = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)])
     >>> model = builder.build()
     >>> cutoff = date(2024, 12, 31)
     >>> results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1", "2025Q2"],
     ...     observed_through=cutoff,
-    ...     bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
     >>> assessment = assess_statement_covenants(engine, model, results, spec)
     >>> assessment.to_pandas()["passed"].tolist()
@@ -673,7 +815,7 @@ def forecast_statement_covenants(
     spec : StatementCovenantSpec
         Contract scope, test IDs, forecast period IDs and typed named observations.
     config : CovenantForecastConfig
-        Forecast policy with an explicit reference date and matching scope.
+        Forecast policy with an explicit mode, matching scope, and stochastic cutoff/reference date when applicable.
 
     Returns
     -------
@@ -691,7 +833,12 @@ def forecast_statement_covenants(
     --------
     >>> from datetime import date
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantForecastConfig, CovenantTemplate
+    >>> from finstack_quant.covenants import (
+    ...     ConsequenceConflictPolicy,
+    ...     CovenantEngine,
+    ...     CovenantForecastConfig,
+    ...     CovenantTemplate,
+    ... )
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import StatementCovenantSpec
     >>> from finstack_quant.statements_analytics import assess_statement_covenants, forecast_statement_covenants
@@ -699,18 +846,52 @@ def forecast_statement_covenants(
     >>> _ = builder.periods("2025Q1..Q2", None)
     >>> _ = builder.source_snapshot("approved-forecast")
     >>> _ = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+    >>> _ = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)])
     >>> model = builder.build()
     >>> cutoff = date(2024, 12, 31)
     >>> results = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1", "2025Q2"],
     ...     observed_through=cutoff,
-    ...     bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
-    >>> config = CovenantForecastConfig(reference_date=cutoff).with_scope("incurrence")
+    >>> config = CovenantForecastConfig.deterministic("incurrence")
     >>> forecast = forecast_statement_covenants(engine, model, results, spec, config)
     >>> [breach.breach_date.isoformat() for breach in forecast.breaches]
     ['2025-06-30']
@@ -827,9 +1008,13 @@ class CovenantCushionRow(_FactoryOnly):
         Returns
         -------
         float | None
-            ``1 - actual / threshold`` for max-leverage tests and
-            ``1 - threshold / actual`` for min-coverage/DSCR tests (negative
-            when in breach), or ``None`` if unavailable.
+            ``1 - actual / threshold`` for EBITDA max-leverage tests
+            (``MaxDebtToEbitda``, ``MaxTotalLeverage``, ``MaxSeniorLeverage``,
+            ``MaxNetDebtToEbitda``) and ``1 - threshold / actual`` for EBITDA
+            min-coverage tests (``MinInterestCoverage``,
+            ``MinFixedChargeCoverage``, ``MinDscr``), negative when in breach.
+            ``None`` for non-EBITDA covenants, net-cash leverage, non-positive
+            EBITDA or service, or unavailable values.
 
         Notes
         -----
@@ -844,8 +1029,10 @@ class CovenantCushionRow(_FactoryOnly):
         Returns
         -------
         Money | None
-            Positive dollar headroom or negative deficit, or ``None`` without
-            bound component nodes.
+            Positive dollar headroom or negative deficit for supported EBITDA
+            leverage/coverage covenants, or ``None`` for non-EBITDA covenants,
+            net-cash leverage, non-positive debt service, unguarded fallback
+            cases, or missing bound component nodes.
 
         Notes
         -----
@@ -860,8 +1047,10 @@ class CovenantCushionRow(_FactoryOnly):
         Returns
         -------
         Money | None
-            Zero when passing, required monetary EBITDA addition when breaching,
-            or ``None`` without bound component nodes.
+            Zero when passing or in net cash, required monetary EBITDA addition
+            when breaching (for supported EBITDA leverage tests with
+            non-negative debt and coverage tests with positive service), or
+            ``None`` for non-EBITDA covenants, invalid domains, or missing nodes.
 
         Notes
         -----
@@ -876,8 +1065,9 @@ class CovenantCushionRow(_FactoryOnly):
         Returns
         -------
         Money | None
-            Zero when passing, required monetary debt reduction when breaching,
-            or ``None`` for non-leverage covenants or unbound nodes.
+            Zero when passing or in net cash, required monetary debt reduction
+            when breaching with positive EBITDA, or ``None`` for non-leverage
+            covenants, non-positive EBITDA with positive debt, or unbound nodes.
 
         Notes
         -----
@@ -935,7 +1125,7 @@ class CovenantCushionRow(_FactoryOnly):
 def compute_covenant_cushions(
     assessment: StatementCovenantAssessment,
     results: StatementResult,
-    bindings: Sequence[Mapping[str, Any]] | None = None,
+    bindings: Sequence[CovenantCushionBinding] | None = None,
 ) -> list[CovenantCushionRow]:
     """Compute per-period EBITDA fractional cushions, dollar cushions, equity cures, and debt paydowns.
 
@@ -946,7 +1136,7 @@ def compute_covenant_cushions(
     results : StatementResult
         Evaluated statement results holding monetary numerator/denominator nodes
         referenced by ``bindings``.
-    bindings : Sequence[Mapping[str, Any]] | None, default None
+    bindings : Sequence[CovenantCushionBinding] | None, default None
         Optional list of ``{"covenant_id": str, "numerator_node": str | None,
         "denominator_node": str | None}`` bindings for dollar cushion and cure sizing.
         Covenants without a binding still receive ``ebitda_cushion_fraction`` when assessed.
@@ -965,7 +1155,7 @@ def compute_covenant_cushions(
     --------
     >>> from datetime import date
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import (
     ...     StatementCovenantSpec,
@@ -976,19 +1166,140 @@ def compute_covenant_cushions(
     >>> _ = b.periods("2025Q1..Q1", None)
     >>> _ = b.source_snapshot("snap")
     >>> _ = b.value("lev", [("2025Q1", 3.0)])
+    >>> _ = b.value("ebitda", [("2025Q1", 100.0)])
     >>> model = b.build()
     >>> cutoff = date(2024, 12, 31)
     >>> res = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1"],
     ...     observed_through=cutoff,
-    ...     bindings={"total_leverage": {"node": "lev", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "lev", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
     >>> rows = compute_covenant_cushions(assess_statement_covenants(engine, model, res, spec), res)
     >>> rows[0].ebitda_cushion_fraction
     0.25
+    """
+    ...
+
+def covenant_cushions_table(rows: Sequence[CovenantCushionRow]) -> ArrowTable:
+    """Export covenant cushion rows as an ``ArrowTable``.
+
+    Parameters
+    ----------
+    rows : Sequence[CovenantCushionRow]
+        Cushion rows returned by :func:`compute_covenant_cushions`.
+
+    Returns
+    -------
+    ArrowTable
+        Arrow table with ``period``, ``date``, ``covenant_id``, ``passed``,
+        ``actual_value``, ``threshold``, ``ebitda_cushion_fraction``, dollar
+        cushion, equity cure, debt paydown, and currency columns.
+
+    Raises
+    ------
+    ValueError
+        If the table cannot be constructed from ``rows``.
+
+    Examples
+    --------
+    >>> from datetime import date
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder
+    >>> from finstack_quant.statements_analytics import (
+    ...     StatementCovenantSpec,
+    ...     assess_statement_covenants,
+    ...     compute_covenant_cushions,
+    ...     covenant_cushions_table,
+    ... )
+    >>> b = ModelBuilder("borrower")
+    >>> _ = b.periods("2025Q1..Q1", None)
+    >>> _ = b.source_snapshot("snap")
+    >>> _ = b.value("lev", [("2025Q1", 3.0)])
+    >>> _ = b.value("ebitda", [("2025Q1", 100.0)])
+    >>> model = b.build()
+    >>> cutoff = date(2024, 12, 31)
+    >>> res = Evaluator().evaluate_with_market(model, MarketContext(), cutoff, cutoff)
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": t("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": t("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("negative"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
+    >>> spec = StatementCovenantSpec(
+    ...     scope="incurrence",
+    ...     covenant_ids=["max_total_leverage"],
+    ...     periods=["2025Q1"],
+    ...     observed_through=cutoff,
+    ...     bindings={
+    ...         "total_leverage": {"node": "lev", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
+    ... )
+    >>> rows = compute_covenant_cushions(assess_statement_covenants(engine, model, res, spec), res)
+    >>> covenant_cushions_table(rows).num_rows
+    1
     """
     ...

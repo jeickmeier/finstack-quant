@@ -1,0 +1,304 @@
+{
+  "$defs": {
+    "ConsequenceApplication": {
+      "additionalProperties": false,
+      "description": "Immutable dated record of a committed consequence application.",
+      "properties": {
+        "action_index": {
+          "description": "Zero-based position in `CovenantBreach::consequences`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date on which the consequence was committed."
+        },
+        "consequence": {
+          "$ref": "#/$defs/CovenantConsequence",
+          "description": "Consequence action executed."
+        },
+        "episode_id": {
+          "description": "Stable breach episode identifier.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "Target instrument or facility identifier.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConsequenceApplicationOutcome",
+          "description": "Recorded outcome (`Applied` for committed prefix entries)."
+        }
+      },
+      "required": [
+        "episode_id",
+        "action_index",
+        "instrument_id",
+        "applied_date",
+        "consequence",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplicationOutcome": {
+      "description": "Outcome of attempting one captured consequence action against a target.",
+      "oneOf": [
+        {
+          "const": "applied",
+          "description": "Action committed successfully to the target and episode history.",
+          "type": "string"
+        },
+        {
+          "const": "deferred_missing_input",
+          "description": "Target lacked required typed inputs; action remains outstanding.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Action failed against the target; action remains outstanding.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConsequenceFailure": {
+      "additionalProperties": false,
+      "description": "Details of the action that halted consequence execution.",
+      "properties": {
+        "action_index": {
+          "description": "Zero-based position of the failed action in `CovenantBreach::consequences`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "attempted_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date on which execution was attempted."
+        },
+        "consequence": {
+          "$ref": "#/$defs/CovenantConsequence",
+          "description": "Consequence action that failed or lacked typed inputs."
+        },
+        "episode_id": {
+          "description": "Stable breach episode identifier.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "Target instrument or facility identifier.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConsequenceApplicationOutcome",
+          "description": "Non-applied failure outcome (`DeferredMissingInput` or `Failed`)."
+        },
+        "reason": {
+          "description": "Non-blank diagnostic explanation.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "episode_id",
+        "action_index",
+        "instrument_id",
+        "attempted_date",
+        "consequence",
+        "outcome",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CovenantConsequence": {
+      "description": "Consequence of a covenant breach.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Event of default.",
+          "properties": {
+            "kind": {
+              "const": "default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interest rate margin increase in exact basis points.",
+          "properties": {
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bp_increase"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mandatory cash sweep of excess cash flow.",
+          "properties": {
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "sweep_fraction"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
+          "properties": {
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
+            }
+          },
+          "required": [
+            "kind",
+            "trap_fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/covenants/1/consequence_execution_report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Result of executing covenant breach consequences with partial-commit visibility.",
+  "examples": [
+    {
+      "committed": []
+    }
+  ],
+  "properties": {
+    "committed": {
+      "description": "Actions committed during this execution call, in execution order.",
+      "items": {
+        "$ref": "#/$defs/ConsequenceApplication"
+      },
+      "type": "array"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConsequenceFailure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Failure that stopped execution after `committed`, if any."
+    }
+  },
+  "required": [
+    "committed"
+  ],
+  "title": "ConsequenceExecutionReport",
+  "type": "object"
+}
