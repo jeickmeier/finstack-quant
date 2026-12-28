@@ -846,21 +846,32 @@ pub fn compute_covenant_cushions(
                             if debt_dec >= Decimal::ZERO && ebitda_dec > Decimal::ZERO {
                                 let cushion = ebitda.checked_sub(debt.checked_div_f64(thr)?)?;
                                 denominator_cushion_amount = Some(cushion);
-                                equity_cure_required = Some(cure_from_cushion(cushion)?);
+                                equity_cure_required = Some(if passed == Some(true) {
+                                    zero_money(ccy)
+                                } else {
+                                    cure_from_cushion(cushion)?
+                                });
                                 let raw_paydown = debt.checked_sub(ebitda.checked_mul_f64(thr)?)?;
-                                debt_paydown_required =
-                                    Some(if raw_paydown.amount_decimal() > Decimal::ZERO {
-                                        raw_paydown
-                                    } else {
+                                debt_paydown_required = Some(
+                                    if passed == Some(true)
+                                        || raw_paydown.amount_decimal() <= Decimal::ZERO
+                                    {
                                         zero_money(ccy)
-                                    });
+                                    } else {
+                                        raw_paydown
+                                    },
+                                );
                             } else if debt_dec < Decimal::ZERO && ebitda_dec > Decimal::ZERO {
                                 equity_cure_required = Some(zero_money(ccy));
                                 debt_paydown_required = Some(zero_money(ccy));
                             } else if debt_dec > Decimal::ZERO && ebitda_dec <= Decimal::ZERO {
                                 let cushion = ebitda.checked_sub(debt.checked_div_f64(thr)?)?;
                                 denominator_cushion_amount = Some(cushion);
-                                equity_cure_required = Some(cure_from_cushion(cushion)?);
+                                equity_cure_required = Some(if passed == Some(true) {
+                                    zero_money(ccy)
+                                } else {
+                                    cure_from_cushion(cushion)?
+                                });
                             }
                         } else if let (None, Some(ebitda), Some(pct)) =
                             (num_money, den_money, ebitda_cushion_fraction)
@@ -868,7 +879,11 @@ pub fn compute_covenant_cushions(
                         {
                             let cushion = ebitda.checked_mul_f64(pct)?;
                             denominator_cushion_amount = Some(cushion);
-                            equity_cure_required = Some(cure_from_cushion(cushion)?);
+                            equity_cure_required = Some(if passed == Some(true) {
+                                zero_money(ebitda.currency())
+                            } else {
+                                cure_from_cushion(cushion)?
+                            });
                         }
                     }
                     RatioCovenantKind::MinCoverage => {
@@ -876,7 +891,11 @@ pub fn compute_covenant_cushions(
                             if service.amount_decimal() > Decimal::ZERO {
                                 let cushion = ebitda.checked_sub(service.checked_mul_f64(thr)?)?;
                                 denominator_cushion_amount = Some(cushion);
-                                equity_cure_required = Some(cure_from_cushion(cushion)?);
+                                equity_cure_required = Some(if passed == Some(true) {
+                                    zero_money(ebitda.currency())
+                                } else {
+                                    cure_from_cushion(cushion)?
+                                });
                             }
                         } else if let (Some(ebitda), None, Some(pct)) =
                             (num_money, den_money, ebitda_cushion_fraction)
@@ -884,7 +903,11 @@ pub fn compute_covenant_cushions(
                         {
                             let cushion = ebitda.checked_mul_f64(pct)?;
                             denominator_cushion_amount = Some(cushion);
-                            equity_cure_required = Some(cure_from_cushion(cushion)?);
+                            equity_cure_required = Some(if passed == Some(true) {
+                                zero_money(ebitda.currency())
+                            } else {
+                                cure_from_cushion(cushion)?
+                            });
                         }
                     }
                 }

@@ -474,6 +474,29 @@ impl CovenantForecast {
                     "forecast thresholds and threshold_sources must match presence".into(),
                 ));
             }
+            if let (Some(v), Some(t)) = (&self.projected_values[i], &self.thresholds[i])
+                && !v.same_domain(t)
+            {
+                return Err(Error::Validation(
+                    "forecast projected_value and threshold domains do not match".into(),
+                ));
+            }
+            if self.headroom_overflow[i] == Some(HeadroomOverflow::AbsoluteAndRelative)
+                && (self.headroom_raw[i].is_some() || self.headroom[i].is_some())
+            {
+                return Err(Error::Validation(
+                    "absolute_and_relative headroom overflow must omit headroom and headroom_raw"
+                        .into(),
+                ));
+            }
+            if self.headroom_overflow[i] == Some(HeadroomOverflow::RelativeOnly)
+                && (self.headroom_raw[i].is_none() || self.headroom[i].is_some())
+            {
+                return Err(Error::Validation(
+                    "relative_only headroom overflow must retain headroom_raw and omit headroom"
+                        .into(),
+                ));
+            }
             if let Some(p) = self.breach_probability[i]
                 && (!p.is_finite() || !(0.0..=1.0).contains(&p))
             {
@@ -494,33 +517,92 @@ impl CovenantForecast {
                     "forecast breach_probability_stderr must be omitted when breach_probability is None".into(),
                 ));
             }
-            if matches!(
-                self.outcomes[i],
-                CovenantOutcome::Indeterminate
-                    | CovenantOutcome::Inactive
-                    | CovenantOutcome::Waived
-                    | CovenantOutcome::Untriggered
-                    | CovenantOutcome::Incomplete
-                    | CovenantOutcome::RequiresExternalAssessment
-            ) && self.breach_probability[i].is_some()
-            {
-                return Err(Error::Validation(
-                    "unassessed or indeterminate forecast date must omit breach_probability".into(),
-                ));
-            }
-            if self.indeterminate_reasons[i].is_some() && self.breach_probability[i].is_some() {
-                return Err(Error::Validation(
-                    "indeterminate forecast date must omit modeled breach_probability".into(),
-                ));
-            }
-            if self.outcomes[i] == CovenantOutcome::Incomplete
-                && self.missing_metrics[i]
-                    .as_deref()
-                    .is_none_or(|m| m.trim().is_empty())
-            {
-                return Err(Error::Validation(
-                    "incomplete forecast date requires non-blank missing_metric".into(),
-                ));
+            match self.outcomes[i] {
+                CovenantOutcome::Passed => {
+                    if self.projected_values[i].is_none()
+                        || self.thresholds[i].is_none()
+                        || self.indeterminate_reasons[i].is_some()
+                        || self.missing_metrics[i].is_some()
+                    {
+                        return Err(Error::Validation(
+                            "passed forecast date requires projected_value and threshold and must omit indeterminate_reason and missing_metric".into(),
+                        ));
+                    }
+                }
+                CovenantOutcome::Breached => {
+                    if self.thresholds[i].is_none() || self.missing_metrics[i].is_some() {
+                        return Err(Error::Validation(
+                            "breached forecast date requires threshold and must omit missing_metric"
+                                .into(),
+                        ));
+                    }
+                    if self.indeterminate_reasons[i].is_some() {
+                        if self.projected_values[i].is_some()
+                            || self.headroom[i].is_some()
+                            || self.headroom_raw[i].is_some()
+                            || self.headroom_overflow[i].is_some()
+                            || self.breach_probability[i].is_some()
+                        {
+                            return Err(Error::Validation(
+                                "indeterminate breach forecast date must omit projected_value, headroom, and breach_probability".into(),
+                            ));
+                        }
+                    } else if self.projected_values[i].is_none() {
+                        return Err(Error::Validation(
+                            "numeric breached forecast date requires projected_value".into(),
+                        ));
+                    }
+                }
+                CovenantOutcome::Indeterminate => {
+                    if self.indeterminate_reasons[i].is_none()
+                        || self.projected_values[i].is_some()
+                        || self.headroom[i].is_some()
+                        || self.headroom_raw[i].is_some()
+                        || self.headroom_overflow[i].is_some()
+                        || self.missing_metrics[i].is_some()
+                        || self.breach_probability[i].is_some()
+                    {
+                        return Err(Error::Validation(
+                            "indeterminate forecast date requires indeterminate_reason and must omit projected_value, headroom, missing_metric, and breach_probability".into(),
+                        ));
+                    }
+                }
+                CovenantOutcome::Incomplete => {
+                    let Some(missing) = self.missing_metrics[i].as_deref() else {
+                        return Err(Error::Validation(
+                            "incomplete forecast date requires missing_metric".into(),
+                        ));
+                    };
+                    if missing.trim().is_empty()
+                        || self.projected_values[i].is_some()
+                        || self.headroom[i].is_some()
+                        || self.headroom_raw[i].is_some()
+                        || self.headroom_overflow[i].is_some()
+                        || self.indeterminate_reasons[i].is_some()
+                        || self.breach_probability[i].is_some()
+                    {
+                        return Err(Error::Validation(
+                            "incomplete forecast date requires non-blank missing_metric and must omit numeric assessment fields and breach_probability".into(),
+                        ));
+                    }
+                }
+                CovenantOutcome::Inactive
+                | CovenantOutcome::Waived
+                | CovenantOutcome::Untriggered
+                | CovenantOutcome::RequiresExternalAssessment => {
+                    if self.projected_values[i].is_some()
+                        || self.headroom[i].is_some()
+                        || self.headroom_raw[i].is_some()
+                        || self.headroom_overflow[i].is_some()
+                        || self.indeterminate_reasons[i].is_some()
+                        || self.missing_metrics[i].is_some()
+                        || self.breach_probability[i].is_some()
+                    {
+                        return Err(Error::Validation(
+                            "unassessed forecast date must omit projected_value, headroom, indeterminate_reason, missing_metric, and breach_probability".into(),
+                        ));
+                    }
+                }
             }
         }
         if self.min_headroom_value.is_some_and(|v| !v.is_finite()) {

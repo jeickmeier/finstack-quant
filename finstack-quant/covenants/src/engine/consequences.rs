@@ -906,6 +906,22 @@ impl CovenantBreach {
                     self.episode_id, app.applied_date, self.breach_date
                 )));
             }
+            if idx > 0 && app.applied_date < self.consequence_applications[idx - 1].applied_date {
+                return Err(Error::Validation(format!(
+                    "breach '{}' consequence_applications[{idx}] date {} precedes prior application date {}",
+                    self.episode_id,
+                    app.applied_date,
+                    self.consequence_applications[idx - 1].applied_date
+                )));
+            }
+            if let Some(cure) = &self.cure
+                && app.applied_date > cure.cured_date
+            {
+                return Err(Error::Validation(format!(
+                    "breach '{}' consequence application date {} cannot follow cure date {}",
+                    self.episode_id, app.applied_date, cure.cured_date
+                )));
+            }
             if self
                 .cure_deadline()
                 .is_some_and(|deadline| app.applied_date <= deadline)
@@ -993,8 +1009,13 @@ pub(crate) fn make_episode_id(
     match (scope, action_id) {
         (CovenantScope::Maintenance, _) => format!("maintenance:{covenant_id}:{breach_date}"),
         (CovenantScope::Incurrence, Some(action)) => {
-            format!("incurrence:{covenant_id}:{action}:{breach_date}")
+            format!(
+                "incurrence:{}:{covenant_id}:{action}:{breach_date}",
+                covenant_id.len()
+            )
         }
-        (CovenantScope::Incurrence, None) => format!("incurrence:{covenant_id}:{breach_date}"),
+        (CovenantScope::Incurrence, None) => {
+            format!("incurrence:none:{covenant_id}:{breach_date}")
+        }
     }
 }

@@ -501,9 +501,11 @@ impl CovenantEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if the episode is missing, `applied_date` is
-    /// before breach or within the inclusive cure window, `instrument_id` changes
-    /// from an earlier application on the same episode, or order is violated.
+    /// Returns [`Error::Validation`] if the engine is invalid, the episode is
+    /// missing or already cured (for new applications), `applied_date` is before
+    /// breach, within the inclusive cure window, or precedes the history
+    /// watermark, `instrument_id` changes from an earlier application on the same
+    /// episode, or order is violated.
     pub fn record_applied_consequence(
         &mut self,
         episode_id: &str,
@@ -511,12 +513,14 @@ impl CovenantEngine {
         applied_date: Date,
         consequence: CovenantConsequence,
     ) -> Result<bool> {
+        self.validate()?;
         consequence.validate()?;
         if instrument_id.trim().is_empty() {
             return Err(Error::Validation(
                 "consequence application instrument_id must not be empty".into(),
             ));
         }
+        let watermark = self.history_watermark();
         let breach = self
             .breach_history
             .iter_mut()
@@ -549,6 +553,18 @@ impl CovenantEngine {
         let applied_len = breach.consequence_applications.len();
         match breach.consequences.get(applied_len) {
             Some(expected) if expected == &consequence => {
+                if breach.is_cured() {
+                    return Err(Error::Validation(format!(
+                        "breach '{episode_id}' is already cured and cannot record new consequences"
+                    )));
+                }
+                if let Some(wm) = watermark
+                    && applied_date < wm
+                {
+                    return Err(Error::Validation(format!(
+                        "cannot record consequence on {applied_date}: precedes history watermark {wm}"
+                    )));
+                }
                 breach
                     .consequence_applications
                     .push(ConsequenceApplication {
@@ -568,12 +584,28 @@ impl CovenantEngine {
             {
                 Ok(false)
             }
-            Some(_) => Err(Error::Validation(format!(
-                "consequence for breach '{episode_id}' must be recorded in contractual prefix order"
-            ))),
-            None => Err(Error::Validation(format!(
-                "all consequences for breach '{episode_id}' have already been recorded"
-            ))),
+            Some(_) => {
+                if breach.is_cured() {
+                    Err(Error::Validation(format!(
+                        "breach '{episode_id}' is already cured and cannot record new consequences"
+                    )))
+                } else {
+                    Err(Error::Validation(format!(
+                        "consequence for breach '{episode_id}' must be recorded in contractual prefix order"
+                    )))
+                }
+            }
+            None => {
+                if breach.is_cured() {
+                    Err(Error::Validation(format!(
+                        "breach '{episode_id}' is already cured and cannot record new consequences"
+                    )))
+                } else {
+                    Err(Error::Validation(format!(
+                        "all consequences for breach '{episode_id}' have already been recorded"
+                    )))
+                }
+            }
         }
     }
 
@@ -581,8 +613,9 @@ impl CovenantEngine {
     ///
     /// Resolves all `episode_ids` upfront, skips cured/pre-breach/in-cure-period
     /// episodes, orders independent episodes oldest-first with `episode_id`
-    /// tie-breaking, enforces single-target binding per episode and `conflict_policy`
-    /// before any mutation, and commits each action individually with a dated record.
+    /// tie-breaking, enforces single-target binding per episode, chronological
+    /// watermark (for pending actions), and `conflict_policy` before any mutation,
+    /// and commits each action individually with a dated record.
     ///
     /// # Arguments
     ///
@@ -594,8 +627,9 @@ impl CovenantEngine {
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if validation, target ID, episode lookup,
-    /// uniqueness, episode target consistency, or `RejectConflict` policy fails
-    /// before mutation begins. Target-level failures or missing typed inputs return
+    /// uniqueness, episode target consistency, history watermark (when pending
+    /// actions exist), or `RejectConflict` policy fails before mutation begins.
+    /// Target-level failures or missing typed inputs return
     /// `Ok(ConsequenceExecutionReport)` with all prior commits retained and `failure`
     /// populated.
     pub fn apply_consequences<T: ConsequenceTarget>(
@@ -644,6 +678,18 @@ impl CovenantEngine {
                     first.instrument_id
                 )));
             }
+        }
+        let has_pending = eligible_indices.iter().any(|(_, _, idx)| {
+            let breach = &self.breach_history[*idx];
+            breach.consequence_applications.len() < breach.consequences.len()
+        });
+        if has_pending
+            && let Some(watermark) = self.history_watermark()
+            && execution_date < watermark
+        {
+            return Err(Error::Validation(format!(
+                "cannot apply consequences on {execution_date}: precedes history watermark {watermark}"
+            )));
         }
         self.check_pending_conflicts(&eligible_indices, &target_id, conflict_policy)?;
 
@@ -1325,7 +1371,7 @@ impl CovenantEngine {
                     threshold: report.threshold,
                     threshold_source: report.threshold_source,
                     indeterminate_reason: report.indeterminate_reason,
-                    applied_rounding: report.applied_rounding,
+                    applied_rounding: spec.covenant.comparison_rounding,
                     cure_rule,
                     cure: None,
                     consequences: spec.covenant.consequences.clone(),
