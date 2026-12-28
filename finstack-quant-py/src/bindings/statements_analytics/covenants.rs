@@ -1,7 +1,6 @@
 //! Covenant evaluation and breach forecasting over evaluated statement results.
 
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::covenants::{PyCovenantEngine, PyCovenantForecastConfig, PyFutureBreach};
 use crate::bindings::macros::{
     plot_accessor, py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods,
@@ -22,8 +21,16 @@ use pyo3::prelude::*;
 )]
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantSpec")]
 #[derive(Clone)]
-struct PyStatementCovenantSpec {
-    inner: finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
+pub(crate) struct PyStatementCovenantSpec {
+    pub(crate) inner: finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
+}
+
+impl PyStatementCovenantSpec {
+    pub(crate) fn from_inner(
+        inner: finstack_quant_statements_analytics::analysis::StatementCovenantSpec,
+    ) -> Self {
+        Self { inner }
+    }
 }
 
 serde_repr!(PyStatementCovenantSpec, "StatementCovenantSpec");
@@ -39,7 +46,7 @@ impl PyStatementCovenantSpec {
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner =
             crate::bindings::json_bridge::fields_from_py(py, fields, "StatementCovenantSpec")?;
-        Ok(Self { inner })
+        Ok(Self::from_inner(inner))
     }
 }
 
@@ -79,8 +86,16 @@ wire_methods!(
 )]
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantAssessment")]
 #[derive(Clone)]
-struct PyStatementCovenantAssessment {
-    inner: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
+pub(crate) struct PyStatementCovenantAssessment {
+    pub(crate) inner: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
+}
+
+impl PyStatementCovenantAssessment {
+    pub(crate) fn from_inner(
+        inner: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment,
+    ) -> Self {
+        Self { inner }
+    }
 }
 
 serde_repr!(PyStatementCovenantAssessment, "StatementCovenantAssessment");
@@ -100,17 +115,11 @@ serde_getters!(
         }
 );
 
-impl PyStatementCovenantAssessment {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
-
 tabular_methods!(
     PyStatementCovenantAssessment,
     "StatementCovenantAssessment",
-    module = "finstack_quant.statements_analytics._covenants"
+    module = "finstack_quant.statements_analytics._covenants",
+    table = to_table
 );
 
 plot_accessor!(
@@ -134,8 +143,16 @@ wire_methods!(
 )]
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "StatementCovenantForecast")]
 #[derive(Clone)]
-struct PyStatementCovenantForecast {
-    inner: finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
+pub(crate) struct PyStatementCovenantForecast {
+    pub(crate) inner: finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
+}
+
+impl PyStatementCovenantForecast {
+    pub(crate) fn from_inner(
+        inner: finstack_quant_statements_analytics::analysis::StatementCovenantForecast,
+    ) -> Self {
+        Self { inner }
+    }
 }
 
 serde_repr!(PyStatementCovenantForecast, "StatementCovenantForecast");
@@ -147,9 +164,10 @@ wire_methods!(
 );
 
 py_getters!(PyStatementCovenantForecast("StatementCovenantForecast", module = "finstack_quant.statements_analytics._covenants") |s| {
-    assessment -> PyStatementCovenantAssessment = PyStatementCovenantAssessment {
-        inner: s.inner.assessment.clone(),
-    };
+    config -> PyCovenantForecastConfig =
+        PyCovenantForecastConfig::from_inner(s.inner.config.clone());
+    assessment -> PyStatementCovenantAssessment =
+        PyStatementCovenantAssessment::from_inner(s.inner.assessment.clone());
     breaches -> Vec<PyFutureBreach> = s
         .inner
         .breaches
@@ -160,21 +178,25 @@ py_getters!(PyStatementCovenantForecast("StatementCovenantForecast", module = "f
 });
 
 py_py_getters!(PyStatementCovenantForecast("StatementCovenantForecast", module = "finstack_quant.statements_analytics._covenants") |s, py, 'py| {
-    reference_date -> PyResult<Bound<'py, PyAny>> =
-        crate::bindings::date_utils::date_to_py(py, s.inner.reference_date);
+    reference_date -> PyResult<Option<Bound<'py, PyAny>>> =
+        crate::bindings::date_utils::opt_date_to_py(py, s.inner.reference_date);
 });
 
-impl PyStatementCovenantForecast {
-    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
-        let table = self.inner.to_table().map_err(crate::errors::core_to_py)?;
-        PyArrowTable::from_envelope(&table)
-    }
-}
+serde_getters!(
+    PyStatementCovenantForecast(
+        "StatementCovenantForecast",
+        module = "finstack_quant.statements_analytics._covenants"
+    ) | s
+        | {
+            sampling_meta = &s.inner.sampling_meta;
+        }
+);
 
 tabular_methods!(
     PyStatementCovenantForecast,
     "StatementCovenantForecast",
-    module = "finstack_quant.statements_analytics._covenants"
+    module = "finstack_quant.statements_analytics._covenants",
+    table = to_table
 );
 
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "assess_statement_covenants")]
@@ -198,7 +220,7 @@ fn assess_statement_covenants(
             )
         })
         .map_err(core_to_py)?;
-    Ok(PyStatementCovenantAssessment { inner })
+    Ok(PyStatementCovenantAssessment::from_inner(inner))
 }
 
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "forecast_statement_covenants")]
@@ -224,7 +246,7 @@ fn forecast_statement_covenants(
             )
         })
         .map_err(core_to_py)?;
-    Ok(PyStatementCovenantForecast { inner })
+    Ok(PyStatementCovenantForecast::from_inner(inner))
 }
 
 #[pyclass(
@@ -235,8 +257,14 @@ fn forecast_statement_covenants(
 )]
 #[doc = pydoc!("finstack_quant.statements_analytics._covenants", "CovenantCushionRow")]
 #[derive(Clone)]
-struct PyCovenantCushionRow {
-    inner: CovenantCushionRow,
+pub(crate) struct PyCovenantCushionRow {
+    pub(crate) inner: CovenantCushionRow,
+}
+
+impl PyCovenantCushionRow {
+    pub(crate) fn from_inner(inner: CovenantCushionRow) -> Self {
+        Self { inner }
+    }
 }
 
 serde_repr!(PyCovenantCushionRow, "CovenantCushionRow");
@@ -288,8 +316,19 @@ fn compute_covenant_cushions(
         .map_err(core_to_py)?;
     Ok(rows
         .into_iter()
-        .map(|inner| PyCovenantCushionRow { inner })
+        .map(PyCovenantCushionRow::from_inner)
         .collect())
+}
+
+#[doc = pydoc!("finstack_quant.statements_analytics._covenants", "covenant_cushions_table")]
+#[pyfunction]
+#[pyo3(text_signature = "(rows)")]
+fn covenant_cushions_table(
+    rows: Vec<PyRef<'_, PyCovenantCushionRow>>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let raw: Vec<CovenantCushionRow> = rows.iter().map(|row| row.inner.clone()).collect();
+    let table = CovenantCushionRow::to_table(&raw).map_err(core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
 }
 
 /// Register the statement covenant functions.
@@ -301,5 +340,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(assess_statement_covenants, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(forecast_statement_covenants, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(compute_covenant_cushions, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(covenant_cushions_table, m)?)?;
     Ok(())
 }

@@ -4,10 +4,20 @@ Examples:
 --------
 >>> import pandas as pd
 >>> from matplotlib.figure import Figure
->>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, forecast_covenant
->>> terms = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage"), "debt")
->>> series = pd.DataFrame({"debt": [4.2, 4.8]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
->>> forecast = forecast_covenant(terms, series)
+>>> from finstack_quant.covenants import (
+...     Covenant,
+...     CovenantForecastConfig,
+...     CovenantSpec,
+...     CovenantType,
+...     forecast_covenant,
+... )
+>>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage", "maintenance", "3M", True, 30)
+>>> terms = CovenantSpec.with_metric(cov, "debt").with_denominator_metric("ebitda")
+>>> series = pd.DataFrame(
+...     {"debt": [4.2, 4.8], "ebitda": [100.0, 100.0]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"])
+... )
+>>> cfg = CovenantForecastConfig.deterministic("maintenance")
+>>> forecast = forecast_covenant(terms, series, cfg)
 >>> ax = Figure().subplots()
 >>> forecast.plot.headroom(ax=ax) is ax
 True
@@ -16,7 +26,7 @@ True
 from __future__ import annotations
 
 from math import nan
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, SupportsFloat
 
 from ._accessor import _ObjectPlots
 from ._style import _MUTED, _axes, _closing_dates, _legend, _percent, _period_ticks
@@ -29,6 +39,18 @@ if TYPE_CHECKING:
     from finstack_quant.covenants import CovenantForecast
     from finstack_quant.statements import MonteCarloBreachResult
     from finstack_quant.statements_analytics import StatementCovenantAssessment
+
+
+def _to_float(value: object) -> float:
+    """Convert a ``CovenantValue`` (``Money | Decimal | float | int | None``) to ``float``."""
+    if value is None:
+        return nan
+    amount = getattr(value, "amount", None)
+    if amount is not None:
+        return float(amount)
+    if isinstance(value, SupportsFloat):
+        return float(value)
+    raise TypeError(f"Expected numeric covenant value or Money, got {type(value).__name__}")
 
 
 def _headroom(
@@ -64,10 +86,20 @@ class CovenantForecastPlots(_ObjectPlots):
     --------
     >>> import pandas as pd
     >>> from matplotlib.figure import Figure
-    >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, forecast_covenant
-    >>> terms = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage"), "ratio")
-    >>> frame = pd.DataFrame({"ratio": [4.0, 4.8]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
-    >>> forecast = forecast_covenant(terms, frame)
+    >>> from finstack_quant.covenants import (
+    ...     Covenant,
+    ...     CovenantForecastConfig,
+    ...     CovenantSpec,
+    ...     CovenantType,
+    ...     forecast_covenant,
+    ... )
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage", "maintenance", "3M", True, 30)
+    >>> terms = CovenantSpec.with_metric(cov, "ratio").with_denominator_metric("ebitda")
+    >>> frame = pd.DataFrame(
+    ...     {"ratio": [4.0, 4.8], "ebitda": [100.0, 100.0]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"])
+    ... )
+    >>> cfg = CovenantForecastConfig.deterministic("maintenance")
+    >>> forecast = forecast_covenant(terms, frame, cfg)
     >>> ax = forecast.plot(ax=Figure().subplots())
     >>> ax.lines[1].get_ydata().tolist()
     [4.5, 4.5]
@@ -105,12 +137,13 @@ class CovenantForecastPlots(_ObjectPlots):
         forecast = self._obj
         if all(v is None for v in forecast.projected_values):
             raise ValueError(f"No active projected observations for {forecast.covenant_id!r}.")
-        values = [nan if v is None else v for v in forecast.projected_values]
+        values = [_to_float(v) for v in forecast.projected_values]
+        limits = [_to_float(t) for t in forecast.thresholds]
         dates = np.asarray(forecast.test_dates, dtype="datetime64[D]")
         ax = _axes(ax, title="Covenant test", xlabel="Test date", ylabel="Metric value")
         ax.plot(dates, values, marker="o", label=forecast.covenant_id)
-        bound = forecast.comparator.replace("_", " ")
-        ax.step(dates, forecast.thresholds, where="post", marker="_", linestyle="--", label=f"Limit · {bound}")
+        limit_label = "Limit" if forecast.comparator is None else f"Limit · {forecast.comparator.replace('_', ' ')}"
+        ax.step(dates, limits, where="post", marker="_", linestyle="--", label=limit_label)
         _closing_dates(ax, dates)
         _legend(ax)
         return ax
@@ -143,10 +176,20 @@ class CovenantForecastPlots(_ObjectPlots):
         --------
         >>> import pandas as pd
         >>> from matplotlib.figure import Figure
-        >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, forecast_covenant
-        >>> terms = CovenantSpec(Covenant(CovenantType.min_interest_coverage(3.0), "ICR"), "ratio")
-        >>> frame = pd.DataFrame({"ratio": [3.5, 2.5]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
-        >>> ax = forecast_covenant(terms, frame).plot.headroom(ax=Figure().subplots())
+        >>> from finstack_quant.covenants import (
+        ...     Covenant,
+        ...     CovenantForecastConfig,
+        ...     CovenantSpec,
+        ...     CovenantType,
+        ...     forecast_covenant,
+        ... )
+        >>> cov = Covenant(CovenantType.min_interest_coverage(3.0), "ICR", "maintenance", "3M", True, 30)
+        >>> terms = CovenantSpec.with_metric(cov, "ratio").with_denominator_metric("interest")
+        >>> frame = pd.DataFrame(
+        ...     {"ratio": [3.5, 2.5], "interest": [10.0, 10.0]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"])
+        ... )
+        >>> cfg = CovenantForecastConfig.deterministic("maintenance")
+        >>> ax = forecast_covenant(terms, frame, cfg).plot.headroom(ax=Figure().subplots())
         >>> ax.lines[0].get_ydata().tolist()
         [0.5, -0.5]
         """
@@ -154,7 +197,8 @@ class CovenantForecastPlots(_ObjectPlots):
 
         forecast = self._obj
         dates = np.asarray(forecast.test_dates, dtype="datetime64[D]")
-        return _headroom(forecast.covenant_id, dates, np.asarray(forecast.headroom_raw, dtype=float), ax)
+        raw = [_to_float(v) for v in forecast.headroom_raw]
+        return _headroom(forecast.covenant_id, dates, np.asarray(raw, dtype=float), ax)
 
     def breach_probability(self, *, ax: Axes | None = None) -> Axes:
         """Show the probability of a breach at each active test date.
@@ -186,10 +230,20 @@ class CovenantForecastPlots(_ObjectPlots):
         --------
         >>> import pandas as pd
         >>> from matplotlib.figure import Figure
-        >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, forecast_covenant
-        >>> terms = CovenantSpec(Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage"), "ratio")
-        >>> frame = pd.DataFrame({"ratio": [4.0, 4.8]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"]))
-        >>> ax = forecast_covenant(terms, frame).plot.breach_probability(ax=Figure().subplots())
+        >>> from finstack_quant.covenants import (
+        ...     Covenant,
+        ...     CovenantForecastConfig,
+        ...     CovenantSpec,
+        ...     CovenantType,
+        ...     forecast_covenant,
+        ... )
+        >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "Leverage", "maintenance", "3M", True, 30)
+        >>> terms = CovenantSpec.with_metric(cov, "ratio").with_denominator_metric("ebitda")
+        >>> frame = pd.DataFrame(
+        ...     {"ratio": [4.0, 4.8], "ebitda": [100.0, 100.0]}, index=pd.to_datetime(["2026-03-31", "2026-06-30"])
+        ... )
+        >>> cfg = CovenantForecastConfig.deterministic("maintenance")
+        >>> ax = forecast_covenant(terms, frame, cfg).plot.breach_probability(ax=Figure().subplots())
         >>> ax.lines[0].get_ydata().tolist()
         [0.0, 1.0]
         """
@@ -198,7 +252,7 @@ class CovenantForecastPlots(_ObjectPlots):
         forecast = self._obj
         dates = np.asarray(forecast.test_dates, dtype="datetime64[D]")
         values = [
-            p if v is not None or p > 0 else nan
+            nan if p is None else (p if v is not None or p > 0 else nan)
             for v, p in zip(forecast.projected_values, forecast.breach_probability, strict=True)
         ]
         if not np.isfinite(values).any():
@@ -206,8 +260,9 @@ class CovenantForecastPlots(_ObjectPlots):
         errors = forecast.breach_probability_stderr
         ax = _axes(ax, title="Breach probability", xlabel="Test date", ylabel="Probability")
         (line,) = ax.plot(dates, values, marker="o", label=forecast.covenant_id)
-        if any(errors):
-            ax.errorbar(dates, values, yerr=errors, fmt="none", capsize=3, color=line.get_color(), label="±1 SE")
+        if any(e is not None and e > 0 for e in errors):
+            yerr = [0.0 if e is None else e for e in errors]
+            ax.errorbar(dates, values, yerr=yerr, fmt="none", capsize=3, color=line.get_color(), label="±1 SE")
         _closing_dates(ax, dates)
         return _probability_axis(ax)
 
@@ -221,20 +276,54 @@ class StatementCovenantAssessmentPlots(_ObjectPlots):
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
     >>> from finstack_quant.statements import Evaluator, ModelBuilder
     >>> from finstack_quant.statements_analytics import StatementCovenantSpec, assess_statement_covenants
     >>> builder = ModelBuilder("borrower").periods("2025Q1..Q2", None).source_snapshot("approved-forecast")
-    >>> model = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)]).build()
+    >>> builder = builder.value("ratio", [("2025Q1", 3.0), ("2025Q2", 5.0)])
+    >>> model = builder.value("ebitda", [("2025Q1", 100.0), ("2025Q2", 100.0)]).build()
     >>> results = Evaluator().evaluate_with_market(model, MarketContext(), "2024-12-31", "2024-12-31")
     >>> spec = StatementCovenantSpec(
     ...     scope="incurrence",
     ...     covenant_ids=["max_total_leverage"],
     ...     periods=["2025Q1", "2025Q2"],
     ...     observed_through="2024-12-31",
-    ...     bindings={"total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}}},
+    ...     bindings={
+    ...         "total_leverage": {"node": "ratio", "unit": {"kind": "ratio"}},
+    ...         "ebitda": {"node": "ebitda", "unit": {"kind": "ratio"}},
+    ...     },
     ... )
-    >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(4.0, 2.5))
+    >>> terms = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "incurrence",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": None,
+    ...     "consequences": [],
+    ... }
+    >>> policy = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": terms("max_total_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": terms("max_senior_leverage"),
+    ...         "threshold": 2.5,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": terms("negative"), "description": "No liens"},
+    ...     conflict_policy=policy,
+    ... )
+    >>> engine = CovenantEngine.from_template(tmpl)
     >>> assessment = assess_statement_covenants(engine, model, results, spec)
     >>> assessment.plot(ax=Figure().subplots()).lines[0].get_ydata().tolist()
     [1.0, -1.0]

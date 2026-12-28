@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationCapFloor, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardRateAgreement, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationCapFloor, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, YoYInflationSwap } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -4723,6 +4723,14 @@ export type BetaSource = "fitted" | "elected" | "folded" | "unit_proxy" | "suppl
  */
 export type ForecastBootstrapMode = "growth" | "diff";
 /**
+ * Direction of inequality for numeric covenants.
+ */
+export type BoundKind = "at_most" | "at_least";
+/**
+ * Reason a forecast entry appears in `BatchCovenantForecast::breaches`.
+ */
+export type BreachInclusionReason = "base_case_breach" | "probability_alert";
+/**
  * How bucket factor means are weighted across issuers in the bucket.
  *
  * DTS (duration-times-spread) is the desk-standard credit-factor weight
@@ -4857,6 +4865,74 @@ export type CheckOutcome = "pass" | "fail" | "incomplete" | "unevaluated";
  */
 export type FormulaCheckMode = "predicate" | "residual";
 /**
+ * Consequence of a covenant breach.
+ */
+export type CovenantConsequence =
+  | {
+      kind: "default";
+    }
+  | {
+      /**
+       * Exact non-negative increase in basis points (for example `"200"` or `"12.5"`).
+       */
+      bp_increase: DecimalWire;
+      kind: "rate_increase";
+    }
+  | {
+      kind: "cash_sweep";
+      /**
+       * Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`.
+       */
+      sweep_fraction: DecimalWire;
+    }
+  | {
+      kind: "block_distributions";
+    }
+  | {
+      /**
+       * Non-blank description of the collateral requirement.
+       */
+      description: string;
+      kind: "require_collateral";
+    }
+  | {
+      kind: "accelerate_maturity";
+      /**
+       * New accelerated maturity date; must be `>= execution_date` and earlier than current maturity.
+       */
+      new_maturity: DateWire;
+    }
+  | {
+      kind: "draw_stop";
+    }
+  | {
+      kind: "cash_trap";
+      /**
+       * Optional reserve account ID in a waterfall; falls back to retained cash when omitted.
+       */
+      reserve_id?: string | null;
+      /**
+       * Explicit exact fraction of distributable cash to trap, in `(0, 1]`.
+       */
+      trap_fraction: DecimalWire;
+    };
+/**
+ * Outcome of attempting one captured consequence action against a target.
+ */
+export type ConsequenceApplicationOutcome = "applied" | "deferred_missing_input" | "failed";
+/**
+ * Resolution rule when multiple active episodes emit `AccelerateMaturity`.
+ */
+export type MaturityConflictRule = "earliest_date" | "reject_conflict";
+/**
+ * Resolution rule when multiple active episodes emit `CashSweep` or `CashTrap`.
+ */
+export type SweepConflictRule = "max_fraction" | "reject_conflict";
+/**
+ * Resolution rule when multiple active episodes emit `RateIncrease`.
+ */
+export type RateConflictRule = "cumulative" | "max_rate" | "reject_conflict";
+/**
  * Estimator for issuer residuals and standalone factor variances.
  *
  * Sample variance divides the sum of squared, demeaned changes by n−1.
@@ -4894,210 +4970,230 @@ export type CovarianceStrategy =
   | "full_sample_repaired"
   | "ledoit_wolf";
 /**
- * Consequence of covenant breach
- */
-export type CovenantConsequence =
-  | "default"
-  | {
-      rate_increase: {
-        /**
-         * Increase in basis points
-         */
-        bp_increase: number;
-      };
-    }
-  | {
-      cash_sweep: {
-        /**
-         * Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
-         */
-        sweep_fraction: number;
-      };
-    }
-  | "block_distributions"
-  | {
-      require_collateral: {
-        /**
-         * Description of collateral requirement
-         */
-        description: string;
-      };
-    }
-  | {
-      accelerate_maturity: {
-        /**
-         * New accelerated maturity date
-         */
-        new_maturity: DateWire;
-      };
-    }
-  | "draw_stop"
-  | {
-      cash_trap: {
-        /**
-         * Optional reserve account id in a waterfall; falls back to retained cash when omitted.
-         */
-        reserve_id?: string | null;
-        /**
-         * Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
-         */
-        trap_fraction?: number;
-      };
-    };
-/**
- * Type of financial or operational covenant
+ * Type of financial, monetary, basket, custom, or qualitative covenant.
  */
 export type CovenantType =
   | {
-      max_debt_to_ebitda: {
-        /**
-         * Maximum allowed ratio
-         */
-        threshold: number;
-      };
+      kind: "max_debt_to_ebitda";
+      /**
+       * Maximum allowed ratio in turns.
+       */
+      threshold: number;
     }
   | {
-      min_interest_coverage: {
-        /**
-         * Minimum required ratio
-         */
-        threshold: number;
-      };
+      kind: "min_interest_coverage";
+      /**
+       * Minimum required ratio in turns.
+       */
+      threshold: number;
     }
   | {
-      min_fixed_charge_coverage: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
+      kind: "min_fixed_charge_coverage";
+      /**
+       * Minimum required coverage in turns.
+       */
+      threshold: number;
     }
   | {
-      max_total_leverage: {
-        /**
-         * Maximum allowed leverage
-         */
-        threshold: number;
-      };
+      kind: "max_total_leverage";
+      /**
+       * Maximum allowed leverage in turns.
+       */
+      threshold: number;
     }
   | {
-      max_senior_leverage: {
-        /**
-         * Maximum allowed senior leverage
-         */
-        threshold: number;
-      };
+      kind: "max_senior_leverage";
+      /**
+       * Maximum allowed senior leverage in turns.
+       */
+      threshold: number;
     }
   | {
-      min_asset_coverage: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
+      kind: "min_asset_coverage";
+      /**
+       * Minimum required coverage in turns.
+       */
+      threshold: number;
     }
   | {
-      negative: {
-        /**
-         * Description of restriction
-         */
-        restriction: string;
-      };
+      kind: "negative";
+      /**
+       * Non-blank description of the restriction.
+       */
+      restriction: string;
     }
   | {
-      affirmative: {
-        /**
-         * Description of requirement
-         */
-        requirement: string;
-      };
+      kind: "affirmative";
+      /**
+       * Non-blank description of the requirement.
+       */
+      requirement: string;
     }
   | {
-      custom: {
-        /**
-         * Name of metric to test
-         */
-        metric: string;
-        /**
-         * Threshold test (min or max)
-         */
-        test: ThresholdTest;
-      };
+      kind: "custom";
+      /**
+       * Non-blank name of the custom metric.
+       */
+      metric: string;
+      /**
+       * Threshold test (maximum or minimum).
+       */
+      test: ThresholdTest;
     }
   | {
-      basket: {
-        /**
-         * Maximum allowed utilization of the basket
-         */
-        limit: number;
-        /**
-         * Basket identifier/metric name
-         */
-        name: string;
-      };
+      kind: "basket";
+      /**
+       * Maximum allowed utilization (exact `Decimal`/`Money` or finite non-negative scalar).
+       */
+      limit: CovenantValue;
+      /**
+       * Non-blank basket identifier.
+       */
+      name: string;
     }
   | {
-      min_dscr: {
-        /**
-         * Minimum required coverage
-         */
-        threshold: number;
-      };
+      kind: "min_dscr";
+      /**
+       * Minimum required coverage in turns.
+       */
+      threshold: number;
     }
   | {
-      max_net_debt_to_ebitda: {
-        /**
-         * Maximum allowed ratio
-         */
-        threshold: number;
-      };
+      kind: "max_net_debt_to_ebitda";
+      /**
+       * Maximum allowed ratio in turns.
+       */
+      threshold: number;
     }
   | {
-      max_capex: {
-        /**
-         * Maximum allowed capex amount
-         */
-        threshold: number;
-      };
+      kind: "max_capex";
+      /**
+       * Maximum allowed capex amount (`Money` or `Decimal`).
+       */
+      threshold: CovenantValue;
     }
   | {
-      min_liquidity: {
-        /**
-         * Minimum required liquidity
-         */
-        threshold: number;
-      };
+      kind: "min_liquidity";
+      /**
+       * Minimum required liquidity (`Money` or `Decimal`).
+       */
+      threshold: CovenantValue;
     }
   | {
-      max_ltv: {
-        /**
-         * Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
-         */
-        threshold: number;
-      };
+      kind: "max_ltv";
+      /**
+       * Maximum allowed LTV ratio (decimal fraction).
+       */
+      threshold: number;
     }
   | {
-      min_debt_yield: {
-        /**
-         * Minimum required debt yield (decimal, e.g. `0.09` for 9%)
-         */
-        threshold: number;
-      };
+      kind: "min_debt_yield";
+      /**
+       * Minimum required debt yield (decimal fraction).
+       */
+      threshold: number;
     };
 /**
- * Threshold test type (maximum or minimum bound)
+ * Threshold test direction and typed bound.
  */
 export type ThresholdTest =
   | {
-      maximum: number;
+      kind: "maximum";
+      value: CovenantValue;
     }
   | {
-      minimum: number;
+      kind: "minimum";
+      value: CovenantValue;
     };
+/**
+ * Typed value carried by covenant thresholds, observations, and headroom.
+ *
+ * The three wire representations are disjoint JSON tokens:
+ * - `Money`: JSON object `{"amount": "<decimal>", "currency": "<ISO>"}`
+ * - `Decimal`: JSON string `"<decimal>"` (exact via [`finstack_quant_core::wire::DecimalWire`])
+ * - `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)
+ */
+export type CovenantValue = Money | DecimalWire | number;
+/**
+ * Policy electing how invalid ratio domains are reported.
+ */
+export type IndeterminatePolicy = "indeterminate" | "contractual_breach";
 /**
  * Whether a covenant is tested periodically or only upon an action.
  */
 export type CovenantScope = "maintenance" | "incurrence";
+/**
+ * Basis under which a breach episode was cured.
+ */
+export type CureBasis = "numerical_recovery" | "documented_cure";
+/**
+ * Cure rule captured immutably when a breach episode opens.
+ */
+export type CureRule =
+  | {
+      kind: "no_cure_period";
+    }
+  | {
+      /**
+       * Captured non-negative cure period in calendar days.
+       */
+      cure_period_days: number;
+      /**
+       * Inclusive last date on which numerical recovery cures the episode.
+       */
+      deadline: DateWire;
+      kind: "numerical_recovery";
+    };
+/**
+ * Reason a built-in ratio covenant could not be meaningfully assessed.
+ */
+export type IndeterminateReason =
+  "non_positive_denominator" | "negative_gross_leverage" | "negative_gross_leverage_and_non_positive_denominator";
+/**
+ * Source that produced the effective covenant threshold on a test date.
+ */
+export type ThresholdSource = "static" | "schedule" | "amendment";
+/**
+ * Explicit covenant forecast mode (no hidden default mode or seed).
+ */
+export type ForecastMode =
+  | {
+      kind: "deterministic";
+    }
+  | {
+      kind: "analytic";
+      /**
+       * Explicit horizon anchor date (must be on or before all test dates).
+       */
+      reference_date: DateWire;
+      /**
+       * Finite non-negative annualized log-volatility on the ACT/365.25 basis.
+       */
+      volatility: number;
+    }
+  | {
+      /**
+       * Simulate `(Z, -Z)` antithetic pairs treated as single sampling units.
+       */
+      antithetic: boolean;
+      kind: "monte_carlo";
+      /**
+       * Exact path count (`>= 2` plain, or even `>= 4` with `antithetic == true`).
+       */
+      num_paths: number;
+      /**
+       * Explicit horizon anchor date (must be on or before all test dates).
+       */
+      reference_date: DateWire;
+      /**
+       * Explicit RNG seed (encoded as a decimal string on JSON wire).
+       */
+      seed: SeedWire;
+      /**
+       * Finite non-negative annualized log-volatility on the ACT/365.25 basis.
+       */
+      volatility: number;
+    };
 /**
  * Comparable units of an elected statement observation bound to a covenant metric.
  */
@@ -5113,13 +5209,31 @@ export type CovenantStatementUnit =
       kind: "money";
     };
 /**
+ * Outcome of evaluating one covenant test on one date.
+ *
+ * Only `Passed` and `Breached` represent a contractual pass/fail result.
+ */
+export type CovenantOutcome =
+  | "passed"
+  | "breached"
+  | "indeterminate"
+  | "inactive"
+  | "waived"
+  | "untriggered"
+  | "incomplete"
+  | "requires_external_assessment";
+/**
+ * Arithmetic overflow encountered when computing headroom measures.
+ */
+export type HeadroomOverflow = "absolute_and_relative" | "relative_only";
+/**
  * Piecewise-constant threshold schedule for covenants.
  *
- * Entries are stored sorted by date ascending. The effective threshold for a
- * test date is the last entry with date <= test_date. If no entry applies,
+ * Entries are stored sorted by date ascending and must all share the same
+ * [`CovenantValue`] domain and currency. If no entry applies on a test date,
  * [`ThresholdSchedule::threshold_for`] returns `None`.
  */
-export type ThresholdSchedule = [DateWire, number][];
+export type ThresholdSchedule = [DateWire, CovenantValue][];
 /**
  * A single level in the credit factor hierarchy.
  *
@@ -6123,6 +6237,10 @@ export type ForecastTrendMethod = "linear" | "exponential" | "moving_average";
  */
 export type SeasonalMode = "additive" | "multiplicative";
 export type Interpolation = "linear" | "constant_intervals";
+/**
+ * Discloses whether a Monte Carlo estimate hit an endpoint (zero SE conveys no certainty).
+ */
+export type SamplingEndpointFlag = "interior" | "zero_hit" | "all_hit";
 /**
  * Canonical family-typed identifier for an addressable entry in
  * [`MarketContext`](crate::market_data::context::MarketContext).
@@ -13596,186 +13714,4 @@ export interface XccySwapLeg {
    * Pay/receive direction for this leg.
    */
   side: PayReceive;
-}
-/**
- * Zero-coupon Inflation Swap instrument.
- *
- * Represents a zero-coupon inflation swap where one party pays a fixed real rate
- * and the other receives the cumulative inflation over the swap's life. At maturity:
- *
- * ```text
- * Inflation leg = Notional × [CPI(T_mat - Lag) / CPI(T_start - Lag) - 1]
- * Fixed leg     = Notional × [(1 + fixed_rate)^τ - 1]
- * ```
- *
- * # Market Conventions
- *
- * - **Lag**: Standard 3-month lag for US CPI/EUR HICP; 2-month for UK RPI
- * - **Day Count**: Standard fixed legs compound annually with 1/1 accrual per period
- * - **Business Day**: Payment dates adjusted per calendar; index observation typically unadjusted
- *
- * # Validation
- *
- * Call [`validate()`](Self::validate) to check structural invariants before pricing.
- */
-export interface InflationSwap {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Explicit Base CPI (reference index level at start with lag applied).
-   * If not provided, it will be looked up/calculated from start date.
-   */
-  base_cpi?: number | null;
-  /**
-   * Business day convention for payment date adjustment.
-   * Defaults to `Following` if not specified.
-   */
-  business_day_convention?: BusinessDayConvention;
-  /**
-   * Holiday calendar identifier for payment date adjustment.
-   * If not specified, payment dates are used unadjusted.
-   */
-  calendar_id?: Id | null;
-  /**
-   * Day count for accrual calculation (fixed leg compounding)
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier (quote currency)
-   */
-  discount_curve_id: Id;
-  /**
-   * Fixed real rate (as decimal)
-   */
-  fixed_rate: DecimalWire;
-  /**
-   * Unique instrument identifier
-   */
-  id: Id;
-  /**
-   * Inflation index identifier (e.g., US-CPI-U)
-   */
-  inflation_index_id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Explicit contractual monthly reference-index interpolation; no source default is used.
-   */
-  interpolation?: SeriesInterpolation | null;
-  /**
-   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
-   */
-  lag?: InflationLag | null;
-  /**
-   * Maturity date
-   */
-  maturity: DateWire;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional in quote currency
-   */
-  notional: Money;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Trade side
-   */
-  side: PayReceive;
-  /**
-   * Start date of indexation
-   */
-  start_date: DateWire;
-}
-/**
- * Year-on-year (YoY) Inflation Swap instrument.
- *
- * Pays periodic inflation rates (CPI ratios over each period) versus a fixed rate.
- */
-export interface YoYInflationSwap {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Observed contractual reference CPI at start, with lag and interpolation
-   * already applied. If absent, start CPI must resolve from market observations.
-   */
-  base_cpi?: number | null;
-  /**
-   * Business day convention for payment date adjustment.
-   */
-  business_day_convention?: BusinessDayConvention;
-  /**
-   * Holiday calendar identifier for payment date adjustment.
-   */
-  calendar_id?: Id | null;
-  /**
-   * Day count for fixed leg accrual calculation
-   */
-  day_count: DayCount;
-  /**
-   * Discount curve identifier (quote currency)
-   */
-  discount_curve_id: Id;
-  /**
-   * Fixed rate (decimal)
-   */
-  fixed_rate: DecimalWire;
-  /**
-   * Payment frequency
-   */
-  frequency: Tenor;
-  /**
-   * Unique instrument identifier
-   */
-  id: Id;
-  /**
-   * Inflation index identifier (e.g., US-CPI-U)
-   */
-  inflation_index_id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Explicit contractual monthly reference-index interpolation; no source default is used.
-   */
-  interpolation?: SeriesInterpolation | null;
-  /**
-   * Explicit contractual CPI observation lag; missing terms fail reference resolution.
-   */
-  lag?: InflationLag | null;
-  /**
-   * Maturity date
-   */
-  maturity: DateWire;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional in quote currency
-   */
-  notional: Money;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Trade side
-   */
-  side: PayReceive;
-  /**
-   * Start date of the first accrual period
-   */
-  start_date: DateWire;
 }

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for explicit forecast modes, effective-term coverage and breach alert selection.
 
-**Implementation status:** Effective-term batch selection, base-case summaries and sorted breach output are implemented. Explicit modes and reference dates, full coverage, distinct alerts and uncertainty reporting remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Explicit forecast mode (`deterministic`, `analytic`, `monte_carlo`) and stochastic reference date, full per-test outcome coverage, distinct `base_case_breach` and `probability_alert` inclusion reasons with positive-probability cutoff filtering, separate comparable headroom minima, and deterministic single/batch parity are implemented and reconciled.
 
-**Validation status:** All 115 Covenants Rust tests and 14 focused forecast tests passed on 2026-11-17 against current behavior. The accepted coverage and alert contract still needs qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -39,5 +39,4 @@ The current forecast regressions passed. Qualify explicit modes, deterministic d
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

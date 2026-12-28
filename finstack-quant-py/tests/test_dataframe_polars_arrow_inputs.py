@@ -89,23 +89,58 @@ from finstack_quant.statements_analytics import PeerSet
 # ---------------------------------------------------------------------------
 
 
-def test_date_utils_handles_numpy_datetime64_nat_and_iso_datetimes() -> None:
-    engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-    metrics = {"total_leverage": 5.0, "senior_leverage": 3.0}
+def _cov_lite_template(max_leverage: float, max_senior_leverage: float) -> CovenantTemplate:
+    from finstack_quant.covenants import ConsequenceConflictPolicy
 
-    assert engine.evaluate(metrics, np.datetime64("2026-03-31"))["max_total_leverage"].passed is True
-    assert engine.evaluate(metrics, "2026-03-31T14:30:00Z")["max_total_leverage"].passed is True
-    assert engine.evaluate(metrics, "2026-03-31 14:30:00")["max_total_leverage"].passed is True
-    assert engine.evaluate(metrics, pd.Timestamp("2026-03-31"))["max_total_leverage"].passed is True
-    assert engine.evaluate(metrics, dt.date(2026, 3, 31))["max_total_leverage"].passed is True
+    terms = lambda label: {  # noqa: E731
+        "label": label,
+        "scope": "incurrence",
+        "test_frequency": {"count": 3, "unit": "months"},
+        "is_active": True,
+        "cure_period_days": None,
+        "consequences": [],
+    }
+    policy = ConsequenceConflictPolicy(
+        rate_increase="cumulative",
+        cash_sweep="max_fraction",
+        cash_trap="max_fraction",
+        accelerate_maturity="earliest_date",
+    )
+    return CovenantTemplate.cov_lite(
+        total_leverage={
+            "terms": terms("max_total_leverage"),
+            "threshold": max_leverage,
+            "metric_id": "total_leverage",
+            "denominator_metric_id": "ebitda",
+        },
+        senior_leverage={
+            "terms": terms("max_senior_leverage"),
+            "threshold": max_senior_leverage,
+            "metric_id": "senior_leverage",
+            "denominator_metric_id": "ebitda",
+        },
+        negative_restriction={"terms": terms("negative"), "description": "No liens"},
+        conflict_policy=policy,
+    )
+
+
+def test_date_utils_handles_numpy_datetime64_nat_and_iso_datetimes() -> None:
+    engine = CovenantEngine(covenant_template(_cov_lite_template(7.0, 4.5)))
+    metrics = {"total_leverage": 5.0, "senior_leverage": 3.0, "ebitda": 100.0}
+
+    assert engine.evaluate(metrics, np.datetime64("2026-03-31"), "incurrence")["max_total_leverage"].passed is True
+    assert engine.evaluate(metrics, "2026-03-31T14:30:00Z", "incurrence")["max_total_leverage"].passed is True
+    assert engine.evaluate(metrics, "2026-03-31 14:30:00", "incurrence")["max_total_leverage"].passed is True
+    assert engine.evaluate(metrics, pd.Timestamp("2026-03-31"), "incurrence")["max_total_leverage"].passed is True
+    assert engine.evaluate(metrics, dt.date(2026, 3, 31), "incurrence")["max_total_leverage"].passed is True
 
     for text in ("20260331", "2026-W14-2", "2026-090", "-2026-03-31"):
         with pytest.raises(ValueError, match=f"Invalid date '{text}'"):
-            engine.evaluate(metrics, text)
+            engine.evaluate(metrics, text, "incurrence")
     with pytest.raises(ValueError, match="NaT"):
-        engine.evaluate(metrics, np.datetime64("NaT", "D"))
+        engine.evaluate(metrics, np.datetime64("NaT", "D"), "incurrence")
     with pytest.raises(ValueError, match="NaT"):
-        engine.evaluate(metrics, pd.NaT)
+        engine.evaluate(metrics, pd.NaT, "incurrence")
 
 
 def test_mwr_xirr_accepts_numpy_datetime64_pairs_and_rejects_nat() -> None:
@@ -712,46 +747,54 @@ def test_margin_polars_and_arrow_inputs() -> None:
 
 
 def test_covenants_series_polars_and_arrow_inputs() -> None:
-    engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-    assert engine.evaluate(pd.Series({"total_leverage": 5.0, "senior_leverage": 3.0}), "2026-03-31")[
-        "max_senior_leverage"
-    ].passed
+    engine = CovenantEngine(covenant_template(_cov_lite_template(7.0, 4.5)))
+    assert engine.evaluate(
+        pd.Series({"total_leverage": 5.0, "senior_leverage": 3.0, "ebitda": 100.0}), "2026-03-31", "incurrence"
+    )["max_senior_leverage"].passed
 
     pl_metrics = pl.DataFrame({
         "test_date": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)],
         "total_leverage": [6.0, 7.5],
         "senior_leverage": [3.0, 3.5],
+        "ebitda": [100.0, 100.0],
     })
     for tbl in (pl_metrics, pl_metrics.to_arrow()):
-        out_tbl = engine.evaluate_series(tbl)
+        out_tbl = engine.evaluate_series(tbl, "incurrence")
         out = out_tbl.to_pandas()
         assert out.loc[out["covenant"] == "max_total_leverage", "passed"].tolist() == [True, False]
         assert out_tbl.to_polars().filter(pl.col("covenant") == "max_total_leverage")["passed"].to_list() == [
             True,
             False,
         ]
-        out_explicit = engine.evaluate_series(tbl, date_col="test_date").to_pandas()
+        out_explicit = engine.evaluate_series(tbl, "incurrence", date_col="test_date").to_pandas()
         assert out_explicit["passed"].tolist() == out["passed"].tolist()
     arrow_metrics = pl_metrics.to_arrow()
     assert (
-        engine.evaluate_series(arrow_metrics.to_reader()).to_dict() == engine.evaluate_series(arrow_metrics).to_dict()
+        engine.evaluate_series(arrow_metrics.to_reader(), "incurrence").to_dict()
+        == engine.evaluate_series(arrow_metrics, "incurrence").to_dict()
     )
 
-    spec = CovenantSpec(
-        Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage").with_test_frequency("3M"), "debt_to_ebitda"
-    )
-    fc_pl = pl.DataFrame({"d": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)], "debt_to_ebitda": [4.0, 5.0]})
-    assert forecast_covenant(spec, fc_pl).breach_probability == pytest.approx([0.0, 1.0])
-    assert forecast_covenant(spec, fc_pl.to_arrow(), date_col="d").breach_probability == pytest.approx([0.0, 1.0])
-    assert forecast_covenant(spec, fc_pl.to_arrow().to_reader()).breach_probability == pytest.approx([0.0, 1.0])
+    spec = CovenantSpec.with_metric(
+        Covenant(CovenantType.max_debt_to_ebitda(4.5), "max_leverage", "maintenance", "3M", True, None),
+        "debt_to_ebitda",
+    ).with_denominator_metric("ebitda")
+    fc_pl = pl.DataFrame({
+        "d": [dt.date(2026, 3, 31), dt.date(2026, 6, 30)],
+        "debt_to_ebitda": [4.0, 5.0],
+        "ebitda": [100.0, 100.0],
+    })
+    det = CovenantForecastConfig.deterministic("maintenance")
+    assert forecast_covenant(spec, fc_pl, det).outcomes == ["passed", "breached"]
+    assert forecast_covenant(spec, fc_pl.to_arrow(), det, date_col="d").outcomes == ["passed", "breached"]
+    assert forecast_covenant(spec, fc_pl.to_arrow().to_reader(), det).outcomes == ["passed", "breached"]
     assert (
         len(
             forecast_breaches(
                 engine,
                 arrow_metrics.to_reader(),
-                CovenantForecastConfig().with_scope("incurrence"),
+                CovenantForecastConfig.deterministic("incurrence"),
                 date_col="test_date",
-            )
+            ).breaches
         )
         == 1
     )

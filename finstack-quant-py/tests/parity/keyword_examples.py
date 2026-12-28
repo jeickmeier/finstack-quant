@@ -592,7 +592,18 @@ def _statements(calls: _Calls) -> None:
     calls(nodes.replace_node, node)
     calls(s.ModelBuilder.from_spec(debt).waterfall, s.WaterfallSpec())
     calls(
-        s.ModelBuilder.from_spec(debt).covenants, {"bindings": {}, "consequence_targets": "all_eligible", "specs": []}
+        s.ModelBuilder.from_spec(debt).covenants,
+        {
+            "bindings": {},
+            "conflict_policy": {
+                "accelerate_maturity": "earliest_date",
+                "cash_sweep": "max_fraction",
+                "cash_trap": "max_fraction",
+                "rate_increase": "cumulative",
+            },
+            "consequence_targets": "all_eligible",
+            "specs": [],
+        },
     )
     calls(s.Registry().load_from_json_str, '{"namespace":"test","schema_version":1,"metrics":[]}')
     adj = calls(s.Adjustment.fixed("savings", "Cost savings", {"2025Q1": 20.0}).with_category, "synergies")
@@ -802,10 +813,46 @@ def _calibration(calls: _Calls) -> None:
 
 
 def _covenants(calls: _Calls) -> None:
+    from decimal import Decimal
+
+    import pandas as pd
     from tests import test_covenants_wasm_parity as c
 
-    calls(c.leverage().with_springing_condition, c.SpringingCondition("revolver_utilization", "minimum", 0.35))
-    calls(c.leverage_spec().with_denominator_metric, "adjusted_ebitda")
+    from finstack_quant.covenants import (
+        ComparisonRounding,
+        CovenantConsequence,
+        CovenantEngine,
+        CovenantWaiver,
+        CovenantWindow,
+        CureRecord,
+        ThresholdSchedule,
+    )
+
+    cov = c.leverage()
+    spec = c.leverage_spec()
+    rate_inc = CovenantConsequence.rate_increase(Decimal("100"))
+    calls(cov.with_springing_condition, c.SpringingCondition("revolver_utilization", "minimum", 0.35))
+    calls(cov.with_consequence, rate_inc)
+    calls(cov.with_consequences, [rate_inc])
+    calls(cov.with_indeterminate_policy, "indeterminate")
+    calls(cov.with_comparison_rounding, ComparisonRounding(2, "midpoint_away_from_zero"))
+    calls(spec.with_denominator_metric, "adjusted_ebitda")
+    calls(spec.with_threshold_schedule, ThresholdSchedule([("2025-01-01", 4.5)]))
+
+    eng = CovenantEngine()
+    calls(eng.add_spec, spec)
+    calls(eng.add_window, CovenantWindow("2026-01-01", "2026-12-31", [spec]))
+    calls(eng.add_waiver, CovenantWaiver("max_leverage", "2026-01-01", "2026-06-30", None, "Waived"))
+    df = pd.DataFrame({
+        "date": ["2025-03-31"],
+        "is_actual": [True],
+        "debt_to_ebitda": [5.0],
+        "ebitda": [100.0],
+    })
+    calls(eng.evaluate_series, df, "maintenance", date_col="date", is_actual_col="is_actual")
+    eng.evaluate_and_track({"debt_to_ebitda": 5.0, "ebitda": 100.0}, "2025-03-31", "maintenance")
+    episode_id = eng.breach_history[0].episode_id
+    calls(eng.record_cure, episode_id, CureRecord("2025-04-15", "documented_cure", "Waiver cure"))
 
 
 def _features(calls: _Calls) -> None:

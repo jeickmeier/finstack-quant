@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for explicit contract terms and metric bindings.
 
-**Implementation status:** Exact label identity and explicit metric lookup are implemented. Removing implicit metric, denominator and contract-term defaults, aligning source validation and preserving contractual monetary precision remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Explicit numeric metric IDs, net-leverage and built-in ratio denominators, explicit scope/activation/cadence/cure-period choice, strict bare-map duplicate-key and blank-ID rejection, and exact `CovenantValue` (`Money` / `Decimal` / finite scalar) comparisons are implemented across Rust, Python, and WASM.
 
-**Validation status:** All 115 Covenants Rust tests passed on 2026-11-17 against the observed implementation. The accepted changes and host-entry parity still need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -31,12 +31,11 @@ The source separates calculation-ready measures from contract tests and uses lab
 
 ## Evidence
 
-- Owning [metric source](../../../../finstack-quant/covenants/src/metric.rs), [terms and constructors](../../../../finstack-quant/covenants/src/engine/types.rs), [metric precedence](../../../../finstack-quant/covenants/src/engine/helpers.rs), and [engine validation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs).
+- Owning [metric source](../../../../finstack-quant/covenants/src/metric.rs), [terms and constructors](../../../../finstack-quant/covenants/src/engine/types.rs), [metric precedence](../../../../finstack-quant/covenants/src/engine/evaluation.rs), and [engine validation](../../../../finstack-quant/covenants/src/engine/covenant_engine.rs).
 - Inspected `explicit_missing_metric_never_falls_back_to_type_default` in [forward tests](../../../../finstack-quant/covenants/src/forward.rs), `metric_less_spec_shares_net_leverage_denominator_and_round_trips_through_json` and `evaluate_engine_with_source_matches_typed_evaluate_for_non_finite_metrics` in [audit regressions](../../../../finstack-quant/covenants/tests/covenants/audit_regressions.rs), and numeric-map tests in `metric.rs`.
 
 No independent legal-contract or financial-input qualification was located in the inspected evidence.
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked in the
-[covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

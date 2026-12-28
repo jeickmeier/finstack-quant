@@ -29,7 +29,7 @@
         },
         {
           "const": "incurrence",
-          "description": "Tested only upon specific actions (e.g., incurrence of debt).",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
           "type": "string"
         }
       ]
@@ -905,10 +905,24 @@
             "kind": "ratio"
           }
         },
+        "ebitda_metric": {
+          "node": "ebitda",
+          "unit": {
+            "currency": "USD",
+            "kind": "money"
+          }
+        },
         "lev_metric": {
           "node": "leverage",
           "unit": {
             "kind": "ratio"
+          }
+        },
+        "service_metric": {
+          "node": "service",
+          "unit": {
+            "currency": "USD",
+            "kind": "money"
           }
         }
       },

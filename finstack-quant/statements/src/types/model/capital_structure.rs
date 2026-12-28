@@ -307,6 +307,27 @@ impl CapitalStructureSpec {
                     }
                 }
             }
+            for spec in &covenants.specs {
+                for consequence in &spec.covenant.consequences {
+                    if let finstack_quant_covenants::CovenantConsequence::CashTrap {
+                        reserve_id: Some(id),
+                        ..
+                    } = consequence
+                    {
+                        let exists = self
+                            .waterfall
+                            .as_ref()
+                            .is_some_and(|w| w.reserves.iter().any(|r| &r.id == id));
+                        if !exists {
+                            return Err(Error::build(format!(
+                                "CapitalStructureCovenantsSpec: covenant '{}' cash_trap targets reserve '{id}', \
+                                 which is not defined in `waterfall.reserves`.",
+                                spec.covenant.label
+                            )));
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }

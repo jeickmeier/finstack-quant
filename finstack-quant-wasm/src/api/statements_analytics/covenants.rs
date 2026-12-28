@@ -41,9 +41,9 @@ pub fn assess_statement_covenants(
 /// @param model - Statement model with source and publication dates.
 /// @param results - Statement evaluation from the supplied model and selected publication cutoff.
 /// @param spec - Exact covenant and period IDs, scope, cutoff and metric bindings.
-/// @param config - Forecast policy with an explicit reference date, scope and any requested volatility.
-/// @returns Qualified forecast results with run provenance and per-period coverage.
-/// @throws If inputs are malformed, provenance differs, or dates, scopes or bindings are invalid.
+/// @param config - Forecast policy with explicit `scope`, `mode` (`deterministic`, `analytic`, or `monte_carlo`), and stochastic cutoff when applicable.
+/// @returns Qualified forecast results containing resolved config, optional sampling metadata, optional reference date, coverage assessment, and sorted breaches.
+/// @throws If inputs are malformed, provenance differs, actual periods are included, or dates, scopes, or bindings are invalid.
 #[wasm_bindgen(js_name = forecastStatementCovenants, unchecked_return_type = "generated.statements_analytics.StatementCovenantForecast")]
 pub fn forecast_statement_covenants(
     engine: &JsCovenantEngine,
@@ -69,6 +69,23 @@ pub fn forecast_statement_covenants(
     )
 }
 
+/// Export the StatementCovenantAssessment using the Rust table contract.
+///
+/// @param result - Qualified assessment from the elected statement run and provision terms.
+/// @returns Ordered 10-column rows: `period`, `date`, `is_actual`, `covenant_id`, `outcome`, `passed`, `threshold`, `threshold_source`, `headroom_raw`, and `missing_metric`.
+/// @throws If the result does not decode or its table is malformed (kind `validation`).
+#[wasm_bindgen(js_name = statementCovenantAssessmentTable, unchecked_return_type = "TableEnvelope")]
+pub fn statement_covenant_assessment_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.StatementCovenantAssessment | string"
+    )]
+    result: JsValue,
+) -> Result<JsValue, JsValue> {
+    let result: finstack_quant_statements_analytics::analysis::StatementCovenantAssessment =
+        from_js_json(&result, "result")?;
+    crate::utils::to_js_table_numeric(&result.to_table().map_err(to_js_err)?)
+}
+
 /// Export the StatementCovenantForecast using the Rust table contract.
 ///
 /// @param result - Qualified forecast from the elected statement run and provision terms.
@@ -77,7 +94,7 @@ pub fn forecast_statement_covenants(
 #[wasm_bindgen(js_name = statementCovenantForecastTable, unchecked_return_type = "TableEnvelope")]
 pub fn statement_covenant_forecast_table(
     #[wasm_bindgen(
-        unchecked_param_type = "generated.statements_analytics.StatementCovenantForecast"
+        unchecked_param_type = "generated.statements_analytics.StatementCovenantForecast | string"
     )]
     result: JsValue,
 ) -> Result<JsValue, JsValue> {

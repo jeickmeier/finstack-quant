@@ -58,13 +58,17 @@ from finstack_quant.core.math import Compounding as _host_Compounding
 from finstack_quant.core.money import Money as _host_Money
 from finstack_quant.core.types import Attributes as _host_Attributes
 from finstack_quant.core.types import CreditRating as _host_CreditRating
+from finstack_quant.covenants import ComparisonRounding as _host_ComparisonRounding
+from finstack_quant.covenants import ConsequenceConflictPolicy as _host_ConsequenceConflictPolicy
 from finstack_quant.covenants import Covenant as _host_Covenant
 from finstack_quant.covenants import CovenantBreach as _host_CovenantBreach
 from finstack_quant.covenants import CovenantConsequence as _host_CovenantConsequence
+from finstack_quant.covenants import CovenantForecastConfig as _host_CovenantForecastConfig
 from finstack_quant.covenants import CovenantReport as _host_CovenantReport
 from finstack_quant.covenants import CovenantSpec as _host_CovenantSpec
 from finstack_quant.covenants import CovenantType as _host_CovenantType
 from finstack_quant.covenants import CovenantWaiver as _host_CovenantWaiver
+from finstack_quant.covenants import CureRecord as _host_CureRecord
 from finstack_quant.covenants import FutureBreach as _host_FutureBreach
 from finstack_quant.covenants import SpringingCondition as _host_SpringingCondition
 from finstack_quant.covenants import ThresholdSchedule as _host_ThresholdSchedule
@@ -1087,6 +1091,11 @@ the maturity/workout cashflow path under quoted yields or reprice the embedded
 option via the callable OAS/tree model.
 """
 
+BoundKind: TypeAlias = Literal["at_most", "at_least"]
+"""
+Direction of inequality for numeric covenants.
+"""
+
 class BoundsParams(TypedDict):
     """
     Parameters of a method with only the cross-cutting bounds.
@@ -1110,6 +1119,11 @@ class BoundsParams(TypedDict):
 BoundsType: TypeAlias = Literal["absolute", "relative_to_initial_spot"]
 """
 Specifies how the range bounds are interpreted.
+"""
+
+BreachInclusionReason: TypeAlias = Literal["base_case_breach", "probability_alert"]
+"""
+Reason a forecast entry appears in `BatchCovenantForecast::breaches`.
 """
 
 BreakevenMode: TypeAlias = Literal["linear", "iterative"]
@@ -1905,6 +1919,11 @@ ConcentrationScope: TypeAlias = Literal["obligor", "industry", "asset_class"]
 Dimension a concentration limit is measured on.
 """
 
+ConsequenceApplicationOutcome: TypeAlias = Literal["applied", "deferred_missing_input", "failed"]
+"""
+Outcome of attempting one captured consequence action against a target.
+"""
+
 class CopulaSpecGaussian(TypedDict):
     """
     One-factor Gaussian copula.
@@ -2061,66 +2080,53 @@ CovarianceStrategy: TypeAlias = (
 Strategy for assembling the factor covariance matrix.
 """
 
-class RateIncrease(TypedDict):
-    bp_increase: float
+class CovenantConsequenceDefault(TypedDict):
     """
-    Increase in basis points
-    """
-
-class CovenantConsequenceRateIncrease(TypedDict):
-    """
-    Interest rate margin increase
+    Event of default.
     """
 
-    rate_increase: RateIncrease
+    kind: Literal["default"]
 
-class CashSweep(TypedDict):
-    sweep_fraction: float
+class CovenantConsequenceBlockDistributions(TypedDict):
     """
-    Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
-    """
-
-class CovenantConsequenceCashSweep(TypedDict):
-    """
-    Mandatory cash sweep of excess cash flow
+    Block distributions to equity holders.
     """
 
-    cash_sweep: CashSweep
-
-class RequireCollateral(TypedDict):
-    description: str
-    """
-    Description of collateral requirement
-    """
+    kind: Literal["block_distributions"]
 
 class CovenantConsequenceRequireCollateral(TypedDict):
     """
-    Require additional collateral.
-
-    Record-only: applying it records the consequence (and its
-    `description`) on the period's applied consequences, but the
-    capital-structure runtime makes no mechanical change — no collateral
-    balance, haircut or cash movement is modelled.
+    Require additional collateral (record-only unless target supports typed collateral).
     """
 
-    require_collateral: RequireCollateral
+    description: str
+    """
+    Non-blank description of the collateral requirement.
+    """
+    kind: Literal["require_collateral"]
 
-class CashTrap(TypedDict):
-    reserve_id: NotRequired[str | None]
+class CovenantConsequenceDrawStop(TypedDict):
     """
-    Optional reserve account id in a waterfall; falls back to retained cash when omitted.
-    """
-    trap_fraction: NotRequired[float]
-    """
-    Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
-    """
-
-class CovenantConsequenceCashTrap(TypedDict):
-    """
-    Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
+    Halt new delayed-draw term loan or revolving credit drawings while uncured.
     """
 
-    cash_trap: CashTrap
+    kind: Literal["draw_stop"]
+
+CovenantOutcome: TypeAlias = Literal[
+    "passed",
+    "breached",
+    "indeterminate",
+    "inactive",
+    "waived",
+    "untriggered",
+    "incomplete",
+    "requires_external_assessment",
+]
+"""
+Outcome of evaluating one covenant test on one date.
+
+Only `Passed` and `Breached` represent a contractual pass/fail result.
+"""
 
 CovenantScope: TypeAlias = Literal["maintenance", "incurrence"]
 """
@@ -2135,204 +2141,137 @@ class CovenantStatementUnitRatio(TypedDict):
 
     kind: Literal["ratio"]
 
-class MaxDebtToEbitda(TypedDict):
-    threshold: float
-    """
-    Maximum allowed ratio
-    """
-
 class CovenantTypeMaxDebtToEbitda(TypedDict):
     """
-    Maximum debt-to-EBITDA ratio
+    Maximum debt-to-EBITDA ratio (turns).
     """
 
-    max_debt_to_ebitda: MaxDebtToEbitda
-
-class MinInterestCoverage(TypedDict):
+    kind: Literal["max_debt_to_ebitda"]
     threshold: float
     """
-    Minimum required ratio
+    Maximum allowed ratio in turns.
     """
 
 class CovenantTypeMinInterestCoverage(TypedDict):
     """
-    Minimum interest coverage ratio (EBIT/Interest)
+    Minimum interest coverage ratio (turns).
     """
 
-    min_interest_coverage: MinInterestCoverage
-
-class MinFixedChargeCoverage(TypedDict):
+    kind: Literal["min_interest_coverage"]
     threshold: float
     """
-    Minimum required coverage
+    Minimum required ratio in turns.
     """
 
 class CovenantTypeMinFixedChargeCoverage(TypedDict):
     """
-    Minimum fixed charge coverage ratio
+    Minimum fixed charge coverage ratio (turns).
     """
 
-    min_fixed_charge_coverage: MinFixedChargeCoverage
-
-class MaxTotalLeverage(TypedDict):
+    kind: Literal["min_fixed_charge_coverage"]
     threshold: float
     """
-    Maximum allowed leverage
+    Minimum required coverage in turns.
     """
 
 class CovenantTypeMaxTotalLeverage(TypedDict):
     """
-    Maximum total leverage ratio
+    Maximum total leverage ratio (turns).
     """
 
-    max_total_leverage: MaxTotalLeverage
-
-class MaxSeniorLeverage(TypedDict):
+    kind: Literal["max_total_leverage"]
     threshold: float
     """
-    Maximum allowed senior leverage
+    Maximum allowed leverage in turns.
     """
 
 class CovenantTypeMaxSeniorLeverage(TypedDict):
     """
-    Maximum senior leverage ratio
+    Maximum senior leverage ratio (turns).
     """
 
-    max_senior_leverage: MaxSeniorLeverage
-
-class MinAssetCoverage(TypedDict):
+    kind: Literal["max_senior_leverage"]
     threshold: float
     """
-    Minimum required coverage
+    Maximum allowed senior leverage in turns.
     """
 
 class CovenantTypeMinAssetCoverage(TypedDict):
     """
-    Minimum asset coverage ratio
+    Minimum asset coverage ratio (turns).
     """
 
-    min_asset_coverage: MinAssetCoverage
-
-class Negative(TypedDict):
-    restriction: str
+    kind: Literal["min_asset_coverage"]
+    threshold: float
     """
-    Description of restriction
+    Minimum required coverage in turns.
     """
 
 class CovenantTypeNegative(TypedDict):
     """
-    Negative covenant (prohibition)
+    Negative covenant (qualitative prohibition requiring external assessment).
     """
 
-    negative: Negative
-
-class Affirmative(TypedDict):
-    requirement: str
+    kind: Literal["negative"]
+    restriction: str
     """
-    Description of requirement
+    Non-blank description of the restriction.
     """
 
 class CovenantTypeAffirmative(TypedDict):
     """
-    Affirmative covenant (requirement)
+    Affirmative covenant (qualitative requirement requiring external assessment).
     """
 
-    affirmative: Affirmative
-
-class Basket1(TypedDict):
-    limit: float
+    kind: Literal["affirmative"]
+    requirement: str
     """
-    Maximum allowed utilization of the basket
-    """
-    name: str
-    """
-    Basket identifier/metric name
-    """
-
-class CovenantTypeBasket(TypedDict):
-    """
-    Basket tracking covenant (e.g., available debt baskets)
-    """
-
-    basket: Basket1
-
-class MinDscr(TypedDict):
-    threshold: float
-    """
-    Minimum required coverage
+    Non-blank description of the requirement.
     """
 
 class CovenantTypeMinDscr(TypedDict):
     """
-    Minimum debt service coverage ratio (EBITDA / Debt Service)
+    Minimum debt service coverage ratio (turns).
     """
 
-    min_dscr: MinDscr
-
-class MaxNetDebtToEbitda(TypedDict):
+    kind: Literal["min_dscr"]
     threshold: float
     """
-    Maximum allowed ratio
+    Minimum required coverage in turns.
     """
 
 class CovenantTypeMaxNetDebtToEbitda(TypedDict):
     """
-    Maximum net debt to EBITDA ratio (net of cash)
+    Maximum net debt to EBITDA ratio (turns; negative net leverage allowed with positive denominator).
     """
 
-    max_net_debt_to_ebitda: MaxNetDebtToEbitda
-
-class MaxCapex(TypedDict):
+    kind: Literal["max_net_debt_to_ebitda"]
     threshold: float
     """
-    Maximum allowed capex amount
-    """
-
-class CovenantTypeMaxCapex(TypedDict):
-    """
-    Maximum capital expenditure
-    """
-
-    max_capex: MaxCapex
-
-class MinLiquidity(TypedDict):
-    threshold: float
-    """
-    Minimum required liquidity
-    """
-
-class CovenantTypeMinLiquidity(TypedDict):
-    """
-    Minimum liquidity (cash + available revolver)
-    """
-
-    min_liquidity: MinLiquidity
-
-class MaxLtv(TypedDict):
-    threshold: float
-    """
-    Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+    Maximum allowed ratio in turns.
     """
 
 class CovenantTypeMaxLtv(TypedDict):
     """
-    Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
+    Maximum loan-to-value ratio (decimal fraction, e.g. `0.65` for 65%).
     """
 
-    max_ltv: MaxLtv
-
-class MinDebtYield(TypedDict):
+    kind: Literal["max_ltv"]
     threshold: float
     """
-    Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+    Maximum allowed LTV ratio (decimal fraction).
     """
 
 class CovenantTypeMinDebtYield(TypedDict):
     """
-    Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
+    Minimum debt yield ratio (decimal fraction, e.g. `0.09` for 9%).
     """
 
-    min_debt_yield: MinDebtYield
+    kind: Literal["min_debt_yield"]
+    threshold: float
+    """
+    Minimum required debt yield (decimal fraction).
+    """
 
 class CoveragePlacementAfterTranche(TypedDict):
     """
@@ -2486,6 +2425,19 @@ CreditStateVariable: TypeAlias = Literal["hazard_rate", "distance_to_default", "
 """
 Observable feature selected by a threshold or logistic rule.
 """
+
+CureBasis: TypeAlias = Literal["numerical_recovery", "documented_cure"]
+"""
+Basis under which a breach episode was cured.
+"""
+
+class CureRuleNoCurePeriod(TypedDict):
+    """
+    Explicit choice of no cure period: immediate consequence eligibility and
+    no automatic numerical recovery.
+    """
+
+    kind: Literal["no_cure_period"]
 
 Currency: TypeAlias = (
     _host_Currency
@@ -3813,6 +3765,28 @@ ForecastFadeShape: TypeAlias = Literal["linear", "geometric", "exponential"]
 Path of a fade to target.
 """
 
+class ForecastModeDeterministic(TypedDict):
+    """
+    Unshocked base-case assessment; no stochastic reference date required.
+    """
+
+    kind: Literal["deterministic"]
+
+class ForecastModeAnalytic(TypedDict):
+    """
+    Closed-form mean-preserving lognormal marginal breach probability.
+    """
+
+    kind: Literal["analytic"]
+    reference_date: DateWire
+    """
+    Explicit horizon anchor date (must be on or before all test dates).
+    """
+    volatility: float
+    """
+    Finite non-negative annualized log-volatility on the ACT/365.25 basis.
+    """
+
 class ForecastSpecForwardFill(TypedDict):
     """
     Carry the last value forward.
@@ -3994,44 +3968,6 @@ senior note interest shortfalls are paid from principal before any note
 is redeemed). Cash taken from principal this way is reported as
 [`WaterfallDistribution::principal_used_for_interest`].
 """
-
-class FutureBreachDict(TypedDict):
-    """
-    A projected covenant breach.
-    """
-
-    breach_date: DateWire
-    """
-    Date of the breach
-    """
-    breach_probability: float
-    """
-    Probability of breach (if stochastic)
-    """
-    covenant_description: str
-    """
-    Human-readable covenant description.
-    """
-    covenant_id: str
-    """
-    Stable covenant instance identifier.
-    """
-    headroom: NotRequired[float | None]
-    """
-    Headroom (negative means breach), if meaningful and finite.
-    """
-    headroom_raw: NotRequired[float | None]
-    """
-    Signed cushion in the metric's own units when numerically meaningful.
-    """
-    projected_value: NotRequired[float | None]
-    """
-    Projected value, if finite.
-    """
-    threshold: float
-    """
-    Threshold value
-    """
 
 class FutureContractSpecs(TypedDict):
     """
@@ -4427,6 +4363,11 @@ class HazardConditionSource(TypedDict):
     Original `(time_years, hazard_rate)` pillars from `base_date`.
     """
 
+HeadroomOverflow: TypeAlias = Literal["absolute_and_relative", "relative_only"]
+"""
+Arithmetic overflow encountered when computing headroom measures.
+"""
+
 class HierarchyDimensionCustom(TypedDict):
     """
     User-defined dimension reading `issuer_tags[key]`.
@@ -4547,6 +4488,20 @@ class IncentiveFeeSpec(TypedDict):
     Share of the residual paid to the manager once the hurdle is met, as
     a decimal fraction in `[0, 1]`.
     """
+
+IndeterminatePolicy: TypeAlias = Literal["indeterminate", "contractual_breach"]
+"""
+Policy electing how invalid ratio domains are reported.
+"""
+
+IndeterminateReason: TypeAlias = Literal[
+    "non_positive_denominator",
+    "negative_gross_leverage",
+    "negative_gross_leverage_and_non_positive_denominator",
+]
+"""
+Reason a built-in ratio covenant could not be meaningfully assessed.
+"""
 
 IndexPricing: TypeAlias = Literal["single_curve", "constituents"]
 """
@@ -5717,6 +5672,11 @@ class Materiality(TypedDict):
     `None` when the fraction is undefined (a zero reference) or does not apply.
     """
 
+MaturityConflictRule: TypeAlias = Literal["earliest_date", "reject_conflict"]
+"""
+Resolution rule when multiple active episodes emit `AccelerateMaturity`.
+"""
+
 class MaturityConstraints(TypedDict):
     """
     Maturity constraints for eligible collateral.
@@ -5973,6 +5933,24 @@ Monitoring: TypeAlias = MonitoringContinuous | MonitoringDiscrete
 """
 Contractual barrier-monitoring convention.
 """
+
+class MonteCarloSamplingMeta(TypedDict):
+    """
+    Monte Carlo sample count metadata disclosed on forecast outputs.
+    """
+
+    antithetic: bool
+    """
+    Whether `(Z, -Z)` antithetic pairing was used.
+    """
+    executed_paths: int
+    """
+    Total simulated paths (equals `num_paths`).
+    """
+    independent_samples: int
+    """
+    Independent sampling units (`num_paths / 2` when antithetic, else `num_paths`).
+    """
 
 MoveUnit: TypeAlias = Literal["basis_point", "vol_point", "percent", "price_unit"]
 """
@@ -7809,6 +7787,11 @@ class RateCalibrationQuoteFutures(TypedDict):
 
     futures: Futures
 
+RateConflictRule: TypeAlias = Literal["cumulative", "max_rate", "reject_conflict"]
+"""
+Resolution rule when multiple active episodes emit `RateIncrease`.
+"""
+
 RateOptionType: TypeAlias = Literal["cap", "floor", "caplet", "floorlet"]
 """
 Type of interest rate option
@@ -8215,6 +8198,28 @@ class RepLineDict(TypedDict):
 
 RepoDayCountWire: TypeAlias = Literal["act_360", "act_365f"]
 
+class ReportCureStatus(TypedDict):
+    """
+    Cure-period context reported independently of the assessment outcome.
+    """
+
+    breach_date: DateWire
+    """
+    Date on which the active episode opened.
+    """
+    cure_deadline: NotRequired[DateWire | None]
+    """
+    Inclusive cure deadline if the captured cure rule permits numerical recovery.
+    """
+    episode_id: str
+    """
+    Active breach episode identifier.
+    """
+    in_cure_period: bool
+    """
+    Whether `as_of` falls on or before an active inclusive cure deadline.
+    """
+
 class ReserveInterestDestinationWaterfall(TypedDict):
     """
     Interest proceeds available to the waterfall (default).
@@ -8612,6 +8617,11 @@ class SamplingDeterministic(TypedDict):
     """
 
     type: Literal["deterministic"]
+
+SamplingEndpointFlag: TypeAlias = Literal["interior", "zero_hit", "all_hit"]
+"""
+Discloses whether a Monte Carlo estimate hit an endpoint (zero SE conveys no certainty).
+"""
 
 class ScenarioMarketTargetCurve(TypedDict):
     """
@@ -9814,6 +9824,11 @@ SwapPriority: TypeAlias = Literal["senior_fee", "junior_fee"]
 Where a hedge swap's net payments rank in the waterfall.
 """
 
+SweepConflictRule: TypeAlias = Literal["max_fraction", "reject_conflict"]
+"""
+Resolution rule when multiple active episodes emit `CashSweep` or `CashTrap`.
+"""
+
 class TableColumnDataString(TypedDict):
     """
     Non-null string column.
@@ -10093,32 +10108,9 @@ ThresholdDirection: TypeAlias = Literal["above", "below"]
 Strict threshold direction. Equality elects cash.
 """
 
-ThresholdSchedule: TypeAlias = _host_ThresholdSchedule | list[tuple[DateWire, float] | list[DateWire | float]]
+ThresholdSource: TypeAlias = Literal["static", "schedule", "amendment"]
 """
-Piecewise-constant threshold schedule for covenants.
-
-Entries are stored sorted by date ascending. The effective threshold for a
-test date is the last entry with date <= test_date. If no entry applies,
-[`ThresholdSchedule::threshold_for`] returns `None`.
-"""
-
-class ThresholdTestMaximum(TypedDict):
-    """
-    Maximum allowed value
-    """
-
-    maximum: float
-
-class ThresholdTestMinimum(TypedDict):
-    """
-    Minimum required value
-    """
-
-    minimum: float
-
-ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
-"""
-Threshold test type (maximum or minimum bound)
+Source that produced the effective covenant threshold on a test date.
 """
 
 class ThresholdToggle(TypedDict):
@@ -12722,6 +12714,20 @@ class CommoditySpotOptionExercise(TypedDict):
     Positive observed commodity spot price in strike units.
     """
 
+class ComparisonRoundingDict(TypedDict):
+    """
+    Agreement-specified rounding applied before covenant compliance comparison.
+    """
+
+    mode: RoundingMode
+    """
+    Rounding mode specified by the credit agreement.
+    """
+    scale: int
+    """
+    Decimal places to round to (`0..=28`).
+    """
+
 class CompositeStateDict(TypedDict):
     """
     Immutable holdings state used by pricing, risk, scenarios, and history.
@@ -12753,6 +12759,28 @@ class ConcentrationLimitDict(TypedDict):
     scope: ConcentrationScope
     """
     Dimension the cap is measured on.
+    """
+
+class ConsequenceConflictPolicyDict(TypedDict):
+    """
+    Agreement-specified conflict resolution rules for competing breach consequences.
+    """
+
+    accelerate_maturity: MaturityConflictRule
+    """
+    Rule for combining multiple `AccelerateMaturity` actions.
+    """
+    cash_sweep: SweepConflictRule
+    """
+    Rule for combining multiple `CashSweep` actions.
+    """
+    cash_trap: SweepConflictRule
+    """
+    Rule for combining multiple `CashTrap` actions targeting the same reserve.
+    """
+    rate_increase: RateConflictRule
+    """
+    Rule for combining multiple `RateIncrease` actions.
     """
 
 class Value(TypedDict):
@@ -12988,32 +13016,67 @@ Coupon cashflow type for fixed/floating coupons.
   the coupon amount paid in cash and capitalized.
 """
 
-class AccelerateMaturity(TypedDict):
-    new_maturity: DateWire
+class CovenantConsequenceRateIncrease(TypedDict):
     """
-    New accelerated maturity date
+    Interest rate margin increase in exact basis points.
+    """
+
+    bp_increase: DecimalWire
+    """
+    Exact non-negative increase in basis points (for example `"200"` or `"12.5"`).
+    """
+    kind: Literal["rate_increase"]
+
+class CovenantConsequenceCashSweep(TypedDict):
+    """
+    Mandatory cash sweep of excess cash flow.
+    """
+
+    kind: Literal["cash_sweep"]
+    sweep_fraction: DecimalWire
+    """
+    Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`.
     """
 
 class CovenantConsequenceAccelerateMaturity(TypedDict):
     """
-    Accelerate loan maturity date
+    Accelerate loan maturity date.
     """
 
-    accelerate_maturity: AccelerateMaturity
+    kind: Literal["accelerate_maturity"]
+    new_maturity: DateWire
+    """
+    New accelerated maturity date; must be `>= execution_date` and earlier than current maturity.
+    """
+
+class CovenantConsequenceCashTrap(TypedDict):
+    """
+    Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
+    """
+
+    kind: Literal["cash_trap"]
+    reserve_id: NotRequired[str | None]
+    """
+    Optional reserve account ID in a waterfall; falls back to retained cash when omitted.
+    """
+    trap_fraction: DecimalWire
+    """
+    Explicit exact fraction of distributable cash to trap, in `(0, 1]`.
+    """
 
 CovenantConsequence: TypeAlias = (
     _host_CovenantConsequence
-    | Literal["default"]
+    | CovenantConsequenceDefault
     | CovenantConsequenceRateIncrease
     | CovenantConsequenceCashSweep
-    | Literal["block_distributions"]
+    | CovenantConsequenceBlockDistributions
     | CovenantConsequenceRequireCollateral
     | CovenantConsequenceAccelerateMaturity
-    | Literal["draw_stop"]
+    | CovenantConsequenceDrawStop
     | CovenantConsequenceCashTrap
 )
 """
-Consequence of covenant breach
+Consequence of a covenant breach.
 """
 
 class CovenantStatementUnitMoney(TypedDict):
@@ -13032,59 +13095,28 @@ CovenantStatementUnit: TypeAlias = CovenantStatementUnitRatio | CovenantStatemen
 Comparable units of an elected statement observation bound to a covenant metric.
 """
 
-class Custom(TypedDict):
-    metric: str
-    """
-    Name of metric to test
-    """
-    test: ThresholdTest
-    """
-    Threshold test (min or max)
-    """
-
-class CovenantTypeCustom(TypedDict):
-    """
-    Custom covenant with metric and threshold test
-    """
-
-    custom: Custom
-
-CovenantType: TypeAlias = (
-    _host_CovenantType
-    | CovenantTypeMaxDebtToEbitda
-    | CovenantTypeMinInterestCoverage
-    | CovenantTypeMinFixedChargeCoverage
-    | CovenantTypeMaxTotalLeverage
-    | CovenantTypeMaxSeniorLeverage
-    | CovenantTypeMinAssetCoverage
-    | CovenantTypeNegative
-    | CovenantTypeAffirmative
-    | CovenantTypeCustom
-    | CovenantTypeBasket
-    | CovenantTypeMinDscr
-    | CovenantTypeMaxNetDebtToEbitda
-    | CovenantTypeMaxCapex
-    | CovenantTypeMinLiquidity
-    | CovenantTypeMaxLtv
-    | CovenantTypeMinDebtYield
-)
+CovenantValue: TypeAlias = Money | DecimalWire | float
 """
-Type of financial or operational covenant
+Typed value carried by covenant thresholds, observations, and headroom.
+
+The three wire representations are disjoint JSON tokens:
+- `Money`: JSON object `{"amount": "<decimal>", "currency": "<ISO>"}`
+- `Decimal`: JSON string `"<decimal>"` (exact via [`finstack_quant_core::wire::DecimalWire`])
+- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)
 """
 
 class CovenantWaiverDict(TypedDict):
     """
-    A covenant waiver or amendment granted by lenders.
+    A covenant waiver or threshold amendment granted by lenders.
     """
 
-    amended_threshold: NotRequired[float | None]
+    amended_threshold: NotRequired[CovenantValue | None]
     """
-    Amended threshold (if this is an amendment rather than a full waiver).
+    Amended threshold (`None` = full waiver suppressing evaluation).
     """
     covenant_id: str
     """
-    Stable instance identifier of the waived covenant
-    (from [`Covenant::label`]).
+    Stable instance identifier of the waived covenant (from [`Covenant::label`]).
     """
     description: str
     """
@@ -13092,11 +13124,11 @@ class CovenantWaiverDict(TypedDict):
     """
     effective_date: DateWire
     """
-    Start date of the waiver period.
+    Inclusive start date of the waiver period.
     """
     expiry_date: NotRequired[DateWire | None]
     """
-    End date of the waiver period (None = permanent amendment).
+    Inclusive end date of the waiver period (`None` = open-ended).
     """
 
 class CoverageTestSpec(TypedDict):
@@ -13293,6 +13325,49 @@ class CrossFactorDetail(TypedDict):
     """
     Total cross-factor P&L across all populated pairs.
     """
+
+class CureRecordDict(TypedDict):
+    """
+    Dated evidence recording how and when a breach episode cured.
+    """
+
+    basis: CureBasis
+    """
+    Permitted cure basis.
+    """
+    cured_date: DateWire
+    """
+    Calendar date on which cure occurred.
+    """
+    evidence: str
+    """
+    Non-blank description or reference for the cure evidence.
+    """
+    observed_value: NotRequired[CovenantValue | None]
+    """
+    Observed value demonstrating numerical recovery when applicable.
+    """
+
+class CureRuleNumericalRecovery(TypedDict):
+    """
+    Inclusive calendar-day cure window allowing numerical recovery against
+    the captured breach threshold through `deadline`.
+    """
+
+    cure_period_days: int
+    """
+    Captured non-negative cure period in calendar days.
+    """
+    deadline: DateWire
+    """
+    Inclusive last date on which numerical recovery cures the episode.
+    """
+    kind: Literal["numerical_recovery"]
+
+CureRule: TypeAlias = CureRuleNoCurePeriod | CureRuleNumericalRecovery
+"""
+Cure rule captured immutably when a breach episode opens.
+"""
 
 class CurveStateHazard(TypedDict):
     """
@@ -14261,6 +14336,38 @@ class FoldUpRecord(TypedDict):
     Human-readable reason for the fold-up (e.g. `"fewer than 5 issuers"`).
     """
 
+class ForecastModeMonteCarlo(TypedDict):
+    """
+    Path-consistent Brownian Monte Carlo on a shared chronological grid per metric.
+    """
+
+    antithetic: bool
+    """
+    Simulate `(Z, -Z)` antithetic pairs treated as single sampling units.
+    """
+    kind: Literal["monte_carlo"]
+    num_paths: int
+    """
+    Exact path count (`>= 2` plain, or even `>= 4` with `antithetic == true`).
+    """
+    reference_date: DateWire
+    """
+    Explicit horizon anchor date (must be on or before all test dates).
+    """
+    seed: SeedWire
+    """
+    Explicit RNG seed (encoded as a decimal string on JSON wire).
+    """
+    volatility: float
+    """
+    Finite non-negative annualized log-volatility on the ACT/365.25 basis.
+    """
+
+ForecastMode: TypeAlias = ForecastModeDeterministic | ForecastModeAnalytic | ForecastModeMonteCarlo
+"""
+Explicit covenant forecast mode (no hidden default mode or seed).
+"""
+
 class ForecastSpecGrowthPct(TypedDict):
     """
     Compound one growth rate per period.
@@ -14581,6 +14688,72 @@ FundingLeg: TypeAlias = FundingLegFixed | FundingLegFloating
 """
 Funding leg specification for a CMS swap.
 """
+
+class FutureBreachDict(TypedDict):
+    """
+    A projected base-case breach or stochastic probability alert.
+    """
+
+    breach_date: DateWire
+    """
+    Test date of the breach or alert.
+    """
+    breach_probability: NotRequired[float | None]
+    """
+    Modeled marginal breach probability (`None` if non-positive/indeterminate).
+    """
+    breach_probability_stderr: NotRequired[float | None]
+    """
+    Standard error associated with `breach_probability`.
+    """
+    covenant_description: str
+    """
+    Effective-threshold-aligned description on `breach_date`.
+    """
+    covenant_id: str
+    """
+    Stable covenant instance identifier.
+    """
+    headroom: NotRequired[float | None]
+    """
+    Relative headroom when representable.
+    """
+    headroom_overflow: NotRequired[HeadroomOverflow | None]
+    """
+    Overflow indicator when headroom calculation overflowed.
+    """
+    headroom_raw: NotRequired[CovenantValue | None]
+    """
+    Signed absolute headroom when representable.
+    """
+    inclusion_reasons: list[BreachInclusionReason]
+    """
+    Non-empty reasons this record was included in the breach alert list.
+    """
+    indeterminate_reason: NotRequired[IndeterminateReason | None]
+    """
+    Indeterminate reason when contractual-breach election triggered the breach.
+    """
+    outcome: CovenantOutcome
+    """
+    Outcome of the base-case assessment on `breach_date`.
+    """
+    projected_value: NotRequired[CovenantValue | None]
+    """
+    Projected metric value when numerically assessed.
+    """
+    sampling_endpoint_flag: NotRequired[SamplingEndpointFlag | None]
+    """
+    Monte Carlo endpoint flag when applicable.
+    """
+    threshold: CovenantValue
+    """
+    Effective threshold on `breach_date`.
+    """
+    threshold_source: ThresholdSource
+    """
+    Source of `threshold`.
+    """
 
 class FutureOptionTermsDict(TypedDict):
     """
@@ -17242,21 +17415,6 @@ class SimmSensitivitiesJson(TypedDict):
     Interest-rate vega buckets as `(currency, tenor, amount)`.
     """
 
-class SpringingConditionDict(TypedDict):
-    """
-    Optional activation condition for springing covenants.
-    """
-
-    metric_id: Id
-    """
-    Metric that controls activation (e.g., revolver utilization), named by
-    its statements node ID.
-    """
-    test: ThresholdTest
-    """
-    Threshold test applied to the metric.
-    """
-
 class StepDownSpec(TypedDict):
     """
     Step-down specification for senior/subordinate principal allocation.
@@ -17392,6 +17550,38 @@ class TermLoanCovenantEvents(TypedDict):
     (asset sales, debt/equity issuances, insurance/condemnation recoveries,
     extraordinary receipts). Each `ProceedsSource` may appear at most once.
     """
+
+ThresholdSchedule: TypeAlias = (
+    _host_ThresholdSchedule | list[tuple[DateWire, CovenantValue] | list[DateWire | CovenantValue]]
+)
+"""
+Piecewise-constant threshold schedule for covenants.
+
+Entries are stored sorted by date ascending and must all share the same
+[`CovenantValue`] domain and currency. If no entry applies on a test date,
+[`ThresholdSchedule::threshold_for`] returns `None`.
+"""
+
+class ThresholdTestMaximum(TypedDict):
+    """
+    Maximum allowed value (inclusive).
+    """
+
+    kind: Literal["maximum"]
+    value: CovenantValue
+
+class ThresholdTestMinimum(TypedDict):
+    """
+    Minimum required value (inclusive).
+    """
+
+    kind: Literal["minimum"]
+    value: CovenantValue
+
+ThresholdTest: TypeAlias = ThresholdTestMaximum | ThresholdTestMinimum
+"""
+Threshold test direction and typed bound.
+"""
 
 class ToggleExerciseModelEquityComparison(TypedDict):
     """
@@ -17943,6 +18133,36 @@ class CheckSuiteSpecDict(TypedDict):
     Suite name.
     """
 
+class ConsequenceApplication(TypedDict):
+    """
+    Immutable dated record of a committed consequence application.
+    """
+
+    action_index: int
+    """
+    Zero-based position in `CovenantBreach::consequences`.
+    """
+    applied_date: DateWire
+    """
+    Date on which the consequence was committed.
+    """
+    consequence: CovenantConsequence
+    """
+    Consequence action executed.
+    """
+    episode_id: str
+    """
+    Stable breach episode identifier.
+    """
+    instrument_id: str
+    """
+    Target instrument or facility identifier.
+    """
+    outcome: ConsequenceApplicationOutcome
+    """
+    Recorded outcome (`Applied` for committed prefix entries).
+    """
+
 class CorporateBorrowingBaseSpecCollateral(TypedDict):
     """
     Collateral-bucket borrowing base with per-category advance rates,
@@ -18021,94 +18241,96 @@ class CovarianceCalibrationDiagnostics(TypedDict):
     Marginal variance estimator selected on the panel.
     """
 
-class CovenantDict(TypedDict):
-    """
-    Financial covenant specification with test frequency and consequences.
-    """
-
-    consequences: list[CovenantConsequence]
-    """
-    Actions taken if covenant is breached
-    """
-    covenant_type: CovenantType
-    """
-    Type of covenant (leverage, coverage, etc.)
-    """
-    cure_period_days: NotRequired[int | None]
-    """
-    Optional cure period in days before default
-    """
-    is_active: bool
-    """
-    Whether the covenant is currently active
-    """
-    label: str
-    """
-    Required instance label disambiguating covenants of the same type.
-
-    [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
-    the same type (e.g. a senior and a total leverage test, or two baskets)
-    would collide in compliance reports and breach tracking without a
-    distinct label. Waivers and breaches key off it.
-    """
-    scope: CovenantScope
-    """
-    Whether the covenant is maintenance or incurrence.
-    """
-    springing_condition: NotRequired[SpringingCondition | None]
-    """
-    Optional activation condition for springing covenants.
-    """
-    test_frequency: NotRequired[Tenor | None]
-    """
-    Nominal test frequency, when the agreement records one.
-
-    Descriptive metadata only: the engine does **not** enforce this
-    schedule. Callers control test dates by choosing when to invoke
-    [`super::CovenantEngine::evaluate`].
-    """
-
 class CovenantBreachDict(TypedDict):
     """
-    Covenant breach tracking.
+    Immutable captured breach episode and its cure and consequence progress.
     """
 
-    actual_value: NotRequired[float | None]
+    action_id: NotRequired[str | None]
     """
-    Actual value that caused the breach
+    Completed action ID for incurrence breaches; `None` for maintenance.
     """
-    applied_consequences: list[CovenantConsequence]
+    actual_value: NotRequired[CovenantValue | None]
     """
-    Successfully applied prefix of `consequences`; retries resume after it.
+    Actual value that caused the breach (`None` for indeterminate breaches).
+    """
+    applied_rounding: NotRequired[ComparisonRounding | None]
+    """
+    Agreement rounding actually applied when the breach was assessed.
+    """
+    bound_kind: NotRequired[BoundKind | None]
+    """
+    Inequality direction captured at breach (used for numerical recovery).
     """
     breach_date: DateWire
     """
-    Date of the breach
+    Date of the first confirmed breach.
+    """
+    consequence_applications: NotRequired[list[ConsequenceApplication]]
+    """
+    Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.
     """
     consequences: list[CovenantConsequence]
     """
-    Consequences captured from the effective specification at the breach date.
-    This immutable execution order survives later amendments and window changes.
+    Consequences captured immutably from the effective specification at breach.
     """
-    covenant_id: NotRequired[str]
+    covenant_id: str
     """
-    Stable identifier matching [`Covenant::label`].
+    Stable covenant instance identifier matching `Covenant::label`.
     """
     covenant_type: str
     """
-    Human-readable description (from `Display`).
+    Human-readable description aligned with the effective threshold at breach.
     """
-    cure_deadline: NotRequired[DateWire | None]
+    cure: NotRequired[CureRecord | None]
     """
-    Cure period end date (if applicable)
+    Dated cure evidence when the episode has been cured.
     """
-    is_cured: bool
+    cure_rule: CureRule
     """
-    Whether the breach has been cured
+    Captured cure rule governing whether and when numerical recovery may close this episode.
     """
-    threshold: NotRequired[float | None]
+    episode_id: str
     """
-    Required threshold
+    Stable episode identifier unique across `breach_history`.
+    """
+    indeterminate_reason: NotRequired[IndeterminateReason | None]
+    """
+    Indeterminate reason when a contractual-breach election triggered this episode.
+    """
+    scope: CovenantScope
+    """
+    Scope of the breached covenant.
+    """
+    threshold: NotRequired[CovenantValue | None]
+    """
+    Effective threshold captured at breach.
+    """
+    threshold_source: NotRequired[ThresholdSource | None]
+    """
+    Source of the captured threshold.
+    """
+
+class CovenantForecastConfigDict(TypedDict):
+    """
+    Explicit forecast configuration with no hidden defaults.
+    """
+
+    breach_probability_cutoff: NotRequired[float | None]
+    """
+    Explicit probability-alert cutoff in `[0, 1]` required for stochastic batch
+    forecasts and forbidden (`None`) for deterministic forecasts.
+
+    Stochastic alerts are admitted only when `p > 0.0 && p >= cutoff`, so
+    cutoff `0.0` admits all strictly positive probabilities and excludes `0.0`.
+    """
+    mode: ForecastMode
+    """
+    Explicit forecast calculation mode (`deterministic`, `analytic`, or `monte_carlo`).
+    """
+    scope: CovenantScope
+    """
+    Maintenance or incurrence scope selected for batch forecasts.
     """
 
 class CovenantObservationBinding(TypedDict):
@@ -18125,33 +18347,80 @@ class CovenantObservationBinding(TypedDict):
     Expected monetary or ratio units.
     """
 
-class CovenantSpecDict(TypedDict):
+class CovenantTypeCustom(TypedDict):
     """
-    Covenant evaluation specification.
+    Custom covenant with explicit test direction and typed bound.
     """
 
-    covenant: Covenant
+    kind: Literal["custom"]
+    metric: str
     """
-    The covenant to evaluate
+    Non-blank name of the custom metric.
     """
-    denominator_metric_id: NotRequired[Id | None]
+    test: ThresholdTest
     """
-    Earnings denominator used to validate a leverage ratio. Required for net
-    debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
-    Values must be finite and in the same reporting-period convention as the
-    ratio. A non-positive denominator makes the test a breach with no headroom.
+    Threshold test (maximum or minimum).
     """
-    metric_id: NotRequired[Id | None]
+
+class CovenantTypeBasket(TypedDict):
     """
-    Metric ID to use for evaluation (for financial covenants), conventionally
-    a statements node ID such as `debt_to_ebitda`, `ebitda`,
-    `interest_coverage`, or `dscr`.
+    Basket utilization covenant (upper bound on supplied utilization).
     """
-    threshold_schedule: NotRequired[ThresholdSchedule | None]
+
+    kind: Literal["basket"]
+    limit: CovenantValue
     """
-    Time-varying threshold schedule that overrides the static threshold in
-    [`CovenantType`] when present. Enables leverage step-down schedules.
+    Maximum allowed utilization (exact `Decimal`/`Money` or finite non-negative scalar).
     """
+    name: str
+    """
+    Non-blank basket identifier.
+    """
+
+class CovenantTypeMaxCapex(TypedDict):
+    """
+    Maximum capital expenditure (exact `Money` or `Decimal`).
+    """
+
+    kind: Literal["max_capex"]
+    threshold: CovenantValue
+    """
+    Maximum allowed capex amount (`Money` or `Decimal`).
+    """
+
+class CovenantTypeMinLiquidity(TypedDict):
+    """
+    Minimum liquidity (exact `Money` or `Decimal`).
+    """
+
+    kind: Literal["min_liquidity"]
+    threshold: CovenantValue
+    """
+    Minimum required liquidity (`Money` or `Decimal`).
+    """
+
+CovenantType: TypeAlias = (
+    _host_CovenantType
+    | CovenantTypeMaxDebtToEbitda
+    | CovenantTypeMinInterestCoverage
+    | CovenantTypeMinFixedChargeCoverage
+    | CovenantTypeMaxTotalLeverage
+    | CovenantTypeMaxSeniorLeverage
+    | CovenantTypeMinAssetCoverage
+    | CovenantTypeNegative
+    | CovenantTypeAffirmative
+    | CovenantTypeCustom
+    | CovenantTypeBasket
+    | CovenantTypeMinDscr
+    | CovenantTypeMaxNetDebtToEbitda
+    | CovenantTypeMaxCapex
+    | CovenantTypeMinLiquidity
+    | CovenantTypeMaxLtv
+    | CovenantTypeMinDebtYield
+)
+"""
+Type of financial, monetary, basket, custom, or qualitative covenant.
+"""
 
 class CoverageRulesDict(TypedDict):
     """
@@ -21108,6 +21377,20 @@ class SnowballDict(TypedDict):
     variant: SnowballVariant
     """
     Snowball or inverse floater variant.
+    """
+
+class SpringingConditionDict(TypedDict):
+    """
+    Optional activation condition for springing covenants.
+    """
+
+    metric_id: Id
+    """
+    Metric that controls activation (e.g., revolver utilization).
+    """
+    test: ThresholdTest
+    """
+    Inclusive threshold test applied deterministically to the metric.
     """
 
 class StepUpCouponSpecDict(TypedDict):
@@ -24926,49 +25209,160 @@ class CommoditySwaptionDict(TypedDict):
     Volatility surface ID for implied vol.
     """
 
-class CovenantReportDict(TypedDict):
+class CovenantDict(TypedDict):
     """
-    Covenant check result.
+    Financial covenant terms with explicit scope, cadence, activation, cure, and consequences.
+
+    No operative field defaults on construction or deserialization.
     """
 
-    actual_value: NotRequired[float | None]
+    comparison_rounding: NotRequired[ComparisonRounding | None]
     """
-    Actual value of the metric
+    Optional agreement-specified rounding applied prior to comparison.
     """
-    covenant_id: NotRequired[str | None]
+    consequences: list[CovenantConsequence]
     """
-    Stable machine-readable covenant instance identifier.
+    Ordered actions taken if the covenant is breached (may be empty `[]`).
+    """
+    covenant_type: CovenantType
+    """
+    Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative).
+    """
+    cure_period_days: int | None
+    """
+    Explicit cure period in calendar days, or `None` for immediate enforcement
+    with no automatic numerical recovery. `Some(0)` protects the breach date itself.
+    """
+    indeterminate_policy: NotRequired[IndeterminatePolicy]
+    """
+    Treatment of invalid ratio domains (defaults to `Indeterminate`).
+    """
+    is_active: bool
+    """
+    Whether the covenant is currently active.
+    """
+    label: str
+    """
+    Required instance label disambiguating covenants of the same type.
+
+    Reports, waivers, and breach history key off this exact string.
+    """
+    scope: CovenantScope
+    """
+    Whether the covenant is maintenance or incurrence.
+    """
+    springing_condition: NotRequired[SpringingCondition | None]
+    """
+    Optional activation condition for springing covenants.
+    """
+    test_frequency: Tenor
+    """
+    Nominal test frequency recorded by the agreement (caller owns actual test dates).
+    """
+
+class CovenantReportDict(TypedDict):
+    """
+    Self-describing covenant check result.
+    """
+
+    actual_value: NotRequired[CovenantValue | None]
+    """
+    Observed value when numerically assessed (`None` for indeterminate/unassessed).
+    """
+    applied_rounding: NotRequired[ComparisonRounding | None]
+    """
+    Agreement rounding actually applied during comparison, if any.
+    """
+    as_of: DateWire
+    """
+    Calendar observation date on which the covenant was assessed.
+    """
+    covenant_id: str
+    """
+    Stable machine-readable covenant instance identifier (`Covenant::label`).
     """
     covenant_type: str
     """
-    Type of covenant being checked
+    Human-readable covenant condition aligned with its effective threshold.
+    """
+    cure_status: NotRequired[ReportCureStatus | None]
+    """
+    Separate cure-period context when an uncured episode exists on `as_of`.
     """
     details: NotRequired[str | None]
     """
-    Details or explanation
+    Optional human-readable explanation.
     """
     headroom: NotRequired[float | None]
     """
-    Cushion relative to threshold (positive => passing buffer)
+    Relative cushion divided by `|threshold|` (positive => passing buffer).
     """
-    headroom_raw: NotRequired[float | None]
+    headroom_overflow: NotRequired[HeadroomOverflow | None]
     """
-    Signed cushion in the covenant metric's own units when numerically meaningful.
+    Overflow classification when headroom arithmetic exceeded representable range.
     """
-    meta: NotRequired[ResultsMeta]
+    headroom_raw: NotRequired[CovenantValue | None]
     """
-    Audit stamp: numeric mode and rounding context of the configuration in
-    force. Engine reports echo the engine's
-    [`CovenantEngine::with_config`](crate::CovenantEngine::with_config)
-    configuration; hand-built reports carry the default configuration.
+    Signed absolute cushion in the covenant metric's own units and precision.
     """
-    passed: bool
+    indeterminate_reason: NotRequired[IndeterminateReason | None]
     """
-    Whether the covenant passed
+    Reason when a ratio domain was invalid.
     """
-    threshold: NotRequired[float | None]
+    is_actual: NotRequired[bool | None]
     """
-    Required threshold
+    Source actual vs projected classification when supplied by the caller.
+    """
+    meta: NotRequired[ResultsMeta | None]
+    """
+    Applied engine configuration metadata, preserved verbatim on restore (`None` if unknown).
+    """
+    missing_metric: NotRequired[str | None]
+    """
+    Missing metric identifier when `outcome` is `Incomplete`.
+    """
+    outcome: CovenantOutcome
+    """
+    Explicit evaluation outcome (`passed`/`breached` only for assessed tests).
+    """
+    scope: CovenantScope
+    """
+    Contractual scope of the covenant (`maintenance` or `incurrence`).
+    """
+    source_id: NotRequired[str | None]
+    """
+    Optional caller-supplied source/run identity.
+    """
+    threshold: NotRequired[CovenantValue | None]
+    """
+    Effective threshold after schedule and lender amendments.
+    """
+    threshold_source: NotRequired[ThresholdSource | None]
+    """
+    Source that produced `threshold` (`static`, `schedule`, or `amendment`).
+    """
+
+class CovenantSpecDict(TypedDict):
+    """
+    Covenant evaluation specification with explicit metric and denominator bindings.
+    """
+
+    covenant: Covenant
+    """
+    Operative covenant terms.
+    """
+    denominator_metric_id: NotRequired[Id | None]
+    """
+    Explicit denominator metric ID required for all built-in leverage and coverage
+    ratios, and optionally permitted for `Custom` covenants.
+    """
+    metric_id: NotRequired[Id | None]
+    """
+    Exact metric ID for numeric covenants; must be `None` for qualitative covenants.
+    """
+    threshold_schedule: NotRequired[ThresholdSchedule | None]
+    """
+    Time-varying threshold schedule overriding the static threshold from each date onward.
     """
 
 class CreditDefaultSwapDict(TypedDict):
@@ -31169,6 +31563,8 @@ CommoditySwap: TypeAlias = _host_CommoditySwap | CommoditySwapDict
 
 CommoditySwaption: TypeAlias = _host_CommoditySwaption | CommoditySwaptionDict
 
+ComparisonRounding: TypeAlias = _host_ComparisonRounding | ComparisonRoundingDict
+
 CompositeInstrument: TypeAlias = _host_CompositeInstrument | CompositeInstrumentDict
 
 CompositeLegSpec: TypeAlias = _host_CompositeLegSpec | CompositeLegSpecDict
@@ -31179,6 +31575,8 @@ CompositeState: TypeAlias = _host_CompositeState | CompositeStateDict
 
 ConcentrationLimit: TypeAlias = _host_ConcentrationLimit | ConcentrationLimitDict
 
+ConsequenceConflictPolicy: TypeAlias = _host_ConsequenceConflictPolicy | ConsequenceConflictPolicyDict
+
 ConversionSpec: TypeAlias = _host_ConversionSpec | ConversionSpecDict
 
 ConvertibleBond: TypeAlias = _host_ConvertibleBond | ConvertibleBondDict
@@ -31186,6 +31584,8 @@ ConvertibleBond: TypeAlias = _host_ConvertibleBond | ConvertibleBondDict
 Covenant: TypeAlias = _host_Covenant | CovenantDict
 
 CovenantBreach: TypeAlias = _host_CovenantBreach | CovenantBreachDict
+
+CovenantForecastConfig: TypeAlias = _host_CovenantForecastConfig | CovenantForecastConfigDict
 
 CovenantReport: TypeAlias = _host_CovenantReport | CovenantReportDict
 
@@ -31202,6 +31602,8 @@ CreditFactorModel: TypeAlias = _host_CreditFactorModel | CreditFactorModelDict
 CreditIndexState: TypeAlias = _host_CreditIndexState | CreditIndexStateDict
 
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
+
+CureRecord: TypeAlias = _host_CureRecord | CureRecordDict
 
 Deposit: TypeAlias = _host_Deposit | DepositDict
 
@@ -31501,8 +31903,10 @@ __all__ = [
     "BondRiskBasis",
     "BootstrapParams",
     "BorrowingBaseRules",
+    "BoundKind",
     "BoundsParams",
     "BoundsType",
+    "BreachInclusionReason",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
@@ -31594,6 +31998,7 @@ __all__ = [
     "CommoditySpreadOption",
     "CommoditySwap",
     "CommoditySwaption",
+    "ComparisonRounding",
     "CompositeInstrument",
     "CompositeLegSpec",
     "CompositeSpec",
@@ -31601,6 +32006,9 @@ __all__ = [
     "Compounding",
     "ConcentrationLimit",
     "ConcentrationScope",
+    "ConsequenceApplication",
+    "ConsequenceApplicationOutcome",
+    "ConsequenceConflictPolicy",
     "ConstituentReference",
     "ControlledAccumulationSpec",
     "ConversionEvent",
@@ -31619,12 +32027,15 @@ __all__ = [
     "Covenant",
     "CovenantBreach",
     "CovenantConsequence",
+    "CovenantForecastConfig",
     "CovenantObservationBinding",
+    "CovenantOutcome",
     "CovenantReport",
     "CovenantScope",
     "CovenantSpec",
     "CovenantStatementUnit",
     "CovenantType",
+    "CovenantValue",
     "CovenantWaiver",
     "CoveragePlacement",
     "CoverageRules",
@@ -31651,6 +32062,9 @@ __all__ = [
     "CreditStateVariable",
     "CrossFactorDetail",
     "CsaSpec",
+    "CureBasis",
+    "CureRecord",
+    "CureRule",
     "Currency",
     "CurrencyPair",
     "CurveAdjustmentSegment",
@@ -31748,6 +32162,7 @@ __all__ = [
     "FoldUpRecord",
     "ForecastBootstrapMode",
     "ForecastFadeShape",
+    "ForecastMode",
     "ForecastSpec",
     "ForecastStream",
     "ForecastTiming",
@@ -31799,6 +32214,7 @@ __all__ = [
     "HazardCalibrationInput",
     "HazardCalibrationRecipe",
     "HazardConditionSource",
+    "HeadroomOverflow",
     "HedgeSwap",
     "HierarchicalConfig",
     "HierarchyDimension",
@@ -31813,6 +32229,8 @@ __all__ = [
     "ImMethodology",
     "ImParameters",
     "IncentiveFeeSpec",
+    "IndeterminatePolicy",
+    "IndeterminateReason",
     "IndexPricing",
     "IndexUnderlyingParams",
     "IndexationMethod",
@@ -31888,6 +32306,7 @@ __all__ = [
     "MarketScalar",
     "MatchingConfig",
     "Materiality",
+    "MaturityConflictRule",
     "MaturityConstraints",
     "McConfig",
     "MeanRevertingParams",
@@ -31911,6 +32330,7 @@ __all__ = [
     "Money",
     "MoneyEstimate",
     "Monitoring",
+    "MonteCarloSamplingMeta",
     "MoveUnit",
     "Ndf",
     "NdfFixingSource",
@@ -32001,6 +32421,7 @@ __all__ = [
     "RateCalibrationPillar",
     "RateCalibrationQuote",
     "RateCalibrationRecipe",
+    "RateConflictRule",
     "RateOptionType",
     "RateQuoteBinding",
     "RateSpec",
@@ -32022,6 +32443,7 @@ __all__ = [
     "RepLine",
     "Repo",
     "RepoDayCountWire",
+    "ReportCureStatus",
     "ReserveAccountSpec",
     "ReserveInterestDestination",
     "ReserveTarget",
@@ -32050,6 +32472,7 @@ __all__ = [
     "SabrParameterData",
     "SabrParameters",
     "Sampling",
+    "SamplingEndpointFlag",
     "ScalarTimeSeries",
     "ScenarioChangeManifest",
     "ScenarioMarketTarget",
@@ -32110,6 +32533,7 @@ __all__ = [
     "SwapNotional",
     "SwapPriority",
     "Swaption",
+    "SweepConflictRule",
     "TableColumn",
     "TableColumnData",
     "TableColumnRole",
@@ -32129,6 +32553,7 @@ __all__ = [
     "ThetaDayBasis",
     "ThresholdDirection",
     "ThresholdSchedule",
+    "ThresholdSource",
     "ThresholdTest",
     "ThresholdToggle",
     "TimeSeriesParams",

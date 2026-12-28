@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for one Rust-owned wire contract and checked host admission.
 
-**Implementation status:** Rust schema registration and generation are implemented. Canonical metric-map admission, shared semantic restoration, and regenerated host declarations remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Ten canonical Rust-owned root JSON schemas, strict duplicate-key and unknown-field admission, shared semantic restoration checks, regenerated TypeScript types (`CovenantValue = Money | DecimalWire | number`, zero `any`), generated Python wire types (`_wire/covenants.pyi`), aligned `.pyi` stubs, and parity ledger verification are implemented and reconciled.
 
-**Validation status:** Both focused schema contract tests passed on 2026-11-17 against current behavior. Broader root, semantic admission and host parity coverage remain pending.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -18,7 +18,7 @@
 
 With feature `json-schema`, `schema::ARTIFACTS` registers eight roots: `CovenantEngine`, `CovenantForecastConfig`, `CovenantTemplate`, `DatedMetrics` (Input); and `CovenantForecast`, `CovenantReport`, `DatedCovenantReports`, `FutureBreach` (Output). Nested specs, windows, schedules, types and consequences are emitted through those roots' definitions rather than separate registry entries. The binary delegates argument parsing and artifact emission to the core generator, writes under `schemas/covenants`, and updates `schemas/index.json`. Generation is plumbing; the registry's shape/default choices are part of the data contract.
 
-The schema represents dates as ISO strings using `DateWire` annotations. Threshold schedules use two-element `[date, threshold]` arrays. Enum representations are snake-case externally tagged variants except `CovenantTemplate`, which is internally tagged by `kind`. `ThresholdTest::new` accepts exactly `maximum` or `minimum`, case-sensitive. Engine wire requires `specs` and defaults history, windows and waivers to empty. The current forecast config defaults omitted fields. Optional spec denominator and schedule fields omit `None`, and nullable measurements preserve absence separately from finite values.
+The schema represents dates as ISO strings using `DateWire` annotations. Threshold schedules use two-element `[date, threshold]` arrays. `CovenantType`, `CovenantConsequence`, and `CovenantTemplate` are snake-case internally tagged by `kind`; `ThresholdTest` is adjacently tagged by `kind` and `value`; and unit-only enums (`CovenantScope`, `BoundKind`, `CovenantAssessmentState`) serialize as snake-case strings. `ThresholdTest::new` accepts exactly `maximum` or `minimum`, case-sensitive. Engine wire requires `specs` and defaults history, windows and waivers to empty. The current forecast config defaults omitted fields. Optional spec denominator and schedule fields omit `None`, and nullable measurements preserve absence separately from finite values.
 
 Most specification/output structs explicitly deny unknown fields. `HashMapMetricSource` is not a serde contract: hosts pass a bare metric object, which `from_json`/`from_pairs` convert.
 
@@ -38,5 +38,4 @@ Both focused tests exercised an in-memory schema validator and passed. Generated
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

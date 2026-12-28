@@ -1864,11 +1864,13 @@ requiring reproduction, adoption choices and missing validation are distinct.
   parameter and registry versions, collateral/netting scope, risk allocation,
   estimator and horizon conventions, and regulatory/XVA approximation domains.
   Their implemented formulas and labels do not establish current compliance.
-- **Covenants, features and Arrow interchange:** review effective metric and
-  threshold resolution, episode/forecast state, panel and window semantics,
-  nonfinite/missing-value behavior, numerical transform domains, and export
-  schema/precision/metadata contracts. Keep checked-construction guarantees
-  distinct from public-field, deserialization and downstream validation paths.
+- **Features and Arrow interchange (covenants closed 2026-12-28):** review
+  panel and window semantics, nonfinite/missing-value behavior, numerical
+  transform domains, and export schema/precision/metadata contracts. Keep
+  checked-construction guarantees distinct from public-field, deserialization
+  and downstream validation paths. The 13 covenants methodology records and
+  their backlog items were implemented, reconciled, and closed on 2026-12-28;
+  see the [covenants inventory](financial/covenants/README.md#implementation-evidence).
 
 ### Adoption decisions
 
@@ -2548,8 +2550,8 @@ requiring reproduction, adoption choices and missing validation are distinct.
   crates across numerical frameworks, calibration, valuation, statements,
   scenarios, portfolios, attribution, margin and factor models.
   Covenant engines, panel features and Arrow conversions also have detailed
-  records. Analytics methodology adoption is complete; other unadopted
-  scopes remain open. The
+  records. Analytics methodology adoption and covenants reconciliation (closed
+  2026-12-28) are complete; other unadopted scopes remain open. The
   [audit boundaries](financial/AUDIT_BOUNDARY.md) identify separate root-package
   and host surfaces and outstanding numerical qualification. Embedded
   policy names and rule versions do not establish accounting or regulatory

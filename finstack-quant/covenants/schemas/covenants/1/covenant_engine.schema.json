@@ -1,11 +1,119 @@
 {
   "$defs": {
+    "BoundKind": {
+      "description": "Direction of inequality for numeric covenants.",
+      "oneOf": [
+        {
+          "const": "at_most",
+          "description": "Covenant passes when the metric is less than or equal to the threshold.",
+          "type": "string"
+        },
+        {
+          "const": "at_least",
+          "description": "Covenant passes when the metric is greater than or equal to the threshold.",
+          "type": "string"
+        }
+      ]
+    },
+    "ComparisonRounding": {
+      "additionalProperties": false,
+      "description": "Agreement-specified rounding applied before covenant compliance comparison.",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/RoundingMode",
+          "description": "Rounding mode specified by the credit agreement."
+        },
+        "scale": {
+          "description": "Decimal places to round to (`0..=28`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "scale",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplication": {
+      "additionalProperties": false,
+      "description": "Immutable dated record of a committed consequence application.",
+      "properties": {
+        "action_index": {
+          "description": "Zero-based position in `CovenantBreach::consequences`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date on which the consequence was committed."
+        },
+        "consequence": {
+          "$ref": "#/$defs/CovenantConsequence",
+          "description": "Consequence action executed."
+        },
+        "episode_id": {
+          "description": "Stable breach episode identifier.",
+          "type": "string"
+        },
+        "instrument_id": {
+          "description": "Target instrument or facility identifier.",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConsequenceApplicationOutcome",
+          "description": "Recorded outcome (`Applied` for committed prefix entries)."
+        }
+      },
+      "required": [
+        "episode_id",
+        "action_index",
+        "instrument_id",
+        "applied_date",
+        "consequence",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ConsequenceApplicationOutcome": {
+      "description": "Outcome of attempting one captured consequence action against a target.",
+      "oneOf": [
+        {
+          "const": "applied",
+          "description": "Action committed successfully to the target and episode history.",
+          "type": "string"
+        },
+        {
+          "const": "deferred_missing_input",
+          "description": "Target lacked required typed inputs; action remains outstanding.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Action failed against the target; action remains outstanding.",
+          "type": "string"
+        }
+      ]
+    },
     "Covenant": {
       "additionalProperties": false,
-      "description": "Financial covenant specification with test frequency and consequences.",
+      "description": "Financial covenant terms with explicit scope, cadence, activation, cure, and consequences.\n\nNo operative field defaults on construction or deserialization.",
       "properties": {
+        "comparison_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional agreement-specified rounding applied prior to comparison."
+        },
         "consequences": {
-          "description": "Actions taken if covenant is breached",
+          "description": "Ordered actions taken if the covenant is breached (may be empty `[]`).",
           "items": {
             "$ref": "#/$defs/CovenantConsequence"
           },
@@ -13,22 +121,27 @@
         },
         "covenant_type": {
           "$ref": "#/$defs/CovenantType",
-          "description": "Type of covenant (leverage, coverage, etc.)"
+          "description": "Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative)."
         },
         "cure_period_days": {
-          "description": "Optional cure period in days before default",
+          "description": "Explicit cure period in calendar days, or `None` for immediate enforcement\nwith no automatic numerical recovery. `Some(0)` protects the breach date itself.",
           "format": "int32",
           "type": [
             "integer",
             "null"
           ]
         },
+        "indeterminate_policy": {
+          "$ref": "#/$defs/IndeterminatePolicy",
+          "default": "indeterminate",
+          "description": "Treatment of invalid ratio domains (defaults to `Indeterminate`)."
+        },
         "is_active": {
-          "description": "Whether the covenant is currently active",
+          "description": "Whether the covenant is currently active.",
           "type": "boolean"
         },
         "label": {
-          "description": "Required instance label disambiguating covenants of the same type.\n\n[`CovenantType::covenant_id`] is discriminant-only, so two covenants of\nthe same type (e.g. a senior and a total leverage test, or two baskets)\nwould collide in compliance reports and breach tracking without a\ndistinct label. Waivers and breaches key off it.",
+          "description": "Required instance label disambiguating covenants of the same type.\n\nReports, waivers, and breach history key off this exact string.",
           "type": "string"
         },
         "scope": {
@@ -47,19 +160,14 @@
           "description": "Optional activation condition for springing covenants."
         },
         "test_frequency": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Tenor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Nominal test frequency, when the agreement records one.\n\nDescriptive metadata only: the engine does **not** enforce this\nschedule. Callers control test dates by choosing when to invoke\n[`super::CovenantEngine::evaluate`]."
+          "$ref": "#/$defs/Tenor",
+          "description": "Nominal test frequency recorded by the agreement (caller owns actual test dates)."
         }
       },
       "required": [
         "covenant_type",
+        "test_frequency",
+        "cure_period_days",
         "consequences",
         "is_active",
         "scope",
@@ -69,216 +177,334 @@
     },
     "CovenantBreach": {
       "additionalProperties": false,
-      "description": "Covenant breach tracking.",
+      "description": "Immutable captured breach episode and its cure and consequence progress.",
       "properties": {
-        "actual_value": {
-          "description": "Actual value that caused the breach",
-          "format": "double",
+        "action_id": {
+          "description": "Completed action ID for incurrence breaches; `None` for maintenance.",
           "type": [
-            "number",
+            "string",
             "null"
           ]
         },
-        "applied_consequences": {
-          "description": "Successfully applied prefix of `consequences`; retries resume after it.",
-          "items": {
-            "$ref": "#/$defs/CovenantConsequence"
-          },
-          "type": "array"
+        "actual_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Actual value that caused the breach (`None` for indeterminate breaches)."
+        },
+        "applied_rounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonRounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Agreement rounding actually applied when the breach was assessed."
+        },
+        "bound_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BoundKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inequality direction captured at breach (used for numerical recovery)."
         },
         "breach_date": {
           "$ref": "#/$defs/DateWire",
-          "description": "Date of the breach"
+          "description": "Date of the first confirmed breach."
+        },
+        "consequence_applications": {
+          "default": [],
+          "description": "Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.",
+          "items": {
+            "$ref": "#/$defs/ConsequenceApplication"
+          },
+          "type": "array"
         },
         "consequences": {
-          "description": "Consequences captured from the effective specification at the breach date.\nThis immutable execution order survives later amendments and window changes.",
+          "description": "Consequences captured immutably from the effective specification at breach.",
           "items": {
             "$ref": "#/$defs/CovenantConsequence"
           },
           "type": "array"
         },
         "covenant_id": {
-          "default": "",
-          "description": "Stable identifier matching [`Covenant::label`].",
+          "description": "Stable covenant instance identifier matching `Covenant::label`.",
           "type": "string"
         },
         "covenant_type": {
-          "description": "Human-readable description (from `Display`).",
+          "description": "Human-readable description aligned with the effective threshold at breach.",
           "type": "string"
         },
-        "cure_deadline": {
+        "cure": {
           "anyOf": [
             {
-              "$ref": "#/$defs/DateWire"
+              "$ref": "#/$defs/CureRecord"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Cure period end date (if applicable)"
+          "description": "Dated cure evidence when the episode has been cured."
         },
-        "is_cured": {
-          "description": "Whether the breach has been cured",
-          "type": "boolean"
+        "cure_rule": {
+          "$ref": "#/$defs/CureRule",
+          "description": "Captured cure rule governing whether and when numerical recovery may close this episode."
+        },
+        "episode_id": {
+          "description": "Stable episode identifier unique across `breach_history`.",
+          "type": "string"
+        },
+        "indeterminate_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndeterminateReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indeterminate reason when a contractual-breach election triggered this episode."
+        },
+        "scope": {
+          "$ref": "#/$defs/CovenantScope",
+          "description": "Scope of the breached covenant."
         },
         "threshold": {
-          "description": "Required threshold",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effective threshold captured at breach."
+        },
+        "threshold_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Source of the captured threshold."
         }
       },
       "required": [
+        "episode_id",
+        "covenant_id",
+        "scope",
         "covenant_type",
         "breach_date",
-        "is_cured",
-        "consequences",
-        "applied_consequences"
+        "cure_rule",
+        "consequences"
       ],
       "type": "object"
     },
     "CovenantConsequence": {
-      "description": "Consequence of covenant breach",
+      "description": "Consequence of a covenant breach.",
       "oneOf": [
         {
-          "const": "default",
-          "description": "Event of default",
-          "type": "string"
-        },
-        {
           "additionalProperties": false,
-          "description": "Interest rate margin increase",
+          "description": "Event of default.",
           "properties": {
-            "rate_increase": {
-              "additionalProperties": false,
-              "properties": {
-                "bp_increase": {
-                  "description": "Increase in basis points",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "bp_increase"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "default",
+              "type": "string"
             }
           },
           "required": [
-            "rate_increase"
+            "kind"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Mandatory cash sweep of excess cash flow",
+          "description": "Interest rate margin increase in exact basis points.",
           "properties": {
-            "cash_sweep": {
-              "additionalProperties": false,
-              "properties": {
-                "sweep_fraction": {
-                  "description": "Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "sweep_fraction"
-              ],
-              "type": "object"
+            "bp_increase": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact non-negative increase in basis points (for example `\"200\"` or `\"12.5\"`)."
+            },
+            "kind": {
+              "const": "rate_increase",
+              "type": "string"
             }
           },
           "required": [
-            "cash_sweep"
-          ],
-          "type": "object"
-        },
-        {
-          "const": "block_distributions",
-          "description": "Block distributions to equity holders",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Require additional collateral.\n\nRecord-only: applying it records the consequence (and its\n`description`) on the period's applied consequences, but the\ncapital-structure runtime makes no mechanical change — no collateral\nbalance, haircut or cash movement is modelled.",
-          "properties": {
-            "require_collateral": {
-              "additionalProperties": false,
-              "properties": {
-                "description": {
-                  "description": "Description of collateral requirement",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "description"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "require_collateral"
+            "kind",
+            "bp_increase"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Accelerate loan maturity date",
+          "description": "Mandatory cash sweep of excess cash flow.",
           "properties": {
-            "accelerate_maturity": {
-              "additionalProperties": false,
-              "properties": {
-                "new_maturity": {
-                  "$ref": "#/$defs/DateWire",
-                  "description": "New accelerated maturity date"
-                }
-              },
-              "required": [
-                "new_maturity"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "cash_sweep",
+              "type": "string"
+            },
+            "sweep_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Exact decimal fraction of excess cash flow to sweep, in `[0, 1]`."
             }
           },
           "required": [
-            "accelerate_maturity"
+            "kind",
+            "sweep_fraction"
           ],
           "type": "object"
         },
         {
-          "const": "draw_stop",
+          "additionalProperties": false,
+          "description": "Block distributions to equity holders.",
+          "properties": {
+            "kind": {
+              "const": "block_distributions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Require additional collateral (record-only unless target supports typed collateral).",
+          "properties": {
+            "description": {
+              "description": "Non-blank description of the collateral requirement.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "require_collateral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "description"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Accelerate loan maturity date.",
+          "properties": {
+            "kind": {
+              "const": "accelerate_maturity",
+              "type": "string"
+            },
+            "new_maturity": {
+              "$ref": "#/$defs/DateWire",
+              "description": "New accelerated maturity date; must be `>= execution_date` and earlier than current maturity."
+            }
+          },
+          "required": [
+            "kind",
+            "new_maturity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Halt new delayed-draw term loan or revolving credit drawings while uncured.",
-          "type": "string"
+          "properties": {
+            "kind": {
+              "const": "draw_stop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         },
         {
           "additionalProperties": false,
           "description": "Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.",
           "properties": {
-            "cash_trap": {
-              "additionalProperties": false,
-              "properties": {
-                "reserve_id": {
-                  "description": "Optional reserve account id in a waterfall; falls back to retained cash when omitted.",
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "trap_fraction": {
-                  "default": 1.0,
-                  "description": "Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "type": "object"
+            "kind": {
+              "const": "cash_trap",
+              "type": "string"
+            },
+            "reserve_id": {
+              "description": "Optional reserve account ID in a waterfall; falls back to retained cash when omitted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trap_fraction": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Explicit exact fraction of distributable cash to trap, in `(0, 1]`."
             }
           },
           "required": [
-            "cash_trap"
+            "kind",
+            "trap_fraction"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "CovenantOutcome": {
+      "description": "Outcome of evaluating one covenant test on one date.\n\nOnly `Passed` and `Breached` represent a contractual pass/fail result.",
+      "oneOf": [
+        {
+          "const": "passed",
+          "description": "Assessed test complied with its effective threshold.",
+          "type": "string"
+        },
+        {
+          "const": "breached",
+          "description": "Assessed test breached its effective threshold (or was elected as a\ncontractual breach from an indeterminate ratio).",
+          "type": "string"
+        },
+        {
+          "const": "indeterminate",
+          "description": "Ratio domain was invalid (non-positive denominator or negative gross\nleverage) and the agreement did not elect contractual-breach treatment.",
+          "type": "string"
+        },
+        {
+          "const": "inactive",
+          "description": "Selected covenant was marked inactive or outside the effective window.",
+          "type": "string"
+        },
+        {
+          "const": "waived",
+          "description": "Full lender waiver applied on the test date.",
+          "type": "string"
+        },
+        {
+          "const": "untriggered",
+          "description": "Springing activation condition was evaluated and not met.",
+          "type": "string"
+        },
+        {
+          "const": "incomplete",
+          "description": "Applicable test lacked a required metric, denominator, or trigger input.",
+          "type": "string"
+        },
+        {
+          "const": "requires_external_assessment",
+          "description": "Applicable qualitative covenant (`Negative`/`Affirmative`) requires external review.",
+          "type": "string"
         }
       ]
     },
@@ -292,18 +518,18 @@
         },
         {
           "const": "incurrence",
-          "description": "Tested only upon specific actions (e.g., incurrence of debt).",
+          "description": "Tested only upon specific completed actions (e.g., incurrence of debt).",
           "type": "string"
         }
       ]
     },
     "CovenantSpec": {
       "additionalProperties": false,
-      "description": "Covenant evaluation specification.",
+      "description": "Covenant evaluation specification with explicit metric and denominator bindings.",
       "properties": {
         "covenant": {
           "$ref": "#/$defs/Covenant",
-          "description": "The covenant to evaluate"
+          "description": "Operative covenant terms."
         },
         "denominator_metric_id": {
           "anyOf": [
@@ -314,7 +540,7 @@
               "type": "null"
             }
           ],
-          "description": "Earnings denominator used to validate a leverage ratio. Required for net\ndebt/EBITDA, where a negative ratio can mean net cash or negative earnings.\nValues must be finite and in the same reporting-period convention as the\nratio. A non-positive denominator makes the test a breach with no headroom."
+          "description": "Explicit denominator metric ID required for all built-in leverage and coverage\nratios, and optionally permitted for `Custom` covenants."
         },
         "metric_id": {
           "anyOf": [
@@ -325,7 +551,7 @@
               "type": "null"
             }
           ],
-          "description": "Metric ID to use for evaluation (for financial covenants), conventionally\na statements node ID such as `debt_to_ebitda`, `ebitda`,\n`interest_coverage`, or `dscr`."
+          "description": "Exact metric ID for numeric covenants; must be `None` for qualitative covenants."
         },
         "threshold_schedule": {
           "anyOf": [
@@ -336,7 +562,7 @@
               "type": "null"
             }
           ],
-          "description": "Time-varying threshold schedule that overrides the static threshold in\n[`CovenantType`] when present. Enables leverage step-down schedules."
+          "description": "Time-varying threshold schedule overriding the static threshold from each date onward."
         }
       },
       "required": [
@@ -345,415 +571,369 @@
       "type": "object"
     },
     "CovenantType": {
-      "description": "Type of financial or operational covenant",
+      "description": "Type of financial, monetary, basket, custom, or qualitative covenant.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Maximum debt-to-EBITDA ratio",
+          "description": "Maximum debt-to-EBITDA ratio (turns).",
           "properties": {
-            "max_debt_to_ebitda": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed ratio",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_debt_to_ebitda",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed ratio in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "max_debt_to_ebitda"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum interest coverage ratio (EBIT/Interest)",
+          "description": "Minimum interest coverage ratio (turns).",
           "properties": {
-            "min_interest_coverage": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required ratio",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_interest_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required ratio in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "min_interest_coverage"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum fixed charge coverage ratio",
+          "description": "Minimum fixed charge coverage ratio (turns).",
           "properties": {
-            "min_fixed_charge_coverage": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required coverage",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_fixed_charge_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "min_fixed_charge_coverage"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Maximum total leverage ratio",
+          "description": "Maximum total leverage ratio (turns).",
           "properties": {
-            "max_total_leverage": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed leverage",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_total_leverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed leverage in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "max_total_leverage"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Maximum senior leverage ratio",
+          "description": "Maximum senior leverage ratio (turns).",
           "properties": {
-            "max_senior_leverage": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed senior leverage",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_senior_leverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed senior leverage in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "max_senior_leverage"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum asset coverage ratio",
+          "description": "Minimum asset coverage ratio (turns).",
           "properties": {
-            "min_asset_coverage": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required coverage",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_asset_coverage",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "min_asset_coverage"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Negative covenant (prohibition)",
+          "description": "Negative covenant (qualitative prohibition requiring external assessment).",
           "properties": {
-            "negative": {
-              "additionalProperties": false,
-              "properties": {
-                "restriction": {
-                  "description": "Description of restriction",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "restriction"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "negative",
+              "type": "string"
+            },
+            "restriction": {
+              "description": "Non-blank description of the restriction.",
+              "type": "string"
             }
           },
           "required": [
-            "negative"
+            "kind",
+            "restriction"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Affirmative covenant (requirement)",
+          "description": "Affirmative covenant (qualitative requirement requiring external assessment).",
           "properties": {
-            "affirmative": {
-              "additionalProperties": false,
-              "properties": {
-                "requirement": {
-                  "description": "Description of requirement",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "requirement"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "affirmative",
+              "type": "string"
+            },
+            "requirement": {
+              "description": "Non-blank description of the requirement.",
+              "type": "string"
             }
           },
           "required": [
-            "affirmative"
+            "kind",
+            "requirement"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Custom covenant with metric and threshold test",
+          "description": "Custom covenant with explicit test direction and typed bound.",
           "properties": {
-            "custom": {
-              "additionalProperties": false,
-              "properties": {
-                "metric": {
-                  "description": "Name of metric to test",
-                  "type": "string"
-                },
-                "test": {
-                  "$ref": "#/$defs/ThresholdTest",
-                  "description": "Threshold test (min or max)"
-                }
-              },
-              "required": [
-                "metric",
-                "test"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "custom",
+              "type": "string"
+            },
+            "metric": {
+              "description": "Non-blank name of the custom metric.",
+              "type": "string"
+            },
+            "test": {
+              "$ref": "#/$defs/ThresholdTest",
+              "description": "Threshold test (maximum or minimum)."
             }
           },
           "required": [
-            "custom"
+            "kind",
+            "metric",
+            "test"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Basket tracking covenant (e.g., available debt baskets)",
+          "description": "Basket utilization covenant (upper bound on supplied utilization).",
           "properties": {
-            "basket": {
-              "additionalProperties": false,
-              "properties": {
-                "limit": {
-                  "description": "Maximum allowed utilization of the basket",
-                  "format": "double",
-                  "type": "number"
-                },
-                "name": {
-                  "description": "Basket identifier/metric name",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "limit"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "basket",
+              "type": "string"
+            },
+            "limit": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Maximum allowed utilization (exact `Decimal`/`Money` or finite non-negative scalar)."
+            },
+            "name": {
+              "description": "Non-blank basket identifier.",
+              "type": "string"
             }
           },
           "required": [
-            "basket"
+            "kind",
+            "name",
+            "limit"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum debt service coverage ratio (EBITDA / Debt Service)",
+          "description": "Minimum debt service coverage ratio (turns).",
           "properties": {
-            "min_dscr": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required coverage",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_dscr",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required coverage in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "min_dscr"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Maximum net debt to EBITDA ratio (net of cash)",
+          "description": "Maximum net debt to EBITDA ratio (turns; negative net leverage allowed with positive denominator).",
           "properties": {
-            "max_net_debt_to_ebitda": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed ratio",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_net_debt_to_ebitda",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed ratio in turns.",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "max_net_debt_to_ebitda"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Maximum capital expenditure",
+          "description": "Maximum capital expenditure (exact `Money` or `Decimal`).",
           "properties": {
-            "max_capex": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed capex amount",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_capex",
+              "type": "string"
+            },
+            "threshold": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Maximum allowed capex amount (`Money` or `Decimal`)."
             }
           },
           "required": [
-            "max_capex"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum liquidity (cash + available revolver)",
+          "description": "Minimum liquidity (exact `Money` or `Decimal`).",
           "properties": {
-            "min_liquidity": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required liquidity",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_liquidity",
+              "type": "string"
+            },
+            "threshold": {
+              "$ref": "#/$defs/CovenantValue",
+              "description": "Minimum required liquidity (`Money` or `Decimal`)."
             }
           },
           "required": [
-            "min_liquidity"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)",
+          "description": "Maximum loan-to-value ratio (decimal fraction, e.g. `0.65` for 65%).",
           "properties": {
-            "max_ltv": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "max_ltv",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Maximum allowed LTV ratio (decimal fraction).",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "max_ltv"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)",
+          "description": "Minimum debt yield ratio (decimal fraction, e.g. `0.09` for 9%).",
           "properties": {
-            "min_debt_yield": {
-              "additionalProperties": false,
-              "properties": {
-                "threshold": {
-                  "description": "Minimum required debt yield (decimal, e.g. `0.09` for 9%)",
-                  "format": "double",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "threshold"
-              ],
-              "type": "object"
+            "kind": {
+              "const": "min_debt_yield",
+              "type": "string"
+            },
+            "threshold": {
+              "description": "Minimum required debt yield (decimal fraction).",
+              "format": "double",
+              "type": "number"
             }
           },
           "required": [
-            "min_debt_yield"
+            "kind",
+            "threshold"
           ],
           "type": "object"
         }
       ]
     },
+    "CovenantValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Money",
+          "description": "Exact currency-tagged monetary amount."
+        },
+        {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Exact dimensionless decimal amount or threshold."
+        },
+        {
+          "description": "Floating-point scalar (typically a ratio in turns or a decimal fraction).",
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "description": "Typed value carried by covenant thresholds, observations, and headroom.\n\nThe three wire representations are disjoint JSON tokens:\n- `Money`: JSON object `{\"amount\": \"<decimal>\", \"currency\": \"<ISO>\"}`\n- `Decimal`: JSON string `\"<decimal>\"` (exact via [`finstack_quant_core::wire::DecimalWire`])\n- `Scalar`: finite JSON number (ratios in turns, fractions, or dimensionless scalars)"
+    },
     "CovenantWaiver": {
       "additionalProperties": false,
-      "description": "A covenant waiver or amendment granted by lenders.",
+      "description": "A covenant waiver or threshold amendment granted by lenders.",
       "properties": {
         "amended_threshold": {
-          "description": "Amended threshold (if this is an amendment rather than a full waiver).",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Amended threshold (`None` = full waiver suppressing evaluation)."
         },
         "covenant_id": {
-          "description": "Stable instance identifier of the waived covenant\n(from [`Covenant::label`]).",
+          "description": "Stable instance identifier of the waived covenant (from [`Covenant::label`]).",
           "type": "string"
         },
         "description": {
@@ -762,7 +942,7 @@
         },
         "effective_date": {
           "$ref": "#/$defs/DateWire",
-          "description": "Start date of the waiver period."
+          "description": "Inclusive start date of the waiver period."
         },
         "expiry_date": {
           "anyOf": [
@@ -773,7 +953,7 @@
               "type": "null"
             }
           ],
-          "description": "End date of the waiver period (None = permanent amendment)."
+          "description": "Inclusive end date of the waiver period (`None` = open-ended)."
         }
       },
       "required": [
@@ -785,10 +965,10 @@
     },
     "CovenantWindow": {
       "additionalProperties": false,
-      "description": "Covenant window for scheduled testing.",
+      "description": "Inclusive replacement window overriding the top-level specification set.",
       "properties": {
         "covenants": {
-          "description": "Covenants active during this window",
+          "description": "Complete replacement covenant specifications active during `[start, end]`.",
           "items": {
             "$ref": "#/$defs/CovenantSpec"
           },
@@ -796,11 +976,11 @@
         },
         "end": {
           "$ref": "#/$defs/DateWire",
-          "description": "End date of the window"
+          "description": "Inclusive end date of the window."
         },
         "start": {
           "$ref": "#/$defs/DateWire",
-          "description": "Start date of the window"
+          "description": "Inclusive start date of the window."
         }
       },
       "required": [
@@ -810,14 +990,1007 @@
       ],
       "type": "object"
     },
+    "CureBasis": {
+      "description": "Basis under which a breach episode was cured.",
+      "oneOf": [
+        {
+          "const": "numerical_recovery",
+          "description": "Passing reassessment against the captured breach threshold within the cure window.",
+          "type": "string"
+        },
+        {
+          "const": "documented_cure",
+          "description": "Documented external cure (for example sponsor notice or lender confirmation).",
+          "type": "string"
+        }
+      ]
+    },
+    "CureRecord": {
+      "additionalProperties": false,
+      "description": "Dated evidence recording how and when a breach episode cured.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/CureBasis",
+          "description": "Permitted cure basis."
+        },
+        "cured_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calendar date on which cure occurred."
+        },
+        "evidence": {
+          "description": "Non-blank description or reference for the cure evidence.",
+          "type": "string"
+        },
+        "observed_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Observed value demonstrating numerical recovery when applicable."
+        }
+      },
+      "required": [
+        "cured_date",
+        "basis",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "CureRule": {
+      "description": "Cure rule captured immutably when a breach episode opens.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Explicit choice of no cure period: immediate consequence eligibility and\nno automatic numerical recovery.",
+          "properties": {
+            "kind": {
+              "const": "no_cure_period",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Inclusive calendar-day cure window allowing numerical recovery against\nthe captured breach threshold through `deadline`.",
+          "properties": {
+            "cure_period_days": {
+              "description": "Captured non-negative cure period in calendar days.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "deadline": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Inclusive last date on which numerical recovery cures the episode."
+            },
+            "kind": {
+              "const": "numerical_recovery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cure_period_days",
+            "deadline"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Currency": {
+      "description": "ISO 4217 currency enumeration",
+      "oneOf": [
+        {
+          "const": "AED",
+          "description": "UAE Dirham (784)",
+          "type": "string"
+        },
+        {
+          "const": "AFN",
+          "description": "Afghani (971)",
+          "type": "string"
+        },
+        {
+          "const": "ALL",
+          "description": "Lek (8)",
+          "type": "string"
+        },
+        {
+          "const": "AMD",
+          "description": "Armenian Dram (51)",
+          "type": "string"
+        },
+        {
+          "const": "ANG",
+          "description": "Netherlands Antillean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "AOA",
+          "description": "Kwanza (973)",
+          "type": "string"
+        },
+        {
+          "const": "ARS",
+          "description": "Argentine Peso (32)",
+          "type": "string"
+        },
+        {
+          "const": "AUD",
+          "description": "Australian Dollar (36)",
+          "type": "string"
+        },
+        {
+          "const": "AWG",
+          "description": "Aruban Florin (533)",
+          "type": "string"
+        },
+        {
+          "const": "AZN",
+          "description": "Azerbaijan Manat (944)",
+          "type": "string"
+        },
+        {
+          "const": "BAM",
+          "description": "Convertible Mark (977)",
+          "type": "string"
+        },
+        {
+          "const": "BBD",
+          "description": "Barbados Dollar (52)",
+          "type": "string"
+        },
+        {
+          "const": "BDT",
+          "description": "Taka (50)",
+          "type": "string"
+        },
+        {
+          "const": "BGN",
+          "description": "Bulgarian Lev (975)",
+          "type": "string"
+        },
+        {
+          "const": "BHD",
+          "description": "Bahraini Dinar (48)",
+          "type": "string"
+        },
+        {
+          "const": "BIF",
+          "description": "Burundi Franc (108)",
+          "type": "string"
+        },
+        {
+          "const": "BMD",
+          "description": "Bermudian Dollar (60)",
+          "type": "string"
+        },
+        {
+          "const": "BND",
+          "description": "Brunei Dollar (96)",
+          "type": "string"
+        },
+        {
+          "const": "BOB",
+          "description": "Boliviano (68)",
+          "type": "string"
+        },
+        {
+          "const": "BRL",
+          "description": "Brazilian Real (986)",
+          "type": "string"
+        },
+        {
+          "const": "BSD",
+          "description": "Bahamian Dollar (44)",
+          "type": "string"
+        },
+        {
+          "const": "BTN",
+          "description": "Ngultrum (64)",
+          "type": "string"
+        },
+        {
+          "const": "BWP",
+          "description": "Pula (72)",
+          "type": "string"
+        },
+        {
+          "const": "BYN",
+          "description": "Belarusian Ruble (933)",
+          "type": "string"
+        },
+        {
+          "const": "BZD",
+          "description": "Belize Dollar (84)",
+          "type": "string"
+        },
+        {
+          "const": "CAD",
+          "description": "Canadian Dollar (124)",
+          "type": "string"
+        },
+        {
+          "const": "CDF",
+          "description": "Congolese Franc (976)",
+          "type": "string"
+        },
+        {
+          "const": "CHF",
+          "description": "Swiss Franc (756)",
+          "type": "string"
+        },
+        {
+          "const": "CLF",
+          "description": "Unidad de Fomento (990)",
+          "type": "string"
+        },
+        {
+          "const": "CLP",
+          "description": "Chilean Peso (152)",
+          "type": "string"
+        },
+        {
+          "const": "CNY",
+          "description": "Yuan Renminbi (156)",
+          "type": "string"
+        },
+        {
+          "const": "COP",
+          "description": "Colombian Peso (170)",
+          "type": "string"
+        },
+        {
+          "const": "CRC",
+          "description": "Costa Rican Colon (188)",
+          "type": "string"
+        },
+        {
+          "const": "CUC",
+          "description": "Peso Convertible (931)",
+          "type": "string"
+        },
+        {
+          "const": "CUP",
+          "description": "Cuban Peso (192)",
+          "type": "string"
+        },
+        {
+          "const": "CVE",
+          "description": "Cabo Verde Escudo (132)",
+          "type": "string"
+        },
+        {
+          "const": "CZK",
+          "description": "Czech Koruna (203)",
+          "type": "string"
+        },
+        {
+          "const": "DJF",
+          "description": "Djibouti Franc (262)",
+          "type": "string"
+        },
+        {
+          "const": "DKK",
+          "description": "Danish Krone (208)",
+          "type": "string"
+        },
+        {
+          "const": "DOP",
+          "description": "Dominican Peso (214)",
+          "type": "string"
+        },
+        {
+          "const": "DZD",
+          "description": "Algerian Dinar (12)",
+          "type": "string"
+        },
+        {
+          "const": "EGP",
+          "description": "Egyptian Pound (818)",
+          "type": "string"
+        },
+        {
+          "const": "ERN",
+          "description": "Nakfa (232)",
+          "type": "string"
+        },
+        {
+          "const": "ETB",
+          "description": "Ethiopian Birr (230)",
+          "type": "string"
+        },
+        {
+          "const": "EUR",
+          "description": "Euro (978)",
+          "type": "string"
+        },
+        {
+          "const": "FJD",
+          "description": "Fiji Dollar (242)",
+          "type": "string"
+        },
+        {
+          "const": "FKP",
+          "description": "Falkland Islands Pound (238)",
+          "type": "string"
+        },
+        {
+          "const": "GBP",
+          "description": "Pound Sterling (826)",
+          "type": "string"
+        },
+        {
+          "const": "GEL",
+          "description": "Lari (981)",
+          "type": "string"
+        },
+        {
+          "const": "GHS",
+          "description": "Ghana Cedi (936)",
+          "type": "string"
+        },
+        {
+          "const": "GIP",
+          "description": "Gibraltar Pound (292)",
+          "type": "string"
+        },
+        {
+          "const": "GMD",
+          "description": "Dalasi (270)",
+          "type": "string"
+        },
+        {
+          "const": "GNF",
+          "description": "Guinean Franc (324)",
+          "type": "string"
+        },
+        {
+          "const": "GTQ",
+          "description": "Quetzal (320)",
+          "type": "string"
+        },
+        {
+          "const": "GYD",
+          "description": "Guyana Dollar (328)",
+          "type": "string"
+        },
+        {
+          "const": "HKD",
+          "description": "Hong Kong Dollar (344)",
+          "type": "string"
+        },
+        {
+          "const": "HNL",
+          "description": "Lempira (340)",
+          "type": "string"
+        },
+        {
+          "const": "HRK",
+          "description": "Kuna (191)",
+          "type": "string"
+        },
+        {
+          "const": "HTG",
+          "description": "Gourde (332)",
+          "type": "string"
+        },
+        {
+          "const": "HUF",
+          "description": "Forint (348)",
+          "type": "string"
+        },
+        {
+          "const": "IDR",
+          "description": "Rupiah (360)",
+          "type": "string"
+        },
+        {
+          "const": "ILS",
+          "description": "New Israeli Sheqel (376)",
+          "type": "string"
+        },
+        {
+          "const": "INR",
+          "description": "Indian Rupee (356)",
+          "type": "string"
+        },
+        {
+          "const": "IQD",
+          "description": "Iraqi Dinar (368)",
+          "type": "string"
+        },
+        {
+          "const": "IRR",
+          "description": "Iranian Rial (364)",
+          "type": "string"
+        },
+        {
+          "const": "ISK",
+          "description": "Iceland Krona (352)",
+          "type": "string"
+        },
+        {
+          "const": "JMD",
+          "description": "Jamaican Dollar (388)",
+          "type": "string"
+        },
+        {
+          "const": "JOD",
+          "description": "Jordanian Dinar (400)",
+          "type": "string"
+        },
+        {
+          "const": "JPY",
+          "description": "Yen (392)",
+          "type": "string"
+        },
+        {
+          "const": "KES",
+          "description": "Kenyan Shilling (404)",
+          "type": "string"
+        },
+        {
+          "const": "KGS",
+          "description": "Som (417)",
+          "type": "string"
+        },
+        {
+          "const": "KHR",
+          "description": "Riel (116)",
+          "type": "string"
+        },
+        {
+          "const": "KMF",
+          "description": "Comorian Franc (174)",
+          "type": "string"
+        },
+        {
+          "const": "KPW",
+          "description": "North Korean Won (408)",
+          "type": "string"
+        },
+        {
+          "const": "KRW",
+          "description": "Won (410)",
+          "type": "string"
+        },
+        {
+          "const": "KWD",
+          "description": "Kuwaiti Dinar (414)",
+          "type": "string"
+        },
+        {
+          "const": "KYD",
+          "description": "Cayman Islands Dollar (136)",
+          "type": "string"
+        },
+        {
+          "const": "KZT",
+          "description": "Tenge (398)",
+          "type": "string"
+        },
+        {
+          "const": "LAK",
+          "description": "Lao Kip (418)",
+          "type": "string"
+        },
+        {
+          "const": "LBP",
+          "description": "Lebanese Pound (422)",
+          "type": "string"
+        },
+        {
+          "const": "LKR",
+          "description": "Sri Lanka Rupee (144)",
+          "type": "string"
+        },
+        {
+          "const": "LRD",
+          "description": "Liberian Dollar (430)",
+          "type": "string"
+        },
+        {
+          "const": "LSL",
+          "description": "Loti (426)",
+          "type": "string"
+        },
+        {
+          "const": "LYD",
+          "description": "Libyan Dinar (434)",
+          "type": "string"
+        },
+        {
+          "const": "MAD",
+          "description": "Moroccan Dirham (504)",
+          "type": "string"
+        },
+        {
+          "const": "MDL",
+          "description": "Moldovan Leu (498)",
+          "type": "string"
+        },
+        {
+          "const": "MGA",
+          "description": "Malagasy Ariary (969)",
+          "type": "string"
+        },
+        {
+          "const": "MKD",
+          "description": "Denar (807)",
+          "type": "string"
+        },
+        {
+          "const": "MMK",
+          "description": "Kyat (104)",
+          "type": "string"
+        },
+        {
+          "const": "MNT",
+          "description": "Tugrik (496)",
+          "type": "string"
+        },
+        {
+          "const": "MOP",
+          "description": "Pataca (446)",
+          "type": "string"
+        },
+        {
+          "const": "MRU",
+          "description": "Ouguiya (929)",
+          "type": "string"
+        },
+        {
+          "const": "MUR",
+          "description": "Mauritius Rupee (480)",
+          "type": "string"
+        },
+        {
+          "const": "MVR",
+          "description": "Rufiyaa (462)",
+          "type": "string"
+        },
+        {
+          "const": "MWK",
+          "description": "Malawi Kwacha (454)",
+          "type": "string"
+        },
+        {
+          "const": "MXN",
+          "description": "Mexican Peso (484)",
+          "type": "string"
+        },
+        {
+          "const": "MYR",
+          "description": "Malaysian Ringgit (458)",
+          "type": "string"
+        },
+        {
+          "const": "MZN",
+          "description": "Mozambique Metical (943)",
+          "type": "string"
+        },
+        {
+          "const": "NAD",
+          "description": "Namibia Dollar (516)",
+          "type": "string"
+        },
+        {
+          "const": "NGN",
+          "description": "Naira (566)",
+          "type": "string"
+        },
+        {
+          "const": "NIO",
+          "description": "Cordoba Oro (558)",
+          "type": "string"
+        },
+        {
+          "const": "NOK",
+          "description": "Norwegian Krone (578)",
+          "type": "string"
+        },
+        {
+          "const": "NPR",
+          "description": "Nepalese Rupee (524)",
+          "type": "string"
+        },
+        {
+          "const": "NZD",
+          "description": "New Zealand Dollar (554)",
+          "type": "string"
+        },
+        {
+          "const": "OMR",
+          "description": "Rial Omani (512)",
+          "type": "string"
+        },
+        {
+          "const": "PAB",
+          "description": "Balboa (590)",
+          "type": "string"
+        },
+        {
+          "const": "PEN",
+          "description": "Sol (604)",
+          "type": "string"
+        },
+        {
+          "const": "PGK",
+          "description": "Kina (598)",
+          "type": "string"
+        },
+        {
+          "const": "PHP",
+          "description": "Philippine Peso (608)",
+          "type": "string"
+        },
+        {
+          "const": "PKR",
+          "description": "Pakistan Rupee (586)",
+          "type": "string"
+        },
+        {
+          "const": "PLN",
+          "description": "Zloty (985)",
+          "type": "string"
+        },
+        {
+          "const": "PYG",
+          "description": "Guarani (600)",
+          "type": "string"
+        },
+        {
+          "const": "QAR",
+          "description": "Qatari Rial (634)",
+          "type": "string"
+        },
+        {
+          "const": "RON",
+          "description": "Romanian Leu (946)",
+          "type": "string"
+        },
+        {
+          "const": "RSD",
+          "description": "Serbian Dinar (941)",
+          "type": "string"
+        },
+        {
+          "const": "RUB",
+          "description": "Russian Ruble (643)",
+          "type": "string"
+        },
+        {
+          "const": "RWF",
+          "description": "Rwanda Franc (646)",
+          "type": "string"
+        },
+        {
+          "const": "SAR",
+          "description": "Saudi Riyal (682)",
+          "type": "string"
+        },
+        {
+          "const": "SBD",
+          "description": "Solomon Islands Dollar (90)",
+          "type": "string"
+        },
+        {
+          "const": "SCR",
+          "description": "Seychelles Rupee (690)",
+          "type": "string"
+        },
+        {
+          "const": "SDG",
+          "description": "Sudanese Pound (938)",
+          "type": "string"
+        },
+        {
+          "const": "SEK",
+          "description": "Swedish Krona (752)",
+          "type": "string"
+        },
+        {
+          "const": "SGD",
+          "description": "Singapore Dollar (702)",
+          "type": "string"
+        },
+        {
+          "const": "SHP",
+          "description": "Saint Helena Pound (654)",
+          "type": "string"
+        },
+        {
+          "const": "SLE",
+          "description": "Leone (925)",
+          "type": "string"
+        },
+        {
+          "const": "SLL",
+          "description": "Leone (694)",
+          "type": "string"
+        },
+        {
+          "const": "SOS",
+          "description": "Somali Shilling (706)",
+          "type": "string"
+        },
+        {
+          "const": "SRD",
+          "description": "Surinam Dollar (968)",
+          "type": "string"
+        },
+        {
+          "const": "SSP",
+          "description": "South Sudanese Pound (728)",
+          "type": "string"
+        },
+        {
+          "const": "STN",
+          "description": "Dobra (930)",
+          "type": "string"
+        },
+        {
+          "const": "SYP",
+          "description": "Syrian Pound (760)",
+          "type": "string"
+        },
+        {
+          "const": "SZL",
+          "description": "Lilangeni (748)",
+          "type": "string"
+        },
+        {
+          "const": "THB",
+          "description": "Baht (764)",
+          "type": "string"
+        },
+        {
+          "const": "TJS",
+          "description": "Somoni (972)",
+          "type": "string"
+        },
+        {
+          "const": "TMT",
+          "description": "Turkmenistan New Manat (934)",
+          "type": "string"
+        },
+        {
+          "const": "TND",
+          "description": "Tunisian Dinar (788)",
+          "type": "string"
+        },
+        {
+          "const": "TOP",
+          "description": "Pa'anga (776)",
+          "type": "string"
+        },
+        {
+          "const": "TRY",
+          "description": "Turkish Lira (949)",
+          "type": "string"
+        },
+        {
+          "const": "TTD",
+          "description": "Trinidad and Tobago Dollar (780)",
+          "type": "string"
+        },
+        {
+          "const": "TWD",
+          "description": "New Taiwan Dollar (901)",
+          "type": "string"
+        },
+        {
+          "const": "TZS",
+          "description": "Tanzanian Shilling (834)",
+          "type": "string"
+        },
+        {
+          "const": "UAH",
+          "description": "Hryvnia (980)",
+          "type": "string"
+        },
+        {
+          "const": "UGX",
+          "description": "Uganda Shilling (800)",
+          "type": "string"
+        },
+        {
+          "const": "USD",
+          "description": "US Dollar (840)",
+          "type": "string"
+        },
+        {
+          "const": "UYU",
+          "description": "Peso Uruguayo (858)",
+          "type": "string"
+        },
+        {
+          "const": "UZS",
+          "description": "Uzbekistan Sum (860)",
+          "type": "string"
+        },
+        {
+          "const": "VED",
+          "description": "Bolívar Soberano (926)",
+          "type": "string"
+        },
+        {
+          "const": "VES",
+          "description": "Bolívar Soberano (928)",
+          "type": "string"
+        },
+        {
+          "const": "VND",
+          "description": "Dong (704)",
+          "type": "string"
+        },
+        {
+          "const": "VUV",
+          "description": "Vatu (548)",
+          "type": "string"
+        },
+        {
+          "const": "WST",
+          "description": "Tala (882)",
+          "type": "string"
+        },
+        {
+          "const": "XAF",
+          "description": "CFA Franc BEAC (950)",
+          "type": "string"
+        },
+        {
+          "const": "XCD",
+          "description": "East Caribbean Dollar (951)",
+          "type": "string"
+        },
+        {
+          "const": "XCG",
+          "description": "Caribbean Guilder (532)",
+          "type": "string"
+        },
+        {
+          "const": "XOF",
+          "description": "CFA Franc BCEAO (952)",
+          "type": "string"
+        },
+        {
+          "const": "XPF",
+          "description": "CFP Franc (953)",
+          "type": "string"
+        },
+        {
+          "const": "YER",
+          "description": "Yemeni Rial (886)",
+          "type": "string"
+        },
+        {
+          "const": "ZAR",
+          "description": "Rand (710)",
+          "type": "string"
+        },
+        {
+          "const": "ZMW",
+          "description": "Zambian Kwacha (967)",
+          "type": "string"
+        },
+        {
+          "const": "ZWG",
+          "description": "Zimbabwe Gold (924)",
+          "type": "string"
+        },
+        {
+          "const": "ZWL",
+          "description": "Zimbabwe Dollar (932)",
+          "type": "string"
+        }
+      ]
+    },
     "DateWire": {
       "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
       "format": "date",
       "type": "string"
     },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
+    },
+    "IndeterminatePolicy": {
+      "description": "Policy electing how invalid ratio domains are reported.",
+      "oneOf": [
+        {
+          "const": "indeterminate",
+          "description": "Report `CovenantOutcome::Indeterminate` with no modeled breach probability.",
+          "type": "string"
+        },
+        {
+          "const": "contractual_breach",
+          "description": "Record a contractual `CovenantOutcome::Breached` with `indeterminate_reason`\npreserved and no modeled breach probability.",
+          "type": "string"
+        }
+      ]
+    },
+    "IndeterminateReason": {
+      "description": "Reason a built-in ratio covenant could not be meaningfully assessed.",
+      "oneOf": [
+        {
+          "const": "non_positive_denominator",
+          "description": "Supplied denominator metric was zero or negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage",
+          "description": "Supplied gross leverage ratio was strictly negative.",
+          "type": "string"
+        },
+        {
+          "const": "negative_gross_leverage_and_non_positive_denominator",
+          "description": "Supplied gross leverage ratio was negative and denominator was non-positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "RoundingMode": {
+      "description": "Rounding modes supported by the library (record CORE-CONVENTIONS-012 #8).\n\nThere is no default mode: every financial rounding names one explicitly.\n\n# Examples\n```rust\nuse finstack_quant_core::config::{FinstackConfig, RoundingMode};\n\nlet mut cfg = FinstackConfig::default();\nassert_eq!(cfg.rounding.mode, None);\ncfg.rounding.mode = Some(RoundingMode::TowardZero);\nassert_eq!(cfg.rounding.mode, Some(RoundingMode::TowardZero));\n```",
+      "oneOf": [
+        {
+          "const": "bankers",
+          "description": "Nearest; an exact midpoint goes to the even coefficient.",
+          "type": "string"
+        },
+        {
+          "const": "midpoint_away_from_zero",
+          "description": "Nearest; an exact midpoint increases absolute magnitude. Other\nfractions round to nearest (`1.1` -> `1`), not away from zero.",
+          "type": "string"
+        },
+        {
+          "const": "toward_zero",
+          "description": "Round toward zero (truncate).",
+          "type": "string"
+        },
+        {
+          "const": "floor",
+          "description": "Round toward negative infinity.",
+          "type": "string"
+        },
+        {
+          "const": "ceil",
+          "description": "Round toward positive infinity.",
+          "type": "string"
+        }
+      ]
     },
     "SpringingCondition": {
       "additionalProperties": false,
@@ -825,11 +1998,11 @@
       "properties": {
         "metric_id": {
           "$ref": "#/$defs/Id",
-          "description": "Metric that controls activation (e.g., revolver utilization), named by\nits statements node ID."
+          "description": "Metric that controls activation (e.g., revolver utilization)."
         },
         "test": {
           "$ref": "#/$defs/ThresholdTest",
-          "description": "Threshold test applied to the metric."
+          "description": "Inclusive threshold test applied deterministically to the metric."
         }
       },
       "required": [
@@ -885,7 +2058,7 @@
       ]
     },
     "ThresholdSchedule": {
-      "description": "Piecewise-constant threshold schedule for covenants.\n\nEntries are stored sorted by date ascending. The effective threshold for a\ntest date is the last entry with date <= test_date. If no entry applies,\n[`ThresholdSchedule::threshold_for`] returns `None`.",
+      "description": "Piecewise-constant threshold schedule for covenants.\n\nEntries are stored sorted by date ascending and must all share the same\n[`CovenantValue`] domain and currency. If no entry applies on a test date,\n[`ThresholdSchedule::threshold_for`] returns `None`.",
       "items": {
         "maxItems": 2,
         "minItems": 2,
@@ -894,42 +2067,209 @@
             "$ref": "#/$defs/DateWire"
           },
           {
-            "format": "double",
-            "type": "number"
+            "$ref": "#/$defs/CovenantValue"
           }
         ],
         "type": "array"
       },
       "type": "array"
     },
+    "ThresholdSource": {
+      "description": "Source that produced the effective covenant threshold on a test date.",
+      "oneOf": [
+        {
+          "const": "static",
+          "description": "Static threshold declared directly on `CovenantType`.",
+          "type": "string"
+        },
+        {
+          "const": "schedule",
+          "description": "Scheduled threshold from `CovenantSpec::threshold_schedule`.",
+          "type": "string"
+        },
+        {
+          "const": "amendment",
+          "description": "Lender threshold amendment from an active `CovenantWaiver`.",
+          "type": "string"
+        }
+      ]
+    },
     "ThresholdTest": {
-      "description": "Threshold test type (maximum or minimum bound)",
+      "description": "Threshold test direction and typed bound.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Maximum allowed value",
+          "description": "Maximum allowed value (inclusive).",
           "properties": {
-            "maximum": {
-              "format": "double",
-              "type": "number"
+            "kind": {
+              "const": "maximum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
             }
           },
           "required": [
-            "maximum"
+            "kind",
+            "value"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Minimum required value",
+          "description": "Minimum required value (inclusive).",
           "properties": {
-            "minimum": {
-              "format": "double",
-              "type": "number"
+            "kind": {
+              "const": "minimum",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CovenantValue"
             }
           },
           "required": [
-            "minimum"
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TrackedCovenantSnapshot": {
+      "additionalProperties": false,
+      "description": "Snapshot of one covenant's outcome recorded in [`TrackingRecord`] for replay verification.",
+      "properties": {
+        "actual_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Actual value when assessed."
+        },
+        "covenant_id": {
+          "description": "Covenant instance label.",
+          "type": "string"
+        },
+        "indeterminate_reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndeterminateReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indeterminate reason when applicable."
+        },
+        "missing_metric": {
+          "description": "Missing metric ID when outcome is `Incomplete`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/CovenantOutcome",
+          "description": "Recorded outcome on the tracked date."
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CovenantValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Effective threshold when applicable."
+        },
+        "threshold_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThresholdSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Source of the effective threshold."
+        }
+      },
+      "required": [
+        "covenant_id",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "TrackingRecord": {
+      "additionalProperties": false,
+      "description": "Immutable record of one `evaluate_and_track` invocation for chronology and replay safety.",
+      "properties": {
+        "snapshots": {
+          "description": "Ordered snapshots for all applicable covenants in the tracked scope.",
+          "items": {
+            "$ref": "#/$defs/TrackedCovenantSnapshot"
+          },
+          "type": "array"
+        },
+        "test_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Tracked test date."
+        },
+        "tracking": {
+          "$ref": "#/$defs/TrackingScope",
+          "description": "Scope and optional completed incurrence action."
+        }
+      },
+      "required": [
+        "test_date",
+        "tracking",
+        "snapshots"
+      ],
+      "type": "object"
+    },
+    "TrackingScope": {
+      "description": "Scope and completed-action evidence for `evaluate_and_track`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Scheduled maintenance testing.",
+          "properties": {
+            "kind": {
+              "const": "maintenance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Completed incurrence action identified by `action_id` and `occurrence_date`.",
+          "properties": {
+            "action_id": {
+              "description": "Stable, non-blank identifier of the completed transaction/action.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "incurrence",
+              "type": "string"
+            },
+            "occurrence_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Date on which the completed action occurred (must be on or before `test_date`)."
+            }
+          },
+          "required": [
+            "kind",
+            "action_id",
+            "occurrence_date"
           ],
           "type": "object"
         }
@@ -939,7 +2279,7 @@
   "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Covenant engine for evaluation and breach tracking.",
+  "description": "Covenant engine for evaluation, chronological breach tracking, and consequence execution.",
   "examples": [
     {
       "breach_history": [],
@@ -948,20 +2288,20 @@
           "covenant": {
             "consequences": [],
             "covenant_type": {
-              "max_debt_to_ebitda": {
-                "threshold": 4.5
-              }
+              "kind": "max_debt_to_ebitda",
+              "threshold": 4.5
             },
             "cure_period_days": 30,
+            "indeterminate_policy": "indeterminate",
             "is_active": true,
             "label": "max_total_leverage",
             "scope": "maintenance",
-            "springing_condition": null,
             "test_frequency": {
               "count": 3,
               "unit": "months"
             }
           },
+          "denominator_metric_id": "ebitda",
           "metric_id": "debt_to_ebitda",
           "threshold_schedule": [
             [
@@ -978,20 +2318,20 @@
           "covenant": {
             "consequences": [],
             "covenant_type": {
-              "min_interest_coverage": {
-                "threshold": 2.0
-              }
+              "kind": "min_interest_coverage",
+              "threshold": 2.0
             },
             "cure_period_days": 30,
+            "indeterminate_policy": "indeterminate",
             "is_active": true,
             "label": "min_interest_coverage",
             "scope": "maintenance",
-            "springing_condition": null,
             "test_frequency": {
               "count": 3,
               "unit": "months"
             }
           },
+          "denominator_metric_id": "cash_interest",
           "metric_id": "interest_coverage"
         }
       ],
@@ -1002,22 +2342,29 @@
   "properties": {
     "breach_history": {
       "default": [],
-      "description": "Historical breaches",
+      "description": "Immutable historical breach episodes with cure evidence and consequence progress.",
       "items": {
         "$ref": "#/$defs/CovenantBreach"
       },
       "type": "array"
     },
     "specs": {
-      "description": "Active covenant specifications",
+      "description": "Top-level covenant specifications active outside replacement windows.",
       "items": {
         "$ref": "#/$defs/CovenantSpec"
       },
       "type": "array"
     },
+    "tracking_log": {
+      "description": "Chronological tracking log supporting replay safety and conflict rejection.",
+      "items": {
+        "$ref": "#/$defs/TrackingRecord"
+      },
+      "type": "array"
+    },
     "waivers": {
       "default": [],
-      "description": "Active waivers and amendments",
+      "description": "Active lender waivers and threshold amendments.",
       "items": {
         "$ref": "#/$defs/CovenantWaiver"
       },
@@ -1025,7 +2372,7 @@
     },
     "windows": {
       "default": [],
-      "description": "Covenant testing windows",
+      "description": "Inclusive, non-overlapping replacement windows (selection is order-independent).",
       "items": {
         "$ref": "#/$defs/CovenantWindow"
       },

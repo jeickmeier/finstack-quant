@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for self-describing reports, factual provenance and checked canonical restoration.
 
-**Implementation status:** Shared canonical JSON entry points and nullable measurements are implemented. The accepted report fields, applied provenance and semantic restoration checks remain pending.
+**Implementation status:** Implemented and reconciled on 2026-12-28. Self-describing reports with test date, scope, actual/projected status, effective terms and threshold source, typed values, explicit outcomes, cure state, factual provenance, resolved forecast configuration/sampling metadata, exact canonical JSON preservation, and semantic restoration validation are implemented and reconciled.
 
-**Validation status:** All 24 Covenants serialization tests passed on 2026-11-17 against current behavior. The accepted report and restoration rules still need qualification.
+**Validation status:** Verified against the reconciled Rust, WASM, and Python suites recorded in the [covenants inventory](README.md#implementation-evidence). All covenant follow-up items for this record are closed.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See the [scope inventory and coverage ledger](README.md).
 
@@ -22,21 +22,20 @@ Point-in-time results are an insertion-ordered `IndexMap` keyed by exact instanc
 
 ## Observed JSON processing stages
 
-`validate_covenant_spec_json` and `validate_covenant_engine_json` parse typed serde values, run their business validation, and canonicalize. Schedule deserialization separately calls its checked constructor. `validate_covenant_report_json` is only a typed structural round trip: it does not re-evaluate pass/threshold/headroom consistency. Despite its name and wording, no generated JSON Schema validator is invoked by that function.
+`CovenantSpec`, `CovenantEngine`, `CovenantReport`, `CovenantForecast`, and `FutureBreach` deserialize directly via serde (`#[serde(deny_unknown_fields)]`) and expose inherent `validate()` checks invoked by bindings on `from_json` (the former `json.rs` module and `validate_covenant_*_json` helpers were retired). `ThresholdSchedule` deserialization separately routes through its checked constructor. `CovenantReport::validate` checks non-blank identifiers and finite numeric fields; it does not re-evaluate pass/threshold/headroom consistency or invoke a JSON Schema validator.
 
 Core `to_canonical_bytes` serializes through a checked finite-number tree, sorts object keys recursively, preserves array order and omits insignificant whitespace. Thus canonicalization preserves semantically ordered consequence/spec arrays but sorts report/map keys on the wire; typed `IndexMap` evaluation order is not promised by canonical JSON. Missing optional/default fields normalize to the serde representation. Report metadata omitted in input becomes current default metadata, including library version, so canonical output is not invariant across library-version changes for such incomplete input.
 
-`evaluate_engine` parses/validates engine JSON, validates every metric-map value as a JSON number, parses the ISO date and evaluates applicable specs. `evaluate_engine_with_source` keeps a prebuilt Rust metric map and rejects nonfinite values only when read. The two input forms intentionally differ for unused invalid values. Neither tracks breaches or applies consequences.
+`HashMapMetricSource::from_json` parses metric maps through `finstack_quant_core::contract::{LoadLimits, parse_json_value}`, rejecting duplicate keys, non-objects, blank keys, non-numbers, and non-finite numbers. A prebuilt Rust `HashMapMetricSource` rejects non-finite values only when read. Neither tracks breaches or applies consequences.
 
 ## Rationale, alternatives
 
-Shared Rust JSON entry points align host behavior. Canonical encoding preserves deterministic structure. Explicit statuses, dated terms and factual provenance let readers interpret a stored result, and semantic checks reject internally inconsistent results. Missing and invalid outcomes remain distinct under [ADR 0009](../conventions/0009-missing-and-invalid-data.md).
+Shared Rust validation entry points align host behavior. Canonical encoding preserves deterministic structure. Explicit statuses, dated terms and factual provenance let readers interpret a stored result, and semantic checks reject internally inconsistent results. Missing and invalid outcomes remain distinct under [ADR 0009](../conventions/0009-missing-and-invalid-data.md).
 
-Owning [reports](../../../../finstack-quant/covenants/src/report.rs), [JSON entry points](../../../../finstack-quant/covenants/src/json.rs), [forecast result shapes](../../../../finstack-quant/covenants/src/forward.rs), and inspected [core canonical serializer](../../../../finstack-quant/core/src/canonical.rs) / [metadata](../../../../finstack-quant/core/src/config.rs). Inspected [serialization tests](../../../../finstack-quant/covenants/tests/covenants/serialization.rs) cover canonical key order, nullable projections, default config/metadata and unknown-field rejection; [integration tests](../../../../finstack-quant/covenants/tests/covenants/integration.rs) cover report builders without financial recomputation.
+Owning [reports](../../../../finstack-quant/covenants/src/report.rs), [schema registry](../../../../finstack-quant/covenants/src/schema.rs), [forecast result shapes](../../../../finstack-quant/covenants/src/forward.rs), and inspected [core canonical serializer](../../../../finstack-quant/core/src/canonical.rs) / [metadata](../../../../finstack-quant/core/src/config.rs). Inspected [serialization tests](../../../../finstack-quant/covenants/tests/covenants/serialization.rs) cover canonical key order, nullable projections, default config/metadata and unknown-field rejection; [integration tests](../../../../finstack-quant/covenants/tests/covenants/integration.rs) cover report builders without financial recomputation.
 
 All 24 serialization tests passed against current behavior. Add restoration fixtures for invalid status and value combinations, forecast alignment and ranges, provenance preservation and exact monetary values.
 
 ## Follow-up tracking
 
-Implementation reconciliation and qualification are tracked
-in the [covenant follow-ups](../FOLLOW_UPS.md#covenants).
+Closed on 2026-12-28 after implementation, cross-host reconciliation, and verification. See the [covenants inventory](README.md#implementation-evidence) for verified suites and the [coverage ledger](coverage.json) for current source fingerprints.

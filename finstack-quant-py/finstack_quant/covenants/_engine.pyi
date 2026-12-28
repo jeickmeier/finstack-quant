@@ -2,865 +2,1365 @@
 
 from __future__ import annotations
 
-import datetime
-from typing import Any
-import pandas as pd
-import polars as pl
+from collections.abc import Mapping, Sequence
+from datetime import date
+from typing import Any, Literal
+
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.covenants import (
+    ConsequenceConflictPolicy as ConsequenceConflictPolicyWire,
+    MonetaryTemplateTerm,
+    ProjectFinanceDscrTiers,
+    QualitativeTemplateTerm,
+    RatioTemplateTerm,
+)
 from finstack_quant.core.table import ArrowTable
-from finstack_quant.covenants import DateLike
-from finstack_quant.covenants._report import CovenantReport
-from finstack_quant.covenants._spec import CovenantConsequence, CovenantSpec, CovenantWaiver
+from finstack_quant.covenants._report import (
+    CovenantReport,
+    IndeterminateReason,
+    ThresholdSource,
+)
+from finstack_quant.covenants._spec import (
+    BoundKind,
+    ComparisonRounding,
+    ConsequenceConflictPolicy,
+    CovenantConsequence,
+    CovenantScope,
+    CovenantSpec,
+    CovenantValue,
+    CovenantWaiver,
+    CureRecord,
+    DateLike,
+)
 
-class CovenantBreach(_FactoryOnly):
-    """
-    A breach recorded by :meth:`CovenantEngine.evaluate_and_track`.
-
-    Examples
-    --------
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-    >>> _ = engine.evaluate_and_track({"total_leverage": 7.5, "senior_leverage": 3.0}, "2026-03-31", "incurrence")
-    >>> breach = engine.breach_history[0]
-    >>> breach.covenant_id, breach.breach_date.isoformat(), breach.is_cured
-    ('max_total_leverage', '2026-03-31', False)
-    """
-
-    @staticmethod
-    def from_json(json: str) -> CovenantBreach:
-        """
-        Deserialize from JSON.
-
-        Parameters
-        ----------
-        json : str
-            JSON matching the ``CovenantBreach`` wire schema.
-
-        Returns
-        -------
-        CovenantBreach
-            Parsed breach.
-
-        Raises
-        ------
-        ValueError
-            If ``json`` is malformed.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantBreach
-        >>> raw = '{"covenant_id": "x", "covenant_type": "DSCR >= 1.20x", "breach_date": "2026-03-31", "actual_value": 1.1, "threshold": 1.2, "cure_deadline": null, "is_cured": false, "consequences": [], "applied_consequences": []}'
-        >>> CovenantBreach.from_json(raw).threshold
-        1.2
-        """
-
-    def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
-
-        Returns
-        -------
-        str
-            JSON string.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-
-    @property
-    def covenant_id(self) -> str:
-        """
-        Label of the breached covenant.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            Matches ``Covenant.label``.
-        """
-
-    @property
-    def covenant_type(self) -> str:
-        """
-        Human-readable covenant description.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            For example ``"Total Leverage <= 7.00x"``.
-        """
-
-    @property
-    def breach_date(self) -> datetime.date:
-        """
-        Test date on which the breach was recorded.
-
-        This property does not raise.
-
-        Returns
-        -------
-        datetime.date
-            Breach date.
-        """
-
-    @property
-    def actual_value(self) -> float | None:
-        """
-        Metric value that caused the breach.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            ``None`` when the covenant was not numeric.
-        """
-
-    @property
-    def threshold(self) -> float | None:
-        """
-        Threshold in force at the breach.
-
-        This property does not raise.
-
-        Returns
-        -------
-        float | None
-            ``None`` when the covenant was not numeric.
-        """
-
-    @property
-    def cure_deadline(self) -> datetime.date | None:
-        """
-        End of the cure period.
-
-        This property does not raise.
-
-        Returns
-        -------
-        datetime.date | None
-            ``None`` when the covenant has no cure period.
-        """
-
-    @property
-    def is_cured(self) -> bool:
-        """
-        Whether a later pass inside the cure period cured the breach.
-
-        This property does not raise.
-
-        Returns
-        -------
-        bool
-            ``True`` once cured.
-        """
-
-    @property
-    def consequences(self) -> list[CovenantConsequence]:
-        """Original ordered consequences captured when the breach began.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[CovenantConsequence]
-            Captured actions; ``applied_consequences`` is the completed prefix.
-        """
-
-    @property
-    def applied_consequences(self) -> list[CovenantConsequence]:
-        """
-        Consequences already applied for this breach.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[CovenantConsequence]
-            Empty until consequences are applied (Rust-only today).
-        """
-
-    def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
-        """
-        ...
-
-class CovenantEngine:
-    """
-    Covenant package: specifications, waivers and accumulated breach history.
-
-    Build it empty and chain ``add_spec`` / ``add_waiver``, or start from a
-    template with :meth:`from_template`. ``evaluate`` returns a ``dict`` keyed by
-    covenant label in spec order. Only ``specs`` is required in the JSON
-    document; ``breach_history``, ``windows`` and ``waivers`` default to
-    empty. Windows (``CovenantWindow``) are reachable only through JSON.
+class CovenantWindow:
+    """Inclusive date window replacing the engine's top-level covenant specs.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50.0)))
-    >>> list(
-    ...     engine.evaluate(
-    ...         {"debt_to_ebitda": 4.0, "interest_coverage": 3.0, "fixed_charge_coverage": 1.5, "capex": 40.0},
-    ...         "2026-03-31",
-    ...     )
-    ... )
-    ['max_debt_ebitda', 'min_interest_coverage', 'min_fcc', 'max_capex']
-    >>> len(engine)
-    4
+    >>> from finstack_quant.covenants import Covenant, CovenantSpec, CovenantType, CovenantWindow
+    >>> cov = Covenant(CovenantType.negative("No liens"), "neg", "maintenance", "3M", True, None)
+    >>> win = CovenantWindow("2025-01-01", "2025-12-31", [CovenantSpec.qualitative(cov)])
+    >>> len(win.covenants)
+    1
     """
 
-    def __init__(self, specs: list[CovenantSpec] | None = None) -> None:
-        """Create an engine with authored specifications and empty history.
+    def __init__(self, start: DateLike, end: DateLike, covenants: Sequence[CovenantSpec]) -> None:
+        """Create a replacement covenant window.
 
         Parameters
         ----------
-        specs : list[CovenantSpec] | None
-            Specifications in evaluation order. ``None`` starts an empty
-            package. Verify thresholds and scopes before execution with
-            :meth:`validate`.
+        start : date | str
+            Inclusive start date.
+        end : date | str
+            Inclusive end date.
+        covenants : Sequence[CovenantSpec]
+            Complete replacement specifications active during ``[start, end]``.
 
         Raises
         ------
         TypeError
-            If the supplied specifications cannot be read as a sequence of
-            ``CovenantSpec`` instances.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> len(CovenantEngine())
-        0
-        >>> len(CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5))))
-        3
-        """
-
-    @staticmethod
-    def from_template(template: CovenantTemplate) -> CovenantEngine:
-        """Build an engine from an authored standard covenant package.
-
-        Parameters
-        ----------
-        template : CovenantTemplate
-            Standard terms expressed in their declared ratio or currency units.
-
-        Returns
-        -------
-        CovenantEngine
-            Validated and ready to evaluate the template's specifications.
-
-        Raises
-        ------
+            If ``start`` or ``end`` is not date-like or ISO text.
         ValueError
-            If a required threshold or generated covenant is invalid.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate
-        >>> engine = CovenantEngine.from_template(CovenantTemplate.cov_lite(7, 4.5))
-        >>> len(engine.specs)
-        3
+            If ``start`` or ``end`` cannot be parsed.
         """
         ...
 
-    def add_spec(self, spec: CovenantSpec) -> CovenantEngine:
-        """
-        Append a specification.
-
-        This method builds a value in memory and does not raise.
-
-        Parameters
-        ----------
-        spec : CovenantSpec
-            Specification to append; its label must be unique among the specs
-            applicable on a test date.
-
-        Returns
-        -------
-        CovenantEngine
-            This engine, for chaining.
-        """
-
-    def add_waiver(self, waiver: CovenantWaiver) -> CovenantEngine:
-        """
-        Record a waiver or amendment.
-
-        This method builds a value in memory and does not raise.
-
-        Parameters
-        ----------
-        waiver : CovenantWaiver
-            Waiver keyed by covenant label.
-
-        Returns
-        -------
-        CovenantEngine
-            This engine, for chaining.
-        """
-
-    def validate(self) -> None:
-        """
-        Validate specs, waivers and windows without evaluating.
-
-        Raises
-        ------
-        ValueError
-            If a threshold is non-finite, a cure period is negative, a waiver
-            expires before it takes effect, or windows overlap.
-        """
-
-    def evaluate(self, metrics: dict[str, float] | pd.Series, as_of: DateLike) -> dict[str, CovenantReport]:
-        """
-        Evaluate every applicable covenant on a date.
-
-        Parameters
-        ----------
-        metrics : dict[str, float] | pd.Series
-            Metric values keyed by metric id (dict, ``pandas.Series`` indexed by
-            metric id). Ratios in turns, amounts in
-            the reporting currency; ``bool`` values are rejected.
-        as_of : datetime.date | str
-            Test date (``datetime.date``, ``pandas.Timestamp``, ``numpy.datetime64``,
-            or ISO string). An amended waiver or step-down schedule in force on
-            this date changes the threshold used.
-
-        Returns
-        -------
-        dict[str, CovenantReport]
-            One report per covenant keyed by label, in spec order. Inactive,
-            waived and unsprung covenants report ``passed=True`` with an
-            explanatory ``details``.
-
-        Raises
-        ------
-        KeyError
-            If a required metric is missing from ``metrics``.
-        ValueError
-            If the engine is invalid, two specs share a label, a metric value
-            is not a number, or the date string is not ISO 8601.
-        TypeError
-            If ``metrics`` is not a dict or ``pandas.Series``, or
-            ``as_of`` is neither a string nor date-like.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-        >>> report = engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31")[
-        ...     "max_senior_leverage"
-        ... ]
-        >>> report.passed, abs(report.headroom - 0.3333333333333333) < 1e-15
-        (True, True)
-        """
-
-    def evaluate_and_track(
-        self, metrics: dict[str, float] | pd.Series, as_of: DateLike, scope: str
-    ) -> dict[str, CovenantReport]:
-        """
-        Evaluate like :meth:`evaluate` and update :attr:`breach_history`.
-
-        A failing covenant without an active breach gains a
-        :class:`CovenantBreach` (with its cure deadline); a later pass inside
-        the cure period marks the breach cured. Inactive or waived reports do not
-        establish recovery. Repeated failures of a
-        still-active breach add no duplicate record.
-
-        Parameters
-        ----------
-        metrics : dict[str, float] | pd.Series
-            Metric values keyed by metric id (dict, ``pandas.Series`` indexed by
-            metric id).
-        as_of : datetime.date | str
-            Test date.
-        scope : str
-            ``maintenance`` for scheduled tests or ``incurrence`` for a completed
-            action evaluated using pro forma metrics. Only that scope is tracked.
-
-        Returns
-        -------
-        dict[str, CovenantReport]
-            Same shape as :meth:`evaluate`.
-
-        Raises
-        ------
-        KeyError
-            If a required metric is missing; the history is left untouched.
-        ValueError
-            If scope, terms, or finite metric inputs are invalid, or the cure date overflows.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-        >>> _ = engine.evaluate_and_track({"total_leverage": 7.5, "senior_leverage": 3.0}, "2026-03-31", "incurrence")
-        >>> _ = engine.evaluate_and_track({"total_leverage": 6.5, "senior_leverage": 3.0}, "2026-04-15", "incurrence")
-        >>> engine.breach_history[0].is_cured
-        True
-        """
-
-    def evaluate_series(self, metrics: pd.DataFrame | pl.DataFrame | Any, *, date_col: str | None = None) -> ArrowTable:
-        """
-        Evaluate the engine on every row of a dated metrics table.
-
-        Parameters
-        ----------
-        metrics : pd.DataFrame | pl.DataFrame | Any
-            Pandas ``DataFrame`` (test dates in the index or in ``date_col``),
-            Polars ``DataFrame``, or Arrow table whose columns are unique metric
-            ids; required cells must be finite. Duplicate metric columns are rejected.
-        date_col : str | None, optional
-            Column name holding observation test dates. Auto-detects a unique
-            Polars/Arrow date or datetime column when ``None``; optional for
-            pandas ``DataFrame`` inputs to read dates from a column instead of
-            the row index.
-
-        Returns
-        -------
-        ArrowTable
-            Long :class:`~finstack_quant.core.table.ArrowTable` with one row per
-            ``(date, covenant)`` and columns ``as_of`` (ISO string), ``covenant``
-            (label), ``covenant_type``, ``passed``, ``actual_value``,
-            ``threshold``, ``headroom``, ``headroom_raw``, ``details``.
-
-        Raises
-        ------
-        KeyError
-            If ``date_col`` is missing or a required metric is missing on any date.
-        TypeError
-            If ``metrics`` is not a pandas/Polars DataFrame or Arrow table.
-        ValueError
-            If the engine is invalid, the frame has duplicate metric columns or
-            non-numeric values, or ``date_col`` cannot be resolved uniquely.
-
-        Examples
-        --------
-        >>> import pandas as pd
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-        >>> frame = pd.DataFrame(
-        ...     {"total_leverage": [6.0, 7.5], "senior_leverage": [3.0, 3.5]},
-        ...     index=pd.to_datetime(["2026-03-31", "2026-06-30"]),
-        ... )
-        >>> out = engine.evaluate_series(frame).to_pandas()
-        >>> out.loc[out["covenant"] == "max_total_leverage", "passed"].tolist()
-        [True, False]
-        """
-
     @staticmethod
-    def from_json(json: str) -> CovenantEngine:
-        """
-        Deserialize an engine document.
+    def from_json(json: str) -> CovenantWindow:
+        """Deserialize a ``CovenantWindow`` from JSON text.
 
         Parameters
         ----------
         json : str
-            JSON with a ``specs`` array; ``breach_history``, ``windows`` and
-            ``waivers`` are optional. Unknown fields are rejected.
+            JSON string matching ``CovenantWindow``.
 
         Returns
         -------
-        CovenantEngine
-            Parsed engine.
+        CovenantWindow
+            Parsed window.
 
         Raises
         ------
         ValueError
-            If ``json`` is malformed, carries unknown fields, or contains
-            invalid specs, testing windows or waivers.
+            If JSON is malformed or contains unknown fields.
 
         Examples
         --------
-        >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template
-        >>> specs = ", ".join(s.to_json() for s in covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-        >>> engine = CovenantEngine.from_json('{"specs": [' + specs + "]}")
-        >>> len(engine)
-        3
-        """
-
-    def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
-
-        Returns
-        -------
-        str
-            Engine document accepted by :meth:`from_json`.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be serialized.
-        """
-
-    @property
-    def specs(self) -> list[CovenantSpec]:
-        """
-        Top-level specifications.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[CovenantSpec]
-            In insertion order.
-        """
-
-    @property
-    def waivers(self) -> list[CovenantWaiver]:
-        """
-        Recorded waivers and amendments.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[CovenantWaiver]
-            In insertion order.
-        """
-
-    @property
-    def breach_history(self) -> list[CovenantBreach]:
-        """
-        Breaches recorded by :meth:`evaluate_and_track` or loaded from JSON.
-
-        This property does not raise.
-
-        Returns
-        -------
-        list[CovenantBreach]
-            In recording order.
-        """
-
-    def __len__(self) -> int: ...
-    def __eq__(self, other: object) -> bool: ...
-    def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+        >>> from finstack_quant.covenants import CovenantWindow
+        >>> CovenantWindow.from_json('{"start":"2025-01-01","end":"2025-12-31","covenants":[]}').covenants
+        []
         """
         ...
 
-class CovenantTemplate(_FactoryOnly):
-    """
-    One standard covenant package and its thresholds.
-
-    Build it with a variant constructor and expand it with
-    :func:`covenant_template`. Ratios are in turns (``6.0`` is 6.0x), debt
-    yield and LTV are decimal fractions (``0.08`` is 8%), and capex and
-    liquidity are amounts in the caller's reporting currency.
-
-    Examples
-    --------
-    >>> from finstack_quant.covenants import CovenantTemplate
-    >>> template = CovenantTemplate.cov_lite(7.0, 4.5)
-    >>> template.kind
-    'cov_lite'
-    >>> CovenantTemplate.from_json(template.to_json()) == template
-    True
-    """
-
-    @staticmethod
-    def lbo_standard(
-        initial_leverage: float,
-        interest_coverage: float,
-        fixed_charge_coverage: float,
-        max_capex: float,
-    ) -> CovenantTemplate:
-        """
-        Standard leveraged-buyout package.
-
-        Quarterly maintenance tests for maximum gross Debt/EBITDA, minimum
-        interest coverage and minimum fixed-charge coverage, plus an annual
-        maximum-capex test. Leverage and interest coverage carry 30-day cure
-        periods; a leverage breach steps the rate up 200bp and a coverage
-        breach blocks distributions. Labels: ``max_debt_ebitda``,
-        ``min_interest_coverage``, ``min_fcc``, ``max_capex``; metrics:
-        ``debt_to_ebitda``, ``interest_coverage``, ``fixed_charge_coverage``,
-        ``capex``.
-
-        Parameters
-        ----------
-        initial_leverage : float
-            Maximum gross Debt/EBITDA in turns (``6.0`` for 6.0x).
-        interest_coverage : float
-            Minimum interest coverage ratio in turns.
-        fixed_charge_coverage : float
-            Minimum fixed-charge coverage ratio in turns.
-        max_capex : float
-            Maximum annual capex as a reporting-currency amount. The annual
-            ``capex`` test compares it with the ``capex`` metric supplied at
-            the test date, which must therefore hold the year's capex (fiscal
-            year or trailing twelve months), not one quarter's.
-
-        Returns
-        -------
-        CovenantTemplate
-            The ``lbo_standard`` template; :func:`covenant_template` validates
-            the thresholds.
-
-        Notes
-        -----
-        This constructor does not raise; :func:`covenant_template` raises
-        ``ValueError`` for a NaN, infinite or negative threshold.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantTemplate, covenant_template
-        >>> specs = covenant_template(CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000.0))
-        >>> [s.covenant.label for s in specs]
-        ['max_debt_ebitda', 'min_interest_coverage', 'min_fcc', 'max_capex']
-        """
-
-    @staticmethod
-    def cov_lite(max_leverage: float, max_senior_leverage: float) -> CovenantTemplate:
-        """
-        Covenant-lite leveraged-loan package (incurrence tests only).
-
-        Maximum total leverage, maximum senior leverage, and an annual
-        negative covenant restricting additional secured debt. Labels:
-        ``max_total_leverage``, ``max_senior_leverage``, ``negative``;
-        metrics: ``total_leverage``, ``senior_leverage``.
-
-        Parameters
-        ----------
-        max_leverage : float
-            Maximum total Debt/EBITDA in turns.
-        max_senior_leverage : float
-            Maximum senior Debt/EBITDA in turns.
-
-        Returns
-        -------
-        CovenantTemplate
-            The ``cov_lite`` template.
-
-        Notes
-        -----
-        This constructor does not raise; :func:`covenant_template` raises
-        ``ValueError`` for a NaN, infinite or negative threshold.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantTemplate, covenant_template
-        >>> [s.covenant.scope for s in covenant_template(CovenantTemplate.cov_lite(7.0, 4.5))]
-        ['incurrence', 'incurrence', 'incurrence']
-        """
-
-    @staticmethod
-    def real_estate(min_dscr: float, min_debt_yield: float, max_ltv: float) -> CovenantTemplate:
-        """
-        Commercial real-estate package.
-
-        Quarterly maintenance tests for minimum DSCR (30-day cure, 100% cash
-        sweep), minimum debt yield and maximum LTV (50% cash sweep). Labels:
-        ``min_dscr``, ``min_debt_yield``, ``max_ltv``; metrics: ``dscr``,
-        ``debt_yield``, ``ltv``.
-
-        Parameters
-        ----------
-        min_dscr : float
-            Minimum debt-service coverage ratio in turns (``1.25`` for 1.25x).
-        min_debt_yield : float
-            Minimum NOI / loan balance as a decimal fraction (``0.08`` for 8%).
-        max_ltv : float
-            Maximum loan-to-value as a decimal fraction (``0.75`` for 75%).
-
-        Returns
-        -------
-        CovenantTemplate
-            The ``real_estate`` template.
-
-        Notes
-        -----
-        This constructor does not raise; :func:`covenant_template` raises
-        ``ValueError`` for a NaN, infinite or negative threshold.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantTemplate, covenant_template
-        >>> [s.metric_id for s in covenant_template(CovenantTemplate.real_estate(1.25, 0.08, 0.75))]
-        ['dscr', 'debt_yield', 'ltv']
-        """
-
-    @staticmethod
-    def project_finance(
-        min_dscr: float,
-        distribution_lockup_dscr: float,
-        min_liquidity: float,
-        max_net_leverage: float,
-    ) -> CovenantTemplate:
-        """
-        Infrastructure / project-finance package.
-
-        Quarterly maintenance tests for a default DSCR (60-day cure, event of
-        default), a higher distribution lock-up DSCR (blocks distributions),
-        minimum debt-service-reserve liquidity and maximum net Debt/EBITDA.
-        Labels: ``min_dscr_default``, ``min_dscr_lockup``, ``min_liquidity``,
-        ``max_net_debt_ebitda``; metrics: ``dscr``, ``dscr``, ``liquidity``,
-        ``net_debt_to_ebitda``.
-
-        Parameters
-        ----------
-        min_dscr : float
-            Minimum DSCR in turns whose breach leads to default.
-        distribution_lockup_dscr : float
-            Higher DSCR in turns below which distributions are blocked.
-        min_liquidity : float
-            Minimum debt-service reserve as a reporting-currency amount.
-        max_net_leverage : float
-            Maximum net Debt/EBITDA in turns.
-
-        Returns
-        -------
-        CovenantTemplate
-            The ``project_finance`` template.
-
-        Notes
-        -----
-        This constructor does not raise; :func:`covenant_template` raises
-        ``ValueError`` for a NaN, infinite or negative threshold.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantTemplate, covenant_template
-        >>> specs = covenant_template(CovenantTemplate.project_finance(1.2, 1.1, 10.0, 7.0))
-        >>> [s.covenant.label for s in specs]
-        ['min_dscr_default', 'min_dscr_lockup', 'min_liquidity', 'max_net_debt_ebitda']
-        """
-
-    @property
-    def kind(self) -> str:
-        """
-        Package wire tag: ``lbo_standard``, ``cov_lite``, ``real_estate`` or ``project_finance``.
-
-        This property does not raise.
-
-        Returns
-        -------
-        str
-            The serde ``kind`` tag of the template.
-        """
-
-    @staticmethod
-    def from_json(json: str) -> CovenantTemplate:
-        """
-        Deserialize from canonical JSON.
-
-        Parameters
-        ----------
-        json : str
-            ``CovenantTemplate`` JSON: ``kind`` and that package's thresholds
-            (strict: unknown fields are rejected).
-
-        Returns
-        -------
-        CovenantTemplate
-            Reconstructed template.
-
-        Raises
-        ------
-        ValueError
-            If the payload is not valid ``CovenantTemplate`` JSON.
-
-        Examples
-        --------
-        >>> from finstack_quant.covenants import CovenantTemplate
-        >>> CovenantTemplate.from_json('{"kind": "cov_lite", "max_leverage": 7.0, "max_senior_leverage": 4.5}').kind
-        'cov_lite'
-        """
-
     def to_json(self) -> str:
-        """
-        Serialize to compact JSON.
+        """Serialize this window to JSON text.
 
         Returns
         -------
         str
-            JSON accepted by :meth:`from_json`.
+            Compact JSON string.
 
         Raises
         ------
         ValueError
             If serialization fails.
         """
+        ...
 
+    @property
+    def start(self) -> date:
+        """Return the inclusive start date.
+
+        Returns
+        -------
+        date
+            Window start date.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
+        """
+        ...
+
+    @property
+    def end(self) -> date:
+        """Return the inclusive end date.
+
+        Returns
+        -------
+        date
+            Window end date.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
+        """
+        ...
+
+    @property
+    def covenants(self) -> list[CovenantSpec]:
+        """Return the replacement covenant specifications.
+
+        Returns
+        -------
+        list[CovenantSpec]
+            Specifications active during this window. Does not raise.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
-        """Return the reconstruction callable and its arguments for pickle.
+        """Return the reconstruction callable and JSON argument used by pickle.
 
         Returns
         -------
         tuple[object, tuple[str]]
-            The ``from_json`` callable and its single canonical JSON string argument.
+            ``(CovenantWindow.from_json, (canonical_json,))``.
         """
         ...
+
+class CovenantBreach(_FactoryOnly):
+    """Immutable breach episode record and its cure and consequence progress.
+
+    Constructed by :meth:`CovenantEngine.evaluate_and_track` or :meth:`from_json`.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.0), "lev", "maintenance", "3M", True, 30)
+    >>> eng = CovenantEngine([CovenantSpec.with_metric(cov, "lev").with_denominator_metric("ebitda")])
+    >>> _ = eng.evaluate_and_track({"lev": 5.0, "ebitda": 100.0}, "2025-03-31", "maintenance")
+    >>> breach = eng.active_breaches()[0]
+    >>> breach.is_cured
+    False
+    """
+
+    @staticmethod
+    def from_json(json: str) -> CovenantBreach:
+        """Deserialize and validate a ``CovenantBreach`` from strict JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``CovenantBreach``.
+
+        Returns
+        -------
+        CovenantBreach
+            Validated breach record.
+
+        Raises
+        ------
+        ValueError
+            If JSON has duplicate keys, unknown fields, or inconsistent episode state.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import Covenant, CovenantBreach, CovenantEngine, CovenantSpec, CovenantType
+        >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.0), "lev", "maintenance", "3M", True, 30)
+        >>> eng = CovenantEngine([CovenantSpec.with_metric(cov, "lev").with_denominator_metric("ebitda")])
+        >>> _ = eng.evaluate_and_track({"lev": 5.0, "ebitda": 100.0}, "2025-03-31", "maintenance")
+        >>> b = eng.breach_history[0]
+        >>> CovenantBreach.from_json(b.to_json()) == b
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this breach record to canonical JSON text.
+
+        Returns
+        -------
+        str
+            Compact canonical JSON string.
+
+        Raises
+        ------
+        ValueError
+            If validation or serialization fails.
+        """
+        ...
+
+    @property
+    def episode_id(self) -> str:
+        """Return the stable unique breach episode identifier.
+
+        Returns
+        -------
+        str
+            Episode ID string. Does not raise.
+        """
+        ...
+
+    @property
+    def covenant_id(self) -> str:
+        """Return the covenant instance label.
+
+        Returns
+        -------
+        str
+            Covenant label matching ``Covenant.label``. Does not raise.
+        """
+        ...
+
+    @property
+    def scope(self) -> CovenantScope:
+        """Return the scope of the breached covenant.
+
+        Returns
+        -------
+        CovenantScope
+            ``"maintenance"`` or ``"incurrence"``.
+
+        Raises
+        ------
+        ValueError
+            If the stored scope cannot be serialized.
+        """
+        ...
+
+    @property
+    def action_id(self) -> str | None:
+        """Return the completed incurrence action ID, or ``None`` for maintenance.
+
+        Returns
+        -------
+        str | None
+            Action identifier. Does not raise.
+        """
+        ...
+
+    @property
+    def covenant_type(self) -> str:
+        """Return the human-readable description captured at breach.
+
+        Returns
+        -------
+        str
+            Description aligned with the breach threshold. Does not raise.
+        """
+        ...
+
+    @property
+    def bound_kind(self) -> BoundKind | None:
+        """Return the comparison direction captured at breach.
+
+        Returns
+        -------
+        BoundKind | None
+            ``"at_most"``, ``"at_least"``, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the stored label cannot be serialized.
+        """
+        ...
+
+    @property
+    def breach_date(self) -> date:
+        """Return the date on which the breach episode opened.
+
+        Returns
+        -------
+        date
+            Breach date.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
+        """
+        ...
+
+    @property
+    def actual_value(self) -> CovenantValue | None:
+        """Return the observed value that caused the breach (``None`` if indeterminate).
+
+        Returns
+        -------
+        Money | Decimal | float | None
+            Observed value. Does not raise.
+        """
+        ...
+
+    @property
+    def threshold(self) -> CovenantValue | None:
+        """Return the effective threshold captured at breach.
+
+        Returns
+        -------
+        Money | Decimal | float | None
+            Captured threshold. Does not raise.
+        """
+        ...
+
+    @property
+    def threshold_source(self) -> ThresholdSource | None:
+        """Return the source of the captured threshold.
+
+        Returns
+        -------
+        ThresholdSource | None
+            ``"static"``, ``"schedule"``, ``"amendment"``, or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the stored label cannot be serialized.
+        """
+        ...
+
+    @property
+    def indeterminate_reason(self) -> IndeterminateReason | None:
+        """Return the indeterminate reason for contractual-breach elections.
+
+        Returns
+        -------
+        IndeterminateReason | None
+            Reason label or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the stored label cannot be serialized.
+        """
+        ...
+
+    @property
+    def applied_rounding(self) -> ComparisonRounding | None:
+        """Return the rounding rule applied when the breach occurred.
+
+        Returns
+        -------
+        ComparisonRounding | None
+            Applied rounding rule or ``None``. Does not raise.
+        """
+        ...
+
+    @property
+    def cure_rule(self) -> dict[str, Any]:
+        """Return the immutable cure rule captured when the episode opened.
+
+        Returns
+        -------
+        dict[str, Any]
+            Tagged cure rule mapping.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    @property
+    def cure(self) -> CureRecord | None:
+        """Return dated cure evidence if this episode has been cured.
+
+        Returns
+        -------
+        CureRecord | None
+            Cure evidence or ``None``. Does not raise.
+        """
+        ...
+
+    @property
+    def is_cured(self) -> bool:
+        """Return ``True`` when dated cure evidence has closed this episode.
+
+        Returns
+        -------
+        bool
+            Cured status flag. Does not raise.
+        """
+        ...
+
+    @property
+    def cure_deadline(self) -> date | None:
+        """Return the inclusive cure deadline if numerical recovery is permitted.
+
+        Returns
+        -------
+        date | None
+            Cure deadline or ``None``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be converted.
+        """
+        ...
+
+    @property
+    def consequences(self) -> list[CovenantConsequence]:
+        """Return the consequences captured immutably at breach.
+
+        Returns
+        -------
+        list[CovenantConsequence]
+            Ordered consequence list. Does not raise.
+        """
+        ...
+
+    @property
+    def consequence_applications(self) -> list[dict[str, Any]]:
+        """Return the dated applied prefix of :attr:`consequences`.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Committed application records.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
     def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(CovenantBreach.from_json, (canonical_json,))``.
+        """
+        ...
+
+class CovenantTemplate(_FactoryOnly):
+    """Named covenant package assembled solely from explicit agreement terms.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+    >>> terms = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "maintenance",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": 30,
+    ...     "consequences": [],
+    ... }
+    >>> policy = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={
+    ...         "terms": terms("max_total_leverage"),
+    ...         "threshold": 6.0,
+    ...         "metric_id": "total_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     senior_leverage={
+    ...         "terms": terms("max_senior_leverage"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "senior_leverage",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": terms("negative"), "description": "No liens"},
+    ...     conflict_policy=policy,
+    ... )
+    >>> tmpl.kind
+    'cov_lite'
+    """
+
+    @staticmethod
+    def lbo_standard(
+        *,
+        debt_to_ebitda: RatioTemplateTerm,
+        interest_coverage: RatioTemplateTerm,
+        fixed_charge_coverage: RatioTemplateTerm,
+        max_capex: MonetaryTemplateTerm,
+        conflict_policy: ConsequenceConflictPolicyWire,
+    ) -> CovenantTemplate:
+        """Build an LBO standard covenant package template.
+
+        Parameters
+        ----------
+        debt_to_ebitda : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for maximum Debt/EBITDA.
+        interest_coverage : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for minimum interest coverage.
+        fixed_charge_coverage : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for minimum fixed-charge coverage.
+        max_capex : MonetaryTemplateTerm
+            ``MonetaryTemplateTerm`` mapping using exact ``Money`` or ``Decimal``.
+        conflict_policy : ConsequenceConflictPolicyWire
+            Explicit conflict resolution policy.
+
+        Returns
+        -------
+        CovenantTemplate
+            Validated template.
+
+        Raises
+        ------
+        ValueError
+            If any required term is missing, invalid, or duplicated.
+
+        Examples
+        --------
+        >>> from decimal import Decimal
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> CovenantTemplate.lbo_standard(
+        ...     debt_to_ebitda={
+        ...         "terms": t("lev"),
+        ...         "threshold": 5.0,
+        ...         "metric_id": "lev",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     interest_coverage={
+        ...         "terms": t("icr"),
+        ...         "threshold": 2.0,
+        ...         "metric_id": "icr",
+        ...         "denominator_metric_id": "int",
+        ...     },
+        ...     fixed_charge_coverage={
+        ...         "terms": t("fcc"),
+        ...         "threshold": 1.25,
+        ...         "metric_id": "fcc",
+        ...         "denominator_metric_id": "fc",
+        ...     },
+        ...     max_capex={"terms": t("capex"), "threshold": Decimal("50000000"), "metric_id": "capex"},
+        ...     conflict_policy=p,
+        ... ).kind
+        'lbo_standard'
+        """
+        ...
+
+    @staticmethod
+    def cov_lite(
+        *,
+        total_leverage: RatioTemplateTerm,
+        senior_leverage: RatioTemplateTerm,
+        negative_restriction: QualitativeTemplateTerm,
+        conflict_policy: ConsequenceConflictPolicyWire,
+    ) -> CovenantTemplate:
+        """Build a covenant-lite package template.
+
+        Parameters
+        ----------
+        total_leverage : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for maximum total leverage.
+        senior_leverage : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for maximum senior leverage.
+        negative_restriction : QualitativeTemplateTerm
+            ``QualitativeTemplateTerm`` mapping for the negative restriction.
+        conflict_policy : ConsequenceConflictPolicyWire
+            Explicit conflict resolution policy.
+
+        Returns
+        -------
+        CovenantTemplate
+            Validated template.
+
+        Raises
+        ------
+        ValueError
+            If any required term is missing, invalid, or duplicated.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> CovenantTemplate.cov_lite(
+        ...     total_leverage={
+        ...         "terms": t("tot"),
+        ...         "threshold": 6.0,
+        ...         "metric_id": "tot",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     senior_leverage={
+        ...         "terms": t("sen"),
+        ...         "threshold": 4.0,
+        ...         "metric_id": "sen",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     negative_restriction={"terms": t("neg"), "description": "No liens"},
+        ...     conflict_policy=p,
+        ... ).kind
+        'cov_lite'
+        """
+        ...
+
+    @staticmethod
+    def real_estate(
+        *,
+        min_dscr: RatioTemplateTerm,
+        min_debt_yield: RatioTemplateTerm,
+        max_ltv: RatioTemplateTerm,
+        conflict_policy: ConsequenceConflictPolicyWire,
+    ) -> CovenantTemplate:
+        """Build a commercial real-estate package template.
+
+        Parameters
+        ----------
+        min_dscr : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for minimum DSCR.
+        min_debt_yield : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for minimum debt yield.
+        max_ltv : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for maximum LTV.
+        conflict_policy : ConsequenceConflictPolicyWire
+            Explicit conflict resolution policy.
+
+        Returns
+        -------
+        CovenantTemplate
+            Validated template.
+
+        Raises
+        ------
+        ValueError
+            If any required term is missing, invalid, or duplicated.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> CovenantTemplate.real_estate(
+        ...     min_dscr={"terms": t("dscr"), "threshold": 1.25, "metric_id": "dscr", "denominator_metric_id": "ds"},
+        ...     min_debt_yield={
+        ...         "terms": t("dy"),
+        ...         "threshold": 0.09,
+        ...         "metric_id": "dy",
+        ...         "denominator_metric_id": "debt",
+        ...     },
+        ...     max_ltv={"terms": t("ltv"), "threshold": 0.65, "metric_id": "ltv", "denominator_metric_id": "val"},
+        ...     conflict_policy=p,
+        ... ).kind
+        'real_estate'
+        """
+        ...
+
+    @staticmethod
+    def project_finance(
+        *,
+        dscr_tiers: ProjectFinanceDscrTiers,
+        min_liquidity: MonetaryTemplateTerm,
+        max_net_leverage: RatioTemplateTerm,
+        conflict_policy: ConsequenceConflictPolicyWire,
+    ) -> CovenantTemplate:
+        """Build a project-finance package template with ordered DSCR tiers.
+
+        Parameters
+        ----------
+        dscr_tiers : ProjectFinanceDscrTiers
+            ``ProjectFinanceDscrTiers`` mapping requiring ``lockup_dscr > default_dscr``.
+        min_liquidity : MonetaryTemplateTerm
+            ``MonetaryTemplateTerm`` mapping using exact ``Money`` or ``Decimal``.
+        max_net_leverage : RatioTemplateTerm
+            ``RatioTemplateTerm`` mapping for maximum net leverage.
+        conflict_policy : ConsequenceConflictPolicyWire
+            Explicit conflict resolution policy.
+
+        Returns
+        -------
+        CovenantTemplate
+            Validated template.
+
+        Raises
+        ------
+        ValueError
+            If ``lockup_dscr <= default_dscr`` or any required term is invalid.
+
+        Examples
+        --------
+        >>> from decimal import Decimal
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> CovenantTemplate.project_finance(
+        ...     dscr_tiers={
+        ...         "metric_id": "dscr",
+        ...         "denominator_metric_id": "ds",
+        ...         "default_dscr": 1.1,
+        ...         "default_terms": t("def"),
+        ...         "lockup_dscr": 1.25,
+        ...         "lockup_terms": t("lock"),
+        ...     },
+        ...     min_liquidity={"terms": t("liq"), "threshold": Decimal("5000000"), "metric_id": "liq"},
+        ...     max_net_leverage={
+        ...         "terms": t("nl"),
+        ...         "threshold": 4.0,
+        ...         "metric_id": "nl",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     conflict_policy=p,
+        ... ).kind
+        'project_finance'
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CovenantTemplate:
+        """Deserialize and validate a ``CovenantTemplate`` from strict JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching the tagged ``CovenantTemplate`` schema.
+
+        Returns
+        -------
+        CovenantTemplate
+            Validated template.
+
+        Raises
+        ------
+        ValueError
+            If JSON has duplicate keys, unknown fields, missing operative terms,
+            or violates DSCR tier ordering.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> tmpl = CovenantTemplate.cov_lite(
+        ...     total_leverage={
+        ...         "terms": t("tot"),
+        ...         "threshold": 6.0,
+        ...         "metric_id": "tot",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     senior_leverage={
+        ...         "terms": t("sen"),
+        ...         "threshold": 4.0,
+        ...         "metric_id": "sen",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     negative_restriction={"terms": t("neg"), "description": "No liens"},
+        ...     conflict_policy=p,
+        ... )
+        >>> CovenantTemplate.from_json(tmpl.to_json()) == tmpl
+        True
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this validated template to canonical JSON text.
+
+        Returns
+        -------
+        str
+            Compact canonical JSON string.
+
+        Raises
+        ------
+        ValueError
+            If validation or serialization fails.
+        """
+        ...
+
+    @property
+    def kind(self) -> str:
+        """Return the template kind discriminant.
+
+        Returns
+        -------
+        str
+            ``"lbo_standard"``, ``"cov_lite"``, ``"real_estate"``, or ``"project_finance"``. Does not raise.
+        """
+        ...
+
+    @property
+    def conflict_policy(self) -> ConsequenceConflictPolicy:
+        """Return the agreement conflict policy carried by this template.
+
+        Returns
+        -------
+        ConsequenceConflictPolicy
+            Conflict policy instance. Does not raise.
+        """
+        ...
+
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(CovenantTemplate.from_json, (canonical_json,))``.
+        """
+        ...
+
+class CovenantEngine:
+    """Covenant package holding specs, windows, waivers, tracking log, and breach history.
+
+    Examples
+    --------
+    >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, 30)
+    >>> eng = CovenantEngine([CovenantSpec.with_metric(cov, "lev").with_denominator_metric("ebitda")])
+    >>> eng.evaluate({"lev": 3.25, "ebitda": 100.0}, "2025-03-31", "maintenance")["lev"].outcome
+    'passed'
+    """
+
+    def __init__(self, specs: Sequence[CovenantSpec] | None = None) -> None:
+        """Create an engine with optional initial covenant specifications.
+
+        Parameters
+        ----------
+        specs : Sequence[CovenantSpec] | None, default None
+            Initial specs in evaluation order (empty if ``None``).
+
+        Does not raise.
+        """
+        ...
+
+    @staticmethod
+    def from_template(template: CovenantTemplate) -> CovenantEngine:
+        """Build a covenant engine from a validated standard template.
+
+        Parameters
+        ----------
+        template : CovenantTemplate
+            Validated package template.
+
+        Returns
+        -------
+        CovenantEngine
+            Engine holding the expanded specs.
+
+        Raises
+        ------
+        ValueError
+            If template expansion or validation fails.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantEngine, CovenantTemplate
+        >>> t = lambda lbl: {
+        ...     "label": lbl,
+        ...     "scope": "maintenance",
+        ...     "test_frequency": {"count": 3, "unit": "months"},
+        ...     "is_active": True,
+        ...     "cure_period_days": 30,
+        ...     "consequences": [],
+        ... }
+        >>> p = ConsequenceConflictPolicy(
+        ...     rate_increase="max_rate",
+        ...     cash_sweep="max_fraction",
+        ...     cash_trap="max_fraction",
+        ...     accelerate_maturity="earliest_date",
+        ... )
+        >>> tmpl = CovenantTemplate.cov_lite(
+        ...     total_leverage={
+        ...         "terms": t("tot"),
+        ...         "threshold": 6.0,
+        ...         "metric_id": "tot",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     senior_leverage={
+        ...         "terms": t("sen"),
+        ...         "threshold": 4.0,
+        ...         "metric_id": "sen",
+        ...         "denominator_metric_id": "ebitda",
+        ...     },
+        ...     negative_restriction={"terms": t("neg"), "description": "No liens"},
+        ...     conflict_policy=p,
+        ... )
+        >>> len(CovenantEngine.from_template(tmpl))
+        3
+        """
+        ...
+
+    def add_spec(self, spec: CovenantSpec) -> CovenantEngine:
+        """Append a top-level specification in place and return ``self``.
+
+        Parameters
+        ----------
+        spec : CovenantSpec
+            Specification to append.
+
+        Returns
+        -------
+        CovenantEngine
+            ``self`` for fluent chaining. Does not raise.
+        """
+        ...
+
+    def add_window(self, window: CovenantWindow) -> CovenantEngine:
+        """Append an inclusive replacement window in place and return ``self``.
+
+        Parameters
+        ----------
+        window : CovenantWindow
+            Replacement window to append.
+
+        Returns
+        -------
+        CovenantEngine
+            ``self`` for fluent chaining. Does not raise.
+        """
+        ...
+
+    def add_waiver(self, waiver: CovenantWaiver) -> CovenantEngine:
+        """Append a lender waiver or threshold amendment in place and return ``self``.
+
+        Parameters
+        ----------
+        waiver : CovenantWaiver
+            Waiver or amendment to append.
+
+        Returns
+        -------
+        CovenantEngine
+            ``self`` for fluent chaining. Does not raise.
+        """
+        ...
+
+    def validate(self) -> None:
+        """Validate all specs, windows, waivers, tracking log entries, and breach history.
+
+        Raises
+        ------
+        ValueError
+            If any engine invariant fails.
+        """
+        ...
+
+    def active_breaches(self) -> list[CovenantBreach]:
+        """Return every currently uncured breach episode in history order.
+
+        Returns
+        -------
+        list[CovenantBreach]
+            Uncured breach episodes. Does not raise.
+        """
+        ...
+
+    def record_cure(self, episode_id: str, record: CureRecord) -> None:
+        """Record dated cure evidence against an uncured breach episode.
+
+        Parameters
+        ----------
+        episode_id : str
+            Stable episode identifier to close.
+        record : CureRecord
+            Validated cure evidence.
+
+        Raises
+        ------
+        ValueError
+            If the episode is unknown or already cured, or date/rule invariants fail.
+        """
+        ...
+
+    def evaluate(
+        self,
+        metrics: Mapping[str, CovenantValue] | Any,
+        as_of: DateLike,
+        scope: CovenantScope,
+    ) -> dict[str, CovenantReport]:
+        """Evaluate every applicable covenant in ``scope`` on ``as_of`` (read-only).
+
+        Missing required metrics produce ``outcome == "incomplete"`` instead of raising.
+
+        Parameters
+        ----------
+        metrics : Mapping[str, Money | Decimal | float] | pandas.Series
+            Metric observations keyed by exact metric ID.
+        as_of : date | str
+            Calendar test date.
+        scope : Literal["maintenance", "incurrence"]
+            Explicit testing scope.
+
+        Returns
+        -------
+        dict[str, CovenantReport]
+            Reports keyed by covenant label in engine order.
+
+        Raises
+        ------
+        TypeError
+            If ``metrics`` or a metric value has an unsupported type (including ``bool``).
+        ValueError
+            If the engine, ``scope``, ``as_of``, or a read observation is invalid.
+        """
+        ...
+
+    def evaluate_and_track(
+        self,
+        metrics: Mapping[str, CovenantValue] | Any,
+        as_of: DateLike,
+        scope: CovenantScope,
+        *,
+        action_id: str | None = None,
+        occurrence_date: DateLike | None = None,
+    ) -> dict[str, CovenantReport]:
+        """Evaluate covenants in ``scope`` and atomically update breach history.
+
+        Parameters
+        ----------
+        metrics : Mapping[str, Money | Decimal | float] | pandas.Series
+            Metric observations keyed by exact metric ID.
+        as_of : date | str
+            Calendar test date.
+        scope : Literal["maintenance", "incurrence"]
+            Explicit testing scope.
+        action_id : str | None, default None
+            Required completed action ID when ``scope == "incurrence"``; forbidden for maintenance.
+        occurrence_date : date | str | None, default None
+            Required action occurrence date when ``scope == "incurrence"``; forbidden for maintenance.
+
+        Returns
+        -------
+        dict[str, CovenantReport]
+            Reports keyed by covenant label in engine order.
+
+        Raises
+        ------
+        TypeError
+            If ``metrics`` or a value has an unsupported type.
+        ValueError
+            If action evidence conflicts with ``scope``, a replay conflicts, the
+            test date is backdated, or terms/observations are invalid.
+        """
+        ...
+
+    def evaluate_series(
+        self,
+        metrics: Any,
+        scope: CovenantScope,
+        *,
+        date_col: str | None = None,
+        is_actual_col: str | None = None,
+    ) -> ArrowTable:
+        """Evaluate the engine in ``scope`` over dated metric rows (read-only).
+
+        Parameters
+        ----------
+        metrics : pandas.DataFrame | polars.DataFrame | ArrowTable | pyarrow.Table
+            Dated observation rows (sorted ascending; duplicates rejected).
+        scope : Literal["maintenance", "incurrence"]
+            Explicit testing scope.
+        date_col : str | None, default None
+            Optional explicit date column name.
+        is_actual_col : str | None, default None
+            Optional explicit boolean actual/projected flag column name.
+
+        Returns
+        -------
+        ArrowTable
+            Long report table ordered by date and covenant.
+
+        Raises
+        ------
+        KeyError
+            If ``date_col`` or ``is_actual_col`` is absent.
+        TypeError
+            If ``metrics`` is not DataFrame/Arrow-like or cells have invalid types.
+        ValueError
+            If duplicate columns/dates exist or engine/scope/values are invalid.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CovenantEngine:
+        """Deserialize and validate a ``CovenantEngine`` from strict JSON text.
+
+        Parameters
+        ----------
+        json : str
+            JSON string matching ``CovenantEngine``.
+
+        Returns
+        -------
+        CovenantEngine
+            Validated engine.
+
+        Raises
+        ------
+        ValueError
+            If JSON has duplicate keys, unknown fields, or fails engine validation.
+
+        Examples
+        --------
+        >>> from finstack_quant.covenants import CovenantEngine
+        >>> len(CovenantEngine.from_json('{"specs":[]}'))
+        0
+        """
+        ...
+
+    def to_json(self) -> str:
+        """Serialize this validated engine to canonical JSON text.
+
+        Returns
+        -------
+        str
+            Compact canonical JSON string.
+
+        Raises
+        ------
+        ValueError
+            If validation or serialization fails.
+        """
+        ...
+
+    @property
+    def specs(self) -> list[CovenantSpec]:
+        """Return top-level specifications in insertion order.
+
+        Returns
+        -------
+        list[CovenantSpec]
+            Engine specifications. Does not raise.
+        """
+        ...
+
+    @property
+    def windows(self) -> list[CovenantWindow]:
+        """Return inclusive replacement windows in insertion order.
+
+        Returns
+        -------
+        list[CovenantWindow]
+            Replacement windows. Does not raise.
+        """
+        ...
+
+    @property
+    def waivers(self) -> list[CovenantWaiver]:
+        """Return waivers and threshold amendments in insertion order.
+
+        Returns
+        -------
+        list[CovenantWaiver]
+            Engine waivers. Does not raise.
+        """
+        ...
+
+    @property
+    def breach_history(self) -> list[CovenantBreach]:
+        """Return breach episodes recorded by :meth:`evaluate_and_track`.
+
+        Returns
+        -------
+        list[CovenantBreach]
+            Breach history oldest first. Does not raise.
+        """
+        ...
+
+    @property
+    def tracking_log(self) -> list[dict[str, Any]]:
+        """Return the chronological tracking replay log.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Serialized ``TrackingRecord`` entries.
+
+        Raises
+        ------
+        ValueError
+            If serialization fails.
+        """
+        ...
+
+    def __len__(self) -> int: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and JSON argument used by pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            ``(CovenantEngine.from_json, (canonical_json,))``.
+        """
+        ...
 
 def covenant_template(template: CovenantTemplate) -> list[CovenantSpec]:
-    """
-    Expand a standard covenant package into its typed specs.
+    """Expand a validated standard template into individual :class:`CovenantSpec` values.
 
     Parameters
     ----------
     template : CovenantTemplate
-        The package and its thresholds.
+        Validated package template.
 
     Returns
     -------
     list[CovenantSpec]
-        The package's specs in their documented order, ready for
-        :meth:`CovenantEngine`.
+        Expanded specs in package order.
 
     Raises
     ------
     ValueError
-        If any threshold is NaN, infinite or negative.
+        If template expansion or validation fails.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import CovenantTemplate, covenant_template
-    >>> len(covenant_template(CovenantTemplate.project_finance(1.30, 1.10, 5_000_000.0, 5.0)))
-    4
+    >>> from finstack_quant.covenants import ConsequenceConflictPolicy, CovenantTemplate, covenant_template
+    >>> t = lambda lbl: {
+    ...     "label": lbl,
+    ...     "scope": "maintenance",
+    ...     "test_frequency": {"count": 3, "unit": "months"},
+    ...     "is_active": True,
+    ...     "cure_period_days": 30,
+    ...     "consequences": [],
+    ... }
+    >>> p = ConsequenceConflictPolicy(
+    ...     rate_increase="max_rate",
+    ...     cash_sweep="max_fraction",
+    ...     cash_trap="max_fraction",
+    ...     accelerate_maturity="earliest_date",
+    ... )
+    >>> tmpl = CovenantTemplate.cov_lite(
+    ...     total_leverage={"terms": t("tot"), "threshold": 6.0, "metric_id": "tot", "denominator_metric_id": "ebitda"},
+    ...     senior_leverage={
+    ...         "terms": t("sen"),
+    ...         "threshold": 4.0,
+    ...         "metric_id": "sen",
+    ...         "denominator_metric_id": "ebitda",
+    ...     },
+    ...     negative_restriction={"terms": t("neg"), "description": "No liens"},
+    ...     conflict_policy=p,
+    ... )
+    >>> len(covenant_template(tmpl))
+    3
     """
+    ...
 
-def reports_table(reports: dict[str, CovenantReport]) -> ArrowTable:
-    """
-    Flatten an ``evaluate`` result into an :class:`~finstack_quant.core.table.ArrowTable` with one row per covenant.
+def reports_table(reports: Mapping[str, CovenantReport]) -> ArrowTable:
+    """Convert keyed covenant reports into an Arrow table preserving caller order.
 
     Parameters
     ----------
-    reports : dict[str, CovenantReport]
-        Output of :meth:`CovenantEngine.evaluate`.
+    reports : Mapping[str, CovenantReport]
+        Ordered mapping of report keys to :class:`CovenantReport` instances.
 
     Returns
     -------
     ArrowTable
-        Columns ``covenant`` (dict key), ``covenant_type``, ``passed``,
-        ``actual_value``, ``threshold``, ``headroom``, ``headroom_raw``,
-        ``details``, in dict order.
+        Long table with ``covenant`` key and all canonical report columns.
 
     Raises
     ------
-    TypeError
-        If a value is not a ``CovenantReport``.
+    ValueError
+        If any report fails validation or table construction fails.
 
     Examples
     --------
-    >>> from finstack_quant.covenants import CovenantEngine, CovenantTemplate, covenant_template, reports_table
-    >>> engine = CovenantEngine(covenant_template(CovenantTemplate.cov_lite(7.0, 4.5)))
-    >>> table = reports_table(engine.evaluate({"total_leverage": 5.0, "senior_leverage": 3.0}, "2026-03-31"))
-    >>> table.to_dict()["covenant"]
-    ['max_total_leverage', 'max_senior_leverage', 'negative']
+    >>> from finstack_quant.covenants import Covenant, CovenantEngine, CovenantSpec, CovenantType, reports_table
+    >>> cov = Covenant(CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, 30)
+    >>> eng = CovenantEngine([CovenantSpec.with_metric(cov, "lev").with_denominator_metric("ebitda")])
+    >>> reports = eng.evaluate({"lev": 3.25, "ebitda": 100.0}, "2025-03-31", "maintenance")
+    >>> reports_table(reports).to_pandas()["outcome"].tolist()
+    ['passed']
     """
+    ...

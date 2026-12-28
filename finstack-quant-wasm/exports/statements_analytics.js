@@ -49,12 +49,11 @@ export const statements_analytics = {
   recoveryWaterfallCasesTable: wasm.recoveryWaterfallCasesTable,
   recoveryWaterfallTable: wasm.recoveryWaterfallTable,
   assessStatementCovenants: wasm.assessStatementCovenants,
+  statementCovenantAssessmentTable: wasm.statementCovenantAssessmentTable,
   forecastStatementCovenants: wasm.forecastStatementCovenants,
   statementCovenantForecastTable: wasm.statementCovenantForecastTable,
   computeCovenantCushions: wasm.computeCovenantCushions,
   covenantCushionsTable: wasm.covenantCushionsTable,
-  // Raw export is prefixed: `forecastBreaches` is also the covenants
-  // namespace's forecast over dated metric rows, so the raw names must differ.
   runChecks: wasm.runChecks,
   runThreeStatementChecks: wasm.runThreeStatementChecks,
   runCreditUnderwritingChecks: wasm.runCreditUnderwritingChecks,

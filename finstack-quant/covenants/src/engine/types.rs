@@ -1,15 +1,23 @@
+//! Core covenant specification, window, waiver, and threshold types.
+
+use super::consequences::CovenantConsequence;
+use super::value::{ComparisonRounding, CovenantValue, IndeterminatePolicy};
 use crate::metric::CovenantMetricId;
 use crate::schedule::ThresholdSchedule;
-use finstack_quant_core::dates::Date;
+use crate::wire::{parse_strict_json, to_canonical_json_string};
+use finstack_quant_core::dates::{Date, Tenor};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 /// Whether a covenant is tested periodically or only upon an action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum CovenantScope {
     /// Tested on a schedule (e.g., quarterly leverage tests).
     Maintenance,
-    /// Tested only upon specific actions (e.g., incurrence of debt).
+    /// Tested only upon specific completed actions (e.g., incurrence of debt).
     Incurrence,
 }
 
@@ -17,290 +25,368 @@ pub enum CovenantScope {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpringingCondition {
-    /// Metric that controls activation (e.g., revolver utilization), named by
-    /// its statements node ID.
+    /// Metric that controls activation (e.g., revolver utilization).
     pub metric_id: CovenantMetricId,
-    /// Threshold test applied to the metric.
+    /// Inclusive threshold test applied deterministically to the metric.
     pub test: ThresholdTest,
 }
 
-/// Financial covenant specification with test frequency and consequences.
+impl SpringingCondition {
+    /// Validate that the trigger metric is non-blank and its threshold is finite.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `metric_id` is blank or the threshold is non-finite.
+    pub fn validate(&self) -> Result<()> {
+        if self.metric_id.as_str().trim().is_empty() {
+            return Err(Error::Validation(
+                "springing metric_id must not be empty".into(),
+            ));
+        }
+        self.test.value().validate()
+    }
+
+    /// Parse and validate a `SpringingCondition` from strict JSON text.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the springing condition.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, or invalid values.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "SpringingCondition")?;
+        value.validate()?;
+        Ok(value)
+    }
+
+    /// Serialize this springing condition to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        self.validate()?;
+        to_canonical_json_string(self)
+    }
+}
+
+/// Financial covenant terms with explicit scope, cadence, activation, cure, and consequences.
+///
+/// No operative field defaults on construction or deserialization.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+// `cure_period_days` is mandatory yet nullable: `deserialize_with` makes serde
+// reject omitted keys, and listing every mandatory field here keeps the
+// `null` branch intact (unlike `#[schemars(required)]`).
+#[schemars(extend("required" = [
+    "covenant_type",
+    "test_frequency",
+    "cure_period_days",
+    "consequences",
+    "is_active",
+    "scope",
+    "label",
+]))]
 pub struct Covenant {
-    /// Type of covenant (leverage, coverage, etc.)
+    /// Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative).
     pub covenant_type: CovenantType,
-    /// Nominal test frequency, when the agreement records one.
-    ///
-    /// Descriptive metadata only: the engine does **not** enforce this
-    /// schedule. Callers control test dates by choosing when to invoke
-    /// [`super::CovenantEngine::evaluate`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub test_frequency: Option<finstack_quant_core::dates::Tenor>,
-    /// Optional cure period in days before default
+    /// Nominal test frequency recorded by the agreement (caller owns actual test dates).
+    pub test_frequency: Tenor,
+    /// Explicit cure period in calendar days, or `None` for immediate enforcement
+    /// with no automatic numerical recovery. `Some(0)` protects the breach date itself.
+    #[serde(deserialize_with = "crate::wire::deserialize_required_option")]
     pub cure_period_days: Option<i32>,
-    /// Actions taken if covenant is breached
+    /// Ordered actions taken if the covenant is breached (may be empty `[]`).
     pub consequences: Vec<CovenantConsequence>,
-    /// Whether the covenant is currently active
+    /// Whether the covenant is currently active.
     pub is_active: bool,
     /// Whether the covenant is maintenance or incurrence.
     pub scope: CovenantScope,
     /// Optional activation condition for springing covenants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub springing_condition: Option<SpringingCondition>,
     /// Required instance label disambiguating covenants of the same type.
     ///
-    /// [`CovenantType::covenant_id`] is discriminant-only, so two covenants of
-    /// the same type (e.g. a senior and a total leverage test, or two baskets)
-    /// would collide in compliance reports and breach tracking without a
-    /// distinct label. Waivers and breaches key off it.
+    /// Reports, waivers, and breach history key off this exact string.
     pub label: String,
+    /// Treatment of invalid ratio domains (defaults to `Indeterminate`).
+    #[serde(default)]
+    pub indeterminate_policy: IndeterminatePolicy,
+    /// Optional agreement-specified rounding applied prior to comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison_rounding: Option<ComparisonRounding>,
 }
 
 impl Covenant {
-    /// Create a new covenant with default cure period.
-    ///
-    /// `label` is the covenant's identity in reports, breaches and waivers;
-    /// two covenants of the same type must carry different labels.
-    pub fn new(covenant_type: CovenantType, label: impl Into<String>) -> Self {
-        Self {
-            covenant_type,
-            test_frequency: None,
-            cure_period_days: Some(30),
-            consequences: Vec::new(),
-            is_active: true,
-            scope: CovenantScope::Maintenance,
-            springing_condition: None,
-            label: label.into(),
-        }
-    }
-
-    /// Record the agreement's nominal test frequency.
+    /// Create a new covenant with all operative contract terms stated explicitly.
     ///
     /// # Arguments
     ///
-    /// * `test_frequency` - How often the agreement tests the covenant (for
-    ///   example quarterly). Descriptive metadata: the engine does not
-    ///   schedule or enforce it.
+    /// * `covenant_type` - Financial, monetary, basket, custom, or qualitative definition.
+    /// * `label` - Exact non-blank instance key used in reports, breach history, and waivers.
+    /// * `scope` - Maintenance or incurrence scope.
+    /// * `test_frequency` - Nominal agreement cadence (metadata; caller selects test dates).
+    /// * `is_active` - Whether the covenant is active in the agreement.
+    /// * `cure_period_days` - Explicit calendar-day cure window, or `None` for no cure period.
     #[must_use]
-    pub fn with_test_frequency(
-        mut self,
-        test_frequency: finstack_quant_core::dates::Tenor,
+    pub fn new(
+        covenant_type: CovenantType,
+        label: impl Into<String>,
+        scope: CovenantScope,
+        test_frequency: Tenor,
+        is_active: bool,
+        cure_period_days: Option<i32>,
     ) -> Self {
-        self.test_frequency = Some(test_frequency);
-        self
+        Self {
+            covenant_type,
+            test_frequency,
+            cure_period_days,
+            consequences: Vec::new(),
+            is_active,
+            scope,
+            springing_condition: None,
+            label: label.into(),
+            indeterminate_policy: IndeterminatePolicy::Indeterminate,
+            comparison_rounding: None,
+        }
     }
 
-    /// Set cure period (days before breach becomes default)
-    #[must_use]
-    pub fn with_cure_period(mut self, days: Option<i32>) -> Self {
-        self.cure_period_days = days;
-        self
-    }
-
-    /// Add a consequence for covenant breach
+    /// Append a consequence to the covenant's ordered breach consequence list.
+    ///
+    /// # Arguments
+    ///
+    /// * `consequence` - Action executed in captured order if breached past cure.
     #[must_use]
     pub fn with_consequence(mut self, consequence: CovenantConsequence) -> Self {
         self.consequences.push(consequence);
         self
     }
 
-    /// Set covenant scope (maintenance vs incurrence).
+    /// Replace the covenant's ordered breach consequences.
+    ///
+    /// # Arguments
+    ///
+    /// * `consequences` - Explicit ordered list of consequences (empty allowed).
     #[must_use]
-    pub fn with_scope(mut self, scope: CovenantScope) -> Self {
-        self.scope = scope;
+    pub fn with_consequences(mut self, consequences: Vec<CovenantConsequence>) -> Self {
+        self.consequences = consequences;
         self
     }
 
     /// Attach a springing condition that controls activation.
+    ///
+    /// # Arguments
+    ///
+    /// * `condition` - Trigger metric and inclusive deterministic threshold test.
     #[must_use]
     pub fn with_springing_condition(mut self, condition: SpringingCondition) -> Self {
         self.springing_condition = Some(condition);
         self
     }
 
-    /// Get human-readable description of the covenant
-    pub fn description(&self) -> String {
-        self.covenant_type.to_string()
+    /// Select how invalid ratio domains are classified.
+    ///
+    /// # Arguments
+    ///
+    /// * `policy` - `Indeterminate` (default) or explicit `ContractualBreach` election.
+    #[must_use]
+    pub fn with_indeterminate_policy(mut self, policy: IndeterminatePolicy) -> Self {
+        self.indeterminate_policy = policy;
+        self
     }
 
-    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
+    /// Attach agreement-specified rounding applied before compliance comparison.
+    ///
+    /// # Arguments
+    ///
+    /// * `rounding` - Explicit decimal scale and rounding mode.
+    #[must_use]
+    pub fn with_comparison_rounding(mut self, rounding: ComparisonRounding) -> Self {
+        self.comparison_rounding = Some(rounding);
+        self
+    }
+
+    /// Human-readable description aligned with its static threshold.
+    #[must_use]
+    pub fn description(&self) -> String {
+        self.covenant_type
+            .format_with_threshold(self.covenant_type.get_threshold())
+    }
+
+    /// Human-readable description aligned with an effective threshold.
+    ///
+    /// # Arguments
+    ///
+    /// * `effective` - Effective threshold after schedule and amendment resolution, if numeric.
+    #[must_use]
+    pub fn description_with_threshold(&self, effective: Option<CovenantValue>) -> String {
+        self.covenant_type.format_with_threshold(effective)
+    }
+
+    /// Validate all covenant fields, springing condition, rounding, and consequences.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if any field violates domain invariants.
+    pub fn validate(&self) -> Result<()> {
         if self.cure_period_days.is_some_and(|days| days < 0) {
-            return Err(finstack_quant_core::Error::Validation(
+            return Err(Error::Validation(
                 "cure_period_days must be non-negative".to_string(),
             ));
         }
         if self.label.trim().is_empty() {
-            return Err(finstack_quant_core::Error::Validation(
-                "covenant label must not be empty".into(),
-            ));
+            return Err(Error::Validation("covenant label must not be empty".into()));
         }
         if let Some(condition) = &self.springing_condition {
-            let (ThresholdTest::Minimum(value) | ThresholdTest::Maximum(value)) = condition.test;
-            if condition.metric_id.as_str().trim().is_empty() || !value.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "springing metric must be named and its threshold finite".into(),
-                ));
-            }
+            condition.validate()?;
+        }
+        if let Some(rounding) = &self.comparison_rounding {
+            rounding.validate()?;
         }
         for consequence in &self.consequences {
             consequence.validate()?;
         }
         self.covenant_type.validate()
     }
+
+    /// Parse and validate a `Covenant` from strict JSON text.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the covenant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, missing
+    /// operative fields, or invalid terms.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "Covenant")?;
+        value.validate()?;
+        Ok(value)
+    }
+
+    /// Serialize this covenant to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        self.validate()?;
+        to_canonical_json_string(self)
+    }
 }
 
-/// Type of financial or operational covenant
+/// Type of financial, monetary, basket, custom, or qualitative covenant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CovenantType {
-    /// Maximum debt-to-EBITDA ratio
+    /// Maximum debt-to-EBITDA ratio (turns).
     MaxDebtToEbitda {
-        /// Maximum allowed ratio
+        /// Maximum allowed ratio in turns.
         threshold: f64,
     },
-    /// Minimum interest coverage ratio (EBIT/Interest)
+    /// Minimum interest coverage ratio (turns).
     MinInterestCoverage {
-        /// Minimum required ratio
+        /// Minimum required ratio in turns.
         threshold: f64,
     },
-    /// Minimum fixed charge coverage ratio
+    /// Minimum fixed charge coverage ratio (turns).
     MinFixedChargeCoverage {
-        /// Minimum required coverage
+        /// Minimum required coverage in turns.
         threshold: f64,
     },
-    /// Maximum total leverage ratio
+    /// Maximum total leverage ratio (turns).
     MaxTotalLeverage {
-        /// Maximum allowed leverage
+        /// Maximum allowed leverage in turns.
         threshold: f64,
     },
-    /// Maximum senior leverage ratio
+    /// Maximum senior leverage ratio (turns).
     MaxSeniorLeverage {
-        /// Maximum allowed senior leverage
+        /// Maximum allowed senior leverage in turns.
         threshold: f64,
     },
-    /// Minimum asset coverage ratio
+    /// Minimum asset coverage ratio (turns).
     MinAssetCoverage {
-        /// Minimum required coverage
+        /// Minimum required coverage in turns.
         threshold: f64,
     },
-    /// Negative covenant (prohibition)
+    /// Negative covenant (qualitative prohibition requiring external assessment).
     Negative {
-        /// Description of restriction
+        /// Non-blank description of the restriction.
         restriction: String,
     },
-    /// Affirmative covenant (requirement)
+    /// Affirmative covenant (qualitative requirement requiring external assessment).
     Affirmative {
-        /// Description of requirement
+        /// Non-blank description of the requirement.
         requirement: String,
     },
-    /// Custom covenant with metric and threshold test
+    /// Custom covenant with explicit test direction and typed bound.
     Custom {
-        /// Name of metric to test
+        /// Non-blank name of the custom metric.
         metric: String,
-        /// Threshold test (min or max)
+        /// Threshold test (maximum or minimum).
         test: ThresholdTest,
     },
-    /// Basket tracking covenant (e.g., available debt baskets)
+    /// Basket utilization covenant (upper bound on supplied utilization).
     Basket {
-        /// Basket identifier/metric name
+        /// Non-blank basket identifier.
         name: String,
-        /// Maximum allowed utilization of the basket
-        limit: f64,
+        /// Maximum allowed utilization (exact `Decimal`/`Money` or finite non-negative scalar).
+        limit: CovenantValue,
     },
-    /// Minimum debt service coverage ratio (EBITDA / Debt Service)
+    /// Minimum debt service coverage ratio (turns).
     MinDscr {
-        /// Minimum required coverage
+        /// Minimum required coverage in turns.
         threshold: f64,
     },
-    /// Maximum net debt to EBITDA ratio (net of cash)
+    /// Maximum net debt to EBITDA ratio (turns; negative net leverage allowed with positive denominator).
     MaxNetDebtToEbitda {
-        /// Maximum allowed ratio
+        /// Maximum allowed ratio in turns.
         threshold: f64,
     },
-    /// Maximum capital expenditure
+    /// Maximum capital expenditure (exact `Money` or `Decimal`).
     MaxCapex {
-        /// Maximum allowed capex amount
-        threshold: f64,
+        /// Maximum allowed capex amount (`Money` or `Decimal`).
+        threshold: CovenantValue,
     },
-    /// Minimum liquidity (cash + available revolver)
+    /// Minimum liquidity (exact `Money` or `Decimal`).
     MinLiquidity {
-        /// Minimum required liquidity
-        threshold: f64,
+        /// Minimum required liquidity (`Money` or `Decimal`).
+        threshold: CovenantValue,
     },
-    /// Maximum loan-to-value ratio (debt / asset value, as a decimal e.g. 0.65)
+    /// Maximum loan-to-value ratio (decimal fraction, e.g. `0.65` for 65%).
     MaxLtv {
-        /// Maximum allowed LTV ratio (decimal, e.g. `0.65` for 65%)
+        /// Maximum allowed LTV ratio (decimal fraction).
         threshold: f64,
     },
-    /// Minimum debt yield ratio (NOI / debt, as a decimal e.g. 0.09)
+    /// Minimum debt yield ratio (decimal fraction, e.g. `0.09` for 9%).
     MinDebtYield {
-        /// Minimum required debt yield (decimal, e.g. `0.09` for 9%)
+        /// Minimum required debt yield (decimal fraction).
         threshold: f64,
     },
 }
 
 impl std::fmt::Display for CovenantType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CovenantType::MaxDebtToEbitda { threshold } => {
-                write!(f, "Debt/EBITDA <= {:.2}x", threshold)
-            }
-            CovenantType::MinInterestCoverage { threshold } => {
-                write!(f, "Interest Coverage >= {:.2}x", threshold)
-            }
-            CovenantType::MinFixedChargeCoverage { threshold } => {
-                write!(f, "Fixed Charge Coverage >= {:.2}x", threshold)
-            }
-            CovenantType::MaxTotalLeverage { threshold } => {
-                write!(f, "Total Leverage <= {:.2}x", threshold)
-            }
-            CovenantType::MaxSeniorLeverage { threshold } => {
-                write!(f, "Senior Leverage <= {:.2}x", threshold)
-            }
-            CovenantType::MinAssetCoverage { threshold } => {
-                write!(f, "Asset Coverage >= {:.2}x", threshold)
-            }
-            CovenantType::Negative { restriction } => write!(f, "Negative: {}", restriction),
-            CovenantType::Affirmative { requirement } => {
-                write!(f, "Affirmative: {}", requirement)
-            }
-            CovenantType::Custom { metric, test } => match test {
-                ThresholdTest::Maximum(v) => write!(f, "{} <= {:.2}", metric, v),
-                ThresholdTest::Minimum(v) => write!(f, "{} >= {:.2}", metric, v),
-            },
-            CovenantType::Basket { name, limit } => {
-                write!(f, "{} Utilization <= {:.2}", name, limit)
-            }
-            CovenantType::MinDscr { threshold } => {
-                write!(f, "DSCR >= {:.2}x", threshold)
-            }
-            CovenantType::MaxNetDebtToEbitda { threshold } => {
-                write!(f, "Net Debt/EBITDA <= {:.2}x", threshold)
-            }
-            CovenantType::MaxCapex { threshold } => {
-                write!(f, "Capex <= {:.2}", threshold)
-            }
-            CovenantType::MinLiquidity { threshold } => {
-                write!(f, "Liquidity >= {:.2}", threshold)
-            }
-            CovenantType::MaxLtv { threshold } => {
-                write!(f, "LTV <= {:.2}", threshold)
-            }
-            CovenantType::MinDebtYield { threshold } => {
-                write!(f, "Debt Yield >= {:.2}", threshold)
-            }
-        }
+        write!(f, "{}", self.format_with_threshold(self.get_threshold()))
     }
 }
 
-/// Threshold test type (maximum or minimum bound)
+/// Threshold test direction and typed bound.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum ThresholdTest {
-    /// Maximum allowed value
-    Maximum(f64),
-    /// Minimum required value
-    Minimum(f64),
+    /// Maximum allowed value (inclusive).
+    Maximum(CovenantValue),
+    /// Minimum required value (inclusive).
+    Minimum(CovenantValue),
 }
 
 /// Direction of inequality for numeric covenants.
@@ -314,40 +400,22 @@ pub enum BoundKind {
 }
 
 impl ThresholdTest {
-    /// Build a threshold test from its wire label and bound.
-    ///
-    /// The labels are the serde variant names (`"maximum"`, `"minimum"`), so
-    /// hosts that spell a test as a `(label, value)` pair share this one parser.
+    /// Build a threshold test from its wire label and typed value.
     ///
     /// # Arguments
     ///
-    /// * `test` - `"maximum"` (the metric must not exceed `value`) or
-    ///   `"minimum"` (the metric must reach `value`); matching is case-sensitive.
-    /// * `value` - Bound in the tested metric's own units (ratios in turns,
-    ///   amounts in the reporting currency). Finiteness is checked when the
-    ///   enclosing covenant is validated, not here.
+    /// * `test` - `"maximum"` or `"minimum"` (case-sensitive).
+    /// * `value` - Bound in the metric's native units and domain.
     ///
     /// # Errors
     ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when `test` is not one
-    /// of the two labels.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_covenants::ThresholdTest;
-    ///
-    /// let test = ThresholdTest::new("maximum", 0.75)?;
-    /// assert_eq!(test, ThresholdTest::Maximum(0.75));
-    /// assert_eq!((test.label(), test.value()), ("maximum", 0.75));
-    /// assert!(ThresholdTest::new("Maximum", 0.75).is_err());
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn new(test: &str, value: f64) -> finstack_quant_core::Result<Self> {
+    /// Returns [`Error::Validation`] when `test` is not `"maximum"` or `"minimum"`.
+    pub fn new(test: &str, value: impl Into<CovenantValue>) -> Result<Self> {
+        let value = value.into();
         match test {
             "maximum" => Ok(Self::Maximum(value)),
             "minimum" => Ok(Self::Minimum(value)),
-            other => Err(finstack_quant_core::Error::Validation(format!(
+            other => Err(Error::Validation(format!(
                 "test must be \"maximum\" or \"minimum\", got {other:?}"
             ))),
         }
@@ -355,16 +423,16 @@ impl ThresholdTest {
 
     /// Wire label of the test direction: `"maximum"` or `"minimum"`.
     #[must_use]
-    pub fn label(&self) -> &'static str {
+    pub const fn label(&self) -> &'static str {
         match self {
             Self::Maximum(_) => "maximum",
             Self::Minimum(_) => "minimum",
         }
     }
 
-    /// Bound the metric is compared against, in the metric's own units.
+    /// Bound the metric is compared against.
     #[must_use]
-    pub fn value(&self) -> f64 {
+    pub const fn value(&self) -> CovenantValue {
         match *self {
             Self::Maximum(v) | Self::Minimum(v) => v,
         }
@@ -372,404 +440,546 @@ impl ThresholdTest {
 }
 
 impl CovenantType {
-    fn validate(&self) -> finstack_quant_core::Result<()> {
-        if self.get_threshold().is_some_and(|value| !value.is_finite()) {
-            return Err(finstack_quant_core::Error::Validation(
-                "covenant thresholds and limits must be finite".to_string(),
-            ));
+    /// Whether this covenant type admits negative finite thresholds/amendments.
+    #[must_use]
+    pub(crate) const fn allows_negative_threshold(&self) -> bool {
+        matches!(self, Self::Custom { .. })
+    }
+
+    /// Whether this covenant is a built-in leverage or coverage ratio requiring an
+    /// explicit `denominator_metric_id`.
+    #[must_use]
+    pub const fn requires_denominator(&self) -> bool {
+        matches!(
+            self,
+            Self::MaxDebtToEbitda { .. }
+                | Self::MaxTotalLeverage { .. }
+                | Self::MaxSeniorLeverage { .. }
+                | Self::MaxNetDebtToEbitda { .. }
+                | Self::MinInterestCoverage { .. }
+                | Self::MinFixedChargeCoverage { .. }
+                | Self::MinDscr { .. }
+                | Self::MinAssetCoverage { .. }
+                | Self::MaxLtv { .. }
+                | Self::MinDebtYield { .. }
+        )
+    }
+
+    /// Whether this covenant forbids negative ratio values (gross leverage and LTV).
+    #[must_use]
+    pub(crate) const fn is_gross_leverage(&self) -> bool {
+        matches!(
+            self,
+            Self::MaxDebtToEbitda { .. }
+                | Self::MaxTotalLeverage { .. }
+                | Self::MaxSeniorLeverage { .. }
+                | Self::MaxLtv { .. }
+        )
+    }
+
+    /// Format a human-readable description reflecting the supplied effective threshold.
+    ///
+    /// # Arguments
+    ///
+    /// * `effective` - Effective threshold to embed; falls back to the static threshold when `None`.
+    #[must_use]
+    pub fn format_with_threshold(&self, effective: Option<CovenantValue>) -> String {
+        let thr = effective.or_else(|| self.get_threshold());
+        match self {
+            Self::MaxDebtToEbitda { .. } => {
+                format!(
+                    "Debt/EBITDA <= {}x",
+                    thr.map_or_else(String::new, |v| v.to_string())
+                )
+            }
+            Self::MinInterestCoverage { .. } => format!(
+                "Interest Coverage >= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MinFixedChargeCoverage { .. } => format!(
+                "Fixed Charge Coverage >= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MaxTotalLeverage { .. } => format!(
+                "Total Leverage <= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MaxSeniorLeverage { .. } => format!(
+                "Senior Leverage <= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MinAssetCoverage { .. } => format!(
+                "Asset Coverage >= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::Negative { restriction } => format!("Negative: {restriction}"),
+            Self::Affirmative { requirement } => format!("Affirmative: {requirement}"),
+            Self::Custom { metric, test } => match test {
+                ThresholdTest::Maximum(_) => {
+                    format!(
+                        "{metric} <= {}",
+                        thr.map_or_else(String::new, |v| v.to_string())
+                    )
+                }
+                ThresholdTest::Minimum(_) => {
+                    format!(
+                        "{metric} >= {}",
+                        thr.map_or_else(String::new, |v| v.to_string())
+                    )
+                }
+            },
+            Self::Basket { name, .. } => format!(
+                "{name} Utilization <= {}",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MinDscr { .. } => {
+                format!(
+                    "DSCR >= {}x",
+                    thr.map_or_else(String::new, |v| v.to_string())
+                )
+            }
+            Self::MaxNetDebtToEbitda { .. } => format!(
+                "Net Debt/EBITDA <= {}x",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MaxCapex { .. } => {
+                format!(
+                    "Capex <= {}",
+                    thr.map_or_else(String::new, |v| v.to_string())
+                )
+            }
+            Self::MinLiquidity { .. } => format!(
+                "Liquidity >= {}",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+            Self::MaxLtv { .. } => {
+                format!("LTV <= {}", thr.map_or_else(String::new, |v| v.to_string()))
+            }
+            Self::MinDebtYield { .. } => format!(
+                "Debt Yield >= {}",
+                thr.map_or_else(String::new, |v| v.to_string())
+            ),
+        }
+    }
+
+    /// Validate covenant variant fields and threshold domains.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for blank descriptions/names, non-finite
+    /// values, disallowed negative thresholds, or `Scalar` used on monetary variants.
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Custom { metric, .. } if metric.trim().is_empty() => {
+                return Err(Error::Validation(
+                    "custom covenant metric must not be empty".to_string(),
+                ));
+            }
+            Self::Basket { name, .. } if name.trim().is_empty() => {
+                return Err(Error::Validation(
+                    "basket covenant name must not be empty".to_string(),
+                ));
+            }
+            Self::Negative { restriction } if restriction.trim().is_empty() => {
+                return Err(Error::Validation(
+                    "negative covenant restriction must not be empty".to_string(),
+                ));
+            }
+            Self::Affirmative { requirement } if requirement.trim().is_empty() => {
+                return Err(Error::Validation(
+                    "affirmative covenant requirement must not be empty".to_string(),
+                ));
+            }
+            Self::MaxCapex { threshold } | Self::MinLiquidity { threshold }
+                if !threshold.is_monetary_or_decimal() =>
+            {
+                return Err(Error::Validation(
+                    "monetary covenant thresholds (max_capex, min_liquidity) require exact Money or Decimal".into(),
+                ));
+            }
+            _ => {}
+        }
+        if let Some(value) = self.get_threshold() {
+            value.validate()?;
+            if !self.allows_negative_threshold() && value.is_negative() {
+                return Err(Error::Validation(
+                    "built-in covenant thresholds and limits must be non-negative".to_string(),
+                ));
+            }
         }
         Ok(())
     }
 
     /// Returns the inequality direction required for numeric covenants.
-    pub fn bound_kind(&self) -> Option<BoundKind> {
+    #[must_use]
+    pub const fn bound_kind(&self) -> Option<BoundKind> {
         match self {
-            CovenantType::MaxDebtToEbitda { .. }
-            | CovenantType::MaxTotalLeverage { .. }
-            | CovenantType::MaxSeniorLeverage { .. }
-            | CovenantType::MaxNetDebtToEbitda { .. }
-            | CovenantType::MaxCapex { .. }
-            | CovenantType::MaxLtv { .. }
-            | CovenantType::Basket { .. }
-            | CovenantType::Custom {
+            Self::MaxDebtToEbitda { .. }
+            | Self::MaxTotalLeverage { .. }
+            | Self::MaxSeniorLeverage { .. }
+            | Self::MaxNetDebtToEbitda { .. }
+            | Self::MaxCapex { .. }
+            | Self::MaxLtv { .. }
+            | Self::Basket { .. }
+            | Self::Custom {
                 test: ThresholdTest::Maximum(_),
                 ..
             } => Some(BoundKind::AtMost),
-            CovenantType::MinInterestCoverage { .. }
-            | CovenantType::MinFixedChargeCoverage { .. }
-            | CovenantType::MinAssetCoverage { .. }
-            | CovenantType::MinDscr { .. }
-            | CovenantType::MinLiquidity { .. }
-            | CovenantType::MinDebtYield { .. }
-            | CovenantType::Custom {
+            Self::MinInterestCoverage { .. }
+            | Self::MinFixedChargeCoverage { .. }
+            | Self::MinAssetCoverage { .. }
+            | Self::MinDscr { .. }
+            | Self::MinLiquidity { .. }
+            | Self::MinDebtYield { .. }
+            | Self::Custom {
                 test: ThresholdTest::Minimum(_),
                 ..
             } => Some(BoundKind::AtLeast),
-            CovenantType::Negative { .. } | CovenantType::Affirmative { .. } => None,
+            Self::Negative { .. } | Self::Affirmative { .. } => None,
         }
     }
 
-    /// Returns the scalar threshold (if any) associated with the covenant type.
-    ///
-    /// Ratio covenants return the ratio in turns, `Custom` returns the bound
-    /// value of its test, `Basket` returns its limit, and the non-numeric
-    /// `Negative` / `Affirmative` covenants return `None`.
-    pub fn get_threshold(&self) -> Option<f64> {
-        match self {
-            CovenantType::MaxDebtToEbitda { threshold }
-            | CovenantType::MinInterestCoverage { threshold }
-            | CovenantType::MinFixedChargeCoverage { threshold }
-            | CovenantType::MaxTotalLeverage { threshold }
-            | CovenantType::MaxSeniorLeverage { threshold }
-            | CovenantType::MinAssetCoverage { threshold }
-            | CovenantType::MinDscr { threshold }
-            | CovenantType::MaxNetDebtToEbitda { threshold }
-            | CovenantType::MaxCapex { threshold }
-            | CovenantType::MinLiquidity { threshold }
-            | CovenantType::MaxLtv { threshold }
-            | CovenantType::MinDebtYield { threshold } => Some(*threshold),
-            CovenantType::Custom { test, .. } => match test {
-                ThresholdTest::Maximum(t) | ThresholdTest::Minimum(t) => Some(*t),
-            },
-            CovenantType::Basket { limit, .. } => Some(*limit),
-            CovenantType::Negative { .. } | CovenantType::Affirmative { .. } => None,
+    /// Returns the typed static threshold associated with this covenant type, if numeric.
+    #[must_use]
+    pub const fn get_threshold(&self) -> Option<CovenantValue> {
+        match *self {
+            Self::MaxDebtToEbitda { threshold }
+            | Self::MinInterestCoverage { threshold }
+            | Self::MinFixedChargeCoverage { threshold }
+            | Self::MaxTotalLeverage { threshold }
+            | Self::MaxSeniorLeverage { threshold }
+            | Self::MinAssetCoverage { threshold }
+            | Self::MinDscr { threshold }
+            | Self::MaxNetDebtToEbitda { threshold }
+            | Self::MaxLtv { threshold }
+            | Self::MinDebtYield { threshold } => Some(CovenantValue::Scalar(threshold)),
+            Self::MaxCapex { threshold } | Self::MinLiquidity { threshold } => Some(threshold),
+            Self::Custom { test, .. } => Some(test.value()),
+            Self::Basket { limit, .. } => Some(limit),
+            Self::Negative { .. } | Self::Affirmative { .. } => None,
         }
-    }
-
-    /// Returns the canonical metric identifier for the covenant type when one exists.
-    pub(crate) fn default_metric_name(&self) -> Option<&'static str> {
-        match self {
-            CovenantType::MaxDebtToEbitda { .. } => Some("debt_to_ebitda"),
-            CovenantType::MinInterestCoverage { .. } => Some("interest_coverage"),
-            CovenantType::MinFixedChargeCoverage { .. } => Some("fixed_charge_coverage"),
-            CovenantType::MaxTotalLeverage { .. } => Some("total_leverage"),
-            CovenantType::MaxSeniorLeverage { .. } => Some("senior_leverage"),
-            CovenantType::MinAssetCoverage { .. } => Some("asset_coverage"),
-            CovenantType::MinDscr { .. } => Some("dscr"),
-            CovenantType::MaxNetDebtToEbitda { .. } => Some("net_debt_to_ebitda"),
-            CovenantType::MaxCapex { .. } => Some("capex"),
-            CovenantType::MinLiquidity { .. } => Some("liquidity"),
-            CovenantType::MaxLtv { .. } => Some("ltv"),
-            CovenantType::MinDebtYield { .. } => Some("debt_yield"),
-            CovenantType::Custom { .. }
-            | CovenantType::Basket { .. }
-            | CovenantType::Negative { .. }
-            | CovenantType::Affirmative { .. } => None,
-        }
-    }
-
-    /// Whether the covenant is a built-in maximum leverage ratio.
-    /// Gross leverage cannot be negative. Net leverage can be negative when
-    /// eligible cash exceeds debt and requires an explicit earnings denominator.
-    pub(crate) fn is_ratio_max(&self) -> bool {
-        matches!(
-            self,
-            CovenantType::MaxDebtToEbitda { .. }
-                | CovenantType::MaxTotalLeverage { .. }
-                | CovenantType::MaxSeniorLeverage { .. }
-                | CovenantType::MaxNetDebtToEbitda { .. }
-        )
     }
 
     /// Stable machine-readable identifier based on the variant discriminant only.
-    ///
-    /// Thresholds are **not** included because they can be amended by waivers or
-    /// overridden by threshold schedules. If multiple covenants of the same type
-    /// exist, callers should assign a disambiguating label externally.
-    pub fn covenant_id(&self) -> &'static str {
+    #[must_use]
+    pub const fn covenant_id(&self) -> &'static str {
         match self {
-            CovenantType::MaxDebtToEbitda { .. } => "max_debt_ebitda",
-            CovenantType::MinInterestCoverage { .. } => "min_interest_coverage",
-            CovenantType::MinFixedChargeCoverage { .. } => "min_fcc",
-            CovenantType::MaxTotalLeverage { .. } => "max_total_leverage",
-            CovenantType::MaxSeniorLeverage { .. } => "max_senior_leverage",
-            CovenantType::MinAssetCoverage { .. } => "min_asset_coverage",
-            CovenantType::MinDscr { .. } => "min_dscr",
-            CovenantType::MaxNetDebtToEbitda { .. } => "max_net_debt_ebitda",
-            CovenantType::MaxCapex { .. } => "max_capex",
-            CovenantType::MinLiquidity { .. } => "min_liquidity",
-            CovenantType::MaxLtv { .. } => "max_ltv",
-            CovenantType::MinDebtYield { .. } => "min_debt_yield",
-            CovenantType::Negative { .. } => "negative",
-            CovenantType::Affirmative { .. } => "affirmative",
-            CovenantType::Custom { .. } => "custom",
-            CovenantType::Basket { .. } => "basket",
+            Self::MaxDebtToEbitda { .. } => "max_debt_ebitda",
+            Self::MinInterestCoverage { .. } => "min_interest_coverage",
+            Self::MinFixedChargeCoverage { .. } => "min_fcc",
+            Self::MaxTotalLeverage { .. } => "max_total_leverage",
+            Self::MaxSeniorLeverage { .. } => "max_senior_leverage",
+            Self::MinAssetCoverage { .. } => "min_asset_coverage",
+            Self::MinDscr { .. } => "min_dscr",
+            Self::MaxNetDebtToEbitda { .. } => "max_net_debt_ebitda",
+            Self::MaxCapex { .. } => "max_capex",
+            Self::MinLiquidity { .. } => "min_liquidity",
+            Self::MaxLtv { .. } => "max_ltv",
+            Self::MinDebtYield { .. } => "min_debt_yield",
+            Self::Negative { .. } => "negative",
+            Self::Affirmative { .. } => "affirmative",
+            Self::Custom { .. } => "custom",
+            Self::Basket { .. } => "basket",
         }
     }
-}
 
-/// Consequence of covenant breach
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum CovenantConsequence {
-    /// Event of default
-    Default,
-    /// Interest rate margin increase
-    RateIncrease {
-        /// Increase in basis points
-        bp_increase: f64,
-    },
-    /// Mandatory cash sweep of excess cash flow
-    CashSweep {
-        /// Decimal fraction of excess cash flow to sweep, in [0, 1] (0.25 for 25%).
-        sweep_fraction: f64,
-    },
-    /// Block distributions to equity holders
-    BlockDistributions,
-    /// Require additional collateral.
+    /// Parse and validate a `CovenantType` from strict JSON text.
     ///
-    /// Record-only: applying it records the consequence (and its
-    /// `description`) on the period's applied consequences, but the
-    /// capital-structure runtime makes no mechanical change — no collateral
-    /// balance, haircut or cash movement is modelled.
-    RequireCollateral {
-        /// Description of collateral requirement
-        description: String,
-    },
-    /// Accelerate loan maturity date
-    AccelerateMaturity {
-        /// New accelerated maturity date
-        #[schemars(with = "finstack_quant_core::wire::DateWire")]
-        new_maturity: Date,
-    },
-    /// Halt new delayed-draw term loan or revolving credit drawings while uncured.
-    DrawStop,
-    /// Trap post-debt-service cash in a reserve account (or retained cash) instead of equity.
-    CashTrap {
-        /// Optional reserve account id in a waterfall; falls back to retained cash when omitted.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reserve_id: Option<String>,
-        /// Fraction of distributable cash to trap, in `(0, 1]`. Defaults to `1.0`.
-        #[serde(default = "default_one")]
-        trap_fraction: f64,
-    },
-}
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the covenant type.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, or invalid values.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "CovenantType")?;
+        value.validate()?;
+        Ok(value)
+    }
 
-fn default_one() -> f64 {
-    1.0
-}
-
-impl CovenantConsequence {
-    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
-        let valid = match self {
-            Self::RateIncrease { bp_increase } => bp_increase.is_finite() && *bp_increase >= 0.0,
-            Self::CashSweep { sweep_fraction } => (0.0..=1.0).contains(sweep_fraction),
-            Self::RequireCollateral { description } => !description.trim().is_empty(),
-            Self::CashTrap {
-                reserve_id,
-                trap_fraction,
-            } => {
-                trap_fraction.is_finite()
-                    && *trap_fraction > 0.0
-                    && *trap_fraction <= 1.0
-                    && reserve_id.as_ref().is_none_or(|id| !id.trim().is_empty())
-            }
-            Self::Default
-            | Self::BlockDistributions
-            | Self::AccelerateMaturity { .. }
-            | Self::DrawStop => true,
-        };
-        if !valid {
-            return Err(finstack_quant_core::Error::Validation(
-                "consequence requires a finite non-negative rate increase, a sweep fraction in [0, 1], a trap fraction in (0, 1] with non-empty optional reserve_id, or a non-empty collateral description".into(),
-            ));
-        }
-        Ok(())
+    /// Serialize this covenant type to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        self.validate()?;
+        to_canonical_json_string(self)
     }
 }
 
-/// A covenant waiver or amendment granted by lenders.
+/// A covenant waiver or threshold amendment granted by lenders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantWaiver {
-    /// Stable instance identifier of the waived covenant
-    /// (from [`Covenant::label`]).
+    /// Stable instance identifier of the waived covenant (from [`Covenant::label`]).
     pub covenant_id: String,
-    /// Start date of the waiver period.
+    /// Inclusive start date of the waiver period.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub effective_date: Date,
-    /// End date of the waiver period (None = permanent amendment).
+    /// Inclusive end date of the waiver period (`None` = open-ended).
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub expiry_date: Option<Date>,
-    /// Amended threshold (if this is an amendment rather than a full waiver).
-    pub amended_threshold: Option<f64>,
+    /// Amended threshold (`None` = full waiver suppressing evaluation).
+    pub amended_threshold: Option<CovenantValue>,
     /// Free-text description of the waiver terms.
     pub description: String,
 }
 
-/// Covenant evaluation specification.
+impl CovenantWaiver {
+    /// Validate waiver identifiers, date ordering, and amended threshold finiteness.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on blank `covenant_id`, reversed dates, or non-finite threshold.
+    pub fn validate(&self) -> Result<()> {
+        if self.covenant_id.trim().is_empty() {
+            return Err(Error::Validation(
+                "waiver covenant_id must not be empty".into(),
+            ));
+        }
+        if self
+            .expiry_date
+            .is_some_and(|expiry| expiry < self.effective_date)
+        {
+            return Err(Error::Validation(format!(
+                "waiver '{}' expiry date must be on or after effective date",
+                self.covenant_id
+            )));
+        }
+        if let Some(amended) = &self.amended_threshold {
+            amended.validate()?;
+        }
+        Ok(())
+    }
+
+    /// Parse and validate a `CovenantWaiver` from strict JSON text.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the waiver.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, or invalid values.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "CovenantWaiver")?;
+        value.validate()?;
+        Ok(value)
+    }
+
+    /// Serialize this waiver to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        self.validate()?;
+        to_canonical_json_string(self)
+    }
+}
+
+/// Covenant evaluation specification with explicit metric and denominator bindings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantSpec {
-    /// The covenant to evaluate
+    /// Operative covenant terms.
     pub covenant: Covenant,
-    /// Metric ID to use for evaluation (for financial covenants), conventionally
-    /// a statements node ID such as `debt_to_ebitda`, `ebitda`,
-    /// `interest_coverage`, or `dscr`.
+    /// Exact metric ID for numeric covenants; must be `None` for qualitative covenants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric_id: Option<CovenantMetricId>,
-    /// Earnings denominator used to validate a leverage ratio. Required for net
-    /// debt/EBITDA, where a negative ratio can mean net cash or negative earnings.
-    /// Values must be finite and in the same reporting-period convention as the
-    /// ratio. A non-positive denominator makes the test a breach with no headroom.
+    /// Explicit denominator metric ID required for all built-in leverage and coverage
+    /// ratios, and optionally permitted for `Custom` covenants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denominator_metric_id: Option<CovenantMetricId>,
-    /// Time-varying threshold schedule that overrides the static threshold in
-    /// [`CovenantType`] when present. Enables leverage step-down schedules.
+    /// Time-varying threshold schedule overriding the static threshold from each date onward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold_schedule: Option<ThresholdSchedule>,
 }
 
 impl CovenantSpec {
-    /// Create a covenant spec without an explicit metric identifier.
+    /// Create a numeric covenant specification with an explicit metric ID and no defaults.
     ///
-    /// Each covenant type then reads its default metric. Net-debt/EBITDA also
-    /// selects `ebitda` as its denominator metric, exactly as
-    /// [`CovenantSpec::with_metric`] does.
+    /// Built-in leverage and coverage ratios also require `.with_denominator_metric(...)`.
     ///
     /// # Arguments
     ///
-    /// * `covenant` - Contractual threshold, scope, cure, and consequence terms.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_core::dates::Tenor;
-    /// use finstack_quant_covenants::{Covenant, CovenantSpec, CovenantType};
-    ///
-    /// let covenant = Covenant::new(
-    ///     CovenantType::MaxNetDebtToEbitda { threshold: 4.0 },
-    ///     "net_leverage",
-    /// )
-    /// .with_test_frequency(Tenor::quarterly());
-    /// let spec = CovenantSpec::new(covenant);
-    /// assert!(spec.metric_id.is_none());
-    /// assert_eq!(spec.denominator_metric_id.as_ref().map(|id| id.as_str()), Some("ebitda"));
-    /// ```
-    pub fn new(covenant: Covenant) -> Self {
-        let denominator_metric_id = matches!(
-            covenant.covenant_type,
-            CovenantType::MaxNetDebtToEbitda { .. }
-        )
-        .then(|| CovenantMetricId::from("ebitda"));
+    /// * `covenant` - Explicit contractual covenant terms.
+    /// * `metric_id` - Exact identifier of the tested metric in the source.
+    #[must_use]
+    pub fn with_metric(covenant: Covenant, metric_id: impl Into<CovenantMetricId>) -> Self {
         Self {
             covenant,
-            metric_id: None,
-            denominator_metric_id,
+            metric_id: Some(metric_id.into()),
+            denominator_metric_id: None,
             threshold_schedule: None,
         }
     }
 
-    /// Create a covenant spec with an explicit metric identifier.
-    /// Net-debt/EBITDA also selects `ebitda` as its denominator metric.
+    /// Create a qualitative (`Negative` or `Affirmative`) covenant specification
+    /// with no metric, denominator, or threshold schedule.
     ///
     /// # Arguments
     ///
-    /// * `covenant` - Contractual threshold, scope, cure, and consequence terms.
-    /// * `metric_id` - Identifier of the precomputed covenant ratio in turns or
-    ///   monetary amount in the same currency and period as the threshold.
-    pub fn with_metric(covenant: Covenant, metric_id: impl Into<CovenantMetricId>) -> Self {
+    /// * `covenant` - Qualitative covenant terms.
+    #[must_use]
+    pub fn qualitative(covenant: Covenant) -> Self {
         Self {
-            metric_id: Some(metric_id.into()),
-            ..Self::new(covenant)
+            covenant,
+            metric_id: None,
+            denominator_metric_id: None,
+            threshold_schedule: None,
         }
     }
 
-    /// Attach a time-varying threshold schedule (e.g., leverage step-downs).
+    /// Attach a time-varying threshold schedule.
+    ///
+    /// # Arguments
+    ///
+    /// * `schedule` - Validated schedule sharing the covenant threshold's domain.
     #[must_use]
     pub fn with_threshold_schedule(mut self, schedule: ThresholdSchedule) -> Self {
         self.threshold_schedule = Some(schedule);
         self
     }
 
-    /// Select the earnings denominator used to validate a built-in leverage ratio.
+    /// Bind the explicit denominator metric used to validate a ratio covenant.
     ///
     /// # Arguments
     ///
-    /// * `metric_id` - Identifier of the finite earnings amount for the same period
-    ///   as the ratio. Net-debt constructors default to `ebitda`; use this to
-    ///   select adjusted or covenant-specific earnings. Non-positive earnings
-    ///   produce an indeterminate ratio breach rather than apparent headroom.
+    /// * `metric_id` - Exact identifier of the same-period denominator metric.
     #[must_use]
     pub fn with_denominator_metric(mut self, metric_id: impl Into<CovenantMetricId>) -> Self {
         self.denominator_metric_id = Some(metric_id.into());
         self
     }
 
-    /// Validate the covenant terms and their metric identifiers before evaluation.
+    /// Validate covenant terms, explicit metric/denominator bindings, and schedule domain.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for invalid covenant terms, blank metric IDs,
-    /// or a missing or inapplicable earnings denominator.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+    /// Returns [`Error::Validation`] for invalid terms, missing/blank/inapplicable
+    /// metric or denominator IDs, or schedule domain/sign mismatches.
+    pub fn validate(&self) -> Result<()> {
         self.covenant.validate()?;
-        if self
-            .metric_id
-            .as_ref()
-            .is_some_and(|id| id.as_str().trim().is_empty())
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "metric_id must not be empty".into(),
-            ));
+        let cov_type = &self.covenant.covenant_type;
+        let is_numeric = cov_type.bound_kind().is_some();
+
+        if is_numeric {
+            let Some(metric_id) = &self.metric_id else {
+                return Err(Error::Validation(format!(
+                    "numeric covenant '{}' requires an explicit metric_id",
+                    self.covenant.label
+                )));
+            };
+            if metric_id.as_str().trim().is_empty() {
+                return Err(Error::Validation(format!(
+                    "covenant '{}' metric_id must not be empty",
+                    self.covenant.label
+                )));
+            }
+        } else {
+            if self.metric_id.is_some()
+                || self.denominator_metric_id.is_some()
+                || self.threshold_schedule.is_some()
+            {
+                return Err(Error::Validation(format!(
+                    "qualitative covenant '{}' must not specify metric_id, denominator_metric_id, or threshold_schedule",
+                    self.covenant.label
+                )));
+            }
+            return Ok(());
         }
-        if matches!(
-            self.covenant.covenant_type,
-            CovenantType::MaxNetDebtToEbitda { .. }
-        ) && self.denominator_metric_id.is_none()
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "net debt/EBITDA requires denominator_metric_id".into(),
-            ));
+
+        if cov_type.requires_denominator() {
+            let Some(denom) = &self.denominator_metric_id else {
+                return Err(Error::Validation(format!(
+                    "ratio covenant '{}' ({}) requires an explicit denominator_metric_id",
+                    self.covenant.label,
+                    cov_type.covenant_id()
+                )));
+            };
+            if denom.as_str().trim().is_empty() {
+                return Err(Error::Validation(format!(
+                    "covenant '{}' denominator_metric_id must not be empty",
+                    self.covenant.label
+                )));
+            }
+        } else if let Some(denom) = &self.denominator_metric_id {
+            if !matches!(cov_type, CovenantType::Custom { .. }) {
+                return Err(Error::Validation(format!(
+                    "non-ratio covenant '{}' ({}) must not specify denominator_metric_id",
+                    self.covenant.label,
+                    cov_type.covenant_id()
+                )));
+            }
+            if denom.as_str().trim().is_empty() {
+                return Err(Error::Validation(format!(
+                    "covenant '{}' denominator_metric_id must not be empty",
+                    self.covenant.label
+                )));
+            }
         }
-        if let Some(id) = &self.denominator_metric_id
-            && (id.as_str().trim().is_empty() || !self.covenant.covenant_type.is_ratio_max())
+
+        if let (Some(schedule), Some(static_thr)) =
+            (&self.threshold_schedule, cov_type.get_threshold())
         {
-            return Err(finstack_quant_core::Error::Validation(
-                    "denominator_metric_id must name an earnings metric for a built-in leverage covenant".into(),
-                ));
+            for (date, value) in schedule.entries() {
+                value.validate()?;
+                if !static_thr.same_domain(value) {
+                    return Err(Error::Validation(format!(
+                        "covenant '{}' schedule entry on {date} does not match threshold domain/currency",
+                        self.covenant.label
+                    )));
+                }
+                if !cov_type.allows_negative_threshold() && value.is_negative() {
+                    return Err(Error::Validation(format!(
+                        "covenant '{}' schedule entry on {date} must be non-negative",
+                        self.covenant.label
+                    )));
+                }
+            }
         }
         Ok(())
     }
+
+    /// Parse and validate a `CovenantSpec` from strict JSON text.
+    ///
+    /// # Arguments
+    ///
+    /// * `json` - UTF-8 JSON representation of the specification.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] on duplicate keys, unknown fields, or invalid terms.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let value: Self = parse_strict_json(json, "CovenantSpec")?;
+        value.validate()?;
+        Ok(value)
+    }
+
+    /// Serialize this specification to canonical JSON text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if validation or canonical serialization fails.
+    pub fn to_json(&self) -> Result<String> {
+        self.validate()?;
+        to_canonical_json_string(self)
+    }
 }
 
-/// Covenant window for scheduled testing.
+/// Inclusive replacement window overriding the top-level specification set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CovenantWindow {
-    /// Start date of the window
+    /// Inclusive start date of the window.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub start: Date,
-    /// End date of the window
+    /// Inclusive end date of the window.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub end: Date,
-    /// Covenants active during this window
+    /// Complete replacement covenant specifications active during `[start, end]`.
     pub covenants: Vec<CovenantSpec>,
-}
-
-/// Covenant breach tracking.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CovenantBreach {
-    /// Stable identifier matching [`Covenant::label`].
-    #[serde(default)]
-    pub covenant_id: String,
-    /// Human-readable description (from `Display`).
-    pub covenant_type: String,
-    /// Date of the breach
-    #[schemars(with = "finstack_quant_core::wire::DateWire")]
-    pub breach_date: Date,
-    /// Actual value that caused the breach
-    pub actual_value: Option<f64>,
-    /// Required threshold
-    pub threshold: Option<f64>,
-    /// Cure period end date (if applicable)
-    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    pub cure_deadline: Option<Date>,
-    /// Whether the breach has been cured
-    pub is_cured: bool,
-    /// Consequences captured from the effective specification at the breach date.
-    /// This immutable execution order survives later amendments and window changes.
-    pub consequences: Vec<CovenantConsequence>,
-    /// Successfully applied prefix of `consequences`; retries resume after it.
-    pub applied_consequences: Vec<CovenantConsequence>,
 }

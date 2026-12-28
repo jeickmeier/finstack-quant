@@ -746,14 +746,53 @@ def _constituents_text() -> str:
 
 
 def _covenant_reports(metrics: Any) -> dict[str, str]:
-    template = CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000.0)
+    from decimal import Decimal
+
+    from finstack_quant.covenants import ConsequenceConflictPolicy
+
+    terms = lambda label: {  # noqa: E731
+        "label": label,
+        "scope": "maintenance",
+        "test_frequency": {"count": 3, "unit": "months"},
+        "is_active": True,
+        "cure_period_days": None,
+        "consequences": [],
+    }
+    policy = ConsequenceConflictPolicy(
+        rate_increase="cumulative",
+        cash_sweep="max_fraction",
+        cash_trap="max_fraction",
+        accelerate_maturity="earliest_date",
+    )
+    template = CovenantTemplate.lbo_standard(
+        debt_to_ebitda={
+            "terms": terms("max_debt_ebitda"),
+            "threshold": 6.0,
+            "metric_id": "debt_to_ebitda",
+            "denominator_metric_id": "ebitda",
+        },
+        interest_coverage={
+            "terms": terms("min_interest_coverage"),
+            "threshold": 2.0,
+            "metric_id": "interest_coverage",
+            "denominator_metric_id": "interest_expense",
+        },
+        fixed_charge_coverage={
+            "terms": terms("min_fcc"),
+            "threshold": 1.1,
+            "metric_id": "fixed_charge_coverage",
+            "denominator_metric_id": "fixed_charges",
+        },
+        max_capex={"terms": terms("max_capex"), "threshold": Decimal("50000000"), "metric_id": "capex"},
+        conflict_policy=policy,
+    )
     engine = {
         "specs": [json.loads(covenant_template(template)[0].to_json())],
         "breach_history": [],
         "windows": [],
         "waivers": [],
     }
-    reports = CovenantEngine.from_json(json.dumps(engine)).evaluate(metrics, "2026-03-31")
+    reports = CovenantEngine.from_json(json.dumps(engine)).evaluate(metrics, "2026-03-31", "maintenance")
     return {key: report.to_json() for key, report in reports.items()}
 
 
@@ -1712,15 +1751,54 @@ def _reloaded_schedule(spec: dict[str, Any], market: MarketContext | None = None
 
 
 def _covenant_engine_text(**extra: Any) -> str:
-    template = CovenantTemplate.lbo_standard(6.0, 2.0, 1.1, 50_000_000.0)
+    from decimal import Decimal
+
+    from finstack_quant.covenants import ConsequenceConflictPolicy
+
+    terms = lambda label: {  # noqa: E731
+        "label": label,
+        "scope": "maintenance",
+        "test_frequency": {"count": 3, "unit": "months"},
+        "is_active": True,
+        "cure_period_days": None,
+        "consequences": [],
+    }
+    policy = ConsequenceConflictPolicy(
+        rate_increase="cumulative",
+        cash_sweep="max_fraction",
+        cash_trap="max_fraction",
+        accelerate_maturity="earliest_date",
+    )
+    template = CovenantTemplate.lbo_standard(
+        debt_to_ebitda={
+            "terms": terms("max_debt_ebitda"),
+            "threshold": 6.0,
+            "metric_id": "debt_to_ebitda",
+            "denominator_metric_id": "ebitda",
+        },
+        interest_coverage={
+            "terms": terms("min_interest_coverage"),
+            "threshold": 2.0,
+            "metric_id": "interest_coverage",
+            "denominator_metric_id": "interest_expense",
+        },
+        fixed_charge_coverage={
+            "terms": terms("min_fcc"),
+            "threshold": 1.1,
+            "metric_id": "fixed_charge_coverage",
+            "denominator_metric_id": "fixed_charges",
+        },
+        max_capex={"terms": terms("max_capex"), "threshold": Decimal("50000000"), "metric_id": "capex"},
+        conflict_policy=policy,
+    )
     return json.dumps({"specs": [json.loads(covenant_template(template)[0].to_json())], **extra})
 
 
-def _engine_reports(engine_text: str, metrics: Any) -> Callable[[], list[tuple[str, bool]]]:
+def _engine_reports(engine_text: str, metrics: Any) -> Callable[[], list[tuple[str, bool | None]]]:
     """The typed form of the removed `evaluate_engine(engine_json, metrics, as_of)`."""
     return lambda: [
         (key, report.passed)
-        for key, report in CovenantEngine.from_json(engine_text).evaluate(metrics, "2026-03-31").items()
+        for key, report in CovenantEngine.from_json(engine_text).evaluate(metrics, "2026-03-31", "maintenance").items()
     ]
 
 
@@ -1856,12 +1934,18 @@ REPLACEMENTS = [
     Replacement(
         "evaluate_engine",
         (covenants, "evaluate_engine"),
-        _engine_reports(_covenant_engine_text(breach_history=[], windows=[], waivers=[]), {"debt_to_ebitda": 4.0}),
+        _engine_reports(
+            _covenant_engine_text(breach_history=[], windows=[], waivers=[]),
+            {"debt_to_ebitda": 4.0, "ebitda": 100.0},
+        ),
         lambda: [("max_debt_ebitda", True)],
         bad={
-            "missing-metric": (_engine_reports(_covenant_engine_text(), {}), KeyError),
-            "not-json": (_engine_reports("{", {"debt_to_ebitda": 4.0}), ValueError),
-            "unknown-field": (_engine_reports(_covenant_engine_text(zzz=1), {"debt_to_ebitda": 4.0}), ValueError),
+            "invalid-bool": (_engine_reports(_covenant_engine_text(), {"debt_to_ebitda": True}), TypeError),
+            "not-json": (_engine_reports("{", {"debt_to_ebitda": 4.0, "ebitda": 100.0}), ValueError),
+            "unknown-field": (
+                _engine_reports(_covenant_engine_text(zzz=1), {"debt_to_ebitda": 4.0, "ebitda": 100.0}),
+                ValueError,
+            ),
             "metrics-as-text": (_engine_reports(_covenant_engine_text(), '{"debt_to_ebitda": 4.0}'), TypeError),
         },
     ),
@@ -1869,7 +1953,7 @@ REPLACEMENTS = [
     Replacement(
         "evaluate_engine_specs_only",
         (covenants, "evaluate_engine"),
-        _engine_reports(_covenant_engine_text(), {"debt_to_ebitda": 4.0}),
+        _engine_reports(_covenant_engine_text(), {"debt_to_ebitda": 4.0, "ebitda": 100.0}),
         lambda: [("max_debt_ebitda", True)],
     ),
     Replacement(

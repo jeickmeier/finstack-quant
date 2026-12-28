@@ -286,10 +286,21 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
     id: 'cov-wasm',
     source_snapshot: 'approved',
     schema_version: 1,
-    periods: { calendar: 'gregorian', periods: [quarter(1)] },
+    meta: { currency: 'USD' },
+    periods: { calendar: 'gregorian', periods: [quarter(1), quarter(2)] },
     nodes: {
-      debt: { node_id: 'debt', node_type: 'value', values: { '2025Q1': 400.0 } },
-      ebitda: { node_id: 'ebitda', node_type: 'value', values: { '2025Q1': 100.0 } },
+      debt: {
+        node_id: 'debt',
+        node_type: 'value',
+        value_type: { type: 'monetary', currency: 'USD' },
+        values: { '2025Q1': usd(400), '2025Q2': usd(600) },
+      },
+      ebitda: {
+        node_id: 'ebitda',
+        node_type: 'value',
+        value_type: { type: 'monetary', currency: 'USD' },
+        values: { '2025Q1': usd(100), '2025Q2': usd(100) },
+      },
       leverage: { node_id: 'leverage', node_type: 'calculated', formula_text: 'debt / ebitda' },
     },
   };
@@ -300,14 +311,16 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
       specs: [
         {
           covenant: {
-            covenant_type: { max_debt_to_ebitda: { threshold: 5.0 } },
+            covenant_type: { kind: 'max_debt_to_ebitda', threshold: 5.0 },
             test_frequency: { count: 3, unit: 'months' },
             consequences: [],
             is_active: true,
             scope: 'maintenance',
             label: 'max_lev',
+            cure_period_days: null,
           },
           metric_id: 'leverage',
+          denominator_metric_id: 'ebitda',
         },
       ],
       windows: [],
@@ -323,17 +336,25 @@ test('computeCovenantCushions, parameterSpec helpers, custom creditAssessment, a
     const assessment = sa.assessStatementCovenants(engine, covModel, covRes, {
       scope: 'maintenance',
       covenant_ids: ['max_lev'],
-      periods: ['2025Q1'],
+      periods: ['2025Q1', '2025Q2'],
       observed_through: '2024-12-31',
-      bindings: { leverage: { node: 'leverage', unit: { kind: 'ratio' } } },
+      bindings: {
+        leverage: { node: 'leverage', unit: { kind: 'ratio' } },
+        ebitda: { node: 'ebitda', unit: { kind: 'money', currency: 'USD' } },
+      },
     });
     const rows = sa.computeCovenantCushions(assessment, covRes, [
       { covenant_id: 'max_lev', numerator_node: 'debt', denominator_node: 'ebitda' },
     ]);
-    assert.equal(rows.length, 1);
+    assert.equal(rows.length, 2);
     assert.ok(Math.abs(rows[0].ebitda_cushion_fraction - 0.2) < 1e-9);
+    assert.equal(rows[1].passed, false);
+    assert.ok(Math.abs(rows[1].ebitda_cushion_fraction - -0.2) < 1e-9);
+    assert.equal(rows[1].denominator_cushion_amount.amount, '-20');
+    assert.equal(rows[1].equity_cure_required.amount, '20');
+    assert.equal(rows[1].debt_paydown_required.amount, '100');
     const table = sa.covenantCushionsTable(rows);
-    assert.equal(table.columns[0].data.values.length, 1);
+    assert.equal(table.columns[0].data.values.length, 2);
   } finally {
     engine.free();
     market.free();

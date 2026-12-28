@@ -813,8 +813,19 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
         default_priority_of_payments,
     };
-    use finstack_quant_covenants::{Covenant, CovenantConsequence, CovenantSpec, CovenantType};
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use rust_decimal::Decimal;
     use std::collections::BTreeMap;
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
 
     let issue = date!(2025 - 01 - 01);
     let maturity = date!(2027 - 01 - 01);
@@ -823,8 +834,10 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
     let q3 = PeriodId::quarter(2025, 3).expect("q3");
     let q4 = PeriodId::quarter(2025, 4).expect("q4");
 
-    // 1. RateIncrease (+200 bp in Q2 after Q1 breach, stepping back -200 bp in Q3 after Q2 cure),
-    //    BlockDistributions (zeroing Q2 equity), and CashSweep floor (80% in Q2).
+    // 1. RateIncrease (+200 bp in Q2 after Q1 breach with no cure period),
+    //    BlockDistributions (zeroing equity), and CashSweep floor (80%).
+    //    Per COVENANTS-05/06, a cure_period_days = None breach cannot
+    //    automatically cure on a later passing report, so consequences persist.
     let tl = make_30360_term_loan("TL-1", 1_000_000.0, 0.08, issue, maturity);
     let mut b = ModelBuilder::new("closed-loop-cov");
     b.periods("2025Q1..2025Q4", None).expect("periods");
@@ -832,7 +845,7 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         "ebitda",
         &[
             (q1, AmountOrScalar::Amount(usd(200_000.0))), // lev 5.0x > 4.5x -> BREACH
-            (q2, AmountOrScalar::Amount(usd(300_000.0))), // lev <= 3.3x -> PASS (cures for Q3)
+            (q2, AmountOrScalar::Amount(usd(300_000.0))), // lev <= 3.3x -> PASS (does not auto-cure None)
             (q3, AmountOrScalar::Amount(usd(300_000.0))),
             (q4, AmountOrScalar::Amount(usd(300_000.0))),
         ],
@@ -870,26 +883,48 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         ..Default::default()
     });
     b.covenants(CapitalStructureCovenantsSpec {
-        specs: vec![CovenantSpec::with_metric(
-            Covenant::new(CovenantType::MaxDebtToEbitda { threshold: 4.5 }, "max_lev")
-                .with_test_frequency(Tenor::quarterly())
-                .with_cure_period(Some(0))
-                .with_consequence(CovenantConsequence::RateIncrease { bp_increase: 200.0 })
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.5 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
+                .with_consequence(CovenantConsequence::RateIncrease {
+                    bp_increase: Decimal::from(200_u32),
+                })
                 .with_consequence(CovenantConsequence::BlockDistributions)
                 .with_consequence(CovenantConsequence::CashSweep {
-                    sweep_fraction: 0.80,
+                    sweep_fraction: Decimal::new(80, 2),
                 }),
-            "debt_to_ebitda",
-        )],
-        bindings: BTreeMap::from([(
-            "debt_to_ebitda".to_string(),
-            CovenantObservationBinding {
-                node: "leverage".to_string(),
-                unit: CovenantStatementUnit::Ratio,
-            },
-        )]),
+                "debt_to_ebitda",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: BTreeMap::from([
+            (
+                "debt_to_ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "leverage".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "ebitda".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]),
         waivers: Vec::new(),
         consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
         enforce_consequences: true,
     });
     let model = b.build().expect("valid closed-loop covenant model");
@@ -903,21 +938,18 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         .expect("evaluates");
     let cs = res.cs_cashflows.as_ref().expect("cs");
 
-    // Q1 breaches -> applied_consequences has all 3 recorded!
+    // Q1 breaches -> consequence_applications has all 3 recorded!
     let q1_breaches = &cs.covenant_breaches[&q1];
     assert_eq!(q1_breaches.len(), 1);
-    assert_eq!(q1_breaches[0].applied_consequences.len(), 3);
+    assert_eq!(q1_breaches[0].consequence_applications.len(), 3);
+    // Q2 pass cannot cure a cure_period_days = None breach.
+    assert!(!cs.covenant_breaches[&q2][0].is_cured());
 
-    // Q2: Coupon 1 (accrued Q1 at base 8% on 1M = 20k) pays on 2025-04-01;
-    // BlockDistributions zeroes Q2 equity; CashSweep floor raises Q2 sweep to 80% (> 25%).
-    // Q2 closes compliant -> reverses +200 bp effective 2025-07-01 and reopens Q3 equity.
-    // 30/360. The 10% stepped coupon accrues on 987,500, then
-    // 8% resumes on 923,500. Sweeps settle to the nearest cent.
     for (period, coupon, sweep, close, equity) in [
         (q1, 0., 12_500., 987_500., 37_500.),
         (q2, 20_000., 64_000., 923_500., 0.),
-        (q3, 24_687.50, 18_828.13, 904_671.87, 56_484.37),
-        (q4, 18_470., 20_382.50, 884_289.37, 61_147.50),
+        (q3, 24_687.50, 60_250., 863_250., 0.),
+        (q4, 23_087.50, 61_530., 801_720., 0.),
     ] {
         let flow = &cs.by_instrument["TL-1"][&period];
         check_usd(flow.interest_expense_cash.amount(), coupon);
@@ -949,6 +981,15 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
             (q4, AmountOrScalar::scalar(0.0)),
         ],
     );
+    b2.value_money(
+        "asset_value",
+        &[
+            (q1, usd(1_000_000.0)),
+            (q2, usd(1_000_000.0)),
+            (q3, usd(1_000_000.0)),
+            (q4, usd(1_000_000.0)),
+        ],
+    );
     b2.add_debt("TL-1", FinancialStatementInstrument::TermLoan(tl2));
     b2.add_debt("RCF", FinancialStatementInstrument::RevolvingCredit(rcf));
     b2.waterfall(WaterfallSpec {
@@ -962,24 +1003,45 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         ..Default::default()
     });
     b2.covenants(CapitalStructureCovenantsSpec {
-        specs: vec![CovenantSpec::new(
-            Covenant::new(CovenantType::MaxLtv { threshold: 0.65 }, "ltv_cap")
-                .with_test_frequency(Tenor::quarterly())
-                .with_cure_period(Some(0))
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxLtv { threshold: 0.65 },
+                    "ltv_cap",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
                 .with_consequence(CovenantConsequence::DrawStop)
                 .with_consequence(CovenantConsequence::AccelerateMaturity {
                     new_maturity: date!(2025 - 10 - 01),
                 }),
-        )],
-        bindings: BTreeMap::from([(
-            "ltv".to_string(),
-            CovenantObservationBinding {
-                node: "ltv".to_string(),
-                unit: CovenantStatementUnit::Ratio,
-            },
-        )]),
+                "ltv",
+            )
+            .with_denominator_metric("asset_value"),
+        ],
+        bindings: BTreeMap::from([
+            (
+                "ltv".to_string(),
+                CovenantObservationBinding {
+                    node: "ltv".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "asset_value".to_string(),
+                CovenantObservationBinding {
+                    node: "asset_value".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]),
         waivers: Vec::new(),
         consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
         enforce_consequences: true,
     });
     let model2 = b2.build().expect("valid draw-stop + acceleration model");
@@ -993,13 +1055,11 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         .expect("evaluates");
     let cs2 = res2.cs_cashflows.as_ref().expect("cs2");
 
-    // Q2: DrawStop blocked RCF auto-draw despite -100k cash deficit!
     assert_eq!(
         cs2.revolver_draws[&q2].amount(),
         0.0,
         "DrawStop must block Q2 revolver auto-draw"
     );
-    // Accelerated maturity moved bullet payoff from 2027-01-01 to 2025-10-01 (which sits in Q4 `[2025-10-01, 2026-01-01)`):
     let q4_sched_due = cs2
         .get_component("scheduled_principal_due", "TL-1", &q4)
         .expect("q4 sched due");
@@ -1007,6 +1067,550 @@ fn closed_loop_covenants_enforce_rate_step_cure_block_sweep_draw_stop_and_accele
         (q4_sched_due - 500_000.0).abs() < 1e-4,
         "Accelerated maturity on 2025-10-01 must put 500k principal due in Q4, got {q4_sched_due}"
     );
+}
+
+#[test]
+fn cure_deadline_boundary_protects_inclusive_deadline_and_zero_day_cure() {
+    use crate::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+    };
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use rust_decimal::Decimal;
+    use std::collections::BTreeMap;
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("q2");
+    let q3 = PeriodId::quarter(2025, 3).expect("q3");
+    let q4 = PeriodId::quarter(2025, 4).expect("q4");
+
+    let run = |name: &str, cure_days: i32, ebitda_series: [(PeriodId, f64); 4]| {
+        let tl = make_30360_term_loan("TL-1", 1_000_000.0, 0.08, issue, maturity);
+        let mut b = ModelBuilder::new(name);
+        b.periods("2025Q1..2025Q4", None).expect("periods");
+        let ebitda_vals: Vec<_> = ebitda_series
+            .into_iter()
+            .map(|(p, v)| (p, AmountOrScalar::Amount(usd(v))))
+            .collect();
+        b.value("ebitda", &ebitda_vals);
+        b.value(
+            "cash",
+            &[
+                (q1, AmountOrScalar::Amount(usd(50_000.0))),
+                (q2, AmountOrScalar::Amount(usd(100_000.0))),
+                (q3, AmountOrScalar::Amount(usd(100_000.0))),
+                (q4, AmountOrScalar::Amount(usd(100_000.0))),
+            ],
+        );
+        b.compute("leverage", "cs.debt_balance.total / ebitda")
+            .expect("leverage");
+        b.add_debt("TL-1", FinancialStatementInstrument::TermLoan(tl));
+        b.waterfall(WaterfallSpec {
+            priority_of_payments: vec![
+                PaymentPriority::Fees,
+                PaymentPriority::Interest,
+                PaymentPriority::Amortization,
+                PaymentPriority::Sweep,
+                PaymentPriority::Equity,
+            ],
+            available_cash_node: "cash".into(),
+            ecf_sweep: Some(EcfSweepSpec {
+                cash_measure: "cash".into(),
+                deductions: vec![EcfTerm::PaidCashInterest],
+                credits: Vec::new(),
+                sweep_fraction: 0.25,
+                facilities: FacilitySelection::AllEligible,
+                payment_lag_days: None,
+                step_down: None,
+            }),
+            ..Default::default()
+        });
+        b.covenants(CapitalStructureCovenantsSpec {
+            specs: vec![
+                CovenantSpec::with_metric(
+                    Covenant::new(
+                        CovenantType::MaxDebtToEbitda { threshold: 4.5 },
+                        "max_lev",
+                        CovenantScope::Maintenance,
+                        Tenor::quarterly(),
+                        true,
+                        Some(cure_days),
+                    )
+                    .with_consequence(CovenantConsequence::RateIncrease {
+                        bp_increase: Decimal::from(200_u32),
+                    })
+                    .with_consequence(CovenantConsequence::BlockDistributions)
+                    .with_consequence(CovenantConsequence::CashSweep {
+                        sweep_fraction: Decimal::new(80, 2),
+                    }),
+                    "debt_to_ebitda",
+                )
+                .with_denominator_metric("ebitda"),
+            ],
+            bindings: BTreeMap::from([
+                (
+                    "debt_to_ebitda".to_string(),
+                    CovenantObservationBinding {
+                        node: "leverage".to_string(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "ebitda".to_string(),
+                    CovenantObservationBinding {
+                        node: "ebitda".to_string(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+            ]),
+            waivers: Vec::new(),
+            consequence_targets: FacilitySelection::AllEligible,
+            conflict_policy: policy,
+            enforce_consequences: true,
+        });
+        let model = b.build().expect("valid model");
+        Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &usd_market(issue),
+                issue,
+                ObservationCutoff::FullSnapshot,
+            )
+            .expect("evaluates")
+    };
+
+    let res_a = run(
+        "cure-zero",
+        0,
+        [
+            (q1, 200_000.0),
+            (q2, 300_000.0),
+            (q3, 300_000.0),
+            (q4, 300_000.0),
+        ],
+    );
+    let cs_a = res_a.cs_cashflows.as_ref().expect("cs_a");
+    assert!(
+        cs_a.covenant_breaches[&q1][0]
+            .consequence_applications
+            .is_empty()
+    );
+    assert!(!cs_a.covenant_breaches[&q2][0].is_cured());
+    assert_eq!(
+        cs_a.covenant_breaches[&q2][0]
+            .consequence_applications
+            .len(),
+        3
+    );
+    for (period, coupon, sweep, close, equity) in [
+        (q1, 0., 12_500., 987_500., 37_500.),
+        (q2, 20_000., 20_000., 967_500., 60_000.),
+        (q3, 19_750., 64_200., 903_300., 0.),
+        (q4, 24_187.50, 60_650., 842_650., 0.),
+    ] {
+        let flow = &cs_a.by_instrument["TL-1"][&period];
+        check_usd(flow.interest_expense_cash.amount(), coupon);
+        check_usd(flow.sweep_prepayment.expect("sweep").amount(), sweep);
+        check_usd(flow.debt_balance.amount(), close);
+        check_usd(cs_a.equity_distribution[&period].amount(), equity);
+    }
+
+    let res_b1 = run(
+        "cure-91-pass",
+        91,
+        [
+            (q1, 200_000.0),
+            (q2, 300_000.0),
+            (q3, 300_000.0),
+            (q4, 300_000.0),
+        ],
+    );
+    let cs_b1 = res_b1.cs_cashflows.as_ref().expect("cs_b1");
+    assert!(cs_b1.covenant_breaches[&q2][0].is_cured());
+    for period in [q1, q2, q3, q4] {
+        assert!(
+            cs_b1.covenant_breaches[&period][0]
+                .consequence_applications
+                .is_empty()
+        );
+        assert!(cs_b1.equity_distribution[&period].amount() > 0.0);
+    }
+    check_usd(
+        cs_b1.by_instrument["TL-1"][&q2]
+            .sweep_prepayment
+            .expect("sweep")
+            .amount(),
+        20_000.0,
+    );
+
+    let res_b2 = run(
+        "cure-91-miss",
+        91,
+        [
+            (q1, 200_000.0),
+            (q2, 200_000.0),
+            (q3, 300_000.0),
+            (q4, 300_000.0),
+        ],
+    );
+    let cs_b2 = res_b2.cs_cashflows.as_ref().expect("cs_b2");
+    assert!(
+        cs_b2.covenant_breaches[&q1][0]
+            .consequence_applications
+            .is_empty()
+    );
+    assert!(
+        cs_b2.covenant_breaches[&q2][0]
+            .consequence_applications
+            .is_empty()
+    );
+    assert!(cs_b2.equity_distribution[&q2].amount() > 0.0);
+    assert!(cs_b2.equity_distribution[&q3].amount() > 0.0);
+    assert!(!cs_b2.covenant_breaches[&q3][0].is_cured());
+    assert_eq!(
+        cs_b2.covenant_breaches[&q3][0]
+            .consequence_applications
+            .len(),
+        3
+    );
+    check_usd(cs_b2.equity_distribution[&q4].amount(), 0.0);
+}
+
+#[test]
+fn draw_stop_and_default_respect_consequence_targets_on_multiple_revolvers() {
+    use crate::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+        default_priority_of_payments,
+    };
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use std::collections::BTreeMap;
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("q2");
+    let q3 = PeriodId::quarter(2025, 3).expect("q3");
+    let q4 = PeriodId::quarter(2025, 4).expect("q4");
+
+    for (label, consequence) in [
+        ("draw_stop", CovenantConsequence::DrawStop),
+        ("default", CovenantConsequence::Default),
+    ] {
+        let mut rcf_a = make_revolver("RCF-A", 500_000.0, 0.0, issue, maturity);
+        rcf_a.fees = RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("zero fees");
+        let mut rcf_b = make_revolver("RCF-B", 500_000.0, 0.0, issue, maturity);
+        rcf_b.fees = RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("zero fees");
+
+        let mut b = ModelBuilder::new(format!("target-scope-{label}"));
+        b.periods("2025Q1..2025Q4", None).expect("periods");
+        b.value(
+            "cash",
+            &[
+                (q1, AmountOrScalar::Amount(usd(50_000.0))),
+                (q2, AmountOrScalar::Amount(usd(-100_000.0))),
+                (q3, AmountOrScalar::Amount(usd(50_000.0))),
+                (q4, AmountOrScalar::Amount(usd(50_000.0))),
+            ],
+        );
+        b.value(
+            "ltv",
+            &[
+                (q1, AmountOrScalar::scalar(0.80)),
+                (q2, AmountOrScalar::scalar(0.80)),
+                (q3, AmountOrScalar::scalar(0.0)),
+                (q4, AmountOrScalar::scalar(0.0)),
+            ],
+        );
+        b.value_money(
+            "asset_value",
+            &[
+                (q1, usd(1_000_000.0)),
+                (q2, usd(1_000_000.0)),
+                (q3, usd(1_000_000.0)),
+                (q4, usd(1_000_000.0)),
+            ],
+        );
+        b.add_debt(
+            "RCF-A",
+            FinancialStatementInstrument::RevolvingCredit(rcf_a),
+        );
+        b.add_debt(
+            "RCF-B",
+            FinancialStatementInstrument::RevolvingCredit(rcf_b),
+        );
+        b.waterfall(WaterfallSpec {
+            priority_of_payments: default_priority_of_payments(),
+            available_cash_node: "cash".into(),
+            revolver_liquidity: Some(RevolverLiquiditySpec {
+                facility_ids: vec!["RCF-A".into(), "RCF-B".into()],
+                auto_draw: true,
+                auto_repay: false,
+            }),
+            ..Default::default()
+        });
+        b.covenants(CapitalStructureCovenantsSpec {
+            specs: vec![
+                CovenantSpec::with_metric(
+                    Covenant::new(
+                        CovenantType::MaxLtv { threshold: 0.65 },
+                        "ltv_cap",
+                        CovenantScope::Maintenance,
+                        Tenor::quarterly(),
+                        true,
+                        None,
+                    )
+                    .with_consequence(consequence),
+                    "ltv",
+                )
+                .with_denominator_metric("asset_value"),
+            ],
+            bindings: BTreeMap::from([
+                (
+                    "ltv".to_string(),
+                    CovenantObservationBinding {
+                        node: "ltv".to_string(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "asset_value".to_string(),
+                    CovenantObservationBinding {
+                        node: "asset_value".to_string(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+            ]),
+            waivers: Vec::new(),
+            consequence_targets: FacilitySelection::Named(vec!["RCF-A".into()]),
+            conflict_policy: policy,
+            enforce_consequences: true,
+        });
+        let model = b.build().expect("valid targeted draw-stop model");
+        let res = Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &usd_market(issue),
+                issue,
+                ObservationCutoff::FullSnapshot,
+            )
+            .expect("evaluates");
+        let cs = res.cs_cashflows.as_ref().expect("cs");
+
+        let rcf_a_draw = cs.by_instrument["RCF-A"][&q2]
+            .revolver_draw
+            .map_or(0.0, |m| m.amount());
+        check_usd(rcf_a_draw, 0.0);
+        check_usd(
+            cs.by_instrument["RCF-B"][&q2]
+                .revolver_draw
+                .expect("untargeted RCF-B must still draw")
+                .amount(),
+            100_000.0,
+        );
+        check_usd(cs.revolver_draws[&q2].amount(), 100_000.0);
+    }
+}
+
+#[test]
+fn uncured_breach_consequences_persist_across_waiver_and_untriggered_springing() {
+    use crate::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+    };
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, CovenantValue, CovenantWaiver, MaturityConflictRule, RateConflictRule,
+        SpringingCondition, SweepConflictRule, ThresholdTest,
+    };
+    use rust_decimal::Decimal;
+    use std::collections::BTreeMap;
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("q2");
+    let q3 = PeriodId::quarter(2025, 3).expect("q3");
+    let q4 = PeriodId::quarter(2025, 4).expect("q4");
+
+    let run = |name: &str, use_waiver: bool| {
+        let tl = make_30360_term_loan("TL-1", 1_000_000.0, 0.08, issue, maturity);
+        let mut b = ModelBuilder::new(name);
+        b.periods("2025Q1..2025Q4", None).expect("periods");
+        b.value(
+            "ebitda",
+            &[
+                (q1, AmountOrScalar::Amount(usd(200_000.0))),
+                (q2, AmountOrScalar::Amount(usd(200_000.0))),
+                (q3, AmountOrScalar::Amount(usd(200_000.0))),
+                (q4, AmountOrScalar::Amount(usd(200_000.0))),
+            ],
+        );
+        b.value(
+            "cash",
+            &[
+                (q1, AmountOrScalar::Amount(usd(50_000.0))),
+                (q2, AmountOrScalar::Amount(usd(100_000.0))),
+                (q3, AmountOrScalar::Amount(usd(100_000.0))),
+                (q4, AmountOrScalar::Amount(usd(100_000.0))),
+            ],
+        );
+        b.compute("leverage", "cs.debt_balance.total / ebitda")
+            .expect("leverage");
+        let mut covenant = Covenant::new(
+            CovenantType::MaxDebtToEbitda { threshold: 4.5 },
+            "max_lev",
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            None,
+        )
+        .with_consequence(CovenantConsequence::RateIncrease {
+            bp_increase: Decimal::from(200_u32),
+        })
+        .with_consequence(CovenantConsequence::BlockDistributions)
+        .with_consequence(CovenantConsequence::CashSweep {
+            sweep_fraction: Decimal::new(80, 2),
+        });
+        let mut bindings = BTreeMap::from([
+            (
+                "debt_to_ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "leverage".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "ebitda".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]);
+        let waivers = if use_waiver {
+            vec![CovenantWaiver {
+                covenant_id: "max_lev".to_string(),
+                effective_date: date!(2025 - 04 - 01),
+                expiry_date: None,
+                amended_threshold: None,
+                description: "post-breach waiver".to_string(),
+            }]
+        } else {
+            b.value(
+                "revolver_util",
+                &[
+                    (q1, AmountOrScalar::scalar(0.50)),
+                    (q2, AmountOrScalar::scalar(0.10)),
+                    (q3, AmountOrScalar::scalar(0.10)),
+                    (q4, AmountOrScalar::scalar(0.10)),
+                ],
+            );
+            covenant = covenant.with_springing_condition(SpringingCondition {
+                metric_id: "revolver_util".into(),
+                test: ThresholdTest::Minimum(CovenantValue::Scalar(0.35)),
+            });
+            bindings.insert(
+                "revolver_util".to_string(),
+                CovenantObservationBinding {
+                    node: "revolver_util".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            );
+            Vec::new()
+        };
+        b.add_debt("TL-1", FinancialStatementInstrument::TermLoan(tl));
+        b.waterfall(WaterfallSpec {
+            priority_of_payments: vec![
+                PaymentPriority::Fees,
+                PaymentPriority::Interest,
+                PaymentPriority::Amortization,
+                PaymentPriority::Sweep,
+                PaymentPriority::Equity,
+            ],
+            available_cash_node: "cash".into(),
+            ecf_sweep: Some(EcfSweepSpec {
+                cash_measure: "cash".into(),
+                deductions: vec![EcfTerm::PaidCashInterest],
+                credits: Vec::new(),
+                sweep_fraction: 0.25,
+                facilities: FacilitySelection::AllEligible,
+                payment_lag_days: None,
+                step_down: None,
+            }),
+            ..Default::default()
+        });
+        b.covenants(CapitalStructureCovenantsSpec {
+            specs: vec![
+                CovenantSpec::with_metric(covenant, "debt_to_ebitda")
+                    .with_denominator_metric("ebitda"),
+            ],
+            bindings,
+            waivers,
+            consequence_targets: FacilitySelection::AllEligible,
+            conflict_policy: policy,
+            enforce_consequences: true,
+        });
+        let model = b.build().expect("valid persistence model");
+        Evaluator::new()
+            .evaluate_with_market(
+                &model,
+                &usd_market(issue),
+                issue,
+                ObservationCutoff::FullSnapshot,
+            )
+            .expect("evaluates")
+    };
+
+    for (name, use_waiver) in [("waiver", true), ("untriggered-springing", false)] {
+        let res = run(name, use_waiver);
+        let cs = res.cs_cashflows.as_ref().expect("cs");
+        assert!(!cs.covenant_breaches[&q4][0].is_cured(), "{name}");
+        for (period, coupon, sweep, close, equity) in [
+            (q1, 0., 12_500., 987_500., 37_500.),
+            (q2, 20_000., 64_000., 923_500., 0.),
+            (q3, 24_687.50, 60_250., 863_250., 0.),
+            (q4, 23_087.50, 61_530., 801_720., 0.),
+        ] {
+            let flow = &cs.by_instrument["TL-1"][&period];
+            check_usd(flow.interest_expense_cash.amount(), coupon);
+            check_usd(flow.sweep_prepayment.expect("sweep").amount(), sweep);
+            check_usd(flow.debt_balance.amount(), close);
+            check_usd(cs.equity_distribution[&period].amount(), equity);
+        }
+    }
 }
 
 #[test]
@@ -1281,4 +1885,635 @@ fn statement_proceeds_sweeps_handle_immediate_and_deferred_reinvestment_window_a
         "ABL borrowing base (120k) must cap revolver auto-draw despite 500k commitment, got {}",
         cs2.revolver_draws[&q1]
     );
+}
+
+#[test]
+fn closed_loop_covenants_enforce_validation_overflow_and_empty_debt_cash_trap() {
+    use crate::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+        default_priority_of_payments,
+    };
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use rust_decimal::Decimal;
+    use std::collections::BTreeMap;
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("q2");
+
+    let ebitda_bindings = || {
+        BTreeMap::from([
+            (
+                "lev".to_string(),
+                CovenantObservationBinding {
+                    node: "leverage".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "ebitda".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ])
+    };
+
+    // 1. Incurrence covenant rejected by CapitalStructureCovenantsSpec::validate.
+    let incurrence_spec = CapitalStructureCovenantsSpec {
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "inc",
+                    CovenantScope::Incurrence,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                ),
+                "lev",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: ebitda_bindings(),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
+        enforce_consequences: true,
+    };
+    assert!(incurrence_spec.validate().is_err());
+
+    // 2. CashTrap referencing an unknown reserve_id is rejected on model build.
+    let mut b_res = ModelBuilder::new("bad-reserve-trap");
+    b_res.periods("2025Q1..2025Q2", None).expect("periods");
+    b_res.value_scalar("leverage", &[(q1, 5.0), (q2, 5.0)]);
+    b_res.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_res.covenants(CapitalStructureCovenantsSpec {
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                )
+                .with_consequence(CovenantConsequence::CashTrap {
+                    reserve_id: Some("missing_dsra".into()),
+                    trap_fraction: Decimal::new(5, 1),
+                }),
+                "lev",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: ebitda_bindings(),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
+        enforce_consequences: true,
+    });
+    assert!(b_res.build().is_err());
+
+    // 3. Cumulative RateIncrease overflow (5e28 + 5e28) returns Err rather than wrapping/panicking.
+    let huge_bp = Decimal::from_i128_with_scale(50_000_000_000_000_000_000_000_000_000, 0);
+    let tl = make_30360_term_loan("TL-1", 1_000_000.0, 0.08, issue, maturity);
+    let mut b_ovf = ModelBuilder::new("rate-step-overflow");
+    b_ovf.periods("2025Q1..2025Q2", None).expect("periods");
+    b_ovf.value_scalar("leverage", &[(q1, 5.0), (q2, 5.0)]);
+    b_ovf.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_ovf.add_debt("TL-1", FinancialStatementInstrument::TermLoan(tl));
+    b_ovf.covenants(CapitalStructureCovenantsSpec {
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
+                .with_consequence(CovenantConsequence::RateIncrease {
+                    bp_increase: huge_bp,
+                })
+                .with_consequence(CovenantConsequence::RateIncrease {
+                    bp_increase: huge_bp,
+                }),
+                "lev",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: ebitda_bindings(),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
+        enforce_consequences: true,
+    });
+    let model_ovf = b_ovf.build().expect("valid model before eval");
+    assert!(
+        Evaluator::new()
+            .evaluate_with_market(
+                &model_ovf,
+                &usd_market(issue),
+                issue,
+                ObservationCutoff::FullSnapshot,
+            )
+            .is_err()
+    );
+
+    // 4. Binding a Money node as Ratio fails NodeValueType validation.
+    let mut b_unit = ModelBuilder::new("unit-mismatch");
+    b_unit.periods("2025Q1..2025Q2", None).expect("periods");
+    b_unit.value_money("cash_money", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_unit.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_unit.covenants(CapitalStructureCovenantsSpec {
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    Some(30),
+                ),
+                "lev",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: BTreeMap::from([
+            (
+                "lev".to_string(),
+                CovenantObservationBinding {
+                    node: "cash_money".to_string(),
+                    unit: CovenantStatementUnit::Ratio,
+                },
+            ),
+            (
+                "ebitda".to_string(),
+                CovenantObservationBinding {
+                    node: "ebitda".to_string(),
+                    unit: CovenantStatementUnit::Money {
+                        currency: Currency::USD,
+                    },
+                },
+            ),
+        ]),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
+        enforce_consequences: true,
+    });
+    let model_unit = b_unit.build().expect("valid model before eval");
+    assert!(
+        Evaluator::new()
+            .evaluate_with_market(
+                &model_unit,
+                &usd_market(issue),
+                issue,
+                ObservationCutoff::FullSnapshot,
+            )
+            .is_err()
+    );
+
+    // 5. Empty-debt waterfall honors untargeted CashTrap (trapped_reserves[None]).
+    let mut b_empty = ModelBuilder::new("empty-debt-cash-trap");
+    b_empty.periods("2025Q1..2025Q2", None).expect("periods");
+    b_empty.value_money("cash", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_empty.value_money("ebitda", &[(q1, usd(100.0)), (q2, usd(100.0))]);
+    b_empty.value_scalar("leverage", &[(q1, 5.0), (q2, 5.0)]);
+    b_empty.waterfall(WaterfallSpec {
+        priority_of_payments: default_priority_of_payments(),
+        available_cash_node: "cash".into(),
+        ..Default::default()
+    });
+    b_empty.covenants(CapitalStructureCovenantsSpec {
+        specs: vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "max_lev",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
+                .with_consequence(CovenantConsequence::CashTrap {
+                    reserve_id: None,
+                    trap_fraction: Decimal::new(5, 1),
+                }),
+                "lev",
+            )
+            .with_denominator_metric("ebitda"),
+        ],
+        bindings: ebitda_bindings(),
+        waivers: Vec::new(),
+        consequence_targets: FacilitySelection::AllEligible,
+        conflict_policy: policy,
+        enforce_consequences: true,
+    });
+    let model_empty = b_empty.build().expect("valid empty-debt cash trap model");
+    let res_empty = Evaluator::new()
+        .evaluate_with_market(
+            &model_empty,
+            &usd_market(issue),
+            issue,
+            ObservationCutoff::FullSnapshot,
+        )
+        .expect("empty-debt model evaluates");
+    let cs_empty = res_empty.cs_cashflows.as_ref().expect("cs");
+    check_usd(cs_empty.equity_distribution[&q1].amount(), 100.0);
+    check_usd(cs_empty.equity_distribution[&q2].amount(), 50.0);
+}
+
+#[test]
+fn term_loan_consequence_adapter_qualifies_covenants_06() {
+    use crate::capital_structure::TermLoanConsequenceAdapter;
+    use finstack_quant_covenants::{
+        ConsequenceApplicationOutcome, ConsequenceConflictPolicy, Covenant, CovenantConsequence,
+        CovenantEngine, CovenantScope, CovenantSpec, CovenantType, HashMapMetricSource,
+        MaturityConflictRule, RateConflictRule, SweepConflictRule, TrackingScope,
+    };
+    use rust_decimal::Decimal;
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2028 - 01 - 01);
+    let exec_date = date!(2025 - 04 - 01);
+    let max_policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::MaxRate,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    // 1. Fractional 12.5 bp RateIncrease, DrawStop, BlockDistributions, validated AccelerateMaturity,
+    //    and MissingTypedInput partial commit across Default/CashSweep/CashTrap/RequireCollateral.
+    let spec_ok = CovenantSpec::with_metric(
+        Covenant::new(
+            CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+            "lev_ok",
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            None,
+        )
+        .with_consequence(CovenantConsequence::RateIncrease {
+            bp_increase: Decimal::new(125, 1), // 12.5 bp
+        })
+        .with_consequence(CovenantConsequence::DrawStop)
+        .with_consequence(CovenantConsequence::BlockDistributions)
+        .with_consequence(CovenantConsequence::AccelerateMaturity {
+            new_maturity: date!(2026 - 07 - 01),
+        }),
+        "debt_to_ebitda",
+    )
+    .with_denominator_metric("ebitda");
+    let metrics =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0), ("ebitda", 100.0)]).unwrap();
+    let mut eng = CovenantEngine::new(vec![spec_ok]);
+    eng.evaluate_and_track(&metrics, date!(2025 - 03 - 31), TrackingScope::Maintenance)
+        .unwrap();
+    let ep_id = eng.breach_history[0].episode_id.clone();
+
+    let mut adapter = TermLoanConsequenceAdapter::new(make_30360_term_loan(
+        "TL-1",
+        1_000_000.0,
+        0.08,
+        issue,
+        maturity,
+    ));
+    let report = eng
+        .apply_consequences(
+            std::slice::from_ref(&ep_id),
+            &mut adapter,
+            exec_date,
+            max_policy,
+        )
+        .unwrap();
+    assert!(report.failure.is_none());
+    assert_eq!(report.committed.len(), 4);
+    let events = adapter.loan.covenants.as_ref().expect("loan events");
+    assert_eq!(events.margin_steps.len(), 1);
+    assert_eq!(events.margin_steps[0].delta_bp, Decimal::new(125, 1));
+    assert_eq!(events.margin_steps[0].date, exec_date);
+    assert!(adapter.draw_stopped);
+    assert_eq!(events.draw_stop_dates, vec![exec_date]);
+    assert!(adapter.distributions_blocked);
+    assert_eq!(
+        adapter
+            .loan
+            .attributes
+            .meta
+            .get("distributions_blocked")
+            .map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(adapter.loan.maturity, date!(2026 - 07 - 01));
+
+    // 2. RejectConflict detects already-applied uncured RateIncrease on same target.
+    let spec_2 = CovenantSpec::with_metric(
+        Covenant::new(
+            CovenantType::MinInterestCoverage { threshold: 2.5 },
+            "icr_2",
+            CovenantScope::Maintenance,
+            Tenor::quarterly(),
+            true,
+            None,
+        )
+        .with_consequence(CovenantConsequence::RateIncrease {
+            bp_increase: Decimal::from(50_u32),
+        })
+        .with_consequence(CovenantConsequence::AccelerateMaturity {
+            new_maturity: date!(2026 - 10 - 01),
+        }),
+        "interest_coverage",
+    )
+    .with_denominator_metric("interest");
+    eng.add_spec(spec_2);
+    let m2 = HashMapMetricSource::from_pairs([
+        ("debt_to_ebitda", 5.0),
+        ("ebitda", 100.0),
+        ("interest_coverage", 1.5),
+        ("interest", 10.0),
+    ])
+    .unwrap();
+    eng.evaluate_and_track(&m2, date!(2025 - 04 - 01), TrackingScope::Maintenance)
+        .unwrap();
+    let ep_2 = eng.breach_history[1].episode_id.clone();
+    let reject_policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::RejectConflict,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+    assert!(
+        eng.apply_consequences(
+            std::slice::from_ref(&ep_2),
+            &mut adapter,
+            exec_date,
+            reject_policy
+        )
+        .is_err()
+    );
+    // MaxRate applies only delta (50 - 12.5 = 37.5 bp) and EarliestDate keeps 2026-07-01.
+    let rep_2 = eng
+        .apply_consequences(&[ep_2], &mut adapter, exec_date, max_policy)
+        .unwrap();
+    assert!(rep_2.failure.is_none());
+    let total_bp: Decimal = adapter
+        .loan
+        .covenants
+        .as_ref()
+        .unwrap()
+        .margin_steps
+        .iter()
+        .map(|s| s.delta_bp)
+        .sum();
+    assert_eq!(total_bp, Decimal::from(50_u32));
+    assert_eq!(adapter.loan.maturity, date!(2026 - 07 - 01));
+
+    // 3. Invalid AccelerateMaturity (< execution_date or >= current maturity) fails without mutating loan.
+    for bad_mat in [date!(2025 - 03 - 31), date!(2028 - 01 - 01)] {
+        let mut bad_eng = CovenantEngine::new(vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    "bad_accel",
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
+                .with_consequence(CovenantConsequence::AccelerateMaturity {
+                    new_maturity: bad_mat,
+                }),
+                "debt_to_ebitda",
+            )
+            .with_denominator_metric("ebitda"),
+        ]);
+        bad_eng
+            .evaluate_and_track(&metrics, date!(2025 - 03 - 31), TrackingScope::Maintenance)
+            .unwrap();
+        let bad_ep = bad_eng.breach_history[0].episode_id.clone();
+        let mut target = TermLoanConsequenceAdapter::new(make_30360_term_loan(
+            "TL-BAD",
+            1_000_000.0,
+            0.08,
+            issue,
+            maturity,
+        ));
+        let rep = bad_eng
+            .apply_consequences(&[bad_ep], &mut target, exec_date, max_policy)
+            .unwrap();
+        assert_eq!(
+            rep.failure.unwrap().outcome,
+            ConsequenceApplicationOutcome::Failed
+        );
+        assert_eq!(target.loan.maturity, maturity);
+    }
+
+    // 4. Default, CashSweep, CashTrap, and RequireCollateral return DeferredMissingInput while retaining prior commit.
+    for (label, deferred_action) in [
+        ("default", CovenantConsequence::Default),
+        (
+            "sweep",
+            CovenantConsequence::CashSweep {
+                sweep_fraction: Decimal::new(5, 1),
+            },
+        ),
+        (
+            "trap",
+            CovenantConsequence::CashTrap {
+                reserve_id: None,
+                trap_fraction: Decimal::new(5, 1),
+            },
+        ),
+        (
+            "collateral",
+            CovenantConsequence::RequireCollateral {
+                description: "Additional pledge".into(),
+            },
+        ),
+    ] {
+        let mut def_eng = CovenantEngine::new(vec![
+            CovenantSpec::with_metric(
+                Covenant::new(
+                    CovenantType::MaxDebtToEbitda { threshold: 4.0 },
+                    label,
+                    CovenantScope::Maintenance,
+                    Tenor::quarterly(),
+                    true,
+                    None,
+                )
+                .with_consequence(CovenantConsequence::BlockDistributions)
+                .with_consequence(deferred_action),
+                "debt_to_ebitda",
+            )
+            .with_denominator_metric("ebitda"),
+        ]);
+        def_eng
+            .evaluate_and_track(&metrics, date!(2025 - 03 - 31), TrackingScope::Maintenance)
+            .unwrap();
+        let def_ep = def_eng.breach_history[0].episode_id.clone();
+        let mut target = TermLoanConsequenceAdapter::new(make_30360_term_loan(
+            "TL-DEF",
+            1_000_000.0,
+            0.08,
+            issue,
+            maturity,
+        ));
+        let rep = def_eng
+            .apply_consequences(
+                std::slice::from_ref(&def_ep),
+                &mut target,
+                exec_date,
+                max_policy,
+            )
+            .unwrap();
+        assert_eq!(rep.committed.len(), 1, "{label}");
+        assert!(target.distributions_blocked, "{label}");
+        let failure = rep.failure.expect("deferred failure");
+        assert_eq!(
+            failure.outcome,
+            ConsequenceApplicationOutcome::DeferredMissingInput,
+            "{label}"
+        );
+        assert_eq!(failure.action_index, 1, "{label}");
+        // Retry resumes at action index 1 without re-applying BlockDistributions.
+        let retry = def_eng
+            .apply_consequences(&[def_ep], &mut target, exec_date, max_policy)
+            .unwrap();
+        assert!(retry.committed.is_empty(), "{label}");
+        assert_eq!(
+            retry.failure.unwrap().outcome,
+            ConsequenceApplicationOutcome::DeferredMissingInput,
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn accelerate_maturity_rejects_period_close_and_accepts_next_period_start() {
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use finstack_quant_statements::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+        default_priority_of_payments,
+    };
+    use std::collections::BTreeMap;
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("2025Q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("2025Q2");
+
+    let run = |new_maturity| {
+        let mut b = ModelBuilder::new("accel-boundary");
+        b.periods("2025Q1..2025Q2", None).expect("periods");
+        b.value(
+            "cash",
+            &[
+                (q1, AmountOrScalar::Amount(usd(50_000.0))),
+                (q2, AmountOrScalar::Amount(usd(600_000.0))),
+            ],
+        );
+        b.value(
+            "ltv",
+            &[
+                (q1, AmountOrScalar::scalar(0.80)),
+                (q2, AmountOrScalar::scalar(0.50)),
+            ],
+        );
+        b.value_money(
+            "asset_value",
+            &[(q1, usd(1_000_000.0)), (q2, usd(1_000_000.0))],
+        );
+        b.add_debt(
+            "TL-1",
+            FinancialStatementInstrument::TermLoan(make_30360_term_loan(
+                "TL-1", 500_000.0, 0.08, issue, maturity,
+            )),
+        );
+        b.waterfall(WaterfallSpec {
+            priority_of_payments: default_priority_of_payments(),
+            available_cash_node: "cash".into(),
+            ..Default::default()
+        });
+        b.covenants(CapitalStructureCovenantsSpec {
+            specs: vec![
+                CovenantSpec::with_metric(
+                    Covenant::new(
+                        CovenantType::MaxLtv { threshold: 0.65 },
+                        "ltv_cap",
+                        CovenantScope::Maintenance,
+                        Tenor::quarterly(),
+                        true,
+                        None,
+                    )
+                    .with_consequence(CovenantConsequence::AccelerateMaturity { new_maturity }),
+                    "ltv",
+                )
+                .with_denominator_metric("asset_value"),
+            ],
+            bindings: BTreeMap::from([
+                (
+                    "ltv".to_string(),
+                    CovenantObservationBinding {
+                        node: "ltv".to_string(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "asset_value".to_string(),
+                    CovenantObservationBinding {
+                        node: "asset_value".to_string(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+            ]),
+            waivers: Vec::new(),
+            consequence_targets: FacilitySelection::AllEligible,
+            conflict_policy: ConsequenceConflictPolicy {
+                rate_increase: RateConflictRule::Cumulative,
+                cash_sweep: SweepConflictRule::MaxFraction,
+                cash_trap: SweepConflictRule::MaxFraction,
+                accelerate_maturity: MaturityConflictRule::EarliestDate,
+            },
+            enforce_consequences: true,
+        });
+        let model = b.build().expect("valid model");
+        Evaluator::new().evaluate_with_market(
+            &model,
+            &usd_market(issue),
+            issue,
+            ObservationCutoff::FullSnapshot,
+        )
+    };
+
+    // 2025Q1 close is 2025-03-31; next-period effective date is 2025-04-01.
+    let err = run(date!(2025 - 03 - 31)).expect_err("close date must be rejected");
+    assert!(
+        err.to_string().contains("2025-04-01"),
+        "unexpected error: {err}"
+    );
+    assert!(run(date!(2025 - 04 - 01)).is_ok());
 }

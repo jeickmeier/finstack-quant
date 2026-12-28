@@ -375,12 +375,45 @@ test('namespace results match their published result types', () => {
   ]);
 
   // covenants
+  const covenantTerms = (label) => ({
+    label,
+    scope: 'maintenance',
+    test_frequency: { count: 3, unit: 'months' },
+    is_active: true,
+    cure_period_days: null,
+    consequences: [],
+  });
   const specs = covenants.covenantTemplate({
     kind: 'lbo_standard',
-    initial_leverage: 5.0,
-    interest_coverage: 1.5,
-    fixed_charge_coverage: 1.2,
-    max_capex: 10_000_000.0,
+    debt_to_ebitda: {
+      terms: covenantTerms('max_debt_ebitda'),
+      metric_id: 'debt_to_ebitda',
+      denominator_metric_id: 'ebitda',
+      threshold: 5.0,
+    },
+    interest_coverage: {
+      terms: covenantTerms('min_interest_coverage'),
+      metric_id: 'interest_coverage',
+      denominator_metric_id: 'interest_expense',
+      threshold: 1.5,
+    },
+    fixed_charge_coverage: {
+      terms: covenantTerms('min_fcc'),
+      metric_id: 'fixed_charge_coverage',
+      denominator_metric_id: 'fixed_charges',
+      threshold: 1.2,
+    },
+    max_capex: {
+      terms: covenantTerms('max_capex'),
+      metric_id: 'capex',
+      threshold: '10000000',
+    },
+    conflict_policy: {
+      rate_increase: 'cumulative',
+      cash_sweep: 'max_fraction',
+      cash_trap: 'max_fraction',
+      accelerate_maturity: 'earliest_date',
+    },
   });
   const engine = covenants.CovenantEngine.fromJson(
     JSON.stringify({ specs: [specs[0]], breach_history: [], windows: [], waivers: [] })
@@ -390,7 +423,7 @@ test('namespace results match their published result types', () => {
     declarations.push([
       'covenant_reports',
       'Record<string, fq.CovenantReport>',
-      engine.evaluate({ debt_to_ebitda: 4.0 }, '2026-03-31'),
+      engine.evaluate({ debt_to_ebitda: 4.0, ebitda: 100.0 }, '2026-03-31', 'maintenance'),
     ]);
   } finally {
     engine.free();

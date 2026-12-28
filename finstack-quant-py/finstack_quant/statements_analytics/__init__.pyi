@@ -37,6 +37,7 @@ from finstack_quant.statements_analytics._covenants import (
     StatementCovenantForecast as StatementCovenantForecast,
     assess_statement_covenants as assess_statement_covenants,
     compute_covenant_cushions as compute_covenant_cushions,
+    covenant_cushions_table as covenant_cushions_table,
     forecast_statement_covenants as forecast_statement_covenants,
 )
 from finstack_quant.statements_analytics._scorecards import (
@@ -356,6 +357,7 @@ __all__ = [
     "capital_structure_summary",
     "classify_stage",
     "compute_covenant_cushions",
+    "covenant_cushions_table",
     "compute_cecl",
     "compute_ecl",
     "compute_ecl_weighted",

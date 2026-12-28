@@ -1,25 +1,23 @@
-//! Covenant evaluation, breach tracking, and forward compliance forecasting.
+//! Covenant evaluation, chronological breach tracking, and compliance forecasting.
 //!
-//! [`CovenantEngine`] evaluates [`CovenantSpec`] values from a
+//! [`CovenantEngine`] evaluates explicit [`CovenantSpec`] values from a typed
 //! [`CovenantMetricSource`]. [`ThresholdSchedule`] supports step-down limits,
-//! [`forecast_covenant`] projects future compliance from plain dated rows,
-//! [`forecast_breaches_generic`] sweeps an engine over any [`ModelTimeSeries`], and
-//! [`templates::covenant_template`] builds standard packages from a
-//! [`templates::CovenantTemplate`].
+//! [`forecast_covenant`] projects future compliance from dated rows,
+//! [`forecast_breaches_generic`] sweeps an engine over any [`ModelTimeSeries`],
+//! and [`templates::covenant_template`] builds standard packages from explicit
+//! agreement terms.
 //!
 //! # Conventions
 //!
-//! - Callers choose each test date; [`Covenant::test_frequency`] is metadata and
-//!   is not enforced by the engine.
-//! - Metric sources provide calculation-ready values; the engine does not
-//!   aggregate LTM or other windows. Ratios use turns (`4.5` means 4.5x).
-//!   Amount metrics and thresholds must share the caller's reporting currency.
-//! - Equity cures are not modeled. Use [`CovenantWaiver`] for a full waiver or
-//!   amended threshold.
-//!
-//! [`CovenantEngine::evaluate`] returns an error for invalid engine
-//! configuration, duplicate applicable covenant instance keys, missing metric
-//! values, or a covenant that cannot produce a test value.
+//! - Callers choose each test date and explicit [`CovenantScope`];
+//!   [`Covenant::test_frequency`] is metadata and is not enforced by the engine.
+//! - Every numeric covenant requires an explicit `metric_id`; every built-in
+//!   leverage and coverage ratio requires an explicit `denominator_metric_id`.
+//! - Ratios use turns (`4.5` means 4.5x). Monetary covenants (`MaxCapex`,
+//!   `MinLiquidity`) require exact [`CovenantValue::Decimal`] or
+//!   [`CovenantValue::Money`] values.
+//! - Equity cures are not modeled. Numerical recovery compares against the
+//!   captured breach threshold inside the captured inclusive cure deadline.
 //!
 //! # Example
 //!
@@ -27,24 +25,29 @@
 //! use finstack_quant_core::dates::{create_date, Tenor};
 //! use time::Month;
 //! use finstack_quant_covenants::{
-//!     Covenant, CovenantEngine, CovenantSpec, CovenantType, HashMapMetricSource,
+//!     Covenant, CovenantEngine, CovenantOutcome, CovenantScope, CovenantSpec, CovenantType,
+//!     CovenantValue, HashMapMetricSource,
 //! };
 //!
 //! # fn main() -> finstack_quant_core::Result<()> {
 //! let covenant = Covenant::new(
 //!     CovenantType::MaxDebtToEbitda { threshold: 4.5 },
-//!     "max_total_leverage", // instance label — also the report key
-//! )
-//! .with_test_frequency(Tenor::quarterly());
-//! let mut engine = CovenantEngine::default();
-//! engine.add_spec(CovenantSpec::with_metric(covenant, "debt_to_ebitda"));
+//!     "max_total_leverage",
+//!     CovenantScope::Maintenance,
+//!     Tenor::quarterly(),
+//!     true,
+//!     Some(30),
+//! );
+//! let engine = CovenantEngine::new(vec![
+//!     CovenantSpec::with_metric(covenant, "debt_to_ebitda").with_denominator_metric("ebitda"),
+//! ]);
 //!
-//! let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2)]);
+//! let metrics = HashMapMetricSource::from_pairs([("debt_to_ebitda", 3.2), ("ebitda", 100.0)])?;
 //! let test_date = create_date(2025, Month::March, 31)?;
-//! let reports = engine.evaluate(&metrics, test_date)?;
+//! let reports = engine.evaluate(&metrics, test_date, CovenantScope::Maintenance)?;
 //!
-//! assert!(reports["max_total_leverage"].passed);
-//! assert_eq!(reports["max_total_leverage"].threshold, Some(4.5));
+//! assert_eq!(reports["max_total_leverage"].outcome, CovenantOutcome::Passed);
+//! assert_eq!(reports["max_total_leverage"].threshold, Some(CovenantValue::Scalar(4.5)));
 //! # Ok(())
 //! # }
 //! ```
@@ -76,29 +79,31 @@ pub(crate) mod schedule;
 pub mod schema;
 pub(crate) mod series;
 pub mod templates;
+pub(crate) mod wire;
 
-pub use engine::covenant_engine::{CovenantAssessment, CovenantAssessmentState, CovenantEngine};
-pub use engine::types::{
-    BoundKind, Covenant, CovenantBreach, CovenantConsequence, CovenantScope, CovenantSpec,
-    CovenantType, CovenantWaiver, CovenantWindow, SpringingCondition, ThresholdTest,
+pub use engine::{
+    BoundKind, ComparisonRounding, ConsequenceApplication, ConsequenceApplicationOutcome,
+    ConsequenceConflictPolicy, ConsequenceExecutionReport, ConsequenceFailure, ConsequenceTarget,
+    ConsequenceTargetError, Covenant, CovenantAssessment, CovenantBreach, CovenantConsequence,
+    CovenantEngine, CovenantOutcome, CovenantScope, CovenantSpec, CovenantType, CovenantValue,
+    CovenantWaiver, CovenantWindow, CureBasis, CureRecord, CureRule, HeadroomOverflow,
+    IncurrenceAction, IndeterminatePolicy, IndeterminateReason, MaturityConflictRule,
+    RateConflictRule, SpringingCondition, SweepConflictRule, ThresholdSource, ThresholdTest,
+    TrackedCovenantSnapshot, TrackingRecord, TrackingScope,
 };
 pub use forward::{
-    CovenantForecast, CovenantForecastConfig, FutureBreach, ModelTimeSeries,
-    forecast_breaches_generic,
+    BatchCovenantForecast, BreachInclusionReason, CovenantForecast, CovenantForecastConfig,
+    ForecastCoverageEntry, ForecastMode, FutureBreach, ModelTimeSeries, MonteCarloSamplingMeta,
+    SamplingEndpointFlag, forecast_breaches_generic, forecast_breaches_selected_generic,
 };
 pub use metric::{CovenantMetricId, CovenantMetricSource, HashMapMetricSource};
-pub use report::{CovenantReport, reports_table};
+pub use report::{CovenantReport, ReportCureStatus, reports_table};
 pub use schedule::ThresholdSchedule;
 pub use series::{
     DatedCovenantReports, DatedMetricSeries, DatedMetrics, forecast_breaches, forecast_covenant,
 };
 
 /// Compiles the crate `README.md` Rust samples as doctests.
-///
-/// The README is *not* included in the rendered crate documentation — this
-/// item exists only under `cfg(doctest)` so that every ` ```rust ` block in the
-/// README is compiled and run by `cargo test --doc`. Without it those samples
-/// are dead text and rot silently on any API change.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
