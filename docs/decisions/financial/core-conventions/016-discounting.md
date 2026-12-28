@@ -1,7 +1,7 @@
 # CORE-CONVENTIONS-016: Continuous flat discounting and valuation-date-normalized cashflow NPV
 
 - Decision status: **Accepted — complete discounting/NPV package, 2026-11-07**.
-- Implementation status: **Reconciled 2026-11-10 (G4); independent qualification pending.** `npv(disc, as_of, flows, include_today)` and `npv_amounts` (renamed from `npv_amounts_with_curve`) take an explicit valuation date and a required `include_today`; every row is validated first (Money currency on every row, finite scalars); past rows, zero amounts and excluded same-day rows are skipped without a source query; same-day cash is added at factor 1, and later cash uses `Discounting::df_between_dates(as_of, date)` checked finite and positive. Money products use 012's exact factor admission and exact-or-error addition in input order; scalar products reject non-finite or underflowing products and accumulate through the shared checked Neumaier sum (`checked_add`/`checked_total`), returning an unsigned zero; empty scalar input is zero and empty Money input errors. `flat_discount_factor` validates both inputs before its zero identities and rejects exponent or factor overflow and underflow to zero. The valuations `schedule_pv`/`schedule_pv_raw` helpers (both in `valuations/core/src/instruments/pricing/discounting.rs`; `schedule_pv_raw` relocated from `rates`) take `include_today` explicitly, and the private `schedule_trade_pv_raw` copy is removed (deposit trade NPV now uses `schedule_pv_raw(..., true)`).
+- Implementation status: **Reconciled 2026-11-10 (G4); NPV, flat-factor and boundary qualification 2026-12-28 (see below).** `npv(disc, as_of, flows, include_today)` and `npv_amounts` (renamed from `npv_amounts_with_curve`) take an explicit valuation date and a required `include_today`; every row is validated first (Money currency on every row, finite scalars); past rows, zero amounts and excluded same-day rows are skipped without a source query; same-day cash is added at factor 1, and later cash uses `Discounting::df_between_dates(as_of, date)` checked finite and positive. Money products use 012's exact factor admission and exact-or-error addition in input order; scalar products reject non-finite or underflowing products and accumulate through the shared checked Neumaier sum (`checked_add`/`checked_total`), returning an unsigned zero; empty scalar input is zero and empty Money input errors. `flat_discount_factor` validates both inputs before its zero identities and rejects exponent or factor overflow and underflow to zero. The valuations `schedule_pv`/`schedule_pv_raw` helpers (both in `valuations/core/src/instruments/pricing/discounting.rs`; `schedule_pv_raw` relocated from `rates`) take `include_today` explicitly, and the private `schedule_trade_pv_raw` copy is removed (deposit trade NPV now uses `schedule_pv_raw(..., true)`).
 - Validation status: **Evidence inspected; independent arithmetic examples passed; production qualification pending**. Documentation links/status/counts and independent relative-DF, zero/same-day, cancellation, subnormal/overflow, continuous-exponential and admitted-Decimal precision examples passed. Linked Rust/host tests were located or inspected, not run; this does not certify the current implementation.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
@@ -15,6 +15,41 @@ owns Money arithmetic/conversion, and [015](015-cashflow-semantics.md#accepted-d
 owns cash-versus-principal events. Those choices are not reopened. These helpers
 do not generate entitlements, project coupons, select the economically appropriate
 curve, perform FX conversion or implement a complete instrument price.
+
+## Independent qualification, 2026-12-28
+
+Qualified against QuantLib 1.44.1, a 60-digit Decimal reference and exact binary64 examples:
+
+- **Dated NPV (#1–#5).** Six cases are checked to 1e-8 against QuantLib `CashFlows.npv` on log-linear ACT/365F curves, through both `npv` and `npv_amounts`. The cases are:
+  - a base-date valuation with mixed signs;
+  - a forward valuation that uses the relative factor;
+  - same-day cash included and excluded;
+  - duplicate dates that are not netted;
+  - a negative-rate curve with factors above 1.
+  [Fixture](../../../../finstack-quant/core/tests/golden/data/npv_quantlib.json) · [Generator](../../../../finstack-quant/core/tests/golden/generate_cashflow_quantlib.py) · [Test](../../../../finstack-quant/core/tests/golden/cashflow_quantlib_tests.rs)
+- **Flat continuous factor (#9).** Twelve cases are checked against `exp(-r t)` evaluated with 60-digit Decimal arithmetic at the exact binary64 product (Hull 2018). The tolerance is 4 ulp for normal results, 2 subnormal quanta for the subnormal result and exact for the identities. The cases are:
+  - ordinary, fractional, negative-rate and long horizons;
+  - a tiny exponent rounding to 1;
+  - a result near overflow;
+  - a positive subnormal result;
+  - the zero-rate and zero-horizon identities;
+  - the overflow and underflow errors.
+  [Fixture](../../../../finstack-quant/core/tests/golden/data/flat_discount_factor.json) · [Reference](../../../../scripts/golden/academic/flat_discount_reference.py)
+- **Boundary rows (#6, #7).** The rows use exactly representable inputs:
+  - Factor 0.75 at valuation and 0.375 at payment give PV exactly 50 for Money and for scalars.
+  - Same-date rows −100, 102 and 100 accumulate to 76.5 without netting.
+  - Money 1e28 + 0.01 at a same-day factor of 1 is an exact-addition error.
+  - The scalar products 1e16, 1 and −1e16 sum to exactly 1.
+  [Test](../../../../finstack-quant/core/tests/cashflow/discounting.rs)
+- **Money factor domain.** The boundary row "Money 1e28 times factor 1e-29 errors" is superseded by the accepted 2026-12-09 amendment to #6. Money 1e28 discounted at 1e-29 now gives 0.1. Money 1 at the same factor is still an underflow error. Both are tested.
+
+Existing inline tests already cover several rows: same-day selection without curve queries, validation of every row before selection, scalar underflow, and subnormal or underflowing flat factors.
+
+Still open:
+
+- Curve normalization and calendar or coverage overrides against an independent reference.
+- Owner accuracy budgets.
+- A per-product review of same-day choices, Monte Carlo and host behavior.
 
 ## Accepted decision: dated NPV selection, arithmetic and continuous discounting
 
@@ -201,7 +236,7 @@ observed implementation is retained separately below.
 | Curve-clock zero over distinct dates, source returns factor1 | Valid; still use the dated interface rather than infer same-day status. |
 | Pre-anchor valuation/payment | Honor source domain; no independent negative-time clamp or look-ahead claim. |
 | Future factor1.02 / positive subnormal / zero/negative/nonfinite | Valid / model-valid subject to product admission / error. |
-| Money1e28 times binary64 factor1e-29 | Error at 012 factor admission even though mathematical product0.1 fits; scalar path has a different domain. |
+| Money1e28 times binary64 factor1e-29 | Superseded by the 2026-12-09 amendment to #6: PV0.1 from the direct single-rounded product; Money1 at that factor remains an underflow error. |
 | Money1e28 plus0.01 at same-day factor1 | Exact-addition error, no dropped cent or implicit rounding. |
 | Redemption/funding duplicates on one date | Discount and accumulate each row in input order; no implicit netting. |
 | Scalar products 1e16,1,-1e16 | Shared compensation retains the small contribution in this example; no naive-sum substitution. |

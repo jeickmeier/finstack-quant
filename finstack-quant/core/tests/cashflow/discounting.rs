@@ -332,3 +332,91 @@ fn npv_rejects_mixed_currencies() {
     // Should error due to currency mismatch
     assert!(result.is_err(), "NPV should reject mixed currencies");
 }
+
+// Record CORE-CONVENTIONS-016 boundary rows (independent qualification).
+
+fn knot_curve(base: Date, knots: &[(f64, f64)]) -> DiscountCurve {
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    DiscountCurve::builder("KNOTS")
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Error)
+        .knots(knots.iter().copied())
+        .build()
+        .unwrap()
+}
+
+fn usd_str(amount: &str) -> Money {
+    Money::from_decimal_str(amount, Currency::USD).unwrap()
+}
+
+#[test]
+fn record_016_discounts_relative_to_the_valuation_date_factor() {
+    // DF 0.75 at valuation and 0.375 at payment: relative factor 0.5, PV 50.
+    let base = d(2025, 1, 1);
+    let curve = knot_curve(base, &[(0.0, 1.0), (1.0, 0.75), (2.0, 0.375)]);
+    let as_of = base + time::Duration::days(365);
+    let pay = base + time::Duration::days(730);
+    assert_eq!(
+        npv(&curve, as_of, &[(pay, usd_str("100"))], false).unwrap(),
+        usd_str("50")
+    );
+    assert_eq!(
+        finstack_quant_core::cashflow::npv_amounts(&curve, as_of, &[(pay, 100.0)], false).unwrap(),
+        50.0
+    );
+}
+
+#[test]
+fn record_016_same_date_rows_accumulate_without_netting() {
+    let base = d(2025, 1, 1);
+    let curve = knot_curve(base, &[(0.0, 1.0), (1.0, 0.75), (2.0, 0.375)]);
+    let pay = base + time::Duration::days(365);
+    let flows = [
+        (pay, usd_str("-100")),
+        (pay, usd_str("102")),
+        (pay, usd_str("100")),
+    ];
+    // 102 * 0.75 = 76.5; the three rows sum to 102 before the exact factor.
+    assert_eq!(npv(&curve, base, &flows, false).unwrap(), usd_str("76.5"));
+}
+
+#[test]
+fn record_016_money_factor_products_and_exact_addition() {
+    let base = d(2025, 1, 1);
+    let big = usd_str("10000000000000000000000000000");
+
+    // Same-day factor 1: 1e28 + 0.01 needs 31 digits, so exact addition fails.
+    let unusable = knot_curve(base, &[(0.0, 1.0), (1.0, 0.75)]);
+    assert!(
+        npv(
+            &unusable,
+            base,
+            &[(base, big), (base, usd_str("0.01"))],
+            true
+        )
+        .is_err()
+    );
+
+    // 2026-12-09 amendment to 012/016: the factor's shortest decimal text is
+    // multiplied directly, so 1e28 * 1e-29 is 0.1 rather than an admission error.
+    // The knot factor is 1e-29 to within a few ulps after log-linear lookup.
+    let deep = knot_curve(base, &[(0.0, 1.0), (1.0, 1e-29)]);
+    let pay = base + time::Duration::days(365);
+    let pv = npv(&deep, base, &[(pay, big)], false).unwrap();
+    assert!((pv.amount() - 0.1).abs() <= 1e-16, "{pv}");
+    // A product below 0.5e-28 remains an underflow error.
+    assert!(npv(&deep, base, &[(pay, usd_str("1"))], false).is_err());
+}
+
+#[test]
+fn record_016_scalar_sum_keeps_small_term_between_cancelling_products() {
+    let base = d(2025, 1, 1);
+    let curve = knot_curve(base, &[(0.0, 1.0), (1.0, 0.75)]);
+    let flows = [(base, 1e16), (base, 1.0), (base, -1e16)];
+    assert_eq!(
+        finstack_quant_core::cashflow::npv_amounts(&curve, base, &flows, true).unwrap(),
+        1.0
+    );
+}

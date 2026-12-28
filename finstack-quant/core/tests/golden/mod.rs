@@ -14,8 +14,11 @@
 //! - `money_decimal_tests`: cited-formula tests for Money/Decimal precision,
 //!   rounding and conversion
 //! - `schedule_quantlib_tests`: QuantLib parity tests for coupon schedule generation
+//! - `cashflow_quantlib_tests`: QuantLib NPV and ICMA long-coupon parity, and
+//!   high-precision flat discount factors
 
 mod calendar_quantlib_tests;
+mod cashflow_quantlib_tests;
 mod daycount_quantlib_tests;
 mod fx_forward_quantlib_tests;
 mod fx_quote_units_tests;

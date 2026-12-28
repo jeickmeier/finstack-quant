@@ -10,6 +10,12 @@ files = [
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json",
 ]
 
+[cited_formula.flat_discount_reference]
+script = "scripts/golden/academic/flat_discount_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/flat_discount_factor.json",
+]
+
 [cited_formula.fx_quote_units_reference]
 script = "scripts/golden/academic/fx_quote_units_reference.py"
 files = [
@@ -40,6 +46,13 @@ files = [
 script = "finstack-quant/core/tests/golden/generate_calendar_quantlib.py"
 files = [
     "finstack-quant/core/tests/golden/data/calendar_quantlib.json",
+]
+
+[external_generator.core_cashflow_quantlib]
+script = "finstack-quant/core/tests/golden/generate_cashflow_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/icma_stub_quantlib.json",
+    "finstack-quant/core/tests/golden/data/npv_quantlib.json",
 ]
 
 [external_generator.core_daycount_quantlib]
