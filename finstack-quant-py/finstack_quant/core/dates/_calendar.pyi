@@ -208,8 +208,10 @@ class CalendarMetadata(_FactoryOnly):
             Sorted inclusive (first date, last date, basis) triples. Dates are
             in YYYY-MM-DD form; a missing endpoint extends to the corresponding
             date domain limit. The basis says how the dates were established:
-            ``"published"`` (holiday notices issued by the authority),
-            ``"recurring_rule"`` (statutory rules plus dated exceptions) or
+            ``"published"`` (holiday notices issued by the authority and
+            pinned in :attr:`sources`), ``"recurring_rule"`` (statutory rules
+            plus dated exceptions), ``"secondary"`` (dated closures taken from
+            secondary reports because no primary notice is pinned) or
             ``"projected"`` (rules applied past the authority's published or
             legislated horizon). Built-in calendars always state a basis.
 
@@ -364,7 +366,7 @@ class HolidayCalendar:
             Sorted inclusive (first date, last date, basis) intervals. Bounds
             are ISO dates in YYYY-MM-DD form. A missing bound extends to the
             date domain limit. The basis is ``"published"``,
-            ``"recurring_rule"`` or ``"projected"`` (see
+            ``"recurring_rule"``, ``"secondary"`` or ``"projected"`` (see
             :attr:`CalendarMetadata.supported_periods`). Joint calendars
             report the intersection of members, each overlap carrying the
             weaker basis.

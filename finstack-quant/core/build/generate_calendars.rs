@@ -89,6 +89,7 @@ enum Purpose {
 enum Basis {
     Published,
     RecurringRule,
+    Secondary,
     Projected,
 }
 

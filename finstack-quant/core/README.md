@@ -84,8 +84,10 @@ Each named calendar declares its `purpose` (`banking_centre`,
 `exchange_trading`, `settlement`, `reference_rate`, `public_holidays`,
 `holiday_labels` or `date_convention`) and its inclusive `supported_periods`.
 Each period carries a `basis`: `published` for dates from issued holiday
-notices, `recurring_rule` for statutory rules plus dated exceptions, and
-`projected` for rules applied past the authority's published horizon. Extend a
+notices pinned in the calendar's `sources`, `recurring_rule` for statutory
+rules plus dated exceptions, `secondary` for dated closures known only from
+secondary reports, and `projected` for rules applied past the authority's
+published horizon. Extend a
 period after reconciling its open and closed dates with that service’s
 published records. For a calendar published one year at a time, end coverage
 with the last known schedule. When rules are projected, start a `projected`

@@ -1264,11 +1264,12 @@ export type CalendarPurpose =
 
 /**
  * How a coverage period's dates were established: `"published"` from the
- * authority's holiday notices, `"recurring_rule"` from statutory rules plus
- * dated exceptions, `"projected"` from rules applied past the authority's
- * published or legislated horizon.
+ * authority's holiday notices pinned in `sources`, `"recurring_rule"` from
+ * statutory rules plus dated exceptions, `"secondary"` from secondary reports
+ * because no primary notice is pinned, `"projected"` from rules applied past
+ * the authority's published or legislated horizon.
  */
-export type CoverageBasis = "published" | "recurring_rule" | "projected";
+export type CoverageBasis = "published" | "recurring_rule" | "secondary" | "projected";
 
 /**
  * One inclusive coverage period of a holiday calendar.

@@ -122,7 +122,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Parses financial holiday definitions, applies missing-field defaults/effective wrappers, emits ordered calendars and case-insensitive registry; inspected entire generator.",
-      "sha256": "d1b88ca3a1e3c4653fd12578a0188a882200d764afa0bd6e4efa1447f2733f20"
+      "sha256": "2d49e7d6a960d6e11bdf1e8c34767ccedafd26f47b9cdbc4fdd48017e9dd2f10"
     },
     {
       "path": "finstack-quant/core/src/cashflow/discounting.rs",
@@ -184,7 +184,7 @@
         "CORE-CONVENTIONS-006"
       ],
       "reason": "Business-day counting/rolling including Nearest tie choice, bounded search, explicit weekends-only fallback and joint-calendar lookup.",
-      "sha256": "5a721824d84011b8f3f53a7b7127e9109d234026285e9105add2f59d39cbc2c8"
+      "sha256": "26073376cb00d4d491964409b2682d376c3e8e652db7807f9df57d4a0b7d33eb"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/composite.rs",

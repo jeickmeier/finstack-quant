@@ -157,11 +157,15 @@ impl CalendarPurpose {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CoverageBasis {
-    /// Every date comes from dated publications of the governing source.
+    /// Every date comes from dated publications of the governing source,
+    /// pinned in the calendar's sources.
     Published,
     /// Recurring law or rules plus dated exceptions; future years are
     /// current-law forecasts.
     RecurringRule,
+    /// Dated closures taken from secondary reports (press, mirrors) because
+    /// no primary publication is pinned for the period.
+    Secondary,
     /// Dates depend on astronomical or lunar projections not yet published.
     Projected,
 }
@@ -172,6 +176,7 @@ impl CoverageBasis {
         match self {
             Self::Published => "published",
             Self::RecurringRule => "recurring_rule",
+            Self::Secondary => "secondary",
             Self::Projected => "projected",
         }
     }

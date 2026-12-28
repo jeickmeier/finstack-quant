@@ -21,10 +21,11 @@ Clause 1 is amended for one convention. A definition can set `open_month_ends`, 
 
 ## Implementation update, 2026-12-27
 
-Clause 8 is implemented for purpose and evidence basis. Every built-in definition must name its purpose, and every coverage period must name its basis. The build fails when either is missing. The three bases are:
+Clause 8 is implemented for purpose and evidence basis. Every built-in definition must name its purpose, and every coverage period must name its basis. The build fails when either is missing. From strongest to weakest evidence, the four bases are:
 
-- `published`: dates come from the authority's issued holiday notices.
+- `published`: dates come from the authority's issued holiday notices, pinned in the calendar's `sources`.
 - `recurring_rule`: dates come from statutory or venue rules plus dated exceptions.
+- `secondary`: dated closures come from secondary reports (press or third-party archives) because no primary notice is pinned.
 - `projected`: rules are applied past the authority's published or legislated horizon.
 
 A dataset can mix bases. For example, `jpto` and `jpx` are `recurring_rule` through 2027 and `projected` from 2028, matching the published equinox horizon. `hkhk` and `hkex` are `projected` from 2101, beyond the Hong Kong Observatory tables. The basis is static data from recorded evidence and never comes from the wall clock. Where member periods overlap, a joint calendar takes the weaker basis.
