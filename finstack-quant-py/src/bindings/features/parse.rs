@@ -4,6 +4,7 @@ pub(super) use crate::bindings::dataframe_utils::extract_opt_f64_vec;
 use crate::bindings::dataframe_utils::observation_iter;
 use crate::bindings::json_bridge::py_to_json_value;
 use crate::errors::{core_to_py, display_to_py, type_error, value_error};
+use finstack_quant_features::PanelTransformColumn;
 use pyo3::prelude::*;
 use serde_json::Value;
 
@@ -174,42 +175,95 @@ where
     ))
 }
 
-pub(super) fn extract_exposures(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<Option<f64>>>> {
+/// A column's label and its values, both as Python objects.
+type LabeledColumn<'py> = (Bound<'py, PyAny>, Bound<'py, PyAny>);
+
+/// Labels and columns of a pandas, Polars or Arrow table in table order, or
+/// `None` for any other object. Columns are read by position, so labels may
+/// repeat and need not be text.
+fn table_columns<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Vec<LabeledColumn<'py>>>> {
     use crate::bindings::dataframe_utils::{
         has_arrow_c_stream, is_pandas_dataframe, is_polars_dataframe, materialize_arrow_input,
-        table_column_names,
     };
-    if is_polars_dataframe(obj)? {
-        let cols: Vec<String> = obj.getattr("columns")?.extract()?;
-        return cols
-            .iter()
-            .map(|c| extract_opt_f64_vec(&obj.get_item(c)?, c))
-            .collect();
-    }
-    if is_pandas_dataframe(obj)? {
-        let cols = table_column_names(obj)?;
+    let columns: PyResult<Vec<_>> = if is_polars_dataframe(obj)? {
+        obj.call_method0("get_columns")?
+            .try_iter()?
+            .map(|column| {
+                let column = column?;
+                Ok((column.getattr("name")?, column))
+            })
+            .collect()
+    } else if is_pandas_dataframe(obj)? {
         let iloc = obj.getattr("iloc")?;
         let all_rows = pyo3::types::PySlice::full(obj.py());
-        return (0..cols.len())
-            .map(|i| extract_opt_f64_vec(&iloc.get_item((&all_rows, i))?, &cols[i]))
+        obj.getattr("columns")?
+            .try_iter()?
+            .enumerate()
+            .map(|(at, label)| Ok((label?, iloc.get_item((&all_rows, at))?)))
+            .collect()
+    } else if has_arrow_c_stream(obj)? {
+        let table = materialize_arrow_input(obj)?;
+        table
+            .getattr("column_names")?
+            .try_iter()?
+            .enumerate()
+            .map(|(at, label)| {
+                let column = table.call_method1("column", (at,))?;
+                Ok((label?, column.call_method0("to_pylist")?))
+            })
+            .collect()
+    } else {
+        return Ok(None);
+    };
+    columns.map(Some)
+}
+
+/// Extract value columns from a pandas, Polars or Arrow table, or from a
+/// column-major sequence. `role` names the argument in errors.
+pub(super) fn extract_columns(
+    obj: &Bound<'_, PyAny>,
+    role: &str,
+) -> PyResult<Vec<Vec<Option<f64>>>> {
+    if let Some(columns) = table_columns(obj)? {
+        return columns
+            .iter()
+            .map(|(label, column)| extract_opt_f64_vec(column, &label.str()?.to_string()))
             .collect();
-    }
-    if has_arrow_c_stream(obj)? {
-        let tbl = materialize_arrow_input(obj)?;
-        let cols: Vec<String> = tbl.getattr("column_names")?.extract()?;
-        let mut out = Vec::with_capacity(cols.len());
-        for c in &cols {
-            let list = tbl
-                .call_method1("column", (c,))?
-                .call_method0("to_pylist")?;
-            out.push(extract_opt_f64_vec(&list, c)?);
-        }
-        return Ok(out);
     }
     observation_iter(
         obj,
-        "exposures must be column-major sequences of optional floats or a DataFrame",
+        &format!("{role} must be column-major sequences of optional floats or a DataFrame"),
     )?
-    .map(|item| extract_opt_f64_vec(&item?, "exposures"))
+    .map(|item| extract_opt_f64_vec(&item?, role))
     .collect()
+}
+
+/// Extract named value columns from a pandas, Polars or Arrow table, or from a
+/// ``dict`` of columns. `role` names the argument in errors.
+pub(super) fn extract_named_columns(
+    obj: &Bound<'_, PyAny>,
+    role: &str,
+) -> PyResult<Vec<PanelTransformColumn>> {
+    let columns = match table_columns(obj)? {
+        Some(columns) => columns,
+        None => obj
+            .cast::<pyo3::types::PyDict>()
+            .map_err(|_| {
+                type_error(format!(
+                    "{role} must be a DataFrame, an Arrow table or a dict of named columns"
+                ))
+            })?
+            .iter()
+            .collect(),
+    };
+    columns
+        .into_iter()
+        .map(|(name, column)| {
+            let name: String = name
+                .extract()
+                .map_err(|_| type_error(format!("{role} names must be str")))?;
+            let values = extract_opt_f64_vec(&column, &name)?;
+            Ok(PanelTransformColumn { name, values })
+        })
+        .collect()
 }

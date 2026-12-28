@@ -817,8 +817,8 @@ impl Money {
     ///
     /// let m = Money::from_decimal_str("0.0000000000000000000000000005", Currency::USD)?;
     /// let scaled = m.checked_scale_pct(30.0)?;
-    /// assert_eq!(scaled.decimal().to_string(), "0.0000000000000000000000000006");
-    /// assert!(Money::from((100_i64, Currency::USD)).checked_scale_pct(-100.0)?.is_zero());
+    /// assert_eq!(scaled.amount_decimal().to_string(), "0.0000000000000000000000000006");
+    /// assert!(Money::from((100_i64, Currency::USD)).checked_scale_pct(-100.0)?.amount_decimal().is_zero());
     /// # Ok(())
     /// # }
     /// ```

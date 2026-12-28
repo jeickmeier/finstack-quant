@@ -3,6 +3,7 @@
 mod audit_regressions;
 mod error_kinds;
 mod panel_contract;
+mod reference_panels;
 mod signal_numerics;
 mod transforms;
 

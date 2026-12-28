@@ -2,14 +2,14 @@
   "$defs": {
     "PanelTransformColumn": {
       "additionalProperties": false,
-      "description": "A named output column from a panel transform pipeline.",
+      "description": "A named column aligned to the rows of a panel.",
       "properties": {
         "name": {
-          "description": "Output column name.",
+          "description": "Column name.",
           "type": "string"
         },
         "values": {
-          "description": "Output values aligned to the input `values` column.",
+          "description": "Values aligned to the input `values` column.",
           "items": {
             "format": "double",
             "type": [

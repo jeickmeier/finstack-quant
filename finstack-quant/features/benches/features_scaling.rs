@@ -21,10 +21,10 @@ use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_features::{
-    CrossSectionalOp, PairwiseOp, TimeSeriesOp, neutralize, rolling_regression_residual,
+    CrossSectionalOp, PairwiseOp, TimeSeriesOp, combine_columns, neutralize, rolling_regression,
     transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
 };
-use fixtures::{HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, window_params};
+use fixtures::{HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, span_params, window_params};
 use serde_json::json;
 
 fn scaling_returns(c: &mut Criterion) {
@@ -208,6 +208,22 @@ fn scaling_grouped_rows(c: &mut Criterion) {
     group.finish();
 }
 
+fn scaling_combine_columns(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_combine_columns");
+    for n_columns in [2_usize, 4, 8] {
+        let panel = feature_panel(100, HOT_OBS, n_columns, 47);
+        group.throughput(Throughput::Elements((panel.n_rows * n_columns) as u64));
+        group.bench_with_input(
+            BenchmarkId::from_parameter(n_columns),
+            &panel,
+            |b, panel| {
+                b.iter(|| black_box(combine_columns(&panel.exposures, None).expect("combine")));
+            },
+        );
+    }
+    group.finish();
+}
+
 fn scaling_neutralize_factors(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_neutralize_factors");
     for n_factors in [1_usize, 2, 3, 5] {
@@ -219,8 +235,43 @@ fn scaling_neutralize_factors(c: &mut Criterion) {
             |b, panel| {
                 b.iter(|| {
                     black_box(
-                        neutralize(&panel.values, &panel.time_key, &panel.exposures, None)
-                            .expect("neutralize"),
+                        neutralize(
+                            &panel.values,
+                            &panel.time_key,
+                            &panel.exposures,
+                            None,
+                            None,
+                            None,
+                        )
+                        .expect("neutralize"),
+                    )
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
+fn scaling_neutralize_groups(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_neutralize_groups");
+    for n_entities in [50_usize, 100, 200] {
+        let panel = feature_panel(n_entities, HOT_OBS, HOT_FACTORS, 53);
+        group.throughput(Throughput::Elements(panel.n_rows as u64));
+        group.bench_with_input(
+            BenchmarkId::from_parameter(n_entities),
+            &panel,
+            |b, panel| {
+                b.iter(|| {
+                    black_box(
+                        neutralize(
+                            &panel.values,
+                            &panel.time_key,
+                            &panel.exposures,
+                            None,
+                            Some(&panel.groups),
+                            Some(&panel.volatility),
+                        )
+                        .expect("neutralize groups"),
                     )
                 });
             },
@@ -254,9 +305,39 @@ fn scaling_pairwise_window(c: &mut Criterion) {
     group.finish();
 }
 
+fn scaling_ewma_corr_rows(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_ewma_corr_rows");
+    let params = span_params(63.0);
+    for n_entities in [50_usize, 100, 200] {
+        let panel = feature_panel(n_entities, HOT_OBS, HOT_FACTORS, 59);
+        group.throughput(Throughput::Elements(panel.n_rows as u64));
+        group.bench_with_input(
+            BenchmarkId::from_parameter(n_entities),
+            &panel,
+            |b, panel| {
+                b.iter(|| {
+                    black_box(
+                        transform_timeseries_pairwise(
+                            &panel.values,
+                            &panel.other,
+                            &panel.entity,
+                            &panel.order,
+                            PairwiseOp::EwmaCorr,
+                            Some(&params),
+                        )
+                        .expect("ewma corr"),
+                    )
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
 fn scaling_rolling_regression_window(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_rolling_regression_window");
     let panel = feature_panel(50, 126, HOT_FACTORS, 41);
+    let factors = panel.factors();
     for (window, controls) in [
         (
             21,
@@ -273,14 +354,14 @@ fn scaling_rolling_regression_window(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(window), &window, |b, _| {
             b.iter(|| {
                 black_box(
-                    rolling_regression_residual(
+                    rolling_regression(
                         &panel.values,
-                        &panel.exposures,
+                        &factors,
                         &panel.entity,
                         &panel.order,
                         Some(&params),
                     )
-                    .expect("resid"),
+                    .expect("rolling regression"),
                 )
             });
         });
@@ -324,8 +405,11 @@ criterion_group!(
     scaling_hampel_window,
     scaling_zscore_names,
     scaling_grouped_rows,
+    scaling_combine_columns,
     scaling_neutralize_factors,
+    scaling_neutralize_groups,
     scaling_pairwise_window,
+    scaling_ewma_corr_rows,
     scaling_rolling_regression_window,
     scaling_exp_decay_window,
 );

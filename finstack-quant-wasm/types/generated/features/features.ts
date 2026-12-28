@@ -23,7 +23,7 @@ export type CrossSectionalOp =
 /**
  * Supported pairwise rolling time-series transform operation.
  */
-export type PairwiseOp = "rolling_cov" | "rolling_corr" | "rolling_beta";
+export type PairwiseOp = "rolling_cov" | "rolling_corr" | "rolling_beta" | "ewma_corr";
 /**
  * A named panel transform operation.
  */
@@ -88,6 +88,7 @@ export type TimeSeriesOp =
   | "rolling_min"
   | "rolling_max"
   | "rolling_zscore"
+  | "rolling_robust_zscore"
   | "rolling_rank"
   | "rolling_quantile"
   | "rolling_skew"
@@ -103,15 +104,15 @@ export type TimeSeriesOp =
   | "ewma_zscore";
 
 /**
- * A named output column from a panel transform pipeline.
+ * A named column aligned to the rows of a panel.
  */
 export interface PanelTransformColumn {
   /**
-   * Output column name.
+   * Column name.
    */
   name: string;
   /**
-   * Output values aligned to the input `values` column.
+   * Values aligned to the input `values` column.
    */
   values: (number | null)[];
 }
