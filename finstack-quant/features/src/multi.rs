@@ -142,12 +142,11 @@ pub fn combine_columns(
         let mean = match scaled_dot(&row_weights, &row_values) {
             Ok(total)
                 if gross.is_normal()
-                    && (total == 0.0 || total.is_normal())
-                    && (total / gross).is_finite() =>
+                    && (total == 0.0 || total.is_normal() && (total / gross).is_normal()) =>
             {
                 Ok(total / gross)
             }
-            // The sums leave the normal range, although the mean may not.
+            // A sum or the mean leaves the normal range.
             _ => {
                 let pairs = row_values.iter().zip(&row_weights);
                 exact::WeightedTotals::new(pairs.map(|(x, w)| (x * w.signum(), w.abs())).collect())

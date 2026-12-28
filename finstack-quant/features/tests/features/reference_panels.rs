@@ -261,6 +261,17 @@ fn combine_columns_keeps_tiny_shares_and_the_largest_values() {
 }
 
 #[test]
+fn combine_columns_rejects_a_mean_below_every_value_at_any_weight_scale() {
+    let columns = [vec![Some(f64::from_bits(1))], vec![Some(0.0)]];
+    for weight in [1.0, 2_f64.powi(1000)] {
+        let params = serde_json::json!({ "weights": [weight, weight] });
+        let error = combine_columns(&columns, Some(&params)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Validation);
+        assert!(error.to_string().contains("row 0"), "{error}");
+    }
+}
+
+#[test]
 fn neutralize_names_the_date_whose_weights_are_too_far_apart() {
     let dates = vec!["d1".to_string(); 2];
     let weights = [Some(1e300), Some(1e-300)];

@@ -19,7 +19,7 @@ For values 1, 0.5 and −2 with weights 0.4, 0.4 and −0.2 the average is 1. Wi
 
 ## Evaluation
 
-Core's `scaled_dot` adds the products with compensation, exactly when they nearly cancel, and the sum is divided once by the sum of the sizes. A row whose sums leave the normal range uses core's exact `WeightedTotals`. Two values of 1.7e308 average to 1.7e308 although their sum cannot be represented. The largest gap found to the exact weighted mean was 5e−16, at about 3% of its cost.
+Core's `scaled_dot` adds the products with compensation, exactly when they nearly cancel, and the sum is divided once by the sum of the sizes. A row whose sums or mean leave the normal range uses core's exact `WeightedTotals`. Two values of 1.7e308 average to 1.7e308 although their sum cannot be represented. The largest gap found to the exact weighted mean was 5e−16, at about 3% of its cost.
 
 ## Alternatives
 
