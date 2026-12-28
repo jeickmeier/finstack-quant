@@ -60,7 +60,8 @@ tie-break), and applies `op` within the group.
 | `rolling_std` | `window` (1), `min_periods` (`window`) | Sample (Bessel-corrected) std; requires at least 2 finite points |
 | `rolling_min` | `window` (1), `min_periods` (`window`) | Minimum over the trailing window |
 | `rolling_max` | `window` (1), `min_periods` (`window`) | Maximum over the trailing window |
-| `rolling_zscore` | `window` (1), `min_periods` (`window`) | Current value z-score against the trailing window |
+| `rolling_zscore` | `window` (1), `min_periods` (`window`) | Current value z-score against the trailing window; cannot pass `(n - 1) / sqrt(n)` for `n` values |
+| `rolling_robust_zscore` | `window` (1), `min_periods` (`window`) | Current value's distance from the trailing median in normal-consistent median absolute deviations; no cap |
 | `rolling_rank` | `window` (1), `min_periods` (`window`) | Current value percentile rank against the trailing window |
 | `rolling_quantile` | `window` (1), `min_periods` (`window`), `quantile` (0.5) | Quantile over the trailing window |
 | `rolling_skew` | `window` (1), `min_periods` (`window`) | Pandas / Fisher G1 skewness over the trailing window |
@@ -73,7 +74,7 @@ tie-break), and applies `op` within the group.
 | `exponential_decay_weights` | `window` (1), `half_life` (required) | Current row's normalized exponential-decay weight |
 | `ewma_mean` | `span` (required) | Pandas-span EWMA mean of a **return** series (`alpha = 2 / (span + 1)`) |
 | `ewma_vol` | `span` (required) | Centered pandas-span EWMA volatility of a **return** series; first finite observation is `None` |
-| `ewma_zscore` | `span` (required) | `(x - ewma_mean) / ewma_vol` on the same shared state; `None` on the first finite observation, `0.0` for constant data |
+| `ewma_zscore` | `span` (required) | `(x - ewma_mean) / ewma_vol` on the same shared state; `None` on the first finite observation, `0.0` for constant data; cannot pass `sqrt((1 - alpha) / alpha)` |
 
 Notes:
 
@@ -81,12 +82,25 @@ Notes:
   Non-finite arithmetic results raise a validation error; they are not missing data.
 - Rolling windows span rows and require `min_periods <= window`; a row is `None` until at least
   `min_periods` finite values are present. Some operations raise the effective
-  minimum: `rolling_std`, `rolling_zscore`, `rolling_slope`, and
-  `rolling_sharpe` require at least 2 finite points; `rolling_skew` requires
+  minimum: `rolling_std`, `rolling_zscore`, `rolling_robust_zscore`,
+  `rolling_slope`, and `rolling_sharpe` require at least 2 finite points; `rolling_skew` requires
   at least 3 (Fisher G1); `rolling_kurtosis` requires at least 4 (Fisher G2).
   Constant windows emit `0.0` for `rolling_std`, `rolling_zscore` and
   `rolling_slope`, and `None` for `rolling_sharpe`, `rolling_skew` and
   `rolling_kurtosis`, which have no value without dispersion.
+- `rolling_zscore` and `ewma_zscore` count the current value in their own mean
+  and deviation, so one bad print cannot score high: 6 values cap
+  `rolling_zscore` at 2.04, a score of 3 needs at least 11, and span 6 caps
+  `ewma_zscore` at 1.58. Use `rolling_robust_zscore` to flag such prints. It
+  needs at least 2 finite points, gives `0.0` for a constant window, and `None`
+  when more than half of a varying window holds one value, as for the daily
+  changes of a rarely marked bond.
+- `ewma_corr` equals pandas `ewm(span, adjust=False).corr` on the complete
+  pairs. `alpha = 2 / (span + 1)`, so a RiskMetrics decay of 0.94 is span 32.3.
+  It removes both means, unlike the RiskMetrics formula. Two pairs always give 1
+  or -1. For two unrelated series at span 60 the average size of the result is
+  0.36 after 10 pairs and 0.14 after 60, against 0.10 in the long run.
+  `econ::dcc` is the function for a forecast.
 - `drawdown` expects a positive level series (e.g. cumulative value); it reports
   `value / running_peak - 1` and yields `None` for non-positive inputs.
 - `rolling_sharpe` is a period feature `(mean - risk_free) / sample_std` on a
@@ -138,9 +152,10 @@ call fails. A constant signal produces zero weights. Missing signals stay missin
 
 | Function | Role |
 |----------|------|
-| `neutralize` | Equal-weighted cross-sectional OLS residualization (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"` requiring an intercept); a date with no complete row stays missing, and any other singular or underdetermined date fails |
-| `transform_timeseries_pairwise` | Rolling covariance, correlation, and beta between two columns (`rolling_cov`, `rolling_corr`, `rolling_beta`) |
-| `rolling_regression_residual` | Per-entity rolling OLS residuals; rank-deficient windows emit `None` (unlike `neutralize`) |
+| `combine_columns` | Row-wise weighted average of several columns, `sum(w * x) / sum(abs(w))` over the columns present; `weights` (default 1 each, a negative one flips the sign, zero ignores the column) and `min_count` (default: every column with a nonzero weight) |
+| `neutralize` | Cross-sectional OLS residuals after exposures, `groups` such as sectors, or both, with optional regression `weights` (`fit_intercept` default `true`, `output` `"residual"` or `"zscore"`); a date with no usable row stays missing, and any other singular or underdetermined date fails. One slope for all dates, with standard errors, is `econ::fixed_effects` |
+| `transform_timeseries_pairwise` | Statistics of two columns: rolling covariance, correlation and beta (`rolling_cov`, `rolling_corr`, `rolling_beta`: `window`, `min_periods`), and exponentially weighted correlation (`ewma_corr`: `span`, `min_periods`, default the span rounded up). `rolling_beta` is the quick form for one factor: 3.2 s against 14.5 s with `rolling_regression` for 378,000 rows at window 252 |
+| `rolling_regression` | Per-entity rolling OLS on named factors: `intercept`, `beta_<name>`, `r_squared` and `residual` columns (`window`, `min_periods`, `fit_intercept` default `true`). A window that cannot be fitted is missing (unlike `neutralize`). One series without gaps, with standard errors, is `econ::rolling_linear` |
 | `risk_scaled_weights` | Inverse-vol scale, demean, then gross-normalize so each cross-section is dollar-neutral |
 
 Python callers can pass pandas or Polars series directly as row-aligned value
@@ -314,8 +329,8 @@ The spec uses `serde(deny_unknown_fields)`; unrecognized keys are rejected.
 - **WASM** — the same entry points in camelCase through the `features`
   namespace ([`exports/features.js`](../../finstack-quant-wasm/exports/features.js)):
   `transformTimeseries`, `transformCrossSectional`, `transformPanelJson`,
-  `transformTimeseriesPairwise`, `neutralize`,
-  `riskScaledWeights`, `rollingRegressionResidual`. JavaScript
+  `transformTimeseriesPairwise`, `combineColumns`, `neutralize`,
+  `riskScaledWeights`, `rollingRegression`. JavaScript
   callers pass `number | null` arrays for values and plain objects for params.
 
 Rust transforms use typed operation selectors. Both bindings convert host

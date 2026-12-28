@@ -28,7 +28,7 @@ named rank values are checked exactly.
 
 ## Admission
 
-Each of the 102 `panel_admission.json` documents records its family, operation,
+Each of the 106 `panel_admission.json` documents records its family, operation,
 shape and parameter choice. The `schema` field applies to both registered and
 bundled schemas. A false `valid` means Rust Validation, Python ValueError and
 WASM FinstackError of kind validation. A true `valid` has an explicit column
@@ -46,7 +46,35 @@ exactly one less than the requested count. At EWMA span 3 the two observations
 have equal weight, giving mean 2, biased variance 1, volatility 1 and score 1.
 The first volatility and score are missing. The two continuous outputs use a
 2e−15 relative bound for square roots, weighted subtraction, hypot and division.
+The rolling robust score of 3 in [1, 3] is (3 − 2)/1 times the normal upper
+quartile.
 Masks, discrete outputs and other admission values are exact.
+
+## Multi-column references
+
+`reference_panels.json` holds inputs and outputs of the functions that read
+several columns. `tolerance` is the allowed gap for each function, relative
+above one and absolute below it. Missing cells match exactly, and `error` cases
+fail validation.
+
+- `combine_columns`: averages as exact fractions of the binary64 inputs, rounded
+  once, and checked against numpy masked averages. The overflow and tiny-weight
+  rows follow by hand: equal values average to themselves, and a column alone
+  on its row is returned as it is.
+- `neutralize`: residuals of numpy `lstsq` on each date, with one 0/1 column per
+  sector present and rows scaled by the root of their weight. The panel has
+  three sectors and two exposures. Date d2 lacks a sector, d3 has a sector with
+  one name, and d4 has no complete row. The weighted residuals were checked to
+  be orthogonal to every column.
+- `rolling_robust_zscore`: medians and median absolute deviations as exact
+  fractions, times the binary64 normal upper quartile, rounded once. The first
+  case is the bad print of the example notebook. The others hold gaps, ties, two
+  entities, a constant window and a window with more than half its values equal.
+- `rolling_regression`: numpy `lstsq` on the complete rows of each window, with
+  two correlated factors, gaps in the values and in each factor, and a second
+  entity whose values end constant. `result` holds the columns in output order.
+- `ewma_corr`: pandas `ewm(span, adjust=False).corr` on the complete pairs of
+  each entity, with a gap on either side and a side that starts constant.
 
 ## Lag and transport inputs
 

@@ -178,6 +178,27 @@ pub(crate) fn bool_param(params: Option<&Value>, key: &str, default: bool) -> Re
     }
 }
 
+/// Optional JSON array of finite numbers.
+pub(crate) fn f64_list_param(params: Option<&Value>, key: &str) -> Result<Option<Vec<f64>>> {
+    let Some(value) = params.and_then(|value| value.get(key)) else {
+        return Ok(None);
+    };
+    value
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| item.as_f64().filter(|inner| inner.is_finite()))
+                .collect()
+        })
+        .map(Some)
+        .ok_or_else(|| {
+            Error::Validation(format!(
+                "panel transform parameter '{key}' must be an array of finite numbers"
+            ))
+        })
+}
+
 /// Row-window length and required finite count, independent of input readiness.
 pub(crate) fn window_params(params: Option<&Value>) -> Result<(usize, usize)> {
     let window = usize_param(params, "window", 1)?;
@@ -188,6 +209,17 @@ pub(crate) fn window_params(params: Option<&Value>) -> Result<(usize, usize)> {
         ));
     }
     Ok((window, min_periods))
+}
+
+/// EWMA `span` in observations and its smoothing factor `2 / (span + 1)`.
+pub(crate) fn ewma_params(params: Option<&Value>) -> Result<(f64, f64)> {
+    let span = required_f64_param(params, "span")?;
+    if span < 1.0 {
+        return Err(Error::Validation(
+            "panel transform parameter 'span' must be at least 1".to_string(),
+        ));
+    }
+    Ok((span, 2.0 / (span + 1.0)))
 }
 
 /// Reject numerical failures instead of letting JSON turn them into missing data.

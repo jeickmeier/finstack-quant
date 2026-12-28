@@ -4,7 +4,7 @@ Feature engineering: panel-data transformations for signal research.
 Bindings for the ``finstack-quant-features`` crate
 (``finstack_quant.features``). Provides time-series, cross-sectional, and
 pairwise transforms (z-score, rank, rolling mean, neutralization, risk-scaled
-weights) plus a general panel dispatcher :func:`transform_panel`, and the
+weights), a weighted average of several columns (:func:`combine_columns`) plus a general panel dispatcher :func:`transform_panel`, and the
 operation selectors
 :class:`TimeSeriesOp`, :class:`CrossSectionalOp`, :class:`PairwiseOp`.
 
@@ -40,6 +40,7 @@ TransformParams = dict[str, Any]
 KeyColumn = Sequence[str | datetime.date] | pd.Series | pl.Series | npt.NDArray[Any] | Any
 ValueColumn = Sequence[float | None] | npt.NDArray[np.float64] | pd.Series | pl.Series | Any
 ExposureColumns = Sequence[ValueColumn] | pd.DataFrame | pl.DataFrame | Any
+FactorColumns = dict[str, ValueColumn] | pd.DataFrame | pl.DataFrame | Any
 
 from finstack_quant.features._ops import (
     TimeSeriesOp as TimeSeriesOp,
@@ -49,9 +50,10 @@ from finstack_quant.features._ops import (
 from finstack_quant.features._transforms import (
     transform_timeseries as transform_timeseries,
     transform_cross_sectional as transform_cross_sectional,
+    combine_columns as combine_columns,
     neutralize as neutralize,
     transform_timeseries_pairwise as transform_timeseries_pairwise,
-    rolling_regression_residual as rolling_regression_residual,
+    rolling_regression as rolling_regression,
     risk_scaled_weights as risk_scaled_weights,
 )
 from finstack_quant.features._panel import (
@@ -66,9 +68,10 @@ __all__ = [
     "PanelTransformResult",
     "PanelTransformSpec",
     "TimeSeriesOp",
+    "combine_columns",
     "neutralize",
     "risk_scaled_weights",
-    "rolling_regression_residual",
+    "rolling_regression",
     "transform_cross_sectional",
     "transform_panel",
     "transform_timeseries",

@@ -21,6 +21,11 @@
       "const": "rolling_beta",
       "description": "Rolling beta of `values` to `other`.",
       "type": "string"
+    },
+    {
+      "const": "ewma_corr",
+      "description": "Exponentially weighted correlation, means removed (`span` required).",
+      "type": "string"
     }
   ],
   "title": "PairwiseOp"

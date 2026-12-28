@@ -78,7 +78,7 @@ pub use moments::{
 pub(crate) use numerics::{
     MAX_EXACT_COUNT, frexp, frexp_exp, ldexp, normalize_zero, pow2_normal, validate_finite_slice,
 };
-pub use online::{EwmaMoments, OnlineCovariance, OnlineStats};
+pub use online::{EwmaCorrelation, EwmaMoments, OnlineCovariance, OnlineStats};
 pub use quantile::{
     DyadicSplit, NORMAL_MAD, ScaledMedianMad, empirical_upper_tail_mean, expected_shortfall,
     median, quantile, quantile_and_tail_mean_sorted, quantile_bounds_sorted, quantile_copy,

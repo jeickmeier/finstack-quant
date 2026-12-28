@@ -32,6 +32,33 @@
   the USD OIS, SOFR and basis curves together with one `currency = "USD"`
   filter. It also shows how overlapping tag shocks combine.
 
+### Feature transforms: more ways to build a signal
+
+- **`combine_columns` averages several columns into one signal**, such as a
+  value score, a momentum score and a reversal score. Each row is
+  `sum(w * x) / sum(|w|)` over the columns present on it. A negative weight
+  flips a column's sign. A row needs every column with a nonzero weight, or
+  `min_count` of them.
+- **`neutralize` takes `groups` and `weights`.** With sectors as groups it
+  removes sector and duration together, and copes with a date that lacks a
+  sector, which hand-made 0/1 columns did not. Weights set how much each row
+  counts in the fit. They cannot be combined with `"output": "zscore"`. In Rust
+  the function has two more arguments (breaking).
+- **`rolling_robust_zscore`** scores a value against the median of its window, so
+  one bad print stands out. `rolling_zscore` counts the print in its own
+  standard deviation and cannot pass 2.04 with six values. The documentation now
+  states that ceiling, and the one of `ewma_zscore`.
+- **`rolling_regression` replaces `rolling_regression_residual` (breaking).** It
+  returns the rolling intercept, one beta per factor and R² beside the residual,
+  as named columns. Factors are named: a table or a `dict` in Python,
+  `PanelTransformColumn[]` in WASM. Take the `residual` column for the old
+  result.
+- **`ewma_corr`** is a new operation of `transform_timeseries_pairwise`: an
+  exponentially weighted correlation that lets old days fade instead of dropping
+  them at the edge of a window. It gives its first result after `span` pairs
+  unless `min_periods` says otherwise.
+- **core (Rust):** `math::stats::EwmaCorrelation` is the running state behind it.
+
 ### Feature transforms: exact caps, checked requests and one error kind
 
 Successful results are unchanged to the last bit, checked on 11,799 calls.
@@ -47,8 +74,8 @@ Successful results are unchanged to the last bit, checked on 11,799 calls.
   operation, after computing the earlier ones. An error of an earlier operation
   could hide it.
 - **A result outside the finite range is a validation error** that names a row.
-  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and
-  `rolling_regression_residual` reported it as an internal error, which Python
+  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and the rolling
+  regression residual reported it as an internal error, which Python
   raised as `RuntimeError`. It is now `ValueError`, as for the other operations.
   A solver that does not converge is still a `RuntimeError`.
 - **Timestamp keys (breaking, Rust):** `datetime_order_key` and
