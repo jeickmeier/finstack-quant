@@ -333,6 +333,84 @@ impl ComparisonRounding {
             }
         })
     }
+
+    /// Return the continuous binary64 threshold corresponding to `round(X) <= t_r`
+    /// or `round(X) >= t_r` for a strictly positive continuous random variable `X`.
+    ///
+    /// For continuous distributions, boundary tie points have measure zero, so
+    /// `Bankers` and `MidpointAwayFromZero` share the half-quantum offset `±u/2`
+    /// (`u = 10^-scale`), `Floor` and `TowardZero` share `[t_r, t_r + u)` for
+    /// positive `X`, and `Ceil` uses `(t_r - u, t_r]`.
+    pub(crate) fn stochastic_boundary_f64(
+        &self,
+        threshold: CovenantValue,
+        bound_kind: super::types::BoundKind,
+    ) -> Result<f64> {
+        let rounded = self.apply(threshold)?;
+        let t_r = match rounded {
+            CovenantValue::Money(m) => m.amount_decimal(),
+            CovenantValue::Decimal(d) => d,
+            CovenantValue::Scalar(v) => f64_to_decimal_model_value(v)?,
+        };
+        let half_quantum_f64 = || 0.5 * 10_f64.powi(-(self.scale as i32));
+        let boundary = match (self.mode, bound_kind) {
+            (
+                RoundingMode::Bankers | RoundingMode::MidpointAwayFromZero,
+                super::types::BoundKind::AtMost,
+            ) => {
+                if self.scale < Decimal::MAX_SCALE {
+                    let delta = Decimal::new(5, self.scale + 1);
+                    t_r.checked_add(delta).map_or_else(
+                        || decimal_to_f64_nearest(t_r) + decimal_to_f64_nearest(delta),
+                        decimal_to_f64_nearest,
+                    )
+                } else {
+                    decimal_to_f64_nearest(t_r) + half_quantum_f64()
+                }
+            }
+            (
+                RoundingMode::Bankers | RoundingMode::MidpointAwayFromZero,
+                super::types::BoundKind::AtLeast,
+            ) => {
+                if self.scale < Decimal::MAX_SCALE {
+                    let delta = Decimal::new(-5, self.scale + 1);
+                    t_r.checked_add(delta).map_or_else(
+                        || decimal_to_f64_nearest(t_r) + decimal_to_f64_nearest(delta),
+                        decimal_to_f64_nearest,
+                    )
+                } else {
+                    decimal_to_f64_nearest(t_r) - half_quantum_f64()
+                }
+            }
+            (RoundingMode::Floor | RoundingMode::TowardZero, super::types::BoundKind::AtMost) => {
+                let delta = Decimal::new(1, self.scale);
+                t_r.checked_add(delta).map_or_else(
+                    || decimal_to_f64_nearest(t_r) + decimal_to_f64_nearest(delta),
+                    decimal_to_f64_nearest,
+                )
+            }
+            (RoundingMode::Ceil, super::types::BoundKind::AtLeast) => {
+                let delta = Decimal::new(-1, self.scale);
+                t_r.checked_add(delta).map_or_else(
+                    || decimal_to_f64_nearest(t_r) + decimal_to_f64_nearest(delta),
+                    decimal_to_f64_nearest,
+                )
+            }
+            (RoundingMode::Floor | RoundingMode::TowardZero, super::types::BoundKind::AtLeast)
+            | (RoundingMode::Ceil, super::types::BoundKind::AtMost) => decimal_to_f64_nearest(t_r),
+            (other, _) => {
+                return Err(Error::Validation(format!(
+                    "unsupported covenant rounding mode: {other}"
+                )));
+            }
+        };
+        if !boundary.is_finite() {
+            return Err(Error::Validation(
+                "rounded stochastic breach threshold is not finite in binary64".into(),
+            ));
+        }
+        Ok(boundary)
+    }
 }
 
 fn rounding_strategy(mode: RoundingMode) -> Result<RoundingStrategy> {

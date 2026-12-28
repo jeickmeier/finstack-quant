@@ -8,7 +8,8 @@ use super::consequences::{
     make_episode_id,
 };
 use super::evaluation::{
-    evaluate_numeric, satisfies_bound, springing_condition_met, validate_metric,
+    apply_comparison_rounding, evaluate_numeric, satisfies_bound, springing_condition_met,
+    validate_metric,
 };
 use super::types::{CovenantScope, CovenantSpec, CovenantWaiver, CovenantWindow};
 use super::value::{CovenantOutcome, CovenantValue, ThresholdSource};
@@ -489,18 +490,20 @@ impl CovenantEngine {
     ///
     /// Returns `Ok(true)` if newly appended, or `Ok(false)` if an identical
     /// consequence already appears in the applied prefix when not the next expected entry.
+    /// All recorded applications for an episode must reference the same `instrument_id`.
     ///
     /// # Arguments
     ///
     /// * `episode_id` - Stable episode identifier.
-    /// * `instrument_id` - Target instrument or facility identifier.
+    /// * `instrument_id` - Target instrument or facility identifier bound to the episode.
     /// * `applied_date` - Calendar date on which the consequence was applied.
     /// * `consequence` - Next consequence in `breach.consequences` that executed.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Validation`] if the episode is missing, `applied_date` is
-    /// before breach or within the inclusive cure window, or order is violated.
+    /// before breach or within the inclusive cure window, `instrument_id` changes
+    /// from an earlier application on the same episode, or order is violated.
     pub fn record_applied_consequence(
         &mut self,
         episode_id: &str,
@@ -533,6 +536,14 @@ impl CovenantEngine {
         {
             return Err(Error::Validation(format!(
                 "consequence application date {applied_date} must be strictly after cure deadline"
+            )));
+        }
+        if let Some(first) = breach.consequence_applications.first()
+            && first.instrument_id != instrument_id
+        {
+            return Err(Error::Validation(format!(
+                "breach '{episode_id}' consequences are already bound to target '{}', cannot apply to '{instrument_id}'",
+                first.instrument_id
             )));
         }
         let applied_len = breach.consequence_applications.len();
@@ -570,8 +581,8 @@ impl CovenantEngine {
     ///
     /// Resolves all `episode_ids` upfront, skips cured/pre-breach/in-cure-period
     /// episodes, orders independent episodes oldest-first with `episode_id`
-    /// tie-breaking, enforces `conflict_policy` before any mutation, and commits
-    /// each action individually with a dated record.
+    /// tie-breaking, enforces single-target binding per episode and `conflict_policy`
+    /// before any mutation, and commits each action individually with a dated record.
     ///
     /// # Arguments
     ///
@@ -582,10 +593,11 @@ impl CovenantEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] if validation, episode lookup, uniqueness,
-    /// or `RejectConflict` policy fails before mutation begins. Target-level
-    /// failures or missing typed inputs return `Ok(ConsequenceExecutionReport)`
-    /// with all prior commits retained and `failure` populated.
+    /// Returns [`Error::Validation`] if validation, target ID, episode lookup,
+    /// uniqueness, episode target consistency, or `RejectConflict` policy fails
+    /// before mutation begins. Target-level failures or missing typed inputs return
+    /// `Ok(ConsequenceExecutionReport)` with all prior commits retained and `failure`
+    /// populated.
     pub fn apply_consequences<T: ConsequenceTarget>(
         &mut self,
         episode_ids: &[String],
@@ -594,6 +606,12 @@ impl CovenantEngine {
         conflict_policy: ConsequenceConflictPolicy,
     ) -> Result<ConsequenceExecutionReport> {
         self.validate()?;
+        let target_id = target.target_id().to_owned();
+        if target_id.trim().is_empty() {
+            return Err(Error::Validation(
+                "consequence target instrument_id must not be empty".into(),
+            ));
+        }
         let mut seen = BTreeSet::new();
         let mut eligible_indices: Vec<(Date, String, usize)> = Vec::new();
         for id in episode_ids {
@@ -617,7 +635,16 @@ impl CovenantEngine {
             eligible_indices.push((breach.breach_date, breach.episode_id.clone(), idx));
         }
         eligible_indices.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let target_id = target.target_id().to_owned();
+        for (_, ep_id, idx) in &eligible_indices {
+            if let Some(first) = self.breach_history[*idx].consequence_applications.first()
+                && first.instrument_id != target_id
+            {
+                return Err(Error::Validation(format!(
+                    "breach '{ep_id}' consequences are already bound to target '{}', cannot apply to '{target_id}'",
+                    first.instrument_id
+                )));
+            }
+        }
         self.check_pending_conflicts(&eligible_indices, &target_id, conflict_policy)?;
 
         let mut committed = Vec::new();
@@ -1315,10 +1342,8 @@ impl CovenantEngine {
                     && let (Some(bound), Some(captured_thr)) = (breach.bound_kind, breach.threshold)
                     && actual.same_domain(&captured_thr)
                 {
-                    let (cmp_actual, cmp_thr) = match breach.applied_rounding {
-                        Some(rounding) => (rounding.apply(actual)?, rounding.apply(captured_thr)?),
-                        None => (actual.normalize_zero(), captured_thr.normalize_zero()),
-                    };
+                    let (cmp_actual, cmp_thr) =
+                        apply_comparison_rounding(actual, captured_thr, breach.applied_rounding)?;
                     if satisfies_bound(bound, cmp_actual, cmp_thr)? {
                         staged.breach_history[idx].cure = Some(CureRecord {
                             cured_date: test_date,

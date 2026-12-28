@@ -530,7 +530,12 @@ fn evaluate_spec_points<MTS: ModelTimeSeries>(
                     reference_date,
                 } => {
                     let base = raw_value.to_f64_checked()?;
-                    let thr = threshold.to_f64_checked()?;
+                    let thr = match spec.covenant.comparison_rounding {
+                        Some(rounding) => {
+                            rounding.stochastic_boundary_f64(threshold, bound_kind)?
+                        }
+                        None => threshold.to_f64_checked()?,
+                    };
                     let t_years = (date - reference_date).whole_days() as f64 / 365.25;
                     if base > 0.0 {
                         if volatility == 0.0 || t_years == 0.0 {
@@ -549,7 +554,12 @@ fn evaluate_spec_points<MTS: ModelTimeSeries>(
                     ..
                 } => {
                     let base = raw_value.to_f64_checked()?;
-                    let thr = threshold.to_f64_checked()?;
+                    let thr = match spec.covenant.comparison_rounding {
+                        Some(rounding) => {
+                            rounding.stochastic_boundary_f64(threshold, bound_kind)?
+                        }
+                        None => threshold.to_f64_checked()?,
+                    };
                     let t_years = (date - reference_date).whole_days() as f64 / 365.25;
                     if base > 0.0 {
                         if volatility == 0.0 || t_years == 0.0 {

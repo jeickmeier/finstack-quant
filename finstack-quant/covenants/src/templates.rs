@@ -16,6 +16,17 @@ use serde::{Deserialize, Serialize};
 /// Shared operative terms explicitly supplied by the credit agreement for one template entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+// `cure_period_days` is mandatory yet nullable: `deserialize_with` makes serde
+// reject omitted keys, and listing every mandatory field here keeps the
+// `null` branch intact (unlike `#[schemars(required)]`).
+#[schemars(extend("required" = [
+    "label",
+    "scope",
+    "test_frequency",
+    "is_active",
+    "cure_period_days",
+    "consequences",
+]))]
 pub struct TemplateCovenantTerms {
     /// Exact non-blank instance label used in reports, history, and waivers.
     pub label: String,
@@ -26,6 +37,7 @@ pub struct TemplateCovenantTerms {
     /// Whether the covenant is active in the agreement.
     pub is_active: bool,
     /// Explicit calendar-day cure period, or `None` for no cure period.
+    #[serde(deserialize_with = "crate::wire::deserialize_required_option")]
     pub cure_period_days: Option<i32>,
     /// Explicit ordered breach consequences (may be empty `[]`).
     pub consequences: Vec<CovenantConsequence>,

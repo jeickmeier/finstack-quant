@@ -105,6 +105,7 @@
       "required": [
         "covenant_type",
         "test_frequency",
+        "cure_period_days",
         "consequences",
         "is_active",
         "scope",

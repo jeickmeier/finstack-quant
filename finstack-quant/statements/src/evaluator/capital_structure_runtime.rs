@@ -770,6 +770,20 @@ fn evaluate_and_enforce_covenants(
             ));
         }
 
+        let next_effective = period.get_end();
+        for (_, ep_id, consequences, applied_len) in &enforceable {
+            for (action_idx, consequence) in consequences.iter().enumerate() {
+                if action_idx >= *applied_len
+                    && let CovenantConsequence::AccelerateMaturity { new_maturity } = consequence
+                    && *new_maturity < next_effective
+                {
+                    return Err(crate::error::Error::capital_structure(format!(
+                        "accelerated maturity {new_maturity} for episode '{ep_id}' precedes next-period effective date {next_effective}"
+                    )));
+                }
+            }
+        }
+
         let mut block_distributions = false;
         let mut sweep_floor_dec = Decimal::ZERO;
         let mut apply_draw_stop = false;
@@ -777,16 +791,8 @@ fn evaluate_and_enforce_covenants(
         let mut desired_penalty_bp = Decimal::ZERO;
         let mut desired_accel: Option<Date> = None;
 
-        for (_, ep_id, consequences, applied_len) in &enforceable {
-            for (action_idx, consequence) in consequences.iter().enumerate() {
-                if action_idx >= *applied_len
-                    && let CovenantConsequence::AccelerateMaturity { new_maturity } = consequence
-                    && *new_maturity < close
-                {
-                    return Err(crate::error::Error::capital_structure(format!(
-                        "accelerated maturity {new_maturity} for episode '{ep_id}' precedes period close {close}"
-                    )));
-                }
+        for (_, ep_id, consequences, _) in &enforceable {
+            for consequence in consequences {
                 match consequence {
                     CovenantConsequence::Default => {
                         block_distributions = true;

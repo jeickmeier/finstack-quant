@@ -318,7 +318,7 @@ class TemplateCovenantTerms(TypedDict):
     """
     Explicit ordered breach consequences (may be empty `[]`).
     """
-    cure_period_days: NotRequired[int | None]
+    cure_period_days: int | None
     """
     Explicit calendar-day cure period, or `None` for no cure period.
     """

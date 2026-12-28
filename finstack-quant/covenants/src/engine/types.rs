@@ -77,6 +77,18 @@ impl SpringingCondition {
 /// No operative field defaults on construction or deserialization.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+// `cure_period_days` is mandatory yet nullable: `deserialize_with` makes serde
+// reject omitted keys, and listing every mandatory field here keeps the
+// `null` branch intact (unlike `#[schemars(required)]`).
+#[schemars(extend("required" = [
+    "covenant_type",
+    "test_frequency",
+    "cure_period_days",
+    "consequences",
+    "is_active",
+    "scope",
+    "label",
+]))]
 pub struct Covenant {
     /// Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative).
     pub covenant_type: CovenantType,
@@ -84,6 +96,7 @@ pub struct Covenant {
     pub test_frequency: Tenor,
     /// Explicit cure period in calendar days, or `None` for immediate enforcement
     /// with no automatic numerical recovery. `Some(0)` protects the breach date itself.
+    #[serde(deserialize_with = "crate::wire::deserialize_required_option")]
     pub cure_period_days: Option<i32>,
     /// Ordered actions taken if the covenant is breached (may be empty `[]`).
     pub consequences: Vec<CovenantConsequence>,

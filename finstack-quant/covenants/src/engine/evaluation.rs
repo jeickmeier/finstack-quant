@@ -2,8 +2,8 @@
 
 use super::types::{BoundKind, CovenantSpec, CovenantType, ThresholdTest};
 use super::value::{
-    CovenantOutcome, CovenantValue, HeadroomOverflow, IndeterminatePolicy, IndeterminateReason,
-    ThresholdSource, normalize_f64_zero,
+    ComparisonRounding, CovenantOutcome, CovenantValue, HeadroomOverflow, IndeterminatePolicy,
+    IndeterminateReason, ThresholdSource, normalize_f64_zero,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -99,6 +99,18 @@ pub(crate) fn satisfies_bound(
     })
 }
 
+/// Apply optional comparison rounding to a value/threshold pair, normalizing zeros when unrounded.
+pub(crate) fn apply_comparison_rounding(
+    value: CovenantValue,
+    threshold: CovenantValue,
+    rounding: Option<ComparisonRounding>,
+) -> Result<(CovenantValue, CovenantValue)> {
+    match rounding {
+        Some(rounding) => Ok((rounding.apply(value)?, rounding.apply(threshold)?)),
+        None => Ok((value.normalize_zero(), threshold.normalize_zero())),
+    }
+}
+
 /// Evaluate a numeric covenant observation against its resolved threshold.
 pub(crate) fn evaluate_numeric(
     spec: &CovenantSpec,
@@ -143,10 +155,8 @@ pub(crate) fn evaluate_numeric(
         });
     }
 
-    let (cmp_value, cmp_threshold) = match spec.covenant.comparison_rounding {
-        Some(rounding) => (rounding.apply(raw_value)?, rounding.apply(threshold)?),
-        None => (raw_value.normalize_zero(), threshold.normalize_zero()),
-    };
+    let (cmp_value, cmp_threshold) =
+        apply_comparison_rounding(raw_value, threshold, spec.covenant.comparison_rounding)?;
     let passed = satisfies_bound(bound, cmp_value, cmp_threshold)?;
     let (headroom, headroom_raw, headroom_overflow) =
         headroom_for(Some(bound), cmp_value, cmp_threshold)?;

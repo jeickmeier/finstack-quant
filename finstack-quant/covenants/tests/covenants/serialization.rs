@@ -147,13 +147,80 @@ fn cash_consequences_require_exact_decimal_fractions_and_reject_defaults() {
 fn covenant_and_spec_require_all_operative_fields_on_wire() {
     let missing_cure = serde_json::json!({
         "covenant_type": {"kind": "max_debt_to_ebitda", "threshold": 4.5},
-        "test_frequency": {"count": 1, "unit": "quarters"},
+        "test_frequency": {"count": 3, "unit": "months"},
         "consequences": [],
         "is_active": true,
         "scope": "maintenance",
         "label": "lev"
     });
     assert!(Covenant::from_json(&missing_cure.to_string()).is_err());
+
+    let mut null_cure = missing_cure.clone();
+    null_cure["cure_period_days"] = serde_json::Value::Null;
+    let parsed_null = Covenant::from_json(&null_cure.to_string()).unwrap();
+    assert_eq!(parsed_null.cure_period_days, None);
+
+    let mut explicit_cure = missing_cure;
+    explicit_cure["cure_period_days"] = serde_json::json!(30);
+    let parsed_explicit = Covenant::from_json(&explicit_cure.to_string()).unwrap();
+    assert_eq!(parsed_explicit.cure_period_days, Some(30));
+
+    let missing_template_cure = serde_json::json!({
+        "label": "lev",
+        "scope": "maintenance",
+        "test_frequency": {"count": 3, "unit": "months"},
+        "is_active": true,
+        "consequences": []
+    });
+    assert!(
+        serde_json::from_str::<finstack_quant_covenants::templates::TemplateCovenantTerms>(
+            &missing_template_cure.to_string()
+        )
+        .is_err()
+    );
+    let mut null_template_cure = missing_template_cure;
+    null_template_cure["cure_period_days"] = serde_json::Value::Null;
+    let parsed_tpl: finstack_quant_covenants::templates::TemplateCovenantTerms =
+        serde_json::from_str(&null_template_cure.to_string()).unwrap();
+    assert_eq!(parsed_tpl.cure_period_days, None);
+
+    let engine_schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../schemas/covenants/1/covenant_engine.schema.json"
+    ))
+    .unwrap();
+    let cov_def = &engine_schema["$defs"]["Covenant"];
+    let cov_required = cov_def["required"].as_array().unwrap();
+    assert!(
+        cov_required.iter().any(|v| v == "cure_period_days"),
+        "Covenant schema must require cure_period_days"
+    );
+    assert!(
+        cov_def["properties"]["cure_period_days"]["type"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "null"),
+        "Covenant schema cure_period_days must allow null"
+    );
+
+    let template_schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../schemas/covenants/1/covenant_template.schema.json"
+    ))
+    .unwrap();
+    let tpl_def = &template_schema["$defs"]["TemplateCovenantTerms"];
+    let tpl_required = tpl_def["required"].as_array().unwrap();
+    assert!(
+        tpl_required.iter().any(|v| v == "cure_period_days"),
+        "TemplateCovenantTerms schema must require cure_period_days"
+    );
+    assert!(
+        tpl_def["properties"]["cure_period_days"]["type"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "null"),
+        "TemplateCovenantTerms schema cure_period_days must allow null"
+    );
 
     let missing_denom = CovenantSpec {
         covenant: Covenant::new(

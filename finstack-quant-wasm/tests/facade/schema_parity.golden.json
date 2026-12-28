@@ -1613,7 +1613,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
             "type_name": "CovenantEngine",
             "kind": "input",
-            "bytes": 70826
+            "bytes": 70890
           },
           {
             "path": "schemas/covenants/1/covenant_forecast.schema.json",
@@ -1641,7 +1641,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
             "type_name": "CovenantTemplate",
             "kind": "input",
-            "bytes": 50362
+            "bytes": 50390
           },
           {
             "path": "schemas/covenants/1/dated_covenant_reports.schema.json",
@@ -4315,7 +4315,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494731
+            "bytes": 494759
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4448,7 +4448,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140056
+            "bytes": 140092
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -6800,7 +6800,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
             "type_name": "CovenantEngine",
             "kind": "input",
-            "bytes": 70826
+            "bytes": 70890
           },
           {
             "domain": "covenants",
@@ -6832,7 +6832,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
             "type_name": "CovenantTemplate",
             "kind": "input",
-            "bytes": 50362
+            "bytes": 50390
           },
           {
             "domain": "covenants",
@@ -10256,7 +10256,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494731
+            "bytes": 494759
           },
           {
             "domain": "statements",
@@ -10408,7 +10408,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140056
+            "bytes": 140092
           },
           {
             "domain": "statements",
@@ -11016,7 +11016,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_assessment.schema.json",
             "type_name": "StatementCovenantAssessment",
             "kind": "output",
-            "bytes": 81023
+            "bytes": 81051
           },
           {
             "domain": "statements_analytics",
@@ -11024,7 +11024,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/statement_covenant_forecast.schema.json",
             "type_name": "StatementCovenantForecast",
             "kind": "output",
-            "bytes": 93818
+            "bytes": 93846
           },
           {
             "domain": "statements_analytics",

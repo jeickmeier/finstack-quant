@@ -3,12 +3,13 @@
 //! All reference probabilities were computed outside test execution using
 //! high-precision `0.5 * math.erfc(...)` on the ACT/365.25 clock (ADR 0039).
 
+use finstack_quant_core::config::RoundingMode;
 use finstack_quant_core::dates::{Date, PeriodId, Tenor};
 use finstack_quant_covenants::{
-    Covenant, CovenantEngine, CovenantForecastConfig, CovenantOutcome, CovenantScope, CovenantSpec,
-    CovenantType, CovenantValue, CovenantWaiver, CovenantWindow, DatedMetricSeries, DatedMetrics,
-    ForecastMode, IndeterminateReason, SamplingEndpointFlag, forecast_breaches,
-    forecast_breaches_generic, forecast_covenant,
+    ComparisonRounding, Covenant, CovenantEngine, CovenantForecastConfig, CovenantOutcome,
+    CovenantScope, CovenantSpec, CovenantType, CovenantValue, CovenantWaiver, CovenantWindow,
+    DatedMetricSeries, DatedMetrics, ForecastMode, IndeterminateReason, SamplingEndpointFlag,
+    forecast_breaches, forecast_breaches_generic, forecast_covenant,
 };
 use time::macros::date;
 
@@ -424,4 +425,151 @@ fn deterministic_forecast_succeeds_at_date_min_and_breaks_headroom_ties_earliest
     assert_eq!(fc_min.test_dates, vec![Date::MIN]);
     assert_eq!(batch_min.test_dates, vec![Date::MIN]);
     assert_eq!(batch_min.coverage[0].outcome, CovenantOutcome::Passed);
+}
+
+#[test]
+fn stochastic_forecasts_honor_comparison_rounding_boundaries() {
+    // 2026-01-01 to 2027-01-01 is 365 calendar days => T = 365 / 365.25.
+    // All reference probabilities were computed outside test execution with
+    // 0.5 * erfc(z / sqrt(2)) at the exact continuous rounding boundary.
+    let ref_date = date!(2026 - 01 - 01);
+    let test_date = date!(2027 - 01 - 01);
+    let analytic = |vol: f64| {
+        CovenantForecastConfig::new(
+            CovenantScope::Maintenance,
+            ForecastMode::Analytic {
+                volatility: vol,
+                reference_date: ref_date,
+            },
+            Some(0.0),
+        )
+        .unwrap()
+    };
+    let mc = |vol: f64, seed: u64| {
+        CovenantForecastConfig::new(
+            CovenantScope::Maintenance,
+            ForecastMode::MonteCarlo {
+                volatility: vol,
+                reference_date: ref_date,
+                num_paths: 40_000,
+                seed,
+                antithetic: true,
+            },
+            Some(0.0),
+        )
+        .unwrap()
+    };
+    let with_rounding = |mut spec: CovenantSpec, scale: u32, mode: RoundingMode| {
+        spec.covenant = spec
+            .covenant
+            .with_comparison_rounding(ComparisonRounding { scale, mode });
+        spec
+    };
+
+    // Bankers 2-dp, max 4.50 => boundary 4.505.
+    // Base 4.504 passes; with sigma = 1e-4, P(X > 4.505) = 0.01318183665436016.
+    // With sigma = 1e-3, P(X > 4.505) = 0.4119327327895588.
+    let s_4504 = series_of(vec![(
+        test_date,
+        vec![("debt_to_ebitda", 4.504), ("ebitda", 100.0)],
+    )]);
+    let bankers = with_rounding(lev_spec("lev_b", 4.50), 2, RoundingMode::Bankers);
+    let a_pass = forecast_covenant(&bankers, &s_4504, analytic(1e-4)).unwrap();
+    assert_eq!(a_pass.outcomes[0], CovenantOutcome::Passed);
+    assert_eq!(a_pass.thresholds[0], Some(CovenantValue::Scalar(4.50)));
+    assert!((a_pass.breach_probability[0].unwrap() - 0.01318183665436016).abs() < 1e-12);
+
+    let mc_pass = forecast_covenant(&bankers, &s_4504, mc(1e-4, 11)).unwrap();
+    assert!((mc_pass.breach_probability[0].unwrap() - 0.01318183665436016).abs() < 0.005);
+
+    let mid_away = with_rounding(
+        lev_spec("lev_ma", 4.50),
+        2,
+        RoundingMode::MidpointAwayFromZero,
+    );
+    let a_ma = forecast_covenant(&mid_away, &s_4504, analytic(1e-3)).unwrap();
+    assert!((a_ma.breach_probability[0].unwrap() - 0.4119327327895588).abs() < 1e-12);
+
+    // Base 4.506 breaches; with sigma = 1e-4, P(X > 4.505) = 0.9867980640534584.
+    let s_4506 = series_of(vec![(
+        test_date,
+        vec![("debt_to_ebitda", 4.506), ("ebitda", 100.0)],
+    )]);
+    let a_fail = forecast_covenant(&bankers, &s_4506, analytic(1e-4)).unwrap();
+    assert_eq!(a_fail.outcomes[0], CovenantOutcome::Breached);
+    assert!((a_fail.breach_probability[0].unwrap() - 0.9867980640534584).abs() < 1e-12);
+    let mc_fail = forecast_covenant(&bankers, &s_4506, mc(1e-4, 12)).unwrap();
+    assert!((mc_fail.breach_probability[0].unwrap() - 0.9867980640534584).abs() < 0.005);
+
+    // Floor / TowardZero 2-dp: AtMost 4.50 => 4.51; AtLeast 2.00 => 2.00.
+    let floor_max = with_rounding(lev_spec("lev_fl", 4.50), 2, RoundingMode::Floor);
+    let toward_zero_max = with_rounding(lev_spec("lev_tz", 4.50), 2, RoundingMode::TowardZero);
+    let s_4509 = series_of(vec![(
+        test_date,
+        vec![("debt_to_ebitda", 4.509), ("ebitda", 100.0)],
+    )]);
+    assert!(
+        (forecast_covenant(&floor_max, &s_4509, analytic(1e-4))
+            .unwrap()
+            .breach_probability[0]
+            .unwrap()
+            - 0.0132654873359976)
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        (forecast_covenant(&toward_zero_max, &s_4509, analytic(1e-4))
+            .unwrap()
+            .breach_probability[0]
+            .unwrap()
+            - 0.0132654873359976)
+            .abs()
+            < 1e-12
+    );
+
+    let floor_min = with_rounding(cov_spec("cov_fl", 2.00), 2, RoundingMode::Floor);
+    let s_1999 = series_of(vec![(
+        test_date,
+        vec![("interest_coverage", 1.999), ("cash_interest", 10.0)],
+    )]);
+    assert!(
+        (forecast_covenant(&floor_min, &s_1999, analytic(1e-4))
+            .unwrap()
+            .breach_probability[0]
+            .unwrap()
+            - 0.9999997177941345)
+            .abs()
+            < 1e-12
+    );
+
+    // Ceil 2-dp: AtMost 4.50 => 4.50; AtLeast 2.00 => 1.99.
+    let ceil_max = with_rounding(lev_spec("lev_c", 4.50), 2, RoundingMode::Ceil);
+    let s_4501 = series_of(vec![(
+        test_date,
+        vec![("debt_to_ebitda", 4.501), ("ebitda", 100.0)],
+    )]);
+    assert!(
+        (forecast_covenant(&ceil_max, &s_4501, analytic(1e-4))
+            .unwrap()
+            .breach_probability[0]
+            .unwrap()
+            - 0.9868815158670705)
+            .abs()
+            < 1e-12
+    );
+
+    let ceil_min = with_rounding(cov_spec("cov_c", 2.00), 2, RoundingMode::Ceil);
+    let s_1991 = series_of(vec![(
+        test_date,
+        vec![("interest_coverage", 1.991), ("cash_interest", 10.0)],
+    )]);
+    assert!(
+        (forecast_covenant(&ceil_min, &s_1991, analytic(1e-4))
+            .unwrap()
+            .breach_probability[0]
+            .unwrap()
+            - 2.510172225617147e-7)
+            .abs()
+            < 1e-12
+    );
 }

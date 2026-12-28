@@ -154,15 +154,19 @@ impl CovenantReport {
                 "covenant report actual_value and threshold domains do not match".into(),
             ));
         }
-        if let (Some(hr), Some(t)) = (&self.headroom_raw, &self.threshold)
-            && !hr.same_domain(t)
-        {
-            return Err(Error::Validation(
-                "covenant report headroom_raw and threshold domains do not match".into(),
-            ));
-        }
         if let Some(rounding) = &self.applied_rounding {
             rounding.validate()?;
+        }
+        if let (Some(hr), Some(t)) = (&self.headroom_raw, &self.threshold) {
+            let expected_threshold = match &self.applied_rounding {
+                Some(rounding) => rounding.apply(*t)?,
+                None => *t,
+            };
+            if !hr.same_domain(&expected_threshold) {
+                return Err(Error::Validation(
+                    "covenant report headroom_raw and threshold domains do not match".into(),
+                ));
+            }
         }
         if let Some(cure) = &self.cure_status {
             if cure.episode_id.trim().is_empty() {

@@ -43,3 +43,17 @@ pub(crate) fn to_canonical_json_string<T: Serialize>(value: &T) -> Result<String
     String::from_utf8(bytes)
         .map_err(|err| Error::Internal(format!("canonical JSON was not valid UTF-8: {err}")))
 }
+
+/// Deserialize a mandatory JSON field whose value may be `null`.
+///
+/// Paired with a struct-level `#[schemars(extend("required" = [...]))]`
+/// attribute, serde rejects omitted keys while still accepting explicit `null`.
+pub(crate) fn deserialize_required_option<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(deserializer)
+}

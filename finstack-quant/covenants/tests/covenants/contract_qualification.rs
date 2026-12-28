@@ -10,12 +10,13 @@ use finstack_quant_covenants::templates::{
 };
 use finstack_quant_covenants::{
     ComparisonRounding, ConsequenceApplicationOutcome, ConsequenceConflictPolicy,
-    ConsequenceTarget, ConsequenceTargetError, Covenant, CovenantConsequence, CovenantEngine,
-    CovenantForecastConfig, CovenantOutcome, CovenantScope, CovenantSpec, CovenantType,
-    CovenantValue, CovenantWaiver, CovenantWindow, CureBasis, CureRecord, DatedMetricSeries,
-    DatedMetrics, HashMapMetricSource, HeadroomOverflow, IncurrenceAction, IndeterminatePolicy,
-    MaturityConflictRule, ModelTimeSeries, RateConflictRule, SpringingCondition, SweepConflictRule,
-    ThresholdSource, ThresholdTest, TrackingScope, forecast_breaches,
+    ConsequenceTarget, ConsequenceTargetError, Covenant, CovenantBreach, CovenantConsequence,
+    CovenantEngine, CovenantForecastConfig, CovenantOutcome, CovenantReport, CovenantScope,
+    CovenantSpec, CovenantType, CovenantValue, CovenantWaiver, CovenantWindow, CureBasis,
+    CureRecord, DatedCovenantReports, DatedMetricSeries, DatedMetrics, HashMapMetricSource,
+    HeadroomOverflow, IncurrenceAction, IndeterminatePolicy, MaturityConflictRule, ModelTimeSeries,
+    RateConflictRule, SpringingCondition, SweepConflictRule, ThresholdSource, ThresholdTest,
+    TrackingScope, forecast_breaches, reports_table,
 };
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -813,4 +814,274 @@ fn cross_episode_max_rate_earliest_date_and_reject_conflict_seed_history() {
         }
     );
     assert!(eng.validate().is_ok());
+}
+
+#[test]
+fn numerical_cure_validates_observation_domain_rounding_and_threshold() {
+    let mut eng = CovenantEngine::new(vec![lev("lev", 4.5, CovenantScope::Maintenance, Some(30))]);
+    let breach_m =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0), ("ebitda", 10.0)]).unwrap();
+    eng.evaluate_and_track(&breach_m, date!(2026 - 03 - 31), TrackingScope::Maintenance)
+        .unwrap();
+    let ep_id = eng.breach_history[0].episode_id.clone();
+
+    // Still-breaching scalar rejected by record_cure and strict JSON restore.
+    let bad_cure = CureRecord {
+        cured_date: date!(2026 - 04 - 15),
+        basis: CureBasis::NumericalRecovery,
+        observed_value: Some(CovenantValue::Scalar(6.0)),
+        evidence: "Invalid cure".into(),
+    };
+    assert!(eng.record_cure(&ep_id, bad_cure.clone()).is_err());
+    assert!(!eng.breach_history[0].is_cured());
+
+    let mut bad_breach = eng.breach_history[0].clone();
+    bad_breach.cure = Some(bad_cure);
+    let bad_json = serde_json::to_string(&bad_breach).unwrap();
+    assert!(CovenantBreach::from_json(&bad_json).is_err());
+
+    // Wrong domain (Decimal vs Scalar, Money vs Scalar) rejected.
+    for wrong in [
+        CovenantValue::Decimal(dec!(4.0)),
+        CovenantValue::Money(Money::new(4.0, Currency::USD).unwrap()),
+    ] {
+        assert!(
+            eng.record_cure(
+                &ep_id,
+                CureRecord {
+                    cured_date: date!(2026 - 04 - 15),
+                    basis: CureBasis::NumericalRecovery,
+                    observed_value: Some(wrong),
+                    evidence: "Wrong domain".into(),
+                },
+            )
+            .is_err()
+        );
+    }
+
+    // Compliant observation closes episode and round-trips through JSON.
+    eng.record_cure(
+        &ep_id,
+        CureRecord {
+            cured_date: date!(2026 - 04 - 15),
+            basis: CureBasis::NumericalRecovery,
+            observed_value: Some(CovenantValue::Scalar(4.4)),
+            evidence: "Compliant cure certificate".into(),
+        },
+    )
+    .unwrap();
+    assert!(eng.breach_history[0].is_cured());
+    let rt = CovenantBreach::from_json(&eng.breach_history[0].to_json().unwrap()).unwrap();
+    assert_eq!(rt, eng.breach_history[0]);
+
+    // Rounding-aware numerical cure: 2-dp Bankers accepts 4.504 against 4.50 and rejects 4.506.
+    let mut rounded_spec = lev("lev_r", 4.50, CovenantScope::Maintenance, Some(30));
+    rounded_spec.covenant = rounded_spec
+        .covenant
+        .with_comparison_rounding(ComparisonRounding {
+            scale: 2,
+            mode: RoundingMode::Bankers,
+        });
+    let mut rounded_eng = CovenantEngine::new(vec![rounded_spec]);
+    rounded_eng
+        .evaluate_and_track(&breach_m, date!(2026 - 03 - 31), TrackingScope::Maintenance)
+        .unwrap();
+    let r_ep_id = rounded_eng.breach_history[0].episode_id.clone();
+    assert!(
+        rounded_eng
+            .record_cure(
+                &r_ep_id,
+                CureRecord {
+                    cured_date: date!(2026 - 04 - 15),
+                    basis: CureBasis::NumericalRecovery,
+                    observed_value: Some(CovenantValue::Scalar(4.506)),
+                    evidence: "Rounds to 4.51".into(),
+                },
+            )
+            .is_err()
+    );
+    rounded_eng
+        .record_cure(
+            &r_ep_id,
+            CureRecord {
+                cured_date: date!(2026 - 04 - 15),
+                basis: CureBasis::NumericalRecovery,
+                observed_value: Some(CovenantValue::Scalar(4.504)),
+                evidence: "Rounds to 4.50".into(),
+            },
+        )
+        .unwrap();
+    assert!(rounded_eng.breach_history[0].is_cured());
+}
+
+#[test]
+fn consequence_execution_and_recording_reject_target_changes() {
+    let mut spec_a = lev("lev_a", 4.5, CovenantScope::Maintenance, None);
+    spec_a.covenant = spec_a
+        .covenant
+        .with_consequence(CovenantConsequence::BlockDistributions)
+        .with_consequence(CovenantConsequence::RequireCollateral {
+            description: "pledge".into(),
+        });
+    let mut spec_b = lev("lev_b", 4.5, CovenantScope::Maintenance, None);
+    spec_b.covenant = spec_b
+        .covenant
+        .with_consequence(CovenantConsequence::RateIncrease {
+            bp_increase: dec!(25),
+        });
+    let mut eng = CovenantEngine::new(vec![spec_a, spec_b]);
+    let m = HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0), ("ebitda", 10.0)]).unwrap();
+    eng.evaluate_and_track(&m, date!(2026 - 03 - 31), TrackingScope::Maintenance)
+        .unwrap();
+    let ep_a = eng.breach_history[0].episode_id.clone();
+    let ep_b = eng.breach_history[1].episode_id.clone();
+
+    let policy = ConsequenceConflictPolicy {
+        rate_increase: RateConflictRule::Cumulative,
+        cash_sweep: SweepConflictRule::MaxFraction,
+        cash_trap: SweepConflictRule::MaxFraction,
+        accelerate_maturity: MaturityConflictRule::EarliestDate,
+    };
+
+    // Empty target ID is rejected before any mutation.
+    let mut blank = MockLoan {
+        id: "   ".into(),
+        maturity: None,
+        rate_bp: Decimal::ZERO,
+        sweep: Decimal::ZERO,
+        blocks: false,
+        fail_on_collateral: false,
+    };
+    assert!(
+        eng.apply_consequences(
+            std::slice::from_ref(&ep_a),
+            &mut blank,
+            date!(2026 - 04 - 01),
+            policy,
+        )
+        .is_err()
+    );
+
+    // Partial execution on loan A commits action 0 and defers action 1.
+    let mut loan_a = MockLoan {
+        id: "loan-a".into(),
+        maturity: None,
+        rate_bp: Decimal::ZERO,
+        sweep: Decimal::ZERO,
+        blocks: false,
+        fail_on_collateral: true,
+    };
+    let partial = eng
+        .apply_consequences(
+            std::slice::from_ref(&ep_a),
+            &mut loan_a,
+            date!(2026 - 04 - 01),
+            policy,
+        )
+        .unwrap();
+    assert_eq!(partial.committed.len(), 1);
+    assert!(loan_a.blocks);
+
+    // Applying partially executed ep_a to loan B rejects before mutation (even in a batch with ep_b).
+    let mut loan_b = MockLoan {
+        id: "loan-b".into(),
+        maturity: None,
+        rate_bp: Decimal::ZERO,
+        sweep: Decimal::ZERO,
+        blocks: false,
+        fail_on_collateral: false,
+    };
+    assert!(
+        eng.apply_consequences(
+            &[ep_b, ep_a.clone()],
+            &mut loan_b,
+            date!(2026 - 04 - 02),
+            policy,
+        )
+        .is_err()
+    );
+    assert!(!loan_b.blocks);
+    assert_eq!(loan_b.rate_bp, Decimal::ZERO);
+    assert!(eng.breach_history[1].consequence_applications.is_empty());
+
+    // Finish ep_a on loan A, then confirm full episode still rejects loan B.
+    loan_a.fail_on_collateral = false;
+    let done = eng
+        .apply_consequences(
+            std::slice::from_ref(&ep_a),
+            &mut loan_a,
+            date!(2026 - 04 - 03),
+            policy,
+        )
+        .unwrap();
+    assert!(done.failure.is_none());
+    assert_eq!(done.committed.len(), 1);
+    assert!(
+        eng.apply_consequences(
+            std::slice::from_ref(&ep_a),
+            &mut loan_b,
+            date!(2026 - 04 - 04),
+            policy,
+        )
+        .is_err()
+    );
+    assert!(!loan_b.blocks);
+
+    // record_applied_consequence and CovenantBreach::from_json reject mixed targets.
+    assert!(
+        eng.record_applied_consequence(
+            &ep_a,
+            "loan-b",
+            date!(2026 - 04 - 05),
+            CovenantConsequence::BlockDistributions,
+        )
+        .is_err()
+    );
+    let mut mixed = eng.breach_history[0].clone();
+    mixed.consequence_applications[1].instrument_id = "loan-b".into();
+    let mixed_json = serde_json::to_string(&mixed).unwrap();
+    assert!(CovenantBreach::from_json(&mixed_json).is_err());
+}
+
+#[test]
+fn rounded_scalar_report_roundtrips_and_exports_tables() {
+    let mut rounded = lev("lev_r", 4.50, CovenantScope::Maintenance, Some(30));
+    rounded.covenant = rounded
+        .covenant
+        .with_comparison_rounding(ComparisonRounding {
+            scale: 2,
+            mode: RoundingMode::Bankers,
+        });
+    let eng = CovenantEngine::new(vec![rounded]);
+    let src =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 4.504), ("ebitda", 10.0)]).unwrap();
+    let reports = eng
+        .evaluate(&src, date!(2026 - 03 - 31), CovenantScope::Maintenance)
+        .unwrap();
+    let rep = &reports["lev_r"];
+    assert_eq!(rep.outcome, CovenantOutcome::Passed);
+    assert_eq!(rep.threshold, Some(CovenantValue::Scalar(4.50)));
+    assert_eq!(rep.headroom_raw, Some(CovenantValue::Decimal(dec!(0))));
+    assert!(rep.validate().is_ok());
+
+    let json = rep.to_json().unwrap();
+    let rt = CovenantReport::from_json(&json).unwrap();
+    assert_eq!(&rt, rep);
+    assert_eq!(rep.to_table().unwrap().row_count, 1);
+    assert_eq!(
+        reports_table(reports.iter().map(|(k, v)| (k.as_str(), v)))
+            .unwrap()
+            .row_count,
+        1
+    );
+    let mut tampered = rep.clone();
+    tampered.headroom_raw = Some(CovenantValue::Scalar(0.0));
+    assert!(tampered.validate().is_err());
+
+    let dated = vec![DatedCovenantReports {
+        as_of: date!(2026 - 03 - 31),
+        is_actual: None,
+        reports,
+    }];
+    assert_eq!(DatedCovenantReports::to_table(&dated).unwrap().row_count, 1);
 }

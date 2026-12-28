@@ -1,5 +1,6 @@
 //! Breach episodes, cure rules/evidence, consequence policies, and tracking log types.
 
+use super::evaluation::{apply_comparison_rounding, satisfies_bound};
 use super::types::{BoundKind, CovenantScope};
 use super::value::{ComparisonRounding, CovenantValue, IndeterminateReason, ThresholdSource};
 use crate::wire::{parse_strict_json, to_canonical_json_string};
@@ -698,7 +699,7 @@ pub struct CovenantBreach {
     pub cure: Option<CureRecord>,
     /// Consequences captured immutably from the effective specification at breach.
     pub consequences: Vec<CovenantConsequence>,
-    /// Dated applied prefix of `consequences`; retries resume at `len()`.
+    /// Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.
     #[serde(default)]
     pub consequence_applications: Vec<ConsequenceApplication>,
 }
@@ -725,7 +726,8 @@ impl CovenantBreach {
     ///
     /// Returns [`Error::Validation`] if identifiers are blank, scope/action_id
     /// disagree, values are non-finite or incompatible, cure rules/records are
-    /// inconsistent, or consequence applications do not form a valid dated prefix.
+    /// inconsistent, or consequence applications do not form a valid dated prefix
+    /// for a single target instrument.
     pub fn validate(&self) -> Result<()> {
         if self.episode_id.trim().is_empty() || self.covenant_id.trim().is_empty() {
             return Err(Error::Validation(
@@ -837,6 +839,32 @@ impl CovenantBreach {
                     }
                     CureRule::NumericalRecovery { .. } => {}
                 }
+                let Some(observed) = cure.observed_value else {
+                    return Err(Error::Validation(format!(
+                        "breach '{}' numerical_recovery cure requires observed_value",
+                        self.episode_id
+                    )));
+                };
+                let (Some(bound), Some(captured_thr)) = (self.bound_kind, self.threshold) else {
+                    return Err(Error::Validation(format!(
+                        "breach '{}' cannot validate numerical_recovery cure without captured bound_kind and threshold",
+                        self.episode_id
+                    )));
+                };
+                if !observed.same_domain(&captured_thr) {
+                    return Err(Error::Validation(format!(
+                        "breach '{}' numerical_recovery cure observed_value domain does not match captured threshold",
+                        self.episode_id
+                    )));
+                }
+                let (cmp_observed, cmp_thr) =
+                    apply_comparison_rounding(observed, captured_thr, self.applied_rounding)?;
+                if !satisfies_bound(bound, cmp_observed, cmp_thr)? {
+                    return Err(Error::Validation(format!(
+                        "breach '{}' numerical_recovery cure observed_value {observed} does not satisfy captured threshold {captured_thr}",
+                        self.episode_id
+                    )));
+                }
             }
         }
         for consequence in &self.consequences {
@@ -848,6 +876,10 @@ impl CovenantBreach {
                 self.episode_id
             )));
         }
+        let expected_target = self
+            .consequence_applications
+            .first()
+            .map(|a| a.instrument_id.as_str());
         for (idx, app) in self.consequence_applications.iter().enumerate() {
             if app.episode_id != self.episode_id
                 || app.action_index != idx
@@ -858,6 +890,14 @@ impl CovenantBreach {
                 return Err(Error::Validation(format!(
                     "breach '{}' consequence_applications[{idx}] does not match captured prefix",
                     self.episode_id
+                )));
+            }
+            if let Some(target) = expected_target
+                && app.instrument_id != target
+            {
+                return Err(Error::Validation(format!(
+                    "breach '{}' consequence_applications[{idx}] target '{}' does not match episode target '{target}'",
+                    self.episode_id, app.instrument_id
                 )));
             }
             if app.applied_date < self.breach_date {

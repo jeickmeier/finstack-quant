@@ -1371,6 +1371,7 @@
         "scope",
         "test_frequency",
         "is_active",
+        "cure_period_days",
         "consequences"
       ],
       "type": "object"

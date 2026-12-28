@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_engine.schema.json",
-      "bytes": 70826,
+      "bytes": 70890,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_engine.schema.json",
       "summary": "Covenant engine for evaluation, chronological breach tracking, and consequence execution.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
-      "bytes": 50362,
+      "bytes": 50390,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_template.schema.json",
       "summary": "Named covenant package assembled solely from explicit agreement terms.",

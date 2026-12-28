@@ -503,7 +503,7 @@ export interface TemplateCovenantTerms {
   /**
    * Explicit calendar-day cure period, or `None` for no cure period.
    */
-  cure_period_days?: number | null;
+  cure_period_days: number | null;
   /**
    * Policy for invalid ratio domains.
    */

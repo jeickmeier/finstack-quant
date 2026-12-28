@@ -88,7 +88,7 @@
         "COVENANTS-12"
       ],
       "reason": "Stable episode ordering, agreement-based consequence conflict resolution, per-action commit isolation, dated consequence application records, and structured partial-failure reporting.",
-      "sha256": "b02663c328885032aeb75d44bb699971ac0b172d72dad0d98fbee9964eae2825"
+      "sha256": "2e047955a5ddad8cd8fd02292d93045d4c19bc80fbbd168dfeb4ed863c057cc0"
     },
     {
       "path": "finstack-quant/covenants/src/engine/covenant_engine.rs",
@@ -106,7 +106,7 @@
         "COVENANTS-13"
       ],
       "reason": "Engine and history validation, full-set window replacement, waiver applicability and precedence, chronological replay-safe tracking, dated cure evidence, and read-only series evaluation.",
-      "sha256": "792615863a613efbf447aca21e90e2f843cbe992d7df3c84878ddd98346df5f1"
+      "sha256": "10f323607ef555b245d2cb43b003346c20b7fbe89a656daac643ccb477b76304"
     },
     {
       "path": "finstack-quant/covenants/src/engine/evaluation.rs",
@@ -119,7 +119,7 @@
         "COVENANTS-12"
       ],
       "reason": "Explicit metric and denominator lookup, scope and springing activation gating, contractual rounding comparisons, indeterminate ratio outcomes, and separate relative/absolute headroom evaluation.",
-      "sha256": "bc06751119558d74d5b688914954f8a2578a920a561325a24a289f697a10e4a5"
+      "sha256": "ab8b00e7929f42e4d3f50b19d9c7f5a47433988434d851216c290efe84fab7ad"
     },
     {
       "path": "finstack-quant/covenants/src/engine/mod.rs",
@@ -163,7 +163,7 @@
         "COVENANTS-13"
       ],
       "reason": "Financial variant dispatch, explicit label/metric/denominator/scope/cure/indeterminate-policy validation, conflict policy, episode/cure records, and strict serde contracts.",
-      "sha256": "5832aaf82cd36ba57cd043c29a8a69f23f7809e868c57d28eb350cc7652bdc30"
+      "sha256": "2baef39dbb437b1223b00cdf0a2b79ca79e94f939949bd9201d9c997ebe21bcd"
     },
     {
       "path": "finstack-quant/covenants/src/engine/value.rs",
@@ -175,7 +175,7 @@
         "COVENANTS-13"
       ],
       "reason": "Typed covenant value preserving exact Money, Decimal, and finite scalar domains with checked rounding, conversion, and arithmetic boundaries.",
-      "sha256": "b814f0fae5f82ef32b19841b6015853e85952a7e7cc70fc26f8e9bdf286e692f"
+      "sha256": "d70c4b42d82d1f2791c90c178137c4f27bceb0e7ecce096cf979da29bc696ff5"
     },
     {
       "path": "finstack-quant/covenants/src/forward/forecast.rs",
@@ -191,7 +191,7 @@
         "COVENANTS-13"
       ],
       "reason": "Explicit forecast config/date validation, effective-term grouping, deterministic and stable lognormal analytic probability evaluation, breach alert selection, and provenance reporting.",
-      "sha256": "072b5ffca6566360bf5ca018e16f8935afa50994e860a2b59009bb5063df8122"
+      "sha256": "e94b3fb7d42b3d45d4e6e64891e4d09ed4ab3216435d16c701af09de60a8f11f"
     },
     {
       "path": "finstack-quant/covenants/src/forward/mod.rs",
@@ -256,7 +256,7 @@
         "COVENANTS-13"
       ],
       "reason": "Self-describing covenant report types, explicit outcome/reason/source/effective-term fields, factual provenance, and Arrow table conversion.",
-      "sha256": "9a25404c4559934fbaa0239f9c3926b49b2da7a8d973b641f301ab4e5313558f"
+      "sha256": "128f77a2572161f36a7cbd082df1dc7cb700a20468b926379c95f6188fae5a1b"
     },
     {
       "path": "finstack-quant/covenants/src/schedule.rs",
@@ -301,7 +301,7 @@
         "COVENANTS-13"
       ],
       "reason": "Four named deal-package templates assembled from explicit agreement terms, shared specification validation, and strict project-finance DSCR tier ordering.",
-      "sha256": "fc131b70992a8ed910ca101023f9fb71041ddd2e6ccc5c1e0056395dd22ff1bd"
+      "sha256": "e7978dcc453d28ad9e6d712e4469e288fdaa05a846b5ad85d4d9e1ba5c8e51e1"
     },
     {
       "path": "finstack-quant/covenants/src/tests/forward.rs",
@@ -324,7 +324,7 @@
         "COVENANTS-13"
       ],
       "reason": "Shared strict JSON admission, duplicate-key rejection, canonical serialization, and semantic restoration validation across covenant wire types.",
-      "sha256": "a5183808526d8d16d084efcc3dea2a345d0e23b6f8eae690e6cfe91f1edc8245"
+      "sha256": "9ed1ba56dbf6133885381f75ac5053328f7b7523a50497fcdf4c6ed995ff8b6b"
     }
   ],
   "reconciled_date": "2026-12-28"

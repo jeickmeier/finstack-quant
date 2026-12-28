@@ -9104,7 +9104,7 @@ export interface Covenant {
    * Explicit cure period in calendar days, or `None` for immediate enforcement
    * with no automatic numerical recovery. `Some(0)` protects the breach date itself.
    */
-  cure_period_days?: number | null;
+  cure_period_days: number | null;
   /**
    * Treatment of invalid ratio domains (defaults to `Indeterminate`).
    */
@@ -9170,7 +9170,7 @@ export interface CovenantBreach {
    */
   breach_date: DateWire;
   /**
-   * Dated applied prefix of `consequences`; retries resume at `len()`.
+   * Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.
    */
   consequence_applications?: ConsequenceApplication[];
   /**

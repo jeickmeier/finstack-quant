@@ -2406,3 +2406,114 @@ fn term_loan_consequence_adapter_qualifies_covenants_06() {
         );
     }
 }
+
+#[test]
+fn accelerate_maturity_rejects_period_close_and_accepts_next_period_start() {
+    use finstack_quant_covenants::{
+        ConsequenceConflictPolicy, Covenant, CovenantConsequence, CovenantScope, CovenantSpec,
+        CovenantType, MaturityConflictRule, RateConflictRule, SweepConflictRule,
+    };
+    use finstack_quant_statements::capital_structure::{
+        CapitalStructureCovenantsSpec, CovenantObservationBinding, CovenantStatementUnit,
+        default_priority_of_payments,
+    };
+    use std::collections::BTreeMap;
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let q1 = PeriodId::quarter(2025, 1).expect("2025Q1");
+    let q2 = PeriodId::quarter(2025, 2).expect("2025Q2");
+
+    let run = |new_maturity| {
+        let mut b = ModelBuilder::new("accel-boundary");
+        b.periods("2025Q1..2025Q2", None).expect("periods");
+        b.value(
+            "cash",
+            &[
+                (q1, AmountOrScalar::Amount(usd(50_000.0))),
+                (q2, AmountOrScalar::Amount(usd(600_000.0))),
+            ],
+        );
+        b.value(
+            "ltv",
+            &[
+                (q1, AmountOrScalar::scalar(0.80)),
+                (q2, AmountOrScalar::scalar(0.50)),
+            ],
+        );
+        b.value_money(
+            "asset_value",
+            &[(q1, usd(1_000_000.0)), (q2, usd(1_000_000.0))],
+        );
+        b.add_debt(
+            "TL-1",
+            FinancialStatementInstrument::TermLoan(make_30360_term_loan(
+                "TL-1", 500_000.0, 0.08, issue, maturity,
+            )),
+        );
+        b.waterfall(WaterfallSpec {
+            priority_of_payments: default_priority_of_payments(),
+            available_cash_node: "cash".into(),
+            ..Default::default()
+        });
+        b.covenants(CapitalStructureCovenantsSpec {
+            specs: vec![
+                CovenantSpec::with_metric(
+                    Covenant::new(
+                        CovenantType::MaxLtv { threshold: 0.65 },
+                        "ltv_cap",
+                        CovenantScope::Maintenance,
+                        Tenor::quarterly(),
+                        true,
+                        None,
+                    )
+                    .with_consequence(CovenantConsequence::AccelerateMaturity { new_maturity }),
+                    "ltv",
+                )
+                .with_denominator_metric("asset_value"),
+            ],
+            bindings: BTreeMap::from([
+                (
+                    "ltv".to_string(),
+                    CovenantObservationBinding {
+                        node: "ltv".to_string(),
+                        unit: CovenantStatementUnit::Ratio,
+                    },
+                ),
+                (
+                    "asset_value".to_string(),
+                    CovenantObservationBinding {
+                        node: "asset_value".to_string(),
+                        unit: CovenantStatementUnit::Money {
+                            currency: Currency::USD,
+                        },
+                    },
+                ),
+            ]),
+            waivers: Vec::new(),
+            consequence_targets: FacilitySelection::AllEligible,
+            conflict_policy: ConsequenceConflictPolicy {
+                rate_increase: RateConflictRule::Cumulative,
+                cash_sweep: SweepConflictRule::MaxFraction,
+                cash_trap: SweepConflictRule::MaxFraction,
+                accelerate_maturity: MaturityConflictRule::EarliestDate,
+            },
+            enforce_consequences: true,
+        });
+        let model = b.build().expect("valid model");
+        Evaluator::new().evaluate_with_market(
+            &model,
+            &usd_market(issue),
+            issue,
+            ObservationCutoff::FullSnapshot,
+        )
+    };
+
+    // 2025Q1 close is 2025-03-31; next-period effective date is 2025-04-01.
+    let err = run(date!(2025 - 03 - 31)).expect_err("close date must be rejected");
+    assert!(
+        err.to_string().contains("2025-04-01"),
+        "unexpected error: {err}"
+    );
+    assert!(run(date!(2025 - 04 - 01)).is_ok());
+}

@@ -18268,7 +18268,7 @@ class CovenantBreachDict(TypedDict):
     """
     consequence_applications: NotRequired[list[ConsequenceApplication]]
     """
-    Dated applied prefix of `consequences`; retries resume at `len()`.
+    Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.
     """
     consequences: list[CovenantConsequence]
     """
@@ -25228,7 +25228,7 @@ class CovenantDict(TypedDict):
     """
     Type of covenant (leverage, coverage, monetary, custom, basket, or qualitative).
     """
-    cure_period_days: NotRequired[int | None]
+    cure_period_days: int | None
     """
     Explicit cure period in calendar days, or `None` for immediate enforcement
     with no automatic numerical recovery. `Some(0)` protects the breach date itself.

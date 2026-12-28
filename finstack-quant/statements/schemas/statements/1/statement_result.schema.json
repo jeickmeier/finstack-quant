@@ -1455,7 +1455,7 @@
         },
         "consequence_applications": {
           "default": [],
-          "description": "Dated applied prefix of `consequences`; retries resume at `len()`.",
+          "description": "Dated applied prefix of `consequences` for a single target `instrument_id`; retries resume at `len()`.",
           "items": {
             "$ref": "#/$defs/ConsequenceApplication"
           },
