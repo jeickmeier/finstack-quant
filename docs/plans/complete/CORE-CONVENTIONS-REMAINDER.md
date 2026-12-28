@@ -2,11 +2,12 @@
 
 ## Status
 
-Open. This is the shared remainder for both core-conventions status pages.
-The historical `mise run all` result is not a current gate. The
+Closed on 2026-12-28. The owner accepted the current date-source pinning and
+independent qualification, and removed every date-convention item from the
 [Core conventions register](../../decisions/financial/FOLLOW_UPS.md#core-conventions)
-is authoritative; accepted decisions are not reopened by this plan. The
-original slice plan, which introduced the C/E/F/H labels, is readable via
+permanently. The register still tracks the non-date items there (money,
+cashflows and NPV, IRR, ratings and barrier consumers). The original slice
+plan, which introduced the C/E/F/H labels, is readable via
 `git show 042b499cf4^:docs/plans/CORE-CONVENTIONS-RECONCILIATION-PLAN.md`.
 
 Checked 2026-12-28. These items from the run have since closed:
@@ -47,45 +48,15 @@ Checked 2026-12-28. These items from the run have since closed:
   recorded in each owning record; pool seasoning propagates errors instead of
   `unwrap_or(0)` (2026-12-28).
 - Independent qualification fixtures for records 001–006, 008–012, 014–017,
-  019 and 020 are registered in `scripts/golden/fixtures.toml` (2026-12-28). Fiscal day 366
-  and week 53 now find the next fiscal year's opening, which the 014
-  qualification exposed.
+  019 and 020 are registered in `scripts/golden/fixtures.toml` (2026-12-28).
+  Fiscal day 366 and week 53 now find the next fiscal year's opening, which
+  the 014 qualification exposed.
 
-## Work
+## Closure
 
-The [register](../../decisions/financial/FOLLOW_UPS.md#core-conventions)
-states each item's precise remainder. In summary:
-
-1. **Implementation gaps.**
-   - CDS: route the CDS option's spot underlying start, the tranche's
-     pricing-time start fallback and the bespoke tranche builder's spot start
-     through `CdsDateRegime::resolve`; have `from_convention` and
-     `CdsTradeParams` take trade terms instead of explicit dates; extend
-     `validate()` beyond accrual start ≤ maturity and upfront ≤ maturity.
-   - Periods (014): plan validation for empty plans, gaps, actual-flag order
-     and 100k-row plans; LTM interior holes.
-   - Day counts (001): OneOne on equal dates (QuantLib returns 1, the contract
-     0) needs an owner ruling.
-   - SIFMA (010): the generator's Date-domain admission; the SIFMA workbook
-     publishes 2024 and 2025 Class B/C/D dates the CSV omits.
-2. **Blocked on sources.** Pre-2015 dated calendar rows, FICC 2016 and 2019
-   notices, Matariki 2028–2052, and NYSE's 2018 and 2025 closures.
-3. **Remaining qualification.** Other Hong Kong years, Tokyo Saturday
-   sessions, projected years, malformed and boundary calendar inputs,
-   astronomical rows before 2026, Italian 30/360 beyond QuantLib, FX and
-   rating host errors, money host paths, curve normalization, IRR offsets
-   beyond 2^53, barrier at-hit cash after a recorded hit, and the 007 pricing,
-   scenario and seasoning callers.
-4. **Close each register item with its owner.** Update the accepted record,
-   source coverage, generated artifacts, hosts and central references in the
-   same slice. Preserve blocked items as blocked until the named decision is
-   recorded.
-
-## Dependencies and acceptance
-
-- Owner decisions precede any behavior change they govern.
-- Calendar/data slices depend on pinned external sources.
-- Every completed slice passes its scoped Rust, Python, WASM, and generated
-  artifact checks; run `mise run all` after the remaining batch.
-- Remove a follow-up only after its implementation and qualification are
-  complete.
+The last blocker fixed before closure: the CDS option's spot underlying
+accrued from the day after the unadjusted roll. It now takes the standard
+accrual start from `CdsDateRegime::resolve`. The limits each record states
+(for example the OneOne equal-date contract, plan contiguity at construction,
+and sources blocked before 2015) stay documented in that record and are not
+tracked as follow-ups.

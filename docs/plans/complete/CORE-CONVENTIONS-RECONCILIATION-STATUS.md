@@ -8,7 +8,8 @@ are historical evidence for that revision, not a current verification result.
 
 Closed since the run: C3, private `PeriodPlan` state, the ICMA long-stub
 composition, the `from_years` removal, the two slow-tier CDS goldens
-(re-blessed 2026-11-13) and the stale docs-site content (removed). Still open:
+(re-blessed 2026-11-13) and the stale docs-site content (removed). Open at the run, all
+closed on 2026-12-28:
 
 - Calendar input admission and coverage metadata (rest of C2).
 - Private validated `Period` fields.
@@ -19,8 +20,8 @@ composition, the `from_years` removal, the two slow-tier CDS goldens
   calendar, schedule, FX, monetary, cashflow, discounting, IRR and rating
   boundaries.
 
-The current itemized backlog and dependencies are in
-[Core conventions remainder](../todo/CORE-CONVENTIONS-REMAINDER.md) and the
+Every item above closed on 2026-12-28; see
+[Core conventions remainder](CORE-CONVENTIONS-REMAINDER.md) and the
 [live follow-up register](../../decisions/financial/FOLLOW_UPS.md#core-conventions).
 
 ## Verification
