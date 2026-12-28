@@ -275,6 +275,24 @@ impl PyMarketContext {
         slf
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.hierarchy")]
+    #[getter]
+    fn hierarchy<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.hierarchy())
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.set_hierarchy")]
+    #[pyo3(text_signature = "($self, hierarchy)")]
+    fn set_hierarchy<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        hierarchy: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        let hierarchy =
+            crate::bindings::json_bridge::py_to_serde(slf.py(), hierarchy, "hierarchy")?;
+        slf.inner.set_hierarchy(hierarchy);
+        Ok(slf)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._context", "MarketContext.copy")]
     fn copy(&self) -> PyResult<Self> {
         self.inner.copy().map(Self::from_inner).map_err(core_to_py)

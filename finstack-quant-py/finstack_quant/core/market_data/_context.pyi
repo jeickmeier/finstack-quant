@@ -7,7 +7,7 @@ from typing import Any, Optional, SupportsIndex, Union
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.core import OvernightProjection
+from finstack_quant._wire.core import MarketDataHierarchy, OvernightProjection
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
@@ -675,6 +675,76 @@ class MarketContext:
         -----
         This method does not raise; an existing index with the same id is
         replaced.
+        """
+        ...
+
+    @property
+    def hierarchy(self) -> Optional[MarketDataHierarchy]:
+        """
+        Tags attached to this market's curves, surfaces and prices.
+
+        Returns
+        -------
+        Optional[MarketDataHierarchy]
+            A new ``{"roots": [...]}`` dict in the form :meth:`set_hierarchy`
+            accepts, or ``None`` when no hierarchy is attached. Changing the
+            dict does not change the market; pass it back to
+            :meth:`set_hierarchy`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns a copy of the stored value.
+        """
+        ...
+
+    def set_hierarchy(self, hierarchy: MarketDataHierarchy) -> MarketContext:
+        """
+        Attach a tagged tree of market data, so scenarios can select by tag (fluent).
+
+        A scenario operation with a ``HierarchyTarget`` finds its curves,
+        surfaces or prices in this tree instead of naming them, for example
+        every curve tagged ``currency = "USD"``. The market data itself does
+        not change, and inserting or replacing a curve later keeps the tags.
+
+        Parameters
+        ----------
+        hierarchy : MarketDataHierarchy
+            ``{"roots": [{"name": ..., "node": {...}}]}``, replacing any
+            hierarchy already attached. Each node may hold ``tags`` (names and
+            text values, matched exactly), ``children`` (a list of further
+            ``{"name", "node"}`` entries) and ``targets`` (a list of
+            ``{"kind": ..., "id": ...}``, with a ``kind`` such as
+            ``"discount_curve"``, ``"forward_curve"``, ``"hazard_curve"`` or
+            ``"vol_surface"``). Target ids are not checked against this market
+            here; a scenario that selects an absent id fails when applied.
+
+        Returns
+        -------
+        MarketContext
+            ``self``.
+
+        Raises
+        ------
+        ValueError
+            If the tree is malformed: an unknown key or target ``kind``, a
+            blank node name or one containing ``/``, a repeated sibling name, a
+            blank tag name, or a target listed more than once. The context is
+            unchanged on error.
+        TypeError
+            If ``hierarchy`` holds an object with no JSON form.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-02", 0.04, "act_365f")
+        >>> node = {
+        ...     "tags": {"currency": "USD"},
+        ...     "targets": [{"kind": "discount_curve", "id": "USD-OIS"}],
+        ... }
+        >>> market = MarketContext().insert(curve)
+        >>> market = market.set_hierarchy({"roots": [{"name": "Rates", "node": node}]})
+        >>> market.hierarchy["roots"][0]["node"]["tags"]
+        {'currency': 'USD'}
         """
         ...
 

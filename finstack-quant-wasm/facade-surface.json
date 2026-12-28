@@ -1614,11 +1614,12 @@
       "isEmpty",
       "len",
       "prices",
+      "setHierarchy",
       "stats",
       "toJson",
       "withPublishedFixings"
     ],
-    "getters": ["fx"]
+    "getters": ["fx", "hierarchy"]
   },
   "core.ConvertedMoney": {
     "kind": "class",

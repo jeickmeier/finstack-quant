@@ -6,7 +6,7 @@
 
 import type * as wasm from './pkg/finstack_quant_wasm.js';
 import type * as generated from './types/generated/index.js';
-import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
+import type { CashFlowBuilder, CashFlowSchedule, CreditIndexData, CsaSpec, DiscountCurve, FinstackConfig, FxMatrix, HazardCurve, HullWhiteParams, ImProfile, InflationIndex, MarketContext, MarketContextCurve, MarketDataHierarchy, Money, MoneyValue, MvaResult, OvernightProjection, PathDataset, ScalarTimeSeries, ScheduleBuilder, SchemaIndex, SchemaProfile, SchemaValidationFailure, start } from './pkg/finstack_quant_wasm.js';
 
 export { default } from './pkg/finstack_quant_wasm.js';
 export type * from './pkg/finstack_quant_wasm.js';
@@ -286,6 +286,39 @@ declare module './pkg/finstack_quant_wasm.js' {
      * @param series - Series to store; one with the same id is replaced.
      */
     insertSeries(series: ScalarTimeSeries): this;
+    /**
+     * Attach a tagged tree of market data, so scenarios can select by tag
+     * (Rust `MarketContext::set_hierarchy`).
+     *
+     * A scenario operation with a hierarchy target finds its curves, surfaces
+     * or prices in this tree instead of naming them, for example every curve
+     * tagged `currency = "USD"`. The market data itself does not change, and
+     * inserting or replacing a curve later keeps the tags.
+     *
+     * @param hierarchy - `{ roots: [{ name, node }] }`, replacing any hierarchy already attached. Each node may hold `tags` (names and text values, matched exactly), `children` (further `{ name, node }` entries) and `targets` (`{ kind, id }` with a `kind` such as `"discount_curve"`, `"forward_curve"`, `"hazard_curve"` or `"vol_surface"`). Target ids are not checked against this market here; a scenario that selects an absent id fails when applied.
+     * @returns This context, updated in place, so calls can be chained.
+     * @throws `TypeError` (kind `invalid_type`) if `hierarchy` is neither a plain object nor a JSON string; `FinstackError` (kind `validation`) if the tree has an unknown key or target `kind`, a blank node name or one containing `/`, a repeated sibling name, a blank tag name, or a target listed more than once. The context is unchanged on error.
+     * @example
+     * ```typescript
+     * import init, { core } from "finstack-quant-wasm";
+     * await init();
+     * const market = new core.MarketContext();
+     * market.insert(core.DiscountCurve.flat("USD-OIS", "2025-01-02", 0.04, "act_365f"));
+     * market.setHierarchy({
+     *   roots: [
+     *     {
+     *       name: "Rates",
+     *       node: {
+     *         tags: { currency: "USD" },
+     *         targets: [{ kind: "discount_curve", id: "USD-OIS" }],
+     *       },
+     *     },
+     *   ],
+     * });
+     * console.log(market.hierarchy?.roots[0].node.tags); // { currency: "USD" }
+     * ```
+     */
+    setHierarchy(hierarchy: MarketDataHierarchy | string): this;
   }
   /** Members the facade adds to `ScheduleBuilder` (exports/core.js). */
   interface ScheduleBuilder {

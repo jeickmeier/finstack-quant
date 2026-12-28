@@ -132,6 +132,7 @@ chain(wasm.MarketContext, [
   'insertSeries',
   'insertFixing',
   'insertInflationIndex',
+  'setHierarchy',
 ]);
 chain(wasm.ScheduleBuilder, [
   'frequency',

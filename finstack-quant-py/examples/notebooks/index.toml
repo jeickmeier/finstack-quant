@@ -216,6 +216,7 @@ notebooks = [
   "06_scenarios/scenarios_and_stress_testing",
   "06_scenarios/rate_scenarios",
   "06_scenarios/credit_scenarios",
+  "06_scenarios/tagged_curve_scenarios",
   "06_scenarios/composite_stress_tests",
   "06_scenarios/scenario_impact_analysis",
   "06_scenarios/historical_stress",
