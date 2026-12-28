@@ -5,10 +5,10 @@
 //! in place to preserve determinism and metadata such as identifiers and base
 //! dates.
 
-use crate::engine::ScenarioEffect;
-use crate::engine::{ExecutionContext, HazardApplyEnv};
+use super::effect::ScenarioEffect;
+use crate::context::ExecutionContext;
 use crate::error::{Error, Result};
-use crate::spec::{CurveKind, TenorMatchMode};
+use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
@@ -17,10 +17,21 @@ use finstack_quant_core::market_data::bumps::{
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
 use finstack_quant_core::market_data::term_structures::{HazardCurve, PriceCurve};
+use finstack_quant_core::math::units::checked_scale_pct;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::recalibration::{
-    HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
+    HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump, RecalibrationProvider,
 };
+use indexmap::IndexMap;
+use std::sync::Arc;
+
+/// Read-only ParCDS delivery settings threaded through effect generation.
+pub(crate) struct HazardApplyEnv<'a> {
+    /// Quote-recalibration service shared by this immutable scenario batch.
+    pub provider: &'a dyn RecalibrationProvider,
+    /// Dependency snapshots against which each current hazard recipe was calibrated.
+    pub source_markets: Option<&'a IndexMap<CurveId, Arc<MarketContext>>>,
+}
 
 /// Shared market snapshot for curve-effect generation without a mutable context.
 pub(crate) struct CurveApplyCtx<'a> {
@@ -321,25 +332,6 @@ fn rebuild_price_levels(base: &PriceCurve, levels: Vec<f64>) -> Result<PriceCurv
     Ok(base.rebuild_with_knots(base.knots().iter().copied().zip(levels))?)
 }
 
-fn checked_commodity_level(price: f64, pct: f64) -> Result<f64> {
-    let fraction = pct / 100.0;
-    let multiplier = (100.0 + pct) / 100.0;
-    let result = if fraction.abs() < 0.5 {
-        price.mul_add(fraction, price)
-    } else {
-        price * multiplier
-    };
-    if !result.is_finite()
-        || (fraction == 0.0 && pct != 0.0)
-        || (result == 0.0 && price != 0.0 && multiplier != 0.0)
-    {
-        return Err(Error::Validation(format!(
-            "Commodity price {price} cannot be represented after a {pct}% shock"
-        )));
-    }
-    Ok(result)
-}
-
 /// Resolve the discount curve a par-CDS bump re-bootstraps the hazard curve against.
 ///
 /// The id must be supplied on the operation; no curve is inferred from a
@@ -359,6 +351,47 @@ pub(crate) fn resolve_discount_curve_id(
         .get_discount(explicit.as_str())
         .map_err(|e| map_curve_lookup_err(explicit.as_str(), e))?;
     Ok(explicit.clone())
+}
+
+/// Hazard curve and explicit discount curve of a par-CDS curve shock.
+///
+/// `None` for every other operation.
+pub(crate) fn par_cds_ids(op: &OperationSpec) -> Option<(&CurveId, Option<&CurveId>)> {
+    match op {
+        OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::ParCDS,
+            curve_id,
+            discount_curve_id,
+            ..
+        }
+        | OperationSpec::CurveNodeBp {
+            curve_kind: CurveKind::ParCDS,
+            curve_id,
+            discount_curve_id,
+            ..
+        } => Some((curve_id, discount_curve_id.as_ref())),
+        _ => None,
+    }
+}
+
+/// Hazard curves the par-CDS shocks in `ops` rebuild, each with the discount
+/// curve it re-bootstraps against, in first-use order.
+pub(crate) fn par_cds_hazard_rolls(
+    ops: &[OperationSpec],
+    market: &MarketContext,
+) -> Result<Vec<(CurveId, CurveId)>> {
+    let mut hazard_rolls = Vec::new();
+    for op in ops {
+        let Some((curve_id, discount_curve_id)) = par_cds_ids(op) else {
+            continue;
+        };
+        if hazard_rolls.iter().any(|(id, _)| id == curve_id) {
+            continue;
+        }
+        let discount_id = resolve_discount_curve_id(market, discount_curve_id, curve_id)?;
+        hazard_rolls.push((curve_id.clone(), discount_id));
+    }
+    Ok(hazard_rolls)
 }
 
 fn par_cds_effects(
@@ -607,7 +640,11 @@ pub(crate) fn commodity_curve_node_pct_effects(
         let price = prices
             .get_mut(idx)
             .ok_or_else(|| Error::Internal(format!("curve knot index {idx} out of bounds")))?;
-        *price = checked_commodity_level(*price, pct)?;
+        *price = checked_scale_pct(*price, pct).map_err(|_| {
+            Error::Validation(format!(
+                "Commodity price {price} cannot be represented after a {pct}% shock"
+            ))
+        })?;
     }
     let new_curve = rebuild_price_levels(&base_curve, prices)?;
 

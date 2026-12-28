@@ -1,6 +1,6 @@
 //! Convert scenario detachment coordinates to the core curve's percentage units.
 
-use crate::engine::ScenarioEffect;
+use super::effect::ScenarioEffect;
 use crate::error::Result;
 use finstack_quant_core::market_data::bumps::MarketBump;
 use finstack_quant_core::types::{CurveId, TrancheStrike};

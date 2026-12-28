@@ -51,20 +51,6 @@ from finstack_quant.models.credit.scoring import CreditScoreReport as _host_Cred
 from finstack_quant.models.credit.scoring import OhlsonOScoreInput as _host_OhlsonOScoreInput
 from finstack_quant.models.credit.scoring import ScoringResult as _host_ScoringResult
 from finstack_quant.models.credit.scoring import ZmijewskiInput as _host_ZmijewskiInput
-from finstack_quant.models.factor.credit import LevelsAtDate as _host_LevelsAtDate
-from finstack_quant.models.factor.credit import PeriodDecomposition as _host_PeriodDecomposition
-from finstack_quant.models.factor.risk import PositionBudgetEntry as _host_PositionBudgetEntry
-from finstack_quant.models.factor.risk import PositionEsContribution as _host_PositionEsContribution
-from finstack_quant.models.factor.risk import PositionRiskBudget as _host_PositionRiskBudget
-from finstack_quant.models.factor.risk import PositionRiskDecomposition as _host_PositionRiskDecomposition
-from finstack_quant.models.factor.risk import PositionRiskReport as _host_PositionRiskReport
-from finstack_quant.models.factor.risk import PositionRiskRequest as _host_PositionRiskRequest
-from finstack_quant.models.factor.risk import PositionRiskSource as _host_PositionRiskSource
-from finstack_quant.models.factor.risk import PositionVarContribution as _host_PositionVarContribution
-from finstack_quant.models.factor.risk import RiskBudgetResult as _host_RiskBudgetResult
-from finstack_quant.models.factor.risk import StressAttribution as _host_StressAttribution
-from finstack_quant.models.factor.risk import StressPositionEntry as _host_StressPositionEntry
-from finstack_quant.models.factor.risk import TailScenarioBreakdown as _host_TailScenarioBreakdown
 from finstack_quant.models.liquidity import AlmgrenChrissModel as _host_AlmgrenChrissModel
 from finstack_quant.models.liquidity import ExecutionTrajectory as _host_ExecutionTrajectory
 from finstack_quant.models.liquidity import ImpactEstimate as _host_ImpactEstimate
@@ -93,18 +79,10 @@ from finstack_quant.models.volatility import SabrCalibrationOutcome as _host_Sab
 from typing import TypeAlias
 
 from finstack_quant._wire._common import (
-    AdderVolSource as AdderVolSource,
     AmortizationSpec as AmortizationSpec,
     AssetDynamics as AssetDynamics,
-    AttributeFilter as AttributeFilter,
     AveragingMethod as AveragingMethod,
     BaseVolatility as BaseVolatility,
-    BetaShrinkage as BetaShrinkage,
-    BetaSource as BetaSource,
-    BucketSizeThresholds as BucketSizeThresholds,
-    BucketWeighting as BucketWeighting,
-    BumpSizeConfig as BumpSizeConfig,
-    BumpUnits as BumpUnits,
     BusinessDayConvention as BusinessDayConvention,
     CFKind as CFKind,
     CaptureRequest as CaptureRequest,
@@ -119,31 +97,16 @@ from finstack_quant._wire._common import (
     CirParams as CirParams,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     CopulaSpec as CopulaSpec,
-    CorrelationRepairConfig as CorrelationRepairConfig,
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
     CouponType as CouponType,
-    CovarianceCalibrationDiagnostics as CovarianceCalibrationDiagnostics,
-    CovarianceStrategy as CovarianceStrategy,
-    CreditCalibrationConfig as CreditCalibrationConfig,
-    CreditCalibrationDiagnostics as CreditCalibrationDiagnostics,
-    CreditCalibrationInputs as CreditCalibrationInputs,
-    CreditFactorModel as CreditFactorModel,
-    CreditFactorModelSchema as CreditFactorModelSchema,
-    CreditHierarchicalConfig as CreditHierarchicalConfig,
-    CreditHierarchySpec as CreditHierarchySpec,
-    CreditModelSource as CreditModelSource,
     CreditStateVariable as CreditStateVariable,
     Currency as Currency,
-    CurveType as CurveType,
-    DateRange as DateRange,
     DateWire as DateWire,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
     DecimalWire as DecimalWire,
     DefaultModelSpec as DefaultModelSpec,
-    DependencyFilter as DependencyFilter,
-    DependencyType as DependencyType,
     DistributionSummary as DistributionSummary,
     Dividend as Dividend,
     DownturnLgd as DownturnLgd,
@@ -153,72 +116,36 @@ from finstack_quant._wire._common import (
     EndogenousHazardSpec as EndogenousHazardSpec,
     EquityComparison as EquityComparison,
     ExerciseStyle as ExerciseStyle,
-    FactorContribution as FactorContribution,
-    FactorCorrelationMatrix as FactorCorrelationMatrix,
-    FactorCovarianceMatrix as FactorCovarianceMatrix,
-    FactorDefinition as FactorDefinition,
     FactorDescriptor as FactorDescriptor,
-    FactorHistories as FactorHistories,
-    FactorModelConfig as FactorModelConfig,
-    FactorNode as FactorNode,
-    FactorType as FactorType,
     FbmSpec as FbmSpec,
-    FitQuality as FitQuality,
     FloatingCouponSpec as FloatingCouponSpec,
     FloatingLegCompounding as FloatingLegCompounding,
     FloatingRateSpec as FloatingRateSpec,
-    FoldUpRecord as FoldUpRecord,
     ForwardVarianceCurve as ForwardVarianceCurve,
     GbmParams as GbmParams,
-    GenericFactorSeries as GenericFactorSeries,
-    GenericFactorSpec as GenericFactorSpec,
-    HierarchicalConfig as HierarchicalConfig,
-    HierarchyDimension as HierarchyDimension,
-    HistoryPanel as HistoryPanel,
     HullWhite1FParams as HullWhite1FParams,
     HullWhiteCalibrationParams as HullWhiteCalibrationParams,
     HurstExponent as HurstExponent,
     Id as Id,
     Interpolation as Interpolation,
-    IssuerBetaMode as IssuerBetaMode,
-    IssuerBetaOverride as IssuerBetaOverride,
-    IssuerBetaPolicy as IssuerBetaPolicy,
-    IssuerBetaRow as IssuerBetaRow,
-    IssuerBetas as IssuerBetas,
-    IssuerProxy as IssuerProxy,
-    IssuerTagPanel as IssuerTagPanel,
-    IssuerTags as IssuerTags,
-    LevelAnchor as LevelAnchor,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
-    LevelsAtAnchor as LevelsAtAnchor,
     LeverageHazardMap as LeverageHazardMap,
-    LoadingDecision as LoadingDecision,
     LocalVolGridKind as LocalVolGridKind,
     LocalVolSurface as LocalVolSurface,
-    MappingRule as MappingRule,
-    MarketDependency as MarketDependency,
-    MarketMapping as MarketMapping,
-    MatchingConfig as MatchingConfig,
     MertonBarrierType as MertonBarrierType,
     MertonModel as MertonModel,
     Money as Money,
     MoneyEstimate as MoneyEstimate,
-    NonFiniteF64Wire as NonFiniteF64Wire,
-    NonFiniteSentinel as NonFiniteSentinel,
     NonNegativeF64Wire as NonNegativeF64Wire,
     Notional as Notional,
     OptionType as OptionType,
     OvernightCoupon as OvernightCoupon,
     OvernightIndexConstraintApplication as OvernightIndexConstraintApplication,
-    PanelFrequency as PanelFrequency,
-    PanelSpace as PanelSpace,
     PathDataset as PathDataset,
     PathMode as PathMode,
     PathRequest as PathRequest,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PoolGranularity as PoolGranularity,
-    PositionFactorContribution as PositionFactorContribution,
-    PositionResidualContribution as PositionResidualContribution,
     PrepaymentModelSpec as PrepaymentModelSpec,
     PricingCapture as PricingCapture,
     PricingEvent as PricingEvent,
@@ -227,10 +154,6 @@ from finstack_quant._wire._common import (
     RecoveryAllocation as RecoveryAllocation,
     RecoverySpec as RecoverySpec,
     RecoveryWaterfallResult as RecoveryWaterfallResult,
-    ResidualContributionSource as ResidualContributionSource,
-    ResidualUnavailable as ResidualUnavailable,
-    RiskDecomposition as RiskDecomposition,
-    RiskMeasure as RiskMeasure,
     RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RunMetadata as RunMetadata,
@@ -256,12 +179,6 @@ from finstack_quant._wire._common import (
     TreeEdge as TreeEdge,
     TreeNode as TreeNode,
     TreeWindow as TreeWindow,
-    UnmatchedPolicy as UnmatchedPolicy,
-    UnmodelledReason as UnmodelledReason,
-    UnmodelledRisk as UnmodelledRisk,
-    VolModel as VolModel,
-    VolModelChoice as VolModelChoice,
-    VolState as VolState,
 )
 
 from typing import Literal, NotRequired, TypedDict
@@ -669,11 +586,6 @@ CreditState: TypeAlias = _host_CreditState | CreditStateFeature | CreditStateEqu
 Observable credit state at a point in time.
 """
 
-DecompositionMethod: TypeAlias = Literal["parametric", "historical"]
-"""
-Method used for position-level VaR/ES decomposition.
-"""
-
 class DeltaHedgeRowDict(TypedDict):
     """
     One date of a [`DeltaHedgeLedger`].
@@ -954,11 +866,6 @@ class ExerciseBoundaryPointDict(TypedDict):
     Model years from inception.
     """
 
-FactorModelConfigSchema: TypeAlias = Literal["finstack_quant.factor_model_config/1"]
-"""
-Exact schema marker accepted by [`FactorModelConfigEnvelope`].
-"""
-
 Factor: TypeAlias = int
 
 Residual: TypeAlias = int
@@ -1226,59 +1133,6 @@ LatentFactorSpec: TypeAlias = (
 """
 Factor model specification for configuration and serialization.
 """
-
-class LevelValuesAtDate(TypedDict):
-    """
-    Per-level bucket values produced by a single decomposition.
-
-    The `values` map is keyed by the dotted bucket path (e.g. `"IG.EU.FIN"`),
-    matching the convention used elsewhere in the credit hierarchy artifact.
-    """
-
-    dimension: HierarchyDimension
-    """
-    Dimension identifier for this level, copied from the hierarchy spec.
-    """
-    level_index: int
-    """
-    Zero-based index of this level inside [`crate::credit::hierarchy::CreditHierarchySpec::levels`].
-    """
-    values: dict[str, float]
-    """
-    Bucket → mean residual at this level, computed across all issuers
-    in the input spread set whose tags placed them in that bucket.
-    """
-
-class LevelValuesDelta(TypedDict):
-    """
-    Per-level bucket-value deltas produced by [`decompose_period`].
-    """
-
-    changed_membership: list[str]
-    """
-    Continuing buckets with a change in contributing issuers.
-    """
-    deltas: dict[str, float]
-    """
-    Bucket → `(to.values[bucket] - from.values[bucket])`. Only buckets
-    present in **both** snapshots are included.
-    """
-    dimension: HierarchyDimension
-    """
-    Dimension for this level.
-    """
-    entered_buckets: list[str]
-    """
-    Buckets present only at the end of the period.
-    """
-    exited_buckets: list[str]
-    """
-    Buckets present only at the start of the period.
-    """
-    level_index: int
-    """
-    Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].
-    """
 
 class LeverageImpactDict(TypedDict):
     """
@@ -2198,19 +2052,6 @@ class PdCycleParams(TypedDict):
     - z > 0 corresponds to benign conditions (PiT < TtC).
     """
 
-PeriodDecompositionDict = TypedDict(
-    "PeriodDecompositionDict",
-    {
-        "by_level": list[LevelValuesDelta],
-        "d_adder": dict[str, float],
-        "d_generic": float,
-        "entered_issuers": list[Id],
-        "exited_issuers": list[Id],
-        "from": DateWire,
-        "to": DateWire,
-    },
-)
-
 class PortfolioLossConfigDict(TypedDict):
     """
     Portfolio credit-loss simulation settings.
@@ -2263,208 +2104,6 @@ class PortfolioLossResultDict(TypedDict):
     var: float
     """
     Loss-positive nearest-rank VaR at the configured confidence.
-    """
-
-class PositionBudgetEntryDict(TypedDict):
-    """
-    Budget comparison for a single position.
-    """
-
-    actual_component_var: float
-    """
-    Actual component VaR from the decomposition, signed as reported by
-    the engine (loss convention: negative for risk consumers when the
-    portfolio VaR is negative).
-    """
-    breach: bool
-    """
-    Whether utilization strictly exceeds the threshold used to evaluate
-    this budget. A position can be over target without breaching.
-    """
-    excess: float
-    """
-    Over/under-budget amount on the consuming side: consuming component
-    VaR minus the target level. Negative when under budget, and always
-    negative for diversifiers.
-    """
-    position_id: str
-    """
-    Position identifier.
-    """
-    target_component_var: float
-    """
-    Target component VaR level: target fraction times |portfolio VaR|.
-    """
-    utilization: NonFiniteF64Wire
-    """
-    Utilization ratio: consuming-side component VaR over the target level.
-
-    The component is measured on the consuming side (positive when it has
-    the same sign as portfolio VaR). Values > 1.0 indicate the position
-    uses more risk than budgeted; values in (0, 1) indicate unused
-    budget; **negative values indicate a diversifier** whose component
-    VaR offsets portfolio risk — a diversifier can never breach.
-    `±inf` marks a non-zero component against a zero target.
-    """
-
-class PositionEsContributionDict(TypedDict):
-    """
-    Expected Shortfall decomposition result for a single portfolio position.
-    """
-
-    component_es: float
-    """
-    Component ES: position's contribution to portfolio Expected Shortfall.
-
-    Parametric: analytical formula using truncated normal moments.
-    ```text
-    CES_i = -w_i * (Sigma * w)_i / sigma_p * phi(z_alpha) / (1 - alpha)
-    ```
-
-    Historical: probability-weighted position P&L over the exact loss-tail
-    mass. Boundary ties share their tail weight equally.
-    ```text
-    CES_i = E[L_i | L_portfolio > VaR_portfolio]
-    ```
-    """
-    marginal_es: NotRequired[float | None]
-    """
-    Marginal ES: per-unit sensitivity of portfolio ES to this position.
-
-    `None` when the engine cannot produce a true gradient (e.g.
-    historical mode without finite-difference repricing).
-    """
-    position_id: str
-    """
-    Position identifier.
-    """
-    relative_es: NotRequired[float | None]
-    """
-    Component ES as a fraction of total portfolio ES, or `None` when
-    `portfolio_es` is zero.
-    """
-
-class PositionRiskBudgetDict(TypedDict):
-    """
-    Target shares of portfolio VaR checked against the decomposition.
-    """
-
-    targets: list[float]
-    """
-    Target fraction of portfolio VaR per position, in `[0, 1]` and summing
-    to ~1.0, in position order.
-    """
-    utilization_threshold: float
-    """
-    Explicit positive actual-to-target ratio above which a breach is flagged.
-    """
-
-PositionId: TypeAlias = str
-
-class PositionRiskSourceParametric(TypedDict):
-    """
-    Euler allocation under normal returns.
-    """
-
-    compute_incremental: NotRequired[bool]
-    """
-    Also compute leave-one-out incremental VaR (one repricing per
-    position); omitted is `false`.
-    """
-    covariance: list[list[float]]
-    """
-    Position-return covariance: `n x n` rows in position order,
-    symmetric positive semidefinite.
-    """
-    kind: Literal["parametric"]
-    weights: list[float]
-    """
-    Position weights or exposures in portfolio currency, one per
-    position id.
-    """
-
-class PositionRiskSourceHistorical(TypedDict):
-    """
-    Historical simulation over scenario P&L; also yields the tail stress
-    attribution.
-    """
-
-    kind: Literal["historical"]
-    pnls: list[list[float]]
-    """
-    Position-major scenario P&L: one row per position, one column per
-    scenario, losses negative.
-    """
-    scenario_ids: NotRequired[list[str] | None]
-    """
-    Optional label for each scenario column, such as its date, in the
-    column order of `pnls`. Carried onto the tail scenarios of the
-    stress attribution; omitted leaves them unlabeled.
-    """
-
-PositionRiskSource: TypeAlias = _host_PositionRiskSource | PositionRiskSourceParametric | PositionRiskSourceHistorical
-"""
-Where a position VaR/ES decomposition comes from.
-"""
-
-class PositionVarContributionDict(TypedDict):
-    """
-    Risk decomposition result for a single portfolio position.
-
-    All monetary fields are in the same units as the portfolio VaR
-    (typically the portfolio's base currency).
-    """
-
-    component_var: float
-    """
-    Component VaR: position's Euler-allocated share of portfolio VaR.
-
-    Sum of all component VaRs equals total portfolio VaR (exact under
-    the parametric normal assumption; approximate for historical).
-
-    Formula (parametric, loss-signed):
-    ```text
-    CVaR_i = -w_i * (Sigma * w)_i / sigma_p * z_alpha
-    ```
-    """
-    incremental_var: NotRequired[float | None]
-    """
-    Incremental VaR: change in portfolio VaR from removing this position.
-
-    ```text
-    IVaR_i = VaR(portfolio) - VaR(portfolio \\ {i})
-    ```
-
-    Requires full repricing for each position removal. `None` if
-    incremental VaR was not requested (it is expensive).
-    """
-    marginal_var: NotRequired[float | None]
-    """
-    Marginal VaR: per-unit sensitivity of portfolio VaR to this position.
-
-    Formula (parametric, loss-signed):
-    ```text
-    MVaR_i = -(Sigma * w)_i / sigma_p * z_alpha
-    ```
-
-    Used as gradient input for mean-variance optimization and
-    risk-budgeting rebalancing.
-
-    `None` when the engine cannot produce a true gradient (e.g.
-    historical mode without finite-difference repricing); callers that
-    need a marginal must choose a fallback or skip rebalancing.
-    """
-    position_id: str
-    """
-    Position identifier.
-    """
-    relative_var: NotRequired[float | None]
-    """
-    Component VaR as a fraction of total portfolio VaR, or `None` when
-    `portfolio_var` is zero.
-
-    `relative_var = component_var / portfolio_var`. Sums to 1.0 when defined.
-    A negative value indicates the position is a diversifier.
     """
 
 class RatingFactorTableDict(TypedDict):
@@ -2532,35 +2171,6 @@ class RecoveryClaimDict(TypedDict):
     seniority: str
     """
     Caller-defined seniority label used for reporting.
-    """
-
-class RiskBudgetResultDict(TypedDict):
-    """
-    Result of comparing actual risk decomposition against a risk budget.
-
-    Utilization is measured on the *consuming* side: a position's component
-    VaR is positive utilization when it carries the same sign as the portfolio
-    VaR (it consumes risk) and negative utilization when it offsets portfolio
-    risk (a diversifier / hedge). Diversifiers can never breach the budget and
-    never contribute to [`Self::total_overbudget`].
-    """
-
-    has_breach: bool
-    """
-    Whether any position exceeds its utilization threshold.
-    """
-    positions: list[PositionBudgetEntry]
-    """
-    Per-position budget comparison in source order, with unique nonblank IDs.
-    """
-    total_overbudget: float
-    """
-    Total over-budget amount: sum of positive consuming-side exceedances.
-    """
-    utilization_threshold: float
-    """
-    Utilization ratio above which a position breaches, as supplied to the
-    evaluation (`1.10` flags component VaR more than 10% above target).
     """
 
 class RoughBergomiParams(TypedDict):
@@ -2760,28 +2370,6 @@ Recovery rates vary significantly by position in the capital structure.
 These classes align with rating agency (Moody's, S&P) reporting categories.
 """
 
-class SensitivityMatrixJson(TypedDict):
-    """
-    Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
-    """
-
-    base_currency: Currency
-    """
-    Reporting currency of every monetary sensitivity.
-    """
-    data: list[list[float]]
-    """
-    Sensitivities as nested rows, `data[position][factor]`.
-    """
-    factor_ids: list[Id]
-    """
-    Ordered factor identifiers, one per column of `data`.
-    """
-    position_ids: list[str]
-    """
-    Ordered position identifiers, one per row of `data`.
-    """
-
 class SimulatedPathsDict(TypedDict):
     """
     Results from Monte Carlo path simulation.
@@ -2791,32 +2379,6 @@ class SimulatedPathsDict(TypedDict):
     num_paths: int
     num_steps: int
     times: list[float]
-
-class SnapshotIssuer(TypedDict):
-    """
-    Frozen issuer metadata needed to identify each level's contributors.
-    """
-
-    betas: IssuerBetas
-    """
-    Applied generic and per-level loadings.
-    """
-    folded: list[bool]
-    """
-    Structural exclusions in model order, independent of estimated zeros.
-    """
-    proxy_source: NotRequired[str | None]
-    """
-    Authorization source for an issuer outside the calibrated universe.
-    """
-    spread_duration: NotRequired[float | None]
-    """
-    Sourced spread duration in years for DTS weighting.
-    """
-    tags: IssuerTags
-    """
-    Model or explicitly authorized taxonomy.
-    """
 
 class SpreadVolatilityRelative(TypedDict):
     """
@@ -2838,64 +2400,6 @@ SpreadVolatility: TypeAlias = SpreadVolatilityRelative | SpreadVolatilityAbsolut
 """
 Observed standard deviation of the **full** spread, including its scale.
 """
-
-class StressPositionEntryDict(TypedDict):
-    """
-    Single position's contribution to tail stress.
-    """
-
-    avg_tail_pnl: float
-    """
-    Average P&L contribution in tail scenarios, weighted by tail mass
-    (boundary ties at a fractional weight), so it equals the position's
-    historical expected-shortfall contribution.
-    """
-    position_id: str
-    """
-    Position identifier.
-    """
-    tail_loss_share: float
-    """
-    Fraction of total portfolio tail loss attributable to this position.
-    """
-    worst_scenario_pnl: float
-    """
-    Worst single-scenario P&L for this position.
-    """
-
-class TailScenarioBreakdownDict(TypedDict):
-    """
-    Breakdown of a single tail scenario.
-    """
-
-    portfolio_pnl: float
-    """
-    Total portfolio P&L for this scenario.
-    """
-    position_ids: NotRequired[list[str] | None]
-    """
-    Optional position order aligned with the per-position P&L. Standalone
-    breakdowns preserve it when it was supplied or attached by the parent.
-    """
-    position_pnls: list[float]
-    """
-    Per-position P&L contributions, index-aligned to
-    [`StressAttribution::position_ids`]. Entry `i` is the P&L for
-    `StressAttribution::position_ids[i]`.
-    """
-    scenario_id: NotRequired[str | None]
-    """
-    Label of the scenario in the original history (for example its date),
-    when the historical source carried scenario labels.
-    """
-    scenario_index: int
-    """
-    Scenario index in the original history.
-    """
-    weight: float
-    """
-    Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
-    """
 
 class TimeGridSpecUniform(TypedDict):
     """
@@ -3517,20 +3021,6 @@ class ExchangeOfferAnalysisDict(TypedDict):
     Uncapped tender PV per unit of old par, absent without old par.
     """
 
-class FactorModelConfigEnvelope(TypedDict):
-    """
-    Versioned factor-model configuration with typed factors, covariance, matching, pricing, and risk settings.
-    """
-
-    config: FactorModelConfig
-    """
-    Bare configuration used by in-process analysis APIs.
-    """
-    schema: FactorModelConfigSchema
-    """
-    Exact factor-model configuration contract marker.
-    """
-
 class FiniteDiffEstimateDict(TypedDict):
     """
     Paired finite-difference sensitivity, Student-t interval, actual stencil and work counts.
@@ -3678,37 +3168,6 @@ class HestonMcSettings(TypedDict):
     time_grid: TimeGridSpec
     """
     Uniform or explicit year fractions starting at zero and ending at contract expiry.
-    """
-
-class LevelsAtDateDict(TypedDict):
-    """
-    Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.
-    """
-
-    adder: dict[str, float]
-    """
-    Per-issuer residual after peeling generic + every level.
-    """
-    basis: str
-    """
-    Content identity of the frozen credit model.
-    """
-    by_level: list[LevelValuesAtDate]
-    """
-    Per-level bucket values, in hierarchy spec order.
-    """
-    date: DateWire
-    """
-    Date the spreads were observed.
-    """
-    generic: float
-    """
-    Generic (PC) factor value at `date`. Equal to the input
-    `observed_generic` and propagated unchanged.
-    """
-    issuers: dict[str, SnapshotIssuer]
-    """
-    Resolved assignments of observed issuers, including admitted proxies.
     """
 
 class LiquidityProfileDict(TypedDict):
@@ -3952,101 +3411,6 @@ class PathSimulationSpec(TypedDict):
     Simulation dates.
     """
 
-class PositionRiskDecompositionDict(TypedDict):
-    """
-    Complete position-level risk decomposition of a portfolio.
-    """
-
-    confidence: float
-    """
-    Confidence level used for both VaR and ES.
-    """
-    es_contributions: list[PositionEsContribution]
-    """
-    Per-position ES decomposition.
-    """
-    euler_residual: NotRequired[float | None]
-    """
-    Residual from Euler decomposition (should be near zero).
-
-    `residual = portfolio_var - sum(component_var_i)`.
-    Only meaningful for the parametric engine, where a non-zero residual
-    signals a numerical issue (ill-conditioned covariance, floating-point
-    accumulation error).
-
-    `None` in historical mode: the Tasche scaling used there makes the
-    residual algebraically zero by construction, so it carries no
-    diagnostic information.
-    """
-    method: DecompositionMethod
-    """
-    Method used for decomposition.
-    """
-    n_positions: int
-    """
-    Number of positions in the portfolio.
-    """
-    portfolio_es: float
-    """
-    Total portfolio Expected Shortfall (loss-clipped at zero for historical tails).
-
-    Same loss convention as [`Self::portfolio_var`]; ES lies at or
-    beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
-    """
-    portfolio_var: float
-    """
-    Total portfolio VaR (loss-clipped at zero for historical tails).
-
-    Loss convention (workspace-wide): VaR follows the P&L sign, so
-    losses are reported as **negative** numbers, matching the
-    factor-level engines and `analytics::value_at_risk`.
-    """
-    raw_portfolio_es: float
-    """
-    Unclipped signed tail mean ES P&L before loss clamping (`min(raw, 0)`).
-
-    Equals [`Self::portfolio_es`] in parametric mode. Preserves positive
-    signed gain tails in historical mode when [`Self::portfolio_es`] is `0.0`.
-    """
-    raw_portfolio_var: float
-    """
-    Unclipped signed boundary VaR P&L before loss clamping (`min(raw, 0)`).
-
-    Equals [`Self::portfolio_var`] in parametric mode. Preserves positive
-    signed gain tails in historical mode when [`Self::portfolio_var`] is `0.0`.
-    """
-    tail_mass: NotRequired[float | None]
-    """
-    Empirical tail mass `(1 - confidence) * n_scenarios` in observation
-    equivalents (`None` in parametric mode).
-    """
-    var_contributions: list[PositionVarContribution]
-    """
-    Per-position VaR decomposition.
-    """
-
-class PositionRiskRequestDict(TypedDict):
-    """
-    One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.
-    """
-
-    budget: NotRequired[PositionRiskBudget | None]
-    """
-    Risk budget to evaluate against the decomposition; omitted skips it.
-    """
-    confidence: float
-    """
-    Required tail confidence as a decimal strictly inside `(0.5, 1)`.
-    """
-    position_ids: list[PositionId]
-    """
-    Unique nonblank position identifiers in the order of the source's rows.
-    """
-    source: PositionRiskSource
-    """
-    Parametric covariance or historical scenario P&L.
-    """
-
 class RatingPathDict(TypedDict):
     """
     A simulated rating trajectory: sequence of (time, state_index) pairs.
@@ -4124,55 +3488,6 @@ class SeniorityCalibration(TypedDict):
     Source label (e.g., "Moody's 1982-2023").
     """
 
-class StressAttributionDict(TypedDict):
-    """
-    Per-position attribution of portfolio losses in tail scenarios.
-
-    For each scenario that breaches the VaR threshold, reports which
-    positions contributed the most to the portfolio loss.
-    """
-
-    n_tail_scenarios: int
-    """
-    Number of tail scenarios analyzed: every scenario carrying tail
-    weight. The tail holds exactly `(1 − confidence)·n` of probability
-    mass, as historical expected shortfall does, so scenarios tied at the
-    boundary P&L share a fractional weight.
-    """
-    position_contributions: list[StressPositionEntry]
-    """
-    Per-position average contribution to tail losses.
-
-    Sorted by absolute contribution (largest risk driver first).
-    """
-    position_ids: list[PositionId]
-    """
-    Canonical position ordering shared by every [`tail_scenarios`] entry.
-
-    `tail_scenarios[k].position_pnls[i]` is the P&L for `position_ids[i]`.
-    Storing the id list once here (rather than re-attaching it to every tail
-    scenario) avoids duplicating it `n_tail_scenarios` times.
-
-    [`tail_scenarios`]: Self::tail_scenarios
-    """
-    tail_mass: float
-    """
-    Sum of the scenario weights, in observation equivalents.
-    """
-    tail_scenarios: list[TailScenarioBreakdown]
-    """
-    Individual tail scenario breakdowns.
-
-    Contains `n_tail_scenarios` entries, each with per-position P&L
-    index-aligned to [`position_ids`](Self::position_ids).
-    Sorted by portfolio loss (worst first).
-    """
-    var_threshold: float
-    """
-    Portfolio VaR threshold (scenarios with P&L at or below this are
-    "tail events"). Loss convention: reported as a negative number.
-    """
-
 class WorkoutLgdDict(TypedDict):
     """
     Workout-based LGD model using a collateral-first recovery waterfall.
@@ -4219,25 +3534,6 @@ class CreditScoreReportDict(TypedDict):
     result: ScoringResult
     """
     The scoring model's result.
-    """
-
-class PositionRiskReportDict(TypedDict):
-    """
-    Position VaR/ES decomposition with its optional risk budget and tail stress attribution.
-    """
-
-    budget: NotRequired[RiskBudgetResult | None]
-    """
-    Budget evaluation of the decomposition; `None` without a budget.
-    """
-    decomposition: PositionRiskDecomposition
-    """
-    Portfolio and per-position VaR/ES (losses negative).
-    """
-    stress: NotRequired[StressAttribution | None]
-    """
-    Tail stress attribution of a historical source's P&L; `None` for a
-    parametric source.
     """
 
 AlmgrenChrissModel: TypeAlias = _host_AlmgrenChrissModel | AlmgrenChrissModelDict
@@ -4294,8 +3590,6 @@ ImpactEstimate: TypeAlias = _host_ImpactEstimate | ImpactEstimateDict
 
 KyleLambdaModel: TypeAlias = _host_KyleLambdaModel | KyleLambdaModelDict
 
-LevelsAtDate: TypeAlias = _host_LevelsAtDate | LevelsAtDateDict
-
 LeverageImpact: TypeAlias = _host_LeverageImpact | LeverageImpactDict
 
 LiquidityProfile: TypeAlias = _host_LiquidityProfile | LiquidityProfileDict
@@ -4330,25 +3624,9 @@ OptionMarketParams: TypeAlias = _host_OptionMarketParams | OptionMarketParamsDic
 
 PathSummary: TypeAlias = _host_PathSummary | PathSummaryDict
 
-PeriodDecomposition: TypeAlias = _host_PeriodDecomposition | PeriodDecompositionDict
-
 PortfolioLossConfig: TypeAlias = _host_PortfolioLossConfig | PortfolioLossConfigDict
 
 PortfolioLossResult: TypeAlias = _host_PortfolioLossResult | PortfolioLossResultDict
-
-PositionBudgetEntry: TypeAlias = _host_PositionBudgetEntry | PositionBudgetEntryDict
-
-PositionEsContribution: TypeAlias = _host_PositionEsContribution | PositionEsContributionDict
-
-PositionRiskBudget: TypeAlias = _host_PositionRiskBudget | PositionRiskBudgetDict
-
-PositionRiskDecomposition: TypeAlias = _host_PositionRiskDecomposition | PositionRiskDecompositionDict
-
-PositionRiskReport: TypeAlias = _host_PositionRiskReport | PositionRiskReportDict
-
-PositionRiskRequest: TypeAlias = _host_PositionRiskRequest | PositionRiskRequestDict
-
-PositionVarContribution: TypeAlias = _host_PositionVarContribution | PositionVarContributionDict
 
 RatingFactorTable: TypeAlias = _host_RatingFactorTable | RatingFactorTableDict
 
@@ -4360,19 +3638,11 @@ RatingScale: TypeAlias = _host_RatingScale | RatingScaleDict
 
 RecoveryClaim: TypeAlias = _host_RecoveryClaim | RecoveryClaimDict
 
-RiskBudgetResult: TypeAlias = _host_RiskBudgetResult | RiskBudgetResultDict
-
 SabrCalibrationOutcome: TypeAlias = _host_SabrCalibrationOutcome | SabrCalibrationOutcomeDict
 
 ScoringResult: TypeAlias = _host_ScoringResult | ScoringResultDict
 
 SimulatedPaths: TypeAlias = _host_SimulatedPaths | SimulatedPathsDict
-
-StressAttribution: TypeAlias = _host_StressAttribution | StressAttributionDict
-
-StressPositionEntry: TypeAlias = _host_StressPositionEntry | StressPositionEntryDict
-
-TailScenarioBreakdown: TypeAlias = _host_TailScenarioBreakdown | TailScenarioBreakdownDict
 
 TradeParams: TypeAlias = _host_TradeParams | TradeParamsDict
 
@@ -4399,7 +3669,6 @@ YieldPcaView: TypeAlias = _host_YieldPcaView | YieldPcaViewDict
 ZmijewskiInput: TypeAlias = _host_ZmijewskiInput | ZmijewskiInputDict
 
 __all__ = [
-    "AdderVolSource",
     "AlmgrenChrissModel",
     "AltmanZDoublePrimeInput",
     "AltmanZPrimeInput",
@@ -4415,18 +3684,11 @@ __all__ = [
     "AsianPriceParams",
     "AsianProjection",
     "AssetDynamics",
-    "AttributeFilter",
     "AveragingMethod",
     "BaseVolatility",
     "BetaRecovery",
-    "BetaShrinkage",
-    "BetaSource",
     "BrownianParams",
     "BsGreeks",
-    "BucketSizeThresholds",
-    "BucketWeighting",
-    "BumpSizeConfig",
-    "BumpUnits",
     "BusinessDayConvention",
     "CFKind",
     "CaptureRequest",
@@ -4443,40 +3705,24 @@ __all__ = [
     "ClosedUnitIntervalF64Wire",
     "CollateralPiece",
     "CopulaSpec",
-    "CorrelationRepairConfig",
     "CorrelationStructure",
     "CorrelationWire",
     "CosConfig",
     "CouponType",
-    "CovarianceCalibrationDiagnostics",
-    "CovarianceStrategy",
-    "CreditCalibrationConfig",
-    "CreditCalibrationDiagnostics",
-    "CreditCalibrationInputs",
     "CreditConversionFactor",
     "CreditExposure",
-    "CreditFactorModel",
-    "CreditFactorModelSchema",
-    "CreditHierarchicalConfig",
-    "CreditHierarchySpec",
-    "CreditModelSource",
     "CreditScoreReport",
     "CreditScoreRequest",
     "CreditState",
     "CreditStateVariable",
     "Currency",
-    "CurveType",
-    "DateRange",
     "DateWire",
     "DayCount",
     "DayCountContextState",
     "DecimalWire",
-    "DecompositionMethod",
     "DefaultModelSpec",
     "DeltaHedgeLedger",
     "DeltaHedgeRow",
-    "DependencyFilter",
-    "DependencyType",
     "DieboldLi",
     "DistributionSummary",
     "Dividend",
@@ -4496,38 +3742,21 @@ __all__ = [
     "ExecutionTrajectory",
     "ExerciseBoundaryPoint",
     "ExerciseStyle",
-    "FactorContribution",
-    "FactorCorrelationMatrix",
-    "FactorCovarianceMatrix",
-    "FactorDefinition",
     "FactorDescriptor",
-    "FactorHistories",
-    "FactorModelConfig",
-    "FactorModelConfigEnvelope",
-    "FactorModelConfigSchema",
-    "FactorNode",
     "FactorTimeSeries",
-    "FactorType",
     "FbmSpec",
     "FiniteDiffEstimate",
     "FiniteDiffUnit",
-    "FitQuality",
     "FloatingCouponSpec",
     "FloatingLegCompounding",
     "FloatingRateSpec",
-    "FoldUpRecord",
     "ForwardGreeks",
     "ForwardVarianceCurve",
     "GbmEuropeanFdSpec",
     "GbmParams",
     "GeneratorMatrix",
-    "GenericFactorSeries",
-    "GenericFactorSpec",
     "HestonMcSettings",
     "HestonParams",
-    "HierarchicalConfig",
-    "HierarchyDimension",
-    "HistoryPanel",
     "HullWhite1FParams",
     "HullWhiteCalibrationParams",
     "HullWhiteParams",
@@ -4535,23 +3764,10 @@ __all__ = [
     "Id",
     "ImpactEstimate",
     "Interpolation",
-    "IssuerBetaMode",
-    "IssuerBetaOverride",
-    "IssuerBetaPolicy",
-    "IssuerBetaRow",
-    "IssuerBetas",
-    "IssuerProxy",
-    "IssuerTagPanel",
-    "IssuerTags",
     "IvControls",
     "KyleLambdaModel",
     "LatentFactorSpec",
-    "LevelAnchor",
     "LevelPaymentResetPolicy",
-    "LevelValuesAtDate",
-    "LevelValuesDelta",
-    "LevelsAtAnchor",
-    "LevelsAtDate",
     "LeverageHazardMap",
     "LeverageImpact",
     "LiquidationHorizon",
@@ -4561,7 +3777,6 @@ __all__ = [
     "LmeTerms",
     "LmeType",
     "LmmParams",
-    "LoadingDecision",
     "LocalVolGridKind",
     "LocalVolParams",
     "LocalVolSurface",
@@ -4569,13 +3784,9 @@ __all__ = [
     "LsmcResult",
     "LsmcSettings",
     "LvarBangiaScalar",
-    "MappingRule",
-    "MarketDependency",
-    "MarketMapping",
     "MasterScale",
     "MasterScaleGrade",
     "MasterScaleResult",
-    "MatchingConfig",
     "MertonBarrierType",
     "MertonImpliedEquity",
     "MertonModel",
@@ -4587,8 +3798,6 @@ __all__ = [
     "MoneyEstimate",
     "MonteCarloResult",
     "MultiOuParams",
-    "NonFiniteF64Wire",
-    "NonFiniteSentinel",
     "NonNegativeF64Wire",
     "Notional",
     "OhlsonOScoreInput",
@@ -4602,29 +3811,16 @@ __all__ = [
     "OptionType",
     "OvernightCoupon",
     "OvernightIndexConstraintApplication",
-    "PanelFrequency",
-    "PanelSpace",
     "PathDataset",
     "PathMode",
     "PathRequest",
     "PathSimulationSpec",
     "PathSummary",
     "PdCycleParams",
-    "PeriodDecomposition",
     "PiecewiseConstantCurve",
     "PoolGranularity",
     "PortfolioLossConfig",
     "PortfolioLossResult",
-    "PositionBudgetEntry",
-    "PositionEsContribution",
-    "PositionFactorContribution",
-    "PositionResidualContribution",
-    "PositionRiskBudget",
-    "PositionRiskDecomposition",
-    "PositionRiskReport",
-    "PositionRiskRequest",
-    "PositionRiskSource",
-    "PositionVarContribution",
     "PrepaymentModelSpec",
     "PricingCapture",
     "PricingEvent",
@@ -4638,11 +3834,6 @@ __all__ = [
     "RecoveryClaim",
     "RecoverySpec",
     "RecoveryWaterfallResult",
-    "ResidualContributionSource",
-    "ResidualUnavailable",
-    "RiskBudgetResult",
-    "RiskDecomposition",
-    "RiskMeasure",
     "RollRule",
     "RoughBergomiParams",
     "RoughHestonControls",
@@ -4659,22 +3850,17 @@ __all__ = [
     "SeedWire",
     "SeniorityCalibration",
     "SeniorityClass",
-    "SensitivityMatrixJson",
     "SeriesAuthority",
     "SettlementSource",
     "SimulatedPaths",
-    "SnapshotIssuer",
     "SobolConstruction",
     "SobolProfile",
     "SpreadVolatility",
     "StochasticDefaultSpec",
     "StochasticPrepaySpec",
     "StochasticToggle",
-    "StressAttribution",
-    "StressPositionEntry",
     "StubKind",
     "SviParams",
-    "TailScenarioBreakdown",
     "Tenor",
     "TenorUnit",
     "ThresholdDirection",
@@ -4689,13 +3875,7 @@ __all__ = [
     "TreeEdge",
     "TreeNode",
     "TreeWindow",
-    "UnmatchedPolicy",
-    "UnmodelledReason",
-    "UnmodelledRisk",
     "ViolationLocation",
-    "VolModel",
-    "VolModelChoice",
-    "VolState",
     "VolatilityConvention",
     "WorkoutCollateralType",
     "WorkoutCosts",

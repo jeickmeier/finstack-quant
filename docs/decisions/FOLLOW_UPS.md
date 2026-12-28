@@ -102,7 +102,7 @@ resolve the stated scope question explicitly.
    Still open: enforcement, tracked in the
    [credit artifact validation entry](#credit-artifact-validation), and any
    remaining guidance that still describes `schema_version` or a new schema
-   version for root additions. Preserve the stable schema path/URI and the
+   version for root additions. Preserve the stable schema URI and the
    separate final-release compatibility decision.
 
 ## Implementation and lifecycle follow-up

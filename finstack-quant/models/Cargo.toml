@@ -81,5 +81,10 @@ harness = false
 name = "mc_extended"
 harness = false
 
+[[bin]]
+name = "gen_models_schemas"
+path = "src/bin/gen_schemas.rs"
+test = false
+
 [lints]
 workspace = true

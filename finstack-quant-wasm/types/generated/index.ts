@@ -6,6 +6,7 @@ export * as core from "./core/index.js";
 export * as covenants from "./covenants/index.js";
 export * as curve_fit from "./curve_fit/index.js";
 export * as econ from "./econ/index.js";
+export * as factor from "./factor/index.js";
 export * as features from "./features/index.js";
 export * as margin from "./margin/index.js";
 export * as models from "./models/index.js";

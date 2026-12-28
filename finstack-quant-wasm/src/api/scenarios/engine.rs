@@ -6,7 +6,8 @@ use crate::utils::input::{js_opt_string, js_string, json_text, opt_json_text};
 use crate::utils::{parse_iso_date, to_js_err};
 use finstack_quant_attribution::PnlBucketShare;
 use finstack_quant_core::Error;
-use finstack_quant_scenarios::{ApplicationReport, HorizonReport, instrument_envelopes};
+use finstack_quant_scenarios::{ApplicationReport, HorizonReport};
+use finstack_quant_valuations::instruments::json_loader::instrument_envelopes;
 use wasm_bindgen::prelude::*;
 
 fn extract_instruments(

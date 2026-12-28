@@ -11,6 +11,7 @@ use crate::FxHashMap;
 use std::sync::Arc;
 
 use super::MarketContext;
+use crate::dates::{Date, VolatilityClock};
 
 impl MarketContext {
     /// Condition all term structures in this context to `reference_date`.
@@ -112,6 +113,66 @@ impl MarketContext {
         })
     }
 
+    /// Re-anchor every volatility clock that starts on `from_date` to `to_date`.
+    ///
+    /// Covers strike surfaces, volatility cubes and FX delta surfaces. The
+    /// quotes, expiry axes, day count and calendar context stay unchanged, so a
+    /// quoted expiry keeps its distance from the clock's reference date. A clock
+    /// anchored on any other date and an object without a clock are left alone.
+    ///
+    /// # Arguments
+    ///
+    /// * `from_date` - Reference date a clock must hold to be re-anchored,
+    ///   normally the opening valuation date.
+    /// * `to_date` - New reference date, normally the rolled valuation date.
+    ///
+    /// # Errors
+    ///
+    /// Returns the clock's construction error when its day count and context do
+    /// not accept `to_date`; the context is then unchanged.
+    pub fn roll_volatility_clocks(&mut self, from_date: Date, to_date: Date) -> crate::Result<()> {
+        let roll = |clock: Option<&VolatilityClock>| {
+            clock
+                .filter(|clock| clock.get_reference_date() == from_date)
+                .map(|clock| {
+                    VolatilityClock::new(
+                        to_date,
+                        clock.get_day_count(),
+                        clock.get_context().clone(),
+                    )
+                })
+                .transpose()
+        };
+        let mut surfaces = Vec::new();
+        for (_, surface) in self.surfaces_iter() {
+            if let Some(clock) = roll(surface.expiry_clock())? {
+                surfaces.push(surface.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        let mut cubes = Vec::new();
+        for (_, cube) in self.vol_cubes_iter() {
+            if let Some(clock) = roll(cube.expiry_clock())? {
+                cubes.push(cube.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        let mut fx_surfaces = Vec::new();
+        for (_, surface) in self.fx_delta_vol_surfaces_iter() {
+            if let Some(clock) = roll(surface.expiry_clock())? {
+                fx_surfaces.push(surface.as_ref().clone().with_expiry_clock(clock));
+            }
+        }
+        for surface in surfaces {
+            self.insert_surface_mut(surface);
+        }
+        for cube in cubes {
+            self.insert_vol_cube_mut(cube);
+        }
+        for surface in fx_surfaces {
+            self.insert_fx_delta_vol_surface_mut(surface);
+        }
+        Ok(())
+    }
+
     fn condition_with(
         &self,
         reference_date: crate::dates::Date,
@@ -154,9 +215,15 @@ impl MarketContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dates::DayCount;
+    use crate::currency::Currency;
+    use crate::dates::{DayCount, DayCountContextState};
+    use crate::market_data::surfaces::{
+        FxDeltaVolSurface, FxDeltaVolSurfaceParams, SabrParameterData, VolCube, VolQuoteType,
+        VolSurface, VolSurfaceAxis,
+    };
     use crate::market_data::term_structures::DiscountCurve;
     use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use crate::money::fx::CurrencyPair;
     use time::macros::date;
 
     fn curve_at(id: &str, base: crate::dates::Date) -> DiscountCurve {
@@ -168,6 +235,112 @@ mod tests {
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve")
+    }
+
+    /// Clocks of a strike surface, a volatility cube and an FX delta surface.
+    type Clocks = [Option<VolatilityClock>; 3];
+
+    /// Insert one volatility object of each kind under `id`.
+    fn insert_vol_objects(market: &mut MarketContext, id: &str, clocks: Clocks) {
+        let mut surface = VolSurface::flat(
+            id,
+            0.20,
+            VolSurfaceAxis::Strike,
+            VolQuoteType::BlackLognormal,
+        )
+        .expect("surface");
+        let node = SabrParameterData::new(0.03, 0.5, 0.3, -0.2, None).expect("SABR node");
+        let mut cube = VolCube::from_grid(id, &[1.0], &[5.0], &[node], &[0.03]).expect("cube");
+        let [surface_clock, cube_clock, fx_clock] = clocks;
+        if let Some(clock) = surface_clock {
+            surface = surface.with_expiry_clock(clock);
+        }
+        if let Some(clock) = cube_clock {
+            cube = cube.with_expiry_clock(clock);
+        }
+        let fx_surface = FxDeltaVolSurface::from_params(FxDeltaVolSurfaceParams {
+            id: id.into(),
+            pair: CurrencyPair::new(Currency::EUR, Currency::USD).expect("pair"),
+            expiries: vec![1.0],
+            atm_vols: vec![0.09],
+            rr_25d: vec![0.015],
+            bf_25d: vec![0.007],
+            rr_10d: None,
+            bf_10d: None,
+            expiry_clock: fx_clock,
+        })
+        .expect("FX surface");
+        market.insert_surface_mut(surface);
+        market.insert_vol_cube_mut(cube);
+        market.insert_fx_delta_vol_surface_mut(fx_surface);
+    }
+
+    fn clocks(market: &MarketContext, id: &str) -> Clocks {
+        let surface = market.get_surface(id).expect("surface");
+        let cube = market.get_vol_cube(id).expect("cube");
+        let fx_surface = market.get_fx_delta_vol_surface(id).expect("FX surface");
+        [
+            surface.expiry_clock().cloned(),
+            cube.expiry_clock().cloned(),
+            fx_surface.expiry_clock().cloned(),
+        ]
+    }
+
+    fn act365f_clocks(reference: Date) -> Clocks {
+        let clock = VolatilityClock::new(
+            reference,
+            DayCount::Act365F,
+            DayCountContextState::default(),
+        )
+        .expect("clock");
+        [Some(clock.clone()), Some(clock.clone()), Some(clock)]
+    }
+
+    #[test]
+    fn roll_volatility_clocks_moves_only_clocks_on_the_opening_date() {
+        let opening = date!(2026 - 05 - 01);
+        let rolled = date!(2026 - 06 - 01);
+        let other = date!(2026 - 04 - 01);
+        let mut market = MarketContext::new();
+        insert_vol_objects(&mut market, "OPENING", act365f_clocks(opening));
+        insert_vol_objects(&mut market, "OTHER", act365f_clocks(other));
+        insert_vol_objects(&mut market, "UNDATED", [None, None, None]);
+
+        market
+            .roll_volatility_clocks(opening, rolled)
+            .expect("roll clocks");
+
+        assert_eq!(clocks(&market, "OPENING"), act365f_clocks(rolled));
+        assert_eq!(clocks(&market, "OTHER"), act365f_clocks(other));
+        assert_eq!(clocks(&market, "UNDATED"), [None, None, None]);
+    }
+
+    #[test]
+    fn roll_volatility_clocks_changes_nothing_when_one_clock_rejects_the_date() {
+        let opening = date!(2026 - 05 - 01);
+        let rolled = date!(2026 - 06 - 01);
+        // ACT/365L needs a coupon period that contains the reference date; this
+        // one contains the opening date and ends before the rolled date.
+        let coupon_period = (date!(2026 - 04 - 15), date!(2026 - 05 - 15));
+        let context = DayCountContextState::new(None, None, None, Some(coupon_period), None)
+            .expect("coupon context");
+        let coupon_clock =
+            VolatilityClock::new(opening, DayCount::Act365L, context).expect("coupon clock");
+
+        // Each kind of object rejects the date in turn, so the objects handled
+        // before it could already have moved.
+        for rejecting in 0..3 {
+            let mut original = act365f_clocks(opening);
+            original[rejecting] = Some(coupon_clock.clone());
+            let mut market = MarketContext::new();
+            insert_vol_objects(&mut market, "VOL", original.clone());
+
+            market
+                .roll_volatility_clocks(opening, rolled)
+                .expect_err("the coupon clock is undefined on the rolled date");
+
+            assert_eq!(clocks(&market, "VOL"), original);
+        }
     }
 
     #[test]

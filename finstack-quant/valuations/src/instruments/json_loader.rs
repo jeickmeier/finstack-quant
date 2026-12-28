@@ -526,6 +526,37 @@ fn schema_example_error(
     finstack_quant_core::Error::Internal(format!("{context}: {error}"))
 }
 
+/// Encode an instrument inventory as canonical envelopes, in input order.
+///
+/// Host bindings use it to return an inventory in the form the loaders accept.
+///
+/// # Arguments
+///
+/// * `inventory` - Instruments to encode. Each must have a concrete type in the
+///   instrument registry.
+///
+/// # Errors
+///
+/// Returns a serialization error naming the instrument when an instrument does
+/// not support its canonical JSON serializer (custom instruments).
+pub fn instrument_envelopes(
+    inventory: &[Box<dyn Instrument>],
+) -> serde_json::Result<Vec<InstrumentEnvelope>> {
+    inventory
+        .iter()
+        .map(|instrument| {
+            instrument_json_of(instrument.as_ref())
+                .map(InstrumentEnvelope::new)
+                .ok_or_else(|| {
+                    <serde_json::Error as serde::ser::Error>::custom(format!(
+                        "Instrument '{}' does not support canonical serialization",
+                        instrument.id()
+                    ))
+                })
+        })
+        .collect()
+}
+
 /// Market dependencies of a JSON-tagged instrument.
 ///
 /// Routes through [`InstrumentJson::into_boxed`] so JSON-loaded instruments

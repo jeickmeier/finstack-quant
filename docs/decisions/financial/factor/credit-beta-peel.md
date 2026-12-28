@@ -49,7 +49,7 @@ Simultaneous constrained regression can reduce order dependence but loses the si
 - [src/credit/calibration/panel.rs](../../../../finstack-quant/factor/src/credit/calibration/panel.rs) — inspected implementation.
 - [src/credit/calibration/calibrator.rs](../../../../finstack-quant/factor/src/credit/calibration/calibrator.rs) — inspected implementation.
 
-[src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) contains a passing synthetic six-name case (five identical plus one doubled series). Exact arithmetic gives a leave-one-out slope of 2 and an inclusive slope of 12/7. Both targeted peel tests passed and cover observed behavior. [Analytics beta](../../../../finstack-quant/analytics/src/benchmark.rs) supplies the centered slope and three-observation minimum.
+[src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) contains a passing synthetic six-name case (five identical plus one doubled series). Exact arithmetic gives a leave-one-out slope of 2 and an inclusive slope of 12/7. Both targeted peel tests passed and cover observed behavior. [Analytics beta](../../../../finstack-quant/analytics/src/benchmark/regression.rs) supplies the centered slope and three-observation minimum.
 
 ## Follow-up tracking
 

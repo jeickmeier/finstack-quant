@@ -104,11 +104,15 @@
 
 /// Adaptations for scenario execution across domains.
 mod adapters;
+/// State a scenario is applied to.
+mod context;
 mod engine;
 /// Error types for scenario evaluation.
 mod error;
 /// Horizon total return analysis.
 mod horizon;
+/// Change manifest, application report and result envelope.
+mod report;
 /// JSON Schema generation helpers for scenario contracts.
 pub mod schema;
 mod spec;
@@ -116,18 +120,19 @@ mod spec;
 mod templates;
 mod warning;
 
+pub use context::ExecutionContext;
 pub use engine::runner::{ScenarioEngine, apply_scenario};
-pub use engine::types::{
-    ApplicationEnvelope, ApplicationEnvelopeError, ApplicationReport, ApplicationResult,
-    AppliedShock, AppliedShockTarget, ExecutionContext, LevelChange, RollForwardReport,
-    ScenarioChangeManifest, ScenarioMarketTarget, ShockMagnitude, ShockNode, ShockUnit,
-    instrument_envelopes,
-};
 pub use error::{Error, Result};
 pub use horizon::{
     HorizonBreakeven, HorizonReport, HorizonResult, HorizonSummary, compute_horizon_return,
     horizon_breakeven,
 };
+pub use report::application::{ApplicationReport, RollForwardReport};
+pub use report::changes::{
+    AppliedShock, AppliedShockTarget, LevelChange, ScenarioChangeManifest, ScenarioMarketTarget,
+    ShockMagnitude, ShockNode, ShockUnit,
+};
+pub use report::envelope::{ApplicationEnvelope, ApplicationEnvelopeError, ApplicationResult};
 pub use spec::operations::{OperationSpec, parallel_bp_many};
 pub use spec::scenario::{ScenarioSpec, compose_scenarios};
 pub use spec::types::{CurveKind, RateBindingSpec, TenorMatchMode, TimeRollMode};

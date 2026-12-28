@@ -245,6 +245,80 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_summary("Factor definitions, matchers and covariance settings.")
     .with_examples(factor_model_config_examples),
     finstack_quant_core::schema_artifact!(
+        LevelsAtDate,
+        "factor_model",
+        "levels_at_date",
+        Component,
+        "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads."
+    )
+    .with_examples(|| example(&example_levels()[1])),
+    finstack_quant_core::schema_artifact!(
+        MarketDependency,
+        "factor_model",
+        "market_dependency",
+        Component,
+        "A single market dependency extracted from an instrument."
+    )
+    .with_examples(|| {
+        example(&MarketDependency::Curve {
+            id: "USD-OIS".into(),
+            curve_type: crate::CurveType::Discount,
+        })
+    }),
+    finstack_quant_core::schema_artifact!(
+        PeriodDecomposition,
+        "factor_model",
+        "period_decomposition",
+        Output,
+        "Difference between two `LevelsAtDate` snapshots."
+    )
+    .with_examples(|| {
+        let [from, to] = example_levels();
+        let period = crate::credit::decomposition::decompose_period(&from, &to)
+            .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))?;
+        example(&period)
+    }),
+    finstack_quant_core::schema_artifact!(
+        PositionRiskDecomposition,
+        "factor_model",
+        "position_risk_decomposition",
+        Output,
+        "Complete position-level risk decomposition of a portfolio."
+    )
+    .with_examples(|| example(&example_position_report()?.decomposition)),
+    finstack_quant_core::schema_artifact!(
+        PositionRiskReport,
+        "factor_model",
+        "position_risk_report",
+        Output,
+        "Position VaR/ES decomposition with its optional risk budget and tail stress attribution."
+    )
+    .with_examples(|| example(&example_position_report()?)),
+    finstack_quant_core::schema_artifact!(
+        PositionRiskRequest,
+        "factor_model",
+        "position_risk_request",
+        Input,
+        "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget."
+    )
+    .with_examples(|| example(&example_position_request()?)),
+    finstack_quant_core::schema_artifact!(
+        RiskBudgetResult,
+        "factor_model",
+        "risk_budget_result",
+        Output,
+        "Result of comparing actual risk decomposition against a risk budget."
+    )
+    .with_examples(|| example(&example_position_report()?.budget)),
+    finstack_quant_core::schema_artifact!(
+        RiskDecomposition,
+        "factor_model",
+        "risk_decomposition",
+        Output,
+        "Portfolio-level decomposition of total risk across common factors and residuals."
+    )
+    .with_examples(risk_decomposition_examples),
+    finstack_quant_core::schema_artifact!(
     SensitivityMatrixJson,
     "factor_model",
     "sensitivity_matrix_json",
@@ -252,6 +326,14 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     "Canonical wire form of a factor-sensitivity matrix, shared by both hosts."
 )
     .with_examples(sensitivity_matrix_json_examples),
+    finstack_quant_core::schema_artifact!(
+        StressAttribution,
+        "factor_model",
+        "stress_attribution",
+        Output,
+        "Per-position attribution of portfolio losses in tail scenarios."
+    )
+    .with_examples(|| example(&example_position_report()?.stress)),
 ];
 
 fn sensitivity_matrix_json_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
@@ -342,95 +424,3 @@ fn risk_decomposition_examples() -> finstack_quant_core::Result<Vec<serde_json::
         &crate::RiskMeasure::Volatility,
     )?)
 }
-
-/// Factor-owned contracts published in the `models` schema family.
-///
-/// These result and dependency types were registered with the models crate
-/// before factor modelling became a crate of its own, so their artifacts stay
-/// at `schemas/models/1/` and keep their `$id`s. The umbrella crate's
-/// `gen_models_schemas` binary writes them together with
-/// `finstack_quant_models::schema::ARTIFACTS`, the only generator that sees both.
-pub const MODELS_ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
-    finstack_quant_core::schema_artifact!(
-        LevelsAtDate,
-        "models",
-        "levels_at_date",
-        Component,
-        "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads."
-    )
-    .with_examples(|| example(&example_levels()[1])),
-    finstack_quant_core::schema_artifact!(
-        MarketDependency,
-        "models",
-        "market_dependency",
-        Component,
-        "A single market dependency extracted from an instrument."
-    )
-    .with_examples(|| {
-        example(&MarketDependency::Curve {
-            id: "USD-OIS".into(),
-            curve_type: crate::CurveType::Discount,
-        })
-    }),
-    finstack_quant_core::schema_artifact!(
-        PeriodDecomposition,
-        "models",
-        "period_decomposition",
-        Output,
-        "Difference between two `LevelsAtDate` snapshots."
-    )
-    .with_examples(|| {
-        let [from, to] = example_levels();
-        let period = crate::credit::decomposition::decompose_period(&from, &to)
-            .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))?;
-        example(&period)
-    }),
-    finstack_quant_core::schema_artifact!(
-        PositionRiskDecomposition,
-        "models",
-        "position_risk_decomposition",
-        Output,
-        "Complete position-level risk decomposition of a portfolio."
-    )
-    .with_examples(|| example(&example_position_report()?.decomposition)),
-    finstack_quant_core::schema_artifact!(
-        PositionRiskReport,
-        "models",
-        "position_risk_report",
-        Output,
-        "Position VaR/ES decomposition with its optional risk budget and tail stress attribution."
-    )
-    .with_examples(|| example(&example_position_report()?)),
-    finstack_quant_core::schema_artifact!(
-        PositionRiskRequest,
-        "models",
-        "position_risk_request",
-        Input,
-        "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget."
-    )
-    .with_examples(|| example(&example_position_request()?)),
-    finstack_quant_core::schema_artifact!(
-        RiskBudgetResult,
-        "models",
-        "risk_budget_result",
-        Output,
-        "Result of comparing actual risk decomposition against a risk budget."
-    )
-    .with_examples(|| example(&example_position_report()?.budget)),
-    finstack_quant_core::schema_artifact!(
-        RiskDecomposition,
-        "models",
-        "risk_decomposition",
-        Output,
-        "Portfolio-level decomposition of total risk across common factors and residuals."
-    )
-    .with_examples(risk_decomposition_examples),
-    finstack_quant_core::schema_artifact!(
-        StressAttribution,
-        "models",
-        "stress_attribution",
-        Output,
-        "Per-position attribution of portfolio losses in tail scenarios."
-    )
-    .with_examples(|| example(&example_position_report()?.stress)),
-];

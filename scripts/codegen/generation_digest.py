@@ -15,6 +15,7 @@ DEFAULT_PATHS = (
     Path("finstack-quant/econ/schemas"),
     Path("finstack-quant/attribution/schemas"),
     Path("finstack-quant/cashflows/schemas"),
+    Path("finstack-quant/factor/schemas"),
     Path("finstack-quant/models/schemas"),
     Path("finstack-quant/margin/schemas"),
     Path("finstack-quant/scenarios/schemas"),

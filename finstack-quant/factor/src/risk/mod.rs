@@ -1,8 +1,9 @@
 //! Product-independent factor and position risk decomposition kernels.
 //!
-//! The engines in this module operate on models-owned matrices and string
-//! identifiers. Portfolio crates are responsible for converting richer
-//! position identifiers and for constructing valuation-backed sensitivities.
+//! The engines in this module operate on this crate's sensitivity and
+//! covariance matrices and on string identifiers. Portfolio crates are
+//! responsible for converting richer position identifiers and for constructing
+//! valuation-backed sensitivities.
 
 mod budget;
 mod kernel;

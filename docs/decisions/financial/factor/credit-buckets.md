@@ -46,7 +46,7 @@ Count thresholds govern eligibility. Estimation precision and concentration requ
 
 - [src/credit/calibration/inventory.rs](../../../../finstack-quant/factor/src/credit/calibration/inventory.rs) — inspected implementation.
 - [src/credit/calibration/config.rs](../../../../finstack-quant/factor/src/credit/calibration/config.rs) — inspected implementation.
-- [src/credit/hierarchy.rs](../../../../finstack-quant/factor/src/credit/hierarchy.rs) — inspected implementation.
+- [src/credit/hierarchy/spec.rs](../../../../finstack-quant/factor/src/credit/hierarchy/spec.rs) — inspected implementation.
 
 [Calibration tests](../../../../finstack-quant/factor/src/credit/calibration/tests.rs), [integration tests](../../../../finstack-quant/factor/tests/factor/credit_calibration.rs) and [snapshot tests](../../../../finstack-quant/factor/tests/factor/credit_decomposition.rs) passed for current membership and fold behavior. Qualify exact threshold counts, independent levels and checked replay of folds.
 

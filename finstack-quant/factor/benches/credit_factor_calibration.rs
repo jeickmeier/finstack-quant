@@ -63,7 +63,7 @@ fn build_inputs(n_issuers: usize, n_months: usize, n_levels: usize) -> CreditCal
     let as_of = dates.last().unwrap().clone();
 
     let panel: Vec<Vec<f64>> =
-        serde_json::from_str(include_str!("support/legacy_credit.json")).unwrap();
+        serde_json::from_str(include_str!("../tests/data/legacy_credit.json")).unwrap();
     let generic_values = &panel[0];
     assert_eq!(generic_values.len(), n_months);
     let mut spreads = serde_json::Map::new();

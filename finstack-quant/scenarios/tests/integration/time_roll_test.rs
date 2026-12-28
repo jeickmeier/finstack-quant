@@ -1,17 +1,19 @@
 //! Tests for time roll-forward with carry/theta.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_scenarios::{
     ExecutionContext, OperationSpec, ScenarioEngine, ScenarioSpec, TimeRollMode,
 };
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
 use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use time::Month;
+use time::macros::date;
 
 #[test]
 fn test_time_roll_1_day() {
@@ -342,5 +344,95 @@ fn horizon_return_counts_forward_start_deposit_draw_as_period_cash() {
     assert!(
         (total - expected).abs() < 1e-6,
         "total P&L {total}, expected {expected}"
+    );
+}
+
+/// Roll `ctx` forward by `period` calendar days through the engine.
+fn roll(ctx: &mut ExecutionContext, period: &str) -> finstack_quant_scenarios::RollForwardReport {
+    let spec = ScenarioSpec {
+        id: "roll".into(),
+        operations: vec![OperationSpec::TimeRollForward {
+            period: period.into(),
+            apply_shocks: true,
+            roll_mode: TimeRollMode::CalendarDays,
+        }],
+        ..ScenarioSpec::default()
+    };
+    ScenarioEngine::default()
+        .apply(&spec, ctx)
+        .expect("roll succeeds")
+        .time_roll
+        .expect("roll report")
+}
+
+#[test]
+fn time_roll_materializes_raw_index_fixings_before_curve_roll() {
+    let origin = date!(2025 - 01 - 02);
+    let reset = date!(2025 - 01 - 03);
+    let mut bond = Bond::floating(
+        finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
+            id: "ROLL-FRN".into(),
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 150.into(),
+            issue_date: reset,
+            maturity: date!(2026 - 01 - 03),
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+    )
+    .expect("floating bond");
+    if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
+        spec.rate_spec.reset_lag_days = 0;
+    }
+    let mut market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(origin)
+                .knots([(0.0, 1.0), (1.0, 0.95), (2.0, 0.9)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .build()
+                .expect("discount"),
+        )
+        .expect("insert market curve")
+        .insert(ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).expect("forward"))
+        .expect("insert market curve");
+    // Ninety days ACT/360, 3% continuous projection converted to a simple rate.
+    let expected_index = 0.030112781778135755;
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(bond)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: origin,
+    };
+    let report = roll(&mut ctx, "4D");
+    assert!(
+        report.failed_instruments.is_empty(),
+        "{:?}",
+        report.failed_instruments
+    );
+    let series = ctx
+        .market
+        .get_series("FIXING:USD-SOFR-3M")
+        .expect("crossed fixing");
+    let fixing = series.get_value_exact(reset).expect("reset observation");
+    assert!(
+        (fixing - expected_index).abs() < 1e-12,
+        "raw index must exclude the 150bp coupon spread: {fixing} vs {expected_index}"
+    );
+    roll(&mut ctx, "1D");
+    assert_eq!(
+        ctx.market
+            .get_series("FIXING:USD-SOFR-3M")
+            .expect("retained series")
+            .get_value_exact(reset)
+            .expect("retained fixing"),
+        fixing
     );
 }

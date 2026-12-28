@@ -45,11 +45,11 @@ A consistently scaled zero-risk policy or relative tolerance could preserve scal
 
 ## Implementation and evidence
 
-- [src/risk/position.rs](../../../../finstack-quant/factor/src/risk/position.rs) — inspected implementation.
+- [src/risk/position/](../../../../finstack-quant/factor/src/risk/position/mod.rs) — inspected implementation.
 - [src/risk/mod.rs](../../../../finstack-quant/factor/src/risk/mod.rs) — inspected implementation.
 - [src/covariance.rs](../../../../finstack-quant/factor/src/covariance.rs) — inspected implementation.
 
-[Position risk tests](../../../../finstack-quant/factor/src/risk/position.rs) passed for current normal and historical behavior, including rank deficiency, signed losses, Euler reconciliation, empty books and removal. Qualify the accepted checked arithmetic with extreme magnitudes, tiny positive risk, zero and hedged cases, and an independent reduced-portfolio calculation.
+[Position risk tests](../../../../finstack-quant/factor/src/risk/position/tests.rs) passed for current normal and historical behavior, including rank deficiency, signed losses, Euler reconciliation, empty books and removal. Qualify the accepted checked arithmetic with extreme magnitudes, tiny positive risk, zero and hedged cases, and an independent reduced-portfolio calculation.
 
 ## Follow-up tracking
 

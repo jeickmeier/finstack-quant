@@ -44,10 +44,10 @@ Conditional VaR-band attribution, smoothed quantile derivatives, or bump-and-rec
 
 ## Implementation and evidence
 
-- [src/risk/position.rs](../../../../finstack-quant/factor/src/risk/position.rs) — inspected implementation.
+- [src/risk/position/](../../../../finstack-quant/factor/src/risk/position/mod.rs) — inspected implementation.
 - [src/risk/mod.rs](../../../../finstack-quant/factor/src/risk/mod.rs) — inspected implementation.
 
-[Historical position-risk tests](../../../../finstack-quant/factor/src/risk/position.rs) passed against the current tail boundary, ties, replication and gain-floor behavior. Eight scenarios and confidence `11/16` give mass `5/2` exactly in the independent example above. Qualify the accepted tail boundary, small nonzero losses, gain-tail outputs, reconciliation and sample disclosure.
+[Historical position-risk tests](../../../../finstack-quant/factor/src/risk/position/tests.rs) passed against the current tail boundary, ties, replication and gain-floor behavior. Eight scenarios and confidence `11/16` give mass `5/2` exactly in the independent example above. Qualify the accepted tail boundary, small nonzero losses, gain-tail outputs, reconciliation and sample disclosure.
 
 ## Follow-up tracking
 

@@ -3321,11 +3321,74 @@
             "bytes": 65322
           },
           {
+            "path": "schemas/factor_model/1/levels_at_date.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
+            "type_name": "LevelsAtDate",
+            "kind": "component",
+            "bytes": 7527
+          },
+          {
+            "path": "schemas/factor_model/1/market_dependency.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/market_dependency.schema.json",
+            "type_name": "MarketDependency",
+            "kind": "component",
+            "bytes": 25520
+          },
+          {
+            "path": "schemas/factor_model/1/period_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
+            "type_name": "PeriodDecomposition",
+            "kind": "output",
+            "bytes": 6550
+          },
+          {
+            "path": "schemas/factor_model/1/position_risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
+            "type_name": "PositionRiskDecomposition",
+            "kind": "output",
+            "bytes": 9222
+          },
+          {
+            "path": "schemas/factor_model/1/position_risk_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
+            "type_name": "PositionRiskReport",
+            "kind": "output",
+            "bytes": 23425
+          },
+          {
+            "path": "schemas/factor_model/1/position_risk_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
+            "type_name": "PositionRiskRequest",
+            "kind": "input",
+            "bytes": 5434
+          },
+          {
+            "path": "schemas/factor_model/1/risk_budget_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
+            "type_name": "RiskBudgetResult",
+            "kind": "output",
+            "bytes": 5202
+          },
+          {
+            "path": "schemas/factor_model/1/risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_decomposition.schema.json",
+            "type_name": "RiskDecomposition",
+            "kind": "output",
+            "bytes": 15267
+          },
+          {
             "path": "schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "type_name": "SensitivityMatrixJson",
             "kind": "output",
             "bytes": 22483
+          },
+          {
+            "path": "schemas/factor_model/1/stress_attribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
+            "type_name": "StressAttribution",
+            "kind": "output",
+            "bytes": 6339
           }
         ]
       },
@@ -3949,7 +4012,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 116070
+            "bytes": 116062
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -8099,11 +8162,83 @@
           },
           {
             "domain": "factor_model",
+            "path": "schemas/factor_model/1/levels_at_date.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
+            "type_name": "LevelsAtDate",
+            "kind": "component",
+            "bytes": 7527
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/market_dependency.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/market_dependency.schema.json",
+            "type_name": "MarketDependency",
+            "kind": "component",
+            "bytes": 25520
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/period_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
+            "type_name": "PeriodDecomposition",
+            "kind": "output",
+            "bytes": 6550
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/position_risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
+            "type_name": "PositionRiskDecomposition",
+            "kind": "output",
+            "bytes": 9222
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/position_risk_report.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
+            "type_name": "PositionRiskReport",
+            "kind": "output",
+            "bytes": 23425
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/position_risk_request.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
+            "type_name": "PositionRiskRequest",
+            "kind": "input",
+            "bytes": 5434
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/risk_budget_result.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
+            "type_name": "RiskBudgetResult",
+            "kind": "output",
+            "bytes": 5202
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/risk_decomposition.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_decomposition.schema.json",
+            "type_name": "RiskDecomposition",
+            "kind": "output",
+            "bytes": 15267
+          },
+          {
+            "domain": "factor_model",
             "path": "schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "type_name": "SensitivityMatrixJson",
             "kind": "output",
             "bytes": 22483
+          },
+          {
+            "domain": "factor_model",
+            "path": "schemas/factor_model/1/stress_attribution.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
+            "type_name": "StressAttribution",
+            "kind": "output",
+            "bytes": 6339
           },
           {
             "domain": "features",
@@ -8755,14 +8890,6 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/levels_at_date.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/levels_at_date.schema.json",
-            "type_name": "LevelsAtDate",
-            "kind": "component",
-            "bytes": 7521
-          },
-          {
-            "domain": "models",
             "path": "schemas/models/1/liquidation_horizon.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/liquidation_horizon.schema.json",
             "type_name": "LiquidationHorizon",
@@ -8856,14 +8983,6 @@
             "type_name": "LvarBangiaScalar",
             "kind": "output",
             "bytes": 1134
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/market_dependency.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/market_dependency.schema.json",
-            "type_name": "MarketDependency",
-            "kind": "component",
-            "bytes": 25514
           },
           {
             "domain": "models",
@@ -9019,14 +9138,6 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/period_decomposition.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/period_decomposition.schema.json",
-            "type_name": "PeriodDecomposition",
-            "kind": "output",
-            "bytes": 6544
-          },
-          {
-            "domain": "models",
             "path": "schemas/models/1/pool_granularity.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/pool_granularity.schema.json",
             "type_name": "PoolGranularity",
@@ -9048,30 +9159,6 @@
             "type_name": "PortfolioLossResult",
             "kind": "output",
             "bytes": 1500
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/position_risk_decomposition.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_decomposition.schema.json",
-            "type_name": "PositionRiskDecomposition",
-            "kind": "output",
-            "bytes": 9216
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/position_risk_report.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
-            "type_name": "PositionRiskReport",
-            "kind": "output",
-            "bytes": 23419
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/position_risk_request.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_request.schema.json",
-            "type_name": "PositionRiskRequest",
-            "kind": "input",
-            "bytes": 5428
           },
           {
             "domain": "models",
@@ -9136,22 +9223,6 @@
             "type_name": "RecoveryWaterfallResult",
             "kind": "output",
             "bytes": 3700
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/risk_budget_result.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
-            "type_name": "RiskBudgetResult",
-            "kind": "output",
-            "bytes": 5196
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/risk_decomposition.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/risk_decomposition.schema.json",
-            "type_name": "RiskDecomposition",
-            "kind": "output",
-            "bytes": 15261
           },
           {
             "domain": "models",
@@ -9272,14 +9343,6 @@
             "type_name": "StochasticPrepaySpec",
             "kind": "input",
             "bytes": 12141
-          },
-          {
-            "domain": "models",
-            "path": "schemas/models/1/stress_attribution.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
-            "type_name": "StressAttribution",
-            "kind": "output",
-            "bytes": 6333
           },
           {
             "domain": "models",
@@ -9927,7 +9990,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 116070
+            "bytes": 116062
           },
           {
             "domain": "scenarios",

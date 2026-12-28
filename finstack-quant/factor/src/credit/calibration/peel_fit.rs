@@ -7,11 +7,11 @@ use finstack_quant_core::types::IssuerId;
 use super::config::{BetaShrinkage, CreditCalibrationConfig};
 use super::panel::WorkingPanel;
 use crate::FactorId;
+use crate::credit::factor_id::{CREDIT_GENERIC_FACTOR_ID, bucket_factor_id_from_path};
 use crate::credit::hierarchy::{
     BetaSource, FitQuality, IssuerBetaMode, IssuerBetas, LoadingDecision,
 };
 use crate::credit::peel::{BucketMean, is_folded, residual};
-use crate::matching::{CREDIT_GENERIC_FACTOR_ID, bucket_factor_id_from_path};
 
 /// Outcome of the PC + per-level peel (steps 4 + 5).
 pub(super) struct PeelOutcome {

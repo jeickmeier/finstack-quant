@@ -638,7 +638,7 @@ pub enum OperationSpec {
     /// This operation is handled in phase 0 of
     /// [`crate::ScenarioEngine::apply`], before market or statement
     /// shocks. If `apply_shocks` is `false`, this must be the sole operation in
-    /// the scenario; the engine returns an [`crate::engine::ApplicationReport`]
+    /// the scenario; the engine returns an [`crate::ApplicationReport`]
     /// immediately after the time roll.
     ///
     /// # Example
@@ -783,6 +783,17 @@ impl OperationSpec {
                 | Self::HierarchyVolSurfaceParallelPct { .. }
                 | Self::HierarchyEquityPricePct { .. }
                 | Self::HierarchyBaseCorrParallelPts { .. }
+        )
+    }
+
+    /// Whether this operation changes the statement model and so waits until
+    /// every market operation has applied.
+    pub(crate) fn is_statement(&self) -> bool {
+        matches!(
+            self,
+            Self::StmtForecastPercent { .. }
+                | Self::StmtForecastAssign { .. }
+                | Self::RateBinding { .. }
         )
     }
 

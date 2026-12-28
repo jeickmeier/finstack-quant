@@ -89,7 +89,7 @@
       "type": "object"
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/models/1/stress_attribution.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Per-position attribution of portfolio losses in tail scenarios.",

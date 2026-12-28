@@ -7,7 +7,6 @@ fn roll(ctx: &mut ExecutionContext, period: &str, mode: TimeRollMode) -> Result<
     apply_time_roll_forward(ctx, period, mode, &[], &provider, &options, None)
 }
 use crate::TimeRollMode;
-use crate::engine::ExecutionContext;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;

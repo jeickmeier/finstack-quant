@@ -1,7 +1,7 @@
 //! Equity price shock adapter.
 
-use crate::engine::ExecutionContext;
-use crate::engine::ScenarioEffect;
+use super::effect::ScenarioEffect;
+use crate::context::ExecutionContext;
 use crate::error::Result;
 use crate::warning::{UnresolvedTargetKind, Warning};
 use finstack_quant_core::types::CurveId;

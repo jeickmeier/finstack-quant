@@ -56,7 +56,7 @@ pub struct PositionVolContribution {
     pub total: f64,
 }
 
-/// Build a portfolio credit report from a models-owned risk decomposition.
+/// Build a portfolio credit report from a factor-crate risk decomposition.
 ///
 /// # Arguments
 ///

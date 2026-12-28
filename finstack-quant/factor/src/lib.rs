@@ -95,12 +95,10 @@ mod sensitivity_matrix;
 
 pub use config::{BumpSizeConfig, FactorModelConfig, RiskMeasure, UnmatchedPolicy};
 pub use covariance::FactorCovarianceMatrix;
+pub use credit::factor_id::{CREDIT_GENERIC_FACTOR_ID, bucket_factor_id, parse_bucket_factor_id};
 pub use envelope::{FactorModelConfigEnvelope, FactorModelConfigSchema};
 pub use matching::config::{HierarchicalConfig, MatchingConfig};
-pub use matching::credit::{
-    CREDIT_GENERIC_FACTOR_ID, CreditHierarchicalConfig, ISSUER_ID_META_KEY, bucket_factor_id,
-    parse_bucket_factor_id,
-};
+pub use matching::credit::{CreditHierarchicalConfig, ISSUER_ID_META_KEY};
 pub use matching::filter::{AttributeFilter, DependencyFilter};
 pub use matching::matchers::{
     FactorMatchEntry, FactorMatchError, FactorMatcher, FactorNode, MappingRule,

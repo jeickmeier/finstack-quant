@@ -100,15 +100,26 @@ import type {
   XvaResult,
 } from '../types/generated/margin/index.js';
 import type {
-  SabrCalibrationOutcome,
-  BsGreeks,
   BumpSizeConfig,
-  ExchangeOfferAnalysis,
   FactorContribution,
   FactorCovarianceMatrix,
   FactorDefinition,
   FactorModelConfig,
   FactorType,
+  PositionEsContribution,
+  PositionFactorContribution,
+  PositionRiskDecomposition,
+  PositionRiskReport,
+  PositionRiskRequest,
+  PositionVarContribution,
+  RiskDecomposition,
+  RiskMeasure,
+  SensitivityMatrixJson,
+} from '../types/generated/factor/index.js';
+import type {
+  SabrCalibrationOutcome,
+  BsGreeks,
+  ExchangeOfferAnalysis,
   ForwardGreeks,
   ImpactEstimate,
   LeverageImpact,
@@ -123,15 +134,6 @@ import type {
   OptionCalculation,
   OptionCalculationResult,
   OptionModel,
-  PositionEsContribution,
-  PositionFactorContribution,
-  PositionRiskDecomposition,
-  PositionRiskReport,
-  PositionRiskRequest,
-  PositionVarContribution,
-  RiskDecomposition,
-  RiskMeasure,
-  SensitivityMatrixJson,
   SviParams,
   TrancheLossStatistics,
   VolatilityConvention,
@@ -792,13 +794,13 @@ export type Explanation = WithFields<
 /**
  * One position's risk-budget row (Rust `PositionBudgetEntry`); a non-finite `utilization` is a number.
  */
-export type PositionBudgetEntry = NonFiniteNumbers<generated.models.PositionBudgetEntry>;
+export type PositionBudgetEntry = NonFiniteNumbers<generated.factor.PositionBudgetEntry>;
 
 /**
  * Per-position risk-budget evaluation (Rust `RiskBudgetResult`).
  */
 export type RiskBudgetResult = WithFields<
-  generated.models.RiskBudgetResult,
+  generated.factor.RiskBudgetResult,
   { positions: PositionBudgetEntry[] }
 >;
 

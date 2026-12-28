@@ -34,8 +34,3 @@ finstack-quant-test-utils = { path = "test-utils", version = "0.11.0" }
 
 [lints]
 workspace = true
-
-[[bin]]
-name = "gen_models_schemas"
-path = "src/bin/gen_models_schemas.rs"
-test = false

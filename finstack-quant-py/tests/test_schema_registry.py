@@ -39,7 +39,7 @@ NAMESPACE_CORPUS = {
     cashflows_schema: ("cashflows", "schemas/"),
     core_schema: ("core", "schemas/"),
     econ_schema: ("econ", "schemas/"),
-    factor_model_schema: ("models", "schemas/factor_model/"),
+    factor_model_schema: ("factor", "schemas/"),
     margin_schema: ("margin", "schemas/"),
     portfolio_schema: ("portfolio", "schemas/"),
     scenarios_schema: ("scenarios", "schemas/"),

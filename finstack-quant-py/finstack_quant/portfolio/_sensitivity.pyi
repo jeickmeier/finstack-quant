@@ -13,7 +13,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.reporting.accessors import FactorPnlProfilePlots
-from finstack_quant._wire.models import BumpSizeConfig
+from finstack_quant._wire.factor import BumpSizeConfig
 
 # Factor Sensitivity
 
