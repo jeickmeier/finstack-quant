@@ -63,8 +63,8 @@ jobs:
           cache: true
           # Wheels only need the pinned stable compiler. A full `mise install`
           # also compiles cargo-nextest, cargo-deny, cargo-public-api,
-          # cargo-llvm-cov, flamegraph, and maturin from source, and downloads
-          # nightly. On the Release #155 Windows cache miss that took 26
+          # cargo-llvm-cov, flamegraph, and maturin from source.
+          # On the Release #155 Windows cache miss that took 26
           # minutes, then maturin-action installed its own maturin anyway.
           install_args: rust@1.100.1
         env:

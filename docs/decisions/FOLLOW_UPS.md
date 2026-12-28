@@ -135,7 +135,7 @@ resolve the stated scope question explicitly.
   The [parity backlog test](../../finstack-quant-py/tests/parity/test_parity_ledger.py)
   reads its ceiling from the same candidate
   [ledger](../../finstack-quant-py/parity_contract.toml), so raising both can pass
-  that individual check. Generation checks in [mise.toml](../../mise.toml)
+  that individual check. Generation checks in [mise-tasks.toml](../../mise-tasks.toml)
   verify source/output consistency rather than change authorization.
   [CONTRIBUTING.md](../../CONTRIBUTING.md) documents a single-maintainer setup
   without required approving reviews, and [CODEOWNERS](../../.github/CODEOWNERS)

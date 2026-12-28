@@ -21,7 +21,7 @@ Use this reference to choose the right verification depth for documentation chan
 ## Verification Hints
 
 - Public API docs: check Rust source, PyO3/WASM bindings, stubs, exports, examples, and parity tests.
-- Command docs: confirm task names against `mise.toml` or `AGENTS.md`.
+- Command docs: confirm task names against `mise-tasks.toml` or `AGENTS.md`.
 - Notebook docs: prefer `uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py` when scope justifies it.
 - Financial formulas: cite `docs/REFERENCES.md` anchors or remove unsupported citations.
 - Generated docs: update the source contract or generator where practical.

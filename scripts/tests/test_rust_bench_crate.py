@@ -11,7 +11,7 @@ import tomllib
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-TASK = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]["rust-bench-crate"]
+TASK = tomllib.loads((ROOT / "mise-tasks.toml").read_text(encoding="utf-8"))["rust-bench-crate"]
 CARGO_PREFIX = ["bench", "-p", "finstack-quant-valuations", "--bench", "mc_exotics_pricing", "--"]
 DEFAULT_TIMING = [
     "--sample-size",

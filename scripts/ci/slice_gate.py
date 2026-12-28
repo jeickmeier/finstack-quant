@@ -55,6 +55,7 @@ WASM_RUST_TESTS_ONLY = ("lint", "rust-test", "wasm-test")
 # Build, toolchain, dependency and CI inputs: any stage can change with them.
 EVERYTHING = (
     "mise.toml",
+    "mise-tasks.toml",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",

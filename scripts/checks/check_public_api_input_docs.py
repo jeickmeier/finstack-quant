@@ -11,9 +11,9 @@ reachable, non-``#[doc(hidden)]`` callables with non-``self`` inputs. Each must
 provide a ``# Arguments`` section containing a non-trivial Markdown-list entry
 for every input.
 
-Rustdoc JSON requires a nightly Rust toolchain. ``mise.toml`` provisions
-``nightly`` alongside the active 1.97.1 toolchain; install with ``mise install``
-or ``rustup toolchain install nightly --profile minimal``.
+Rustdoc JSON requires a nightly Rust toolchain. ``mise run rust-doc`` installs
+it if needed. To run the checker directly, install it with
+``rustup toolchain install nightly --profile minimal``.
 
 Run ``python3 scripts/checks/check_public_api_input_docs.py --help`` for focused
 package checks. ``mise run rust-doc`` runs the full workspace gate.
@@ -137,7 +137,7 @@ def ensure_nightly_toolchain() -> None:
     detail = (probe.stderr or "").strip()
     hint = (
         "Install with `rustup toolchain install nightly --profile minimal`, "
-        "or run `mise install` (mise.toml provisions nightly for rust-doc)."
+        "or run `mise run rust-doc` to install it and check the workspace."
     )
     if detail:
         raise RuntimeError(f"nightly Rust toolchain is required for rustdoc JSON: {detail}\n{hint}")

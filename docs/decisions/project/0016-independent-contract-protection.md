@@ -57,7 +57,7 @@ This is an accepted enforcement requirement, not a claim that repository
 permissions or a trusted-baseline check have been configured.
 
 The [parity tests](../../../finstack-quant-py/tests/parity/test_parity_ledger.py)
-and generation checks in [mise.toml](../../../mise.toml) are evidence locations;
+and generation checks in [mise-tasks.toml](../../../mise-tasks.toml) are evidence locations;
 passing candidate-tree consistency checks does not establish independent
 authorization. Implementation gaps and repository-protection verification are
 tracked in [FOLLOW_UPS.md](../FOLLOW_UPS.md#implementation-and-lifecycle-follow-up).

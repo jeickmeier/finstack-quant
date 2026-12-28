@@ -5,8 +5,9 @@ name: Checks
 # notebooks), so change both together (scripts/tests/test_gate_parity.py fails
 # when they differ). Lint, generated-artifact drift, the uninstrumented fast
 # tests on all three surfaces, the example notebooks, and the supply-chain
-# audit run in parallel after prime-cache. Budget: under 15 minutes wall clock
-# on a warm master cache. No coverage, doctests or slow tests; full-checks.yml runs those.
+# audit run in parallel (after prime-cache on master). Budget: under 15 minutes
+# wall clock on a warm master cache. No coverage, doctests or slow tests;
+# full-checks.yml runs those.
 # Every job runs the same mise task as a local run. pr.yml runs it for every pull request,
 # nightly.yml every night on master (saving the caches pull requests restore),
 # and release.yml as a gate for a tagged release. nightly.yml sets
@@ -33,7 +34,7 @@ permissions:
   contents: read
 
 # Managed toolchain versions are pinned in mise.toml.
-# CI uses jdx/mise-action (v5.4.0) to provision them, then runs canonical mise tasks.
+# CI uses jdx/mise-action to provision them, then runs canonical mise tasks.
 
 env:
   UV_PYTHON_DOWNLOADS: never
@@ -42,11 +43,13 @@ jobs:
   # ============================================
   # Prime mise cache — the single writer of the mise.toml-derived cache key,
   # and only on master: parallel `actions/cache/save` calls on one key race.
-  # Pull requests and tags only restore it; every other job reads it with
-  # `cache_save: false`.
+  # Pull requests and tags skip priming. Their jobs restore the cache directly
+  # and install on a miss; every consumer uses `cache_save: false`.
+  # The checks' job conditions allow this expected skip but not a failed primer.
   # ============================================
   prime-cache:
     name: Prime mise cache
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -58,9 +61,7 @@ jobs:
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: true
-          # Pull requests restore master's toolchain cache; a per-PR save is
-          # ~310 MB and evicts master's Rust caches.
-          cache_save: ${{ github.ref == 'refs/heads/master' }}
+          cache_save: true
         env:
           # rustup's shared download cache is not concurrency-safe. mise
           # installs multiple `cargo:*` tools in parallel by default, and
@@ -76,6 +77,9 @@ jobs:
   # ============================================
   supply-chain:
     name: Supply-chain Security
+    if: >-
+      ${{ !cancelled() && (needs.prime-cache.result == 'success' ||
+          (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: prime-cache
@@ -100,6 +104,9 @@ jobs:
   # ============================================
   lint:
     name: Lint
+    if: >-
+      ${{ !cancelled() && (needs.prime-cache.result == 'success' ||
+          (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     # Clippy is cargo-heavy; a cold rust-cache needs far more than a warm run.
     timeout-minutes: 30
@@ -185,6 +192,9 @@ jobs:
   # ============================================
   gen-check:
     name: Generated artifacts
+    if: >-
+      ${{ !cancelled() && (needs.prime-cache.result == 'success' ||
+          (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: prime-cache
@@ -251,7 +261,10 @@ jobs:
   # ============================================
   test-rust:
     name: Test Rust
-    if: ${{ !inputs.fast-tests-in-full-tier }}
+    if: >-
+      ${{ !cancelled() && !inputs.fast-tests-in-full-tier &&
+          (needs.prime-cache.result == 'success' ||
+           (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     # Include toolchain provisioning and a cold test build as well as execution.
     timeout-minutes: 45
@@ -304,7 +317,10 @@ jobs:
   # ============================================
   test-python:
     name: Test Python
-    if: ${{ !inputs.fast-tests-in-full-tier }}
+    if: >-
+      ${{ !cancelled() && !inputs.fast-tests-in-full-tier &&
+          (needs.prime-cache.result == 'success' ||
+           (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: prime-cache
@@ -370,6 +386,9 @@ jobs:
   # ============================================
   test-wasm:
     name: Test WASM
+    if: >-
+      ${{ !cancelled() && (needs.prime-cache.result == 'success' ||
+          (github.ref != 'refs/heads/master' && needs.prime-cache.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: prime-cache

@@ -81,7 +81,7 @@ its capabilities grow.
 - [Workspace dependencies](../../../Cargo.toml) and individual crate manifests
   identify the libraries already available to an implementation.
 - [Supply-chain configuration](../../../deny.toml) and the canonical audit
-  tasks in [mise.toml](../../../mise.toml) implement existing dependency checks.
+  tasks in [mise-tasks.toml](../../../mise-tasks.toml) implement existing dependency checks.
   Passing those checks does not establish capability fit or maintainability.
 - [ADR 0035](0035-deliberate-public-api.md) governs the public surface produced
   by implementation choices.

@@ -80,7 +80,8 @@ finstack-quant/
 ├── scripts/                      # generation and check scripts driven by mise tasks
 ├── Cargo.toml                    # Rust workspace manifest
 ├── pyproject.toml                # Python packaging and tooling
-└── mise.toml                     # toolchain pins and dev tasks
+├── mise.toml                     # toolchain pins
+└── mise-tasks.toml               # dev tasks
 ```
 
 ## Architecture
@@ -320,13 +321,11 @@ mise run python-examples
 
 [mise](https://mise.jdx.dev/) pins the toolchain in [`mise.toml`](mise.toml): an
 exact stable Rust with `clippy`, `rustfmt`, and the `wasm32-unknown-unknown`
-target, plus nightly (needed only for the rustdoc JSON that `cargo-public-api`
-consumes), Node, Python 3.14, uv, `wasm-pack`, `wasm-bindgen`, binaryen
-(`wasm-opt`), Playwright with its headless Chromium, `cargo-nextest`,
-`cargo-llvm-cov`, `cargo-deny`, `cargo-public-api`, `maturin`, and
-`osv-scanner`. `cargo-flamegraph` is not installed by default; it has no release
-binary. Rust 1.100.1 is also the minimum supported version declared by every
-library crate.
+target, Node, Python 3.14, uv, `wasm-pack`, `wasm-bindgen`, binaryen
+(`wasm-opt`), `cargo-nextest`, `cargo-llvm-cov`, `cargo-deny`,
+`cargo-semver-checks`, `maturin`, and `osv-scanner`. The documentation tasks
+install nightly only when building rustdoc JSON. Rust 1.100.1 is also the
+minimum supported version declared by every library crate.
 
 Everything installs into your user profile, so no admin rights are needed. The
 `[env]` table in `mise.toml` sets `CARGO_HOME` and `RUSTUP_HOME` to `.cargo` and
@@ -352,12 +351,12 @@ mise run python-sync    # uv sync --group dev, on the mise-installed Python
 ```
 
 Windows users should run `mise run <task>` from a POSIX shell such as Git Bash,
-MSYS2, or WSL. mise itself works natively on Windows; the tasks in `mise.toml`
+MSYS2, or WSL. mise itself works natively on Windows; the mise tasks
 are written for POSIX shells.
 
 ## Common commands
 
-`mise.toml` defines tasks named `<domain>-<action>`. `rust-*` / `python-*` /
+[`mise-tasks.toml`](mise-tasks.toml) defines tasks named `<domain>-<action>`. `rust-*` / `python-*` /
 `wasm-*` are per-surface, `gen-*` covers generated files, and `all`
 is the gate. `*-fmt` tasks mutate; `*-lint` tasks are check-only. Run
 `mise tasks` for the full list; [`scripts/README.md`](scripts/README.md) maps

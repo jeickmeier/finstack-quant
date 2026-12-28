@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 import re
 import sys
+import tomllib
 
 import pytest
 
@@ -523,17 +524,18 @@ def test_missing_maintained_one_way_reports_policy_capabilities(
 
 def test_ci_path_runs_audit_tests_and_check_mode() -> None:
     """CI reaches check mode through gen-check and these tests through the Python suite."""
-    mise = (_REPOSITORY_ROOT / "mise.toml").read_text(encoding="utf-8")
+    tasks = tomllib.loads((_REPOSITORY_ROOT / "mise-tasks.toml").read_text(encoding="utf-8"))
     checks = (_REPOSITORY_ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
     pyproject = (_REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
-    def task(name: str) -> str:
-        return mise.split(f"[tasks.{name}]", 1)[1].split("[tasks.", 1)[0]
-
     assert '"scripts/tests"' in pyproject.split("testpaths", 1)[1].split("\n", 1)[0]
-    assert "python -m scripts.serde_audit --check" in task("rust-check-serde-audit")
-    assert '"rust-check-serde-audit"' in task("rust-check-schemas")
-    assert re.search(r"mise run [^\n]*\brust-check-schemas\b", task("gen-check"))
+    assert "python -m scripts.serde_audit --check" in tasks["rust-check-serde-audit"]["run"]
+    assert any(
+        "rust-check-serde-audit" in step.get("tasks", ())
+        for step in tasks["rust-check-schemas"]["run"]
+        if isinstance(step, dict)
+    )
+    assert re.search(r"mise run [^\n]*\brust-check-schemas\b", tasks["gen-check"]["run"])
     assert "mise run gen-check" in checks
 
 

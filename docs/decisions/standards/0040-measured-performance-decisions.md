@@ -74,7 +74,7 @@ machine noise or exploratory measurements as universal acceptance criteria.
 - The [materialization benchmark procedure](../../../benchmarks/MATERIALIZATION_BENCHMARKS.md)
   documents a specific workload, timing boundaries, provenance, and regression
   budgets. Those thresholds are not adopted as library-wide limits by this ADR.
-- [Canonical tasks](../../../mise.toml) provide scoped and broader benchmark
+- [Canonical tasks](../../../mise-tasks.toml) provide scoped and broader benchmark
   execution.
 - [ADR 0037](0037-simple-modular-implementation-and-reuse.md) governs the
   complexity and ownership of the resulting implementation.

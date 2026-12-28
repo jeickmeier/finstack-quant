@@ -55,7 +55,7 @@ ADR 0016.
 - [Serde contract policy](../../SERDE_STABILITY.md) specifies Rust ownership,
   representation rules, and intentional serialize-only output views.
 - [Contract catalog](../../CONTRACTS.md) inventories persisted contracts.
-- [Generation tasks](../../../mise.toml) include `gen-check` and schema checks.
+- [Generation tasks](../../../mise-tasks.toml) include `gen-check` and schema checks.
 - [ADR 0004](../project/0004-development-compatibility.md) records the
   development-only replacement policy and required pre-release reconsideration.
 - [ADR 0047](../architecture/0047-credit-factor-wire-and-validation-contract.md)

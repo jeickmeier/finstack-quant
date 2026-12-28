@@ -16,14 +16,14 @@ import yaml
 from scripts.ci import slice_gate
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
+TASKS = tomllib.loads((ROOT / "mise-tasks.toml").read_text(encoding="utf-8"))
 ALL = tuple(slice_gate.STAGES)
 RUST_LIBRARY = ["lint", "rust-test", "wasm-test", "gen-check", "python-test", "python-examples"]
 PYTHON = ["lint", "python-test", "python-examples"]
 
 
 def test_every_stage_task_exists() -> None:
-    """The tasks the runner invokes are defined in mise.toml."""
+    """The tasks the runner invokes are defined in the mise task file."""
     for task in (*slice_gate.STAGES.values(), "slice-gate"):
         assert task in TASKS
 
@@ -69,6 +69,7 @@ def test_one_path_selects_its_stages(path: str, expected: list[str]) -> None:
     "path",
     [
         "mise.toml",
+        "mise-tasks.toml",
         "Cargo.lock",
         "uv.lock",
         "pyproject.toml",

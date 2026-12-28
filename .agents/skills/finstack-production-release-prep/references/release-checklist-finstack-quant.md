@@ -21,7 +21,7 @@ Use this as the repo-specific release checklist.
 ## Examples
 
 - Python notebooks: `uv run python finstack-quant-py/examples/notebooks/run_all_notebooks.py`
-- Rust examples: use repo-specific example tasks if present in `mise.toml`; do not assume a `scripts/run-examples.sh` helper exists.
+- Rust examples: use repo-specific example tasks if present in `mise-tasks.toml`; do not assume a `scripts/run-examples.sh` helper exists.
 
 ## Release Notes
 

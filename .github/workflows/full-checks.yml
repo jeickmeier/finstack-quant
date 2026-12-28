@@ -38,27 +38,6 @@ env:
 
 jobs:
   # ============================================
-  # Prime mise cache — restore only: checks.yml's prime-cache job, on master,
-  # is the only writer of the mise cache key.
-  # ============================================
-  prime-cache:
-    name: Prime mise cache
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Provision toolchain (mise)
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          cache: true
-          cache_save: false
-        env:
-          MISE_JOBS: "1"
-
-  # ============================================
   # Rust coverage — cargo llvm-cov nextest, LCOV for SonarQube
   # ============================================
   coverage-rust:
@@ -66,7 +45,6 @@ jobs:
     runs-on: ubuntu-24.04
     # Cold instrumented builds, the test suite, and LCOV export share this budget.
     timeout-minutes: 120
-    needs: prime-cache
 
     env:
       CARGO_BUILD_JOBS: 4
@@ -125,7 +103,6 @@ jobs:
     name: Python coverage
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    needs: prime-cache
 
     env:
       CARGO_BUILD_JOBS: 4
@@ -248,7 +225,6 @@ jobs:
   # ============================================
   docs:
     name: Documentation
-    needs: prime-cache
     runs-on: ubuntu-24.04
     # Rustdoc and the Rust doctests, then the Python extension and the WASM web
     # package for their doc examples; sized for a cold cache.
@@ -285,20 +261,12 @@ jobs:
       - name: Remove the runner image's Rust toolchain
         run: rustup toolchain uninstall stable
 
-      # Before the nightly update below: the key hashes the toolchains installed
-      # at restore time, and a freshly updated nightly would change it daily.
+      # Only stable is installed at restore time; all-doc needs nightly later.
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: docs
           save-if: ${{ github.ref == 'refs/heads/master' }}
-
-      # `mise run rust-doc` builds nightly rustdoc JSON once into
-      # target/rustdoc-json for both check_public_api_input_docs.py and
-      # check_single_path.py. mise.toml provisions nightly; this step makes the
-      # job self-sufficient when the shared mise cache was primed without it.
-      - name: Ensure nightly for rustdoc JSON
-        run: rustup toolchain install nightly --profile minimal
 
       # checks.yml's Test Python is the single writer of the uv cache (Python
       # coverage when that job is skipped).
@@ -341,7 +309,6 @@ jobs:
   # ============================================
   slow-rust:
     name: Test ignored Rust suite
-    needs: prime-cache
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 
@@ -388,7 +355,6 @@ jobs:
   # ============================================
   slow-python:
     name: Test slow Python suite
-    needs: prime-cache
     runs-on: ubuntu-24.04
     timeout-minutes: 60
 

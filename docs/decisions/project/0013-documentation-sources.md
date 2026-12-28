@@ -54,7 +54,7 @@ traceable and prevents generated output from becoming a second authority.
 
 Existing mechanisms include the [Python documentation style](../../../finstack-quant-py/DOCS_STYLE.md),
 [runtime documentation tests](../../../finstack-quant-py/tests/test_runtime_docs.py),
-and documentation/generation tasks in [mise.toml](../../../mise.toml).
+and documentation/generation tasks in [mise-tasks.toml](../../../mise-tasks.toml).
 
 Guidance reconciliation is tracked in
 [FOLLOW_UPS.md](../FOLLOW_UPS.md#reconciliation-items). Acceptance establishes

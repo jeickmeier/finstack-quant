@@ -123,7 +123,7 @@ internal refactoring without discarding protection.
 - [Rust testing guidance](../../../.agents/rules/rust/testing-standards.md)
   describes public API scenarios, focused unit and property tests, explicit
   inputs, coverage goals, and separate performance benchmarks.
-- [Canonical tasks](../../../mise.toml) provide scoped and full test runs,
+- [Canonical tasks](../../../mise-tasks.toml) provide scoped and full test runs,
   coverage measurement, and benchmark execution.
 - [ADR 0036](0036-safe-rust-and-recoverable-failures.md) specifies the library
   failure behavior that invalid-input tests must protect.

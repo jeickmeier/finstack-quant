@@ -5202,7 +5202,7 @@ The detailed reference-evidence conventions retained here are:
   not create independent reference sources, and fixture location or metadata
   completeness does not establish financial correctness.
 
-The [canonical tasks](mise.toml) implement scoped and full test runs;
+The [canonical tasks](mise-tasks.toml) implement scoped and full test runs;
 [CONTRIBUTING.md](CONTRIBUTING.md) describes the workflow. Remaining evidence
 and coverage work is tracked in
 [FOLLOW_UPS.md](docs/decisions/FOLLOW_UPS.md#implementation-and-lifecycle-follow-up).

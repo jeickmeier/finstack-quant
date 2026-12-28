@@ -24,7 +24,7 @@ from scripts.ci import slice_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
+TASKS = tomllib.loads((ROOT / "mise-tasks.toml").read_text(encoding="utf-8"))
 # Local build-order stages of `all`: they compile what later stages run; each
 # CI job builds what it runs itself.
 LOCAL_BUILD = {"rust-build-tests"}

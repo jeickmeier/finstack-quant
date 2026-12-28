@@ -14,7 +14,7 @@ Use repo-native checks first. External scanners are optional only when installed
   - Lint: `mise run rust-lint`
   - Tests: `mise run rust-test`
   - Benches: `mise run rust-bench`
-- Focused crate checks: use the closest crate-specific command available in `mise.toml`
+- Focused crate checks: use the closest crate-specific command available in `mise-tasks.toml`
 - Supply chain: `cargo deny check`
 
 ## Python

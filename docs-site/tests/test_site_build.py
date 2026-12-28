@@ -13,7 +13,7 @@ import pytest
 
 def test_publication_entrypoint_rebuilds_current_python_extension() -> None:
     """A publication build cannot reuse a native extension from an older checkout."""
-    commands = tomllib.loads((common.REPO / "mise.toml").read_text())["tasks"]["docs-site-build"]["run"]
+    commands = tomllib.loads((common.REPO / "mise-tasks.toml").read_text(encoding="utf-8"))["docs-site-build"]["run"]
     assert "--release" in commands
     assert commands.index("mise run python-build") < commands.index("docs-site/gen/build_site.py")
 

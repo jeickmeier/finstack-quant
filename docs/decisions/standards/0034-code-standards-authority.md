@@ -72,7 +72,7 @@ requirement it is meant to enforce.
 
 - [Workspace configuration](../../../Cargo.toml) defines shared lint settings
   and explains deliberate differences between library and test targets.
-- [Canonical tasks](../../../mise.toml) define scoped and full checks. The
+- [Canonical tasks](../../../mise-tasks.toml) define scoped and full checks. The
   workspace lint task records why bindings must not be omitted through the
   default-member selection.
 - [Workflow documentation](../../../.github/workflows/README.md) describes

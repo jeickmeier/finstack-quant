@@ -32,7 +32,7 @@ Follow [ADR 0039](../../../docs/decisions/standards/0039-behavior-and-invariant-
 
 ## Finstack Command Map
 
-Prefer repo tasks from `AGENTS.md` and `mise.toml`:
+Prefer repo tasks from `AGENTS.md` and `mise-tasks.toml`:
 
 - Rust: `mise run rust-lint`, `mise run rust-test`
 - Python: `mise run python-build`, `mise run python-lint`, `mise run python-test`, `mise run python-typecheck`

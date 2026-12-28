@@ -29,7 +29,7 @@
 ## Build and Tooling
 
 - `uv` is the Python package manager; use `uv run` when running Python functions
-- Tasks are defined in `mise.toml`; invoke them with `mise run <task>` (or `mise r <task>`). List everything with `mise tasks`. Common ones: `mise run all-fmt`, `mise run all` (the gate), `mise run gen-write` (regenerate every generated file), `mise run python-build` (dev profile, fast compile), `mise run python-build -- --release` (release; faster runtime).
+- Tasks are defined in `mise-tasks.toml`; invoke them with `mise run <task>` (or `mise r <task>`). List everything with `mise tasks`. Common ones: `mise run all-fmt`, `mise run all` (the gate), `mise run gen-write` (regenerate every generated file), `mise run python-build` (dev profile, fast compile), `mise run python-build -- --release` (release; faster runtime).
 - **Scoped Rust iteration (preferred while implementing):**
   - `mise run rust-lint-crate -- <package>` — fmt check + clippy for one crate (lib/bins/tests/examples; skips benches). Add `--lib` to skip integration-test binaries.
   - `mise run rust-fmt` — `cargo fmt --all` only

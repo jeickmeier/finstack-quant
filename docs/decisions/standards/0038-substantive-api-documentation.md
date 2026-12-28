@@ -76,7 +76,7 @@ accurate.
   specifies exact-parameter guidance and host-specific example coverage.
 - [Python documentation style](../../../finstack-quant-py/DOCS_STYLE.md)
   describes the authoritative stub documentation and its conventions.
-- [Canonical tasks](../../../mise.toml) define `rust-doc`, `python-lint`
+- [Canonical tasks](../../../mise-tasks.toml) define `rust-doc`, `python-lint`
   (which runs the Python documentation checkers), `wasm-doc`, and the
   corresponding doctest checks.
 - The [Rust input-documentation checker](../../../scripts/checks/check_public_api_input_docs.py),

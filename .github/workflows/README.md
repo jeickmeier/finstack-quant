@@ -37,7 +37,9 @@ those jobs run exactly the commands you can run locally, with the same nextest
 profiles (`.config/nextest.toml`). The ignored slow suite (`mise run rust-test --slow`)
 runs under nextest's `slow` profile, which kills a test at 15 minutes instead
 of 60 s. Toolchain versions live in
-[`../../mise.toml`](../../mise.toml); nothing here pins a compiler.
+[`../../mise.toml`](../../mise.toml); canonical commands live in
+[`../../mise-tasks.toml`](../../mise-tasks.toml). Editing a task body does not
+change the mise tool-cache key.
 
 ## Workflows
 
@@ -57,12 +59,13 @@ of 60 s. Toolchain versions live in
 The fast tier, and `mise run all` split across runners: each job below runs
 one stage of `mise run all`, and `scripts/tests/test_gate_parity.py` fails if
 the two disagree. What each stage enforces is in
-[`../../scripts/README.md`](../../scripts/README.md). `prime-cache` runs first
-as the single writer of the mise cache, and saves it only on `master`; pull
-requests and tags only restore it. Every other job reads it with
-`cache_save: false`, since concurrent `actions/cache/save` calls race on the
-shared `mise.toml`-derived key. The other jobs then run in parallel, and each
-fails the run on its own:
+[`../../scripts/README.md`](../../scripts/README.md). On `master`, `prime-cache`
+runs first as the only writer of the shared mise tool cache. Pull requests,
+release tags, and branch dispatches skip that job and restore directly, with
+`cache_save: false`. On a miss, each reader installs on its own runner. After a
+toolchain or cache change lands, dispatching **Checks** on `master` can seed
+both the mise and `test-rust` caches without publishing. The check jobs run
+in parallel, and each fails the run on its own:
 
 - **Supply-chain Security** (`all-audit`) gates nothing else.
 - **Lint** (`pre-commit-run`) runs the check-stage hooks, including formatting checks.
@@ -103,8 +106,10 @@ Three details worth knowing before editing:
   workspace has OOM'd linking without it.
 - Every `Swatinem/rust-cache` step follows `rustup toolchain uninstall
   stable`. rust-cache keys on the version of every installed toolchain, and the
-  runner image's preinstalled `stable` changes between images; without the step
-  the key flips and the job builds cold. The builds use the toolchain mise pins.
+  runner image's preinstalled `stable` changes between images. The shared
+  mise config installs only pinned stable; docs tasks install nightly after the
+  cache step. Keep the pinned compiler and `CARGO_*` flags identical among
+  Test Rust, Generated artifacts, and Test ignored Rust suite.
 - Neither `checks.yml` nor `full-checks.yml` has a workflow-level
   `concurrency`. As a called workflow it would share the caller's group and
   cancel or deadlock the caller's run.
@@ -119,9 +124,9 @@ merging, dispatch it there:
 gh workflow run full-checks.yml --ref <branch>
 ```
 
-Its `prime-cache` job restores the mise cache read-only; `checks.yml`'s
-`prime-cache` is the single writer. Every job except coverage and SonarQube is
-one step of `mise run all --full`:
+Jobs restore the shared mise cache directly; `checks.yml`'s `prime-cache` is
+the single writer. Every job except coverage and SonarQube is one step of
+`mise run all --full`:
 
 - **Rust coverage** (`rust-test --coverage`) and **Python coverage**
   (`python-test --coverage`) are CI-only; they upload `coverage/rust/lcov.info`
@@ -135,9 +140,9 @@ one step of `mise run all --full`:
   no tests and no clippy (`sonar.rust.clippy.enabled=false`), and writes the
   Quality Gate to the Job Summary.
 - **Documentation** (`all-doc`, then `rust-test`, `python-test` and
-  `wasm-test` with `--doctest`) installs nightly for the single-pass
-  `cargo +nightly doc` JSON build shared by `check_public_api_input_docs.py`
-  and `check_single_path.py`; `wasm-test --doctest` reuses the WASM web package
+  `wasm-test` with `--doctest`) uses `rust-doc-json` to install nightly if needed
+  and build the JSON shared by `check_public_api_input_docs.py` and
+  `check_single_path.py`; `wasm-test --doctest` reuses the WASM web package
   built by `all-doc` (`FQ_SKIP_BUILD=1`).
 - **Test ignored Rust suite** (`rust-test --slow`) runs under the `slow`
   nextest profile's 15-minute per-test cap; **Test slow Python suite**
@@ -326,11 +331,11 @@ Builds and deploys `docs-site/` to GitHub Pages
 on manual dispatch, and when called by `release.yml` after a numbered `vX.Y.Z`
 release publishes. It uses `actions/configure-pages` to supply
 `NEXT_PUBLIC_BASE_PATH`, owns the `docs-pages` `Swatinem/rust-cache` key (saved
-on `master`, read-only on release tags), installs nightly after the cache step
-so daily updates do not churn the key, and runs `mise run docs-site-build`
-(release Python extension build, executed notebooks, references, complete Rust/Python/WASM API docs,
-Next.js static export, `.nojekyll`, and subpath link checks) before uploading
-`docs-site/out` and deploying with `actions/deploy-pages`. Concurrency on the
+on `master`, read-only on release tags), and runs `mise run docs-site-build`
+after restoring that cache. That task builds the release Python extension,
+runs the notebooks, installs nightly for rustdoc JSON, renders the API docs
+and references, and checks links in the static export. The job uploads
+`docs-site/out` and deploys with `actions/deploy-pages`. Concurrency on the
 `pages` group lives on the `deploy` job (not workflow-level) so `release.yml`
 can call it cleanly. The `github-pages` environment allows both `master`
 (branch) and `v*.*.*` (tag) deployments.
@@ -343,7 +348,7 @@ project; the bug template still asks for browser and smartphone details.
 
 ## Changing CI
 
-Add the command to `mise.toml` first and make it pass locally, then call the
+Add the command to `mise-tasks.toml` first and make it pass locally, then call the
 task from a workflow. Jobs that invoke raw `cargo`/`npm` instead of a `mise`
 task cannot be reproduced locally at all.
 
