@@ -356,8 +356,10 @@ files = [
 files = [
     "finstack-quant/core/tests/data/sobol_directions.csv",
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
+    "finstack-quant/core/tests/dates/fixtures/hong_kong_general_holidays.csv",
     "finstack-quant/core/tests/dates/fixtures/japan_public_holidays.csv",
     "finstack-quant/core/tests/dates/fixtures/japan_service_holidays.csv",
+    "finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json",
     "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
     "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",

@@ -270,119 +270,47 @@ fn holiday_adoption_bounds_are_respected() {
     );
 }
 
+/// Rows of a `year,month,day` fixture grouped by year.
+fn published_dates_by_year(fixture: &str) -> Vec<(i32, HashSet<Date>)> {
+    let mut years: Vec<(i32, HashSet<Date>)> = Vec::new();
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split(',').collect();
+        let year = fields[0].parse::<i32>().unwrap();
+        let date = make_date(year, fields[1].parse().unwrap(), fields[2].parse().unwrap());
+        match years.last_mut() {
+            Some((last, dates)) if *last == year => {
+                dates.insert(date);
+            }
+            _ => years.push((year, HashSet::from([date]))),
+        }
+    }
+    years
+}
+
 #[test]
 fn hong_kong_matches_published_general_holidays() {
-    // Complete gazetted lists (excluding ordinary Sundays), not model outputs:
-    // https://www.legco.gov.hk/yr98-99/english/bc/bc51/papers/p66e01.pdf
-    // https://www.info.gov.hk/gia/general/202405/03/P2024043000417.htm
-    // https://www.info.gov.hk/gia/general/202505/16/P2025051300353.htm
-    // https://www.info.gov.hk/gia/general/202605/15/P2026051400300.htm
-    let years: &[(i32, &[(u8, u8)])] = &[
-        (
-            1999,
-            &[
-                (1, 1),
-                (2, 16),
-                (2, 17),
-                (2, 18),
-                (4, 2),
-                (4, 3),
-                (4, 5),
-                (4, 6),
-                (5, 1),
-                (5, 22),
-                (6, 18),
-                (7, 1),
-                (9, 25),
-                (10, 1),
-                (10, 18),
-                (12, 25),
-                (12, 27),
-            ],
-        ),
-        (
-            2025,
-            &[
-                (1, 1),
-                (1, 29),
-                (1, 30),
-                (1, 31),
-                (4, 4),
-                (4, 18),
-                (4, 19),
-                (4, 21),
-                (5, 1),
-                (5, 5),
-                (5, 31),
-                (7, 1),
-                (10, 1),
-                (10, 7),
-                (10, 29),
-                (12, 25),
-                (12, 26),
-            ],
-        ),
-        (
-            2026,
-            &[
-                (1, 1),
-                (2, 17),
-                (2, 18),
-                (2, 19),
-                (4, 3),
-                (4, 4),
-                (4, 6),
-                (4, 7),
-                (5, 1),
-                (5, 25),
-                (6, 19),
-                (7, 1),
-                (9, 26),
-                (10, 1),
-                (10, 19),
-                (12, 25),
-                (12, 26),
-            ],
-        ),
-        (
-            2027,
-            &[
-                (1, 1),
-                (2, 6),
-                (2, 8),
-                (2, 9),
-                (3, 26),
-                (3, 27),
-                (3, 29),
-                (4, 5),
-                (5, 1),
-                (5, 13),
-                (6, 9),
-                (7, 1),
-                (9, 16),
-                (10, 1),
-                (10, 8),
-                (12, 25),
-                (12, 27),
-            ],
-        ),
-    ];
-    for (id, extra) in [
-        ("hkhk", &[][..]),
-        (
-            "hkex",
-            &[make_date(1999, 9, 16), make_date(1999, 12, 31)][..],
-        ),
-    ] {
-        let calendar = calendar_by_id_strict(id).unwrap();
-        for &(year, month_days) in years {
-            let expected: HashSet<_> = month_days
-                .iter()
-                .map(|&(month, day)| make_date(year, month, day))
-                .chain(extra.iter().copied().filter(|day| day.year() == year))
-                .collect();
-            assert_eq!(holiday_set(calendar, year), expected, "{id} {year}");
+    // Gazetted general holidays other than Sundays, normalized from the
+    // sources pinned in fixtures/published_holiday_sources.json (LegCo 1999,
+    // government press releases 2010/2012/2013/2020, GovHK lists 2022-2027).
+    let years = published_dates_by_year(include_str!("fixtures/hong_kong_general_holidays.csv"));
+    assert_eq!(years.len(), 11);
+    let hkhk = calendar_by_id_strict("hkhk").unwrap();
+    for (year, expected) in &years {
+        assert_eq!(&holiday_set(hkhk, *year), expected, "hkhk {year}");
+    }
+    // The exchange adds its own suspensions but closes every general holiday.
+    let hkex = calendar_by_id_strict("hkex").unwrap();
+    for (year, expected) in &years {
+        for &day in expected {
+            assert!(!hkex.is_business_day(day).unwrap(), "hkex {year} {day}");
         }
+    }
+    // HKEX's 1999 typhoon suspension and millennium closure.
+    let (year, gazetted) = &years[0];
+    let mut hkex_1999 = gazetted.clone();
+    hkex_1999.extend([make_date(1999, 9, 16), make_date(1999, 12, 31)]);
+    assert_eq!(holiday_set(hkex, *year), hkex_1999);
+    for (id, calendar) in [("hkhk", hkhk), ("hkex", hkex)] {
         assert_eq!(
             make_date(2026, 4, 2)
                 .add_business_days(1, calendar)
@@ -451,8 +379,10 @@ fn hong_kong_historical_adoption_and_substitution() {
 
 #[test]
 fn japan_matches_cabinet_office_holidays_1970_through_2027() {
-    // Snapshot of the independent Cabinet Office CSV (accessed 2026-09-30):
-    // https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
+    // Cabinet Office list from 1970, normalized from the CSV pinned in
+    // fixtures/published_holiday_sources.json (retrieved 2026-12-28): every
+    // national holiday, substitute day, citizens' holiday, the 2019 accession
+    // days and the 2020/2021 Olympic moves, with equinoxes through 2027.
     let expected: HashSet<_> = include_str!("fixtures/japan_public_holidays.csv")
         .lines()
         .skip(1)
@@ -1985,6 +1915,45 @@ fn declared_coverage_rejects_unsupported_dates_and_intersects_member_periods() {
     );
     assert!(joint.is_business_day(boundary).is_err());
     assert!(joint.count_business_days(boundary, boundary).is_err());
+}
+
+/// Coverage edges of the Japanese, Hong Kong and Shanghai calendars: the last
+/// covered date answers, the first uncovered one is a coverage error naming it,
+/// and a count that crosses the edge fails rather than truncating.
+#[test]
+fn calendar_coverage_edges_fail_explicitly() {
+    for (id, covered_edge, first_uncovered) in [
+        ("jpto", (1970, 1, 1), (1969, 12, 31)),
+        ("jpx", (1970, 1, 1), (1969, 12, 31)),
+        ("jpto", (2150, 12, 31), (2151, 1, 1)),
+        ("jpx", (2150, 12, 31), (2151, 1, 1)),
+        ("hkhk", (1970, 1, 1), (1969, 12, 31)),
+        ("hkhk", (2150, 12, 31), (2151, 1, 1)),
+        ("hkex", (1986, 4, 2), (1986, 4, 1)),
+        ("hkex", (2150, 12, 31), (2151, 1, 1)),
+        // SSE: the inaugural session, the 1991-1999 notice gap and the first
+        // year without an annual notice.
+        ("sse", (1990, 12, 19), (1990, 12, 20)),
+        ("sse", (2026, 12, 31), (2027, 1, 1)),
+    ] {
+        let calendar = by_id(id);
+        let covered = make_date(covered_edge.0, covered_edge.1, covered_edge.2);
+        let uncovered = make_date(first_uncovered.0, first_uncovered.1, first_uncovered.2);
+        assert!(calendar.is_holiday(covered).is_ok(), "{id} {covered}");
+        let error = calendar.is_business_day(uncovered).unwrap_err().to_string();
+        assert!(
+            error.contains(&format!("does not support {uncovered}")),
+            "{id}: {error}"
+        );
+        let (start, end) = if uncovered < covered {
+            (uncovered, covered)
+        } else {
+            (covered, uncovered.next_day().unwrap())
+        };
+        assert!(calendar.count_business_days(start, end).is_err(), "{id}");
+    }
+    assert!(by_id("sse").is_holiday(make_date(1999, 12, 31)).is_ok());
+    assert!(by_id("sse").is_holiday(make_date(1999, 12, 30)).is_err());
 }
 
 #[test]

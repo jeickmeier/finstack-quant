@@ -15,6 +15,21 @@ The accepted purposes and the 28-definition selection appendix below preserve th
 
 `weekday-me` joins `weekends_only` as a date convention that belongs to no market. It is open on every weekday except December 25 and January 1, and on the last calendar day of every month even when that is a Saturday or Sunday. A holiday that falls on a weekend has no substitute weekday. It covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json) · [Engine rule](004-holiday-engine.md#implementation-update-2026-12-23)
 
+## Independent qualification, 2026-12-28
+
+Two calendars are now checked against primary lists pinned by URL, edition, retrieval date and SHA-256 in [published_holiday_sources.json](../../../../finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json). [normalize_published_holidays.py](../../../../finstack-quant/core/tests/dates/normalize_published_holidays.py) verifies each hash and rewrites the fixtures; tests in [calendars.rs](../../../../finstack-quant/core/tests/dates/calendars.rs) call the production calendars.
+
+- **Japan.** The Cabinet Office CSV (1955–2027 edition, Last-Modified 2026-02-02) normalizes from 1970 to [japan_public_holidays.csv](../../../../finstack-quant/core/tests/dates/fixtures/japan_public_holidays.csv), 920 dates. The refreshed file is byte-identical to the September snapshot. `jpto` and `jpx` match it in every year from 1970 through 2027 together with their service closures. This qualifies the 1973 substitution, 1986 citizens' holiday and 2007 extension epochs, the Olympic moves of 2020 and 2021, the 2019 accession days and every equinox holiday through 2027.
+- **Hong Kong.** [hong_kong_general_holidays.csv](../../../../finstack-quant/core/tests/dates/fixtures/hong_kong_general_holidays.csv) holds the 17 gazetted general holidays other than Sundays for 11 years, 187 dates: 1999 from LegCo paper CB(2) 66/98-99(01), 2010, 2012, 2013 and 2020 from the government's gazette press releases, and 2022–2027 from the GovHK lists. `hkhk` equals each year exactly, and `hkex` closes every listed date. The years cover the 1999 Labour Day and Buddha's Birthday adoption and collision rule, the pre-2012 eve-of-New-Year substitute (2010), the 2012 Mid-Autumn/National Day collision, the 2011 amendment's fourth-day substitute (2013 and 2020) and the 2026 Ching Ming/Easter collision.
+- **Coverage edges.** `jpto`, `jpx` and `hkhk` fail on 1969-12-31 and `hkex` on 1986-04-01. All four fail on 2151-01-01. `sse` fails inside its 1991–1999 notice gap and from 2027-01-01. Each error names the uncovered date, and a count across the edge fails. The SG, Indian and Matariki edges were already tested.
+
+Remaining:
+
+- Hong Kong 1970–1998, 2000–2009, 2011, 2014–2019 and 2021 are not compared with a pinned list. The 2015 special holiday and the HKEX suspensions rest on their per-date sources in the calendar JSON.
+- Tokyo's historical Saturday sessions cite the Japanese Bankers Association and BOJ histories without a pinned copy.
+- Japanese dates from 2028 and Hong Kong dates from 2101 are projections that no list covers.
+- No other calendar's full advertised range has an independent list. The QuantLib comparison and the published-year fixtures cover only the windows they name.
+
 ## Implementation update, 2026-12-28
 
 Primary sources are pinned for 2015 onward. Each source records its edition, retrieval date and SHA-256 ([engine clause 11](004-holiday-engine.md#implementation-update-2026-12-28)). A year stays `published` only when the authority's own notices confirm every closure and open session in it:

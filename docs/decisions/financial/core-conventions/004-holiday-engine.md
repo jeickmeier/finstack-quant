@@ -19,6 +19,10 @@ Clauses 8, 9 and 10 are amended. The year cache has no year limits of its own: i
 
 Clause 1 is amended for one convention. A definition can set `open_month_ends`, which keeps the last calendar day of every month open when it falls on a Saturday or Sunday. Holiday rules and dated closures still close such a day. Only `weekday-me` sets it. Like `weekends_only`, that calendar is a date convention rather than a market, so it covers the full date domain. [Definition](../../../../finstack-quant/core/data/calendars/weekday-me.json)
 
+## Independent qualification, 2026-12-28
+
+The engine's coverage boundary is qualified at the edges of the Japanese, Hong Kong and Shanghai calendars: the first uncovered date errors and names itself, the last covered date answers, and a count across the edge fails ([calendars.rs](../../../../finstack-quant/core/tests/dates/calendars.rs), `calendar_coverage_edges_fail_explicitly`). Rule output for the Japanese substitution, citizens' and equinox rules (1970–2027) and the Hong Kong collision and substitution rules (11 gazetted years) is checked against pinned government lists ([005 qualification](005-jurisdiction-calendars.md#independent-qualification-2026-12-28)). Malformed definitions and table inputs (clause 10) are not yet qualified against an independent reference.
+
 ## Implementation update, 2026-12-28
 
 Clause 11 is implemented for source pinning. Each entry in a calendar's `sources` needs a name, edition, `https` URL, ISO retrieval date and lowercase SHA-256 of the retrieved bytes. A calendar with any `published` period must pin at least one source. Each dated exception inside a `published` period must cite one of the pinned URLs. The build fails otherwise. Secondary and rule-based periods may still cite unpinned references. [Generator](../../../../finstack-quant/core/build/generate_calendars.rs)
