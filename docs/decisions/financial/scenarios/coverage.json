@@ -185,7 +185,7 @@
         "SCENARIOS-008"
       ],
       "reason": "Dedicated test module for curve shock resolution, node delivery, par-CDS replay, and error preservation.",
-      "sha256": "a33b7cfe8769f67adf43114a225c20b13d4ece5e252d5c12f59b50aa5a276a3f"
+      "sha256": "9f260de3bebd57a26036ceaee049ec6067f8add39a749dfd5ce1f2f479981ad3"
     },
     {
       "path": "finstack-quant/scenarios/src/adapters/tests/time_roll.rs",

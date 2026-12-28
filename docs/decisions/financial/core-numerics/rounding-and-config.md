@@ -216,6 +216,7 @@ Bankers rounding is the enum default; alternative modes are AwayFromZero, Toward
 4. Embedded registry load parses/builds once and caches either result or error. Config loading uses a matching extension value as the whole document, reparses/rebuilds it per call, and otherwise clones the cached embedded registry. Invalid override errors; there is no fallback to embedded on override failure.
 5. Result metadata stamps non-monetary engine mode `f64`, rounding context version 1, package version, no timestamp and serial by default. Overlay takes request rounding/numeric mode, preserves existing optional execution stamps where present and ORs parallel flags.
 6. Shared conversion constants are one basis point=0.0001, 10,000 bp per decimal unit and 100 percent units per decimal unit.
+7. `math::units::checked_scale_pct(value, pct)` returns `value * (1 + pct / 100)` in `f64`; `Money` keeps its own Decimal version. With `f = pct / 100`, a change with `|f| < 0.5` is a fused multiply-add `value * f + value`, which rounds the sum once. A larger change multiplies by `(100 + pct) / 100`, so `-100` gives exactly zero. It returns a validation error when the result is not finite, when a nonzero `pct` underflows to a zero fraction, or when a nonzero value and a nonzero multiplier give zero. The scenario commodity-curve and statement adapters use it.
 
 ## Observed selection and conventions
 
@@ -233,12 +234,15 @@ Currency-specific scale override versus ISO defaults and explicit registry overr
 
 - [Configuration/state/stamping](../../../../finstack-quant/core/src/config.rs),
   [embedded loader](../../../../finstack-quant/core/src/embedded_registry.rs),
-  [unit constants](../../../../finstack-quant/core/src/math/units.rs) and
+  [unit constants and percentage scaling](../../../../finstack-quant/core/src/math/units.rs) and
   [shared zero constant](../../../../finstack-quant/core/src/math/mod.rs) establish
   observed behavior. Located override/tolerance/scale/stamp and
   [configuration integration tests](../../../../finstack-quant/core/tests/infrastructure/config.rs)
   were inspected/located, **not executed**. Existing public state, nominal zero
   claims and request overlays do not prove applied-policy authority.
+- An inline unit test in the units source covers percentage scaling: exact zero at
+  `-100`, underflow of the result, a percentage too small to represent, overflow
+  and NaN. An adapter test covers the commodity-node error.
 - Accepted [012](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity)
   already settles the five modes, absent ingest override, explicit financial
   mode, precision and presentation boundaries. Pinned

@@ -280,6 +280,23 @@ roll may replay every recipe-bearing hazard; theta projects crossed fixings and
 held-spot observations, while carry uses a different held-curve decomposition.
 Their wider economic choices remain Draft.
 
+`MarketContext::roll_volatility_clocks(from_date, to_date)` is a separate in-place
+action; `condition` and `condition_from` do not call it. It replaces the reference
+date of every strike-surface, volatility-cube and FX delta-surface clock anchored
+on `from_date`. Quotes, numeric expiry axes, day count and calendar context stay
+the same, so a quoted expiry keeps its distance from the new date. Clocks anchored
+on another date and objects without a clock are left alone. Every new clock is
+built before the first write, so a clock that rejects `to_date` leaves the context
+unchanged. The scenario time roll is the only production caller. Inline unit tests
+in the date-roll source cover the date selection and, for each of the three object
+kinds, the unchanged context after a rejection.
+
+This is observed behaviour, not an accepted volatility-aging method. It holds
+volatility by remaining time, while
+[ADR0045](../conventions/0045-financial-clocks-and-date-boundaries.md#calibration-origin-valuation-date-and-variance-conversion)
+asks for an explicitly selected rolling, recalibration or model contract before a
+calibration origin moves.
+
 Snapshot arrays/maps are deterministically ordered, with hierarchy insertion
 order retained. Within-namespace array duplicates and typed composite references
 are already checked, but shared decoding currently materializes generic JSON
