@@ -363,7 +363,7 @@ model as `None`.
 | Callable / putable bonds | `ShortRateTree`, `RatesCreditTree`, `HullWhiteTree` | `instruments/fixed_income/bond/pricing/tree/` |
 | Term loans | `ShortRateTree`, `RatesCreditTree` | `instruments/fixed_income/term_loan/pricing/tree_engine.rs` |
 | Bermudan swaptions | `HullWhiteTree::calibrate` | `instruments/rates/swaption/` |
-| Convertible bonds | Tsiveriotis-Zhang engine over `EvolutionParams` (binomial or trinomial) | `instruments/fixed_income/convertible/pricing/` |
+| Convertible bonds | CRR binomial `EvolutionParams`: `tree` (default, jump to zero with recovery) or `tsiveriotis_fernandes` (split cash/equity discounting) | [Convertible pricing](../../../valuations/fixed-income/src/convertible/pricing/) |
 
 ## Serialization
 

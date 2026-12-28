@@ -32,9 +32,6 @@
           "policy": "voluntary",
           "ratio": 10000.0
         },
-        "quote_compounding": {
-          "periodic": 2
-        },
         "discount_curve_id": "USD-OIS",
         "div_yield_id": "ACME-DIVYIELD",
         "id": "USD-CONVERTIBLE-ZERO-COUPON-3Y-QUANTLIB",
@@ -48,6 +45,9 @@
         "notional": {
           "amount": "1000000",
           "currency": "USD"
+        },
+        "quote_compounding": {
+          "periodic": 2
         },
         "spot_id": "ACME-SPOT",
         "vol_surface_id": "ACME-VOL-QL"
@@ -144,7 +144,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 BinomialCRRConvertibleEngine (17536 steps) on a ConvertibleZeroCouponBond with American conversion, spot 100.0, flat 0.3 volatility, 0.03 continuous dividend yield and a flat 0.04 continuous Act/365F curve. The credit spread is zero and the Finstack bond has no credit curve: with issuer credit the two models differ (QuantLib's Tsiveriotis-Fernandes split against Finstack's jump-to-default equity tree), so only the credit-free lattice is compared. The bond pays no coupon because QuantLib forfeits a coupon on conversion and Finstack retains it.",
+    "source_detail": "QuantLib 1.44.1 BinomialCRRConvertibleEngine (17536 steps) on a ConvertibleZeroCouponBond with American conversion, spot 100.0, flat 0.3 volatility, 0.03 continuous dividend yield and a flat 0.04 continuous Act/365F curve. The credit spread is zero and the Finstack bond has no credit curve: with issuer credit the two models differ (QuantLib's conversion-probability blend against Finstack's default jump-to-default equity tree), so only the credit-free lattice is compared. The bond pays no coupon because QuantLib forfeits a coupon on conversion and Finstack retains it.",
     "valuation_date": "2026-04-30"
   },
   "model": "tree",

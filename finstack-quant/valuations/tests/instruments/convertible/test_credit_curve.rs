@@ -1,9 +1,9 @@
-//! Tests for Tsiveriotis-Zhang credit/equity decomposition.
+//! Credit tests for the default jump-to-default convertible tree.
 //!
 //! Exercises the code path where `credit_curve_id` is set to a separate curve
 //! with meaningful credit spread. These tests verify that:
-//! - Wider credit spreads lower the bond floor (cash component discounted at risky rate)
-//! - The equity component is still discounted at risk-free (conversion value preserved)
+//! - Survival weights continuation; default pays principal recovery, not coupons
+//! - Conditional stock drift compensates for the jump to zero
 //! - CS01 is non-zero when a credit curve is present
 //! - DV01 and CS01 are distinct (one bumps risk-free, the other bumps credit)
 
@@ -57,10 +57,7 @@ fn test_credit_spread_reduces_price() {
         price_convertible_bond(&bond_no_credit, &market_with_credit, dates::base_date())
             .expect("should price without credit curve");
 
-    // With credit spread, the cash component is discounted more aggressively,
-    // so total price should be lower (OTM convertibles affected most).
-    // For ITM (spot=150, conv_value=1500 >> par), the effect is smaller since
-    // the equity component dominates. But the bond floor component is reduced.
+    // In this case the loss on default outweighs the increase in survivor drift.
     assert!(
         price_with_credit.amount() < price_no_credit.amount(),
         "Credit spread should reduce price: with_credit={}, no_credit={}",
@@ -145,10 +142,9 @@ fn test_cs01_nonzero_with_credit_curve() {
 
     let cs01 = *result.measures.get("cs01").expect("CS01 should be present");
 
-    // CS01 should be negative (wider credit spread reduces PV)
     assert!(
         cs01 < 0.0,
-        "CS01 should be negative for a bond with credit curve: got {}",
+        "CS01 should be negative for this issuer curve and bond: got {}",
         cs01
     );
 
@@ -161,7 +157,7 @@ fn test_cs01_nonzero_with_credit_curve() {
 }
 
 #[test]
-fn test_cs01_zspread_fallback_without_credit_curve() {
+fn test_cs01_synthetic_hazard_without_credit_curve() {
     let bond = create_standard_convertible(); // no credit_curve_id
     let market = create_market_context();
 
@@ -176,18 +172,16 @@ fn test_cs01_zspread_fallback_without_credit_curve() {
 
     let cs01 = *result.measures.get("cs01").expect("CS01 should be present");
 
-    // Without a separate credit curve, CS01 falls back to the z-spread bump
-    // method (market convention): a 1bp shock on the cash-component (risky)
-    // discounting only. It must be negative and non-trivial for a long
-    // convertible, not a silent zero.
+    // The default tree applies the synthetic 1 bp hazard to survival and
+    // conditional stock drift. The loss on debt dominates in this case.
     assert!(
         cs01 < 0.0,
-        "z-spread fallback CS01 should be negative for a long convertible: got {}",
+        "synthetic hazard CS01 should be negative for this bond: got {}",
         cs01
     );
     assert!(
         cs01.abs() > 0.001,
-        "z-spread fallback CS01 magnitude should be meaningful: got {}",
+        "synthetic hazard CS01 magnitude should be meaningful: got {}",
         cs01
     );
 }
@@ -277,7 +271,7 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
 
 #[test]
 fn test_recovery_rate_increases_price() {
-    // With recovery > 0, the credit spread effect is reduced, so PV increases.
+    // The hazard is fixed; higher recovery pays more principal on default.
     let mut bond_zero_recovery = create_convertible_with_credit();
     bond_zero_recovery.recovery_rate = Some(0.0);
 

@@ -1,7 +1,7 @@
 //! Accrued interest and clean price calculators for convertible bonds.
 //!
 //! Provides dirty/clean price decomposition essential for market quote reconciliation.
-//! - **Accrued interest**: Pro-rata coupon since last payment date.
+//! - **Accrued interest**: Cash coupon accrual at settlement, zero after conversion.
 //! - **Clean price**: Settlement dirty price less settlement accrued interest.
 
 use crate::convertible::{ConvertibleBond, calculate_accrued_interest};

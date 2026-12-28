@@ -1356,10 +1356,12 @@ On 2026-12-21 the cheapest bond of the basket replaced the fixed deliverable.
 Venue, market, runtime and host qualification remain pending.
 [Other fixed-income record 01](financial/valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).
 The checked convertible lattice, exercise and settlement package was accepted on 2026-11-14.
-Contract, model, market, runtime and host qualification remain pending.
+Both lattices retain completed coupons and preserve their order against earlier expiries.
+General exact event placement and issue-specific contract qualification remain open.
 [Other fixed-income record 02](financial/valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
 The checked convertible quote and risk package, including separate OAS and implied hazard-spread fits, was accepted on 2026-11-14.
-Legal, grid, market, runtime and host qualification remain pending.
+Whole-spread OAS on cash and delivered-claim filtering are implemented. The distinct
+intensity fit, general contingent buyer claims and wider risk qualification remain open.
 [Other fixed-income record 03](financial/valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
 The checked inflation-linked bond indexation and floors package was accepted on 2026-11-14.
 Issue, market, model, runtime and host qualification remain pending.
@@ -1402,6 +1404,11 @@ Delivery operations, market, runtime and host qualification remain pending.
 The checked fixed-income index TRS package was accepted on 2026-11-14.
 Market, margin, runtime and host qualification remain pending.
 [Other fixed-income record 16](financial/valuations-other-fixed-income/16-fi-index-trs.md#accepted-decision-for-checked-fixed-income-index-total-return-swaps).
+
+The optional Tsiveriotis–Fernandes convertible lattice was accepted on 2026-12-27.
+Independent price and DV01 checks passed in Rust, Python and WASM.
+Gamma remains grid-sensitive. See the [remaining convertible work](financial/FOLLOW_UPS.md#other-fixed-income).
+[Other fixed-income record 17](financial/valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md).
 
 The checked instrument loading, model dispatch and metrics package was
 accepted on 2026-11-14. Runtime and host qualification remain pending.

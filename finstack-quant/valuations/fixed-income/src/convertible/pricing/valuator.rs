@@ -1,18 +1,22 @@
 //! Convertible contract mapping and node exercise decisions.
 
+use std::collections::BTreeMap;
+
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::FxHashMap;
+use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::time_grid::map_date_to_step;
 use finstack_quant_core::{Error, Result};
 
-use super::engine::{ConvertibleModel, PricingInputs};
+use super::engine::{ConvertibleModel, PricingInputs, mandatory_conversion_date};
 use super::soft_call::SoftCallProbability;
 use crate::convertible::ConvertibleBond;
 use crate::{ConversionEvent, ConversionPolicy};
-use finstack_quant_core::math::time_grid::map_date_to_step;
 
-/// Contractual debt events and exercise decisions for the defaultable-equity tree.
+/// Contractual debt events and exercise decisions shared by both credit models.
 pub(super) struct ConvertibleBondValuator {
     /// Conversion ratio (shares per bond) - used for standard conversion policies.
     conversion_ratio: f64,
@@ -45,7 +49,7 @@ pub(super) struct ConvertibleBondValuator {
     /// Per-step risk-free discount factors: `rf_step_dfs[i] = curve.df(t_{i+1}) / curve.df(t_i)`.
     /// Uses the full discount curve term structure instead of a flat rate.
     pub(super) rf_step_dfs: Vec<f64>,
-    /// Conditional survival factors; all continuation claims require survival.
+    /// Conditional survival factors; only `tree` applies them to all continuation claims.
     pub(super) survival_factors: Vec<f64>,
     /// Per-step credit discount of the cash part of the claim
     /// ([`ConvertibleModel::credit_discount`]).
@@ -72,6 +76,76 @@ enum ConversionWindow {
     Never,
 }
 
+fn coupon_date(flow: &CashFlow) -> Date {
+    let payment = flow.get_date();
+    flow.get_accrual()
+        .as_ref()
+        .map_or(payment, |period| payment.min(period.get_end()))
+}
+
+/// A coupon may share a step with an exercise on its vesting date, but
+/// not with an earlier expiry. Keep later rights with any displaced coupon.
+fn coupon_shifts(
+    bond: &ConvertibleBond,
+    schedule: &CashFlowSchedule,
+    exercise_dates: &mut [Date],
+    nearest: impl Fn(Date) -> Result<usize>,
+) -> Result<BTreeMap<Date, usize>> {
+    let base_date = exercise_dates[0];
+    let conversion_end = match &bond.conversion.policy {
+        ConversionPolicy::Window { end, .. } => Some(*end),
+        policy => mandatory_conversion_date(policy),
+    };
+    let cash_exits = bond.call_put.iter().flat_map(|schedule| {
+        schedule
+            .calls
+            .iter()
+            .chain(&schedule.puts)
+            .map(|right| right.end)
+    });
+    let mut events = Vec::new();
+    for date in conversion_end.into_iter().chain(cash_exits) {
+        if date > base_date && date <= bond.maturity {
+            events.push((date, true));
+        }
+    }
+    for flow in schedule.get_flows() {
+        if flow.get_kind().is_cash_settlement() && !flow.get_kind().is_principal_like() {
+            let date = coupon_date(flow);
+            if date > base_date && flow.get_amount().amount() != 0.0 {
+                events.push((date, false));
+            }
+        }
+    }
+    // On equal dates, vest the coupon before closing the exercise window.
+    events.sort_unstable();
+    let mut shifts = BTreeMap::new();
+    let (mut expiry, mut expiry_step) = (base_date, 0);
+    let mut first_step = 0;
+    for (date, is_expiry) in events {
+        let nearest_step = nearest(date)?;
+        let step = nearest_step.max(first_step);
+        if is_expiry {
+            if step > nearest_step {
+                exercise_dates[step] = date;
+            }
+            (expiry, expiry_step) = (date, step);
+        } else if step == expiry_step {
+            if step + 1 == exercise_dates.len() {
+                return Err(Error::Validation(format!(
+                    "convertible coupon on {date} must follow exercise on {expiry}; increase tree_steps"
+                )));
+            }
+            // Accrue a cash exit to the earlier exercise, not a grid date
+            // that can already include the next coupon.
+            exercise_dates[step] = expiry;
+            first_step = step + 1;
+            shifts.insert(date, first_step);
+        }
+    }
+    Ok(shifts)
+}
+
 impl ConvertibleBondValuator {
     /// Create a new convertible bond valuator with full term structure discount factors.
     ///
@@ -90,7 +164,6 @@ impl ConvertibleBondValuator {
         model: ConvertibleModel,
     ) -> Result<Self> {
         let cashflow_schedule = &inputs.cashflow_schedule;
-        let time_to_maturity = inputs.time_to_maturity;
         let volatility = inputs.volatility;
         // Use effective conversion ratio (includes anti-dilution adjustments)
         let conversion_ratio = bond.effective_conversion_ratio().ok_or_else(|| {
@@ -99,14 +172,20 @@ impl ConvertibleBondValuator {
 
         // Date mapping uses the same ACT/365F clock as the equity process.
         // Coupon day counts determine amounts only, never event locations.
-        let day_count_ctx = DayCountContext::default();
-        let dt = time_to_maturity / steps as f64;
-        let mut time_steps = Vec::with_capacity(steps + 1);
+        let nearest = |date: Date| {
+            map_date_to_step(
+                base_date,
+                date.clamp(base_date, bond.maturity),
+                bond.maturity,
+                steps,
+                DayCount::Act365F,
+                DayCountContext::default(),
+            )
+        };
         let mut step_dates = Vec::with_capacity(steps + 1);
         let total_calendar_days = (bond.maturity - base_date).whole_days();
 
         for i in 0..=steps {
-            time_steps.push(i as f64 * dt);
             let offset_days = if i == steps {
                 total_calendar_days
             } else {
@@ -114,6 +193,15 @@ impl ConvertibleBondValuator {
             };
             step_dates.push(base_date + time::Duration::days(offset_days));
         }
+        let mut exercise_dates = step_dates.clone();
+        let shifts = coupon_shifts(bond, cashflow_schedule, &mut exercise_dates, nearest)?;
+        let to_step = |date: Date| -> Result<usize> {
+            let floor = shifts
+                .range(..=date)
+                .next_back()
+                .map_or(0, |(_, &step)| step);
+            Ok(nearest(date)?.max(floor))
+        };
 
         let rf_curve = market_context.get_discount(bond.discount_curve_id.as_str())?;
         let hazard = model.hazard(bond, market_context)?;
@@ -132,22 +220,20 @@ impl ConvertibleBondValuator {
         };
         let mut coupon_map: FxHashMap<usize, f64> = FxHashMap::default();
         let mut principal_map: FxHashMap<usize, f64> = FxHashMap::default();
-        // Exclude separately paid cash from exercise even when a weekend
-        // rolls the contractual payment beyond the date of the grid step.
-        let mut paid_through = step_dates.clone();
-        let mut effective_step_dates = paid_through.clone();
+        // Exercise and make-whole amounts must exclude separately booked cash.
+        let mut paid_through = exercise_dates.clone();
+        let mut effective_step_dates = step_dates.clone();
         for cf in cashflow_schedule.get_flows() {
             if cf.get_date() <= base_date || !cf.get_kind().is_cash_settlement() {
                 continue;
             }
-            let step = map_date_to_step(
-                base_date,
-                cf.get_date().min(bond.maturity),
-                bond.maturity,
-                steps,
-                DayCount::Act365F,
-                day_count_ctx,
-            )?;
+            // A completed coupon belongs to the holder even if payment lags.
+            // Book it outside the exercise choice, at its value on that step.
+            let step = if cf.get_kind().is_principal_like() {
+                nearest(cf.get_date())?
+            } else {
+                to_step(coupon_date(cf))?
+            };
             paid_through[step] = paid_through[step].max(cf.get_date());
             if cf.get_date() <= bond.maturity && cf.get_kind().is_principal_like() {
                 for slot in &mut effective_step_dates[step..] {
@@ -179,6 +265,11 @@ impl ConvertibleBondValuator {
             };
             *target.entry(step).or_insert(0.0) +=
                 cf.get_amount().amount() * (correction + tail_recovery);
+        }
+        // The exclusion lasts through the payment lag, not just on the
+        // accrual-end step. New-period accrual still belongs to a cash exit.
+        for step in 1..=steps {
+            paid_through[step] = paid_through[step].max(paid_through[step - 1]);
         }
         let balance_path = cashflow_schedule.outstanding_by_date()?;
         let mut principal_by_step: Vec<f64> = cashflow_schedule
@@ -212,24 +303,8 @@ impl ConvertibleBondValuator {
         if let Some(ref call_put) = bond.call_put {
             for call in &call_put.calls {
                 if call.end >= base_date && call.start <= bond.maturity {
-                    let start_step = map_date_to_step(
-                        base_date,
-                        call.start.max(base_date),
-                        bond.maturity,
-                        steps,
-                        DayCount::Act365F,
-                        day_count_ctx,
-                    )?;
-
-                    // Exercise period: map all steps from start to end
-                    let end_step = map_date_to_step(
-                        base_date,
-                        call.end.min(bond.maturity),
-                        bond.maturity,
-                        steps,
-                        DayCount::Act365F,
-                        day_count_ctx,
-                    )?;
+                    let start_step = to_step(call.start)?;
+                    let end_step = to_step(call.end)?;
 
                     let reference_curve = if let Some(spec) = &call.make_whole {
                         Some((
@@ -242,7 +317,7 @@ impl ConvertibleBondValuator {
 
                     // For overlapping call windows (e.g., step-down calls), the issuer
                     // will select the *cheapest* call price available at each step.
-                    for (s, &exercise_date) in step_dates
+                    for (s, &exercise_date) in exercise_dates
                         .iter()
                         .enumerate()
                         .take(end_step + 1)
@@ -284,27 +359,12 @@ impl ConvertibleBondValuator {
 
             for put in &call_put.puts {
                 if put.end >= base_date && put.start <= bond.maturity {
-                    let start_step = map_date_to_step(
-                        base_date,
-                        put.start.max(base_date),
-                        bond.maturity,
-                        steps,
-                        DayCount::Act365F,
-                        day_count_ctx,
-                    )?;
-
-                    let end_step = map_date_to_step(
-                        base_date,
-                        put.end.min(bond.maturity),
-                        bond.maturity,
-                        steps,
-                        DayCount::Act365F,
-                        day_count_ctx,
-                    )?;
+                    let start_step = to_step(put.start)?;
+                    let end_step = to_step(put.end)?;
 
                     // For overlapping put windows, the holder will select the *highest*
                     // put price available at each step.
-                    for (s, &exercise_date) in step_dates
+                    for (s, &exercise_date) in exercise_dates
                         .iter()
                         .enumerate()
                         .take(end_step + 1)
@@ -442,7 +502,7 @@ impl ConvertibleBondValuator {
                 conversion_price,
                 base_date,
                 bond.maturity,
-                steps,
+                to_step,
             )?,
             conversion_policy: bond.conversion.policy.clone(),
             soft_call: bond
@@ -469,8 +529,7 @@ impl ConvertibleBondValuator {
     /// Check if conversion is allowed at a given time step.
     ///
     /// Date-based policies (`MandatoryOn`, `Window`, `MandatoryVariable`) use
-    /// `map_date_to_step` to find the nearest tree step, avoiding floating-point
-    /// comparison issues that could cause conversion to never trigger.
+    /// the same ordered date mapping as coupons and cash exercise.
     ///
     /// For `PriceTrigger`, we use a barrier approximation: the node spot price
     /// is compared against the trigger level (a percent of the conversion
@@ -497,8 +556,8 @@ impl ConvertibleBondValuator {
 
     /// Resolve the conversion policy to tree steps once per valuator.
     ///
-    /// Date-based policies map to the nearest tree step with
-    /// `map_date_to_step` on the ACT/365F model clock. `PriceTrigger` uses
+    /// Date-based policies use the nearest ACT/365F step subject to coupon
+    /// ordering. `PriceTrigger` uses
     /// the instantaneous node spot against `conversion_price × threshold_pct /
     /// 100` as a barrier approximation (its k-of-n-day observation window is
     /// path-dependent and not modeled); IPO / change-of-control events need
@@ -508,18 +567,8 @@ impl ConvertibleBondValuator {
         conversion_price: f64,
         base_date: Date,
         maturity: Date,
-        steps: usize,
+        to_step: impl Fn(Date) -> Result<usize>,
     ) -> Result<ConversionWindow> {
-        let to_step = |date: Date| {
-            map_date_to_step(
-                base_date,
-                date,
-                maturity,
-                steps,
-                DayCount::Act365F,
-                DayCountContext::default(),
-            )
-        };
         Ok(match policy {
             ConversionPolicy::Voluntary => ConversionWindow::Always,
             ConversionPolicy::MandatoryOn(date) => {

@@ -29821,9 +29821,9 @@ class ConvertibleBondDict(TypedDict):
     """
     Convertible bond instrument with embedded equity conversion option.
 
-    This fixed income instrument combines debt characteristics (coupons, principal)
-    with equity optionality (conversion rights). Uses the `CashFlowBuilder` for
-    robust schedule generation and tree-based pricing for the hybrid valuation.
+    The default `tree` and optional `tsiveriotis_fernandes` lattices retain
+    completed coupon periods on conversion. A delayed coupon remains a cash
+    claim discounted to its contractual payment date.
     """
 
     attributes: Attributes
@@ -29846,14 +29846,13 @@ class ConvertibleBondDict(TypedDict):
     """
     credit_curve_id: NotRequired[Id | None]
     """
-    Issuer hazard curve identifier. Absence specifies no default risk.
-    All continuation claims are survival-weighted. Default pays the explicit
-    recovery fraction of outstanding principal and extinguishes equity;
-    conditional stock drift includes the hazard compensator.
+    Issuer hazard curve identifier. On `tree` (default), survival weights
+    continuation and default extinguishes equity. On `tsiveriotis_fernandes`
+    hazard supplies only the cash spread. Absence disables issuer credit.
     """
     discount_curve_id: Id
     """
-    Discount curve identifier for the debt component (risk-free or funding).
+    Curve identifier for risk-free discounting and equity financing.
     """
     div_yield_id: NotRequired[Id | None]
     """
@@ -29894,16 +29893,17 @@ class ConvertibleBondDict(TypedDict):
     """
     recovery_rate: NotRequired[float | None]
     """
-    Fraction of outstanding principal paid immediately on default, in
-    `[0, 1]`; includes capitalized PIK and excludes prior amortization.
-    Default extinguishes coupons and the conversion right. Required with a
-    credit curve; recovery is an explicit cashflow, not a discount blend.
+    Recovery fraction in `[0, 1]`, required with a credit curve. `tree`
+    pays this fraction of outstanding principal at default, including
+    capitalized PIK and net of amortization. `tsiveriotis_fernandes` uses
+    it only in the cash spread `hazard * (1 - recovery_rate)`.
     """
     resolved_settlement: NotRequired[ConvertibleSettlement | None]
     """
-    Recorded exercise awaiting delivery. At or after `exercise_date`, only
-    this claim remains; after delivery its value is zero. Mandatory exercise
-    without a record settles on its contractual conversion date.
+    Recorded exercise awaiting delivery, including retained coupons in
+    `cash`. This replaces the schedule and has zero value once delivered.
+    Without a record, mandatory shares settle on the conversion date and
+    earned, unpaid coupons retain their own payment dates.
     """
     scenario_pricing_overrides: NotRequired[ScenarioPricingOverrides]
     """

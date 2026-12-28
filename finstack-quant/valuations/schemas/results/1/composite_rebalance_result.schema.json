@@ -7747,7 +7747,7 @@
     },
     "ConvertibleBond": {
       "additionalProperties": false,
-      "description": "Convertible bond instrument with embedded equity conversion option.\n\nThis fixed income instrument combines debt characteristics (coupons, principal)\nwith equity optionality (conversion rights). Uses the `CashFlowBuilder` for\nrobust schedule generation and tree-based pricing for the hybrid valuation.",
+      "description": "Convertible bond instrument with embedded equity conversion option.\n\nThe default `tree` and optional `tsiveriotis_fernandes` lattices retain\ncompleted coupon periods on conversion. A delayed coupon remains a cash\nclaim discounted to its contractual payment date.",
       "properties": {
         "attributes": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/attributes.schema.json",
@@ -7781,11 +7781,11 @@
               "type": "null"
             }
           ],
-          "description": "Issuer hazard curve identifier. Absence specifies no default risk.\nAll continuation claims are survival-weighted. Default pays the explicit\nrecovery fraction of outstanding principal and extinguishes equity;\nconditional stock drift includes the hazard compensator."
+          "description": "Issuer hazard curve identifier. On `tree` (default), survival weights\ncontinuation and default extinguishes equity. On `tsiveriotis_fernandes`\nhazard supplies only the cash spread. Absence disables issuer credit."
         },
         "discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
-          "description": "Discount curve identifier for the debt component (risk-free or funding)."
+          "description": "Curve identifier for risk-free discounting and equity financing."
         },
         "div_yield_id": {
           "anyOf": [
@@ -7827,7 +7827,7 @@
           "description": "Quote compounding of the OAS, stated independently of the coupon\nfrequency. Required: there is no default. US issues are usually\nsemiannual (`{\"periodic\": 2}`) and European ones annual\n(`{\"periodic\": 1}`)."
         },
         "recovery_rate": {
-          "description": "Fraction of outstanding principal paid immediately on default, in\n`[0, 1]`; includes capitalized PIK and excludes prior amortization.\nDefault extinguishes coupons and the conversion right. Required with a\ncredit curve; recovery is an explicit cashflow, not a discount blend.",
+          "description": "Recovery fraction in `[0, 1]`, required with a credit curve. `tree`\npays this fraction of outstanding principal at default, including\ncapitalized PIK and net of amortization. `tsiveriotis_fernandes` uses\nit only in the cash spread `hazard * (1 - recovery_rate)`.",
           "format": "double",
           "type": [
             "number",
@@ -7843,7 +7843,7 @@
               "type": "null"
             }
           ],
-          "description": "Recorded exercise awaiting delivery. At or after `exercise_date`, only\nthis claim remains; after delivery its value is zero. Mandatory exercise\nwithout a record settles on its contractual conversion date."
+          "description": "Recorded exercise awaiting delivery, including retained coupons in\n`cash`. This replaces the schedule and has zero value once delivered.\nWithout a record, mandatory shares settle on the conversion date and\nearned, unpaid coupons retain their own payment dates."
         },
         "scenario_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/scenario_pricing_overrides.schema.json",

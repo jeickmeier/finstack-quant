@@ -89,9 +89,9 @@ pub(crate) fn register_convertible_metrics(
 /// conversion option entirely. It represents the "straight bond" value -- what
 /// the instrument would be worth if it had no equity conversion feature.
 ///
-/// The floor uses the main tree's survival-weighted debt payments plus explicit
-/// recovery of outstanding principal, including PIK and prior amortization.
-/// Payment-date corrections preserve contractual cashflow discounting.
+/// For live debt, `tree` uses survival-weighted payments plus explicit principal
+/// recovery. `tsiveriotis_fernandes` discounts all payments at the risky rate
+/// without a separate recovery leg. Both preserve contractual payment dates.
 ///
 /// # Use Cases
 ///

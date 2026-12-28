@@ -5,7 +5,7 @@
 //! the holder is paid the instrument's `recovery_rate` times the outstanding
 //! principal at once, with no accrued interest. `jump_to_default` applies that
 //! same event now. The `tsiveriotis_fernandes` model has no default event (it
-//! puts recovery inside a blended discount spread), and a convertible without
+//! includes recovery in the spread on cash only), and a convertible without
 //! a `credit_curve_id` has no default risk; asking for the metric on either is
 //! an error, not a zero. A convertible's notional is positive, so a short is a
 //! position with negative quantity, which flips the sign.

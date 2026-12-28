@@ -5,7 +5,7 @@ applies, and what behavior callers can rely on.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The current catalogue maps **1,748 Rust files** to **635 detailed methodology
+The current catalogue maps **1,771 Rust files** to **637 detailed methodology
 records across 35 source scopes**. Scope ledgers distinguish original audit
 fingerprints from later source-ownership additions. Accepted scopes are
 identified below; remaining choices retain their stated Proposed or Draft status.
@@ -26,18 +26,18 @@ overviews are linked from the other affected scopes. Shared policies live in
 | Scope and inventory | Calculations | Rust files | Detailed records | Source ledger |
 | --- | --- | ---: | ---: | --- |
 | [Core: dates, cashflows, money and conventions](core-conventions/README.md) | Day counts, calendars, schedules, FX dates/quotation, monetary representation, NPV/IRR, ratings | 57 | 20 | [Coverage](core-conventions/coverage.json) |
-| [Core: numerical and expression methods](core-numerics/README.md) | Interpolation, roots/least squares, quadrature, matrix/correlation methods, distributions, statistics, RNGs, grids and expression evaluation | 65 | 26 | [Coverage](core-numerics/coverage.json) |
+| [Core: numerical and expression methods](core-numerics/README.md) | Interpolation, roots/least squares, quadrature, matrix/correlation methods, distributions, statistics, RNGs, grids and expression evaluation | 64 | 26 | [Coverage](core-numerics/coverage.json) |
 | [Core: market representations and transformations](core-market/README.md) | Discount/forward/hazard/CPI/price curves, volatility representations, FX quotes, shocks, rolls and market-state semantics | 60 | 22 | [Coverage](core-market/coverage.json) |
 | [Cashflow construction and analysis](cashflows/README.md) | Schedule compilation, event ordering, fixed/floating/overnight coupons, PIK, amortization, fees, default/recovery, accrual and aggregation | 35 | 16 | [Coverage](cashflows/coverage.json) |
-| [Models: analytic pricing, volatility and rates](models-analytic/README.md) | Closed forms, inverse volatility, Heston/rough Fourier, COS/jumps, SABR/SVI/local volatility, rate models and empirical term structures | 58 | 28 | [Coverage](models-analytic/coverage.json) |
+| [Models: analytic pricing, volatility and rates](models-analytic/README.md) | Closed forms, inverse volatility, Heston/rough Fourier, COS/jumps, SABR/SVI/local volatility, rate models and empirical term structures | 59 | 28 | [Coverage](models-analytic/coverage.json) |
 | [Models: trees and finite differences](models-numerical/README.md) | CRR/LR, Ho–Lee/BDT/BK/HW, joint rates-credit lattices, grids/stencils, theta/ADI stepping, obstacles and PDE bridges | 36 | 17 | [Coverage](models-numerical/coverage.json) |
 | [Models: simulation, payoffs and estimation](models-monte-carlo/README.md) | RNG/QMC, process-specific stepping, rough drivers, monitoring, path-dependent payoffs, regression/exercise, Greeks and uncertainty | 78 | 28 | [Coverage](models-monte-carlo/coverage.json) |
-| [Models and valuations: credit and liquidity](models-and-valuations-credit/README.md) | Structural/intensity/default/recovery/prepayment models, copulas/correlation, loss distributions, liquidity, CDS/index/options/tranches and risk | 131 | 20 | [Coverage](models-and-valuations-credit/coverage.json) |
-| [Valuations: shared framework and risk](valuations-framework/README.md) | Market/convention resolution, lifecycle, projection, listed products, model controls, risk bumps/recalibration, Greeks, historical risk and reporting | 129 | 20 | [Coverage](valuations-framework/coverage.json) |
+| [Models and valuations: credit and liquidity](models-and-valuations-credit/README.md) | Structural/intensity/default/recovery/prepayment models, copulas/correlation, loss distributions, liquidity, CDS/index/options/tranches and risk | 132 | 20 | [Coverage](models-and-valuations-credit/coverage.json) |
+| [Valuations: shared framework and risk](valuations-framework/README.md) | Market/convention resolution, lifecycle, projection, listed products, model controls, risk bumps/recalibration, Greeks, historical risk and reporting | 131 | 21 | [Coverage](valuations-framework/coverage.json) |
 | [Valuations: rates](valuations-rates/README.md) | Deposits/FRAs, swaps/basis/XCCY, futures, inflation, repo, CMS, vanilla/early-exercise rate options and their metrics | 101 | 17 | [Coverage](valuations-rates/coverage.json) |
 | [Valuations: bonds](valuations-bonds/README.md) | Settlement/quotes, discount/hazard/tree/joint/Merton pricing, yield/spread/OAS inverses, exercise/return floors and bond risk/returns | 71 | 20 | [Coverage](valuations-bonds/coverage.json) |
-| [Valuations: other fixed income](valuations-other-fixed-income/README.md) | Loans/revolvers, convertibles, inflation bonds, MBS/TBA/dollar rolls, futures and fixed-income TRS | 87 | 16 | [Coverage](valuations-other-fixed-income/coverage.json) |
-| [Valuations: equity, property and composition](valuations-equity-and-composition/README.md) | Equity/options/path products, DCF/private equity, real estate, baskets, composite sizing/history and selected-model risk | 99 | 24 | [Coverage](valuations-equity-and-composition/coverage.json) |
+| [Valuations: other fixed income](valuations-other-fixed-income/README.md) | Loans/revolvers, convertibles, inflation bonds, MBS/TBA/dollar rolls, futures and fixed-income TRS | 96 | 17 | [Coverage](valuations-other-fixed-income/coverage.json) |
+| [Valuations: equity, property and composition](valuations-equity-and-composition/README.md) | Equity/options/path products, DCF/private equity, real estate, baskets, composite sizing/history and selected-model risk | 104 | 24 | [Coverage](valuations-equity-and-composition/coverage.json) |
 | [Valuations: FX, commodity and exotic products](valuations-fx-and-exotics/README.md) | FX linear/option/barrier/touch/variance contracts; commodity curves/averages/options; Asian/barrier/lookback/range/snowball/TARN calculations | 113 | 22 | [Coverage](valuations-fx-and-exotics/coverage.json) |
 | [Valuations: structured credit](valuations-structured-credit/README.md) | Statistical/instrument collateral, waterfall claims/triggers, servicing/recovery/reinvestment, stochastic pools/OAS, CMO and facilities | 100 | 22 | [Coverage](valuations-structured-credit/coverage.json) |
 | [Calibration: orchestration, solvers and replay](calibration-framework/README.md) | Plan validation and dependencies, quote/build materialization, bootstrap/global solvers, acceptance/reporting, quote risk and recalibration | 50 | 23 | [Coverage](calibration-framework/coverage.json) |
@@ -47,13 +47,13 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Statements: contracts, formulas and checks](statements-contracts/README.md) | Model and builder validation, DSL compilation, built-in financial metrics, input/registry conventions and statement checks | 36 | 16 | [Coverage](statements-contracts/coverage.json) |
 | [Statements: evaluation, forecasting and adjustments](statements-evaluation/README.md) | Dependency/evaluation ordering, formula/time-series semantics, forecast sampling, periods/rollups, FX/capital integration and normalization | 28 | 15 | [Coverage](statements-evaluation/coverage.json) |
 | [Statements: capital structure](statements-capital/README.md) | Dated debt and hedge flows, principal/PIK balances, residual schedules, funding/prepayment waterfalls and capital results | 19 | 9 | [Coverage](statements-capital/coverage.json) |
-| [Statements analytics: valuation and analysis](statements-analytics-valuation/README.md) | Corporate/LBO valuation, comparable companies, goal seek and scenarios, backtesting/reports, scorecards and operating templates | 32 | 16 | [Coverage](statements-analytics-valuation/coverage.json) |
+| [Statements analytics: valuation and analysis](statements-analytics-valuation/README.md) | Corporate/LBO valuation, comparable companies, goal seek and scenarios, backtesting/reports, scorecards and operating templates | 33 | 16 | [Coverage](statements-analytics-valuation/coverage.json) |
 | [Statements analytics: credit and financial checks](statements-analytics-credit/README.md) | ECL/CECL projection/staging/reversion, credit measures, covenant adapters and financial consistency/reconciliation checks | 30 | 18 | [Coverage](statements-analytics-credit/coverage.json) |
 | [Scenarios](scenarios/README.md) | Shock composition and execution, market/statement/instrument adapters, curve repair/calibration, horizon roll and partial-failure semantics | 35 | 17 | [Coverage](scenarios/coverage.json) |
 | [Portfolio: execution, risk and aggregation](portfolio-execution/README.md) | State/dependency reuse, materialization and valuation, cashflows/FX/metrics, sensitivity/scenarios, margin aggregation and replay | 41 | 17 | [Coverage](portfolio-execution/coverage.json) |
 | [Portfolio: attribution, allocation and optimization](portfolio-attribution/README.md) | Attribution composition, Brinson/fixed-income/factor/excess-return analysis, return measures, allocation, optimization and factor aggregation | 23 | 17 | [Coverage](portfolio-attribution/coverage.json) |
 | [Attribution: instrument P&L decomposition](attribution/README.md) | Waterfall/parallel/Taylor/metric attribution, factor shocks and interactions, carry/roll, cashflow/FX translation and reconciliation | 29 | 16 | [Coverage](attribution/coverage.json) |
-| [Margin: collateral and initial margin](margin-collateral-im/README.md) | SIMM/schedule/CCP calculations, CSA/variation-margin and collateral rules, registry versions and tabular sensitivity contracts | 34 | 22 | [Coverage](margin-collateral-im/coverage.json) |
+| [Margin: collateral and initial margin](margin-collateral-im/README.md) | SIMM/schedule/CCP calculations, CSA/variation-margin and collateral rules, registry versions and tabular sensitivity contracts | 32 | 22 | [Coverage](margin-collateral-im/coverage.json) |
 | [Margin: regulatory risk and XVA](margin-regulatory-xva/README.md) | SA-CCR stages, FRTB sensitivities/curvature/default/residual risk, CVA/DVA/FVA/MVA integration and exposure profiles | 29 | 23 | [Coverage](margin-regulatory-xva/coverage.json) |
 | [Factor models](factor/README.md) | Matching and factor identity, covariance/PSD handling, risk/tail allocations, credit-factor calibration and forecasts, decomposition and validation | 39 | 19 | [Coverage](factor/coverage.json) |
 | [Covenants](covenants/README.md) | Metric/window resolution, threshold amendments, waiver/cure and consequence state, deterministic/stochastic forecasts and reporting | 14 | 13 | [Coverage](covenants/coverage.json) |
@@ -61,9 +61,9 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows, knots chosen for each cohort by the support of its rows (Accepted 2026-12-13; production values not chosen) | 24 | 10 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The classifications are **1393 algorithm-bearing**, **297 support**,
-**54 dedicated test**, and **4 generated** Rust files, as of the audit
-snapshot. Each scope's `coverage.json` links every source to its records or
+The current ledgers classify **1,405 algorithm-bearing**, **303 support**,
+**59 dedicated test**, and **4 generated** Rust files. These counts include
+ownership changes since the audit. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are
 coverage evidence, not a measure of financial correctness.
@@ -1574,16 +1574,18 @@ replaces the fixed deliverable with the cheapest bond of the basket,
 found at every valuation, and adds implied repo.
 [Other fixed-income record 01](valuations-other-fixed-income/01-bond-futures.md#accepted-decision-for-checked-bond-futures-carry-factors-and-listed-marks).
 
-The convertible lattice package was accepted on 2026-11-14. It
-requires explicit default and market roles, exact event placement,
-contractual exercise and entitlement, and effective conversion
-adjustments. Surviving fixed cash and share claims keep their dated basis.
+The default convertible `tree` was accepted on 2026-11-14. Issuer
+default extinguishes equity and pays fractional principal recovery.
+The 2026-12-27 amendment retains completed coupons on conversion at
+their payment-date value under both models. Preserving coupon order
+on the nearest-step lattice does not provide general exact event placement.
 [Other fixed-income record 02](valuations-other-fixed-income/02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise).
 
-The checked convertible quotes and risk package was accepted on
-2026-11-14. It uses matched buyer claims and signed cash accrued,
-with separate option-adjusted discount and issuer intensity fits,
-returned-price residuals and explicit dated risk experiments.
+The convertible quotes and risk package was accepted on 2026-11-14.
+Repricing uses the selected model except for whole-spread OAS, which
+discounts only cash from settlement without an additional issuer curve.
+Jump to default requires `tree` with issuer credit. The distinct
+intensity fit and general state-contingent buyer valuation remain open.
 [Other fixed-income record 03](valuations-other-fixed-income/03-convertible-quotes-risk.md#accepted-decision-for-checked-convertible-quotes-and-risk).
 
 The checked inflation-linked bond indexation and floors package was
@@ -1654,8 +1656,14 @@ claims and invoice valuation, physical reporting and surviving-face financing.
 The checked fixed-income index TRS package was accepted on 2026-11-14. It
 covers contractual return observations and settlement, explicit carry, shared
 financing and verified par spread, curve and hedge risk, margin and reporting.
-All sixteen other fixed-income records are accepted.
 [Other fixed-income record 16](valuations-other-fixed-income/16-fi-index-trs.md#accepted-decision-for-checked-fixed-income-index-total-return-swaps).
+
+The optional `tsiveriotis_fernandes` convertible lattice was accepted on
+2026-12-27. It discounts the cash amount at a credit spread and equity
+risk-free, without a default event. Six independent PV and DV01 cases
+passed across Rust, Python and WASM. Gamma remains sensitive to the grid.
+All seventeen other fixed-income records are accepted within their stated scopes.
+[Other fixed-income record 17](valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md).
 
 The checked instrument loading, model dispatch and metrics package was accepted
 on 2026-11-14. It covers strict admission, post-overlay validation, exact

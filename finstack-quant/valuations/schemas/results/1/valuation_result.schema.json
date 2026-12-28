@@ -2162,7 +2162,7 @@
         },
         {
           "const": "tree",
-          "description": "Binomial or trinomial tree for callable/putable instruments.\n\nUsed for: callable bonds, Bermudan options.",
+          "description": "Binomial or trinomial tree for callable/putable instruments.\n\nUsed for: callable bonds, Bermudan options and the default convertible\nmodel, where issuer default wipes out equity and pays principal recovery.",
           "type": "string"
         },
         {
@@ -2307,7 +2307,7 @@
         },
         {
           "const": "tsiveriotis_fernandes",
-          "description": "Tsiveriotis-Fernandes convertible model on a binomial equity lattice.\n\nThe cash-only part of the bond is discounted at the risk-free rate plus\nthe issuer credit spread and the equity part at the risk-free rate,\nblended by the conversion probability at each node. There is no default\nevent on the lattice.\n\nUsed for: convertible bonds (`InstrumentType::Convertible`).",
+          "description": "Tsiveriotis-Fernandes convertible model on a binomial equity lattice.\n\nDiscount the cash component at the risk-free rate plus issuer hazard\ntimes one minus recovery, and the remaining equity value at the risk-free\nrate. There is no default event or separate recovery payment.\n\nUsed for: convertible bonds (`InstrumentType::Convertible`).",
           "type": "string"
         }
       ]

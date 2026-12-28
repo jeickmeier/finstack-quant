@@ -2,9 +2,20 @@
 
 - **Decision status:** Accepted 2026-11-14 — full checked convertible lattice, exercise and settlement package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
-- **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.
-- **Validation status:** Live source and primary references inspected. Independent payoff, recovery and terminal lattice checks run. Runtime, contract, market and host qualification pending.
+- **Implementation status:** Defaultable-equity pricing and the shared coupon and exercise profile below are implemented. Wider reconciliation remains open.
+- **Validation status:** Independent payoff, recovery and terminal checks plus the scoped 2026-12-27 price, exercise and host checks in [record 17](17-convertible-tsiveriotis-fernandes.md). Broader contract, grid and market qualification pending.
 - **Scope inventory:** [README](README.md); [complete source mapping](coverage.json).
+
+> **Owner amendment 2026-12-27.** `tree` remains the default. It shares
+> the [record 17](17-convertible-tsiveriotis-fernandes.md#coupon-entitlement-and-settlement)
+> coupon convention with the optional split-discount model. In this profile,
+> completion of the period establishes entitlement even if payment rolls or
+> lags. The holder keeps the coupon once, valued to its payment date. The
+> shared numerical correction applies cash bounds before smoothing the
+> conversion crossing. On the implemented nearest-step grid, keep later
+> coupon entitlement after an earlier exercise expiry or reject the grid if
+> no step remains. This ordering rule does not establish the exact alignment
+> required by item 2.
 
 ## Accepted decision for checked convertible lattice and exercise
 
@@ -208,9 +219,12 @@
    or default state as applicable. Bind authoritative exercise,
    delivery, payment and entitlement state. A passed mandatory
    date, call, put or lifecycle end with insufficient state is
-   unavailable. An accrual-end date alone confers no surviving
-   coupon. For a qualified pending fixed delivery of `m` shares
-   and `C` cash with `τ` ACT/365F to delivery, use
+   unavailable. For the completed-period profile, unpaid coupons
+   earned through conversion survive on their payment dates. An
+   explicit delivery record replaces the schedule and must include
+   those coupons in its cash. Other entitlement rules require
+   their own contractual evidence. For a qualified pending fixed
+   delivery of `m` shares and `C` cash with `τ` ACT/365F to delivery, use
    `m S exp(−qτ) + C D exp(−H) + FRP`, with recovery on the
    pending cash claim's own explicitly stated recoverable par.
    The prepaid share value follows the stock martingale with
@@ -222,7 +236,7 @@
    their original dates and rights. A known default requires an
    explicitly resolved claim; the pre-default tree supplies no
    legal state or after-default recovery estimate.
-   [Observed pending-claim route](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs#L336),
+   [Observed pending-claim route](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs),
    [shared holder claim selection](../valuations-bonds/02-settlement-and-clocks.md).
 
 8. **Use one prepared Rust valuation contract.** Share the validated
@@ -243,15 +257,15 @@
 
 ### Choice and rationale
 
-The native/default `Tree` route calls a defaultable-equity CRR lattice in [credit_tree.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs), with cashflow/exercise mapping in [valuator.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs). Equity jumps to zero at default and surviving equity drift includes hazard. Both total value and the diagnostic cash component use the same survival-weighted discounting plus fractional principal recovery. This is not a Tsiveriotis–Fernandes split-discount implementation, despite cash/equity bookkeeping and older terminology in surrounding documentation.
+The native/default `tree` route calls a defaultable-equity CRR lattice in [credit_tree.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs), with cashflow/exercise mapping in [valuator.rs](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs). Equity jumps to zero at default and surviving equity drift includes hazard. Both total value and the diagnostic cash component use the same survival-weighted discounting plus fractional principal recovery. Only the separately registered [`tsiveriotis_fernandes`](17-convertible-tsiveriotis-fernandes.md) discounts cash and equity separately.
 
 ### Scope and algorithm
 
-1. Validate contract, ratio/price consistency, dated conversion events, positive tree steps, spot currency and recovery. Build the coupon/principal schedule. Process time is Actual/365 Fixed; default grid has 200 steps. Volatility comes first from explicit implied-vol override, otherwise a Black-lognormal strike surface at effective conversion strike/maturity or a unitless flat scalar. Dividend yield is zero only when no identifier is configured; configured missing/wrong-type data errors.
+1. Validate contract, ratio/price consistency, dated conversion events, positive tree steps, spot currency and recovery. Build the coupon/principal schedule. Process time is Actual/365 Fixed; default grid has 200 steps. Volatility uses the explicit implied-vol override, then a unitless flat scalar if present, otherwise a clamped Black-lognormal strike surface at effective conversion strike/maturity. An absent dividend identifier means zero yield; missing or mistyped configured data fails.
 2. Use constant CRR up/down factors for recombination. At each step infer conditional growth from dated risk-free DF and conditional survival: `r_step+lambda_step=−ln(DF×S_step)/dt`; branch probability is `(exp((r_step+lambda_step−q)dt)−d)/(u−d)`. Invalid probabilities fail through the shared evolution helper.
-3. Dated flows map to the nearest Act/365F step, with discount-and-survival timing correction; post-maturity principal gets a recovery tail adjustment. Recovery within a step is split at actual balance events and integrated through `continuous_frp_weight` on outstanding principal. Explicit recovery in `[0,1]` is required whenever credit curve is supplied.
-4. At maturity choose optional conversion versus cash principal/put, or force mandatory conversion; always retain scheduled coupon. Only the diagnostic cash/equity split is smoothed across one terminal log-spot cell; total payoff remains the maximum.
-5. Backward step: `continuation = DF×S_step×E[next_total]+recovery`. Apply allowed voluntary conversion, then issuer call with the holder's allowed conversion response, then holder put; finally add coupon/principal due at that node. Mandatory conversion takes precedence and extinguishes call/put alternatives.
+3. Map coupons at the earlier of accrual end and payment, subject to the ordering rule above. Preserve contractual payment PV with the ratio of risk-free times survival factors to the payment and mapped dates. Post-maturity principal gets a recovery tail adjustment. Recovery within a step is split at actual balance events and integrated through `continuous_frp_weight` on outstanding principal. Explicit recovery in `[0,1]` is required whenever a credit curve is supplied.
+4. At maturity choose optional conversion versus cash principal/put, or force mandatory conversion. Retain earned coupons. Optional conversion smooths the diagnostic cash/equity split across one terminal log-spot cell. The total also takes the exercise-level kink correction; exact-date valuation uses the raw payoff.
+5. Backward step: `continuation = DF×S_step×E[next_total]+recovery`. Apply allowed voluntary conversion, then issuer call with the holder's allowed conversion response, then holder put. Mandatory conversion takes precedence. A call response tie pays cash. The [level correction](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs) smooths the combined payoff, not a continuation crossing displaced by cash exercise. Add earned coupon and applicable scheduled principal once outside the choice. Exclude the booked coupon from accrued and make-whole cash through its payment date.
 6. Conversion windows map dates to grid steps. Price-trigger conversion uses current node spot; IPO/change-of-control conversion remains inactive without a realized settlement state. Mandatory-variable payoff is `face×S/lower` below lower strike, face between bounds, and `face×S/upper` above upper strike. Scale conversion by outstanding/face.
 7. Dividend protection accretes conversion ratio as `exp(max(q,0)t)` while leaving stock drift at `r−q+lambda`. A soft call is weighted at each node by the probability that the share price closed at or above the trigger on at least `required_days_above` of the `observation_days` trading days ending there, given the node's spot: a driftless daily lognormal walk read backward from the node, computed once per pricing by backward induction over days and the count of closes above. The node's own path history is not tracked, so the weighting is a Markov approximation of the path condition.
 
@@ -261,7 +275,7 @@ The native/default `Tree` route calls a defaultable-equity CRR lattice in [credi
 
 ### Limitations and alternatives
 
-A one-factor equity lattice has deterministic rate, hazard and volatility term inputs, no equity-credit correlation factor, no default recovery in stock, and no true soft-call path memory. Future dilution events can affect current value before their event dates; the input contract must specify whether records represent already-effective events or future schedules. Grid mapping, terminal split smoothing and dividend protection are distinct choices requiring validation. A TF split model, two-factor credit model, PDE or path-dependent simulation would be alternatives, not currently registered substitutes.
+A one-factor equity lattice has deterministic rate, hazard and volatility term inputs, no equity-credit correlation factor, no default recovery in stock, and no true soft-call path memory. Future dilution events can affect current value before their event dates; the input contract must specify whether records represent already-effective events or future schedules. Grid mapping, terminal split smoothing and dividend protection require wider validation. Neither registered model provides a second stochastic credit factor, PDE or path-dependent simulation.
 
 ### Evidence
 
@@ -302,8 +316,19 @@ Standalone exact and high-precision calculations exercise these
 examples. Qualification still requires legally supported right and
 entitlement fixtures, dated curve/recovery-window checks, grid
 convergence across live exercise schedules, independent market PV
-comparisons, and native/registry and host reconciliation. Repository
-pricing tests and market repricing were not run for this review.
+comparisons, and native/registry and host reconciliation.
+
+The [2026-12-27 checks](17-convertible-tsiveriotis-fernandes.md#independent-qualification)
+cover the shared exercise rules on both models. A separate NumPy 2.5.5
+CRR rollback with QuantLib 1.44.1 schedules and accrued amounts reproduced
+the previous and revised finite-grid targets under their respective rules.
+The owner approved the weekend-roll [1,000-step price](../../../../finstack-quant/valuations/fixed-income/tests/convertible/test_tree_convergence.rs)
+and [settlement IV](../../../../finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs)
+changes and the combined-payoff correction for
+[eight callable prices](../../../../finstack-quant/valuations/fixed-income/tests/convertible/test_embedded_options.rs)
+and [one further callable case](../../../../finstack-quant/valuations/fixed-income/tests/convertible/quantlib_parity.rs).
+The absolute bounds remain `1e-7` USD, `1e-9` decimal volatility and
+`1e-8` USD respectively. These are numerical references, not market quotes.
 
 ## Follow-up tracking
 

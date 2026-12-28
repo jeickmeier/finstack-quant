@@ -278,9 +278,9 @@ impl ConvertibleSpotLadder {
 ///   are sorted ascending and duplicates dropped. `None` uses
 ///   0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
 /// * `model` - Credit lattice every price, delta and the bond floor use:
-///   `ModelKey::Tree` (also the `None` default) or
-///   `ModelKey::TsiveriotisFernandes`. The two differ only when the bond has a
-///   credit curve.
+///   `ModelKey::Tree` (`None` default) models a jump to zero with recovery
+///   of principal; `ModelKey::TsiveriotisFernandes` applies the issuer spread
+///   only to cash, with no default event. Without credit the two coincide.
 ///
 /// # Returns
 ///
@@ -291,15 +291,17 @@ impl ConvertibleSpotLadder {
 ///
 /// Returns a validation error when `spots` is empty or holds a value that is not
 /// finite and positive, when the market's share price is not positive and `spots`
-/// is `None`, when `model` is not a convertible lattice, or when the bond fails
-/// validation. Market data the bond needs and the
+/// is `None`, when `model` is not a convertible lattice, when the grid has no step
+/// for a coupon after an earlier exercise expiry, or when the bond fails validation.
+/// Market data the bond needs and the
 /// market lacks is a not-found error, a share price in another currency a currency
 /// mismatch, and a share price or value too large for `Money` a conversion error.
 ///
 /// # References
 ///
 /// - Delta bands: `docs/REFERENCES.md#convertible-delta-bands`
-/// - Tree: `docs/REFERENCES.md#tsiveriotis-fernandes-1998`
+/// - Defaultable equity: `docs/REFERENCES.md#ayache-forsyth-vetzal-2003`
+/// - Split discounting: `docs/REFERENCES.md#tsiveriotis-fernandes-1998`
 pub fn convertible_spot_ladder(
     bond: &ConvertibleBond,
     market: &MarketContext,

@@ -1987,8 +1987,10 @@ and implementation and validation evidence.
 ### Tsiveriotis Fernandes 1998
 
 - Tsiveriotis, K., and Fernandes, C. "Valuing Convertible Bonds with Credit
-  Risk." *Journal of Fixed Income*, 8(2), 95-102. Split-equity/debt
-  convertible pricing.
+  Risk." *Journal of Fixed Income*, 8(2), 95-102. The optional
+  [`tsiveriotis_fernandes` model](decisions/financial/valuations-other-fixed-income/17-convertible-tsiveriotis-fernandes.md)
+  discounts the cash component at the risky rate and the equity component at
+  the risk-free rate. Its retained conversion coupon is a contract convention.
 
 <a id="ayache-forsyth-vetzal-2003"></a>
 
@@ -1996,6 +1998,9 @@ and implementation and validation evidence.
 
 - Ayache, E., Forsyth, P. A., and Vetzal, K. R. "Valuation of Convertible
   Bonds with Credit Risk." *Journal of Derivatives*, 11(1), 9-29.
+  [Default jumps and survival-conditioned drift](https://cs.uwaterloo.ca/~paforsyt/convert.pdf)
+  inform the [default convertible `tree`](decisions/financial/valuations-other-fixed-income/02-convertible-lattice.md);
+  it uses a jump to zero and fractional recovery of principal, not the full PDE.
 
 <a id="convertible-delta-bands"></a>
 

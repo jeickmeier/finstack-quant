@@ -1521,12 +1521,27 @@ test('convertibleSpotLadder matches Python, the default grid included', () => {
   } = golden.convertible_spot_ladder;
   const bond = instruments.ConvertibleBond.fromJson(bondJson);
   try {
-    same(
-      plain(instruments.convertibleSpotLadder(bond, market, asOf, spots)),
-      supplied,
-      'supplied spots'
-    );
+    const ladder = instruments.convertibleSpotLadder(bond, market, asOf, spots);
+    same(plain(ladder), supplied, 'supplied spots');
     same(plain(instruments.convertibleSpotLadder(bond, market, asOf)), grid, 'default grid');
+    assert.deepEqual(instruments.convertibleSpotLadder(bond, market, asOf, spots, 'tree'), ladder);
+    const model = 'tsiveriotis_fernandes';
+    const [tf] = instruments.convertibleSpotLadder(
+      bond,
+      market,
+      asOf,
+      [ladder.market_spot],
+      model
+    ).rows;
+    const result = bond.price(market, asOf, model, ['delta', 'bond_floor']);
+    assert.notEqual(tf.price, ladder.rows.find((row) => row.is_market_spot).price);
+    close(tf.price, Number(result.value.amount), TIGHT, 'TF price');
+    close(tf.delta, result.measures.delta, TIGHT, 'TF delta');
+    close(tf.bond_floor, result.measures.bond_floor, TIGHT, 'TF floor');
+    assert.throws(
+      () => instruments.convertibleSpotLadder(bond, market, asOf, spots, 'hull_white_1f'),
+      (error) => error.kind === 'validation' && error.message.includes(model)
+    );
     assert.throws(
       () => instruments.convertibleSpotLadder(bond, market, asOf, [0]),
       (error) => error.kind === 'validation'

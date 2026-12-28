@@ -145,8 +145,8 @@ fn a_quote_has_one_oas_whatever_the_model_and_credit_curve() {
     }
 }
 
-/// Tsiveriotis-Fernandes charges `hazard * (1 - recovery)` on the cash part, so
-/// that is the whole spread of its own price: 5% and 40% give 3%.
+/// With continuous compounding, same-day settlement and flat ACT/365F
+/// hazard, the TF cash spread is the OAS: 5% hazard and 40% recovery give 3%.
 #[test]
 fn a_tsiveriotis_fernandes_price_has_its_credit_spread_as_oas() {
     let mut bond = with_credit(bond(Decimal::new(4, 2), 200), 0.4);

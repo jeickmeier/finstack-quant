@@ -10,8 +10,9 @@
 //! conversion carry no issuer credit risk, so their value is discounted at the
 //! risk-free rate and the stock drifts at the risk-free rate less dividends, as
 //! in Tsiveriotis and Fernandes (`docs/REFERENCES.md#tsiveriotis-fernandes-1998`).
-//! With a flat hazard rate `h` and recovery `R`, a `tsiveriotis_fernandes` price
-//! has an OAS of `h * (1 - R)`.
+//! For flat ACT/365F hazard `h` and recovery `R`, `h * (1 - R)` is the
+//! continuous cash spread under `tsiveriotis_fernandes`. A periodic OAS
+//! quote need not have that numerical value.
 //!
 //! # Dependencies
 //!

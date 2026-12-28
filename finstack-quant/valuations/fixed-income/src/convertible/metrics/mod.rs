@@ -11,8 +11,8 @@
 //! - Accrued interest
 //! - Clean price
 //! - Greeks: Delta, Gamma, Vega, Rho, Theta
-//! - Option-adjusted spread
-//! - Jump to default
+//! - Option-adjusted spread (whole spread on cash under either model)
+//! - Jump to default (`tree` with issuer credit only)
 
 mod accrued_interest;
 mod conversion01;

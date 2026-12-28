@@ -417,8 +417,10 @@ fn quantlib_parity_callable_convertible() {
         "{:?}",
         plain_price.amount()
     );
+    // NumPy 2.5.5 CRR, QuantLib 1.44.1 cashflows: cap debt at the
+    // dirty call before correcting the conversion crossing (records 02/17).
     assert!(
-        (callable_price.amount() - 1582.5335872767064).abs() < 1e-8,
+        (callable_price.amount() - 1_582.660_031_092_485_5).abs() < 1e-8,
         "{:?}",
         callable_price.amount()
     );

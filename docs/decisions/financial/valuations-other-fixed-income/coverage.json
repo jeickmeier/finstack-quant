@@ -82,6 +82,11 @@
       "id": "VALUATIONS-OTHER-FIXED-INCOME-16",
       "title": "Fixed-income index TRS carry returns and duration risk proxy",
       "path": "16-fi-index-trs.md"
+    },
+    {
+      "id": "VALUATIONS-OTHER-FIXED-INCOME-17",
+      "title": "Convertible Tsiveriotis–Fernandes split-discount lattice",
+      "path": "17-convertible-tsiveriotis-fernandes.md"
     }
   ],
   "files": [
@@ -124,10 +129,11 @@
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-02",
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Resolves explicit/surface/flat volatility, strict dividend yield, currency-aware equity spot and admissible market domains.",
-      "sha256": "363a090283dcf2ee1b3ac803c3436a127f1d4c90e19255010bd935e48835b6bc"
+      "reason": "Uses zero dividend yield only without an identifier; requires a unitless market scalar otherwise.",
+      "sha256": "80f3a8b584194799449f13ee26a100a78c6acc190105d4ab9610c5659363e798"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/accrued_interest.rs",
@@ -135,8 +141,8 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
-      "reason": "Calculates schedule-driven accrued interest at business-day settlement for the convertible quote surface.",
-      "sha256": "7ce4ef65e63928bd50c195315bd4630f7f717c0c76cd55e848f6ffedce644d9d"
+      "reason": "Computes clean money from the selected model's transferable settlement claim and cash accrued.",
+      "sha256": "9c40143ace862cad71c051f800aec566e208636fc5e5fb51a67f81b9aa45e10f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/conversion01.rs",
@@ -144,17 +150,29 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
-      "reason": "Bumps explicit conversion ratio or reciprocal conversion-price inputs and returns a half-difference money sensitivity.",
-      "sha256": "b8b071c5e89836e2f9e87bf08ad72b63fc9a3d3045a9aebef7156aef03008947"
+      "reason": "Scales conversion ratio, reciprocal price and mandatory collar bounds consistently for a selected-model half difference.",
+      "sha256": "3a27462e7c372b1fd3eb7629b13dc1d2fc5ed0230201ed98959b14a56051e677"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/cs01.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Selects hazard repricing or synthetic zero-hazard one-sided CS01, including key-rate curve construction and the equity-credit drift effect.",
-      "sha256": "72d176af5a93fcace1bf20abd92b05964ca3c5b89a13e62127777dd454838dfe"
+      "reason": "Selects calibration replay or a one-sided synthetic zero-recovery hazard bump, affecting equity drift only on the defaultable-equity tree.",
+      "sha256": "1a38a4836450c2d1dad7f8a4a3b83acf4985e8f97ef893ad0f146949716e786f"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
+      ],
+      "reason": "Reports immediate recovery less holder PV only for tree with issuer credit; rejects the split-discount model.",
+      "sha256": "de30035f9a4c565abad33652806129ae8a06b43dcd5371bee7c79ce88ee09270"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/dividend_risk.rs",
@@ -163,7 +181,7 @@
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
       "reason": "Computes dividend-yield finite differences with an actual-width adjustment at the zero lower bound.",
-      "sha256": "f80134bd0d750f36d84f731d7ec9ba02dbb2288599c8096963579b1d3ab7e699"
+      "sha256": "6075f07971b108c20b21df9a32cace68500caaba2834ab9078c44aaee3b8e9f7"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/greeks.rs",
@@ -171,8 +189,8 @@
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
-      "reason": "Maps direct lattice Greek calculations to registered metric names and shares the calculated result cache.",
-      "sha256": "3cf928a58454affbc8d675c8078fdd57318d7490552cb73182ac54d1d225c03d"
+      "reason": "Resolves bump sizes and caches the selected lattice's delta, gamma, vega and rho in the metric context.",
+      "sha256": "52e2fefef36a0e69a6c66fc5003a18399d6813531abef8c9f69309530b0247f1"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/implied_vol.rs",
@@ -181,106 +199,161 @@
         "VALUATIONS-OTHER-FIXED-INCOME-03"
       ],
       "reason": "Finds the CRR-admissible volatility domain then Brent-solves the settlement dirty quote with a normalized residual check.",
-      "sha256": "eab5b83c62e5d4a2f9183c3089f83e23751f494004e0432a58330f50293c8dbd"
+      "sha256": "4c2acf7ecc34588b779a6419082d465847b7a822677f6ea39c34fbbad5676f1c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/mod.rs",
+      "classification": "support",
+      "records": [],
+      "reason": "Declares the convertible metric modules, re-exports registration and imports the shared dirty quote target.",
+      "sha256": "38adc659aca0285992af8accc170e0ed9fe963a6cfc46d173bb536f959da06ac"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/model.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Selects direct convertible Greek and inverse-quote calculators plus shared rate, credit and mixed-factor risk implementations.",
-      "sha256": "5cb7fcbb679b647d036484c7865753d2cb4ea778becd2bcbe029fd5c7e40007c"
+      "reason": "Resolves the metric context's model and preserves that selection when repricing bumped bonds and markets.",
+      "sha256": "50dcc611f02ffeffa2517cc3b3aaef7d02496e56eddbe6ebf06605212b03096d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/oas.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Solves a hazard shift when a credit curve exists or discount shift otherwise, respecting curve floors and settlement dirty target.",
-      "sha256": "84bcb98334a7d6ad4533c5e59f6a4975014a0a24a707abe472a2de99eaa7ddce"
+      "reason": "Fits a single settlement-origin spread on cash without issuer hazard and checks the price after restoring immediate exercise.",
+      "sha256": "8fcc764a3a3daf5cda38d92d1eb7367fc548f7fcc51b4ac51896aa77eb13a16c"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/metrics/register.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
+      ],
+      "reason": "Registers quote and risk measures, resolves the dirty quote target and selects model-specific debt floor and conversion diagnostics.",
+      "sha256": "f0575f04364d94677449892b169cafa49695bc1871fe13767573da0b77f449a1"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "2e0ce1f19e13e58ccbd5c6d47d30c1c456f0af1945fbcedf70f64e1a28dc53bc"
+      "sha256": "5f0a9f183e69eb7a9984b8e2864116425a719e259bb5d97d038913a6ee7987fa"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/credit_tree.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-02"
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Constructs defaultable-equity CRR induction, survivor martingale probabilities and fractional recovery of principal for total/cash components.",
-      "sha256": "4876136b7f738a9443f8b61f0023a0aadc6fac9c463fad56eef920cf942006a4"
+      "reason": "Rolls total and cash with either survival and principal recovery or split discounting; resolves exercise, cash ties and the unoptioned floor.",
+      "sha256": "e987adb142019e4654032893ffbd8ca599f7fcce7cd91a84ef50bd471f432067"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-02",
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Builds holder schedule and market inputs, maps curve/survival timing, computes settlement dirty and bond-floor values, finite-difference Greeks and parity.",
-      "sha256": "b7dcdba405be0288bb0270166ac4dc79846f91fe4ddc28f1fa54d95c708c553d"
+      "reason": "Resolves model, volatility and schedule, discounts cash and pending deliveries, filters transferred claims and computes settlement money, floor and Greeks.",
+      "sha256": "55ba36b28b19cf55811e53fb0ca525de2f4da9476e6148aef7fdb2651ab55cab"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
+      ],
+      "reason": "Corrects combined cash and conversion boundaries, mixing conditional soft-call branches without replacing actual exercise decisions.",
+      "sha256": "669c0178404606ab950002f697748ed8341bf4a86affc640158f15b3c3d2aa0f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/mod.rs",
       "classification": "support",
       "records": [],
       "reason": "Declares and re-exports the inspected product/pricing modules; documentation and any inline tests add no production financial branch, default or arithmetic.",
-      "sha256": "f47c83b292f65b8b2e0b793622feb5af4ebd8351c851975e853285c563906dcd"
+      "sha256": "dd6bd3ca5571b5bbf8201dab9ccffece8ff9f230751bd763f41562bbbeb4de76"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/soft_call.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
+      ],
+      "reason": "Approximates the observation-count trigger conditional on node spot by a backward driftless log-price walk in trading days.",
+      "sha256": "188e5e6cd149f73468d5de7edbf0f79195d13d4339d78eeffb4b97e1e7d5eca9"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/spot_ladder.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Sorts/deduplicates spot shocks and computes PV/delta/parity/premium rows with fixed hedge-ratio regime thresholds.",
-      "sha256": "f2ebc69e633d09cfbd70a2d35d7f84150c67162a5e42fed93332ad91c71e635d"
+      "reason": "Sorts and deduplicates share prices, reprices PV, delta and floor on the selected model and reports hedge and regime diagnostics.",
+      "sha256": "255064568fa3b0a038041f19c3eb9d67038c2d76b0e89446eb6ad2e64c92dd6a"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs",
       "classification": "test",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-02",
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Test-only source with lattice, exercise, credit, parity and Greek regression cases; evidence was inspected or located, not executed.",
-      "sha256": "c200582b3fa91f8ba75c1f5508ab22ad5ebc28620c48fda548409f398b5813bf"
+      "reason": "Lattice limits, exercise decisions, coupon and payment ordering, delivery, settlement, parity and Greek regressions for the two credit models.",
+      "sha256": "bce559829bb9cd9901c2ae42965bfb20cbd37150de5a99f7ea3e85383ae90c09"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/tree_pricer.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-02",
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Registers the convertible Tree key, invokes native lattice pricing and exposes calculated risk/diagnostics.",
-      "sha256": "6448ed31ea9e8db62c0d8dca6e230012c258956f70ff35071ee173a2448dab03"
+      "reason": "Routes the two registered model keys to defaultable-equity or Tsiveriotis-Fernandes pricing on the shared engine.",
+      "sha256": "2c62340975144bd4e9005b1222fcac69d93bdab69f6f12ab4b69cf56e0b9f3d5"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs",
       "classification": "algorithm",
       "records": [
-        "VALUATIONS-OTHER-FIXED-INCOME-02"
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Maps coupon and exercise dates to steps, orders conversion/call/put rights, approximates soft-call observation memory and terminal split smoothing.",
-      "sha256": "c175f729a5b293bb6d861dc9d0347f95f4e43b57ca1585339f3457f42277f885"
+      "reason": "Orders coupon vesting and exercise, preserves contractual payment PV, prices cash exits and builds credit and recovery factors.",
+      "sha256": "78d7261919e1cda4647800a5390b63dc7e1b315f2d2686778c8b9b5b570290af"
+    },
+    {
+      "path": "finstack-quant/valuations/fixed-income/src/convertible/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "VALUATIONS-OTHER-FIXED-INCOME-02",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
+      ],
+      "reason": "Owns conversion policies, trigger defaults, threshold and count validation, dividend protection and mandatory conversion terms.",
+      "sha256": "ebe73b8998a09d12e3a2e5a7ff75407e411c0b4558eb44d5e86bd6ab36f4947c"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/convertible/types.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-OTHER-FIXED-INCOME-02",
-        "VALUATIONS-OTHER-FIXED-INCOME-03"
+        "VALUATIONS-OTHER-FIXED-INCOME-03",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
-      "reason": "Validates conversion domains and ratio/price consistency, applies dated anti-dilution lists and selects conversion/call/put and reporting contracts.",
-      "sha256": "dfc05d06ca17e30e7381e7567c451663893aa6b7da02628a24c0c5cbca2bf01e"
+      "reason": "Validates conversion, credit and delivery terms, applies dilution and replaces exercised debt with surviving cash for reporting.",
+      "sha256": "f45db307ea8c623f0e025712444e63e6b9b37d8f83cfd86ed590386f8dd8cf6b"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/dollar_roll/carry.rs",
@@ -344,10 +417,11 @@
         "VALUATIONS-OTHER-FIXED-INCOME-13",
         "VALUATIONS-OTHER-FIXED-INCOME-14",
         "VALUATIONS-OTHER-FIXED-INCOME-15",
-        "VALUATIONS-OTHER-FIXED-INCOME-16"
+        "VALUATIONS-OTHER-FIXED-INCOME-16",
+        "VALUATIONS-OTHER-FIXED-INCOME-17"
       ],
       "reason": "Registers the available model keys and metric sets for all fixed-income products; bond algorithms owned by valuations-bonds, other product selection detailed here.",
-      "sha256": "350655a337a14649e34a3802a30632c6d8bdf268389bf1d2a2a944a2de7ef861"
+      "sha256": "c3df69601e23d5b06bd452b069c62ec0d6539398e4e5acf95e8cbccb70efb44d"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/fi_trs/marginable.rs",

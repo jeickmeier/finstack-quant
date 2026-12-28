@@ -234,9 +234,10 @@ mod tests {
             )
     }
 
-    // Independent 200-step CRR rollback with linear discount factors and
-    // ACT/365F coupons, inverted off-line for a clean quote of 180 per 100.
-    // The June quote settles June 4 with 154 days' accrued interest.
+    // Offline NumPy 2.5.5 bisection on a 200-step CRR tree with linear DFs
+    // and QuantLib 1.44.1 ACT/365F coupons, clean quote 180 per 100. The June
+    // cut has 154 days' accrued at settlement; the July 2028 coupon vests at
+    // step 134, not the Following payment step 135 (records 02/17).
     #[test]
     fn implied_vol_quoted_clean_price_pct_scaled_to_notional() {
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -256,7 +257,7 @@ mod tests {
             Date::from_calendar_date(2025, Month::June, 4).unwrap()
         );
         let vol = implied_vol(&bond, as_of);
-        assert!((vol - 0.3375663002316485).abs() < 1e-9, "{vol}");
+        assert!((vol - 0.337_559_921_681_649_67).abs() < 1e-9, "{vol}");
     }
 
     fn implied_vol(bond: &ConvertibleBond, as_of: Date) -> f64 {
