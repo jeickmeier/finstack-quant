@@ -331,13 +331,15 @@ tenor-pillar time and the quote fixtures now call the resolver. The private
 `resolve_cds_dates`, `resolve_cds_tenor_maturity`, `cds_pillar_maturity` and
 `cds_accrual_start` are removed, and calibration outputs are unchanged.
 
-The CDS and CDS index `validate` check only the stored dates that hold for
-every correctly resolved trade:
+The CDS and CDS index `validate` check only the stored date order that holds
+for every correctly resolved trade: the accrual start is on or before
+maturity.
 
-- the accrual start is on or before maturity;
-- a dated upfront settles no later than maturity.
+Three other candidate invariants fail for live paths, so none is checked:
 
-Two other candidate invariants fail for live paths, so neither is checked:
+- the upfront settles no later than maturity — a clean USD trade on
+  2026-03-19 with literal maturity 2026-03-20 settles its upfront at T+3 on
+  2026-03-24;
 
 - the accrual start is a quarterly roll — a clean standard trade accrues
   from the business-day-adjusted roll, and a bespoke trade from its stated

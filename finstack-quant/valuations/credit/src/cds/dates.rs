@@ -7,8 +7,8 @@
 //! product stores the result and its `validate` checks the stored dates
 //! that hold for every regime.
 
+use crate::CdsDateRegime;
 use crate::cds::IsdaCdsSchedule;
-use crate::{CdsDateRegime, PremiumLegSpec};
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, Tenor, TenorUnit, adjust, calendar_by_id_strict,
     is_cds_date, prev_cds_date, prev_cds_semiannual_roll,
@@ -224,35 +224,6 @@ impl CdsDateRegime {
             default_payment_delay,
         })
     }
-}
-
-/// Check the stored premium-leg and cash dates of a CDS product.
-///
-/// Every correctly resolved trade, in either regime and on the clean,
-/// dirty and forward-starting paths, accrues from on or before its maturity
-/// and settles upfront cash no later than maturity. Two tempting checks do
-/// not hold for every trade and are not made: the CDS option's spot
-/// underlying accrues from the day after a quarterly roll, and a
-/// forward-starting trade settles its upfront before the accrual start.
-pub(crate) fn check_stored_dates(
-    premium_leg: &PremiumLegSpec,
-    upfront_date: Option<Date>,
-    label: &str,
-) -> Result<()> {
-    finstack_quant_core::validation::validate_date_range_non_strict(
-        premium_leg.start,
-        premium_leg.end,
-        &format!("{label} premium"),
-    )?;
-    if let Some(cash) = upfront_date
-        && cash > premium_leg.end
-    {
-        return Err(Error::Validation(format!(
-            "{label} upfront settles on {cash}, after maturity {}",
-            premium_leg.end
-        )));
-    }
-    Ok(())
 }
 
 /// Quarterly roll on or before `date`, inclusive.

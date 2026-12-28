@@ -324,11 +324,6 @@ impl CdsIndex {
             self.premium_leg.end,
             "CDS Index premium",
         )?;
-        crate::cds::dates::check_stored_dates(
-            &self.premium_leg,
-            self.upfront.map(|(date, _)| date),
-            "CDS Index",
-        )?;
         finstack_quant_core::validation::validate_recovery_rate(self.protection_leg.recovery_rate)?;
         if !self.index_factor.is_finite() || !(0.0..=1.0).contains(&self.index_factor) {
             return Err(finstack_quant_core::Error::Validation(format!(

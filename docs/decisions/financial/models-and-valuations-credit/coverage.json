@@ -789,7 +789,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-12"
       ],
       "reason": "Regime-owned CDS contract-date resolver: tenor maturity, accrual start, protection start, upfront settlement and default payment delay.",
-      "sha256": "849a82174adde3759d7a2f49220944b941ac2cc3dec1366e2a66dd931b035ef2"
+      "sha256": "8e55aa1887feb4ca4447a854ae9821bde4e74b93938076e90eac0f71b93c3220"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds/marginable.rs",
@@ -904,7 +904,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-12"
       ],
       "reason": "Contract defaults/invariants, premium schedules, lifecycle and expected-cashflow projection.",
-      "sha256": "0e6157b5348160f48354ad53ebd0a2f777dbbb607e9232bb26bc53add22427aa"
+      "sha256": "7282aa365ba8e2f7997eb903710f77ba131031a206019b29a771b81ab88e262d"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/marginable.rs",
@@ -1011,7 +1011,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-14"
       ],
       "reason": "Index invariants, source curve selection and midpoint/half-AoD informational cashflows.",
-      "sha256": "9ed3668f0d8bd1669e4fcce11446d80e5430a2080c7e40e07e311431ea98564c"
+      "sha256": "649d0b429796f092f55464d2c18f186947f678426d43e68e18f34c178b059e1d"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_option/bloomberg_quadrature.rs",

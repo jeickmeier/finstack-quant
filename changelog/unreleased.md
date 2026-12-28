@@ -33,6 +33,8 @@
 - **CDS dates (Rust):** `CdsDateRegime::resolve` returns `CdsContractDates`
   (accrual start, protection start, upfront settlement, maturity and the
   default-payment lag). Calibration builds its CDS quotes through it.
+  CDS and CDS index `validate` no longer reject an upfront that settles
+  after maturity, which a short-dated resolved trade produces.
 - **CDS options:** without an `underlying_start_date`, the spot underlying
   accrues from the standard accrual start (the business-day-adjusted
   quarterly roll on or before step-in) instead of the day after the
