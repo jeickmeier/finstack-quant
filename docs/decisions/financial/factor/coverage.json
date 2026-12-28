@@ -101,6 +101,15 @@
   ],
   "files": [
     {
+      "path": "finstack-quant/factor/src/bin/gen_schemas.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-019"
+      ],
+      "reason": "Command-line schema generator wiring delegates to core; no factor calculation.",
+      "sha256": "52a08452645f6487d3b0cb1e5e74535642da2577e48d9f12ccb97fb1163f44ec"
+    },
+    {
       "path": "finstack-quant/factor/src/config.rs",
       "classification": "algorithm",
       "records": [
