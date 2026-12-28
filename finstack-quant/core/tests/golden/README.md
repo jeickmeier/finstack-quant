@@ -16,32 +16,40 @@ golden/
 ├── mod.rs                          declares the fixture suites
 ├── business_day_quantlib_tests.rs
 ├── calendar_quantlib_tests.rs
+├── cashflow_quantlib_tests.rs
 ├── daycount_reference_tests.rs
 ├── extract_daycount_isda_30_360.py
+├── extract_sifma_settlements.py
 ├── fx_forward_quantlib_tests.rs
 ├── fx_quote_units_tests.rs
+├── irr_reference_tests.rs
 ├── money_decimal_tests.rs
+├── rating_reference_tests.rs
 ├── roll_date_reference_tests.rs
 ├── schedule_reference_tests.rs
-├── extract_sifma_settlements.py
 ├── sifma_reference_tests.rs
 ├── variance_tests.rs
 └── data/
-    ├── business_day_quantlib.json 214 cases
-    ├── calendar_quantlib.json      10 cases
-    ├── daycount_formula.json       44 cases
-    ├── daycount_isda_30_360.json  181 cases
-    ├── daycount_quantlib.json      87 cases
-    ├── fx_forward_quantlib.json     3 cases (4,160 rows)
-    ├── fx_quote_units.json         cited-formula FX quote units
-    ├── money_decimal.json          cited-formula Money/Decimal boundaries (587 cases)
-    ├── roll_date_quantlib.json     98 cases
-    ├── roll_date_formula.json      56 cases
-    ├── schedule_quantlib.json      47 cases
-    ├── schedule_formula.json       68 cases
-    ├── sifma_settlement_source.json 48 months
-    ├── sifma_settlement_search.json 565 cases
-    └── realized_variance.json       4 cases
+    ├── business_day_quantlib.json     214 cases
+    ├── calendar_quantlib.json         10 cases
+    ├── daycount_formula.json          44 cases
+    ├── daycount_isda_30_360.json      181 cases
+    ├── daycount_quantlib.json         87 cases
+    ├── flat_discount_factor.json      12 cases
+    ├── fx_forward_quantlib.json       3 cases (4,160 rows)
+    ├── fx_quote_units.json            cited-formula FX quote units
+    ├── icma_stub_quantlib.json        5 cases
+    ├── irr_reference.json             29 roots (18 periodic, 11 dated)
+    ├── money_decimal.json             cited-formula Money/Decimal boundaries (587 cases)
+    ├── npv_quantlib.json              6 cases
+    ├── rating_reference.json          rating ladder, aliases and scorecard bands
+    ├── realized_variance.json         4 cases
+    ├── roll_date_formula.json         56 cases
+    ├── roll_date_quantlib.json        98 cases
+    ├── schedule_formula.json          68 cases
+    ├── schedule_quantlib.json         47 cases
+    ├── sifma_settlement_search.json   565 cases
+    └── sifma_settlement_source.json   48 months
 ```
 
 Cargo discovers [`tests/core.rs`](../core.rs) as the `core` test target.

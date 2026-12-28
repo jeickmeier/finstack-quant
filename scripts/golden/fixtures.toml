@@ -28,16 +28,16 @@ files = [
     "finstack-quant/core/tests/golden/data/fx_quote_units.json",
 ]
 
-[cited_formula.money_decimal_reference]
-script = "scripts/golden/academic/money_decimal_reference.py"
-files = [
-    "finstack-quant/core/tests/golden/data/money_decimal.json",
-]
-
 [cited_formula.irr_reference]
 script = "scripts/golden/academic/irr_reference.py"
 files = [
     "finstack-quant/core/tests/golden/data/irr_reference.json",
+]
+
+[cited_formula.money_decimal_reference]
+script = "scripts/golden/academic/money_decimal_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/money_decimal.json",
 ]
 
 [cited_formula.rating_reference]
@@ -46,10 +46,24 @@ files = [
     "finstack-quant/core/tests/golden/data/rating_reference.json",
 ]
 
+[cited_formula.realized_variance_reference]
+script = "scripts/golden/academic/realized_variance_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/realized_variance.json",
+]
+
 [cited_formula.roll_date_formula_reference]
 script = "scripts/golden/academic/roll_date_formula_reference.py"
 files = [
     "finstack-quant/core/tests/golden/data/roll_date_formula.json",
+]
+
+[cited_formula.sabr_smile_reference]
+script = "scripts/golden/academic/sabr_smile_reference.py"
+files = [
+    "finstack-quant/models/tests/data/market_data/sabr/beta0_normal_smile.json",
+    "finstack-quant/models/tests/data/market_data/sabr/beta1_smile.json",
+    "finstack-quant/models/tests/data/market_data/sabr/beta_half_smile.json",
 ]
 
 [cited_formula.schedule_formula_reference]
@@ -62,20 +76,6 @@ files = [
 script = "scripts/golden/academic/sifma_settlement_reference.py"
 files = [
     "finstack-quant/core/tests/golden/data/sifma_settlement_search.json",
-]
-
-[cited_formula.realized_variance_reference]
-script = "scripts/golden/academic/realized_variance_reference.py"
-files = [
-    "finstack-quant/core/tests/golden/data/realized_variance.json",
-]
-
-[cited_formula.sabr_smile_reference]
-script = "scripts/golden/academic/sabr_smile_reference.py"
-files = [
-    "finstack-quant/models/tests/data/market_data/sabr/beta0_normal_smile.json",
-    "finstack-quant/models/tests/data/market_data/sabr/beta1_smile.json",
-    "finstack-quant/models/tests/data/market_data/sabr/beta_half_smile.json",
 ]
 
 [external_generator.core_business_day_quantlib]
@@ -95,18 +95,6 @@ script = "finstack-quant/core/tests/golden/generate_cashflow_quantlib.py"
 files = [
     "finstack-quant/core/tests/golden/data/icma_stub_quantlib.json",
     "finstack-quant/core/tests/golden/data/npv_quantlib.json",
-]
-
-[external_generator.exotics_barrier_boundary_quantlib]
-script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
-files = [
-    "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
-]
-
-[external_generator.fx_barrier_boundary_quantlib]
-script = "finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py"
-files = [
-    "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
 ]
 
 [external_generator.core_daycount_quantlib]
@@ -283,22 +271,22 @@ files = [
     "finstack-quant/econ/tests/golden/volatility.json",
 ]
 
+[external_generator.exotics_barrier_boundary_quantlib]
+script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
+files = [
+    "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
+]
+
+[external_generator.fx_barrier_boundary_quantlib]
+script = "finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py"
+files = [
+    "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
+]
+
 [external_generator.lr_quantlib]
 script = "scripts/golden/quantlib/lr_quantlib_reference.py"
 files = [
     "finstack-quant/models/tests/fixtures/production_lr_quantlib.json",
-]
-
-[external_generator.spx_intervals]
-script = "scripts/golden/quantlib/variance.py"
-files = [
-    "finstack-quant/valuations/tests/fixtures/spx_variance_intervals.csv",
-]
-
-[external_generator.vendor_swaption]
-script = "scripts/golden/quantlib/vendor_swaption.py"
-files = [
-    "finstack-quant/valuations/tests/fixtures/vendor_swaption.json",
 ]
 
 [external_generator.quantlib]
@@ -431,10 +419,22 @@ files = [
     "finstack-quant/valuations/tests/data/registry_snapshot.json",
 ]
 
+[external_generator.spx_intervals]
+script = "scripts/golden/quantlib/variance.py"
+files = [
+    "finstack-quant/valuations/tests/fixtures/spx_variance_intervals.csv",
+]
+
 [external_generator.tranche_loss]
 script = "scripts/golden/academic/tranche_loss_reference.py"
 files = [
     "finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json",
+]
+
+[external_generator.vendor_swaption]
+script = "scripts/golden/quantlib/vendor_swaption.py"
+files = [
+    "finstack-quant/valuations/tests/fixtures/vendor_swaption.json",
 ]
 
 [external_generator.wasm_facade_snapshots]
