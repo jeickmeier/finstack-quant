@@ -49,8 +49,9 @@
 - **Statement rate bindings** convert the curve rate with core's
   `Compounding::convert_rate` instead of a second copy of the formula. Across
   171,678 rate, tenor and compounding combinations the converted rate moved by at
-  most 1.2e-13. A discount factor below about 5.6e-309 now binds when the
-  requested rate is finite; it was refused because its reciprocal overflows.
+  most 1.2e-13. A discount factor below about 5.6e-309 now binds to a continuous
+  or periodic rate when that rate is finite; it was refused because its
+  reciprocal overflows. A simple rate is still refused there.
 
 ### Attach tags to an existing market from Python and JavaScript
 
