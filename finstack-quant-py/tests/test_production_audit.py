@@ -437,7 +437,7 @@ def test_hull_white_quote_budget_controls_fit_and_survives_pickle() -> None:
 
     curve = DiscountCurve.flat("HW", date(2025, 1, 1), 0.03, "act_365f")
     strike = 0.030112781778135755  # Simple quarterly forward at 3% continuous.
-    quotes = [CapFloorQuote(5.0, strike, vol, True, True) for vol in [0.009, 0.010, 0.011]]
+    quotes = [CapFloorQuote(5.0, strike, vol, True, False, True) for vol in [0.009, 0.010, 0.011]]
     results = []
     for budget in [0.0005, 0.0011]:
         config = CapFloorCalibrationConfig(budget, frequency="quarterly", fixed_kappa=0.05)

@@ -169,6 +169,12 @@ fn parametric_calibration_rejects_disconnected_discount_curve() {
     let step = serde_json::json!({
         "id": "NS", "quote_set": discount["quote_set"], "kind": "parametric",
         "curve_id": "NS", "currency": "USD", "base_date": discount["base_date"], "model": "ns",
+        "initial_params": {
+            "variant": "ns", "beta0": 0.03, "beta1": -0.02, "beta2": 0.01, "tau": 1.5
+        },
+        "tau_bounds": {
+            "variant": "ns", "tau": { "lower": 0.01, "upper": 30.0 }
+        },
         "discount_curve_id": discount["curve_id"]
     });
     envelope["plan"]["steps"]

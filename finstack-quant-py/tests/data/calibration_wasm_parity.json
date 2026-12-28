@@ -195,7 +195,8 @@
             "strike": 0.0365,
             "vol": 0.01,
             "quote_type": "normal",
-            "is_cap": true
+            "is_cap": true,
+            "include_first_coupon": false
           }
         }
       ],
@@ -283,6 +284,13 @@
               "beta1": 0.15,
               "beta2": -0.1,
               "tau": 0.05
+            },
+            "tau_bounds": {
+              "variant": "ns",
+              "tau": {
+                "lower": 0.01,
+                "upper": 0.1
+              }
             }
           }
         ]
@@ -500,7 +508,8 @@
         "strike": 0.04,
         "vol": 0.0072,
         "quote_type": "normal",
-        "is_cap": false
+        "is_cap": false,
+        "include_first_coupon": false
       }
     },
     "inflation_swap": {
@@ -793,7 +802,20 @@
       "curve_id": "USD-NS",
       "base_date": "2026-05-08",
       "model": "ns",
-      "initial_params": null
+      "initial_params": {
+        "variant": "ns",
+        "beta0": 0.03,
+        "beta1": -0.02,
+        "beta2": 0.01,
+        "tau": 1.5
+      },
+      "tau_bounds": {
+        "variant": "ns",
+        "tau": {
+          "lower": 0.01,
+          "upper": 30.0
+        }
+      }
     }
   },
   "envelope": {
@@ -889,6 +911,7 @@
         "strike": 0.03,
         "volatility": 0.007,
         "is_cap": true,
+        "include_first_coupon": false,
         "is_normal_vol": true
       },
       {
@@ -896,6 +919,7 @@
         "strike": 0.03,
         "volatility": 0.0075,
         "is_cap": true,
+        "include_first_coupon": false,
         "is_normal_vol": true
       },
       {
@@ -903,6 +927,7 @@
         "strike": 0.03,
         "volatility": 0.008,
         "is_cap": true,
+        "include_first_coupon": false,
         "is_normal_vol": true
       }
     ],

@@ -36,7 +36,8 @@ use super::*;
 /// * `schedules` - Contractual live term-index periods aligned with `quotes`,
 ///   with ACT/365F fixing/start/end/payment times and actual coupon accruals.
 ///   `None` constructs explicitly synthetic equal-period schedules using
-///   `config.frequency`, excluding the spot-start caplet. Compounded overnight
+///   `config.frequency`; `quotes[i].include_first_coupon` selects whether the
+///   first contractual coupon is retained. Compounded overnight
 ///   coupons require a different model and are not supported by this API.
 /// * `config` - Frequency plus fixed-mean-reversion or initial-parameter
 ///   settings. A one-quote calibration requires `config.fixed_kappa`.

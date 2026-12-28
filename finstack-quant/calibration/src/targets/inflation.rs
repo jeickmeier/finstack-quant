@@ -69,6 +69,15 @@ pub(crate) fn parse_observation_lag(spec: &str) -> Result<Option<u8>> {
     }
 }
 
+fn validate_quote_identity(quote_index: &str, parameter_index: &str) -> Result<()> {
+    if quote_index != parameter_index {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Quote index {quote_index} does not match calibrator index {parameter_index}"
+        )));
+    }
+    Ok(())
+}
+
 impl InflationCurveTarget {
     /// Creates a new inflation curve bootstrapper.
     ///
@@ -116,12 +125,7 @@ impl InflationCurveTarget {
         let conventions =
             ConventionRegistry::try_global()?.require_inflation_swap(convention_id)?;
 
-        if index_name != self.params.index && index_name != self.params.curve_id.as_str() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Quote index {} does not match calibrator index {}",
-                index_name, self.params.index
-            )));
-        }
+        validate_quote_identity(index_name, &self.params.index)?;
 
         let base_date = self.params.base_date;
         if maturity <= base_date {
@@ -484,5 +488,22 @@ impl GlobalSolveTarget for InflationCurveTarget {
                 .max(WEIGHT_MIN_FLOOR);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_quote_identity;
+
+    #[test]
+    fn inflation_quote_identity_uses_the_configured_index_not_output_curve_id() {
+        assert!(validate_quote_identity("USA-CPI-U", "USA-CPI-U").is_ok());
+        let error = validate_quote_identity("USD-CPI", "USA-CPI-U")
+            .expect_err("output curve ID must not stand in for the quote index");
+        assert!(
+            error
+                .to_string()
+                .contains("does not match calibrator index")
+        );
     }
 }

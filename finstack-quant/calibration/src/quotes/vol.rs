@@ -117,6 +117,8 @@ pub enum VolQuote {
         quote_type: VolQuoteType,
         /// `true` for cap, `false` for floor.
         is_cap: bool,
+        /// Whether the quote convention includes the first contractual coupon.
+        include_first_coupon: bool,
     },
 }
 

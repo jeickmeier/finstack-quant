@@ -214,12 +214,16 @@ pub(crate) fn solve(
             continue;
         }
 
-        // Map the absolute quote budget into a dimensionless necessary
-        // bound for the shared solver. Final reporting checks each raw
-        // quote error in the configured convention, without vega scaling.
-        let min_quote = vols.iter().copied().fold(f64::INFINITY, f64::min);
+        let relative_tolerance =
+            match crate::targets::setup::relative_vol_tolerance(vol_fit_tolerance, &vols) {
+                Ok(tolerance) => tolerance,
+                Err(error) => {
+                    bucket_errors.insert((*kb_exp, *kb_ten), error.to_string());
+                    continue;
+                }
+            };
         let sabr_calibrator = SabrCalibrator::new()
-            .with_tolerance(vol_fit_tolerance / min_quote)
+            .with_tolerance(relative_tolerance)
             .with_max_iterations(config.solver.max_iterations());
 
         let (calibrator, quote_type) = match params.vol_convention {

@@ -106,7 +106,7 @@ fn calibrate_to_cap_floors_inner(
 
 /// Raw export behind the published `calibration.calibrateHullWhiteToCapFloors` without a forward curve, projecting on `discount`; see that function.
 /// @param discount - Discounting curve handle; its base date is the valuation date.
-/// @param quotes - `CapFloorQuote` array or JSON, as the published function takes it.
+/// @param quotes - `CapFloorQuote` array or JSON; each quote carries `include_first_coupon` to select its first contractual coupon in both market and model strips. Included fixings need positive live horizon.
 /// @param config - Calibration config object or JSON, as the published function takes it.
 /// @returns `[params, report]`: the calibrated Hull-White parameters and the calibration report, as the published function returns them.
 #[wasm_bindgen(js_name = calibrateHullWhiteToCapFloorsWithoutForward, unchecked_return_type = "[generated.models.HullWhiteCalibrationParams, generated.calibration.CalibrationReport]")]
@@ -126,7 +126,7 @@ pub fn calibrate_hull_white_to_cap_floors_without_forward(
 
 /// Raw export behind the published `calibration.calibrateHullWhiteToCapFloors` with a forward curve; see that function.
 /// @param discount - Discounting curve handle; its base date is the valuation date.
-/// @param quotes - `CapFloorQuote` array or JSON, as the published function takes it.
+/// @param quotes - `CapFloorQuote` array or JSON; each quote carries `include_first_coupon` to select its first contractual coupon in both market and model strips. Included fixings need positive live horizon.
 /// @param config - Calibration config object or JSON, as the published function takes it.
 /// @param forward - Curve handle projecting the caplet forwards.
 /// @returns `[params, report]`: the calibrated Hull-White parameters and the calibration report, as the published function returns them.
@@ -169,7 +169,7 @@ fn bootstrap_sigma_schedule_inner(
 
 /// Raw export behind the published `calibration.bootstrapHullWhiteSigmaScheduleToCapFloors` without a forward curve, projecting on `discount`; see that function.
 /// @param discount - Discounting curve handle; its base date is the valuation date.
-/// @param quotes - `CapFloorQuote` array or JSON, as the published function takes it.
+/// @param quotes - `CapFloorQuote` array or JSON; each quote carries `include_first_coupon` to select its first contractual coupon in both market and model strips. Included fixings need positive live horizon.
 /// @param config - Calibration config object or JSON, as the published function takes it.
 /// @returns `[params, report]`: the calibrated Hull-White parameters and the calibration report, as the published function returns them.
 #[wasm_bindgen(js_name = bootstrapHullWhiteSigmaScheduleToCapFloorsWithoutForward, unchecked_return_type = "[HullWhiteParams, generated.calibration.CalibrationReport]")]
@@ -189,7 +189,7 @@ pub fn bootstrap_hull_white_sigma_schedule_to_cap_floors_without_forward(
 
 /// Raw export behind the published `calibration.bootstrapHullWhiteSigmaScheduleToCapFloors` with a forward curve; see that function.
 /// @param discount - Discounting curve handle; its base date is the valuation date.
-/// @param quotes - `CapFloorQuote` array or JSON, as the published function takes it.
+/// @param quotes - `CapFloorQuote` array or JSON; each quote carries `include_first_coupon` to select its first contractual coupon in both market and model strips. Included fixings need positive live horizon.
 /// @param config - Calibration config object or JSON, as the published function takes it.
 /// @param forward - Curve handle projecting the caplet forwards.
 /// @returns `[params, report]`: the calibrated Hull-White parameters and the calibration report, as the published function returns them.

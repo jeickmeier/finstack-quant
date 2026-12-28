@@ -62,6 +62,18 @@ test('calibration report accessors use the effective Rust solver settings', () =
   );
 });
 
+test('validation report validity uses the Rust structural-error check', () => {
+  const valid = calibration.dryRun(fixtures.envelope);
+  assert.equal(calibration.calibrationValidationReportIsValid(valid), true);
+
+  const invalidEnvelope = structuredClone(fixtures.envelope);
+  invalidEnvelope.plan.steps[0].quote_set = 'MISSING-QUOTE-SET';
+  const invalid = calibration.dryRun(invalidEnvelope);
+  assert.ok(invalid.errors.length > 0);
+  assert.equal(calibration.calibrationValidationReportIsValid(invalid), false);
+  assert.throws(() => calibration.calibrationValidationReportIsValid({ errors: [] }));
+});
+
 test('rate quote implied rate includes the futures convexity adjustment', () => {
   assert.equal(
     calibration.rateQuoteImpliedRate(fixtures.quotes.deposit),

@@ -3343,7 +3343,8 @@ excluded = { iterations = "literal", report = "literal", success = "literal" }
 excluded = { params = "literal" }
 
 [parity.members."finstack_quant.calibration.CalibrationValidationReport"]
-excluded = { is_valid = "literal", to_dependency_table = "arrow" }
+renames = { is_valid = { js = "calibration.calibrationValidationReportIsValid", reason = "Calls Rust CalibrationValidationReport::is_valid to check whether structural validation errors are absent" } }
+excluded = { to_dependency_table = "arrow" }
 
 [parity.members."finstack_quant.calibration.CdsQuote"]
 renames = { par_spread = { js = "calibration.cdsQuoteParSpread", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::par_spread)" }, upfront = { js = "calibration.cdsQuoteUpfront", reason = "WASM quotes are plain objects; the constructor is a free function returning the CdsQuote object (Rust CdsQuote::upfront)" } }

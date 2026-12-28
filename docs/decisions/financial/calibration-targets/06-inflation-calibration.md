@@ -1,8 +1,8 @@
 # CALIBRATION-TARGETS-006 — Lagged CPI anchors and inflation-swap calibration
 
 - **Decision status:** Accepted 2026-11-15 — complete CPI calibration package.
-- **Implementation status:** Observed. Reconciliation to the accepted package is pending.
-- **Validation status:** Independent anchor, identification, bound and native residual checks verified. An isolated Rust probe reproduced the inverted-bound clamp panic. Production calibration, market references, restoration and host qualification remain pending.
+- **Implementation status:** Quote labels are admitted only when they match `params.index`; the output `curve_id` is not an alternate quote identity. Broader reconciliation to the accepted package remains pending.
+- **Validation status:** The configured-index identity check has a focused regression, and the integration fixture exercises a distinct quote index and output curve ID. Independent market references, restoration and host qualification remain pending.
 - **Audit date / source revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Scope and evidence boundaries: [README](README.md).
 
 ## Accepted decision for explicit CPI anchors and delivered inflation calibration
@@ -105,7 +105,7 @@ Fit CPI levels to quote-built zero-coupon and YoY inflation swap PV/N. The curve
 
 ## Observed algorithm
 
-1. Require inflation quotes, discount curve and finite positive notional/base CPI through public preflight. Quote index must match parameter index or output curve ID. Resolve each inflation convention. When observed InflationIndex exists under curve ID, preflight requires currency, lag and base CPI consistency (`max(1e-8,1e-10*abs(expected))`); target additionally requires interpolation matching that observed index.
+1. Require inflation quotes, discount curve and finite positive notional/base CPI through public preflight. The quote label must match `params.index`; `curve_id` identifies the output inflation curve and is not an alternate quote label. Resolve each inflation convention. When observed InflationIndex exists under curve ID, preflight requires currency, lag and base CPI consistency (`max(1e-8,1e-10*abs(expected))`); target additionally requires interpolation matching that observed index.
 2. Effective base CPI is `index.value_on(base_date)` if available, otherwise explicit base CPI. This includes index lag/seasonality; preflight guards differing lag/base inputs. Set reference origin to `base_date.add_months(-lag)` preserving calendar date behavior. Curve stores lag months and selected interpolation (schema default Linear; the core's standalone default differs).
 3. Build pay-fixed ZC/YoY contracts with start at valuation base date, explicit base CPI, curve/discount IDs, quote fixed rate, convention day count/interpolation/BDC/calendar and explicit lag. YoY also takes the quote frequency. Same production pricers provide residuals, so no additional convexity model is fitted here.
 4. For a month lag, final required anchor is first day of maturity month minus lag; if convention interpolation is Linear and maturity day is after day one, advance one month. With no lag, use maturity directly. The parser distinguishes textual zero lags: `"0M"` normalizes to `None` and uses maturity, while `"00M"` remains `Months(0)` and uses the monthly first-day anchor (advanced one month for Linear interpolation when required). Pillar time is ACT/365F from the reference origin to that required fixing anchor; the stored PreparedQuote pillar date remains contractual maturity.

@@ -108,7 +108,7 @@ def test_exit_multiple_requires_a_literal_metric_or_statement_metric_node() -> N
     "build",
     [
         lambda **kw: VolQuote.swaption_vol("S", "2027-05-08", "2032-05-08", 0.04, 0.20, **kw),
-        lambda **kw: VolQuote.cap_floor_vol("C", "2027-05-08", 0.04, 0.20, **kw),
+        lambda **kw: VolQuote.cap_floor_vol("C", "2027-05-08", 0.04, 0.20, include_first_coupon=False, **kw),
     ],
 )
 def test_vol_quote_type_is_required(build) -> None:  # noqa: ANN001
@@ -122,7 +122,16 @@ def test_vol_quote_type_is_required(build) -> None:  # noqa: ANN001
 def test_vol_quote_optional_fields_take_the_rust_authoring_defaults() -> None:
     swaption = json.loads(VolQuote.swaption_vol("S", "2027-05-08", "2032-05-08", 0.04, 0.0072, "normal").to_json())
     assert swaption["swaption_vol"]["convention"] == "USD"
-    cap = json.loads(VolQuote.cap_floor_vol("C", "2027-05-08", 0.04, 0.0072, quote_type="normal").to_json())
+    cap = json.loads(
+        VolQuote.cap_floor_vol(
+            "C",
+            "2027-05-08",
+            0.04,
+            0.0072,
+            quote_type="normal",
+            include_first_coupon=False,
+        ).to_json()
+    )
     assert cap["cap_floor_vol"]["is_cap"] is True
 
 

@@ -381,6 +381,7 @@ impl VolQuote {
     /// * `strike` - Strike rate as a decimal.
     /// * `vol` - Implied volatility in canonical decimal units (absolute rate volatility for `"normal"`, relative volatility for `"black_lognormal"`).
     /// * `quote_type` - Volatility quoting convention (`"normal"`, `"black_lognormal"`, or `"shifted_black_lognormal"`).
+    /// * `include_first_coupon` - Whether the quote convention includes its first contractual coupon.
     /// * `is_cap` - Optional cap (`true`) or floor (`false`) indicator; `None` uses [`Self::DEFAULT_IS_CAP`].
     ///
     /// # Errors
@@ -392,6 +393,7 @@ impl VolQuote {
         strike: f64,
         vol: f64,
         quote_type: &str,
+        include_first_coupon: bool,
         is_cap: Option<bool>,
     ) -> Result<Self> {
         let quote_type: VolQuoteType = quote_type.parse()?;
@@ -401,6 +403,7 @@ impl VolQuote {
             strike,
             vol,
             quote_type,
+            include_first_coupon,
             is_cap: is_cap.unwrap_or(Self::DEFAULT_IS_CAP),
         };
         quote.validate()?;
@@ -676,6 +679,7 @@ mod tests {
             0.04,
             0.20,
             "black_lognormal",
+            false,
             Some(false),
         )
         .expect("floor vol");
@@ -788,12 +792,6 @@ mod tests {
                 "seniority",
                 "senior",
             ),
-            (
-                "parametric",
-                json!({"base_date": "2026-05-08", "currency": "USD", "curve_id": "USD-NS"}),
-                "model",
-                "ns",
-            ),
         ] {
             let mut raw = fields;
             raw["kind"] = json!(kind);
@@ -806,6 +804,37 @@ mod tests {
             raw["quote_set"] = json!("step");
             let error = serde_json::from_value::<CalibrationStep>(raw).expect_err("missing field");
             assert!(error.to_string().contains(missing));
+        }
+    }
+
+    #[test]
+    fn parametric_authoring_requires_explicit_model_seed_and_tau_bounds() {
+        let valid = json!({
+            "kind": "parametric",
+            "base_date": "2026-05-08",
+            "currency": "USD",
+            "curve_id": "USD-NS",
+            "model": "ns",
+            "initial_params": {
+                "variant": "ns",
+                "beta0": 0.03,
+                "beta1": -0.02,
+                "beta2": 0.01,
+                "tau": 1.5
+            },
+            "tau_bounds": {
+                "variant": "ns",
+                "tau": { "lower": 0.01, "upper": 30.0 }
+            }
+        });
+
+        for field in ["model", "initial_params", "tau_bounds"] {
+            let mut params = valid.clone();
+            params.as_object_mut().expect("object").remove(field);
+            assert!(
+                serde_json::from_value::<StepParams>(params).is_err(),
+                "missing {field} must be rejected"
+            );
         }
     }
 }

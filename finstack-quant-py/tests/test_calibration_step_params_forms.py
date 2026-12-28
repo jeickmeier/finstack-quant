@@ -138,7 +138,20 @@ KINDS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "parametric",
         "ParametricCurveParams",
-        {"curve_id": "USD-NS", "currency": "USD", "base_date": BASE_DATE, "model": "ns"},
+        {
+            "curve_id": "USD-NS",
+            "currency": "USD",
+            "base_date": BASE_DATE,
+            "model": "ns",
+            "initial_params": {
+                "variant": "ns",
+                "beta0": 0.03,
+                "beta1": -0.02,
+                "beta2": 0.01,
+                "tau": 1.5,
+            },
+            "tau_bounds": {"variant": "ns", "tau": {"lower": 0.01, "upper": 30.0}},
+        },
     ),
 ]
 KIND_IDS = [kind for kind, _, _ in KINDS]

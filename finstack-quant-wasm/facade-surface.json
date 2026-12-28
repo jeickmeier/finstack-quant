@@ -228,6 +228,7 @@
       "calibrationResultStepIds",
       "calibrationResultStepReport",
       "calibrationStep",
+      "calibrationValidationReportIsValid",
       "cdsQuoteParSpread",
       "cdsQuoteUpfront",
       "cdsTrancheQuote",
@@ -287,6 +288,9 @@
     "kind": "function"
   },
   "calibration.calibrationReportQuoteRows": {
+    "kind": "function"
+  },
+  "calibration.calibrationValidationReportIsValid": {
     "kind": "function"
   },
   "calibration.calibrationReportSolverTolerance": {

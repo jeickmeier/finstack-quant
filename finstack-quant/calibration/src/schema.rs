@@ -59,7 +59,7 @@ fn hull_white_swaption_quote_examples() -> finstack_quant_core::Result<Vec<Value
 /// A 5Y cap struck at 3% and quoted at 88 bp normal volatility.
 fn hull_white_cap_floor_quote_examples() -> finstack_quant_core::Result<Vec<Value>> {
     example(&crate::hull_white::CapFloorQuote::new(
-        5.0, 0.03, 0.0088, true, true,
+        5.0, 0.03, 0.0088, true, false, true,
     )?)
 }
 

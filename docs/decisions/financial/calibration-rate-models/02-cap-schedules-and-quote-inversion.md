@@ -25,8 +25,10 @@
 2. **Use an exact regular grid for synthetic quotes.** Require the
    elected frequency `m` and checked whole period count `n`, with
    maturity exactly represented by `n/m`. Fix at each numeric period
-   start and pay at its end. The live-only spot strip omits the
-   time-zero fixing. Apply the nonempty requirement to the result.
+   start and pay at its end. Apply the quote's explicit first-coupon
+   convention to the full grid; a synthetic time-zero fixing is not
+   eligible for inclusion. Apply the nonempty requirement to the
+   selected strip.
    Retire rounding the period count and redistributing payments.
    [Accepted calibration profiles](01-curve-entry-and-quote-domains.md#accepted-decision-for-explicit-hull-white-calibration-entry-and-quote-domains).
 
@@ -110,13 +112,13 @@
 
 ## Observed choice and rationale at the audit revision
 
-A cap/floor quote is a flat Normal volatility applied to a strip of live term-index coupons. Market and HW model values use the same fixing, accrual and payment schedule. The source explicitly excludes the first spot-start coupon and reuses the production scheduled HW caplet kernel so fitting and valuation share contractual timing. Shared-kernel consistency is distinct from independent correctness.
+A cap/floor quote is a flat Normal volatility applied to a strip of live term-index coupons. `include_first_coupon` now records the quote's first-coupon convention, and preparation applies it once to both market and model strips. An included dated first coupon must have a positive fixing horizon; the synthetic period fixing at time zero is rejected when inclusion is requested. The production scheduled HW caplet kernel remains shared by fitting and valuation, so timing consistency is distinct from independent correctness.
 
 ## Observed input domain and schedule
 
 All scheduled times/accruals must be finite. Each period has `0 < fixing ≤ start < end`, `payment ≥ start` and positive contractual accrual. Fixings increase strictly; accrual periods may have gaps but cannot overlap beyond `1e-10`. The final accrual end must match quote maturity within `1e-10`. Payment can precede the unadjusted accrual end after calendar adjustment. Empty live schedules are rejected. This representation excludes compounded overnight options.
 
-Without a contractual schedule, set `n=max(round(maturity×payments_per_year),1)` and `δ=maturity/n`; retain periods `i=1,…,n−1`, with fixing/start `iδ`, end/payment `(i+1)δ` and accrual δ. The first period is excluded, and `n=1` therefore fails the no-live-caplet gate. This divides the whole maturity evenly; it does not construct a contractual final stub. Supplied schedule count must equal quote count.
+Without a contractual schedule, set `n=max(round(maturity×payments_per_year),1)` and `δ=maturity/n`; construct periods `i=0,…,n−1`, with fixing/start `iδ`, end/payment `(i+1)δ` and accrual δ. Apply `include_first_coupon` to this full schedule: false removes period zero, while true is rejected because its synthetic fixing is at time zero. With the default exclusion, `n=1` fails the no-live-caplet gate. This divides the whole maturity evenly; it does not construct a contractual final stub. Supplied schedule count must equal quote count.
 
 ## Observed ordered algorithm
 

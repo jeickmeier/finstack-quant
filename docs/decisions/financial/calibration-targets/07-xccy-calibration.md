@@ -1,8 +1,8 @@
 # CALIBRATION-TARGETS-007 — Collateral-qualified foreign discount calibration
 
 - **Decision status:** Accepted 2026-11-15 — complete cross-currency calibration package.
-- **Implementation status:** Observed. Reconciliation to the accepted package is pending.
-- **Validation status:** Independent FX bridge, reset, identification, positive factor and dated diagnostic calculations verified. Production calibration, market references, restoration and host qualification remain pending.
+- **Implementation status:** Partially reconciled 2026-12-27. The bootstrap target maps the configured annual continuous zero-rate bounds to factor bounds, requires local interpolation and checks that the fitted currency is the convention base.
+- **Validation status:** Focused regression tests cover factors above 1.5 within the EUR rate bounds, an out-of-bounds factor, rejection of zero even when the lower factor bound underflows, non-local interpolation and a convention-base mismatch. Independent FX bridge, reset, identification, positive factor and dated diagnostic calculations are verified. Production calibration, market references, restoration and host qualification remain pending.
 - **Audit date / source revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Scope and evidence boundaries: [README](README.md).
 
 ## Accepted decision for collateral-qualified foreign discount calibration

@@ -538,6 +538,10 @@ export type MarketDatum =
              */
             id: QuoteId;
             /**
+             * Whether the quote convention includes the first contractual coupon.
+             */
+            include_first_coupon: boolean;
+            /**
              * `true` for cap, `false` for floor.
              */
             is_cap: boolean;
@@ -1578,14 +1582,19 @@ export type CalibrationStep =
        */
       forward_curve_id?: _common.Id | null;
       /**
-       * Optional initial parameter guesses.
+       * Required finite seed model whose variant must match `model`.
        */
-      initial_params?: _common.NelsonSiegelModel | null;
+      initial_params: _common.NelsonSiegelModel;
       kind: "parametric";
       /**
-       * Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
+       * Explicit Nelson-Siegel variant (NS or NSS).
        */
       model: NsVariant;
+      /**
+       * Required positive decay ranges; use `Ns` with one range or `Nss` with
+       * two strictly non-overlapping ranges in either orientation.
+       */
+      tau_bounds: ParametricTauBounds;
     };
 /**
  * Calibration method selection (bootstrap vs global solve).
@@ -1644,6 +1653,28 @@ export type HullWhiteVolatilityMode = "scalar" | "piecewise";
  * Nelson-Siegel model variant selector.
  */
 export type NsVariant = "ns" | "nss";
+/**
+ * Explicit decay-horizon ranges matching the selected parametric model.
+ */
+export type ParametricTauBounds =
+  | {
+      /**
+       * Range for `tau`.
+       */
+      tau: ParametricTauRange;
+      variant: "ns";
+    }
+  | {
+      /**
+       * Range for `tau1`, retaining the first-hump parameter label.
+       */
+      tau1: ParametricTauRange;
+      /**
+       * Range for `tau2`, retaining the second-hump parameter label.
+       */
+      tau2: ParametricTauRange;
+      variant: "nss";
+    };
 /**
  * A pre-built calibrated market object.
  *
@@ -3157,14 +3188,19 @@ export type StepParams =
        */
       forward_curve_id?: _common.Id | null;
       /**
-       * Optional initial parameter guesses.
+       * Required finite seed model whose variant must match `model`.
        */
-      initial_params?: _common.NelsonSiegelModel | null;
+      initial_params: _common.NelsonSiegelModel;
       kind: "parametric";
       /**
-       * Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
+       * Explicit Nelson-Siegel variant (NS or NSS).
        */
       model: NsVariant;
+      /**
+       * Required positive decay ranges; use `Ns` with one range or `Nss` with
+       * two strictly non-overlapping ranges in either orientation.
+       */
+      tau_bounds: ParametricTauBounds;
     };
 /**
  * Option, swaption or cap/floor volatility quote.
@@ -3243,6 +3279,10 @@ export type VolQuote =
          * Unique identifier for the quote.
          */
         id: QuoteId;
+        /**
+         * Whether the quote convention includes the first contractual coupon.
+         */
+        include_first_coupon: boolean;
         /**
          * `true` for cap, `false` for floor.
          */
@@ -3942,6 +3982,19 @@ export interface RatesStepConventions {
   ois_compounding?: _common.FloatingLegCompounding | null;
 }
 /**
+ * Finite source-clock year interval for one NS/NSS decay horizon.
+ */
+export interface ParametricTauRange {
+  /**
+   * Inclusive lower decay horizon in source-clock years; must be positive.
+   */
+  lower: number;
+  /**
+   * Inclusive upper decay horizon in source-clock years; must exceed `lower`.
+   */
+  upper: number;
+}
+/**
  * Detailed report of a calibration exercise.
  *
  * Consolidates success status, residuals, convergence diagnostics, and optional
@@ -4282,6 +4335,10 @@ export interface CapFloorCalibrationConfig {
  * Cap or floor volatility quote in year fractions for the direct Hull-White calibrators.
  */
 export interface CapFloorQuote {
+  /**
+   * Whether the quote convention includes the first contractual coupon.
+   */
+  include_first_coupon: boolean;
   /**
    * `true` for a cap, `false` for a floor.
    */

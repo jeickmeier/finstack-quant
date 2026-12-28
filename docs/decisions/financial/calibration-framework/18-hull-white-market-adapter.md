@@ -116,13 +116,13 @@ Convert expiry, swap start/end, fixed payments and float fixing/accrual/payment 
 
 ## Observed cap/floor preparation
 
-Use discount curve and optional separate forward curve; convert model times to the forward curve's date/day-count clock and divide by its base-date DF. Same-ID forward uses discount DF. Filter cap/floor quotes and skip expired/nonpositive Act365F maturities. Resolve the explicit index, require matching currency and **term** kind; compounded overnight cap calibration is rejected. Build from spot to quote maturity with index payment frequency, ShortBack stub, registry BDC/calendar/day count/payment/reset lags, no accrual adjustment/EOM, then unconditionally omit the first period. Remaining caplets retain fixing/accrual/payment times and accrual fractions.
+Use discount curve and optional separate forward curve; convert model times to the forward curve's date/day-count clock and divide by its base-date DF. Same-ID forward uses discount DF. Filter cap/floor quotes and skip expired/nonpositive Act365F maturities. Resolve the explicit index, require matching currency and **term** kind; compounded overnight cap calibration is rejected. Build the full schedule from spot to quote maturity with index payment frequency, ShortBack stub, registry BDC/calendar/day count/payment/reset lags, no accrual adjustment/EOM. Apply `include_first_coupon` once in shared schedule preparation: false removes the first contractual period; true retains it only if its fixing horizon is positive. Both market and model pricing then consume the same selected schedule.
 
 Scalar mode passes fit tolerance, optional fixed kappa and paired initial guess to the rate-model calibrator. Piecewise mode requires fixed kappa and hardcodes sigma bounds [1e-5,2]; it persists kappa plus a sigma series whose dates are base+round(365×time) days. Initial guess fields are parsed but are not passed to piecewise bootstrap. Both modes have dedicated canonical output keys. Global plan solver/diagnostics settings are not forwarded to these standalone calibration calls; their internal controls apply.
 
 ## Observed discrepancies and alternatives
 
-`HullWhiteStepParams`/model-version prose names Jamshidian, whereas passing schedules selects contractual Gaussian integration. Piecewise schema prose describes expiry knots although the rate-model bootstrap uses live fixing support. These are confirmed documentation discrepancies, not newly selected financial methods. First-period omission assumes market cap quoting excludes that coupon.
+`HullWhiteStepParams`/model-version prose names Jamshidian, whereas passing schedules selects contractual Gaussian integration. Piecewise schema prose describes expiry knots although the rate-model bootstrap uses live fixing support. These are confirmed documentation discrepancies, not newly selected financial methods. First-coupon treatment is now explicit on the quote rather than inferred from a blanket market convention.
 
 A uniform direct API with schedule and clock modes and additional cap/floor quote conventions were alternatives considered at the audit revision.
 

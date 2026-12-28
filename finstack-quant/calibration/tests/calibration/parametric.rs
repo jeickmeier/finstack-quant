@@ -13,7 +13,7 @@ use finstack_quant_calibration::api::errors::EnvelopeError;
 use finstack_quant_calibration::api::market_datum::MarketDatum;
 use finstack_quant_calibration::api::schema::{
     CalibrationEnvelope, CalibrationPlan, CalibrationSchema, CalibrationStep,
-    ParametricCurveParams, StepParams,
+    ParametricCurveParams, ParametricTauBounds, ParametricTauRange, StepParams,
 };
 use finstack_quant_calibration::quotes::{Pillar, QuoteId, RateQuote};
 use finstack_quant_calibration::{CalibrationConfig, ResidualUnits};
@@ -56,6 +56,36 @@ fn ois_quote(id: &str, tenor: &str, rate: f64) -> RateQuote {
     }
 }
 
+fn default_seed(model: NsVariant) -> NelsonSiegelModel {
+    match model {
+        NsVariant::Ns => NelsonSiegelModel::ns(0.03, -0.02, 0.01, 1.5).expect("NS seed"),
+        NsVariant::Nss => {
+            NelsonSiegelModel::nss(0.03, -0.02, 0.01, 0.01, 1.5, 5.0).expect("NSS seed")
+        }
+    }
+}
+
+fn default_tau_bounds(model: NsVariant) -> ParametricTauBounds {
+    match model {
+        NsVariant::Ns => ParametricTauBounds::Ns {
+            tau: ParametricTauRange {
+                lower: 0.01,
+                upper: 30.0,
+            },
+        },
+        NsVariant::Nss => ParametricTauBounds::Nss {
+            tau1: ParametricTauRange {
+                lower: 0.01,
+                upper: 3.0,
+            },
+            tau2: ParametricTauRange {
+                lower: 3.01,
+                upper: 30.0,
+            },
+        },
+    }
+}
+
 fn envelope(model: NsVariant, quotes: Vec<RateQuote>) -> CalibrationEnvelope {
     CalibrationEnvelope {
         schema_url: None,
@@ -79,7 +109,8 @@ fn envelope(model: NsVariant, quotes: Vec<RateQuote>) -> CalibrationEnvelope {
                     curve_id: "USD-NS".into(),
                     base_date: BASE,
                     model,
-                    initial_params: None,
+                    initial_params: default_seed(model),
+                    tau_bounds: default_tau_bounds(model),
                 }),
             }],
         },
@@ -275,7 +306,13 @@ fn parametric_ns_prices_its_swaps_and_discounts_a_dependent_forward_fit() {
         curve_id: "USD-OIS".into(),
         base_date: date!(2026 - 05 - 08),
         model: NsVariant::Ns,
-        initial_params: None,
+        initial_params: NelsonSiegelModel::ns(0.045, -0.016, 0.012, 1.9).expect("NS seed"),
+        tau_bounds: ParametricTauBounds::Ns {
+            tau: ParametricTauRange {
+                lower: 0.01,
+                upper: 30.0,
+            },
+        },
     });
     request
         .market_data
@@ -491,7 +528,7 @@ fn parametric_steep_deposits_fit_from_their_generating_model() {
     // The same steep panels, seeded with the model that generated the quotes.
     // The start is the exact solution, so every residual stays within the
     // file's 1e-12 exact-panel bound and the delivered curve prices each
-    // deposit at par. All other settings are the defaults.
+    // deposit at par. Explicit bounds contain each generating seed.
     for (variant, model, deposits) in steep_panels() {
         let quotes = deposits
             .iter()
@@ -501,7 +538,19 @@ fn parametric_steep_deposits_fit_from_their_generating_model() {
         let StepParams::Parametric(params) = &mut request.plan.steps[0].params else {
             unreachable!("parametric step")
         };
-        params.initial_params = Some(model);
+        params.initial_params = model;
+        if variant == NsVariant::Nss {
+            params.tau_bounds = ParametricTauBounds::Nss {
+                tau1: ParametricTauRange {
+                    lower: 0.01,
+                    upper: 0.1,
+                },
+                tau2: ParametricTauRange {
+                    lower: 0.11,
+                    upper: 1.0,
+                },
+            };
+        }
         let result = engine::calibrate(&request).expect("seeded steep fit");
         let report = &result.result.step_reports["ns"];
         assert!(report.success, "{}", report.convergence_reason);

@@ -102,11 +102,11 @@ impl TryFrom<SwaptionQuoteRaw> for SwaptionQuote {
 /// schedule. Normal vols are represented in decimal rate units: `0.0088`
 /// means 88bp normal volatility.
 ///
-/// Quotes are interpreted as standard market cap/floor quotes: the
-/// spot-start caplet (whose rate fixes at `t = 0` and therefore carries no
-/// optionality) is excluded from both the market and model legs, and each
-/// caplet's option expiry is its contractual fixing date, not its payment
-/// date. Synthetic schedules fix at period start and pay at period end.
+/// The `include_first_coupon` field selects whether the first contractual
+/// coupon is included in both market and model legs. An included coupon must
+/// have a qualified positive live fixing horizon. Each caplet's option expiry
+/// is its contractual fixing date, not its payment date. Synthetic schedules
+/// fix at period start and pay at period end.
 ///
 /// Deserialization rejects unknown fields and applies the same validation as
 /// [`CapFloorQuote::new`].
@@ -121,6 +121,8 @@ pub struct CapFloorQuote {
     pub volatility: f64,
     /// `true` for cap, `false` for floor.
     pub is_cap: bool,
+    /// Whether the quote convention includes the first contractual coupon.
+    pub include_first_coupon: bool,
     /// `true` for normal (Bachelier) vol. Lognormal cap/floor HW1F
     /// calibration is intentionally not accepted yet.
     pub is_normal_vol: bool,
@@ -140,6 +142,8 @@ struct CapFloorQuoteRaw {
     volatility: f64,
     /// `true` for a cap, `false` for a floor.
     is_cap: bool,
+    /// Whether the quote convention includes the first contractual coupon.
+    include_first_coupon: bool,
     /// `true` for normal (Bachelier) vol. Lognormal cap/floor quotes are rejected.
     is_normal_vol: bool,
 }
@@ -153,6 +157,7 @@ impl TryFrom<CapFloorQuoteRaw> for CapFloorQuote {
             raw.strike,
             raw.volatility,
             raw.is_cap,
+            raw.include_first_coupon,
             raw.is_normal_vol,
         )
     }
@@ -169,12 +174,15 @@ impl CapFloorQuote {
     /// * `volatility` - Quoted volatility. Normal vols use decimal rate units
     ///   (`0.0088` is 88 bp).
     /// * `is_cap` - `true` for a cap, `false` for a floor.
+    /// * `include_first_coupon` - Whether the quote convention includes the first contractual
+    ///   coupon; an included coupon must have a positive live fixing horizon.
     /// * `is_normal_vol` - `true` for Bachelier vol. Lognormal quotes are rejected.
     pub fn new(
         maturity: f64,
         strike: f64,
         volatility: f64,
         is_cap: bool,
+        include_first_coupon: bool,
         is_normal_vol: bool,
     ) -> finstack_quant_core::Result<Self> {
         validate_cap_floor_quote(maturity, strike, volatility, is_normal_vol)?;
@@ -183,6 +191,7 @@ impl CapFloorQuote {
             strike,
             volatility,
             is_cap,
+            include_first_coupon,
             is_normal_vol,
         })
     }

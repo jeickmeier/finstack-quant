@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from finstack_quant.attribution import ReturnContributionResult, attribute_return_contribution
+from finstack_quant.calibration import ParametricCurveParams
 from finstack_quant.core.market_data import FxPairConvention
 from finstack_quant.covenants import FutureBreach
 from finstack_quant.models.correlation import CorrelatedBernoulli, LatentSingleFactor, LatentTwoFactor
@@ -134,6 +135,22 @@ def _position_vol_contribution() -> PositionVolContribution:
     return PositionVolContribution.from_json('{"position_id":"p","factor_total":0.8,"idiosyncratic":0.2,"total":1.0}')
 
 
+def _parametric_curve_params() -> ParametricCurveParams:
+    return ParametricCurveParams(
+        currency="USD",
+        base_date="2026-05-08",
+        model="ns",
+        initial_params={
+            "variant": "ns",
+            "beta0": 0.03,
+            "beta1": -0.02,
+            "beta2": 0.01,
+            "tau": 1.5,
+        },
+        tau_bounds={"variant": "ns", "tau": {"lower": 0.01, "upper": 30.0}},
+    )
+
+
 EXTRA_PICKLE_FACTORIES: dict[type, Callable[[], object]] = {
     ReturnContributionResult: _return_contribution_result,
     FxPairConvention: lambda: FxPairConvention("USD", "JPY", 0.01),
@@ -145,4 +162,5 @@ EXTRA_PICKLE_FACTORIES: dict[type, Callable[[], object]] = {
     ExerciseBoundaryPoint: _exercise_boundary_point,
     CandidatePosition: _candidate_position,
     PositionVolContribution: _position_vol_contribution,
+    ParametricCurveParams: _parametric_curve_params,
 }

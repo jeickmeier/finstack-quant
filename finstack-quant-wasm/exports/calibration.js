@@ -8,7 +8,7 @@ import { schema } from './calibration/schema.js';
  * Twin of Python `calibrate_hull_white_to_cap_floors` (Rust
  * `calibrate_hull_white_to_cap_floors`).
  * @param discount - Discounting curve; its base date is the valuation date.
- * @param quotes - Array (or JSON) of `CapFloorQuote` objects: `maturity` in years, `strike` and `volatility` as decimals, `is_cap`, `is_normal_vol`. A single quote requires `config.fixed_kappa`.
+ * @param quotes - Array (or JSON) of `CapFloorQuote` objects: `maturity` in years, `strike` and `volatility` as decimals, `include_first_coupon` selects the first period for both market and model strips, and `is_cap`/`is_normal_vol`. An included fixing needs positive live horizon. A single quote requires `config.fixed_kappa`.
  * @param config - `CapFloorCalibrationConfig` object: required `fit_tolerance` (normal-vol units), optional `frequency` (default `"semi_annual"`), `fixed_kappa` and `initial_guess`.
  * @param forward - Curve projecting the caplet forwards; the published function defaults it to `discount`.
  * @returns `[params, report]`: the fitted `HullWhiteCalibrationParams` and the `CalibrationReport`.
@@ -27,7 +27,7 @@ const calibrateHullWhiteToCapFloors = (discount, quotes, config, forward = undef
  * Twin of Python `bootstrap_hull_white_sigma_schedule_to_cap_floors` (Rust
  * `bootstrap_hull_white_sigma_schedule_to_cap_floors`).
  * @param discount - Discounting curve; its base date is the valuation date.
- * @param quotes - Array (or JSON) of `CapFloorQuote` objects with distinct maturities in years; each maturity adds one constant-sigma interval.
+ * @param quotes - Array (or JSON) of `CapFloorQuote` objects with distinct maturities in years; `include_first_coupon` selects the first period for both market and model strips and each maturity adds one constant-sigma interval. An included fixing needs positive live horizon.
  * @param config - `PiecewiseSigmaCalibrationConfig` object: `fixed_kappa`, `sigma_min`, `sigma_max` (absolute rate volatility), `fit_tolerance` and optional `frequency` (default `"semi_annual"`).
  * @param forward - Curve projecting the caplet forwards; the published function defaults it to `discount`.
  * @returns `[params, report]`: the piecewise `HullWhiteParams` handle (`models.rates.hullWhite.HullWhiteParams`) and the `CalibrationReport` object.
@@ -72,6 +72,7 @@ export const calibration = {
   calibrationResultMarket: wasm.calibrationResultMarket,
   calibrationResultStepIds: wasm.calibrationResultStepIds,
   calibrationReportQuoteRows: wasm.calibrationReportQuoteRows,
+  calibrationValidationReportIsValid: wasm.calibrationValidationReportIsValid,
   calibrationReportSolverTolerance: wasm.calibrationReportSolverTolerance,
   calibrationReportSolverMaxIterations: wasm.calibrationReportSolverMaxIterations,
   rateQuoteImpliedRate: wasm.rateQuoteImpliedRate,

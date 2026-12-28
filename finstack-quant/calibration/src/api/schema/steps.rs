@@ -433,6 +433,34 @@ pub struct XccyBasisParams {
 
 // Parametric (NS / NSS) Curve
 
+/// Finite source-clock year interval for one NS/NSS decay horizon.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ParametricTauRange {
+    /// Inclusive lower decay horizon in source-clock years; must be positive.
+    pub lower: f64,
+    /// Inclusive upper decay horizon in source-clock years; must exceed `lower`.
+    pub upper: f64,
+}
+
+/// Explicit decay-horizon ranges matching the selected parametric model.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "variant", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ParametricTauBounds {
+    /// One decay horizon for Nelson-Siegel.
+    Ns {
+        /// Range for `tau`.
+        tau: ParametricTauRange,
+    },
+    /// Two separately bounded, non-overlapping decay horizons for NSS.
+    Nss {
+        /// Range for `tau1`, retaining the first-hump parameter label.
+        tau1: ParametricTauRange,
+        /// Range for `tau2`, retaining the second-hump parameter label.
+        tau2: ParametricTauRange,
+    },
+}
+
 /// Parameters for parametric curve calibration step.
 ///
 /// Fits a Nelson-Siegel or Nelson-Siegel-Svensson yield curve model to
@@ -452,13 +480,13 @@ pub struct ParametricCurveParams {
     /// Base date for the curve.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub base_date: Date,
-    /// Nelson-Siegel variant (NS or NSS). Authoring defaults to NS.
-    #[serde(default = "default_parametric_model")]
-    #[schemars(!default)]
+    /// Explicit Nelson-Siegel variant (NS or NSS).
     pub model: NsVariant,
-    /// Optional initial parameter guesses.
-    #[serde(default)]
-    pub initial_params: Option<NelsonSiegelModel>,
+    /// Required finite seed model whose variant must match `model`.
+    pub initial_params: NelsonSiegelModel,
+    /// Required positive decay ranges; use `Ns` with one range or `Nss` with
+    /// two strictly non-overlapping ranges in either orientation.
+    pub tau_bounds: ParametricTauBounds,
 }
 
 fn omitted_curve_id() -> CurveId {
@@ -467,8 +495,4 @@ fn omitted_curve_id() -> CurveId {
 
 const fn default_seniority() -> Seniority {
     Seniority::Senior
-}
-
-const fn default_parametric_model() -> NsVariant {
-    NsVariant::Ns
 }

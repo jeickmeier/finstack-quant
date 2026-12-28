@@ -104,7 +104,7 @@ QUOTES = {
     }),
     "option_vol": lambda: VolQuote.option_vol("O", "AAPL", "2027-05-08", 155.0, 0.28),
     "swaption_vol": lambda: VolQuote.swaption_vol("SV", "2027-05-08", "2032-05-08", 0.04, 0.0072, "normal"),
-    "cap_floor_vol": lambda: VolQuote.cap_floor_vol("CF", "2027-05-08", 0.04, 0.0072, "normal", False),
+    "cap_floor_vol": lambda: VolQuote.cap_floor_vol("CF", "2027-05-08", 0.04, 0.0072, "normal", False, False),
     "inflation_swap": lambda: InflationQuote.inflation_swap("ZC5Y", "2031-05-08", 0.025, "USA-CPI-U", "USD"),
     "yoy_inflation_swap": lambda: InflationQuote.yoy_inflation_swap(
         "YOY5Y", "2031-05-08", 0.024, "USA-CPI-U", "1Y", "USD"
@@ -189,7 +189,23 @@ STEPS = {
     "xccy_basis": lambda: CalibrationStep(
         "EUR-XCCY", XccyBasisParams(currency="EUR", base_date=BASE, fx_spot=1.1, domestic_discount_id="USD-OIS")
     ),
-    "parametric": lambda: CalibrationStep("USD-NS", ParametricCurveParams(currency="USD", base_date=BASE)),
+    "parametric": lambda: CalibrationStep(
+        "USD-NS",
+        ParametricCurveParams(
+            currency="USD",
+            base_date=BASE,
+            curve_id="USD-NS",
+            model="ns",
+            initial_params={
+                "variant": "ns",
+                "beta0": 0.03,
+                "beta1": -0.02,
+                "beta2": 0.01,
+                "tau": 1.5,
+            },
+            tau_bounds={"variant": "ns", "tau": {"lower": 0.01, "upper": 30.0}},
+        ),
+    ),
 }
 
 

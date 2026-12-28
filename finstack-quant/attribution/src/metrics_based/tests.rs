@@ -1764,6 +1764,13 @@ fn credit_rejects_unmeasurable_supplied_keyrate_curves() {
         as_of_t1,
     )
     .expect_err("missing supplied credit curve cannot be attributed");
+    assert!(matches!(
+        &error,
+        finstack_quant_core::Error::Input(finstack_quant_core::InputError::MissingCurve {
+            requested,
+            ..
+        }) if requested == "MISSING-HAZ"
+    ));
     assert!(error.to_string().contains("MISSING-HAZ"));
 }
 

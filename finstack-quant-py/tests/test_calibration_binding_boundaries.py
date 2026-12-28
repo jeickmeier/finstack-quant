@@ -193,11 +193,40 @@ def test_result_loading_rejects_metadata_beyond_canonical_depth_limit() -> None:
 
 def test_cap_floor_quote_rejects_lognormal_construction_and_json() -> None:
     with pytest.raises(ValueError, match="normal/Bachelier"):
-        CapFloorQuote(5.0, 0.04, 0.2, is_cap=True, is_normal_vol=False)
+        CapFloorQuote(
+            5.0,
+            0.04,
+            0.2,
+            is_cap=True,
+            include_first_coupon=False,
+            is_normal_vol=False,
+        )
     with pytest.raises(ValueError, match="normal/Bachelier"):
         CapFloorQuote.from_json(
-            json.dumps({"maturity": 5.0, "strike": 0.04, "volatility": 0.2, "is_cap": True, "is_normal_vol": False})
+            json.dumps({
+                "maturity": 5.0,
+                "strike": 0.04,
+                "volatility": 0.2,
+                "is_cap": True,
+                "include_first_coupon": False,
+                "is_normal_vol": False,
+            })
         )
+
+
+def test_cap_floor_quote_preserves_first_coupon_convention() -> None:
+    for include_first_coupon in (False, True):
+        quote = CapFloorQuote(
+            5.0,
+            0.04,
+            0.009,
+            is_cap=True,
+            include_first_coupon=include_first_coupon,
+            is_normal_vol=True,
+        )
+        assert quote.include_first_coupon is include_first_coupon
+        restored = CapFloorQuote.from_json(quote.to_json())
+        assert restored.include_first_coupon is include_first_coupon
 
 
 def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
@@ -215,7 +244,8 @@ def test_omitted_optional_fields_take_the_rust_authoring_defaults() -> None:
     assert "model" not in CalibrationStep("V", VolSurfaceParams(**surface)).params
     with pytest.raises(ValueError, match=r"unknown field.*model"):
         CalibrationStep("V", VolSurfaceParams(**surface, model="sabr"))
-    assert CalibrationStep("P", ParametricCurveParams(currency="USD", base_date="2026-05-08")).params["model"] == "ns"
+    with pytest.raises(ValueError, match="missing field `model`"):
+        ParametricCurveParams(currency="USD", base_date="2026-05-08")
 
 
 def test_hull_white_quote_flags_are_required() -> None:
@@ -225,7 +255,7 @@ def test_hull_white_quote_flags_are_required() -> None:
     with pytest.raises(TypeError, match="is_cap"):
         CapFloorQuote(5.0, 0.04, 0.007)  # type: ignore[call-arg]
     assert SwaptionQuote(1.0, 5.0, 0.20, False).is_normal_vol is False
-    assert CapFloorQuote(5.0, 0.04, 0.007, False, True).is_cap is False
+    assert CapFloorQuote(5.0, 0.04, 0.007, False, False, True).is_cap is False
 
 
 def _surface(vols: list[list[float]]) -> VolSurface:

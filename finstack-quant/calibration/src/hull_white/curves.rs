@@ -189,7 +189,7 @@ mod tests {
         [(1.0, 0.0070), (2.0, 0.0075), (5.0, 0.0080)]
             .iter()
             .map(|&(maturity, vol)| {
-                CapFloorQuote::new(maturity, 0.03, vol, true, true).expect("quote")
+                CapFloorQuote::new(maturity, 0.03, vol, true, false, true).expect("quote")
             })
             .collect()
     }
@@ -269,7 +269,8 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
-        let quotes = [CapFloorQuote::new(5.0, 0.04, 0.009, true, true).expect("valid quote")];
+        let quotes =
+            [CapFloorQuote::new(5.0, 0.04, 0.009, true, false, true).expect("valid quote")];
         let config = CapFloorCalibrationConfig {
             fit_tolerance: 1e-5,
             frequency: SwapFrequency::Quarterly,

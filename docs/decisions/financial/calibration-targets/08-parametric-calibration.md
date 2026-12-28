@@ -1,8 +1,8 @@
 # CALIBRATION-TARGETS-008 — Calibration on the analytic NS/NSS discount source
 
 - **Decision status:** Accepted 2026-11-15 — complete analytic NS/NSS calibration package.
-- **Implementation status:** Observed. Reconciliation to the accepted package is pending.
-- **Validation status:** Independent analytic factor, decay repair, identification and native fit checks verified. Production calibration, market references, restoration and host qualification remain pending.
+- **Implementation status:** The discontinuous NSS decay repair is removed. Every step supplies its own tau bounds and an in-range seed; NSS ranges must be disjoint in either orientation. Beta bounds remain fixed in the target, so the broader accepted parameter-control policy is not fully implemented.
+- **Validation status:** Calibration-crate tests and lint pass, including the disjoint-boundary and steep-seed regressions. Independent dated calibration fixtures, delivered repricing, restoration and host qualification remain pending.
 - **Audit date / source revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. Scope and evidence boundaries: [README](README.md).
 
 ## Accepted decision for calibration on the analytic NS/NSS discount source
@@ -99,10 +99,10 @@ Fit Nelson–Siegel (four parameters) or Nelson–Siegel–Svensson (six) direct
 
 ## Observed algorithm
 
-1. Prepare rate quotes at N=1,000,000, ACT/365F, one candidate curve ID for discount and projection, and no OIS override. Default NS seed is `(beta0,beta1,beta2,tau)=(.03,-.02,.01,1.5)`; NSS adds beta3=.01 and uses tau1=1.5, tau2=5. A supplied model seed replaces these values.
+1. Prepare rate quotes at N=1,000,000, ACT/365F, one candidate curve ID for discount and projection, and no OIS override. The request must supply a model seed matching its explicit NS or NSS variant; no seed is synthesized by the target.
 2. Construct a finite sample-date set containing base date, each deposit's start/maturity, and **every calendar day** through the largest nondeposit prepared pillar. Exclude pre-base dates and convert to ACT/365F. This covers contractual date queries, including payment delays, without imposing a monthly approximation.
-3. The framework's dummy parameter-time grid is `1..number_of_parameters`; it is not a maturity grid. Parameter bounds are beta coefficients `[-2,2]` and each tau `[.01,30]` years. Trial building also clamps taus. If NSS taus are within .01, move tau2 up .5 (capped 30), or tau1 down .5 if still too close. This changes the proposed parameter vector discontinuously near coincident taus.
-4. Build the analytic ParametricCurve from repaired parameters. For residuals only, materialize analytic `DF(t)` at the date samples as a LogLinear DiscountCurve with Raw nonmonotone/no-floor validation. Insert that curve and reprice every prepared quote; residual is raw PV/N. Under the inspected date-based instrument paths, queried dates are exact samples. The delivered artifact remains the analytic parametric curve.
+3. The framework's dummy parameter-time grid is `1..number_of_parameters`; it is not a maturity grid. Parameter bounds are beta coefficients `[-2,2]`. Each request supplies finite positive tau bounds and a seed tau inside them; NSS additionally requires the two labeled ranges to be disjoint, in either orientation. The same ranges define solver bounds and final parameter clamping. No global tau range or decay-separation repair is applied.
+4. Build the analytic ParametricCurve from bounded parameters. For residuals only, materialize analytic `DF(t)` at the date samples as a LogLinear DiscountCurve with Raw nonmonotone/no-floor validation. Insert that curve and reprice every prepared quote; residual is raw PV/N. Under the inspected date-based instrument paths, queried dates are exact samples. The delivered artifact remains the analytic parametric curve.
 5. Always call global optimization with custom-Jacobian use disabled, so shared numerical differentiation applies. Default/effective weighting is the global target default (equal, no rate-annuity override here). Acceptance uses discount-curve fit tolerance, default `1e-8` PV/N. No generic rate recipe is attached by this target.
 
 ## Observed alternatives and limits

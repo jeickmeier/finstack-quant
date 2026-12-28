@@ -180,7 +180,7 @@ class CapFloorQuote:
     Examples:
     --------
     >>> from finstack_quant.calibration.hull_white import CapFloorQuote
-    >>> CapFloorQuote(5.0, 0.04, 0.0090, True, True).is_cap
+    >>> CapFloorQuote(5.0, 0.04, 0.0090, True, False, True).is_cap
     True
 
     """
@@ -191,6 +191,7 @@ class CapFloorQuote:
         strike: float,
         volatility: float,
         is_cap: bool,
+        include_first_coupon: bool,
         is_normal_vol: bool,
     ) -> None:
         """Build a cap or floor quote.
@@ -207,6 +208,10 @@ class CapFloorQuote:
         is_cap : bool
             True for a cap, False for a floor. Required: there is no default
             side.
+        include_first_coupon : bool
+            Whether to include the first contractual coupon in both market and
+            model pricing. If True, the selected first fixing must have a
+            positive live horizon; a fixing at time zero is rejected.
         is_normal_vol : bool
             Must be True. Lognormal cap/floor quotes are unsupported.
 
@@ -268,6 +273,20 @@ class CapFloorQuote:
         -------
         bool
             True for a cap, False for a floor.
+        """
+
+    @property
+    def include_first_coupon(self) -> bool:
+        """
+        Whether the quote convention includes its first contractual coupon.
+
+        This property does not raise.
+
+        Returns
+        -------
+        bool
+            Whether schedule preparation retains the first coupon in market
+            and model pricing.
         """
 
     @property
@@ -841,7 +860,10 @@ def calibrate_hull_white_to_cap_floors(
         Discounting curve.
     quotes : list[CapFloorQuote]
         Normal/Bachelier cap/floor quotes, with maturity in ACT/365F years from
-        the discount curve's base date. A single quote requires ``config.fixed_kappa``.
+        the discount curve's base date. ``include_first_coupon`` selects the
+        first contractual period consistently for market and model strips; an
+        included first fixing must have positive live horizon. A single quote
+        requires ``config.fixed_kappa``.
     forward : DiscountCurve | None, default None
         Curve projecting the caplet forwards; ``discount`` when None. Rust
         maps its day count and base date to the discount curve's valuation date.
@@ -876,7 +898,7 @@ def calibrate_hull_white_to_cap_floors(
     >>> curve = DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.03, "act_365f")
     >>> params, report = calibrate_hull_white_to_cap_floors(
     ...     curve,
-    ...     [CapFloorQuote(5.0, 0.03, 0.009, True, True)],
+    ...     [CapFloorQuote(5.0, 0.03, 0.009, True, False, True)],
     ...     config=CapFloorCalibrationConfig(1e-4, fixed_kappa=0.03),
     ... )
     >>> params.kappa
@@ -904,8 +926,10 @@ def bootstrap_hull_white_sigma_schedule_to_cap_floors(
     quotes : list[CapFloorQuote]
         Normal/Bachelier cap/floor quotes with distinct maturities in ACT/365F
         years from the discount curve's base date. Rust sorts the quotes; each
+        quote's ``include_first_coupon`` selects the first period, and each
         quote adds a sigma segment, with later segments starting at the previous
-        quote's last caplet fixing. The final segment extends beyond the last quote.
+        quote's last selected caplet fixing. The final segment extends beyond
+        the last quote.
     config : PiecewiseSigmaCalibrationConfig
         Fixed mean reversion, volatility brackets and payment frequency.
     forward : DiscountCurve | None, default None
@@ -942,7 +966,7 @@ def bootstrap_hull_white_sigma_schedule_to_cap_floors(
     >>> curve = DiscountCurve.flat("USD-OIS", datetime.date(2025, 1, 1), 0.03, "act_365f")
     >>> params, report = bootstrap_hull_white_sigma_schedule_to_cap_floors(
     ...     curve,
-    ...     [CapFloorQuote(2.0, 0.03, 0.009, True, True), CapFloorQuote(5.0, 0.03, 0.010, True, True)],
+    ...     [CapFloorQuote(2.0, 0.03, 0.009, True, False, True), CapFloorQuote(5.0, 0.03, 0.010, True, False, True)],
     ...     PiecewiseSigmaCalibrationConfig(0.03, 1e-4, 0.05, 1e-4),
     ... )
     >>> len(params.get_values())
