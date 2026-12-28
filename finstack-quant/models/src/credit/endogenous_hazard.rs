@@ -1,18 +1,16 @@
 //! Endogenous (leverage-dependent) hazard rate model.
 //!
-//! Provides a feedback loop where PIK accrual increases leverage, which in turn
-//! increases the hazard rate and expected loss. Three mapping functions are
-//! supported:
+//! Maps debt-to-assets leverage to an annual decimal intensity. PIK
+//! accretion can change the leverage used by any of the three maps:
 //!
 //! - **Power law**: `lambda(L) = lambda_0 * (L / L_0)^beta`
 //! - **Exponential**: `lambda(L) = lambda_0 * exp(beta * (L - L_0))`
-//! - **Tabular**: Linear interpolation from empirical calibration with flat
-//!   extrapolation at the edges.
+//! - **Tabular**: Linear interpolation of supplied hazards, with exact knots
+//!   and flat extrapolation at the edges.
 //!
-//! At finite leverage, computed hazard rates are finite: floored at 0.0 and
-//! capped at a large finite ceiling so a divergent exponential / power-law
-//! mapping cannot produce a non-finite (`inf`/`NaN`) rate.
+//! Positive parametric intensities outside the representable range are errors.
 
+use finstack_quant_core::math::{interp::LinearStrategy, scale_mul_exp, stable_positive_log_ratio};
 use finstack_quant_core::{Error, InputError, Result};
 use serde::{Deserialize, Serialize};
 
@@ -42,8 +40,8 @@ pub enum LeverageHazardMap {
 /// Specification for endogenous (leverage-dependent) hazard rate.
 ///
 /// Models the relationship between a firm's leverage and its instantaneous
-/// hazard rate, enabling a feedback loop where PIK accrual increases the
-/// notional (and hence leverage), which drives the hazard rate higher.
+/// hazard rate, allowing PIK accretion to change the hazard through the
+/// updated debt balance.
 /// Deserialization validates the parameters and rejects incomplete or
 /// inconsistent tabular calibrations before they can be evaluated.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -230,66 +228,84 @@ impl EndogenousHazardSpec {
         })
     }
 
-    /// Upper bound applied to every computed hazard rate.
-    ///
-    /// The exponential map `lambda_0 * exp(beta * (L - L_0))` overflows to
-    /// `+inf` for a large `beta * delta_L`; the power-law map can likewise
-    /// diverge. A non-finite hazard rate would silently poison every
-    /// downstream survival-probability and expected-loss calculation, so the
-    /// result is capped here. `1.0e6` per year already implies certain,
-    /// effectively instantaneous default (survival `exp(-lambda * dt) ~ 0`
-    /// for any non-trivial `dt`), so the cap does not distort economics.
-    const MAX_HAZARD_RATE: f64 = 1.0e6;
-
-    /// Compute the hazard rate at a given leverage level.
-    ///
-    /// Finite leverage produces a non-negative hazard capped at
-    /// `MAX_HAZARD_RATE` when a parametric mapping overflows. Invalid
-    /// calibrations are rejected at construction and deserialization.
+    /// Compute the annual decimal hazard rate at a given leverage level.
     ///
     /// # Arguments
     ///
-    /// * `leverage` - Debt-to-assets ratio. Negative values are floored at
-    ///   zero for the power-law model and flat-extrapolated for a table;
-    ///   `NaN` propagates instead of being converted to zero credit risk.
-    pub fn hazard_at_leverage(&self, leverage: f64) -> f64 {
-        if leverage.is_nan() {
-            return f64::NAN;
+    /// * `leverage` - Finite non-negative debt-to-assets ratio; may exceed one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid leverage or an unrepresentable hazard,
+    /// including a mathematically positive parametric hazard lost to zero.
+    pub fn hazard_at_leverage(&self, leverage: f64) -> Result<f64> {
+        if !leverage.is_finite() || leverage < 0.0 {
+            return Err(Error::Validation(
+                "hazard leverage must be finite and non-negative".into(),
+            ));
         }
-        let raw = match &self.leverage_hazard_map {
+        let log_multiplier = match &self.leverage_hazard_map {
             LeverageHazardMap::PowerLaw { exponent } => {
-                if self.base_hazard_rate == 0.0 {
-                    return 0.0;
+                if self.base_hazard_rate == 0.0 || *exponent == 0.0 {
+                    return Ok(self.base_hazard_rate);
                 }
-                let ratio = (leverage / self.base_leverage).max(0.0);
-                self.base_hazard_rate * ratio.powf(*exponent)
+                if leverage == 0.0 {
+                    return Ok(0.0);
+                }
+                exponent * stable_positive_log_ratio(leverage, self.base_leverage)?
             }
             LeverageHazardMap::Exponential { sensitivity } => {
                 if self.base_hazard_rate == 0.0 || *sensitivity == 0.0 {
-                    return self.base_hazard_rate.min(Self::MAX_HAZARD_RATE);
+                    return Ok(self.base_hazard_rate);
                 }
-                self.base_hazard_rate * (*sensitivity * (leverage - self.base_leverage)).exp()
+                sensitivity * (leverage - self.base_leverage)
             }
             LeverageHazardMap::Tabular {
                 leverage_points,
                 hazard_points,
-            } => tabular_interpolate(leverage_points, hazard_points, leverage),
+            } => return tabular_interpolate(leverage_points, hazard_points, leverage),
         };
-        raw.clamp(0.0, Self::MAX_HAZARD_RATE)
+        scale_mul_exp(self.base_hazard_rate, log_multiplier)
     }
 
     /// Compute the hazard rate after PIK accrual changes the notional.
     ///
-    /// Leverage is computed as `accreted_notional / asset_value`.
+    /// Leverage is computed as `accreted_notional / asset_value`. If the
+    /// balance covers only part of issuer debt, this is an instrument
+    /// leverage proxy, not the issuer's total debt-to-assets ratio.
     ///
     /// # Arguments
     ///
-    /// * `accreted_notional` - Debt outstanding after PIK accrual in the same
-    ///   monetary units as the asset value.
-    /// * `asset_value` - Current firm asset value, used as the leverage
-    ///   denominator; a positive amount is required for finite leverage.
-    pub fn hazard_after_pik_accrual(&self, accreted_notional: f64, asset_value: f64) -> f64 {
+    /// * `accreted_notional` - Finite non-negative debt outstanding after PIK
+    ///   accrual, in the same monetary units as the asset value.
+    /// * `asset_value` - Finite positive current firm assets, used as the
+    ///   leverage denominator.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either amount is invalid or the leverage or
+    /// hazard falls outside its representable range.
+    pub fn hazard_after_pik_accrual(
+        &self,
+        accreted_notional: f64,
+        asset_value: f64,
+    ) -> Result<f64> {
+        if !accreted_notional.is_finite() || accreted_notional < 0.0 {
+            return Err(Error::Validation(
+                "PIK-accreted notional must be finite and non-negative".into(),
+            ));
+        }
+        if !asset_value.is_finite() || asset_value <= 0.0 {
+            return Err(Error::Validation(
+                "asset value must be finite and positive".into(),
+            ));
+        }
         let leverage = accreted_notional / asset_value;
+        if !leverage.is_finite() || (accreted_notional > 0.0 && leverage == 0.0) {
+            return Err(Error::Validation(
+                "post-PIK leverage is not representable".into(),
+            ));
+        }
         self.hazard_at_leverage(leverage)
     }
 
@@ -309,25 +325,22 @@ impl EndogenousHazardSpec {
     }
 }
 
-// Helper: tabular linear interpolation with flat extrapolation
-
 /// Linear interpolation between tabular points with flat extrapolation at
 /// the edges.
 ///
 /// Construction validates that both slices are non-empty, aligned, and
 /// finite, with a strictly increasing leverage axis.
-fn tabular_interpolate(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+fn tabular_interpolate(xs: &[f64], ys: &[f64], x: f64) -> Result<f64> {
     let n = xs.len();
     if x <= xs[0] {
-        return ys[0];
+        return Ok(ys[0]);
     }
     if x >= xs[n - 1] {
-        return ys[n - 1];
+        return Ok(ys[n - 1]);
     }
     let upper = xs.partition_point(|point| *point <= x);
     let lower = upper - 1;
-    let weight = (x - xs[lower]) / (xs[upper] - xs[lower]);
-    ys[lower] + weight * (ys[upper] - ys[lower])
+    LinearStrategy::interpolate_segment((xs[lower], ys[lower]), (xs[upper], ys[upper]), x)
 }
 
 #[cfg(test)]
@@ -360,40 +373,37 @@ mod tests {
     #[test]
     fn power_law_at_base_leverage_returns_base_hazard() {
         let spec = EndogenousHazardSpec::power_law(0.10, 1.5, 2.5).unwrap();
-        assert!((spec.hazard_at_leverage(1.5) - 0.10).abs() < 1e-10);
+        assert_eq!(spec.hazard_at_leverage(1.5).unwrap(), 0.10);
     }
 
     #[test]
     fn power_law_increases_with_leverage() {
         let spec = EndogenousHazardSpec::power_law(0.10, 1.5, 2.5).unwrap();
-        let h_low = spec.hazard_at_leverage(1.5);
-        let h_high = spec.hazard_at_leverage(2.0);
+        let h_low = spec.hazard_at_leverage(1.5).unwrap();
+        let h_high = spec.hazard_at_leverage(2.0).unwrap();
         assert!(h_high > h_low, "h_low={h_low}, h_high={h_high}");
     }
 
     #[test]
     fn exponential_at_base_returns_base() {
         let spec = EndogenousHazardSpec::exponential(0.10, 1.5, 5.0).unwrap();
-        assert!((spec.hazard_at_leverage(1.5) - 0.10).abs() < 1e-10);
+        assert_eq!(spec.hazard_at_leverage(1.5).unwrap(), 0.10);
     }
 
     #[test]
     fn exponential_increases_with_leverage() {
         let spec = EndogenousHazardSpec::exponential(0.10, 1.5, 5.0).unwrap();
-        let h_low = spec.hazard_at_leverage(1.5);
-        let h_high = spec.hazard_at_leverage(2.0);
+        let h_low = spec.hazard_at_leverage(1.5).unwrap();
+        let h_high = spec.hazard_at_leverage(2.0).unwrap();
         assert!(h_high > h_low);
     }
 
     #[test]
     fn pik_accrual_increases_hazard() {
-        let spec = EndogenousHazardSpec::power_law(0.10, 1.5, 2.5).unwrap();
-        let h_before = spec.hazard_after_pik_accrual(100.0, 66.67);
-        let h_after = spec.hazard_after_pik_accrual(120.0, 66.67);
-        assert!(
-            h_after > h_before,
-            "PIK accrual should increase hazard: before={h_before}, after={h_after}"
-        );
+        // Credit record 05: debt grows from 50 to 60 against assets of 100.
+        let spec = EndogenousHazardSpec::power_law(0.03, 0.5, 2.0).unwrap();
+        assert_eq!(spec.hazard_after_pik_accrual(50.0, 100.0).unwrap(), 0.03);
+        assert!((spec.hazard_after_pik_accrual(60.0, 100.0).unwrap() - 0.0432).abs() < 1e-16);
     }
 
     #[test]
@@ -401,15 +411,15 @@ mod tests {
         let spec =
             EndogenousHazardSpec::tabular(vec![1.0, 1.5, 2.0, 3.0], vec![0.02, 0.05, 0.12, 0.30])
                 .unwrap();
-        let h = spec.hazard_at_leverage(1.75);
+        let h = spec.hazard_at_leverage(1.75).unwrap();
         assert!(h > 0.05 && h < 0.12, "h={h}");
     }
 
     #[test]
     fn tabular_flat_extrapolation() {
         let spec = EndogenousHazardSpec::tabular(vec![1.0, 2.0], vec![0.05, 0.15]).unwrap();
-        let h_below = spec.hazard_at_leverage(0.5);
-        let h_above = spec.hazard_at_leverage(5.0);
+        let h_below = spec.hazard_at_leverage(0.5).unwrap();
+        let h_above = spec.hazard_at_leverage(5.0).unwrap();
         assert!(
             (h_below - 0.05).abs() < 1e-10,
             "Below range: flat extrapolation"
@@ -576,7 +586,8 @@ mod tests {
             .expect("deserialize valid hazard");
             assert_eq!(restored, spec);
             assert!(
-                (restored.hazard_at_leverage(1.5) - spec.hazard_at_leverage(1.5)).abs()
+                (restored.hazard_at_leverage(1.5).unwrap() - spec.hazard_at_leverage(1.5).unwrap())
+                    .abs()
                     < f64::EPSILON
             );
         }
@@ -586,25 +597,91 @@ mod tests {
     fn zero_hazard_and_zero_sensitivity_do_not_create_nan_on_overflow() {
         let power = EndogenousHazardSpec::power_law(0.0, 1.0, 10.0).expect("zero power");
         let exponential = EndogenousHazardSpec::exponential(0.0, 1.0, 10.0).expect("zero exp");
-        let constant = EndogenousHazardSpec::exponential(0.1, 1.0, 0.0).expect("constant");
-        assert!(power.hazard_at_leverage(f64::MAX).abs() < f64::EPSILON);
-        assert!(exponential.hazard_at_leverage(f64::MAX).abs() < f64::EPSILON);
-        assert!((constant.hazard_at_leverage(f64::INFINITY) - 0.1).abs() < f64::EPSILON);
-        assert!(constant.hazard_at_leverage(f64::NAN).is_nan());
+        assert_eq!(power.hazard_at_leverage(f64::MAX).unwrap(), 0.0);
+        assert_eq!(exponential.hazard_at_leverage(f64::MAX).unwrap(), 0.0);
+        let constant_power = EndogenousHazardSpec::power_law(0.1, 1.0, 0.0).unwrap();
+        let constant_exp = EndogenousHazardSpec::exponential(0.1, 1.0, 0.0).unwrap();
+        for constant in [constant_power, constant_exp] {
+            assert_eq!(constant.hazard_at_leverage(0.0).unwrap(), 0.1);
+            for invalid in [-1.0, f64::INFINITY, f64::NAN] {
+                assert!(constant.hazard_at_leverage(invalid).is_err());
+            }
+        }
+        assert_eq!(
+            EndogenousHazardSpec::power_law(0.1, 1.0, 2.0)
+                .unwrap()
+                .hazard_at_leverage(0.0)
+                .unwrap(),
+            0.0
+        );
     }
 
     #[test]
-    fn exponential_hazard_does_not_overflow_to_infinity() {
-        // `lambda_0 * exp(beta * (L - L_0))` overflows to `+inf` for a large
-        // `beta * delta_L`. A non-finite hazard rate silently poisons every
-        // downstream survival-probability and expected-loss calculation, so
-        // the model must cap it at a large finite value instead.
-        let spec = EndogenousHazardSpec::exponential(0.05, 1.0, 50.0).unwrap();
-        let h = spec.hazard_at_leverage(100.0);
-        assert!(
-            h.is_finite(),
-            "exponential hazard must stay finite, not overflow to inf, got {h}"
-        );
-        assert!(h >= 0.0, "hazard must be non-negative, got {h}");
+    fn evaluates_complete_parametric_hazard_without_a_cap() {
+        // Credit record 05, with more digits from a 60-digit scalar evaluation
+        // of 1e-300 × exp(800); tolerance covers binary64 rounding.
+        let spec = EndogenousHazardSpec::exponential(1e-300, 1.0, 800.0).unwrap();
+        assert!((spec.hazard_at_leverage(2.0).unwrap() - 2.726_374_572_112_566_4e47).abs() < 1e33);
+        assert!(spec.hazard_at_leverage(3.0).is_err());
+        assert!(spec.hazard_at_leverage(0.0).is_err());
+
+        // The ratio by itself overflows, but the full product is exactly 1e20
+        // in decimal arithmetic. Logarithmic evaluation adds rounding.
+        let power = EndogenousHazardSpec::power_law(1e-300, 1e-160, 1.0).unwrap();
+        assert!((power.hazard_at_leverage(1e160).unwrap() - 1e20).abs() < 3e7);
+    }
+
+    #[test]
+    fn power_law_retains_near_anchor_leverage_changes() {
+        let spec = EndogenousHazardSpec::power_law(0.03, 1e12, 1e16).unwrap();
+        // One binary64 step above the anchor. A 65-digit Decimal evaluation
+        // supplies the target; the tolerance covers binary64 log and exp.
+        let hazard = spec.hazard_at_leverage(1_000_000_000_000.000_1).unwrap();
+        assert!((hazard - 0.101_687_105_624_394_52).abs() < 1e-15);
+    }
+
+    #[test]
+    fn uncapped_tabular_hazard_preserves_nonmonotone_authored_knots_and_edges() {
+        let spec =
+            EndogenousHazardSpec::tabular(vec![0.0, 1.0, 2.0], vec![0.03, 1e8, 0.05]).unwrap();
+        assert_eq!(spec.hazard_at_leverage(1.0).unwrap(), 1e8);
+        assert_eq!(spec.hazard_at_leverage(1.5).unwrap(), 50_000_000.025);
+        assert_eq!(spec.hazard_at_leverage(4.0).unwrap(), 0.05);
+    }
+
+    #[test]
+    fn uncapped_hazard_reaches_interval_default_probability() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+        use time::macros::date;
+
+        let spec = EndogenousHazardSpec::tabular(vec![0.0, 1.0], vec![0.03, 1e8]).unwrap();
+        let intensity = spec.hazard_at_leverage(1.0).unwrap();
+        let curve = HazardCurve::builder("UNCAPPED")
+            .base_date(date!(2026 - 03 - 01))
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.40)
+            .knots([(1e-8, intensity)])
+            .build()
+            .unwrap();
+        // Credit record 05: unit integrated hazard gives 0.63212056.
+        let probability = curve.conditional_default_prob(0.0, 1e-8).unwrap();
+        assert!((probability - 0.632_120_558_828_557_7).abs() < 1e-15);
+    }
+
+    #[test]
+    fn post_pik_validates_amounts_and_quotient_before_mapping() {
+        let spec = EndogenousHazardSpec::tabular(vec![0.0], vec![0.03]).unwrap();
+        assert_eq!(spec.hazard_after_pik_accrual(0.0, 100.0).unwrap(), 0.03);
+        for (debt, assets) in [
+            (-5.0, 100.0),
+            (f64::NAN, 100.0),
+            (10.0, 0.0),
+            (10.0, f64::INFINITY),
+            (f64::MAX, 0.5),
+            (f64::MIN_POSITIVE, f64::MAX),
+        ] {
+            assert!(spec.hazard_after_pik_accrual(debt, assets).is_err());
+        }
     }
 }

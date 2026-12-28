@@ -1,8 +1,8 @@
 # MODELS-AND-VALUATIONS-CREDIT-04: Structural default, asset calibration, survival export and simulation
 
 - Decision status: **Accepted — full package on 2026-11-11**.
-- Implementation status: Current behavior observed in the source below. The accepted contract requires Rust and caller reconciliation.
-- Validation status: Independent scalar formula and boundary examples evaluated. Production, host, market and empirical qualification were not run.
+- Implementation status: CreditGrades origin and tails, continuous-export admission, and both zero-coupon spread calculations are implemented. Remaining parts of the full accepted package are tracked separately.
+- Validation status: Fixed independent scalar and boundary references cover the retained CreditGrades and spread cases. They do not qualify empirical forecasts or CDS instrument pricing.
 - Audit date: 2026-11-05.
 - Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -228,20 +228,25 @@
 - Nonpositive horizons yield zero PD or infinite distance. First-passage
   arithmetic can turn NaN into zero PD. Terminal jumps sum through
   `max(20,ceil(θ+10 sqrt(θ)))` without a validated omitted-mass or work gate.
-  CreditGrades discards the origin mass at zero time and uses `ℓ²/T` in
-  an intermediate expression. Distance-to-default outputs can describe
-  a diffusion statistic for a different default law.
+  CreditGrades instead evaluates `hypot(σ sqrt(T), ℓ)` even at zero
+  time and retains the native origin mass. Scaled Gaussian tails preserve
+  PD and log survival without clipping; an unresolved tail is an error.
+  Distance-to-default outputs can describe a diffusion statistic for a
+  different default law.
 - Equity fitting uses 100 fixed-point iterations and relative parameter
   changes of `1e−8`. Implied equity admits nonterminal diffusion and
   uses fixed small-value floors. Target-PD documentation can conflate
   physical drift with discount rate. CDS proxy fitting scans 129 points
   over `[0.01,2]`, can skip unusable trials and can return an exact grid
   root before assessing other brackets.
-- Hazard export sorts times and derives survival from `1−PD`. It ties
-  CreditGrades barrier recovery to loss recovery. The first interval
-  is based at unit survival even when CreditGrades has an origin atom.
-  The CDS spread uses an approximately quarterly grid and a synthetic
-  anchor. Terminal debt uses discounted asset value minus equity.
+- The CreditGrades continuous hazard export requires unit origin survival
+  and strictly increasing input tenors. It derives interval intensities
+  from adjacent log survivals; it does not move an origin atom to the
+  first interval. Obligation recovery is independent of barrier recovery.
+  The CDS proxy still uses an approximately quarterly grid and a synthetic
+  anchor. The exogenous zero-coupon spread uses the known recovery at
+  maturity; the endogenous terminal spread values `min(V_T/B, 1)` directly,
+  using complementary put loss near par and the existing jump components.
 - Asset simulation uses seed-only PCG, nominal steps and individual jump
   marks. It can consume work for an unused antithetic leg and uses GBM
   drift for CreditGrades without its barrier. The report supplies a

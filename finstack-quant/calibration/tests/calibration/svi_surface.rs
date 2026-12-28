@@ -564,7 +564,7 @@ fn surface_acceptance_policy_preserves_fit_and_execution_controls() {
 }
 
 #[test]
-fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
+fn negative_fitted_svi_density_cannot_be_waived_by_surface_policy() {
     use finstack_quant_calibration::validation::ValidationMode;
     let base_date = Date::from_calendar_date(2025, Month::January, 3).expect("base date");
     // SVI a=.015 (year 1), .025 (year 2), b=.5, rho=.6, m=.2,
@@ -635,14 +635,14 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
             .expect("insert market curve"),
     );
     cal_utils::extend_market_data(&mut market_data, &quotes);
-    for (check_arbitrage, mode, success) in [
-        (true, ValidationMode::Warn, true),
-        (true, ValidationMode::Error, false),
-        (false, ValidationMode::Warn, true),
-        (false, ValidationMode::Error, true),
+    for (check_arbitrage, mode) in [
+        (true, ValidationMode::Warn),
+        (true, ValidationMode::Error),
+        (false, ValidationMode::Warn),
+        (false, ValidationMode::Error),
     ] {
         let mut settings = CalibrationConfig {
-            validation_mode: mode.clone(),
+            validation_mode: mode,
             fail_on_bad_fit: false,
             ..Default::default()
         };
@@ -675,22 +675,11 @@ fn svi_density_scan_obeys_global_arbitrage_and_report_policy() {
             market_data: market_data.clone(),
             prior_market: prior_market.clone(),
         };
-        let result = engine::calibrate(&envelope).expect("return diagnostic report");
-        let report = &result.result.step_reports["surface"];
-        assert!(report.max_residual <= 0.001, "{report:?}");
-        assert_eq!(report.success, success, "{report:?}");
-        let detail = if mode == ValidationMode::Warn {
-            report.metadata.get("validation_warning")
-        } else {
-            report.validation_error.as_ref()
-        };
-        if check_arbitrage {
-            assert!(
-                detail.is_some_and(|text| text.contains("Durrleman")),
-                "{report:?}"
-            );
-        } else {
-            assert!(detail.is_none(), "{report:?}");
-        }
+        let error = engine::calibrate(&envelope)
+            .expect_err("a fitted slice with sampled negative density must not be published");
+        assert!(
+            error.to_string().contains("sampled negative density"),
+            "{error}"
+        );
     }
 }

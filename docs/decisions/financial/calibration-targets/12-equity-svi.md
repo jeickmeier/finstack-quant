@@ -91,14 +91,26 @@ Fit five-parameter raw SVI slices in log forward moneyness with the shared SVI m
 
 1. Public preflight requires positive finite target expiries/strikes and at least five target strikes. Target requires nonempty axes, matching equity options and positive spot. Resolve a discount/carry forward; without a discount curve, require explicit/market yield and assume zero discount rate [009](09-equity-forward-inputs.md).
 2. Convert expiries to ACT/365F. Check each matching quote's positive strike and vol before retaining only `T>0`. Group exact expiry times; fail if no live group or fewer than five entries in any group.
-3. Construct `LevenbergMarquardtSolver` directly with global numerical tolerance and max iterations, then call `calibrate_svi_with_solver(strikes,vols,F,T,solver)` for each slice. This bypasses generic target global-solver selection. Sum iterations and retain fitted SVI parameter records. Shared [SVI fit/density](../models-analytic/svi-fit-and-density.md) owns initialization, residuals, parameter transforms and raw formula `w(k)=a+b*(rho*(k-m)+sqrt((k-m)^2+sigma²))`.
-4. At each target absolute strike, evaluate source SVI at `k_i=ln(K/F(T_i))`; total-variance-interpolate and always clamp outside fitted expiry range. Reject invalid/nonpositive resulting vol; materialize TotalVariance mode surface and recompute original live quote residuals through the artifact.
-5. Run generic target-grid surface diagnostics. When `validation.check_arbitrage` is enabled, also scan each fitted slice's Durrleman `g(k)` at **201 equally spaced points**, from `ln(K_min/F)-1` through `ln(K_max/F)+1`. Nonfinite scan bounds/density error immediately; retain worst `g<-1e-10` per slice as a butterfly violation. A generic report-attachment policy controls whether recorded violations make validation fail.
+3. Construct `LevenbergMarquardtSolver` from numerical tolerance and iteration
+   controls. Shared [SVI fit and density](../models-analytic/svi-fit-and-density.md)
+   owns the total-variance objective, annual quote replay, and mandatory
+   Durrleman scan at fit acceptance. The scan includes optimizer inputs and
+   additional quoted and materialized strikes. Neither Warn nor disabling
+   surface diagnostics can publish a rejected fitted slice.
+4. At each target absolute strike, evaluate source SVI at `k_i=ln(K/F(T_i))`
+   and interpolate total variance across expiries with the elected tail
+   policy. Recompute original live quote residuals on the materialized surface.
+5. Apply the separate report policy for sampled-surface diagnostics. This
+   policy does not modify the fitted-slice acceptance test.
 6. Fit acceptance uses absolute decimal-vol error budget (default .001), separate from LM termination; report labels PerSliceLeastSquares and stores slices. SVI model evaluation errors include exact expiry/strike/forward/log-moneyness and all parameters instead of replacing failures with NaN.
 
 ## Observed alternatives and limitations
 
-Five observations need not identify five parameters well; duplicate/clustered strikes and flat smiles can remain ill-conditioned. A finite 201-point wing scan is diagnostic evidence only, not continuous density proof or all-expiry certification. Out-of-range target expiries silently use the specified hardcoded variance clamp; no SVI extrapolation field exists. Alternatives include SSVI/global constraints, constrained price-space fitting, adaptive density/Lee-wing validation and explicit tail selection.
+Five observations need not identify five parameters well. Clustered strikes
+and flat smiles can remain ill-conditioned. The finite scan is not a proof
+of continuous density or all-expiry freedom from arbitrage. Alternatives
+include SSVI/global constraints, constrained price-space fitting and adaptive
+density or Lee-wing validation.
 
 ## Evidence
 

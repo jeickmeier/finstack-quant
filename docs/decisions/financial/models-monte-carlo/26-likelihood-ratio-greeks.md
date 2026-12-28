@@ -187,18 +187,13 @@
 
 ## Observed behavior and limitations
 
-The [path-dependent pricer](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent.rs)
-requires a uniform grid, flat carry, strictly positive volatility
-and no pairing or Sobol. It forces full spot capture, limited to
-four million captured points and generic capture admission.
-It reconstructs normals from adjacent captured spots with
-`T/num_steps`, divides the stored discounted payoff by the
-factor and reapplies discount through the score helpers.
-The [score helpers](../../../../finstack-quant/models/src/monte_carlo/greeks/lrm.rs)
-index delta shocks without checking length and zip vega
-inputs, silently truncating a mismatch. Vega is currently
-scaled to one volatility point. Payoff eligibility uses a
-Rust opt-in predicate.
+The [path-dependent pricer](../../../../finstack-quant/models/src/monte_carlo/pricer/path_dependent/lrm.rs)
+consumes the shocks used at each transition; it does not need to
+recover them from captured spots. The direct [score
+helpers](../../../../finstack-quant/models/src/monte_carlo/greeks/lrm.rs)
+require exactly one shock or score per payoff and return a validation error
+on either kind of length mismatch. The direct vega helper scales its estimate
+to one volatility point.
 
 The [Python](../../../../finstack-quant-py/src/bindings/models/monte_carlo/pricers.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/monte_carlo.rs)

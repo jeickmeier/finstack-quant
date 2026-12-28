@@ -41,14 +41,14 @@ def test_funded_bond_carry_matches_gross_endpoint_pnl() -> None:
     assert abs(float(payload["residual"]["amount"])) < 0.01
 
 
-# Independent 200-step CRR valuation with voluntary conversion and
+# Independent exact-dated daily CRR valuation with voluntary conversion and
 # zero recovery. Risk-free time ACT/365F, CDS hazard time ACT/360.
 # The 150 bp widening is applied to the opening and rolled tangents,
 # respectively. Allow one cent for the quote bootstrap versus interpolation
 # between the two given sets of calibrated hazard pillars.
 @pytest.mark.parametrize(
     ("method", "credit", "residual"),
-    [("metrics_based", -63.4956180042, 2.9788221979), ({"taylor": {}}, -63.46779408356, 2.95099827728)],
+    [("metrics_based", -63.47630955138, 2.98184857942), ({"taylor": {}}, -63.44847324050, 2.95401226853)],
 )
 def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict, credit: float, residual: float) -> None:
     fixture = json.loads(
@@ -72,7 +72,7 @@ def test_convertible_credit_move_is_not_counted_as_rates(method: str | dict, cre
     payload = json.loads(result.to_json())
     # Rolled-forward rate moves leave only float noise on unchanged rates.
     assert abs(float(payload["rates_curves_pnl"]["amount"])) < 1e-6
-    assert float(payload["total_pnl"]["amount"]) == pytest.approx(-60.415748797719175, abs=1e-7)
+    assert float(payload["total_pnl"]["amount"]) == pytest.approx(-60.39317670223, abs=1e-7)
     assert float(payload["credit_curves_pnl"]["amount"]) == pytest.approx(credit, abs=0.01)
     assert float(payload["residual"]["amount"]) == pytest.approx(residual, abs=0.01)
 

@@ -635,7 +635,7 @@
         "VALUATIONS-RATES-10-RATE-FUTURES"
       ],
       "reason": "IR-future option validation and shared future-option delegation; mandatory underlying price-per-bp conversion plus premium-discount correction for rate DV01.",
-      "sha256": "9750a4a9c4772fe3d07adeaccafbba5525c509c906879f7900dd1b2a9c4c19f8"
+      "sha256": "81f88679474d5b84fdfbb0d03b922efebcc5dac97f554d447e36598d2a02163e"
     },
     {
       "path": "finstack-quant/valuations/rates/src/irs/cashflow.rs",

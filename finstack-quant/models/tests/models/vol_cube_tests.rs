@@ -578,9 +578,10 @@ fn materialized_expiry_slice_interpolates_direct_vol_along_tenor() {
             < 1e-14
     );
 
-    assert!((low - 0.22858377509413114).abs() < 1e-14);
-    assert!((high - 0.2235500240487184).abs() < 1e-14);
-    let direct_vol_interpolation = 0.22606689957142478;
+    // Independent 80-digit exact CEV endpoint quotes and their midpoint.
+    assert!((low - 0.22861860718582905).abs() < 1e-14);
+    assert!((high - 0.22370348389070108).abs() < 1e-14);
+    let direct_vol_interpolation = 0.22616104553826508;
     let materialized =
         finstack_quant_models::volatility::get_cube_expiry_slice_vol(&surface, tenor, strike)
             .unwrap();
@@ -721,22 +722,22 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
     let cube = VolCube::from_grid("TEST", &[1.0], &[5.0], &[p], &[fwd]).unwrap();
     let t = 1.0;
 
-    // Black and Bachelier columns are independent QuantLib premiums and
-    // price-equivalent implied vols. Check those calls as well as the cube.
+    // Independent 80-digit exact CEV quotes, Gaussian Black premiums, and
+    // Bachelier price inversions by bisection.
     for (strike, black, normal, premium, equivalent) in [
         (
             0.02,
-            0.2562324466378986,
-            0.006306442242212767,
-            0.010151119623442218,
-            0.0063022479700007294,
+            0.2563015787394185,
+            0.006308143821142645,
+            0.010151311271645196,
+            0.006303939057098743,
         ),
         (
             0.025,
-            0.22465257131583288,
-            0.006149530009012038,
-            0.005721891940157259,
-            0.006147961439300145,
+            0.22465742589316445,
+            0.006149662896545556,
+            0.005721929856968664,
+            0.006148093734570362,
         ),
         (
             0.03,
@@ -747,17 +748,17 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
         ),
         (
             0.035,
-            0.19355093365905074,
-            0.006268197076209987,
-            0.0007565710161833503,
-            0.006268194887811422,
+            0.1935510251813803,
+            0.006268200040444816,
+            0.0007565718737341824,
+            0.006268197842545063,
         ),
         (
             0.045,
-            0.1909269803651349,
-            0.007053553154295299,
-            4.234064178343097e-05,
-            0.007052559119879193,
+            0.1909711092627373,
+            0.007055183536572211,
+            4.240820686790324e-05,
+            0.007054184235159254,
         ),
     ] {
         let sigma_ln = finstack_quant_models::volatility::get_cube_vol(
@@ -865,11 +866,14 @@ fn test_vol_cube_vol_normal_negative_rates_with_shift() {
     )
     .unwrap();
 
-    assert!((sigma_ln - 0.2717008699087979).abs() < 1e-12);
-    assert!((sigma_n - 0.00445694507856521).abs() < 1e-12);
-    assert!((price - 0.0006663243689759812).abs() < 1e-12);
-    assert!((sigma_n_exact - 0.004456977405839772).abs() < 1e-10);
-    let rel = (sigma_n - 0.004456977405839772).abs() / 0.004456977405839772;
+    // Independent 80-digit exact CEV quotes, shifted Black premium, and
+    // Bachelier price inversion by bisection.
+    assert!((sigma_ln - 0.27170058993720275).abs() < 1e-12);
+    assert!((sigma_n - 0.004456940486455127).abs() < 1e-12);
+    assert!((price - 0.0006663229171362168).abs() < 1e-12);
+    let equivalent = 0.004456972841365191;
+    assert!((sigma_n_exact - equivalent).abs() < 1e-10);
+    let rel = (sigma_n - equivalent).abs() / equivalent;
     assert!(
         rel < 0.01,
         "Hagan normal {sigma_n} vs shifted-Black price-implied {sigma_n_exact} (rel {rel})"
@@ -1067,7 +1071,8 @@ fn cube_lookups_agree_on_explicit_quote_conventions() {
         forwards: [f64; 4],
         rows: [Row; 12],
     }
-    // Independent 288-quote panel including invalid effective levels.
+    // Independent 80-digit exact CEV reference including invalid effective levels.
+    // Regenerate with scripts.golden.academic.sabr_smile_reference --write-cube-panel.
     // Vol interpolates parameters. TotalVariance interpolates the two
     // tenor-interpolated smile variances across expiries.
     let cases: [Scenario; 6] =

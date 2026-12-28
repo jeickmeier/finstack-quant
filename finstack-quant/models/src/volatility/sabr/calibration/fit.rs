@@ -1,8 +1,9 @@
 //! Vega-weighted residual preparation and quote-fit diagnostics for SABR calibration.
 
+use super::super::expansion::PreparedSabrStrike;
 use super::super::parameters::SabrParameters;
 use super::calibrator::SabrCalibrationOutcome;
-use crate::closed_form::{bachelier_unit_greeks, black_unit_greeks};
+use crate::closed_form::{bachelier_unit_greeks, black_shifted_unit_vega, black_unit_greeks};
 use crate::types::OptionType;
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
@@ -14,7 +15,7 @@ pub(super) fn normalized_quote_weights(
     strikes: &[f64],
     market_vols: &[f64],
     time_to_expiry: f64,
-    beta: f64,
+    template: &SabrParameters,
     quote_type: VolQuoteType,
 ) -> Result<Vec<f64>> {
     if strikes.len() != market_vols.len()
@@ -25,21 +26,22 @@ pub(super) fn normalized_quote_weights(
             "SABR requires aligned, finite positive volatility quotes".to_owned(),
         ));
     }
-    let params = SabrParameters::new(1.0, beta, 0.3, 0.0)?;
     let mut weights = Vec::with_capacity(strikes.len());
     for (&strike, &vol) in strikes.iter().zip(market_vols) {
-        params.validate_inputs(forward, strike, time_to_expiry)?;
-        if quote_type == VolQuoteType::BlackLognormal && (forward <= 0.0 || strike <= 0.0) {
-            return Err(Error::Validation(
-                "Black SABR calibration requires positive effective rates".into(),
-            ));
-        }
-        let greeks = if quote_type == VolQuoteType::Normal {
-            bachelier_unit_greeks
-        } else {
-            black_unit_greeks
+        let weight = match quote_type {
+            VolQuoteType::Normal => {
+                bachelier_unit_greeks(forward, strike, vol, time_to_expiry, OptionType::Call).2
+            }
+            VolQuoteType::BlackLognormal => {
+                black_unit_greeks(forward, strike, vol, time_to_expiry, OptionType::Call).2
+            }
+            VolQuoteType::ShiftedBlackLognormal => {
+                let shift = template.shift.ok_or_else(|| {
+                    Error::Validation("shifted Black SABR weights require displacement".into())
+                })?;
+                black_shifted_unit_vega(forward, strike, vol, time_to_expiry, shift)
+            }
         };
-        let (_, _, weight) = greeks(forward, strike, vol, time_to_expiry, OptionType::Call);
         if !weight.is_finite() || weight < 0.0 {
             return Err(Error::Validation(
                 "SABR quote produced invalid vega weight".to_owned(),
@@ -76,8 +78,10 @@ pub(super) struct PreparedSabrFit<'a> {
     pub(super) tolerance: f64,
     pub(super) weights: Vec<f64>,
     pub(super) atm_vol: f64,
+    pub(super) atm: PreparedSabrStrike,
+    pub(super) template: SabrParameters,
     pub(super) starts: Vec<[f64; 3]>,
-    pub(super) prepared: Vec<super::super::expansion::PreparedSabrStrike>,
+    pub(super) prepared: Vec<PreparedSabrStrike>,
     pub(super) solver: LevenbergMarquardtSolver,
 }
 
@@ -114,6 +118,7 @@ impl PreparedSabrFit<'_> {
         &self,
         mut outcome: SabrCalibrationOutcome,
     ) -> Result<SabrCalibrationOutcome> {
+        outcome.parameters.shift = self.template.shift;
         outcome.quote_errors = self
             .strikes
             .iter()
@@ -140,19 +145,5 @@ impl PreparedSabrFit<'_> {
             )));
         }
         Ok(outcome)
-    }
-}
-
-/// Leading ATM term of the selected SABR expansion.
-pub(super) fn initial_alpha_guess(
-    atm_vol: f64,
-    forward: f64,
-    beta: f64,
-    quote_type: VolQuoteType,
-) -> f64 {
-    match quote_type {
-        VolQuoteType::Normal if beta == 0.0 => atm_vol,
-        VolQuoteType::Normal => atm_vol / forward.powf(beta),
-        _ => atm_vol * forward.powf(1.0 - beta),
     }
 }

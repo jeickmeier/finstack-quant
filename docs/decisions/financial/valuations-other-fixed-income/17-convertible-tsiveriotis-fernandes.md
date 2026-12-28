@@ -26,8 +26,10 @@ issuer default or stock-dependent credit spreads.
    and a constant annual lognormal volatility. An implied-volatility override
    takes precedence over a unitless scalar or a Black strike surface sampled
    at maturity and the effective conversion strike. The clock is ACT/365F;
-   `model_config.tree_steps` defaults to 200 and must be positive. With step
-   length `h`, `u = exp(σ√h)`, `d = 1/u` and risk-free factor `D`, TF uses
+   positive `model_config.tree_steps` defaults to 200 and is a minimum. Both
+   models use the [exact dated grid in record 02](02-convertible-lattice.md#accepted-decision-for-checked-convertible-lattice-and-exercise)
+   and reject a grid above the node budget. With step length `h`,
+   `u = exp(σ√h)`, `d = 1/u` and risk-free factor `D`, TF uses
    `p_up = (exp(−q h)/D − d)/(u − d)`. Neither drift nor volatility depends
    on issuer hazard. Missing required data and inadmissible CRR evolution
    are errors, not reasons to change models.
@@ -65,23 +67,26 @@ whole contractual period, not with each slice. A payment already made is not due
 survive conversion. The [date mapper](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/valuator.rs)
 books each coupon outside the choice at the earlier of payment and accrual
 end, no earlier than the valuation cut. It adds the coupon once to both `V`
-and `B`, preserving the actual payment-date PV with the ratio of dated cash
-discount factors. This also covers weekend rolls and payment after maturity.
+and `B`, using the cash discount factor from that node to the actual payment
+date. This also covers weekend rolls and payment after maturity.
 Exclude that payment from cash-exit accrued and make-whole amounts through
 the lag; new-period accrual can still be payable on a cash exit. Principal
 due during the lag stays in the make-whole amount until its own step.
 
-On a nearest-step grid, a future payment (coupon, repayment, redemption or
-capitalized interest) cannot vest at the root, at an earlier mandatory date
-or conversion, call or put expiry, or at the opening of an earlier call. Move
-it to the next step and keep same-date and later events no earlier than that
-step. A repayment vests when principal falls due, even if paid later. A
-holder's window that opens just before a payment is not split, because the
-holder can wait for the payment.
-No step follows maturity: when the exercise itself rounds there, move it and
-earlier events back one step and accrue a cash exit to its own date. If
-neither side has a free step, fail validation and require more `tree_steps`.
-This preserves the ordering, not exact timing of every event.
+The uniform ACT/365F lattice places live exercise dates, window endpoints,
+cash entitlement dates, economic principal changes, and any live OAS
+settlement boundary exactly. `tree_steps` sets the minimum resolution. The
+least exact multiple must fit the dense node budget (10 million by default);
+otherwise pricing rejects the request before allocating the lattice. A
+repayment vests when principal falls due even if it pays later, and same-day
+cash that has vested is separate from exercise. An interval carries the
+principal outstanding immediately after the events at its opening node.
+
+Keep the curve's own day count for dated queries. Between civil dates, extend
+log discount and integrated hazard linearly across each day; do not round a
+fractional node to a date. Exercise accrual and principal use the latest
+effective civil date, not the next day's balance or accrual. This convention
+does not make the discrete exercise grid a continuous-time solution.
 
 The [pricing and settlement paths](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/engine.rs)
 use the same cash discount outside the tree. Without a delivery record,

@@ -6833,7 +6833,11 @@ export interface ModelsVolatilityNamespace {
    *
    * Throws a JavaScript exception if lengths differ, fewer than five quotes are
    * supplied, an input is outside its domain, the optimizer fails to converge,
-   * the fit violates the SVI no-arbitrage conditions, or any fitted Black volatility misses its quote by more than `maxVolError`.
+   * the fit violates the SVI shape constraints, or any fitted Black volatility
+   * misses its quote by more than `maxVolError`. Also throws if the finite
+   * Durrleman scan is incomplete or finds a factor below -1e-10. The scan
+   * covers the quoted log-moneyness range plus one log unit per wing and is
+   * not a certificate for the entire smile.
    * @param strikes - Positive strikes (at least five).
    * @param vols - Black implied vols (decimal) aligned one-for-one with `strikes`.
    * @param forward - Positive forward at `expiry`.
@@ -7650,8 +7654,9 @@ export interface ModelsNamespace {
    * # Errors
    *
    * Throws a JavaScript exception if `market` does not match
-   * `OptionMarketParams`, `strikeType` is not `"fixed"` or `"floating"`, or
-   * the supplied model inputs produce a non-finite option price.
+   * `OptionMarketParams`, `strikeType` is not `"fixed"` or `"floating"`, the
+   * supplied maximum is below spot or minimum is above spot (including at
+   * expiry or zero volatility), or the inputs produce a non-finite price.
    * @returns Discounted lookback option price in the same units as `spot`.
    */
   readonly lookbackOptionPrice: typeof wasm.lookbackOptionPrice;

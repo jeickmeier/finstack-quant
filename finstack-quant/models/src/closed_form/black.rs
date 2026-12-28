@@ -109,7 +109,7 @@ pub(crate) fn black_log_time_value(distance: f64, sd: f64) -> Result<f64> {
 
 /// (R(x) - R(y))/(y - x) for Mills ratios, including x = y by continuity.
 /// Both arguments must be at least four standard deviations into the tail.
-pub(super) fn mills_quotient(x: f64, y: f64) -> f64 {
+pub(crate) fn mills_quotient(x: f64, y: f64) -> f64 {
     let (mut rx, mut ry, mut quotient) = (0.0, 0.0, 0.0);
     for n in (1..=64).rev() {
         let n = f64::from(n);

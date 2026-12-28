@@ -13,8 +13,9 @@ impl MertonModel {
     /// # Measure
     ///
     /// The curve carries **risk-neutral** hazard rates, because it is built
-    /// from [`default_probability`](Self::default_probability). That is what
-    /// pricing engines want; it is not a physical default-intensity curve.
+    /// from [`default_probability`](Self::default_probability). CreditGrades
+    /// instead supplies its native driftless survival law. This is not a
+    /// physical default-intensity curve.
     ///
     /// # Algorithm
     ///
@@ -31,14 +32,12 @@ impl MertonModel {
     /// * `base_date` - Valuation date the curve's year fractions are measured
     ///   from
     /// * `tenors` - Tenor grid in years from `base_date`. Must be non-empty
-    ///   and strictly positive, and must be distinct; it need not be sorted,
-    ///   as it is sorted internally
+    ///   with positive, finite, and distinct tenors. CreditGrades requires
+    ///   strictly increasing input order; other laws sort the tenors
     /// * `recovery` - Recovery rate stored on the curve as a decimal fraction
     ///   of notional (`0.40` is the senior-unsecured market convention). Must
-    ///   lie in `[0, 1]`; for `CreditGrades` dynamics it must equal the
-    ///   model's own `mean_recovery`, since that value already determines the
-    ///   barrier and a different recovery here would price the same default
-    ///   event two ways
+    ///   lie in `[0, 1]` and is independent of the CreditGrades barrier
+    ///   mean recovery
     /// * `day_count` - Day-count convention the curve uses to turn dates into
     ///   year fractions. Pass the convention of the discount curve the hazard
     ///   curve will be paired with; [`DayCount::Act365F`] matches the
@@ -48,11 +47,10 @@ impl MertonModel {
     ///
     /// Returns [`InputError::TooFewPoints`] if `tenors` is empty,
     /// [`InputError::NonPositiveValue`] if any tenor is non-positive, and
-    /// [`Error::Validation`] if `recovery` is out of range or contradicts the
-    /// model's `mean_recovery`, if tenors are not strictly increasing, if the
-    /// implied survival curve is non-monotonic, or if survival reaches zero
-    /// at some tenor (no finite hazard rate exists there). Propagates
-    /// `HazardCurve` builder errors, including the hazard-rate ceiling.
+    /// [`Error::Validation`] for out-of-range recovery, duplicate tenors or an
+    /// inadmissible survival curve. CreditGrades also rejects nonincreasing
+    /// input tenors and any default atom at the origin, even if the scalar
+    /// origin probability rounds to zero. Propagates `HazardCurve` builder errors.
     pub fn to_hazard_curve(
         &self,
         id: &str,
@@ -69,20 +67,70 @@ impl MertonModel {
                 "to_hazard_curve: recovery must be in [0, 1], got {recovery}"
             )));
         }
-        // The CreditGrades barrier is `debt * mean_recovery`, so the model
-        // already embeds a recovery assumption. Letting the exported curve
-        // carry a different one would price the same default event under two
-        // inconsistent loss assumptions.
-        if let AssetDynamics::CreditGrades { mean_recovery, .. } = self.dynamics
-            && (recovery - mean_recovery).abs() > 1e-12
-        {
-            return Err(Error::Validation(format!(
-                "to_hazard_curve: recovery {recovery} contradicts the model's \
-                     CreditGrades mean_recovery {mean_recovery}; the barrier is derived \
-                     from mean_recovery, so the exported curve must use the same value"
-            )));
-        }
+        self.require_unit_credit_grades_origin()?;
 
+        let knots = if matches!(self.dynamics, AssetDynamics::CreditGrades { .. }) {
+            self.credit_grades_hazard_knots(tenors)?
+        } else {
+            self.structural_hazard_knots(tenors)?
+        };
+
+        HazardCurve::builder(id)
+            .base_date(base_date)
+            .day_count(day_count)
+            .knots(knots)
+            .recovery_rate(recovery)
+            .build()
+    }
+
+    pub(super) fn require_unit_credit_grades_origin(&self) -> Result<()> {
+        if let AssetDynamics::CreditGrades {
+            barrier_uncertainty,
+            ..
+        } = self.dynamics
+            && (barrier_uncertainty > 0.0 || self.asset_value <= self.debt_barrier)
+        {
+            return Err(Error::Validation(
+                "unconditional survival export requires unit origin survival; \
+                 CreditGrades origin default mass is not represented by a continuous curve"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    // Use the native log survival instead of subtracting a rounded PD from
+    // one. Positive uncertainty was already rejected at the origin gate.
+    fn credit_grades_hazard_knots(&self, tenors: &[f64]) -> Result<Vec<(f64, f64)>> {
+        let mut knots = Vec::with_capacity(tenors.len());
+        let (mut prev_t, mut prev_log_survival) = (0.0, 0.0);
+        for &t in tenors {
+            if !t.is_finite() || t <= prev_t {
+                return Err(Error::Validation(
+                    "CreditGrades hazard tenors must be finite, positive and strictly increasing"
+                        .into(),
+                ));
+            }
+            let (_, log_survival) = self.credit_grades_log_tails(t, 0.0)?;
+            if !log_survival.is_finite() || log_survival > prev_log_survival {
+                return Err(Error::Validation(
+                    "CreditGrades hazard requires finite nonincreasing log survival".into(),
+                ));
+            }
+            let integrated_hazard = prev_log_survival - log_survival;
+            let hazard = integrated_hazard / (t - prev_t);
+            if !hazard.is_finite() || (integrated_hazard > 0.0 && hazard == 0.0) {
+                return Err(Error::Validation(
+                    "CreditGrades interval hazard is not representable".into(),
+                ));
+            }
+            knots.push((t, hazard));
+            (prev_t, prev_log_survival) = (t, log_survival);
+        }
+        Ok(knots)
+    }
+
+    fn structural_hazard_knots(&self, tenors: &[f64]) -> Result<Vec<(f64, f64)>> {
         let mut sorted_tenors: Vec<f64> = tenors.to_vec();
         sorted_tenors.sort_by(|a, b| a.total_cmp(b));
 
@@ -141,12 +189,7 @@ impl MertonModel {
             knots.push((sorted_tenors[i], lambda_i));
         }
 
-        HazardCurve::builder(id)
-            .base_date(base_date)
-            .day_count(day_count)
-            .knots(knots)
-            .recovery_rate(recovery)
-            .build()
+        Ok(knots)
     }
 }
 
@@ -260,18 +303,41 @@ mod tests {
     // Hazard curve export
 
     #[test]
-    fn to_hazard_curve_rejects_recovery_inconsistent_with_credit_grades() {
-        let m = MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, 0.30, 0.40).expect("cg");
-        let base =
-            finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::March, 1)
-                .expect("valid date");
+    fn credit_grades_export_does_not_move_an_origin_atom_into_the_first_interval() {
+        let base = time::macros::date!(2026 - 03 - 01);
+        for (uncertainty, rounds_to_zero) in [(0.30, false), (0.0001, true)] {
+            let model = MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, uncertainty, 0.40)
+                .expect("valid CreditGrades");
+            if rounds_to_zero {
+                assert_eq!(model.default_probability(0.0).unwrap(), 0.0);
+            }
+            let err = model
+                .to_hazard_curve("CG", base, &[1.0, 5.0], 0.40, DayCount::Act365F)
+                .unwrap_err();
+            assert!(err.to_string().contains("origin default mass"));
+            let err = model.cds_par_spread(1.0, 0.40).unwrap_err();
+            assert!(err.to_string().contains("origin default mass"));
+        }
+    }
+
+    #[test]
+    fn zero_uncertainty_credit_grades_exports_with_independent_obligation_recovery() {
+        let base = time::macros::date!(2026 - 03 - 01);
+        let model =
+            MertonModel::credit_grades(25.0, 0.50, 80.0, 0.04, 0.0, 0.40).expect("valid cg");
+        let curve = model
+            .to_hazard_curve("CG", base, &[1.0, 5.0], 0.60, DayCount::Act365F)
+            .expect("continuous survival");
+        assert_eq!(curve.recovery_rate(), 0.60);
+        // Standalone Gaussian first-passage survival and quarterly ACT/360
+        // midpoint worksheet. Tolerances cover binary64 tail and curve arithmetic.
+        assert!((curve.sp(1.0).unwrap() - 0.988_745_281_783_542_2).abs() < 1e-14);
+        let spread = model.cds_par_spread(1.0, 0.60).unwrap();
+        assert!((spread - 0.004_418_980_540_846_526).abs() < 1e-14);
         assert!(
-            m.to_hazard_curve("CG", base, &[1.0, 5.0], 0.60, DayCount::Act365F)
+            model
+                .to_hazard_curve("CG", base, &[5.0, 1.0], 0.60, DayCount::Act365F)
                 .is_err()
-        );
-        assert!(
-            m.to_hazard_curve("CG", base, &[1.0, 5.0], 0.40, DayCount::Act365F)
-                .is_ok()
         );
     }
 

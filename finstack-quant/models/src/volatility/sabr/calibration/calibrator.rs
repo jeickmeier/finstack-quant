@@ -1,13 +1,13 @@
 //! SABR smile calibrator and deterministic calibration outcome.
 
-use super::super::expansion::resolve_quote_convention;
+use super::super::expansion::PreparedSabrStrike;
 use super::super::parameters::SabrParameters;
-use super::fit::{PreparedSabrFit, initial_alpha_guess, normalized_quote_weights};
+use super::fit::{PreparedSabrFit, normalized_quote_weights};
 use super::multi_start::{
     bounded_to_unconstrained, compute_sabr_jacobian, deterministic_sabr_starts,
     run_deterministic_sabr_starts, unconstrained_to_bounded,
 };
-use crate::volatility::VolatilityConvention;
+use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
@@ -176,7 +176,7 @@ impl SabrCalibrator {
     ///
     /// * `forward` - Unshifted forward price or decimal rate.
     /// * `strikes` - Unshifted strikes in the same units as `forward`; at
-    ///   least three distinct coordinates after displacement, aligned with `market_vols`.
+    ///   least three distinct strikes, aligned with `market_vols`.
     /// * `market_vols` - Implied volatilities aligned with `strikes`.
     /// * `time_to_expiry` - Time to expiry in years.
     /// * `beta` - Fixed SABR elasticity parameter in `[0, 1]`.
@@ -198,49 +198,11 @@ impl SabrCalibrator {
                 market_vols.len()
             )));
         }
-        let fit_quote = match resolve_quote_convention(quote_type, self.shift)? {
-            VolatilityConvention::Normal => VolQuoteType::Normal,
-            VolatilityConvention::Lognormal | VolatilityConvention::ShiftedLognormal { .. } => {
-                VolQuoteType::BlackLognormal
-            }
-        };
-        // Beta-zero Normal uses raw F - K. Applying even a common displacement
-        // before subtraction can round distinct strikes to the same value.
-        let shifted_strikes: Vec<f64>;
-        let (fit_forward, fit_strikes) = match self.shift {
-            Some(shift) if !(quote_type == VolQuoteType::Normal && beta == 0.0) => {
-                shifted_strikes = strikes.iter().map(|&strike| strike + shift).collect();
-                (forward + shift, shifted_strikes.as_slice())
-            }
-            _ => (forward, strikes),
-        };
-        let mut outcome = self.fit(
-            fit_forward,
-            fit_strikes,
-            market_vols,
-            time_to_expiry,
-            beta,
-            fit_quote,
-        )?;
-        outcome.parameters.shift = self.shift;
-        Ok(outcome)
-    }
-
-    /// Dispatch to the free or ATM-pinned fit on effective model coordinates.
-    fn fit(
-        &self,
-        forward: f64,
-        strikes: &[f64],
-        market_vols: &[f64],
-        time_to_expiry: f64,
-        beta: f64,
-        quote_type: VolQuoteType,
-    ) -> Result<SabrCalibrationOutcome> {
         let mut sorted_strikes = strikes.to_vec();
         sorted_strikes.sort_by(f64::total_cmp);
         if sorted_strikes.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(Error::Validation(
-                "SABR optimizer strikes must be distinct after displacement".into(),
+                "SABR optimizer strikes must be distinct".into(),
             ));
         }
         if self.atm_pinning {
@@ -273,33 +235,28 @@ impl SabrCalibrator {
         beta: f64,
         quote_type: VolQuoteType,
     ) -> Result<PreparedSabrFit<'a>> {
+        self.validate_settings()?;
+        let solver =
+            LevenbergMarquardtSolver::new(self.tolerance.min(1e-10), 1e-12, self.max_iterations)?;
+        let template =
+            SabrParameters::from(SabrParameterData::new(1.0, beta, 0.4, 0.0, self.shift)?);
+        let prepared: Vec<_> = strikes
+            .iter()
+            .map(|&strike| {
+                PreparedSabrStrike::new(&template, forward, strike, time_to_expiry, quote_type)
+            })
+            .collect::<Result<_>>()?;
+        let atm = PreparedSabrStrike::new(&template, forward, forward, time_to_expiry, quote_type)?;
         let weights = normalized_quote_weights(
             forward,
             strikes,
             market_vols,
             time_to_expiry,
-            beta,
+            &template,
             quote_type,
         )?;
-        self.validate_settings()?;
-        let solver =
-            LevenbergMarquardtSolver::new(self.tolerance.min(1e-10), 1e-12, self.max_iterations)?;
         let atm_vol = self.find_atm_vol(forward, strikes, market_vols)?;
-        let alpha_start = initial_alpha_guess(atm_vol, forward, beta, quote_type);
-        let starts = deterministic_sabr_starts(alpha_start);
-        let template = SabrParameters::new(1.0, beta, 0.4, 0.0)?;
-        let prepared: Vec<_> = strikes
-            .iter()
-            .map(|&strike| {
-                super::super::expansion::PreparedSabrStrike::new(
-                    &template,
-                    forward,
-                    strike,
-                    time_to_expiry,
-                    quote_type,
-                )
-            })
-            .collect::<Result<_>>()?;
+        let starts = deterministic_sabr_starts(atm.leading_alpha(atm_vol)?);
         Ok(PreparedSabrFit {
             forward,
             strikes,
@@ -309,6 +266,8 @@ impl SabrCalibrator {
             tolerance: self.tolerance,
             weights,
             atm_vol,
+            atm,
+            template,
             starts,
             prepared,
             solver,
@@ -352,25 +311,25 @@ impl SabrCalibrator {
                     let alpha = unconstrained[0].exp();
                     let nu = unconstrained_to_bounded(unconstrained[1], 0.001, 2.0);
                     let rho = unconstrained_to_bounded(unconstrained[2], -0.99, 0.99);
-                    let parameters = SabrParameters::new(alpha, beta, nu, rho)?;
+                    let parameters = fit.template.with_fit_coordinates(alpha, nu, rho)?;
                     fit.evaluate_residuals(&parameters, output)
                 };
-                let jacobian = |coordinates: &[f64],
-                                output: &mut [f64]|
-                 -> finstack_quant_core::Result<()> {
-                    compute_sabr_jacobian(&fit.prepared, &fit.weights, beta, coordinates, output)
-                };
-                let solution = if quote_type == VolQuoteType::Normal && beta > 0.0 {
-                    fit.solver
-                        .solve_least_squares(residuals, &initial, fit.prepared.len())
-                } else {
-                    fit.solver.solve_least_squares_with_jacobian(
-                        residuals,
-                        jacobian,
-                        &initial,
-                        fit.prepared.len(),
-                    )
-                };
+                let jacobian =
+                    |coordinates: &[f64], output: &mut [f64]| -> finstack_quant_core::Result<()> {
+                        compute_sabr_jacobian(
+                            &fit.prepared,
+                            &fit.weights,
+                            &fit.template,
+                            coordinates,
+                            output,
+                        )
+                    };
+                let solution = fit.solver.solve_least_squares_with_jacobian(
+                    residuals,
+                    jacobian,
+                    &initial,
+                    fit.prepared.len(),
+                );
                 (solution, calls.get())
             },
             |solution| {
@@ -379,8 +338,10 @@ impl SabrCalibrator {
                     unconstrained_to_bounded(solution.params[1], 0.001, 2.0),
                     unconstrained_to_bounded(solution.params[2], -0.99, 0.99),
                 ];
-                let parameters =
-                    SabrParameters::new(physical[0], beta, physical[1], physical[2]).ok()?;
+                let parameters = fit
+                    .template
+                    .with_fit_coordinates(physical[0], physical[1], physical[2])
+                    .ok()?;
                 fit.candidate_fits(&parameters).then_some(physical)
             },
         )?
@@ -439,14 +400,14 @@ impl SabrCalibrator {
             let (k_lo, v_lo) = window[0];
             let (k_hi, v_hi) = window[1];
             if forward >= k_lo && forward <= k_hi {
-                let span = k_hi - k_lo;
-                if span.abs() < 1e-14 {
-                    // Coincident strikes — interpolation weight is undefined;
-                    // both endpoints carry the same level, return either.
+                if (forward - k_lo).abs() == 0.0 {
                     return Ok(v_lo);
                 }
+                if (forward - k_hi).abs() == 0.0 {
+                    return Ok(v_hi);
+                }
                 // Linear-in-variance interpolation.
-                let w = (forward - k_lo) / span;
+                let w = (forward - k_lo) / (k_hi - k_lo);
                 let var_lo = v_lo * v_lo;
                 let var_hi = v_hi * v_hi;
                 let var_atm = var_lo + (var_hi - var_lo) * w;
@@ -502,14 +463,14 @@ impl SabrCalibrator {
                     let nu = unconstrained_to_bounded(unconstrained[0], 0.001, 2.0);
                     let rho = unconstrained_to_bounded(unconstrained[1], -0.99, 0.99);
                     let alpha = solve_alpha_for_atm(
-                        forward,
+                        &fit.atm,
+                        &fit.template,
                         fit.atm_vol,
-                        time_to_expiry,
-                        [beta, nu, rho],
+                        nu,
+                        rho,
                         self.tolerance.min(1e-10),
-                        quote_type,
                     )?;
-                    let parameters = SabrParameters::new(alpha, beta, nu, rho)?;
+                    let parameters = fit.template.with_fit_coordinates(alpha, nu, rho)?;
                     fit.evaluate_residuals(&parameters, output)
                 };
                 let solution =
@@ -521,17 +482,18 @@ impl SabrCalibrator {
                 let nu = unconstrained_to_bounded(solution.params[0], 0.001, 2.0);
                 let rho = unconstrained_to_bounded(solution.params[1], -0.99, 0.99);
                 solve_alpha_for_atm(
-                    forward,
+                    &fit.atm,
+                    &fit.template,
                     fit.atm_vol,
-                    time_to_expiry,
-                    [beta, nu, rho],
+                    nu,
+                    rho,
                     self.tolerance.min(1e-10),
-                    quote_type,
                 )
                 .ok()
                 .map(|alpha| [alpha, nu, rho])
                 .filter(|&physical| {
-                    SabrParameters::new(physical[0], beta, physical[1], physical[2])
+                    fit.template
+                        .with_fit_coordinates(physical[0], physical[1], physical[2])
                         .ok()
                         .is_some_and(|parameters| fit.candidate_fits(&parameters))
                 })
@@ -544,25 +506,24 @@ impl SabrCalibrator {
 
 /// Solve for alpha that matches target ATM volatility given other SABR parameters.
 ///
-/// Uses Newton iteration on the ATM volatility formula:
-/// σ_ATM = α/F^(1-β) * [1 + T * corrections(α, ν, ρ)]
-pub(crate) fn solve_alpha_for_atm(
-    forward: f64,
+/// Uses Newton iteration on the shared checked quote and alpha derivative.
+pub(in crate::volatility::sabr) fn solve_alpha_for_atm(
+    atm: &PreparedSabrStrike,
+    template: &SabrParameters,
     target_atm_vol: f64,
-    time_to_expiry: f64,
-    [beta, nu, rho]: [f64; 3],
+    nu: f64,
+    rho: f64,
     tolerance: f64,
-    quote_type: VolQuoteType,
 ) -> Result<f64> {
-    let alpha_start = initial_alpha_guess(target_atm_vol, forward, beta, quote_type);
+    let alpha_start = atm.leading_alpha(target_atm_vol)?;
     let mut alpha = alpha_start;
 
     const MAX_ITER: usize = 50;
 
     let mut last_error = f64::INFINITY;
     for _ in 0..MAX_ITER {
-        let params = SabrParameters::new(alpha, beta, nu, rho)?;
-        let model_vol = params.implied_vol(forward, forward, time_to_expiry, quote_type)?;
+        let params = template.with_fit_coordinates(alpha, nu, rho)?;
+        let model_vol = atm.evaluate(&params)?;
 
         let error = model_vol - target_atm_vol;
         last_error = error;
@@ -570,12 +531,7 @@ pub(crate) fn solve_alpha_for_atm(
             return Ok(alpha);
         }
 
-        // Numerical derivative for Newton step
-        let bump = alpha * 1e-6;
-        let params_bumped = SabrParameters::new(alpha + bump, beta, nu, rho)?;
-        let vol_bumped = params_bumped.implied_vol(forward, forward, time_to_expiry, quote_type)?;
-
-        let d_vol_d_alpha = (vol_bumped - model_vol) / bump;
+        let [d_vol_d_alpha, ..] = atm.gradient(&params)?;
         if d_vol_d_alpha.abs() < 1e-14 {
             break; // Can't continue Newton iteration
         }
@@ -595,8 +551,8 @@ pub(crate) fn solve_alpha_for_atm(
         message: format!(
             "solve_alpha_for_atm did not converge within {MAX_ITER} Newton iterations: \
              last alpha {alpha:.6e} leaves ATM vol error {last_error:.3e} \
-             (tolerance {tolerance:.1e}) at forward {forward}, T {time_to_expiry}, \
-             beta {beta}, nu {nu}, rho {rho}."
+             (tolerance {tolerance:.1e}) for beta {}, nu {nu}, rho {rho}.",
+            template.beta
         ),
         category: "sabr_atm_alpha".to_string(),
     })

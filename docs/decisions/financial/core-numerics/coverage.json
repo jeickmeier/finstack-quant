@@ -550,7 +550,7 @@
         "CORE-NUMERICS-20"
       ],
       "reason": "Uniform/custom/event-inserted grids, event filtering/deduplication and nearest-step time/date mapping.",
-      "sha256": "8c71ab04021148d31e93e6e9e7c3c3529f306be699b26ad8c730d685bc82b26b"
+      "sha256": "94bfd12798bc82839b9ece1d5194209a729181f8ea2939e658b91a9177279199"
     },
     {
       "path": "finstack-quant/core/src/math/units.rs",

@@ -6,16 +6,11 @@
 //!
 //! # Accuracy Limitations
 //!
-//! This implementation uses the Hagan et al. (2002) expansion with the Obloj (2008)
-//! correction applied to the z/χ(z) ratio. The correction replaces the difference-of-powers
-//! moneyness with geometric-mean-based moneyness, reducing errors from O(ε²) to O(ε³)
-//! for intermediate β values (0 < β < 1).
-//!
-//! Residual accuracy limitations (after Obloj correction; no error size is
-//! published because no reproducible benchmark defines one):
-//! - **T > 10Y**: Very long maturities may still show material error
-//! - **ν (vol-of-vol) > 1.0**: Extreme vol-of-vol
-//! - **Very far OTM strikes**: 3+ standard deviations from ATM
+//! The expansion uses the exact signed CEV distance for the short-time term and
+//! the Hagan et al. (2002) geometric-midpoint time correction. Normal, Black,
+//! and shifted Black are separate asymptotic quotes, not exact conversions of a
+//! single premium. A finite quote is not a bound on approximation error, an
+//! arbitrage guarantee, or a qualification of the underlying transition law.
 //!
 //! References:
 //! - Hagan, P. S., et al. (2002). "Managing Smile Risk." *Wilmott Magazine*.

@@ -1,63 +1,8 @@
-//! SABR model: Hagan expansions for the lognormal and normal implied volatility.
-//!
-//! Implements the SABR (Stochastic Alpha Beta Rho) model, the market standard
-//! for swaption and cap/floor volatility smile modeling. Uses the Hagan et al.
-//! (2002) analytical approximation for implied volatility.
-//!
-//! # Mathematical Foundation
-//!
-//! The SABR model describes the joint dynamics of a forward rate and its
-//! stochastic volatility:
-//!
-//! ```text
-//! dF = σ * F^β * dW₁
-//! dσ = ν * σ * dW₂
-//! E[dW₁ * dW₂] = ρ * dt
-//!
-//! where:
-//!   F = forward rate
-//!   σ = instantaneous volatility (alpha at t=0)
-//!   β = CEV exponent (controls backbone; 0=normal, 1=lognormal)
-//!   ν = vol-of-vol (controls smile curvature)
-//!   ρ = correlation (controls skew direction)
-//! ```
-//!
-//! # Parameters
-//!
-//! | Parameter | Symbol | Typical Range | Market Role |
-//! |-----------|--------|---------------|-------------|
-//! | Alpha (α) | `alpha` | 0.01–0.50 | ATM volatility level |
-//! | Beta (β) | `beta` | 0.0–1.0 | Backbone/CEV exponent |
-//! | Rho (ρ) | `rho` | (-1, 1) | Skew direction |
-//! | Nu (ν) | `nu` | 0.01–1.50 | Smile curvature (vol-of-vol) |
-//!
-//! # Common Calibration Choices
-//!
-//! - **β = 0.5** (CMS market convention): Square-root dynamics
-//! - **β = 0.0** (Normal SABR): Used for negative rate environments
-//! - **β = 1.0** (Lognormal SABR): Traditional lognormal dynamics
-//!
-//! # Approximation Accuracy
-//!
-//! The Hagan approximation is accurate for:
-//! - Options with expiry T < 10Y (shorter is better)
-//! - Strikes not too far from ATM (within 2-3 standard deviations)
-//! - Moderate vol-of-vol (ν < 1.5)
-//!
-//! For very long-dated options or deep OTM strikes, consider exact PDE solutions.
-//!
-//! # References
-//!
-//! - Hagan, P. S., Kumar, D., Lesniewski, A. S., & Woodward, D. E. (2002).
-//!   "Managing Smile Risk." *Wilmott Magazine*, September 2002, 84-108. `docs/REFERENCES.md#hagan-2002-sabr`
-//!
-//! - Obloj, J. (2008). "Fine-tune your smile: Correction to Hagan et al."
-//!   *Wilmott Magazine*, May 2008.
-//! - West, G. (2005). "Calibration of the SABR Model in Illiquid Markets."
-//!   *Applied Mathematical Finance*, 12(4), 371-385. `docs/REFERENCES.md#hagan-2002-sabr`
-//! - QuantLib SABR implementation: `ql/termstructures/volatility/sabr.cpp` `docs/REFERENCES.md#hagan-2002-sabr`
+//! Exact short-time CEV distance with the Hagan midpoint time correction.
+
 use super::parameters::SabrParameters;
 use crate::volatility::VolatilityConvention;
+use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
 use finstack_quant_core::{Error, Result, market_data::surfaces::VolQuoteType};
 
 pub(super) fn resolve_quote_convention(
@@ -90,18 +35,21 @@ impl SabrParameters {
         resolve_quote_convention(quote_type, self.shift)
     }
 
-    /// Evaluate the Hagan SABR expansion in an explicitly selected quote type.
+    /// Evaluate the SABR asymptotic quote with exact CEV distance and a Hagan midpoint time correction.
     ///
     /// # Arguments
     ///
     /// * `forward` - Finite forward, in the same price or decimal-rate units as the strike.
     /// * `strike` - Finite option strike before application of the model displacement.
-    /// * `time_to_expiry` - Finite positive option expiry, in years.
-    /// * `quote_type` - Requested annualized Normal or Black output, with matching Black displacement presence.
+    /// * `time_to_expiry` - Finite positive option expiry, in model years.
+    /// * `quote_type` - Normal in underlying units or Black in relative decimal units per
+    ///   square root of a model year; the Black type must match displacement presence.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the quote type, model, or effective coordinates are invalid.
+    /// Returns a validation error for invalid parameters, levels, expiry, or quote type.
+    /// Returns a computation error if the time correction cannot be resolved as positive
+    /// or the result is outside the strictly positive finite binary64 range.
     pub fn implied_vol(
         &self,
         forward: f64,
@@ -109,80 +57,9 @@ impl SabrParameters {
         time_to_expiry: f64,
         quote_type: VolQuoteType,
     ) -> Result<f64> {
-        self.validate_inputs(forward, strike, time_to_expiry)?;
-        match self.quote_convention(quote_type)? {
-            VolatilityConvention::Normal => {
-                self.implied_vol_normal(forward, strike, time_to_expiry)
-            }
-            _ => self.implied_vol_lognormal(forward, strike, time_to_expiry),
-        }
-    }
-
-    /// Lognormal ATM implied volatility (Hagan et al. (2002) eq. 2.18).
-    #[inline]
-    fn atm_lognormal(
-        &self,
-        forward: f64,
-        time_to_expiry: f64,
-        beta: f64,
-        f_beta: f64,
-    ) -> Result<f64> {
-        let alpha = self.alpha;
-        let nu = self.nu;
-        let rho = self.rho;
-
-        let alpha_term = (1.0 - beta).powi(2) / 24.0 * alpha.powi(2) / (f_beta * f_beta);
-        let rho_term = 0.25 * rho * beta * nu * alpha / f_beta;
-        let nu_term = (2.0 - 3.0 * rho.powi(2)) / 24.0 * nu.powi(2);
-
-        let time_correction = alpha_term + rho_term + nu_term;
-
-        let vol = alpha / f_beta * (1.0 + time_to_expiry * time_correction);
-
-        if vol <= 0.0 || !vol.is_finite() {
-            return Err(Error::Validation(format!(
-                "SABR ATM volatility calculation produced invalid result={:.6} for forward={:.6}, T={:.4}",
-                vol, forward, time_to_expiry
-            )));
-        }
-
-        Ok(vol)
-    }
-
-    /// `z / χ(z)` correction using a Taylor ratio for small `|z|`.
-    ///
-    /// `chi` must already be `χ(z)` from [`chi`].
-    ///
-    /// - For `|z| < 1e-5` (the series region of `chi`):
-    ///   `z/χ(z) = 1 − (ρ/2)z + ((2−3ρ²)/12)z² + (ρ(5−6ρ²)/24)z³ + O(z⁴)`,
-    ///   which avoids 0/0 cancellation.
-    /// - Otherwise exact division `z/χ(z)`.
-    /// - If `|χ| < 1e-14` while `|z|` is not small, return a validation error
-    ///   rather than fabricating `1.0`.
-    #[inline]
-    pub(crate) fn z_over_chi(&self, z: f64, chi: f64) -> Result<f64> {
-        const Z_SERIES: f64 = 1e-5;
-
-        if z.abs() < Z_SERIES {
-            let rho = self.rho;
-            let z2 = z * z;
-            let z3 = z2 * z;
-            // z/χ(z) Taylor coefficients from χ(z) = z + (ρ/2)z²
-            // + ((3ρ²−1)/6)z³ + (ρ(5ρ²−3)/8)z⁴ via 1/(1+u) inversion.
-            return Ok(1.0 - 0.5 * rho * z
-                + (2.0 - 3.0 * rho * rho) / 12.0 * z2
-                + rho * (5.0 - 6.0 * rho * rho) / 24.0 * z3);
-        }
-
-        if chi.abs() < 1e-14 {
-            return Err(Error::Validation(format!(
-                "SABR z/χ(z) correction is undefined: χ(z)={:.3e} underflowed while \
-                 z={:.6e} is not small. Check parameter values (ρ={:.6}).",
-                chi, z, self.rho
-            )));
-        }
-
-        Ok(z / chi)
+        PreparedSabrStrike::new(self, forward, strike, time_to_expiry, quote_type)?
+            .factors(self.alpha, self.nu, self.rho)?
+            .quote()
     }
 
     /// Whether normal beta=0 dynamics or a displacement permit negative rates.
@@ -197,728 +74,164 @@ impl SabrParameters {
     /// * `forward` - Unshifted forward rate or price.
     /// * `strike` - Unshifted strike in the same units as `forward`.
     pub fn effective_rates(&self, forward: f64, strike: f64) -> (f64, f64) {
-        if let Some(shift) = self.shift {
-            (forward + shift, strike + shift)
-        } else {
-            (forward, strike)
+        match self.shift {
+            Some(shift) => (forward + shift, strike + shift),
+            None => (forward, strike),
         }
     }
 
-    /// Reject non-positive expiry and rates that fall outside the model's
-    /// (possibly shifted) domain.
+    /// Validate unshifted inputs and the SABR backbone domain.
     ///
     /// # Arguments
     ///
-    /// * `forward` - Unshifted forward rate or price to be expanded.
-    /// * `strike` - Unshifted strike in the same units as `forward`.
-    /// * `time_to_expiry` - Expiry in years; must be strictly positive.
+    /// * `forward` - Finite unshifted forward rate or price to be expanded.
+    /// * `strike` - Finite unshifted strike in the same units as `forward`.
+    /// * `time_to_expiry` - Expiry in model years; must be strictly positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for invalid parameters, levels, or expiry.
+    /// Black evaluation additionally requires positive effective levels at beta zero.
     pub fn validate_inputs(&self, forward: f64, strike: f64, time_to_expiry: f64) -> Result<()> {
+        self.checked_levels(forward, strike, time_to_expiry, true)?;
+        Ok(())
+    }
+
+    fn checked_levels(
+        &self,
+        forward: f64,
+        strike: f64,
+        time: f64,
+        normal: bool,
+    ) -> Result<Option<(f64, f64)>> {
+        self.validate()?;
         if !forward.is_finite() || !strike.is_finite() {
             return Err(Error::Validation(format!(
                 "SABR forward and strike must be finite, got: forward={forward}, strike={strike}"
             )));
         }
-        if !time_to_expiry.is_finite() || time_to_expiry <= 0.0 {
+        if !time.is_finite() || time <= 0.0 {
             return Err(Error::Validation(format!(
-                "SABR time_to_expiry must be positive, got: {:.6}",
-                time_to_expiry
+                "SABR time_to_expiry must be positive, got: {time:.6}"
             )));
         }
-
-        let (effective_forward, effective_strike) = self.effective_rates(forward, strike);
-        if !effective_forward.is_finite() || !effective_strike.is_finite() {
-            return Err(Error::Validation(
-                "SABR backbone requires finite effective rates".into(),
-            ));
+        if normal && self.beta == 0.0 {
+            return Ok(None);
         }
-        if self.beta > 0.0 && (effective_forward <= 0.0 || effective_strike <= 0.0) {
-            return Err(Error::Validation(format!(
-                "SABR backbone with beta={}: effective rates must be positive, got forward={effective_forward}, strike={effective_strike}",
-                self.beta
-            )));
-        }
+        let shift = self.shift.unwrap_or(0.0);
+        Ok(Some((
+            positive_level(forward, shift, "forward")?,
+            positive_level(strike, shift, "strike")?,
+        )))
+    }
 
-        Ok(())
+    /// Evaluate the Black expansion, using the model's displacement when present.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - Unshifted forward in decimal rate or price units, positive after displacement.
+    /// * `k` - Unshifted strike in the same units as `f`, positive after displacement.
+    /// * `t` - Finite, strictly positive option expiry in model years.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the validation or computation errors from [`Self::implied_vol`].
+    pub fn implied_vol_lognormal(&self, f: f64, k: f64, t: f64) -> Result<f64> {
+        let quote = if self.shift.is_some() {
+            VolQuoteType::ShiftedBlackLognormal
+        } else {
+            VolQuoteType::BlackLognormal
+        };
+        self.implied_vol(f, k, t, quote)
+    }
+
+    /// Evaluate the Normal expansion in underlying units per square root of a model year.
+    ///
+    /// # Arguments
+    ///
+    /// * `f` - Finite unshifted forward in decimal rate or price units; effective level must
+    ///   be positive unless beta is exactly zero.
+    /// * `k` - Finite unshifted strike in the same units as `f`, subject to the same domain.
+    /// * `t` - Finite, strictly positive option expiry in model years.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the validation or computation errors from [`Self::implied_vol`].
+    pub fn implied_vol_normal(&self, f: f64, k: f64, t: f64) -> Result<f64> {
+        self.implied_vol(f, k, t, VolQuoteType::Normal)
     }
 }
 
-/// Stable Hagan chi function shared by normal and lognormal expansions.
-pub(super) fn chi(z: f64, rho: f64) -> Result<f64> {
-    if !z.is_finite() || !rho.is_finite() {
+fn scaled(value: f64) -> Scale {
+    Scale::new(value)
+}
+
+fn positive_level(level: f64, shift: f64, name: &str) -> Result<f64> {
+    let sum = level + shift;
+    let virtual_shift = sum - level;
+    // At MAX the rounded sum alone cannot distinguish an exact boundary from overflow.
+    let above_max = sum.to_bits() == f64::MAX.to_bits()
+        && (level - (sum - virtual_shift)) + (shift - virtual_shift) > 0.0;
+    if !sum.is_finite() || sum <= 0.0 || above_max {
         return Err(Error::Validation(format!(
-            "SABR chi function requires finite z and rho, got z={z}, rho={rho}"
+            "SABR backbone domain: effective {name} must be positive and at most f64::MAX: {name}={level}, shift={shift}"
         )));
     }
-    // Fourth-order Taylor series around z = 0:
-    // χ(z) = ln((√(1 - 2ρz + z²) + z - ρ)/(1 - ρ))
-    //
-    // With g(z) = √(1 - 2ρz + z²) = 1 - ρz + (1-ρ²)z²/2 + ρ(1-ρ²)z³/2
-    //             + (1-ρ²)(5ρ²-1)z⁴/8 + O(z⁵),
-    // (g + z - ρ)/(1 - ρ) = 1 + z + (1+ρ)z²/2 + ρ(1+ρ)z³/2 + (1+ρ)(5ρ²-1)z⁴/8,
-    // and ln(1 + w) = w - w²/2 + w³/3 - w⁴/4 gives:
-    // χ(z) = z + (ρ/2)z² + ((3ρ² - 1)/6)z³ + (ρ(5ρ² - 3)/8)z⁴ + O(z⁵)
-    // (ρ=0 check: χ(z) = asinh(z) = z - z³/6 + O(z⁵))
-    let series_chi = |z_val: f64| -> f64 {
-        let z2 = z_val * z_val;
-        let z3 = z2 * z_val;
-        let z4 = z2 * z2;
-        let c2 = rho / 2.0;
-        let c3 = (3.0 * rho * rho - 1.0) / 6.0;
-        let c4 = rho * (5.0 * rho * rho - 3.0) / 8.0;
-        z_val + c2 * z2 + c3 * z3 + c4 * z4
-    };
-
-    let exact_chi = |z_val: f64| -> Result<f64> {
-        let discriminant = 1.0 - 2.0 * rho * z_val + z_val * z_val;
-
-        if discriminant < 0.0 {
-            return Err(Error::Validation(format!(
-                "SABR chi function: negative discriminant {} for z={:.6}, rho={:.6}",
-                discriminant, z_val, rho
-            )));
-        }
-
-        let sqrt_disc = discriminant.sqrt();
-
-        if (1.0 - rho).abs() < 1e-10 {
-            // ρ → 1: discriminant is (1−z)², so for z<1 the limit is
-            // χ(z) = −ln(1−z). The formula diverges at z ≥ 1 (SABR density
-            // degenerates).
-            if z_val >= 1.0 {
-                return Err(Error::Validation(format!(
-                    "SABR chi function: rho≈1 with z={z_val:.6} ≥ 1 — \
-                         Hagan expansion is undefined in this limit"
-                )));
-            }
-            return Ok(-(1.0 - z_val).ln());
-        }
-        if (1.0 + rho).abs() < 1e-10 {
-            // ρ → −1: discriminant is (1+z)², so for z > −1 the limit is
-            // χ(z) = ln(1+z). At z ≤ −1 the log argument is non-positive
-            // and the Hagan expansion is undefined.
-            if z_val <= -1.0 {
-                return Err(Error::Validation(format!(
-                    "SABR chi function: rho≈-1 with z={z_val:.6} ≤ -1 — \
-                         Hagan expansion is undefined in this limit"
-                )));
-            }
-            return Ok((sqrt_disc + z_val + 1.0).ln() - (2.0_f64).ln());
-        }
-
-        // For negative wing arguments the direct numerator subtracts two
-        // nearly equal large values. Rationalize with the conjugate using
-        // (sqrt_disc + z - rho)(sqrt_disc - z + rho) = 1 - rho².
-        if z_val < -1.0 {
-            return Ok((1.0 + rho).ln() - (sqrt_disc - z_val + rho).ln());
-        }
-        let numerator = sqrt_disc + z_val - rho;
-        let denominator = 1.0 - rho;
-
-        if numerator <= 0.0 {
-            return Err(Error::Validation(format!(
-                "SABR chi function: non-positive log argument {} for z={:.6}, rho={:.6}",
-                numerator, z_val, rho
-            )));
-        }
-
-        Ok((numerator / denominator).ln())
-    };
-
-    let abs_z = z.abs();
-    let z_low = 1e-5;
-    let z_high = 1e-3;
-
-    if abs_z < z_low {
-        Ok(series_chi(z))
-    } else if abs_z > z_high {
-        exact_chi(z)
-    } else {
-        let t = (abs_z - z_low) / (z_high - z_low);
-        let blend = t * t * (3.0 - 2.0 * t); // Hermite smoothstep
-        let series_val = series_chi(z);
-        let exact_val = exact_chi(z)?;
-        Ok((1.0 - blend) * series_val + blend * exact_val)
-    }
+    Ok(sum)
 }
 
-impl SabrParameters {
-    /// Hagan's normal expansion for `beta > 0` at effective positive rates.
-    fn normal_expansion(&self, f: f64, k: f64, t: f64) -> Result<f64> {
-        let alpha = self.alpha;
-        let beta = self.beta;
-        let rho = self.rho;
-        let nu = self.nu;
-
-        // No special-case for ν → 0: as in the lognormal expansion, the general
-        // formula is continuous in ν (z → 0, z/χ(z) → 1) and retains the full
-        // (1 + [...]T) correction in the CEV limit.
-
-        // ATM case
-        if (f - k).abs() < 1e-12 * f.abs().max(1e-10) {
-            return Ok(self.atm_vol_normal(f, t));
-        }
-
-        let fk = f * k;
-        let one_minus_beta = 1.0 - beta;
-
-        let fk_mid = fk.powf(one_minus_beta / 2.0);
-        let log_fk = (f / k).ln();
-
-        // z = (ν/α) * (FK)^((1-β)/2) * ln(F/K)
-        let z = (nu / alpha) * fk_mid * log_fk;
-        let z_over_chi = self.z_over_chi(z, chi(z, rho)?)?;
-
-        // Normal vol (Hagan 2002, eq. 2.17b):
-        //   σ_N = α·(FK)^(β/2) · [numerator series] / [denominator series]
-        //         · (z/χ(z)) · [1 + correction·T]
-        let fk_beta_half = fk.powf(beta / 2.0);
-
-        let omb2 = one_minus_beta * one_minus_beta;
-        let log_fk_sq = log_fk * log_fk;
-
-        // Numerator series (β-independent):
-        //   1 + (1/24)ln²(F/K) + (1/1920)ln⁴(F/K)
-        let numer_series = 1.0 + log_fk_sq / 24.0 + log_fk_sq * log_fk_sq / 1920.0;
-        // Denominator series:
-        //   1 + ((1-β)²/24)ln²(F/K) + ((1-β)⁴/1920)ln⁴(F/K)
-        let denom_series =
-            1.0 + omb2 / 24.0 * log_fk_sq + omb2 * omb2 / 1920.0 * log_fk_sq * log_fk_sq;
-
-        // First-order time correction. The leading term uses the normal-SABR
-        // coefficient −β(2−β)/24 (eq. 2.17b), NOT the lognormal (1−β)²/24.
-        let fk_omb = fk.powf(one_minus_beta);
-        let correction = 1.0
-            + (-beta * (2.0 - beta) / 24.0 * alpha * alpha / fk_omb
-                + 0.25 * rho * beta * nu * alpha / fk_mid
-                + (2.0 - 3.0 * rho * rho) / 24.0 * nu * nu)
-                * t;
-
-        Ok(alpha * fk_beta_half * numer_series / denom_series * z_over_chi * correction)
-    }
-
-    /// Lognormal SABR implied volatility with checked error semantics.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`Validation`](finstack_quant_core::Error::Validation) error naming the
-    /// offending input when the shifted forward or strike is non-positive, the
-    /// expiry is not strictly positive, or the expansion yields a non-finite or
-    /// non-positive volatility.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Unshifted forward in decimal rate or price units, strictly positive after any configured shift.
-    /// * `k` - Unshifted strike in the same units as `f`, strictly positive after the shift.
-    /// * `t` - Finite, strictly positive option expiry in years.
-    pub fn implied_vol_lognormal(
-        &self,
-        f: f64,
-        k: f64,
-        t: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
-        let (effective_f, effective_k) = self.effective_rates(f, k);
-
-        if !effective_f.is_finite()
-            || !effective_k.is_finite()
-            || !t.is_finite()
-            || effective_f <= 0.0
-            || effective_k <= 0.0
-            || t <= 0.0
-        {
-            return Err(Error::Validation(format!(
-                "SABR lognormal expansion requires positive effective forward/strike and expiry; \
-                 got forward={f:.6}, strike={k:.6}, T={t:.4}"
-            )));
-        }
-
-        PreparedLognormal::new(self, f, k, t).evaluate(self)
-    }
-
-    /// Normal SABR implied volatility with checked error semantics.
-    ///
-    /// # Errors
-    ///
-    /// - Returns a [`Validation`](finstack_quant_core::Error::Validation) error when
-    ///   `f·k ≤ 0` (after any configured shift) with `beta > 0`: the CEV
-    ///   backbone is not shift-invariant, so cross-zero quotes require an
-    ///   explicit shift via [`new_with_shift`](Self::new_with_shift).
-    /// - Returns [`Error::Validation`]
-    ///   when the underlying expansion yields a non-finite volatility.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Unshifted forward in decimal rate or price units; negative values require beta zero or a sufficient configured shift.
-    /// * `k` - Unshifted strike in the same units as `f`, with the same positivity condition.
-    /// * `t` - Finite, strictly positive option expiry in years.
-    pub fn implied_vol_normal(&self, f: f64, k: f64, t: f64) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
-        let (sf, sk) = self.effective_rates(f, k);
-        if !sf.is_finite() || !sk.is_finite() || !t.is_finite() || t <= 0.0 {
-            return Err(Error::Validation(
-                "SABR requires finite effective rates and positive expiry".into(),
-            ));
-        }
-        if (sf <= 0.0 || sk <= 0.0) && self.beta > 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "SABR implied_vol_normal: forward or strike <= 0 (F={sf}, K={sk} after shift) with \
-                 beta = {} > 0. The CEV backbone is not shift-invariant; configure an explicit \
-                 shift via SabrParameters::with_shift for negative/cross-zero rates.",
-                self.beta
-            )));
-        }
-        // Beta-zero dynamics depend on the unshifted difference alone.
-        let v = if self.beta == 0.0 {
-            normal_beta_zero(self.alpha, self.nu, self.rho, f, k, t)
-        } else {
-            self.normal_expansion(sf, sk, t)?
-        };
-        if v.is_finite() && v > 0.0 {
-            Ok(v)
-        } else {
-            Err(finstack_quant_core::Error::Validation(
-                "normal SABR expansion produced a non-finite or nonpositive volatility".to_string(),
-            ))
-        }
-    }
-
-    /// ATM normal volatility (simplified formula when F ≈ K).
-    fn atm_vol_normal(&self, f: f64, t: f64) -> f64 {
-        let alpha = self.alpha;
-        let beta = self.beta;
-        let rho = self.rho;
-        let nu = self.nu;
-
-        let omb = 1.0 - beta;
-        let f_beta = f.powf(beta);
-        let f_omb = f.powf(omb);
-
-        let base = alpha * f_beta;
-
-        // Normal-SABR leading coefficient is −β(2−β)/24 (Hagan 2.17b at F=K),
-        // NOT the lognormal (1−β)²/24. The two series cancel at ATM.
-        let correction = 1.0
-            + (-beta * (2.0 - beta) / 24.0 * alpha * alpha / (f_omb * f_omb)
-                + 0.25 * rho * beta * nu * alpha / f_omb
-                + (2.0 - 3.0 * rho * rho) / 24.0 * nu * nu)
-                * t;
-
-        base * correction
-    }
-}
-
-/// Hagan's beta-zero normal limit (B.70a), independent of the rate origin.
-pub(super) fn normal_beta_zero(alpha: f64, nu: f64, rho: f64, f: f64, k: f64, t: f64) -> f64 {
-    let z = nu / alpha * (f - k);
-    let ratio = if z.abs() < 1e-6 {
-        1.0 - 0.5 * rho * z + (2.0 - 3.0 * rho * rho) * z * z / 12.0
-    } else {
-        z / chi(z, rho).unwrap_or(f64::NAN)
-    };
-    alpha * ratio * (1.0 + (2.0 - 3.0 * rho * rho) * nu * nu * t / 24.0)
+fn scaled_ln(value: Scale) -> f64 {
+    f64::from(value.exponent()).mul_add(std::f64::consts::LN_2, value.significand().ln())
 }
 
 #[cfg(test)]
-mod performance_tests {
-    use super::*;
+#[path = "../tests/sabr_expansion.rs"]
+mod tests;
 
-    type GradientReference = (f64, f64, f64, f64, f64, f64, [f64; 3]);
-
-    #[derive(serde::Deserialize)]
-    struct DerivativeReferences {
-        chi: Vec<(f64, f64, f64, f64)>,
-        ratio: Vec<(bool, f64, f64, f64, f64)>,
-        grid: Vec<GradientReference>,
-        boundaries: Vec<GradientReference>,
-    }
-
-    fn derivative_references() -> DerivativeReferences {
-        serde_json::from_str(include_str!(
-            "../../../tests/fixtures/sabr_derivative_references.json"
-        ))
-        .expect("independent references")
-    }
-
-    fn check_gradient_references(cases: &[GradientReference]) {
-        for &(alpha, beta, nu, rho, forward, strike, expected) in cases {
-            let parameters = SabrParameters::new(alpha, beta, nu, rho).expect("parameters");
-            let actual = PreparedSabrStrike::new(
-                &parameters,
-                forward,
-                strike,
-                2.0,
-                if beta == 0.0 {
-                    VolQuoteType::Normal
-                } else if parameters.shift.is_some() {
-                    VolQuoteType::ShiftedBlackLognormal
-                } else {
-                    VolQuoteType::BlackLognormal
-                },
-            )
-            .expect("prepare")
-            .gradient(&parameters)
-            .expect("gradient");
-            for (a, e) in actual.into_iter().zip(expected) {
-                assert!(
-                    (a - e).abs() < 2e-8 + 2e-6 * e.abs(),
-                    "alpha={alpha} beta={beta} nu={nu} rho={rho} strike={strike}: actual={actual:?} expected={expected:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn sabr_gradients_match_high_precision_grid() {
-        let references = derivative_references();
-        assert_eq!(references.grid.len(), 1001);
-        check_gradient_references(&references.grid);
-    }
-
-    #[test]
-    fn prepared_sabr_gradients_cover_every_parameter_combination() {
-        // Original 6 × 2 × 2 × 2 × 7 cases. Decimal(65) central differences
-        // of Hagan with h=1e-20 give a positive base quote in all 336 cases.
-        // gradient validates the base quote before computing its partials.
-        let cases: Vec<GradientReference> =
-            serde_json::from_str(include_str!("../tests/sabr_gradients.json")).unwrap();
-        assert_eq!(cases.len(), 336);
-        check_gradient_references(&cases);
-    }
-
-    // Independent 80-decimal central differences (h=1e-25) of the
-    // Hagan chi/Taylor/smoothstep definitions, on both sides of each seam.
-    #[test]
-    fn chi_derivatives_match_high_precision_seam_references() {
-        let references = derivative_references();
-        let cases = &references.chi;
-        assert_eq!(cases.len(), 24);
-        for &(z, rho, dz, drho) in cases {
-            let actual = chi_partials(z, rho).expect("chi partials");
-            assert!(
-                (actual.0 - dz).abs() < 2e-10,
-                "z={z} rho={rho} dz={actual:?} expected={dz}"
-            );
-            assert!(
-                (actual.1 - drho).abs() < 2e-12,
-                "z={z} rho={rho} drho={actual:?} expected={drho}"
-            );
-        }
-    }
-    #[test]
-    fn sabr_gradients_match_inward_differences_at_fit_bounds() {
-        // Independent 80-digit inward differences avoid f64 cancellation at low nu.
-        let references = derivative_references();
-        assert_eq!(references.boundaries.len(), 36);
-        check_gradient_references(&references.boundaries);
-    }
-
-    #[test]
-    fn chi_seam_derivatives_match_each_one_sided_branch() {
-        // Decimal(65) chi and its analytic first derivative, at the four
-        // seams and the original one- and two-step offsets on either side.
-        let cases: Vec<[f64; 4]> =
-            serde_json::from_str(include_str!("../tests/sabr_seams.json")).unwrap();
-        assert_eq!(cases.len(), 60);
-        for [z, rho, expected, dz] in cases {
-            assert!((chi(z, rho).unwrap() - expected).abs() < 5e-14);
-            assert!((chi_partials(z, rho).unwrap().0 - dz).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn negative_wing_chi_retains_the_small_numerator() {
-        // Decimal(65) values where the direct numerator is lost in f64.
-        for (z, rho, expected) in [
-            (-1000000000000000.0, 0.0, -35.23192357547063),
-            (-100000000000000.0, 0.99, -32.241203843740195),
-            (-1000000000000.0, -0.99, -32.92933848247559),
-        ] {
-            assert!((chi(z, rho).unwrap() - expected).abs() < 1e-13);
-        }
-    }
-
-    #[test]
-    fn ratio_derivatives_match_high_precision_seam_references() {
-        let references = derivative_references();
-        let cases = &references.ratio;
-        assert_eq!(cases.len(), 72);
-        for &(normal, z, rho, dz, drho) in cases {
-            let (_, az, ar) = ratio_partials(z, rho, normal).expect("ratio partials");
-            assert!(
-                (az - dz).abs() < 2e-7,
-                "normal={normal} z={z} rho={rho} dz={az} expected={dz}"
-            );
-            assert!(
-                (ar - drho).abs() < 2e-9,
-                "normal={normal} z={z} rho={rho} drho={ar} expected={drho}"
-            );
-        }
-    }
-
-    // Independent Decimal(80) derivatives at two cancellation-sensitive cases.
-    #[test]
-    fn sabr_small_nu_gradients_match_high_precision_reference() {
-        for (alpha, beta, nu, rho, forward, strike, expected) in [
-            (
-                0.02,
-                0.0,
-                0.0011,
-                0.0,
-                0.02,
-                0.01,
-                [
-                    1.0000001512499996,
-                    9.166667204347227e-6,
-                    -5.500000415937412e-6,
-                ],
-            ),
-            (
-                0.1,
-                0.5,
-                0.001,
-                0.99,
-                0.01,
-                0.005,
-                [
-                    12.885403567964877,
-                    -0.0036341904249088245,
-                    -4.20867446750879e-6,
-                ],
-            ),
-        ] {
-            let parameters = SabrParameters::new(alpha, beta, nu, rho).expect("parameters");
-            let actual = PreparedSabrStrike::new(
-                &parameters,
-                forward,
-                strike,
-                2.0,
-                if beta == 0.0 {
-                    VolQuoteType::Normal
-                } else if parameters.shift.is_some() {
-                    VolQuoteType::ShiftedBlackLognormal
-                } else {
-                    VolQuoteType::BlackLognormal
-                },
-            )
-            .expect("prepare")
-            .gradient(&parameters)
-            .expect("gradient");
-            for (a, e) in actual.into_iter().zip(expected) {
-                assert!(
-                    (a - e).abs() < 2e-8 + 2e-6 * e.abs(),
-                    "actual={actual:?} expected={expected:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn sabr_preparation_matches_independent_expansion_grid() {
-        // Decimal(65), Hagan (2.17b, 2.18, B.70a) with geometric-mean z.
-        // Each displacement has its own oracle using the exact represented
-        // binary64 inputs. Parse the strike text directly to preserve the
-        // 1e-9 relative offsets, which matter at alpha=1e-15. The 1e-8
-        // relative budget covers binary64 log-moneyness near the Black ATM
-        // collar. Null records identify negative time corrections.
-        type Panel<'a> = (&'a str, [Option<f64>; 3]);
-        type Case<'a> = (f64, f64, f64, f64, Panel<'a>, Panel<'a>);
-        let cases: Vec<Case<'_>> =
-            serde_json::from_str(include_str!("../tests/sabr_prepared.json")).unwrap();
-        assert_eq!(cases.len(), 1944);
-        let mut checked = 0;
-        for (alpha, beta, nu, rho, k, shifted_k) in cases {
-            for (forward, (strike, quotes), shift, black) in [
-                (0.02, k, None, VolQuoteType::BlackLognormal),
-                (
-                    -0.01,
-                    shifted_k,
-                    Some(0.03),
-                    VolQuoteType::ShiftedBlackLognormal,
-                ),
-            ] {
-                let strike: f64 = strike.parse().expect("decimal strike");
-                let parameters = match shift {
-                    Some(d) => SabrParameters::new_with_shift(alpha, beta, nu, rho, d),
-                    None => SabrParameters::new(alpha, beta, nu, rho),
-                }
-                .unwrap();
-                let convention = if beta == 0.0 {
-                    VolQuoteType::Normal
-                } else {
-                    black
-                };
-                for (t, expected) in [0.01, 1.0, 10.0].into_iter().zip(quotes) {
-                    let direct = parameters.implied_vol(forward, strike, t, convention);
-                    let prepared =
-                        PreparedSabrStrike::new(&parameters, forward, strike, t, convention)
-                            .expect("valid coordinates")
-                            .evaluate(&parameters);
-                    assert_eq!(
-                        direct
-                            .as_ref()
-                            .map(|x| x.to_bits())
-                            .map_err(ToString::to_string),
-                        prepared
-                            .as_ref()
-                            .map(|x| x.to_bits())
-                            .map_err(ToString::to_string)
-                    );
-                    match expected {
-                        Some(quote) => {
-                            let actual = direct.expect("positive Hagan quote");
-                            assert!(
-                                (actual - quote).abs() <= 1e-18 + 1e-8 * quote,
-                                "params={parameters:?} strike={strike} t={t} quote={quote} actual={actual}"
-                            );
-                        }
-                        None => {
-                            let err = direct.expect_err("negative time correction");
-                            assert!(
-                                matches!(err,Error::Validation(ref message)
-                                if message.contains("invalid volatility")
-                                || message.contains("invalid result")
-                                || message.contains("nonpositive volatility")),
-                                "{err}"
-                            );
-                        }
-                    }
-                    checked += 1;
-                }
-            }
-        }
-        assert_eq!(checked, 11664);
+// The ratio may be below the smallest subnormal or above f64::MAX; the
+// resulting log, if large, is bounded by the binary64 input exponents.
+fn scaled_ln_1p(value: Scale) -> Result<Scale> {
+    if value.exponent() < -54 {
+        Ok(value)
+    } else if value.exponent() > 1024 {
+        Ok(scaled(scaled_ln(value)))
+    } else {
+        Ok(scaled(value.to_f64()?.ln_1p()))
     }
 }
 
+fn power(base: Scale, exponent: f64) -> Scale {
+    let base_exp = f64::from(base.exponent());
+    let whole = (base_exp * exponent).floor();
+    let fraction = base_exp.mul_add(exponent, -whole);
+    Scale::normalize(
+        base.significand().powf(exponent) * fraction.exp2(),
+        whole as i32,
+    )
+}
+
+fn inverse_cev_power(level: Scale, beta: f64) -> Scale {
+    if beta < 0.5 {
+        // Keep the supplied beta when 1 - beta rounds to one.
+        power(level, beta).div_scaled(level)
+    } else {
+        power(level, beta - 1.0)
+    }
+}
+
+fn exponential_difference(u: f64) -> f64 {
+    if u == 0.0 { 1.0 } else { -(-u).exp_m1() / u }
+}
+
 #[derive(Clone, Debug)]
-pub(super) struct PreparedLognormal {
-    f: f64,
-    k: f64,
-    effective_f: f64,
-    t: f64,
+pub(super) struct PreparedSabrStrike {
     beta: f64,
-    beta_is_one: bool,
-    f_mid_beta: f64,
-    f_mid_power: f64,
-    log_moneyness: f64,
-    correction_term: f64,
-    atm: bool,
-    atm_f_beta: f64,
-}
-
-impl PreparedLognormal {
-    fn new(parameters: &SabrParameters, f: f64, k: f64, t: f64) -> Self {
-        let (effective_f, effective_k) = parameters.effective_rates(f, k);
-        let beta = parameters.beta;
-        let beta_is_one = beta.to_bits() == 1.0_f64.to_bits();
-        let relative_diff =
-            (effective_f - effective_k).abs() / effective_f.abs().max(effective_k.abs());
-        if relative_diff < 1e-8 {
-            let atm_f_beta = effective_f.powf(1.0 - beta);
-            return Self {
-                f,
-                k,
-                effective_f,
-                t,
-                beta,
-                beta_is_one,
-                f_mid_beta: 0.0,
-                f_mid_power: 0.0,
-                log_moneyness: 0.0,
-                correction_term: 0.0,
-                atm: true,
-                atm_f_beta,
-            };
-        }
-        let f_mid = (effective_f * effective_k).sqrt();
-        let (f_mid_beta, f_mid_power) = if beta_is_one {
-            (1.0, 1.0)
-        } else {
-            (f_mid.powf(1.0 - beta), f_mid.powf(2.0 * (1.0 - beta)))
-        };
-        let log_moneyness = (effective_f / effective_k).ln();
-        let correction_term = 1.0
-            + (1.0 - beta).powi(2) / 24.0 * log_moneyness.powi(2)
-            + (1.0 - beta).powi(4) / 1920.0 * log_moneyness.powi(4);
-        Self {
-            f,
-            k,
-            effective_f,
-            t,
-            beta,
-            beta_is_one,
-            f_mid_beta,
-            f_mid_power,
-            log_moneyness,
-            correction_term,
-            atm: false,
-            atm_f_beta: 0.0,
-        }
-    }
-
-    fn evaluate(&self, parameters: &SabrParameters) -> Result<f64> {
-        let Self {
-            f,
-            k,
-            effective_f,
-            t,
-            beta,
-            beta_is_one,
-            f_mid_beta,
-            f_mid_power,
-            log_moneyness,
-            correction_term,
-            atm,
-            atm_f_beta,
-        } = *self;
-        let alpha = parameters.alpha;
-        let nu = parameters.nu;
-        let rho = parameters.rho;
-        if atm {
-            return parameters.atm_lognormal(effective_f, t, beta, atm_f_beta);
-        }
-        // Obloj (2008) correction: use geometric-mean-based z for the z/χ(z)
-        // ratio: z = (ν/α) * f_mid^{1-β} * ln(F/K).
-        let z_corrected = if beta_is_one {
-            (nu / alpha) * log_moneyness
-        } else {
-            (nu / alpha) * f_mid_beta * log_moneyness
-        };
-
-        let x = chi(z_corrected, parameters.rho)?;
-
-        let factor1 = alpha / (f_mid_beta * correction_term);
-
-        let factor2 = parameters.z_over_chi(z_corrected, x)?;
-
-        let time_correction = (1.0 - beta).powi(2) / 24.0 * alpha.powi(2) / f_mid_power
-            + 0.25 * rho * beta * nu * alpha / f_mid_beta
-            + (2.0 - 3.0 * rho.powi(2)) / 24.0 * nu.powi(2);
-
-        let factor3 = 1.0 + t * time_correction;
-
-        let volatility = factor1 * factor2 * factor3;
-
-        if volatility <= 0.0 || !volatility.is_finite() {
-            return Err(Error::Validation(format!(
-                "SABR produced invalid volatility={:.6} for forward={:.6}, strike={:.6}, T={:.4}. \
-                 Check parameter values.",
-                volatility, f, k, t
-            )));
-        }
-
-        Ok(volatility)
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(super) enum PreparedSabrStrike {
-    Normal {
-        forward: f64,
-        strike: f64,
-        time: f64,
-    },
-    Lognormal(PreparedLognormal),
+    shift: Option<f64>,
+    distance: Scale,
+    leading_per_alpha: Scale,
+    time_alpha_per_alpha: Scale,
+    sqrt_time: Scale,
+    alpha_coefficient: Scale,
 }
 
 impl PreparedSabrStrike {
@@ -929,178 +242,327 @@ impl PreparedSabrStrike {
         time: f64,
         quote_type: VolQuoteType,
     ) -> Result<Self> {
-        parameters.validate_inputs(forward, strike, time)?;
-        Ok(if quote_type == VolQuoteType::Normal {
-            Self::Normal {
-                forward,
-                strike,
-                time,
-            }
-        } else {
-            Self::Lognormal(PreparedLognormal::new(parameters, forward, strike, time))
+        let normal = parameters.quote_convention(quote_type)? == VolatilityConvention::Normal;
+        let levels = parameters.checked_levels(forward, strike, time, normal)?;
+        let beta = parameters.beta;
+        let sqrt_time = scaled(time.sqrt());
+        let delta = scaled(forward).add_scaled(scaled(-strike));
+        let (distance, leading_per_alpha, time_alpha_per_alpha, alpha_coefficient) =
+            if let Some((x, y)) = levels {
+                let d = 1.0 - beta;
+                let maximum = scaled(x.max(y));
+                let minimum = scaled(x.min(y));
+                let ell = scaled_ln_1p(delta.abs().div_scaled(minimum))?;
+                let ell_value = ell.to_f64()?;
+                let d_ell = (-beta).mul_add(ell_value, ell_value);
+                let e_d = scaled(exponential_difference(d_ell));
+                let signed_log = if delta.significand() < 0.0 {
+                    ell.neg_scaled()
+                } else {
+                    ell
+                };
+                let inverse_max = inverse_cev_power(maximum, beta);
+                let distance = match beta {
+                    0.0 => delta,
+                    1.0 => signed_log,
+                    _ => signed_log.mul_scaled(e_d).div_scaled(inverse_max),
+                };
+                let leading = if normal {
+                    power(maximum, beta)
+                        .mul_scaled(scaled(exponential_difference(ell_value)))
+                        .div_scaled(e_d)
+                } else {
+                    inverse_max.div_scaled(e_d)
+                };
+                let midpoint = maximum.mul_scaled(minimum).sqrt()?;
+                let time_alpha = inverse_cev_power(midpoint, beta).mul_scaled(sqrt_time);
+                let coefficient = if normal {
+                    scaled(-beta).mul_scaled(scaled(2.0 - beta))
+                } else {
+                    scaled(d).mul_scaled(scaled(d))
+                };
+                (distance, leading, time_alpha, coefficient)
+            } else {
+                (delta, scaled(1.0), scaled(0.0), scaled(0.0))
+            };
+        Ok(Self {
+            beta,
+            shift: parameters.shift,
+            distance,
+            leading_per_alpha,
+            time_alpha_per_alpha,
+            sqrt_time,
+            alpha_coefficient,
         })
     }
 
+    fn check_parameters(&self, parameters: &SabrParameters) -> Result<()> {
+        parameters.validate()?;
+        if (self.beta - parameters.beta).abs() > 0.0 || self.shift != parameters.shift {
+            return Err(Error::Validation(
+                "SABR prepared strike requires its original beta and displacement".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn evaluate(&self, parameters: &SabrParameters) -> Result<f64> {
-        match self {
-            Self::Lognormal(prepared) => prepared.evaluate(parameters),
-            Self::Normal {
-                forward,
-                strike,
-                time,
-            } => parameters.implied_vol_normal(*forward, *strike, *time),
+        self.check_parameters(parameters)?;
+        self.factors(parameters.alpha, parameters.nu, parameters.rho)?
+            .quote()
+    }
+
+    pub(super) fn leading_alpha(&self, sigma: f64) -> Result<f64> {
+        scaled(sigma)
+            .div_scaled(self.leading_per_alpha)
+            .checked_value()
+    }
+
+    fn factors(&self, alpha: f64, nu: f64, rho: f64) -> Result<QuoteFactors> {
+        let alpha = scaled(alpha);
+        let nu = scaled(nu);
+        let z = self.distance.mul_scaled(nu).div_scaled(alpha);
+        let skew = Skew::new(z, rho)?;
+        let a = self.time_alpha_per_alpha.mul_scaled(alpha);
+        let n = self.sqrt_time.mul_scaled(nu);
+        let beta6 = scaled(6.0).mul_scaled(scaled(self.beta));
+        let cross = beta6.mul_scaled(scaled(rho));
+        // Resolve 2 − 3ρ² without first losing the low bits of ρ².
+        let rho_squared = rho * rho;
+        let nu_coefficient = scaled((-3.0_f64).mul_add(
+            rho.mul_add(rho, -rho_squared),
+            (-3.0_f64).mul_add(rho_squared, 2.0),
+        ));
+        let products = [
+            (a, a, self.alpha_coefficient),
+            (a, n, cross),
+            (n, n, nu_coefficient),
+        ];
+        let mut max_exponent = scaled(24.0).exponent();
+        let mut has_negative = false;
+        let terms =
+            std::iter::once(scaled(24.0)).chain(products.into_iter().flat_map(|(a, b, c)| {
+                if a.is_zero() || b.is_zero() || c.is_zero() {
+                    return [scaled(0.0); 4];
+                }
+                let [rounded, error] = a.mul_exact(b);
+                let [hi, lo] = c.mul_exact(rounded);
+                let [error_hi, error_lo] = c.mul_exact(error);
+                max_exponent = max_exponent.max(hi.exponent());
+                has_negative |= hi.significand() < 0.0;
+                [hi, lo, error_hi, error_lo]
+            }));
+        let numerator = scaled_float_sum(terms)?;
+        // Compensating products cannot recover the rounding of sqrt(T), powers,
+        // or coefficients. Refuse residuals inside that cancellation band.
+        if numerator.significand() <= 0.0
+            || (has_negative && numerator.at_exponent(max_exponent) <= 8.0 * f64::EPSILON)
+        {
+            return Err(Error::Internal(
+                "SABR time correction is nonpositive or unresolved".into(),
+            ));
         }
+        Ok(QuoteFactors {
+            leading: alpha.mul_scaled(self.leading_per_alpha),
+            skew,
+            correction: numerator.div_scaled(scaled(24.0)),
+            a,
+            n,
+            beta6,
+            cross,
+            nu_coefficient,
+        })
     }
-}
 
-// Partials of the existing piecewise chi approximation, in z/rho order.
-// The fitting transform confines rho to [-0.99, 0.99], away from the
-// separate degenerate-rho limits of the public expansion.
-fn chi_partials(z: f64, rho: f64) -> Result<(f64, f64)> {
-    if !z.is_finite() || !rho.is_finite() || rho.abs() > 0.99 {
-        return Err(Error::Validation(
-            "SABR derivative outside fitting domain".into(),
-        ));
-    }
-    let z2 = z * z;
-    let z3 = z2 * z;
-    let z4 = z2 * z2;
-    let c2 = rho / 2.0;
-    let c3 = (3.0 * rho * rho - 1.0) / 6.0;
-    let c4 = rho * (5.0 * rho * rho - 3.0) / 8.0;
-    let series = z + c2 * z2 + c3 * z3 + c4 * z4;
-    let series_z = 1.0 + 2.0 * c2 * z + 3.0 * c3 * z2 + 4.0 * c4 * z3;
-    let series_rho = 0.5 * z2 + rho * z3 + (15.0 * rho * rho - 3.0) / 8.0 * z4;
-    if z.abs() < 1e-5 {
-        return Ok((series_z, series_rho));
-    }
-    let root = (1.0 - 2.0 * rho * z + z2).sqrt();
-    if z < -1.0 {
-        let d_rho = 1.0 / (1.0 + rho) - (1.0 - z / root) / (root - z + rho);
-        return Ok((1.0 / root, d_rho));
-    }
-    let numerator = root + z - rho;
-    let exact = (numerator / (1.0 - rho)).ln();
-    let exact_z = 1.0 / root;
-    let exact_rho = (-z / root - 1.0) / numerator + 1.0 / (1.0 - rho);
-    if z.abs() > 1e-3 {
-        return Ok((exact_z, exact_rho));
-    }
-    let t = (z.abs() - 1e-5) / (1e-3 - 1e-5);
-    let blend = t * t * (3.0 - 2.0 * t);
-    let blend_z = 6.0 * t * (1.0 - t) * z.signum() / (1e-3 - 1e-5);
-    Ok((
-        (1.0 - blend) * series_z + blend * exact_z + blend_z * (exact - series),
-        (1.0 - blend) * series_rho + blend * exact_rho,
-    ))
-}
-
-fn ratio_partials(z: f64, rho: f64, normal: bool) -> Result<(f64, f64, f64)> {
-    let cutoff = if normal { 1e-6 } else { 1e-5 };
-    if z.abs() < cutoff {
-        let a = (2.0 - 3.0 * rho * rho) / 12.0;
-        let b = if normal {
-            0.0
-        } else {
-            rho * (5.0 - 6.0 * rho * rho) / 24.0
-        };
-        return Ok((
-            1.0 - 0.5 * rho * z + a * z * z + b * z * z * z,
-            -0.5 * rho + 2.0 * a * z + 3.0 * b * z * z,
-            -0.5 * z - 0.5 * rho * z * z
-                + if normal {
-                    0.0
-                } else {
-                    (5.0 - 18.0 * rho * rho) / 24.0 * z * z * z
-                },
-        ));
-    }
-    let value = chi(z, rho)?;
-    let (dz, drho) = chi_partials(z, rho)?;
-    Ok((
-        z / value,
-        (value - z * dz) / (value * value),
-        -z * drho / (value * value),
-    ))
-}
-
-impl PreparedSabrStrike {
-    // Physical partials in alpha, nu, rho order; beta and strike state are fixed.
+    // Physical partials in alpha, nu, rho order; the quote geometry is fixed.
     pub(super) fn gradient(&self, parameters: &SabrParameters) -> Result<[f64; 3]> {
-        self.evaluate(parameters)?;
-        let alpha = parameters.alpha;
-        let nu = parameters.nu;
-        let rho = parameters.rho;
-        let gradient = match self {
-            Self::Normal {
-                forward,
-                strike,
-                time,
-            } => {
-                let m = forward - strike;
-                let z = nu / alpha * m;
-                let (ratio, rz, rr) = ratio_partials(z, rho, true)?;
-                let correction = 1.0 + (2.0 - 3.0 * rho * rho) * nu * nu * time / 24.0;
-                [
-                    ratio * correction - alpha * rz * z / alpha * correction,
-                    alpha * rz * m / alpha * correction
-                        + alpha * ratio * (2.0 - 3.0 * rho * rho) * nu * time / 12.0,
-                    alpha * rr * correction - alpha * ratio * rho * nu * nu * time / 4.0,
-                ]
-            }
-            Self::Lognormal(p) => {
-                let (denominator, a, b, ratio, rz, rr, z, z_nu) = if p.atm {
-                    let f_beta = p.atm_f_beta;
-                    (
-                        f_beta,
-                        (1.0 - p.beta).powi(2) / 24.0 / (f_beta * f_beta),
-                        0.25 * p.beta / f_beta,
-                        1.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    )
-                } else {
-                    let z = if p.beta_is_one {
-                        (nu / alpha) * p.log_moneyness
-                    } else {
-                        (nu / alpha) * p.f_mid_beta * p.log_moneyness
-                    };
-                    let (ratio, rz, rr) = ratio_partials(z, rho, false)?;
-                    (
-                        p.f_mid_beta * p.correction_term,
-                        (1.0 - p.beta).powi(2) / 24.0 / p.f_mid_power,
-                        0.25 * p.beta / p.f_mid_beta,
-                        ratio,
-                        rz,
-                        rr,
-                        z,
-                        if p.beta_is_one {
-                            p.log_moneyness / alpha
-                        } else {
-                            p.f_mid_beta * p.log_moneyness / alpha
-                        },
-                    )
-                };
-                let c = (2.0 - 3.0 * rho * rho) / 24.0;
-                let correction =
-                    1.0 + p.t * (a * alpha * alpha + b * rho * nu * alpha + c * nu * nu);
-                let factor = alpha / denominator;
-                [
-                    ratio * correction / denominator - factor * rz * z / alpha * correction
-                        + factor * ratio * p.t * (2.0 * a * alpha + b * rho * nu),
-                    factor * rz * z_nu * correction
-                        + factor * ratio * p.t * (b * rho * alpha + 2.0 * c * nu),
-                    factor * rr * correction
-                        + factor * ratio * p.t * (b * nu * alpha - rho * nu * nu / 4.0),
-                ]
-            }
-        };
-        if gradient.iter().all(|v| v.is_finite()) {
-            Ok(gradient)
-        } else {
-            Err(Error::Validation("SABR derivative is non-finite".into()))
+        self.check_parameters(parameters)?;
+        let q = self.factors(parameters.alpha, parameters.nu, parameters.rho)?;
+        q.quote()?;
+        let skew = q.skew;
+        let leading_times_skew = q.leading.mul_scaled(skew.ratio);
+        let correction_alpha = scaled_float_sum([
+            scaled(2.0)
+                .mul_scaled(self.alpha_coefficient)
+                .mul_scaled(q.a),
+            q.cross.mul_scaled(q.n),
+        ])?
+        .mul_scaled(self.time_alpha_per_alpha);
+        let correction_nu = scaled_float_sum([
+            q.cross.mul_scaled(q.a),
+            scaled(2.0).mul_scaled(q.nu_coefficient).mul_scaled(q.n),
+        ])?
+        .mul_scaled(self.sqrt_time);
+        let correction_rho = scaled_float_sum([
+            q.beta6.mul_scaled(q.a).mul_scaled(q.n),
+            scaled(-6.0)
+                .mul_scaled(scaled(parameters.rho))
+                .mul_scaled(q.n)
+                .mul_scaled(q.n),
+        ])?;
+        let base_partials = [
+            // R - z R_z = R²/S, also when wingtips make the two terms nearly equal.
+            self.leading_per_alpha
+                .mul_scaled(skew.ratio.mul_scaled(skew.ratio).mul_scaled(skew.chi_z())),
+            self.leading_per_alpha
+                .mul_scaled(self.distance)
+                .mul_scaled(skew.ratio_z(parameters.rho)?),
+            q.leading.mul_scaled(skew.ratio_rho()),
+        ];
+        let corrections = [correction_alpha, correction_nu, correction_rho];
+        let mut output = [0.0; 3];
+        for ((out, base), derivative) in output.iter_mut().zip(base_partials).zip(corrections) {
+            *out = scaled_float_sum([
+                base.mul_scaled(q.correction),
+                leading_times_skew
+                    .mul_scaled(derivative)
+                    .div_scaled(scaled(24.0)),
+            ])?
+            .checked_value()?;
         }
+        Ok(output)
     }
+}
+
+struct QuoteFactors {
+    leading: Scale,
+    correction: Scale,
+    skew: Skew,
+    a: Scale,
+    n: Scale,
+    beta6: Scale,
+    cross: Scale,
+    nu_coefficient: Scale,
+}
+
+impl QuoteFactors {
+    fn quote(&self) -> Result<f64> {
+        self.leading
+            .mul_scaled(self.skew.ratio)
+            .mul_scaled(self.correction)
+            .checked_value()
+            .map_err(|error| {
+                Error::Internal(format!("SABR quote is outside binary64 range: {error}"))
+            })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Skew {
+    z: Scale,
+    root: Scale,
+    width: Scale,
+    u: Scale,
+    chi: Scale,
+    ratio: Scale,
+}
+
+impl Skew {
+    fn new(z: Scale, rho: f64) -> Result<Self> {
+        let s2 = (1.0 - rho) * (1.0 + rho);
+        let transverse = scaled(s2.sqrt());
+        let centered = z.add_scaled(scaled(-rho));
+        let exponent = centered.exponent().max(transverse.exponent());
+        let root = Scale::normalize(
+            centered
+                .at_exponent(exponent)
+                .hypot(transverse.at_exponent(exponent)),
+            exponent,
+        );
+        let b = if let Ok(z) = z.to_f64() {
+            scaled((-rho).mul_add(z, 1.0))
+        } else {
+            scaled(1.0).add_scaled(scaled(-rho).mul_scaled(z))
+        };
+        let width = if b.significand() < 0.0 {
+            scaled(s2)
+                .mul_scaled(z)
+                .mul_scaled(z)
+                .div_scaled(root.add_scaled(b.neg_scaled()))
+        } else {
+            root.add_scaled(b)
+        };
+        let twice_h = scaled(2.0).mul_scaled(width).sqrt()?;
+        let u = z.div_scaled(twice_h);
+        let (chi, ratio) = if z.is_zero() {
+            (scaled(0.0), scaled(1.0))
+        } else if u.exponent() < -26 {
+            // The relative correction to asinhc is below binary64 precision.
+            let h = twice_h.mul_scaled(scaled(0.5));
+            (u.mul_scaled(scaled(2.0)), h)
+        } else {
+            let chi = if u.exponent() > 500 {
+                // asinh(u) - sign(u) * ln(2|u|) is below binary64 precision.
+                2.0 * (scaled_ln(u.abs()) + std::f64::consts::LN_2).copysign(u.significand())
+            } else {
+                2.0 * u.to_f64()?.asinh()
+            };
+            let chi = scaled(chi);
+            (chi, z.div_scaled(chi))
+        };
+        Ok(Self {
+            z,
+            root,
+            width,
+            u,
+            chi,
+            ratio,
+        })
+    }
+
+    fn ratio_z(self, rho: f64) -> Result<Scale> {
+        if self.z.is_zero() {
+            return Ok(scaled(-0.5).mul_scaled(scaled(rho)));
+        }
+        if self.z.exponent() < -6 {
+            // Differentiate h/asinhc(u) in the small argument region to avoid
+            // subtracting almost equal terms in (1 - R/S)/chi.
+            let root = self.root.to_f64()?;
+            let h = (0.5 * self.width.to_f64()?).sqrt();
+            let u = self.u.to_f64()?;
+            let u2 = u * u;
+            let c = h / self.ratio.to_f64()?;
+            let asinhc_derivative = self.u.mul_scaled(scaled(
+                -1.0 / 3.0 + u2 * (3.0 / 10.0 + u2 * (-15.0 / 56.0 + u2 * (35.0 / 144.0))),
+            ));
+            let dh = self
+                .z
+                .add_scaled(scaled(-rho).mul_scaled(scaled(1.0 + root)))
+                .div_scaled(scaled(4.0 * h * root));
+            let du = (0.5 - u * dh.to_f64()?) / h;
+            return Ok(dh
+                .add_scaled(asinhc_derivative.mul_scaled(scaled(-h * du / c)))
+                .div_scaled(scaled(c)));
+        }
+        Ok(scaled(1.0)
+            .add_scaled(self.ratio.mul_scaled(self.chi_z()).neg_scaled())
+            .div_scaled(self.chi))
+    }
+
+    fn chi_z(self) -> Scale {
+        scaled(1.0).div_scaled(self.root)
+    }
+
+    fn chi_rho(self) -> Scale {
+        self.z
+            .mul_scaled(self.z)
+            .div_scaled(self.root.mul_scaled(self.width))
+    }
+
+    fn ratio_rho(self) -> Scale {
+        if self.z.is_zero() {
+            return scaled(0.0);
+        }
+        self.ratio
+            .mul_scaled(self.chi_rho())
+            .div_scaled(self.chi)
+            .neg_scaled()
+    }
+}
+
+#[cfg(test)]
+pub(super) fn skew_values(z: f64, rho: f64) -> Result<(f64, f64)> {
+    SabrParameters::normal(1.0, 1.0, rho)?;
+    let skew = Skew::new(scaled(z), rho)?;
+    Ok((skew.chi.to_f64()?, skew.ratio.to_f64()?))
 }

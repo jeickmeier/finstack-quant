@@ -2692,7 +2692,9 @@ def lookback_option_price(
     ------
     ValueError
         If ``market`` has an unknown or missing key or a wrongly typed value, ``strike_type`` is not ``"fixed"`` or
-        ``"floating"``, or the formula produces a non-finite price.
+        ``"floating"``, the supplied maximum is below spot or minimum is above
+        spot (also at expiry or zero volatility), or the formula produces a
+        non-finite price.
 
     Examples
     --------

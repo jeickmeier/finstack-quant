@@ -5,7 +5,10 @@
 **Validation status:** Test/reference evidence inspected or located, not executed; no accuracy certification.
 **Audit date:** 2026-11-05.
 
-The scope is all **71 assigned Rust source files** under `finstack-quant/valuations/fixed-income/src/bond/`: 59 carry algorithms, economically material defaults, validation or dispatch; six contain only support/reexports; six are test-only files. [The exact file ledger](coverage.json) maps every file once to the 20 records below. Runtime code following test-only wrappers/declarations in hazard, tree-pricer and LSMC files is included. Inline tests are evidence within their owning production files, not separate file-count entries.
+The [coverage ledger](coverage.json) records **72 Rust source files** under
+`finstack-quant/valuations/fixed-income/src/bond/`: 59 algorithm-bearing,
+six support and seven test-only. Inline tests are evidence within their
+owning production files, not separate file-count entries.
 
 The owning records identify accepted decisions, current source behavior and qualification work. Core day counts and root solvers, cashflow projection and accrual kernels, generic factor trees and shared risk bump mechanics are owned by their corresponding scopes. This slice records their bond-specific selection, adapters, clocks, supported domains and interactions. [ADR 0028](0028-callable-bond-model-selection.md) summarizes the accepted model-selection contract.
 

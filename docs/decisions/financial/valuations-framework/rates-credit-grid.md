@@ -199,7 +199,9 @@ Calibration target validation checks positivity, not independently monotonic sur
 
 A date-aligned irregular lattice, analytic discount-survival integration, or finer grids are alternatives, not implementations selected by this adapter.
 
-- [rates_credit.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/rates_credit.rs): date-grid targets and FRP weight; inline tests provide implementation/invariant evidence.
+- [rates_credit.rs](../../../../finstack-quant/valuations/fixed-income/src/rates_credit.rs):
+  date-grid targets use local integrated hazard, including after cumulative
+  survival underflow. Inline tests cover dated target and recovery invariants.
 - [floating_reset_descriptors.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing/floating_reset_descriptors.rs): node coupon construction and grid failure.
 - [pricing_overrides.rs](../../../../finstack-quant/valuations/core/src/instruments/pricing_overrides.rs): rates-credit configuration and incompatible-input checks.
 - [Duffie–Singleton](../../../REFERENCES.md#duffie-singleton-1999) and [Hull–White numerical procedures](../../../REFERENCES.md#hull-white-1994-numerical-procedures) provide general model context; they do not validate this adapter's interpolation or zero-parameter defaults.

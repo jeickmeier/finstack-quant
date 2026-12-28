@@ -422,7 +422,7 @@
         "VALUATIONS-BONDS-03"
       ],
       "reason": "Straight-only hazard domain plus production daily conditional FRP integration after interleaved cfg(test) wrappers.",
-      "sha256": "9e3324ef241c74668afd974cbc223d1c6c977f4393c7367bc3254a73171db539"
+      "sha256": "067ea1426ecd3bddaefe2c037bcac9893e52ae83b9933d42c841aee3a9ff5227"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/calibration.rs",
@@ -440,7 +440,7 @@
         "VALUATIONS-BONDS-08"
       ],
       "reason": "Estimator streams, GBM/bridge default, PIK/toggle state, recovery, coupon timing, DF interpolation and loss/spread statistics.",
-      "sha256": "9ebc3bcb58f8d15728f08ec22b2823c06e2ae0ca45a338571ffbe904da25513f"
+      "sha256": "fa2d65af54ffd375083c46af1f54be4701c81703385d3e6d67ee2441e0b4e66e"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/mod.rs",
@@ -450,7 +450,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Module visibility and Merton engine/result/calibration reexports; no runtime engine selection.",
-      "sha256": "018fdb0a8b06cb0a6a157d5d7c5b6ef27f31ff92da5a26cab3055de945986005"
+      "sha256": "935005fc099c6b7f96a68d792d01424fd0a1e18a32e0c254c4d074de6126667f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/pricer.rs",
@@ -471,7 +471,7 @@
         "VALUATIONS-BONDS-09"
       ],
       "reason": "Test-only fixtures/assertions for simulation branches, configuration, seeded samples, toggle/PIK, statistics and standard error.",
-      "sha256": "8614f529144a5d6e61614d35a0ed20c92218006576be62de2d2d51813070a473"
+      "sha256": "861eb53f59f561f88e9f9bd556bbdff723220f07e7857a6033baa9dcb70ad2e2"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/merton_mc/types.rs",
@@ -625,6 +625,17 @@
       "sha256": "90d3a5754e9eebabb8bc6247c5b4d44be1d5cd07e693668bb0d5de9c0a44a391"
     },
     {
+      "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/tests.rs",
+      "classification": "test",
+      "records": [
+        "VALUATIONS-BONDS-04",
+        "VALUATIONS-BONDS-05",
+        "VALUATIONS-BONDS-06"
+      ],
+      "reason": "Rates-credit recovery and final redemption/coupon checks using fixed local integrated-hazard targets.",
+      "sha256": "a5d1e8918a462dc38760bdab04b59b3148f71e0bdb4bf6bcebb86b587b069c43"
+    },
+    {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/config.rs",
       "classification": "algorithm",
       "records": [
@@ -694,7 +705,7 @@
         "VALUATIONS-BONDS-07"
       ],
       "reason": "Test-only event timing, accrual/PIK, conditional-forward, policy recovery, stage independence, checkpoint and estimator fixtures.",
-      "sha256": "71402a2c3c48dff77fdd1cecccf31150d962e05ced39dab5d75fc49435e630fd"
+      "sha256": "44a24cb7dbf8f379a4c0021a3394d71c9dacfe95a90505f4949bb0c41231787f"
     },
     {
       "path": "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs",

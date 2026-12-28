@@ -304,16 +304,16 @@ mod tests {
         let mut ctx = make_context(bond.clone(), as_of);
         // Contaminate base_value to guard against reading ctx.base_value instead of the prepared baseline.
         ctx.set_base_value(Money::from((17_i64, Currency::USD)));
-        // Independent NumPy jump-to-default CRR calculation, 200 steps,
+        // Independent NumPy jump-to-default CRR calculation, daily nodes,
         // ACT/365F coupons and zero recovery. Survival uses the exact
         // area under each triangular 1 bp bump, flat before the first knot.
         let expected = [
-            ("3m", -0.041_705_772_781),
-            ("6m", -0.041_074_386_698),
-            ("1y", -0.079_899_956_320),
-            ("2y", -0.102_441_766_937),
-            ("3y", -0.140_156_431_478),
-            ("5y", -0.058_250_116_835),
+            ("3m", -0.041_698_881_751),
+            ("6m", -0.041_067_489_844),
+            ("1y", -0.079_886_142_424),
+            ("2y", -0.102_423_305_824),
+            ("3y", -0.140_129_433_113),
+            ("5y", -0.058_238_438_745),
             ("7y", 0.0),
             ("10y", 0.0),
             ("15y", 0.0),
@@ -329,7 +329,7 @@ mod tests {
             let actual = ctx.computed.get(&bucket_key).expect("CS01 bucket");
             assert!((actual - val).abs() < 1e-9, "{label} {actual}");
         }
-        assert!((total + 0.463_528_431_049).abs() < 1e-9, "{total}");
+        assert!((total + 0.463_443_691_701).abs() < 1e-9, "{total}");
     }
 
     #[test]
@@ -340,6 +340,6 @@ mod tests {
             .calculate(&mut ctx)
             .expect("parallel CS01");
         // Same independent lattice with 1 bp on every interval.
-        assert!((parallel + 0.463_427_556_225).abs() < 1e-9, "{parallel}");
+        assert!((parallel + 0.463_342_782_446).abs() < 1e-9, "{parallel}");
     }
 }

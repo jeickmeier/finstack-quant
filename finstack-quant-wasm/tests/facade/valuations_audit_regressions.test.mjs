@@ -558,7 +558,7 @@ test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot',
     exercise_style: 'bermudan',
     exercise_dates: ['2025-07-02'],
     discrete_dividends: [['2025-07-01', 3]],
-    instrument_pricing_overrides: { model_config: { tree_steps: 201 } },
+    instrument_pricing_overrides: { model_config: { tree_steps: 201, tree_node_budget: 67161 } },
   });
   fixture.market.curves[0].knot_points = [
     [0, 1],
@@ -575,9 +575,7 @@ test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot',
     );
   assert.ok(Math.abs(Number(price().value.amount) - 6.846724486800689) < 1e-9);
   spec.instrument_pricing_overrides.model_config.tree_node_budget = 67160;
-  assert.throws(price, /distinct contractual dates collapse/);
-  spec.instrument_pricing_overrides.model_config.tree_node_budget = 20502;
-  assert.throws(price, /node evaluations/);
+  assert.throws(price, /requires 365 steps.+exceeding 67160 node evaluations/);
 });
 
 test('a one-day rough Heston premium must resolve the frequency tail', () => {

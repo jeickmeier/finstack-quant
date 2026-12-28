@@ -219,7 +219,7 @@ fn test_time_mapping_with_quarterly_coupons() {
 }
 
 #[test]
-fn test_narrow_conversion_window_with_few_steps() {
+fn test_narrow_conversion_window_refines_a_coarse_step_request() {
     use finstack_quant_valuations_fixed_income::ConversionPolicy;
 
     let window_start = Date::from_calendar_date(2027, Month::June, 1).unwrap();
@@ -232,13 +232,12 @@ fn test_narrow_conversion_window_with_few_steps() {
 
     let market = create_market_context();
 
-    // With few steps, window might map to single step
     let price =
         price_convertible_bond(&with_tree_steps(&bond, 10), &market, dates::base_date()).unwrap();
 
-    // Independent 10-step CRR grid with conversion restricted to step 5.
+    // Independent daily CRR: all 31 calendar nodes in the window are eligible.
     assert!(
-        (price.amount() - 1589.9769548078045).abs() < 1e-8,
+        (price.amount() - 1589.6842865781657).abs() < 1e-8,
         "{price:?}"
     );
 }

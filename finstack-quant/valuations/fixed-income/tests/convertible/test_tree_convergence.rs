@@ -111,30 +111,27 @@ fn create_test_market(base_date: Date) -> MarketContext {
 }
 
 #[test]
-fn test_tree_convergence_binomial() {
+fn dated_coupons_preserve_the_minimum_aligned_resolution() {
     let bond = create_test_convertible();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = create_test_market(as_of);
 
-    // Offline NumPy 2.5.5 CRR with QuantLib 1.44.1 ACT/365F coupons,
-    // flat 5%, calendar-rounded grid and zero-mean exercise correction.
-    // Under records 02/17 the three weekend coupons vest at accrual end
-    // (steps 600, 699, 899 at N=1000), discounted to Following payment.
-    // USD 1e-7 covers floating-point rollback.
-    // The standard tree has 200 steps. Check it without setting a grid.
+    // Independent NumPy CRR with flat 5%, dated ACT/365F coupons and
+    // zero-mean exercise correction. Coupons vest at accrual end and
+    // retain Following payment dates. USD 1e-7 covers rollback roundoff.
+    // The default requests 200 steps, which aligns to 1,826 daily nodes.
     let default_price = price_convertible_bond(&bond, &market, as_of)
         .expect("standard tree")
         .amount();
     assert!(
-        (default_price - 1_252.711_577_976_473).abs() < 1e-7,
+        (default_price - 1_252.668_223_267_179_7).abs() < 1e-7,
         "{default_price}"
     );
     for (steps, reference) in [
-        (100, 1_252.774_434_097_501),
-        (200, 1_252.711_577_976_473),
-        (400, 1_252.682_276_809_39),
-        (500, 1_252.678_326_838_941),
-        (1000, 1_252.672_913_571_298_3),
+        (100, 1_252.668_223_267_179_7),
+        (1_826, 1_252.668_223_267_179_7),
+        (1_827, 1_252.665_747_156_991),
+        (3_652, 1_252.665_747_156_991),
     ] {
         let actual = price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
             .expect("tree price")
@@ -146,60 +143,22 @@ fn test_tree_convergence_binomial() {
     }
 }
 
-/// The lattice error shrinks as the grid refines, and the price settles.
-///
-/// Every quantity is a production tree price; the test only compares the
-/// distances between them.
 #[test]
-fn test_tree_refinement_error_decreases_and_price_stabilizes() {
-    let bond = create_test_convertible();
+fn zero_coupon_without_dividends_converges_to_the_european_limit() {
+    let mut bond = create_test_convertible();
+    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+    bond.div_yield_id = None;
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let market = create_test_market(as_of);
-    let price = |steps| {
-        price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
+
+    // Early conversion has no benefit with no dividends and positive rates.
+    // Independent Black-Scholes call plus discounted redemption at 5%,
+    // T=1826/365, spot and strike 100, vol 25%, scaled by ten shares.
+    let limit = 1_103.840_779_582_712;
+    for (steps, max_error) in [(100, 0.1), (200, 0.05), (400, 0.025), (1000, 0.01)] {
+        let price = price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
             .expect("tree price")
-            .amount()
-    };
-    let (price_100, price_500, price_1000) = (price(100), price(500), price(1000));
-
-    let error_100_500 = (price_500 - price_100).abs();
-    let error_500_1000 = (price_1000 - price_500).abs();
-    assert!(
-        error_500_1000 < error_100_500,
-        "refinement error should decrease: err(100->500)={error_100_500}, err(500->1000)={error_500_1000}"
-    );
-    // Asymptotic stability: the last refinement moves the price by under 0.1%.
-    assert!(
-        error_500_1000 < 0.001 * price_1000,
-        "price should stabilize at N=1000: change={error_500_1000}, price={price_1000}"
-    );
-}
-
-/// A binomial lattice converges at first order: halving the step size roughly
-/// halves the distance to a finer reference price.
-#[test]
-fn test_convergence_rate_order_one() {
-    let bond = create_test_convertible();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let market = create_test_market(as_of);
-    let price = |steps| {
-        price_convertible_bond(&with_tree_steps(&bond, steps), &market, as_of)
-            .expect("tree price")
-            .amount()
-    };
-    let (price_100, price_200, price_400) = (price(100), price(200), price(400));
-
-    // The 400-step price is the reference for the two coarser grids.
-    let error_100 = (price_100 - price_400).abs();
-    let error_200 = (price_200 - price_400).abs();
-    assert!(
-        error_200 > 1e-6,
-        "the 200-step error must be resolvable for the ratio to mean anything: {error_200}"
-    );
-    // O(1/N) gives a ratio of 3 against a 400-step reference (and 2 against
-    // the limit); the band 1.2 to 6 rejects both stagnation and a wrong order.
-    assert!(
-        error_100 > 1.2 * error_200 && error_100 < 6.0 * error_200,
-        "convergence ratio should be near 2 to 3 for O(1/N): err(100)={error_100}, err(200)={error_200}"
-    );
+            .amount();
+        assert!((price - limit).abs() < max_error, "{steps}: {price}");
+    }
 }

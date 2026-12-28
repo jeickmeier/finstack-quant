@@ -344,15 +344,15 @@ fn sabr_explicit_shift_fits_negative_rate_smile() {
     use finstack_quant_core::market_data::surfaces::VolQuoteType;
     use finstack_quant_models::volatility::sabr::SabrCalibrator;
 
-    // QuantLib 1.43 shiftedSabrVolatility, alpha .05, beta .5, nu .4, rho -.1, shift .02.
+    // Decimal exact CEV with midpoint correction, alpha .05, beta .5, nu .4, rho -.1, shift .02.
     let forward = -0.005;
     let strikes = vec![-0.015, -0.01, -0.005, 0.0, 0.005];
     let vols = [
-        0.6064799816638742,
-        0.47404520251815163,
-        0.41348538240512156,
-        0.38446331290832125,
-        0.3714855009047479,
+        0.6077599246003149,
+        0.4740883658981478,
+        0.4134853824051215,
+        0.3844683330485394,
+        0.37155554205605185,
     ];
     let fitted = SabrCalibrator::new()
         .with_shift(Some(0.02))

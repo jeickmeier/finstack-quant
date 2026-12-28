@@ -134,9 +134,11 @@ test('SabrCalibrator surface: withTolerance, withShift, calibrate, params', () =
   const strikes = [0.01, 0.02, 0.03, 0.04, 0.05];
   const t = 1.0;
   const beta = 0.5;
-  const base = new wasm.SabrParameters(0.05, beta, 0.4, -0.1);
-  const smile = new wasm.SabrSmile(base, forward, t, 'black_lognormal');
-  const vols = smile.generateSmile(strikes);
+  // Independent Decimal exact-CEV and Hagan midpoint quotes.
+  const vols = [
+    0.4614530053883254, 0.34327784642103026, 0.29230032075016055, 0.2741699599844549,
+    0.2718095630099318,
+  ];
 
   // Calibration uses normalized residuals and verifies the final quote fit.
   const calibrator = new wasm.SabrCalibrator().withTolerance(1e-6);
@@ -159,9 +161,10 @@ test('withShift preserves the market displacement for negative rates', () => {
   const strikes = [-0.015, -0.01, -0.005, 0.0, 0.005];
   const t = 1.0;
   const beta = 0.5;
-  const shifted = new wasm.SabrParameters(0.05, beta, 0.4, -0.1, 0.02);
-  const smile = new wasm.SabrSmile(shifted, forward, t, 'shifted_black_lognormal');
-  const vols = smile.generateSmile(strikes);
+  const vols = [
+    0.6077599246003149, 0.4740883658981478, 0.4134853824051215, 0.3844683330485394,
+    0.37155554205605185,
+  ];
 
   const fitted = new wasm.SabrCalibrator()
     .withShift(0.02)

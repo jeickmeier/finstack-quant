@@ -233,24 +233,34 @@ The [binomial option valuator](../../../../finstack-quant/models/src/trees/binom
 
 ### Algorithm, controls and conventions
 
-Map each dividend time to round(N·t/T), clamped to [1,N]. Reserve PV is ΣD exp(−(r−q)t) using original times, and X0=S0−PV must be positive finite. Construct CRR or LR using X0 (LR remains strike centered), then evolve X with the same r−q carry and input volatility. At a node add reserves whose mapped dividend steps are later for ex-dividend spot, or later/equal for cum-dividend spot. Reserve discount time uses max(original time−node time,0).
+The raw tree accepts dividend and Bermudan times only when they equal
+represented node coordinates. Dated equity pricing converts live dates on
+its contractual clock to exact node indices at the least uniform step count
+at or above the request, or fails before constructing an over-budget grid.
+The model component starts at spot less the escrowed dividend reserve,
+which must leave a positive finite value. At each node, reconstruct ex-
+and cum-dividend spot from the remaining reserve.
 
-At maturity pay intrinsic on the ex-dividend spot. At eligible interior nodes return max(discounted continuation, intrinsic(ex spot), intrinsic(cum spot)). American selects steps 0..N−1. Bermudan requires each exercise time to land exactly on a lattice node and rejects off-lattice times; it does not round, insert exact dates or add substeps. `price_european` has no cash-dividend argument.
+At maturity pay intrinsic on the ex-dividend spot. On eligible earlier nodes
+compare discounted continuation with ex- and cum-dividend exercise.
+American exercise compares at steps `0..N-1`; Bermudan exercise compares
+only at its supplied nodes. `price_european` has no cash-dividend argument.
 
 ### Limitations and alternatives
 
-Exercise immediately before and after mapped cash events is represented by a maximum on one node; actual cash times still enter the reserve. The approximation combines original dividend times in reserves with mapped times in exercise and applies volatility to the escrow component. Invalid dividend times/amounts and a reserve exhausting spot return errors. There is no spot floor fallback. An event-aligned non-recombining tree or jump-interpolated PDE would be alternative implementations, not enabled variants. Date validation inside the external core mapper belongs to that owning slice; callers should not infer the exact-date contract of the Hull–White tree.
+The model applies volatility to the escrowed component. Exact alignment
+does not remove that modeling approximation. Invalid event coordinates
+or a reserve exhausting spot return errors. A non-recombining stock tree
+or jump-interpolated PDE are alternatives, not enabled variants.
 
 ### Evidence
 
 Inline `cash_dividend_tree_preserves_continuous_carry_in_deterministic_limit` checks the zero-volatility carry identity; `vanishing_cash_dividend_converges_to_continuous_yield_price` checks the small-cash limit; `cash_dividend_at_maturity_is_ex_dividend_at_expiry` checks expiry ordering. `test_bermudan_between_european_and_american` is an inequality check, not an independent American benchmark. [Hull textbook](../../../REFERENCES.md#hull-options-futures) is general background; it does not independently validate this specific escrow/exercise convention.
 
-The equity early-exercise path first runs the European adjusted-spot
-check, then refetches raw spot and suppresses q when future cash is
-present. Both equity and commodity Bermudan preparation can discard
-failed date conversions. Equity theta shifts numerical times and floors
-rolled spot after subtracting cash. Equity Dividend01 currently changes
-cash inputs and suppresses continuous yield in its repricer.
+The dated equity tree passes prepared dividend and exercise nodes directly
+to rollback. A failed clock conversion rejects the grid. Its date-only
+Bermudan rights use ex-dividend spot; American exercise can compare on
+both sides of an interior distribution.
 [Equity market inputs](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/inputs.rs),
 [equity tree and theta](../../../../finstack-quant/valuations/equity/src/equity_option/pricing/black.rs),
 [equity dividend risk](../../../../finstack-quant/valuations/equity/src/equity_option/metrics/dividend_risk.rs),

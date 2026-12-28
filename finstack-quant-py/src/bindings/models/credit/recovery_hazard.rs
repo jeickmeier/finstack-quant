@@ -166,15 +166,16 @@ impl PyEndogenousHazardSpec {
 
     #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.hazard_at_leverage")]
     #[pyo3(text_signature = "($self, leverage)")]
-    fn hazard_at_leverage(&self, leverage: f64) -> f64 {
-        self.inner.hazard_at_leverage(leverage)
+    fn hazard_at_leverage(&self, leverage: f64) -> PyResult<f64> {
+        self.inner.hazard_at_leverage(leverage).map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.credit._recovery_hazard", "EndogenousHazardSpec.hazard_after_pik_accrual")]
     #[pyo3(text_signature = "($self, accreted_notional, asset_value)")]
-    fn hazard_after_pik_accrual(&self, accreted_notional: f64, asset_value: f64) -> f64 {
+    fn hazard_after_pik_accrual(&self, accreted_notional: f64, asset_value: f64) -> PyResult<f64> {
         self.inner
             .hazard_after_pik_accrual(accreted_notional, asset_value)
+            .map_err(core_to_py)
     }
 }
 

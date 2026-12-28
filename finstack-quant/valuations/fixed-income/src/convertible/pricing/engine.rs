@@ -93,9 +93,9 @@ impl ConvertibleModel {
         end: Date,
     ) -> Result<f64> {
         Ok(match self {
-            Self::DefaultableEquity => conditional_survival(hazard, start, end)?,
+            Self::DefaultableEquity => (-interval_hazard(hazard, start, end)?).exp(),
             Self::TsiveriotisFernandes => {
-                conditional_survival(hazard, start, end)?.powf(1.0 - recovery_rate)
+                (-(1.0 - recovery_rate) * interval_hazard(hazard, start, end)?).exp()
             }
             Self::FlatSpread {
                 spread,
@@ -197,35 +197,22 @@ pub(super) fn mandatory_variable_value(face: f64, lower: f64, upper: f64, spot: 
     }
 }
 
-/// Survival from `start` to `end` conditional on survival to `start`,
-/// `S(end) / S(start)`; `1.0` without a hazard curve.
+/// Integrated hazard from `start` to `end`, or zero without a hazard curve.
 ///
 /// # Errors
 ///
-/// Returns a validation error when `S(start)` is not positive, or when the
-/// curve cannot evaluate either date.
-pub(super) fn conditional_survival(
-    hazard: Option<&HazardCurve>,
-    start: Date,
-    end: Date,
-) -> Result<f64> {
-    let Some(curve) = hazard else {
-        return Ok(1.0);
-    };
-    let sp = curve.survival_at_dates(&[start, end])?;
-    if sp[0] <= 0.0 {
-        return Err(Error::Validation(
-            "convertible requires positive survival".into(),
-        ));
-    }
-    Ok(sp[1] / sp[0])
+/// Propagates errors when the curve cannot evaluate the interval.
+pub(super) fn interval_hazard(hazard: Option<&HazardCurve>, start: Date, end: Date) -> Result<f64> {
+    hazard.map_or(Ok(0.0), |curve| {
+        curve.integrated_hazard_between_dates(start, end)
+    })
 }
 
-/// Default lattice step count when
+/// Default minimum lattice step count when
 /// `instrument_pricing_overrides.model_config.tree_steps` is unset.
 pub const DEFAULT_CONVERTIBLE_TREE_STEPS: usize = 200;
 
-/// Lattice step count for `bond`: `model_config.tree_steps`, else
+/// Minimum lattice step count for `bond`: `model_config.tree_steps`, else
 /// [`DEFAULT_CONVERTIBLE_TREE_STEPS`].
 fn tree_steps(bond: &ConvertibleBond) -> Result<usize> {
     let steps = bond
@@ -726,7 +713,7 @@ fn price_convertible_bond_with_inputs(
     };
     let (pv_amount, _) = CreditTreeEngine {
         valuator: &valuator,
-        steps,
+        steps: valuator.rf_step_dfs.len(),
         time_to_maturity: inputs.time_to_maturity,
         model,
     }
@@ -755,11 +742,11 @@ fn price_convertible_bond_with_inputs(
 ///   After exercise only recorded delivery claims and earned unpaid coupons
 ///   remain; settled claims return zero.
 ///
-/// The Cox-Ross-Rubinstein binomial lattice step count is
+/// The minimum Cox-Ross-Rubinstein binomial lattice step count is
 /// `bond.instrument_pricing_overrides.model_config.tree_steps` (default
-/// [`DEFAULT_CONVERTIBLE_TREE_STEPS`]). If a coupon would vest on the same
-/// step as an earlier exercise expiry it moves to the next step. Pricing
-/// returns a validation error if that would put it beyond the terminal step.
+/// [`DEFAULT_CONVERTIBLE_TREE_STEPS`]). The grid places live contractual
+/// dates exactly on an ACT/365F step. Pricing returns a validation error
+/// if the least such grid would exceed `tree_node_budget` (default 10 million).
 pub fn price_convertible_bond(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -837,7 +824,7 @@ pub(crate) fn price_bond_floor(
         ConvertibleBondValuator::new(bond, &inputs, steps, as_of, market_context, model)?;
     CreditTreeEngine {
         valuator: &valuator,
-        steps,
+        steps: valuator.rf_step_dfs.len(),
         time_to_maturity: inputs.time_to_maturity,
         model,
     }
@@ -875,8 +862,8 @@ pub(crate) fn price_bond_floor(
 ///   required market-data identifiers.
 /// * `market` - Market context supplying baseline curves, equity spot,
 ///   volatility, and credit data for full repricing. Every bumped valuation
-///   uses the same binomial lattice with `model_config.tree_steps` steps
-///   (default [`DEFAULT_CONVERTIBLE_TREE_STEPS`]).
+///   uses the same exact-alignment policy and minimum step target
+///   `model_config.tree_steps` (default [`DEFAULT_CONVERTIBLE_TREE_STEPS`]).
 /// * `bumps` - Finite-difference bump sizes: relative equity-spot bump for
 ///   delta and gamma, absolute volatility bump for vega and parallel
 ///   risk-free rate bump in bp for rho. Each must be finite and positive;

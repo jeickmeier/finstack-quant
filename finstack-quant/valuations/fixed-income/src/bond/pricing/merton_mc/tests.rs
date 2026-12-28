@@ -963,6 +963,32 @@ fn hazard_toggle_elects_cash_or_pik_from_mapped_intensity() {
 }
 
 #[test]
+fn hazard_toggle_uses_uncapped_intensity_and_propagates_unrepresentable_maps() {
+    let rule = ToggleExerciseModel::threshold(
+        CreditStateVariable::HazardRate,
+        1e7,
+        ThresholdDirection::Above,
+    )
+    .expect("hazard threshold");
+    let config = solvent_toggle_config(rule);
+    let high = EndogenousHazardSpec::tabular(vec![0.0], vec![1e8]).expect("constant intensity");
+    let result = price_solvent_toggle(&config.clone().endogenous_hazard(high), 2);
+    assert_eq!(result.average_pik_fraction, 1.0);
+
+    let overflowing = EndogenousHazardSpec::exponential(0.03, 0.01, 1e6).expect("map");
+    let config = config.endogenous_hazard(overflowing);
+    let run = MertonMcRun {
+        capture: None,
+        num_paths: 2,
+        seed: 42,
+        antithetic: true,
+    };
+    let err = MertonMcEngine::price(100.0, 0.04, 1.0, 1, &config, &run, 0.0)
+        .expect_err("unrepresentable hazard must reject the evaluation");
+    assert!(err.to_string().contains("scaled exponential"));
+}
+
+#[test]
 fn toggle_uses_the_same_distinct_rates_for_election_payment_and_benchmark() {
     let rule = ToggleExerciseModel::equity_comparison(
         finstack_quant_models::credit::EquityComparisonParams {

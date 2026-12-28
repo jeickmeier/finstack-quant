@@ -2,7 +2,10 @@
 
 The original audit covered **128 assigned Rust files**: 126 under `finstack-quant/valuations/core/src` and both production sources of `finstack-quant/valuations/macros/src`, including runtime definitions following inline test modules and embedded convention/default data consumed by those files. It classified **91 algorithm-bearing, 36 support and one test-only file** across 20 detailed records. Support files include actual re-exports, plain result/quote containers and diagnostic plumbing; defaults, economically material validators and dispatch policies are classified as algorithms.
 
-The [current ledger](coverage.json) covers **131 files: 94 algorithm-bearing, 36 support and one test-only**. It includes the [registry snapshot generator](../../../../finstack-quant/valuations/src/bin/gen_registry_snapshot.rs), classified as support on 2026-11-08. The 2026-12-27 convertible review covers the [model keys](../../../../finstack-quant/valuations/core/src/pricer/keys.rs) here and assigns the [conversion contract](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs) to [other fixed income](../valuations-other-fixed-income/README.md), not the framework.
+The [current ledger](coverage.json) covers **133 files: 95 algorithm-bearing,
+37 support and one test-only**. It includes the shared dated lattice
+geometry and its model controls. The [conversion contract](../../../../finstack-quant/valuations/fixed-income/src/convertible/spec.rs)
+belongs to [other fixed income](../valuations-other-fixed-income/README.md).
 
 Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. All **21 detailed records are accepted**; record 21 was added on 2026-12-21, after the audit. Evidence is recorded per file, including isolated Rust compiler probes for record 20. Product runtime suites, calibration runs and external accuracy benchmarks remain separate qualification work.
 

@@ -240,6 +240,20 @@ def test_nearest_correlation_rejects_bad_diagonal() -> None:
 # B3 — SABR
 
 
+def test_sabr_exact_cev_wings_and_exception_kinds() -> None:
+    # Independent 100-digit Decimal exact CEV distance and midpoint time term.
+    model = SabrParameters(0.03, 0.5, 0.65, -0.25)
+    assert model.implied_vol(0.015, 0.001, 4.0, "normal") == pytest.approx(0.005034101000346911, rel=5e-14)
+    assert model.implied_vol(0.015, 0.001, 4.0, "black_lognormal") == pytest.approx(1.0093553626405432, rel=5e-14)
+    displaced = SabrParameters(0.25, 1.0, 4503599627370496.0, 0.0, shift=18014398509481984.0)
+    smile = SabrSmile(displaced, 1.0, 4.930380657631324e-32, "shifted_black_lognormal")
+    assert smile.implied_vol(2.0) == pytest.approx(0.30728551129968007, rel=5e-14)
+    with pytest.raises(ValueError, match="displacement"):
+        displaced.implied_vol(1.0, 2.0, 1.0, "black_lognormal")
+    with pytest.raises(RuntimeError, match="time correction"):
+        SabrParameters(2.0, 1.0, 0.0, 0.0).implied_vol(0.02, 0.02, 6.0, "normal")
+
+
 def test_sabr_equity_default_and_model_implied_vol() -> None:
     p = SabrParameters.equity_default()
     assert p.alpha == pytest.approx(0.20)
@@ -282,7 +296,8 @@ def test_sabr_unshifted_positive_rates_fit() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1)
     smile = SabrSmile(params, 0.03, 1.0, "black_lognormal")
     strikes = [0.01, 0.02, 0.03, 0.04, 0.05]
-    vols = [0.4600305752816058, 0.34322583410514607, 0.2923003207501606, 0.27416115607363284, 0.2717124961833538]
+    # Independent Decimal exact-CEV and Hagan midpoint quotes.
+    vols = [0.4614530053883254, 0.34327784642103026, 0.29230032075016055, 0.2741699599844549, 0.2718095630099318]
     assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = SabrCalibrator().calibrate(0.03, strikes, vols, 1.0, 0.5, "black_lognormal").parameters
     assert fitted.shift is None
@@ -294,7 +309,7 @@ def test_sabr_negative_rates_preserve_quote_shift() -> None:
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
     smile = SabrSmile(params, forward, 1.0, "shifted_black_lognormal")
-    vols = [0.6064799816638742, 0.47404520251815163, 0.41348538240512156, 0.38446331290832125, 0.3714855009047479]
+    vols = [0.6077599246003149, 0.4740883658981478, 0.4134853824051215, 0.3844683330485394, 0.37155554205605185]
     assert smile.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     fitted = (
         SabrCalibrator()
@@ -313,7 +328,7 @@ def test_sabr_fixed_shift_and_atm_pinning() -> None:
     params = SabrParameters(0.05, 0.5, 0.4, -0.1, shift=0.03)
     forward = -0.005
     strikes = [-0.015, -0.01, -0.005, 0.0, 0.005]
-    vols = [0.3898846160343886, 0.34669299569341155, 0.3202102946001266, 0.3051053209337498, 0.29754007377254765]
+    vols = [0.38999472443218186, 0.34669910802499043, 0.3202102946001266, 0.305106094280603, 0.2975557119489309]
     authored = SabrSmile(params, forward, 1.0, "shifted_black_lognormal")
     assert authored.generate_smile(strikes) == pytest.approx(vols, abs=1e-13)
     calibrator = SabrCalibrator().with_shift(0.03).with_atm_pinning(True)
@@ -509,6 +524,23 @@ def test_seasoned_lookback_matches_extremum_payoff(strike_type: str, is_call: bo
     assert price == pytest.approx(expected, abs=1e-8, rel=0)
 
 
+def test_lookback_rejects_inconsistent_inclusive_extremum() -> None:
+    with pytest.raises(ValueError, match=r"maximum .* must be at least current spot"):
+        lookback_option_price(
+            {
+                "spot": 100.0,
+                "strike": 100.0,
+                "rate": 0.05,
+                "dividend_yield": 0.02,
+                "volatility": 0.2,
+                "time_to_expiry": 0.0,
+                "option_type": "call",
+            },
+            99.0,
+            "fixed",
+        )
+
+
 def test_quanto_option_price_call_positive() -> None:
     p = quanto_option_price(
         {
@@ -551,7 +583,7 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     params = SabrParameters(0.02, 0.5, 0.4, -0.3)
     forward, expiry = 0.03, 2.0
     strikes = [0.02, 0.025, 0.03, 0.035, 0.04]
-    quotes = [0.17141227430837952, 0.1392394669610007, 0.1177656380947416, 0.1095957167294865, 0.11185805002773835]
+    quotes = [0.17149520525529774, 0.13924620708615837, 0.11776563809474161, 0.10959626938874582, 0.11187419041115026]
     assert SabrSmile(params, forward, expiry, "black_lognormal").generate_smile(strikes) == pytest.approx(
         quotes, abs=1e-13
     )

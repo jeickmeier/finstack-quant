@@ -2,7 +2,10 @@
 
 Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The exact assigned scope is **36 Rust files** under `finstack-quant/models/src`: 28 algorithm-bearing files, 6 support files, 2 test-only files and 0 generated files. All assigned runtime implementations were inspected, including defaults, validation, numerical helpers and dispatch. The [coverage ledger](coverage.json) assigns each source exactly once. Source test bodies were inspected selectively for the evidence below; lengthy test-only fixtures were classified separately. Root/module/schema registration files add no independent pricing method. The schema catalogue is hand-written support, not generated code.
+The [coverage ledger](coverage.json) covers **37 Rust files** under
+`finstack-quant/models/src`: 28 algorithm-bearing files, 7 support files and
+2 test-only files. It includes the rates-credit target contract, checked
+calibration and marginal replay.
 
 There are **17 methodology records**. [MODELS-NUMERICAL-001](equity-binomial-construction.md#accepted-decision-for-checked-crr-and-leisenreimer-lattices)
 was accepted on 2026-11-11 for checked CRR and Leisen–Reimer

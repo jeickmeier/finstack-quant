@@ -395,7 +395,7 @@
                   "type": "number"
                 },
                 "mean_recovery": {
-                  "description": "Mean recovery rate at default.",
+                  "description": "Barrier mean recovery on the model's debt basis, independent of\nthe recovery of a priced obligation.",
                   "format": "double",
                   "type": "number"
                 }
@@ -1583,7 +1583,7 @@
     },
     "EndogenousHazardSpec": {
       "additionalProperties": false,
-      "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, enabling a feedback loop where PIK accrual increases the\nnotional (and hence leverage), which drives the hazard rate higher.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated.",
+      "description": "Specification for endogenous (leverage-dependent) hazard rate.\n\nModels the relationship between a firm's leverage and its instantaneous\nhazard rate, allowing PIK accretion to change the hazard through the\nupdated debt balance.\nDeserialization validates the parameters and rejects incomplete or\ninconsistent tabular calibrations before they can be evaluated.",
       "properties": {
         "base_hazard_rate": {
           "description": "Base (reference) hazard rate `lambda_0`.",

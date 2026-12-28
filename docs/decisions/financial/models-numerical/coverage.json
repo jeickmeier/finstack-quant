@@ -390,19 +390,19 @@
         "MODELS-NUMERICAL-008",
         "MODELS-NUMERICAL-009"
       ],
-      "reason": "Conditional marginal targets and validation, normal/floored drift calibration including numerical fallbacks, variance-loss and correlation feasibility calculations.",
-      "sha256": "8b5d82632c4d51bee03719f945cd1e92a25a516939c45832af85aff889048e34"
+      "reason": "Bounded local discount and hazard fits, local and cumulative replay before publication, variance-loss and correlation feasibility.",
+      "sha256": "2f1aa3e03dd43458e15e63a01de7a20ce5e839a162c1ae92826b40d542643b50"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/mod.rs",
-      "classification": "algorithm",
+      "classification": "support",
       "records": [
         "MODELS-NUMERICAL-008",
         "MODELS-NUMERICAL-009",
         "MODELS-NUMERICAL-010"
       ],
-      "reason": "Conditional-target/config economic defaults, kappa cap, affine factor-row evaluation, node-coupon domain, floor/variance/correlation diagnostics and cache band policy.",
-      "sha256": "89b08000b2445cc8e5f0e50f329af640ad1f390d8447b0f9455578eb68c83ad3"
+      "reason": "Module convention documentation, internal component declarations, and public re-exports.",
+      "sha256": "9925a70779bf19ccde8d0a229c7908af1b933fb8aaf4a6e94c8d9a27bb6f9e5b"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/pricing.rs",
@@ -423,7 +423,7 @@
         "MODELS-NUMERICAL-010"
       ],
       "reason": "Philox stream/resumption/antithetics, Frechet Bernoulli coupling, effective node discount/survival/default terms and conditional rate-marginal unit-claim rollback.",
-      "sha256": "4a467492e326ddceab27f83ebfd353623f9d6ea3542dc77bbe09e9bd1034d279"
+      "sha256": "f94249aec6ec2be8f4e2736d43d138c954ef5c971582d66e83fe325a1f5f5bef"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/tests.rs",
@@ -434,7 +434,18 @@
         "MODELS-NUMERICAL-010"
       ],
       "reason": "Test-only conditional-curve fixtures and calibration, floor/variance, Frechet, sampled-path and coupon-folding assertions; no production algorithm.",
-      "sha256": "4b497f421b1a9efb5d3365deba1c45094b29e80655289de0c951a78a6620c41e"
+      "sha256": "65de7b19384fd7687adacb3ab002b9890fdb510a9d725efa9537e63c648073e7"
+    },
+    {
+      "path": "finstack-quant/models/src/trees/two_factor_rates_credit/tree.rs",
+      "classification": "algorithm",
+      "records": [
+        "MODELS-NUMERICAL-008",
+        "MODELS-NUMERICAL-009",
+        "MODELS-NUMERICAL-010"
+      ],
+      "reason": "Local integrated-hazard target contract, fitted row representation, and marginal fit and transition diagnostics.",
+      "sha256": "d6e3514c216e2ac411e101dcee4d18388c8d226d1b177c49c5a55455176895e4"
     },
     {
       "path": "finstack-quant/models/src/types.rs",

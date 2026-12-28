@@ -3,6 +3,7 @@
 use super::tree::{NodeTerms, held_node_terms, usual_band};
 use crate::monte_carlo::rng::philox::PhiloxRng;
 use crate::monte_carlo::traits::RandomStream;
+use finstack_quant_core::math::elementary::exp;
 use finstack_quant_core::{Error, Result};
 
 use super::*;
@@ -204,7 +205,7 @@ impl RatesCreditTree {
             level: rate,
             up_prob,
             decay_to_next: if step < self.config.steps {
-                (-rate * dt).exp()
+                exp(-rate * dt)
             } else {
                 1.0
             },
@@ -395,7 +396,7 @@ impl RatesCreditTree {
             for (i, slot) in next[..=k].iter_mut().enumerate() {
                 let r = row.value_unchecked(i);
                 let p_up = Self::up_prob_from_scale(r, self.rate_ref, rate_scale);
-                let df = (-r * dt).exp();
+                let df = exp(-r * dt);
                 *slot = df * (p_up * values[i + 1] + (1.0 - p_up) * values[i]);
             }
             std::mem::swap(&mut values, &mut next);

@@ -1,14 +1,154 @@
 //! SABR model, smile, parameter, and calibration support.
 //!
-//! Fixed quote panels below use independent Decimal(65) Hagan equations
-//! 2.17a/b, 2.18 and B.70a with geometric-mean z. Algebraic observations
-//! allow double rounding. Calibration tests use explicit per-quote budgets.
+//! Fixed quote panels use independent 80–100-digit Decimal evaluation of
+//! MODELS-ANALYTIC-13 (see scripts/golden/academic/sabr_smile_reference.py).
+//! Calibration tests use explicit per-quote budgets.
 //! ATM-delta strikes use the independent NormalDist inverse CDF.
 #![allow(clippy::expect_used, clippy::panic)]
 
 use super::calibration::calibrator::solve_alpha_for_atm;
 use super::*;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
+
+#[test]
+fn sabr_exact_cev_wings_and_limits() {
+    use VolQuoteType::{BlackLognormal as Black, Normal, ShiftedBlackLognormal as Shifted};
+    let model = SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap();
+    let displaced = SabrParameters::new_with_shift(0.03, 0.5, 0.65, -0.25, 0.02).unwrap();
+    let small_beta = SabrParameters::new(0.03, 0.00005, 0.65, -0.25).unwrap();
+    let collision =
+        SabrParameters::shifted_lognormal(0.25, 4503599627370496.0, 0.0, 18014398509481984.0)
+            .unwrap();
+    let tiny_alpha = SabrParameters::new(4e-17, 0.5, 0.0, 0.0).unwrap();
+    let extreme_rho = SabrParameters::normal(1.0, 0.5, 0.9999999999999999).unwrap();
+    let huge_z = SabrParameters::normal(8.900295434028806e-308, 128.0, 0.0).unwrap();
+    let large_time_factor =
+        SabrParameters::lognormal(8.900295434028806e-308, 6.668014432879854e240, 0.0).unwrap();
+
+    // The relative budget allows binary64 restoration and transcendental rounding
+    // without favoring the more compact approximations used by the previous law.
+    for (parameters, f, k, t, convention, expected) in [
+        (&model, 0.015, 0.001, 4.0, Normal, 0.005034101000346911),
+        (&model, 0.015, 0.115, 4.0, Normal, 0.022634988169036148),
+        (&model, 0.015, 0.001, 4.0, Black, 1.0093553626405432),
+        (&model, 0.015, 0.115, 4.0, Black, 0.46254409095254057),
+        (
+            &model,
+            0.015,
+            0.001,
+            8.673617379884035e-19,
+            Black,
+            0.9191453535929405,
+        ),
+        (&displaced, -0.005, -0.019, 4.0, Shifted, 1.009355362640543),
+        (&displaced, -0.005, 0.095, 4.0, Shifted, 0.46254409095254057),
+        (&small_beta, 0.015, 0.001, 4.0, Normal, 0.03548904266914726),
+        (
+            &collision,
+            1.0,
+            2.0,
+            4.930380657631324e-32,
+            Shifted,
+            0.30728551129968007,
+        ),
+        (&tiny_alpha, 1e-30, 1e-30, 1.0, Black, 0.04000066666666667),
+        (&extreme_rho, 4.0, 0.0, 1.0, Normal, 0.05287655435356926),
+        (
+            &huge_z,
+            1.0,
+            0.0,
+            6.103515625e-5,
+            Normal,
+            0.19460477853755148,
+        ),
+        (
+            &large_time_factor,
+            1.0,
+            1.0,
+            1.0,
+            Black,
+            3.29773868630806e173,
+        ),
+    ] {
+        let actual = parameters.implied_vol(f, k, t, convention).unwrap();
+        assert!(
+            (actual - expected).abs() <= 5e-14 * expected,
+            "{convention:?}: {actual} vs {expected}"
+        );
+    }
+}
+
+#[test]
+fn sabr_exact_cev_refuses_unresolved_correction_and_range() {
+    use finstack_quant_core::Error;
+    let zero_bracket = SabrParameters::lognormal(2.0, 0.0, 0.0).unwrap();
+    assert!(matches!(
+        zero_bracket.implied_vol_normal(0.02, 0.02, 6.0),
+        Err(Error::Internal(_))
+    ));
+    let underflow = SabrParameters::new(f64::from_bits(1), 0.5, 0.0, 0.0).unwrap();
+    assert!(matches!(
+        underflow.implied_vol_lognormal(1e308, 1e308, 1.0),
+        Err(Error::Internal(_))
+    ));
+    let shifted = SabrParameters::shifted_lognormal(0.25, 0.0, 0.0, f64::MAX).unwrap();
+    assert!(matches!(
+        shifted.implied_vol_lognormal(1.0, 0.0, 1.0),
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(shifted.implied_vol_lognormal(0.0, 0.0, 1.0).unwrap(), 0.25);
+}
+
+#[test]
+fn sabr_exact_cev_prepared_gradients_on_wings_and_at_zero_nu() {
+    let cases = [
+        (
+            SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap(),
+            0.015,
+            0.001,
+            4.0,
+            VolQuoteType::Normal,
+            [
+                0.06486638247026011,
+                0.005619644814586579,
+                -0.00026291344756147137,
+            ],
+        ),
+        (
+            SabrParameters::new(0.03, 0.5, 0.65, -0.25).unwrap(),
+            0.015,
+            0.001,
+            4.0,
+            VolQuoteType::BlackLognormal,
+            [15.48810553280252, 1.1155880226948816, -0.061528645140481696],
+        ),
+        (
+            SabrParameters::new_with_shift(0.05, 0.5, 0.4, -0.1, 0.02).unwrap(),
+            -0.005,
+            -0.015,
+            1.0,
+            VolQuoteType::ShiftedBlackLognormal,
+            [10.136134926909586, 0.2927240303690854, -0.1525921666097889],
+        ),
+        (
+            SabrParameters::new(0.02, 0.5, 0.0, -0.4).unwrap(),
+            0.03,
+            0.001,
+            2.0,
+            VolQuoteType::Normal,
+            [0.1010115682057765, 0.005718174056539578, 0.0],
+        ),
+    ];
+    // Independent 100-digit Decimal differences using 1e-25 parameter increments.
+    for (parameters, f, k, t, convention, expected) in cases {
+        let prepared =
+            super::expansion::PreparedSabrStrike::new(&parameters, f, k, t, convention).unwrap();
+        let actual = prepared.gradient(&parameters).unwrap();
+        for (actual, expected) in actual.into_iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
+        }
+    }
+}
 
 #[test]
 fn requested_quote_type_is_independent_of_sabr_beta() {
@@ -64,18 +204,26 @@ fn sabr_calibration_fits_an_explicit_normal_smile_at_fractional_beta() {
     let expiry = 1.5;
     let strikes = [0.020, 0.028, 0.035, 0.042, 0.052];
     let quote_type = VolQuoteType::Normal;
+    // Independent 100-digit Decimal, alpha=.02, nu=.52, rho=-.24.
     let quotes = [
-        0.004862641019703607,
-        0.004196567896399102,
-        0.0037999704675948758,
-        0.00395989011337249,
-        0.00488708966030677,
+        0.005443975984334511,
+        0.00446991091630066,
+        0.003845834110232814,
+        0.004134714916532077,
+        0.005461585146354541,
     ];
     let fit = SabrCalibrator::new()
         .calibrate(forward, &strikes, &quotes, expiry, beta, quote_type)
         .unwrap();
     assert_eq!(fit.parameters.beta, beta);
     assert!(fit.max_relative_quote_error <= 1e-4);
+    for (strike, expected) in strikes.into_iter().zip(quotes) {
+        let quote = fit
+            .parameters
+            .implied_vol(forward, strike, expiry, quote_type)
+            .unwrap();
+        assert!((quote - expected).abs() <= 1e-4 * expected);
+    }
 }
 
 #[test]
@@ -144,11 +292,11 @@ fn test_sabr_smile_shape() {
 
     let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
     let expected = [
-        0.07611650757980819,
-        0.06139081550675387,
+        0.0761214863628948,
+        0.061391309351633935,
         0.05076461215141455,
-        0.04913671327287963,
-        0.0543096454301113,
+        0.049136841507989686,
+        0.05431153932212202,
     ];
     for (strike, quote) in strikes.into_iter().zip(expected) {
         let actual = model
@@ -271,13 +419,13 @@ fn test_sabr_smile_generator() {
 
     assert_eq!(vols.len(), 7);
     for (vol, quote) in vols.iter().zip([
-        0.05505097388210087,
-        0.048931190070979666,
-        0.04367043538608283,
+        0.05505387903449894,
+        0.048931940128707246,
+        0.04367050749813329,
         0.03996869733044559,
-        0.03866166421572308,
-        0.039672809653933695,
-        0.042034044999004865,
+        0.038661669821277216,
+        0.039673086251749874,
+        0.04203530819576176,
     ]) {
         assert!((vol - quote).abs() < 1e-12);
     }
@@ -293,11 +441,11 @@ fn test_sabr_negative_rates_shifted() {
         .expect("SABR parameters should be valid in test"); // Higher alpha for more reasonable vols
 
     for (strike, quote) in strikes.into_iter().zip([
-        1.8675253478873948,
+        1.8675511148066475,
         1.6698666848091845,
-        1.540287083520509,
-        1.445918954758442,
-        1.3728508113281115,
+        1.5402808780984723,
+        1.4458912913090805,
+        1.3727978532048284,
     ]) {
         let actual = model
             .implied_vol(forward, strike, 1.0, VolQuoteType::ShiftedBlackLognormal)
@@ -312,14 +460,13 @@ fn test_sabr_atm_stability() {
         SabrParameters::new(0.2, 0.5, 0.3, -0.1).expect("SABR parameters should be valid in test");
 
     let forward = 0.025;
-    // All five strikes are in the 1e-8 relative ATM collar.
-    let expected = 1.2893374456209385;
-    for strike in [
-        0.0249999999,
-        0.024999999999,
-        0.025,
-        0.025000000001,
-        0.0250000001,
+    // Decimal exact-CEV pins inside the old 1e-8 relative ATM collar.
+    for (strike, expected) in [
+        (0.0249999999, 1.2893374470075984),
+        (0.024999999999, 1.2893374456348052),
+        (0.025, 1.2893374456209385),
+        (0.025000000001, 1.2893374456070719),
+        (0.0250000001, 1.2893374442342789),
     ] {
         let actual = model
             .implied_vol(forward, strike, 1.0, VolQuoteType::BlackLognormal)
@@ -393,7 +540,7 @@ fn test_sabr_chi_function_stability() {
     // Test small z values
     let small_z_values = vec![1e-8, 1e-6, 1e-4];
     for z in small_z_values {
-        let chi = super::expansion::chi(z, model.rho);
+        let chi = super::expansion::skew_values(z, model.rho).map(|values| values.0);
         assert!(chi.is_ok());
         assert!(chi.expect("Chi should be Some").is_finite());
     }
@@ -401,13 +548,13 @@ fn test_sabr_chi_function_stability() {
     // Test rho ≈ 1 case
     let model_rho_one =
         SabrParameters::new(0.2, 0.5, 0.3, 0.999).expect("SABR parameters should be valid in test");
-    let chi_rho_one = super::expansion::chi(0.1, model_rho_one.rho);
+    let chi_rho_one = super::expansion::skew_values(0.1, model_rho_one.rho);
     assert!(chi_rho_one.is_ok());
 
     // Test rho ≈ -1 case
     let model_rho_minus_one = SabrParameters::new(0.2, 0.5, 0.3, -0.999)
         .expect("SABR parameters should be valid in test");
-    let chi_rho_minus_one = super::expansion::chi(0.1, model_rho_minus_one.rho);
+    let chi_rho_minus_one = super::expansion::skew_values(0.1, model_rho_minus_one.rho);
     assert!(chi_rho_minus_one.is_ok());
 }
 
@@ -422,13 +569,17 @@ fn test_sabr_chi_rho_one_uses_exact_log_limit() {
         (0.7, 1.203972804325936),
         (0.95, 2.995732273553991),
     ] {
-        let actual = super::expansion::chi(z, 1.0).unwrap();
+        let actual = super::expansion::skew_values(z, 1.0 - f64::EPSILON / 2.0)
+            .unwrap()
+            .0;
         assert!((actual - exact).abs() < 1e-12);
     }
     // Continuity with the near-limit generic formula.
     let near = SabrParameters::new(0.2, 0.5, 0.3, 1.0 - 1e-9).expect("valid params");
     let z = 0.4_f64;
-    let chi_near = super::expansion::chi(z, near.rho).expect("chi near rho=1");
+    let chi_near = super::expansion::skew_values(z, near.rho)
+        .expect("chi near rho=1")
+        .0;
     let chi_limit = 0.5108256237659907;
     assert!(
         (chi_near - chi_limit).abs() < 1e-4,
@@ -436,8 +587,8 @@ fn test_sabr_chi_rho_one_uses_exact_log_limit() {
     );
 
     // z ≥ 1 is outside the Hagan expansion's domain at rho=1.
-    assert!(super::expansion::chi(1.0, 1.0).is_err());
-    assert!(super::expansion::chi(1.5, 1.0).is_err());
+    assert!(super::expansion::skew_values(1.0, 1.0).is_err());
+    assert!(super::expansion::skew_values(1.5, 1.0).is_err());
 }
 
 /// The `z/χ(z)` correction (`factor2`) must use the well-defined `z→0` limit
@@ -456,10 +607,9 @@ fn test_sabr_z_over_chi_uses_series_not_fabricated_one() {
     // i.e. it must be measurably different from a fabricated 1.0.
     let z = 1e-6_f64;
     // χ(z) for this z (exact formula) — well above the 1e-14 underflow guard.
-    let chi = super::expansion::chi(z, model.rho).expect("χ(z) should compute for small z");
-    let ratio = model
-        .z_over_chi(z, chi)
-        .expect("z/χ(z) should compute for small z");
+    let ratio = super::expansion::skew_values(z, model.rho)
+        .expect("small z")
+        .1;
 
     let expected = 1.000000175000136;
     assert!(
@@ -472,20 +622,11 @@ fn test_sabr_z_over_chi_uses_series_not_fabricated_one() {
         "z/χ(z) must not fabricate 1.0 for a small but non-zero z (ratio={ratio})"
     );
 
-    // Genuinely-pathological case: χ underflowed while z is not small ⇒ error,
-    // not a fabricated 1.0.
-    let pathological = model.z_over_chi(0.5, 1e-20);
-    assert!(
-        pathological.is_err(),
-        "z/χ(z) must error when χ underflows for a non-small z, got {pathological:?}"
-    );
-
     // Exact-division branch for a normal (non-small) z still works.
     let z_big = 0.3_f64;
-    let chi_big = super::expansion::chi(z_big, model.rho).expect("χ should compute for moderate z");
-    let ratio_big = model
-        .z_over_chi(z_big, chi_big)
-        .expect("z/χ(z) should compute for moderate z");
+    let ratio_big = super::expansion::skew_values(z_big, model.rho)
+        .expect("moderate z")
+        .1;
     assert!(
         (ratio_big - 1.0630418340542125).abs() < 1e-14,
         "z/χ(z) moderate-z branch must be exact division"
@@ -767,7 +908,7 @@ fn test_sabr_validate_inputs_covers_standard_and_shifted_branches() {
     assert!(
         standard_rate_err
             .to_string()
-            .contains("effective rates must be positive")
+            .contains("effective forward must be positive")
     );
 
     let shifted =
@@ -776,14 +917,15 @@ fn test_sabr_validate_inputs_covers_standard_and_shifted_branches() {
 
     let additive =
         SabrParameters::new_with_shift(0.01, 0.0, 0.0, 0.0, f64::MAX).expect("finite shift");
-    assert!(additive.validate_inputs(0.01, f64::MAX, 1.0).is_err());
+    assert!(additive.validate_inputs(0.01, f64::MAX, 1.0).is_ok());
+    assert!(additive.implied_vol_lognormal(0.01, f64::MAX, 1.0).is_err());
     let shifted_rate_err = shifted
         .validate_inputs(-0.03, -0.02, 1.0)
         .expect_err("effective non-positive shifted rates should fail");
     assert!(
         shifted_rate_err
             .to_string()
-            .contains("effective rates must be positive")
+            .contains("effective forward must be positive")
     );
 }
 
@@ -822,9 +964,8 @@ fn test_sabr_implied_volatility_rejects_nonpositive_time_to_expiry() {
 /// asserted the *opposite*, incorrect behavior): the old code short-circuited
 /// `implied_vol` to the ATM vol for *every* strike whenever
 /// `nu.abs() < 1e-14`, fabricating a perfectly flat smile. For β≠1 the SABR/CEV
-/// smile is genuinely non-flat: `factor1 = α/(f_mid^(1-β)·correction)` depends
-/// on the strike through `f_mid`, and the z/χ(z) ratio is a well-defined limit
-/// (→1) as ν→0. Reference: Hagan et al. (2002) eq. 2.17a.
+/// smile is genuinely non-flat: the exact CEV divided difference depends
+/// on strike, and the skew ratio is exactly one at ν=0.
 #[test]
 fn test_sabr_nu_zero_smile_is_non_flat_for_beta_half() {
     // β = 0.5 (rates-standard CEV), ν exactly 0 → pure CEV smile.
@@ -844,9 +985,9 @@ fn test_sabr_nu_zero_smile_is_non_flat_for_beta_half() {
         .expect("OTM vol should compute");
 
     for (actual, expected) in [vol_itm, vol_atm, vol_otm].into_iter().zip([
-        0.02536400788434512,
+        0.025364007884193508,
         0.024000216,
-        0.022922877261846143,
+        0.02292287726180537,
     ]) {
         assert!((actual - expected).abs() < 1e-14);
     }
@@ -954,15 +1095,17 @@ fn test_solve_alpha_for_atm_round_trips_target_vol() {
     let original_alpha = 0.28;
 
     let target_atm = 0.03621079882590126;
-    let solved_alpha = solve_alpha_for_atm(
+    let template = SabrParameters::new(1.0, beta, nu, rho).unwrap();
+    let atm = super::expansion::PreparedSabrStrike::new(
+        &template,
         forward,
-        target_atm,
+        forward,
         time_to_expiry,
-        [beta, nu, rho],
-        1e-12,
         VolQuoteType::BlackLognormal,
     )
-    .expect("alpha solve should succeed");
+    .unwrap();
+    let solved_alpha = solve_alpha_for_atm(&atm, &template, target_atm, nu, rho, 1e-12)
+        .expect("alpha solve should succeed");
 
     let solved =
         SabrParameters::new(solved_alpha, beta, nu, rho).expect("solved params should be valid");
@@ -987,11 +1130,11 @@ fn test_sabr_calibrate_with_atm_pinning_matches_independent_smile() {
     let beta = 0.6;
     let strikes = [80.0, 90.0, 100.0, 110.0, 120.0];
     let market_vols = [
-        0.05716182290308223,
-        0.0443888139171198,
+        0.057169392079165424,
+        0.04438958208967209,
         0.03525127149627706,
-        0.035585361951933764,
-        0.04141821509777054,
+        0.035585683922660524,
+        0.04142154141160883,
     ];
     let prepared_model = SabrCalibrator::new()
         .with_tolerance(1e-10)
@@ -1076,11 +1219,11 @@ fn test_sabr_beta_zero_calibrates_negative_cross_zero_forward() {
 // Nine-month equity smile, alpha 0.25, beta 0.5, nu 0.45, rho -0.3.
 const RECOVERY_STRIKES: [f64; 5] = [85.0, 95.0, 100.0, 105.0, 115.0];
 const RECOVERY_QUOTES: [f64; 5] = [
-    0.04653646613696622,
-    0.031081005885563253,
+    0.04654230498208944,
+    0.03108118679094417,
     0.0252659033203125,
-    0.024840556369668157,
-    0.03300803248467321,
+    0.024840625528232435,
+    0.03301110608044205,
 ];
 
 #[test]
@@ -1301,10 +1444,9 @@ fn test_chi_series_matches_exact_near_crossover() {
         serde_json::from_str(include_str!("../tests/sabr_chi.json")).unwrap();
     assert_eq!(cases.len(), 56);
     for [rho, z, exact, ratio] in cases {
-        let model = SabrParameters::new(0.2, 0.5, 0.3, rho).unwrap();
-        let actual = super::expansion::chi(z, rho).unwrap();
+        let (actual, actual_ratio) = super::expansion::skew_values(z, rho).unwrap();
         assert!((actual - exact).abs() < 1e-10 * z.abs() + 1e-14);
-        assert!((model.z_over_chi(z, actual).unwrap() - ratio).abs() < 1e-10);
+        assert!((actual_ratio - ratio).abs() < 1e-10);
     }
 }
 
@@ -1315,49 +1457,44 @@ fn test_chi_series_matches_exact_near_crossover() {
 #[test]
 fn chi_rho_minus_one_rejects_z_at_or_below_minus_one() {
     assert!(
-        super::expansion::chi(-1.5, -1.0).is_err(),
+        super::expansion::skew_values(-1.5, -1.0).is_err(),
         "z < -1 at rho=-1 must be a domain error"
     );
     assert!(
-        super::expansion::chi(-1.0, -1.0).is_err(),
+        super::expansion::skew_values(-1.0, -1.0).is_err(),
         "z = -1 at rho=-1 must be a domain error"
     );
     // Inside the domain the stable form equals ln(1+z) exactly.
-    let chi = super::expansion::chi(0.5, -1.0).expect("z > -1 should compute");
+    let chi = super::expansion::skew_values(0.5, -1.0 + f64::EPSILON / 2.0)
+        .expect("interior correlation should compute")
+        .0;
     assert!(
         (chi - 0.4054651081081644).abs() < 1e-12,
         "rho=-1 chi(0.5) should be ln(1.5), got {chi}"
     );
 }
 
-/// External golden pin for the fractional-β (β=0.5) lognormal expansion —
-/// the workhorse rates configuration. β=1 and β=0 pins exist elsewhere, but
-/// in both of those the `(1−β)²/24·ln²` / `(1−β)⁴/1920·ln⁴` prefactor
-/// corrections and the α²-leverage time term vanish, so a regression in
-/// those coefficients (or the `(FK)^{(1−β)/2}` geometric-mean prefactor)
-/// would otherwise pass every existing test. Reference values computed with
-/// an independent Python implementation of Hagan et al. (2002) eq. 2.17a
-/// with the Obloj (2008) z-correction:
+/// Fixed Decimal fractional-β Black quotes using the exact CEV distance:
 ///   F=0.03, T=2, α=0.02, β=0.5, ν=0.4, ρ=−0.25.
 #[test]
-fn fractional_beta_smile_matches_independent_hagan_obloj_reference() {
+fn fractional_beta_smile_matches_independent_exact_cev_reference() {
     let model =
         SabrParameters::new(0.02, 0.5, 0.4, -0.25).expect("SABR parameters should be valid");
     let forward = 0.03;
     let expiry = 2.0;
 
     for (strike, expected) in [
-        (0.02, 0.169_247_998_460_346_35),
-        (0.025, 0.138_007_953_434_595_02),
-        (0.035, 0.111_389_034_607_113_54),
-        (0.04, 0.114_609_353_928_979_06),
+        (0.02, 0.1693288890939756),
+        (0.025, 0.1380143353516163),
+        (0.035, 0.1113899470523798),
+        (0.04, 0.1146268469186855),
     ] {
         let vol = model
             .implied_vol(forward, strike, expiry, VolQuoteType::BlackLognormal)
             .expect("smile vol should compute");
         assert!(
             (vol - expected).abs() < 1e-9,
-            "Hagan+Obloj β=0.5 mismatch at K={strike}: got {vol:.12}, want {expected:.12}"
+            "Exact CEV β=0.5 mismatch at K={strike}: got {vol:.12}, want {expected:.12}"
         );
     }
 }
@@ -1452,9 +1589,9 @@ fn sabr_smile_implied_vol_matches_generate_smile() {
     let strikes = [80.0, 100.0, 120.0];
     let grid = smile.generate_smile(&strikes).expect("smile");
     for ((strike, vol), expected) in strikes.iter().zip(grid).zip([
-        0.03860820066285431,
+        0.03861786331105466,
         0.020138083333333334,
-        0.028559206443759446,
+        0.028563920145348875,
     ]) {
         assert!((vol - expected).abs() < 1e-12);
         assert_eq!(smile.implied_vol(*strike).expect("vol"), vol);
@@ -1518,12 +1655,7 @@ fn sabr_model_implied_volatility_is_bit_stable() {
         );
         match expected {
             Some(v) => assert!((actual.unwrap() - v).abs() < 1e-12),
-            None => assert!(
-                actual
-                    .unwrap_err()
-                    .to_string()
-                    .contains("effective rates must be positive")
-            ),
+            None => assert!(actual.unwrap_err().to_string().contains("must be positive")),
         }
     }
 }

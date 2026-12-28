@@ -173,6 +173,7 @@ pub use barrier::pricing::{
 };
 pub(crate) use black::{
     black_log_time_value, black_unit_greeks, black_unit_price, deterministic_log_moneyness,
+    mills_quotient,
 };
 pub use black::{d1_d2, d1_d2_black76};
 pub(crate) use calculation::price_at;
@@ -182,6 +183,7 @@ pub use calculation::{
 };
 pub use delta_hedge::{DeltaHedgeLedger, DeltaHedgeRow, delta_hedge};
 pub use dispatch::{DEFAULT_LOOKBACK_STRIKE_TYPE, barrier_option_price, lookback_option_price};
+pub(crate) use forward::black_shifted_unit_vega;
 pub use forward::{
     ForwardGreeks, bachelier_greeks, bachelier_price, black_shifted_greeks, black_shifted_price,
     black76_greeks, black76_price,

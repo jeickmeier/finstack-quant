@@ -16,6 +16,11 @@
 //! 4. At surviving coupon dates, apply cash, PIK, split or toggle terms.
 //! 5. Compute terminal payment for surviving paths.
 //!
+//! A hazard-based toggle uses the annual intensity mapped from the already
+//! accreted bond balance divided by firm assets. This is an instrument leverage
+//! proxy, not a separate default model: the structural barrier still determines
+//! simulated default. An invalid leverage or unresolved hazard fails valuation.
+//!
 //! Price uncertainty uses independent estimators. Dispersion and signed
 //! 95% expected shortfall use physical legs, with losses measured relative
 //! to a no-default program and normalized by initial face.

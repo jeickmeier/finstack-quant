@@ -951,7 +951,7 @@ test('pnlBridge and attributePnlMany run the Rust attribution entry points', () 
     CONVERTIBLE.as_of_t1,
     'USD'
   );
-  assert.equal(bridge.toString(), 'USD -60.42');
+  assert.equal(bridge.toString(), 'USD -60.39');
 
   const options = {
     as_of_t0: CONVERTIBLE.as_of_t0,

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete explicit deterministic SABR fit, native quote acceptance and observed ATM pin package, 2026-11-10.
 
-**Implementation status:** Observed. Runtime, target, report, schema and host reconciliation remain open.
+**Implementation status:** Direct and prepared quotes share the signed exact-CEV law and its derivatives. Unrelated reporting and publication work remains open.
 
-**Validation status:** Source, primary references and existing tests inspected. Standalone arithmetic, ATM branch and illustrative fit checks cover selected decisions. Production solver, independent market and publication qualification remain open.
+**Validation status:** Fixed reference grids and focused fit tests cover the changed law, ATM pin and native replay gate. Independent market and publication qualification remain open.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -320,7 +320,12 @@ Fit transformed parameters with deterministic Levenberg–Marquardt multistart a
 
 ## Observed algorithm
 
-Weights use market Black or Bachelier vega, divide by max, floor relative weights at1e−8, normalize total, and residual factor=sqrt(weight/total)/market_vol. Nine starts combine ν={.15,.4,.9},ρ={−.6,0,.6}, with α seeded from ATM quote×F^(1−β) (normal α=quote). Optimize log α and logistic ν∈(.001,2),ρ∈(−.99,.99). Invalid model evaluations get residual1e6. Choose lowest residual among candidates passing finite residual norm and every quote relative error≤configured tolerance. ATM quote sorts strikes, interpolates variance in strike, and clamps to endpoint outside grid. Pinning solves α by up to50 Newton steps, relative α bump1e−6, derivative floor1e−14, ±50% step cap; then fits ν,ρ and rechecks every quote.
+Weights use market Black, shifted Black or Bachelier vega. The deterministic
+multistart seeds `alpha` from the ATM leading term of the selected quote.
+Residuals, native quote replay and the analytic Jacobian use the same
+prepared exact-CEV law. For the optional ATM pin, damped Newton uses
+that law's analytic alpha derivative. The fit rejects a failed pin or a
+candidate whose replay exceeds the configured quote tolerance.
 
 ## Observed selection and controls
 
@@ -340,12 +345,16 @@ Free α and ATM-pinned variants are supported. Alternative price/vega weighting,
 
 ## Implementation and validation evidence
 
-[calibration.rs](../../../../finstack-quant/models/src/volatility/sabr/calibration.rs) and [tests.rs](../../../../finstack-quant/models/src/volatility/sabr/tests.rs). Deterministic repeatability/known-smile recovery tests are synthetic round trips; explicit rejected-stalled-start tests check final acceptance. Reference: [SABR formulation](../../../REFERENCES.md#hagan-2002-sabr); the exact bounds/weights/multistart policy lacks separately established adoption provenance.
+[Calibrator](../../../../finstack-quant/models/src/volatility/sabr/calibration/calibrator.rs)
+and [fit tests](../../../../finstack-quant/models/src/volatility/sabr/calibration/tests.rs).
+Deterministic repeatability tests qualify replay and rejection tests
+qualify the fit gate. The [expansion gradient grid](../../../../finstack-quant/models/src/volatility/tests/sabr_expansion.rs)
+compares physical partials with independent high-precision references.
 
 The actual fit callers are the [equity surface target](../../../../finstack-quant/calibration/src/targets/vol.rs)
 and [swaption cube target](../../../../finstack-quant/calibration/src/targets/swaption.rs).
 See the [Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
-and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility/sabr.rs)
 wrappers and the [SABR notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/sabr_volatility.ipynb).
 The [calibration references](../../../REFERENCES.md#sabr-atm-pin-and-fit-policy)
 support the ATM-conditioning and solver context.

@@ -2,7 +2,7 @@
 //!
 //! Models the joint evolution of the risk-free short rate and the credit hazard
 //! rate using correlated binomial moves. Both factors are **calibrated** to their
-//! respective conditional discount and survival targets via independent
+//! respective conditional discounts and local integrated hazards via independent
 //! Arrow-Debreu forward induction, analogous to Ho-Lee calibration. Callers
 //! materialize those targets on one explicit valuation-origin time grid.
 //!
@@ -58,8 +58,7 @@
 //! (the level the input curve implies at `t = 0`). Because **calibration and
 //! pricing use the identical per-node probability**, the forward Arrow-Debreu
 //! recursion and the backward induction remain exact duals and the tree
-//! **reprices the input curves exactly for any κ** — the Ho-Lee theta absorbs
-//! the first-moment bias entirely.
+//! reprices the input marginals within the fit tolerances on successful calibration.
 //!
 //! **However**, an additive binomial lattice has only ONE free parameter (`p`),
 //! so it can match either the conditional mean **or** the conditional variance,
@@ -95,8 +94,10 @@
 //! alike**. Sharing one transform is what keeps the forward Arrow-Debreu
 //! recursion and the backward induction exact duals, so the survival curve the
 //! valuator sees is the one that was calibrated. The floored step equation is
-//! non-linear in the per-step shift, so that shift is bracketed and bisected
-//! rather than read off in closed form. Where the floor binds, the realized
+//! non-linear when the floor binds. Positive intervals are fitted with a
+//! bounded solve when no closed-form solution applies; zero-loss intervals
+//! use an exactly zero effective hazard row. Failed fits or replay checks
+//! return an error without replacing a prior calibration. Where the floor binds, the realized
 //! hazard dispersion is smaller than `hazard_vol` asks;
 //! [`RatesCreditTree::hazard_floor_saturation`] reports how much.
 //!
@@ -157,5 +158,6 @@ mod tree;
 
 pub use tree::{
     HazardFloorSaturation, KAPPA_MAX, NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig,
-    RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree, VarianceRetention,
+    RatesCreditFit, RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree,
+    VarianceRetention,
 };

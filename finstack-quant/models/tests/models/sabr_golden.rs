@@ -221,6 +221,11 @@ fn sabr_fixture_schema_and_provenance_parse_under_models() {
     assert!(!fixture.metadata.last_reviewed_by.is_empty());
     assert!(!fixture.metadata.last_reviewed_on.is_empty());
     assert!(fixture.metadata.review_interval_months > 0);
-    assert!(fixture.metadata.regen_command.is_empty());
+    assert!(
+        fixture
+            .metadata
+            .regen_command
+            .contains("sabr_smile_reference --write")
+    );
     assert!(fixture.metadata.screenshots.is_empty());
 }

@@ -128,7 +128,7 @@ want it; domain-specific numerics (stochastic processes, payoffs) belong in
 | `math::random` | `Pcg64Rng`, `SobolRng` (up to `MAX_SOBOL_DIMENSION` = 40), Poisson inversion, `box_muller`. |
 | `math::distributions` / `math::probability` | Binomial and chi-squared helpers, `CorrelatedBernoulli`, `correlation_bounds`. |
 | `math::Compounding` | `Compounding` conversions between simple, periodic, and continuous rates. |
-| `math::{time_grid, piecewise, fractional}` | `TimeGrid` with `map_date_to_step`; validated left-continuous piecewise-constant curves; `HurstExponent` and fractional-Brownian-motion increment covariances (scalar and matrix). |
+| `math::{time_grid, piecewise, fractional}` | `TimeGrid` for uniform or explicit model times; validated left-continuous piecewise-constant curves; `HurstExponent` and fractional-Brownian-motion increment covariances (scalar and matrix). |
 
 ### Types, errors, and configuration
 

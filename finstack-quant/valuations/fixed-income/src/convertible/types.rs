@@ -821,8 +821,10 @@ impl ConvertibleBond {
     ///   lookup otherwise uses the contractual conversion strike.
     /// * `as_of` - Valuation date and origin of the ACT/365F equity model clock.
     ///
-    /// The binomial lattice step count is
+    /// The minimum binomial step count is
     /// `instrument_pricing_overrides.model_config.tree_steps` (default 200).
+    /// Each valuation aligns live contractual dates exactly or rejects the
+    /// required grid if it exceeds `tree_node_budget` (default 10 million).
     ///
     /// Bump sizes come from `metric_pricing_overrides.bump_config`
     /// (`spot_bump_decimal`, `vol_bump_decimal`, `rate_bump_bp`), defaulting to 1%,

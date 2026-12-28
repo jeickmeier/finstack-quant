@@ -727,7 +727,7 @@ test('proxy assignment leaves issuer attribution unavailable without an exact ro
     full_cross_attribution: false,
   });
   // Independent CRR convertible reference in attribution_production_audit.test.mjs.
-  assert.ok(Math.abs(Number(result.credit_curves_pnl.amount) - -63.4956180042) < 0.01);
+  assert.ok(Math.abs(Number(result.credit_curves_pnl.amount) - -63.47630955138) < 0.01);
   assert.equal(result.credit_factor_detail, undefined);
   assert.ok(
     result.meta.notes.some((note) => note.includes('ISSUER-C') && note.includes('issuer_betas'))

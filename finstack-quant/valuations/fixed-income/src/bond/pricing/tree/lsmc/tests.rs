@@ -2171,11 +2171,13 @@ fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
     // discounts, and 9.50 and 85.50 at the lower rates. Each antithetic
     // pair visits both equally likely year-one rate nodes, so the tolerance
     // covers floating-point roundoff in calibration and the intercept fit.
-    for (df1, df2, survival, oas_bp, expected) in [
-        (0.90, 0.72, [1.0, 0.99, 0.98], 0.0, 81.0),
-        (0.90, 0.72, [1.0, 0.60, 0.36], 0.0, 81.0),
-        (0.90, 0.72, [1.0, 0.99, 0.98], 300.0, 81.0),
-        (0.95, 0.855, [1.0, 0.99, 0.98], 0.0, 95.0),
+    let low_hazard = [0.010_050_335_853_501_442, 0.010_152_371_464_018_007];
+    let high_hazard = [0.510_825_623_765_990_7; 2];
+    for (df1, df2, integrated_hazards, oas_bp, expected) in [
+        (0.90, 0.72, low_hazard, 0.0, 81.0),
+        (0.90, 0.72, high_hazard, 0.0, 81.0),
+        (0.90, 0.72, low_hazard, 300.0, 81.0),
+        (0.95, 0.855, low_hazard, 0.0, 95.0),
     ] {
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -2194,7 +2196,7 @@ fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
         tree.calibrate(&RatesCreditCalibrationTargets {
             times: vec![0.0, 1.0, 2.0],
             discount_factors: vec![1.0, df1, df2],
-            survival_probabilities: survival.to_vec(),
+            integrated_hazards: integrated_hazards.to_vec(),
             recovery_rate: 0.4,
         })
         .expect("rates-credit calibration");
@@ -2223,7 +2225,7 @@ fn make_whole_reference_target_uses_rates_but_not_hazard_or_oas() {
             .expect("reference value");
         assert!(
             (actual - expected).abs() < 1.0e-12,
-            "discounts={df1},{df2}, survival={survival:?}, oas_bp={oas_bp}: {actual} vs {expected}"
+            "discounts={df1},{df2}, integrated_hazards={integrated_hazards:?}, oas_bp={oas_bp}: {actual} vs {expected}"
         );
     }
 }

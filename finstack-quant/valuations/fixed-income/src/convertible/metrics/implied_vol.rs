@@ -234,16 +234,15 @@ mod tests {
             )
     }
 
-    // Offline NumPy 2.5.5 bisection on a 200-step CRR tree with linear DFs
-    // and QuantLib 1.44.1 ACT/365F coupons, clean quote 180 per 100. The June
-    // cut has 154 days' accrued at settlement; the July 2028 coupon vests at
-    // step 134, not the Following payment step 135 (records 02/17).
+    // Offline bisection on a daily NumPy CRR tree with linear DFs and
+    // ACT/365F coupons, clean quote 180 per 100. The June cut has 154 days'
+    // accrued at settlement and advances the PV by the two-day financing.
     #[test]
     fn implied_vol_quoted_clean_price_pct_scaled_to_notional() {
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
         let bond = make_bond_with_quote(1_000.0, 180.0);
         let vol = implied_vol(&bond, as_of);
-        assert!((vol - 0.30756055475282834).abs() < 1e-9, "{vol}");
+        assert!((vol - 0.3075958731466357).abs() < 1e-9, "{vol}");
     }
 
     #[test]
@@ -257,7 +256,7 @@ mod tests {
             Date::from_calendar_date(2025, Month::June, 4).unwrap()
         );
         let vol = implied_vol(&bond, as_of);
-        assert!((vol - 0.337_559_921_681_649_67).abs() < 1e-9, "{vol}");
+        assert!((vol - 0.337_657_557_897_398_26).abs() < 1e-9, "{vol}");
     }
 
     fn implied_vol(bond: &ConvertibleBond, as_of: Date) -> f64 {

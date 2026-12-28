@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted — complete explicit checked SABR quote package with exact CEV distance and Hagan midpoint time correction, 2026-11-10.
 
-**Implementation status:** Observed. Runtime, consumer, schema and host reconciliation remain open.
+**Implementation status:** The exact-CEV quote, its derivatives and the prepared calibration law are implemented. Broader source and market qualification remain open.
 
-**Validation status:** Source, primary references and existing tests inspected. Standalone high-precision formula, domain and limit checks cover selected cases. Production quote, fit and complete-path qualification remain open.
+**Validation status:** Independent formula and gradient references cover signed wings, ATM and endpoint limits. The focused production SABR and host tests check replay and refusal behavior, not approximation accuracy for all markets.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
@@ -254,19 +254,35 @@ The complete 24-decision package was accepted on 2026-11-10.
 
 ## Observed scope and input domain
 
-Positive α, β∈[0,1], ν≥0, ρ∈[−1,1], optional strictly positive shift; T>0. Non-normal branches need positive effective F,K; β≈0 permits crossing zero.
+The expansion takes finite parameters with positive `alpha`, `beta` in
+`[0,1]`, nonnegative `nu`, `rho` in `[-1,1]` and strictly positive
+expiry. Black and fractional-backbone Normal quotes require positive
+effective forward and strike. Exactly `beta=0` permits signed levels for
+Normal quotes.
 
 ## Observed choice and rationale
 
-Hagan asymptotic expansions with explicit normal/lognormal variants, stable near-ATM/χ formulas and beta snapping. These approximate quote laws are not an arbitrage guarantee or full SABR transition density.
+Normal, Black and shifted Black are explicit conventions. Each uses the
+exact signed CEV distance for its leading term, with the selected Hagan
+midpoint time correction. This is an asymptotic quote, not a transition
+density or an arbitrage guarantee.
 
 ## Observed algorithm
 
-For lognormal, effective F,K include shift; snap β<1e−4 to0 and |1−β|<1e−4 to1. Let z=(ν/α)(FK)^((1−β)/2)ln(F/K), χ=ln[(√(1−2ρz+z²)+z−ρ)/(1−ρ)]. Quote=α/[(FK)^((1−β)/2)(1+(1−β)²L²/24+(1−β)^4L^4/1920)] ×z/χ×(1+T A), with A=(1−β)²α²/[24(FK)^(1−β)]+ρβνα/[4(FK)^((1−β)/2)]+(2−3ρ²)ν²/24. Relative |F−K|<1e−8 uses ATM limit. Normal β=0 uses z=ν(F−K)/α and α(z/χ) × (1+(2−3ρ²)ν²T/24). General normal uses α(FK)^(β/2), log-ratio numerator/denominator series and negative β(2−β) α² correction. χ uses a fourth-order series below1e−5, exact above1e−3 and smoothstep blend between; z/χ has its own cubic series below1e−5. Correlation endpoint logarithmic limits reject undefined domains.
+For effective levels `x` and `y`, evaluate `D = integral(y..x, u^-beta du)`.
+The leading Normal factor is `alpha*(F-K)/D`; for Black it is
+`alpha*log(x/y)/D`. The original signed `F-K` is preserved under
+displacement. Use the exact ATM limits and multiply by `z/chi(z)` for
+`z=nu*D/alpha`, then apply the midpoint correction. `z=0` gives unit
+skew factor. The quote and calibration paths use the supplied `beta`
+without snapping; analytic derivatives use the same prepared geometry.
 
 ## Observed selection and controls
 
-`implied_vol` returns normal only for β<1e−4, otherwise lognormal/shifted quote. Explicit `implied_vol_normal` or `_lognormal` bypass that convention choice. `rates_standard` fixes β=.5; defaults are equity α=.2,β=1,ν=.3,ρ=−.2 or rates α=.02,β=.5,ν=.3,ρ=0. These are explicit convenience values, not calibrated market data.
+`implied_vol` takes an explicit quote convention; Black selection must
+match the presence of displacement. `implied_vol_normal` selects Normal
+and `implied_vol_lognormal` selects Black with the model's displacement
+when present. Convenience presets do not stand in for calibrated data.
 
 ## Observed conventions
 
@@ -274,7 +290,10 @@ Normal quote has rate/price units per √year; lognormal quote relative annual u
 
 ## Observed limitations, failure and fallback
 
-Parameters have public fields; quote methods do not universally re-run parameter validation. Negative/nonfinite calculated quotes error; tiny-alpha ATM branch can return zero. Normal and lognormal endpoint/small-argument thresholds differ. Valid parameter ranges do not ensure approximation accuracy in long expiry/extreme wings.
+Quote evaluation refuses a nonpositive or unresolved time bracket,
+an unrepresentable positive quote, or an inadmissible correlation endpoint.
+An accepted result does not establish approximation accuracy at long
+expiries or in extreme wings.
 
 ## Alternatives and tradeoffs
 
@@ -282,14 +301,20 @@ Normal β=0 exact-backbone asymptotic form and explicit normal general-β expans
 
 ## Implementation and validation evidence
 
-[expansion.rs](../../../../finstack-quant/models/src/volatility/sabr/expansion.rs) and [parameters.rs](../../../../finstack-quant/models/src/volatility/sabr/parameters.rs). [tests.rs](../../../../finstack-quant/models/src/volatility/sabr/tests.rs) includes Hagan ATM hand-formula, endpoint/χ crossover and fractional-beta independent-formula tests. [vol_models_quantlib_tests.rs](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs) distinguishes QuantLib lognormal and mpmath exact-β0 normal references. Reference: [Hagan SABR](../../../REFERENCES.md#hagan-2002-sabr).
+[Expansion tests](../../../../finstack-quant/models/src/volatility/tests/sabr_expansion.rs)
+compare prepared quotes and physical gradients with high-precision
+references. [Model tests](../../../../finstack-quant/models/src/volatility/sabr/tests.rs)
+cover ATM, signed wings, displacement, exact `beta` and `nu` limits and
+refusal cases. The [mixed golden tests](../../../../finstack-quant/models/tests/models/vol_models_quantlib_tests.rs)
+separate exact-CEV references from cases where the QuantLib expansion
+coincides with the selected law.
 
-Actual consumers include [prepared calibration](../../../../finstack-quant/models/src/volatility/sabr/calibration.rs),
+Actual consumers include [prepared calibration](../../../../finstack-quant/models/src/volatility/sabr/calibration/fit.rs),
 [smiles](../../../../finstack-quant/models/src/volatility/sabr/smile.rs),
 [volatility sources](../../../../finstack-quant/models/src/volatility/source.rs),
 and [swaption pricing](../../../../finstack-quant/valuations/rates/src/swaption/types/swaption.rs).
 See the [Python](../../../../finstack-quant-py/src/bindings/models/volatility.rs)
-and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility.rs)
+and [WASM](../../../../finstack-quant-wasm/src/api/models/volatility/sabr.rs)
 wrappers and the [SABR notebook](../../../../finstack-quant-py/examples/notebooks/01_foundations/market_data/sabr_volatility.ipynb).
 The [SABR expansion references](../../../REFERENCES.md#sabr-cev-distance-and-time-corrections)
 distinguish the selected leading terms and midpoint correction.

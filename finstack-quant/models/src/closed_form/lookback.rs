@@ -3,7 +3,8 @@
 //! This module provides closed-form solutions for lookback options with continuous monitoring
 //! under the Black-Scholes framework.
 //!
-//! The scalar formulas return NaN for a non-finite input or an undefined Gaussian term.
+//! The scalar formulas return NaN for non-finite inputs, inconsistent inclusive
+//! extrema or an undefined Gaussian term.
 //!
 //! # Conventions
 //!
@@ -128,21 +129,21 @@ pub fn fixed_strike_lookback_call(
         || !div_yield.is_finite()
         || !vol.is_finite()
         || !spot_max.is_finite()
+        || spot_max < spot
     {
         return f64::NAN;
     }
 
-    let s_max = spot_max.max(spot); // Ensure S_max ≥ S
     if time <= 0.0 {
-        return (s_max - strike).max(0.0);
+        return (spot_max - strike).max(0.0);
     }
-    let locked = s_max - strike;
+    let locked = spot_max - strike;
     let intrinsic_pv = if locked > 0.0 {
         locked * (-rate * time).exp()
     } else {
         0.0
     };
-    let strike = strike.max(s_max);
+    let strike = strike.max(spot_max);
     if vol <= 0.0 {
         return intrinsic_pv
             + deterministic_price(spot, strike, rate, div_yield, time, OptionType::Call);
@@ -192,21 +193,21 @@ pub fn fixed_strike_lookback_put(
         || !div_yield.is_finite()
         || !vol.is_finite()
         || !spot_min.is_finite()
+        || spot_min > spot
     {
         return f64::NAN;
     }
 
-    let s_min = spot_min.min(spot); // Ensure S_min ≤ S
     if time <= 0.0 {
-        return (strike - s_min).max(0.0);
+        return (strike - spot_min).max(0.0);
     }
-    let locked = strike - s_min;
+    let locked = strike - spot_min;
     let intrinsic_pv = if locked > 0.0 {
         locked * (-rate * time).exp()
     } else {
         0.0
     };
-    let strike = strike.min(s_min);
+    let strike = strike.min(spot_min);
     if vol <= 0.0 {
         return intrinsic_pv
             + deterministic_price(spot, strike, rate, div_yield, time, OptionType::Put);
@@ -263,20 +264,20 @@ pub fn floating_strike_lookback_call(
         || !div_yield.is_finite()
         || !vol.is_finite()
         || !spot_min.is_finite()
+        || spot_min > spot
     {
         return f64::NAN;
     }
 
-    let s_min = spot_min.min(spot);
     if time <= 0.0 {
-        return (spot - s_min).max(0.0);
+        return spot - spot_min;
     }
     if vol <= 0.0 {
-        return deterministic_price(spot, s_min, rate, div_yield, time, OptionType::Call);
+        return deterministic_price(spot, spot_min, rate, div_yield, time, OptionType::Call);
     }
 
-    let vanilla = bs_price_unchecked(spot, s_min, rate, div_yield, vol, time, OptionType::Call);
-    vanilla + reflection(spot, s_min, time, rate, div_yield, vol, OptionType::Put)
+    let vanilla = bs_price_unchecked(spot, spot_min, rate, div_yield, vol, time, OptionType::Call);
+    vanilla + reflection(spot, spot_min, time, rate, div_yield, vol, OptionType::Put)
 }
 
 /// Price a floating-strike lookback put option (continuous monitoring).
@@ -320,20 +321,20 @@ pub fn floating_strike_lookback_put(
         || !div_yield.is_finite()
         || !vol.is_finite()
         || !spot_max.is_finite()
+        || spot_max < spot
     {
         return f64::NAN;
     }
 
-    let s_max = spot_max.max(spot);
     if time <= 0.0 {
-        return (s_max - spot).max(0.0);
+        return spot_max - spot;
     }
     if vol <= 0.0 {
-        return deterministic_price(spot, s_max, rate, div_yield, time, OptionType::Put);
+        return deterministic_price(spot, spot_max, rate, div_yield, time, OptionType::Put);
     }
 
-    let vanilla = bs_price_unchecked(spot, s_max, rate, div_yield, vol, time, OptionType::Put);
-    vanilla + reflection(spot, s_max, time, rate, div_yield, vol, OptionType::Call)
+    let vanilla = bs_price_unchecked(spot, spot_max, rate, div_yield, vol, time, OptionType::Put);
+    vanilla + reflection(spot, spot_max, time, rate, div_yield, vol, OptionType::Call)
 }
 
 #[cfg(test)]

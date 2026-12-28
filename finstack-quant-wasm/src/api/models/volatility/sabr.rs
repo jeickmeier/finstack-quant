@@ -220,17 +220,15 @@ impl JsSabrParameters {
         self.inner.supports_negative_rates()
     }
 
-    /// Implied volatility in the explicitly selected Normal or Black quote type.
+    /// Normal or Black asymptotic quote with exact CEV distance and a Hagan midpoint correction.
     /// @param forward - Forward price or rate in the same quote convention as the strike.
     /// @param strike - Option strike price in the same price units as the underlying.
     /// @param t - Time from the curve base date in years.
     /// @param quoteType - Annualized Normal, Black, or shifted Black quote type.
     ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if `t` is not positive, the forward or
-    /// strike lies outside the selected shifted or unshifted SABR domain, or
-    /// the Hagan expansion produces an undefined or non-finite volatility.
+    /// @throws A validation error for invalid inputs or a quote type that conflicts with
+    /// the model displacement; a computation error if the time correction or quote is
+    /// not resolved as positive and finite.
     /// @returns Annualized Normal volatility in rate units or relative Black volatility, as selected.
     #[wasm_bindgen(js_name = impliedVol)]
     pub fn implied_vol(
@@ -332,11 +330,8 @@ impl JsSabrSmile {
     /// @param strike - Option strike price in the same price units as the underlying.
     /// @returns Normal volatility in absolute rate units or relative Black volatility, as selected.
     ///
-    /// # Errors
-    ///
-    /// Throws a JavaScript exception if the smile's expiry, forward, or
-    /// requested `strike` is outside the model domain or the Hagan expansion
-    /// fails.
+    /// @throws A validation error for coordinates outside the model domain or
+    /// a computation error for an unresolved time correction or out-of-range quote.
     #[wasm_bindgen(js_name = impliedVol)]
     pub fn implied_vol(
         &self,

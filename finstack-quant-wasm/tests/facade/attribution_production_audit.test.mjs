@@ -24,13 +24,13 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
       )
     )
   );
-  // Independent 200-step jump-to-default CRR. ACT/360 piecewise hazards
+  // Independent exact-dated daily jump-to-default CRR. ACT/360 piecewise hazards
   // and ACT/365F risk-free factors use the supplied endpoint knots. Linear
   // interpolation of hazard moves estimates the 150bp par-spread tangent
   // at T0 (metrics) and T1 (rolled Taylor). Allow one cent for rebootstrap.
   for (const [method, credit, residual] of [
-    ['metrics_based', -63.4956180042, 2.9788222],
-    [{ taylor: {} }, -63.46779408356, 2.9509983],
+    ['metrics_based', -63.47630955138, 2.98184857942],
+    [{ taylor: {} }, -63.4484732405, 2.95401226853],
   ]) {
     const params = {
       market_t0: fixture.market_t0,
@@ -48,10 +48,10 @@ test('Taylor and metrics attribution count risky discount moves only as credit',
       result.credit_curves_pnl.amount
     );
     assert.ok(
-      Math.abs(Number(result.total_pnl.amount) - -60.41574879772) < 1e-6,
+      Math.abs(Number(result.total_pnl.amount) - -60.39317670223) < 1e-6,
       result.total_pnl.amount
     );
-    // The frozen opening hazards add USD 0.101047 of carry over the day.
+    // The frozen opening hazards add USD 0.101284 of carry over the day.
     // The remaining curvature reconciles exact and first-order credit.
     assert.ok(Math.abs(Number(result.residual.amount) - residual) < 0.01);
   }

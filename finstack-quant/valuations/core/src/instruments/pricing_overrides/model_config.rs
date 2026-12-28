@@ -212,10 +212,10 @@ pub struct ModelConfig {
     /// `black_derman_toy` or `black_karasinski`). `None` selects Hull-White.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_model: Option<ShortRateTreeModel>,
-    /// Tree step count; dated equity and commodity lattices treat this as the minimum target for exact event alignment.
+    /// Tree step count; dated equity, commodity and convertible lattices treat this as the minimum target for exact event alignment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_steps: Option<usize>,
-    /// Maximum node evaluations per dated equity or commodity tree. The owner default is 10,000,000.
+    /// Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_node_budget: Option<usize>,
     /// Exercise friction cost for issuer/borrower calls, expressed as **cents per 100 of par**.

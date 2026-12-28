@@ -111,12 +111,19 @@ fn endogenous_hazard_matches_native() {
     let at_leverage = wasm.hazard_at_leverage(JsValue::from(2.0)).expect("h");
     // Independent 60-digit power-law worksheet for leverage 2 and debt 120 with EBITDA 66.67.
     assert!((at_leverage - 0.205_280_095_711_866_92).abs() < 1e-12);
-    assert!((at_leverage - native.hazard_at_leverage(2.0)).abs() < 1e-12);
+    assert!((at_leverage - native.hazard_at_leverage(2.0).expect("native hazard")).abs() < 1e-12);
     let after_pik = wasm
         .hazard_after_pik_accrual(JsValue::from(120.0), JsValue::from(66.67))
         .expect("h");
     assert!((after_pik - 0.157_724_380_274_614_3).abs() < 1e-12);
-    assert!((after_pik - native.hazard_after_pik_accrual(120.0, 66.67)).abs() < 1e-12);
+    assert!(
+        (after_pik
+            - native
+                .hazard_after_pik_accrual(120.0, 66.67)
+                .expect("native PIK hazard"))
+        .abs()
+            < 1e-12
+    );
 }
 
 #[wasm_bindgen_test]

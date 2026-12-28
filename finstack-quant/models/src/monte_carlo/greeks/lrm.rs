@@ -139,7 +139,8 @@ impl LrmGreeks {
 /// # Arguments
 ///
 /// * `payoffs` - Payoff values from MC paths
-/// * `terminal_shocks` - Standardized terminal shocks (Z = W_T / √T)
+/// * `terminal_shocks` - Standardized terminal shocks (Z = W_T / √T),
+///   one per payoff in the same path order.
 /// * `initial_spot` - Initial spot price
 /// * `volatility` - Annualized GBM volatility as a positive decimal, such as
 ///   `0.20` for 20%.
@@ -154,8 +155,8 @@ impl LrmGreeks {
 ///
 /// # Errors
 ///
-/// Propagates accumulator errors if any path contribution produces non-finite
-/// intermediate statistics.
+/// Returns a validation error when the number of payoffs and shocks differ.
+/// Propagates accumulator errors for non-finite intermediate statistics.
 pub fn lrm_delta(
     payoffs: &[f64],
     terminal_shocks: &[f64],
@@ -164,12 +165,16 @@ pub fn lrm_delta(
     time_to_maturity: f64,
     discount_factor: f64,
 ) -> finstack_quant_core::Result<Estimate> {
+    if payoffs.len() != terminal_shocks.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "LRM delta requires one shock per payoff".into(),
+        ));
+    }
     let mut stats = OnlineStats::new();
     let sqrt_t = time_to_maturity.sqrt();
     let score_multiplier = 1.0 / (initial_spot * volatility * sqrt_t);
 
-    for (i, &payoff) in payoffs.iter().enumerate() {
-        let z_t = terminal_shocks[i];
+    for (&payoff, &z_t) in payoffs.iter().zip(terminal_shocks) {
         let score = z_t * score_multiplier;
         let delta_contribution = discount_factor * payoff * score;
         stats.update(delta_contribution)?;
@@ -211,13 +216,18 @@ pub fn lrm_delta(
 ///
 /// # Errors
 ///
-/// Propagates accumulator errors if any path contribution produces non-finite
-/// intermediate statistics.
+/// Returns a validation error when the number of payoffs and scores differ.
+/// Propagates accumulator errors for non-finite intermediate statistics.
 pub fn lrm_vega_from_scores(
     payoffs: &[f64],
     path_scores: &[f64],
     discount_factor: f64,
 ) -> finstack_quant_core::Result<Estimate> {
+    if payoffs.len() != path_scores.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "LRM vega requires one score per payoff".into(),
+        ));
+    }
     let mut stats = OnlineStats::new();
     for (&payoff, &score) in payoffs.iter().zip(path_scores) {
         stats.update(discount_factor * payoff * score * 0.01)?;
@@ -228,6 +238,22 @@ pub fn lrm_vega_from_scores(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lrm_estimators_reject_unpaired_paths() {
+        let payoffs = [10.0, 5.0, 15.0];
+        let scores = [0.5, -0.3, 0.8, 1.2];
+        for path_scores in [&scores[..2], &scores[..]] {
+            assert!(matches!(
+                lrm_delta(&payoffs, path_scores, 100.0, 0.2, 1.0, 1.0),
+                Err(finstack_quant_core::Error::Validation(_))
+            ));
+            assert!(matches!(
+                lrm_vega_from_scores(&payoffs, path_scores, 1.0),
+                Err(finstack_quant_core::Error::Validation(_))
+            ));
+        }
+    }
 
     #[test]
     fn test_lrm_delta_basic() {

@@ -360,13 +360,13 @@ fn test_clean_dirty_price_reconciles_with_canonical_accrual() {
     let accrued = result.measures["accrued"];
     let clean = result.measures["clean_price"];
 
-    // Independent 200-step CRR exercise calculation, 25% volatility,
+    // Independent daily CRR exercise calculation, 25% volatility,
     // 2% dividends, linear USD discount factors and ACT/365F cashflows.
     // The three amounts are in USD, with 90 days accrued on April 1.
     assert!((accrued - 12.328_767_123_287_67).abs() < 1e-10, "{accrued}");
-    assert!((clean - 1_656.678_508_816_428_3).abs() < 1e-9, "{clean}");
+    assert!((clean - 1_656.717_001_146_05).abs() < 1e-9, "{clean}");
     let dirty = result.value.amount();
-    assert!((dirty - 1_669.007_275_939_716).abs() < 1e-9, "{dirty}");
+    assert!((dirty - 1_669.045_768_269_337_7).abs() < 1e-9, "{dirty}");
 }
 
 #[test]

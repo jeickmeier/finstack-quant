@@ -1,81 +1,34 @@
 """Generate independent SABR derivative pins with 80-digit Decimal differences.
 
-These references differentiate the existing Hagan/Obloj formula and its
-piecewise chi/Taylor/smoothstep definitions. They do not import production
-Rust code or use its analytic derivatives. Interior derivatives use central
+These references differentiate the exact CEV distance with Hagan midpoint
+correction selected by MODELS-ANALYTIC-13. They do not import production
+code or use its analytic derivatives. Interior derivatives use central
 h=1e-25 differences; fit-bound derivatives use inward h=1e-18 differences.
-Run with uv run --no-project python <this file> to regenerate the adjacent JSON.
+Run with PYTHONPATH=. uv run --no-sync python <this file> from the repo root.
 """
 
+from collections.abc import Callable
 from decimal import Decimal, localcontext
 from itertools import product
 import json
 from pathlib import Path
+from typing import Any
+
+from scripts.golden.academic.sabr_smile_reference import chi, sabr_vol
+
+UNIT_PANELS = Path(__file__).resolve().parents[2] / "src/volatility/tests"
+type JsonRow = list[Any]
 
 
-def chi(z: Decimal, rho: Decimal) -> Decimal:
-    """Evaluate the piecewise chi definition with decimal arithmetic."""
-    series = z + rho * z**2 / 2 + (3 * rho * rho - 1) * z**3 / 6 + rho * (5 * rho * rho - 3) * z**4 / 8
-    if abs(z) < Decimal("1e-5"):
-        return series
-    exact = (((1 - 2 * rho * z + z * z).sqrt() + z - rho) / (1 - rho)).ln()
-    if abs(z) > Decimal("1e-3"):
-        return exact
-    t = (abs(z) - Decimal("1e-5")) / (Decimal("1e-3") - Decimal("1e-5"))
-    weight = t * t * (3 - 2 * t)
-    return (1 - weight) * series + weight * exact
-
-
-def ratio(z: Decimal, rho: Decimal, normal: bool) -> Decimal:
-    """Evaluate the normal or lognormal small-z ratio convention."""
-    if abs(z) < Decimal("1e-6" if normal else "1e-5"):
-        cubic = Decimal(0) if normal else rho * (5 - 6 * rho * rho) * z**3 / 24
-        return 1 - rho * z / 2 + (2 - 3 * rho * rho) * z * z / 12 + cubic
+def ratio(z: Decimal, rho: Decimal) -> Decimal:
+    """Evaluate the single skew ratio for all quote conventions."""
     return z / chi(z, rho)
 
 
 def vol(alpha: Decimal, beta: Decimal, nu: Decimal, rho: Decimal, forward: Decimal, strike: Decimal) -> Decimal:
-    """Evaluate a two-year Hagan/Obloj volatility at fixed forward and strike."""
-    time = Decimal(2)
+    """Evaluate a two-year SABR volatility at fixed forward and strike."""
     # The reference grid samples Normal at beta zero and Black elsewhere.
-    if beta == 0:
-        return (
-            alpha * ratio(nu / alpha * (forward - strike), rho, True) * (1 + (2 - 3 * rho * rho) * nu * nu * time / 24)
-        )
-    if abs(forward - strike) / max(abs(forward), abs(strike)) < Decimal("1e-8"):
-        fb = forward ** (1 - beta)
-        return (
-            alpha
-            / fb
-            * (
-                1
-                + time
-                * (
-                    (1 - beta) ** 2 * alpha * alpha / (24 * fb * fb)
-                    + rho * beta * nu * alpha / (4 * fb)
-                    + (2 - 3 * rho * rho) * nu * nu / 24
-                )
-            )
-        )
-    midpoint = (forward * strike).sqrt()
-    fb = midpoint ** (1 - beta)
-    log_moneyness = (forward / strike).ln()
-    z = nu / alpha * fb * log_moneyness
-    correction = 1 + (1 - beta) ** 2 * log_moneyness**2 / 24 + (1 - beta) ** 4 * log_moneyness**4 / 1920
-    return (
-        alpha
-        / (fb * correction)
-        * ratio(z, rho, False)
-        * (
-            1
-            + time
-            * (
-                (1 - beta) ** 2 * alpha * alpha / (24 * midpoint ** (2 * (1 - beta)))
-                + rho * beta * nu * alpha / (4 * fb)
-                + (2 - 3 * rho * rho) * nu * nu / 24
-            )
-        )
-    )
+    return sabr_vol((alpha, beta, nu, rho), forward, strike, 2, normal=beta == 0)
 
 
 GradientCase = list[float | list[float]]
@@ -103,11 +56,11 @@ def gradient_case(values: list[Decimal], *, inward: bool = False) -> GradientCas
     return [*[float(value) for value in values], derivatives]
 
 
-def seam_references() -> tuple[list[list[float]], list[list[bool | float]]]:
-    """Differentiate both sides of the chi and ratio branch seams."""
+def seam_references() -> tuple[list[list[float]], list[list[float]]]:
+    """Retain samples around the retired branch seams to test continuity."""
     h = Decimal("1e-25")
     chi_rows: list[list[float]] = []
-    ratio_rows: list[list[bool | float]] = []
+    ratio_rows: list[list[float]] = []
     for cutoff, side, sign, correlation in product(
         ["1e-6", "1e-5", "1e-3"], ["0.99999999", "1.00000001"], [-1, 1], ["-0.99", "0", "0.99"]
     ):
@@ -120,16 +73,12 @@ def seam_references() -> tuple[list[list[float]], list[list[bool | float]]]:
                 float((chi(z + h, rho) - chi(z - h, rho)) / (2 * h)),
                 float((chi(z, rho + h) - chi(z, rho - h)) / (2 * h)),
             ])
-        ratio_rows.extend(
-            [
-                normal,
-                float(z),
-                float(rho),
-                float((ratio(z + h, rho, normal) - ratio(z - h, rho, normal)) / (2 * h)),
-                float((ratio(z, rho + h, normal) - ratio(z, rho - h, normal)) / (2 * h)),
-            ]
-            for normal in [False, True]
-        )
+        ratio_rows.append([
+            float(z),
+            float(rho),
+            float((ratio(z + h, rho) - ratio(z - h, rho)) / (2 * h)),
+            float((ratio(z, rho + h) - ratio(z, rho - h)) / (2 * h)),
+        ])
     return chi_rows, ratio_rows
 
 
@@ -156,6 +105,91 @@ def gradient_references() -> tuple[list[GradientCase], list[GradientCase]]:
     return grid, boundaries
 
 
+def write_unit_panel(name: str, transform: Callable[[JsonRow], JsonRow | None]) -> None:
+    """Replace only independently calculated targets, retaining the panel's inputs."""
+    path = UNIT_PANELS / f"sabr_{name}.json"
+    rows = (transform(row) for row in json.loads(path.read_text()))
+    path.write_text("[\n" + ",\n".join(json.dumps(row, separators=(",", ":")) for row in rows) + "\n]\n")
+
+
+def optional_vol(
+    parameters: tuple[float, float, float, float], forward: float, strike: float, expiry: float, shift: float = 0
+) -> float | None:
+    """Record a null when a coordinate or the time bracket is inadmissible."""
+    try:
+        q = sabr_vol(parameters, forward, strike, expiry, shift=shift, normal=parameters[1] == 0)
+    except ValueError:
+        return None
+    return float(q) if q > 0 else None
+
+
+def write_unit_panels() -> None:
+    """Recalculate fixed prepared, gradient, fit and transformed Jacobian targets."""
+
+    def prepared(row: JsonRow) -> JsonRow:
+        a, b, n, r, raw, displaced = row
+        for f, shift, panel in [(0.02, 0, raw), (-0.01, 0.03, displaced)]:
+            k = float(panel[0])
+            panel[1] = [optional_vol((a, b, n, r), f, k, t, shift) for t in (0.01, 1, 10)]
+        return row
+
+    def stability(row: JsonRow) -> JsonRow:
+        b, shift, f, k, t, _ = row
+        row[-1] = optional_vol((0.03, b, 0.45, -0.25), f, k, t, shift or 0)
+        return row
+
+    def fits(row: JsonRow) -> JsonRow:
+        beta, alpha, shift, forward, observed, off_grid = row
+        for panel in (observed, off_grid):
+            for quote in panel:
+                quote[1] = optional_vol((alpha, beta, 0.5, -0.3), forward, quote[0], 2, shift or 0)
+        return row
+
+    def jacobians(row: JsonRow) -> JsonRow:
+        beta, x, _ = row
+        h = Decimal("1e-20")
+        m, maximum, bound = map(Decimal, ("0.001", "2", "0.99"))
+
+        def transformed(x: list[Decimal], strike: str) -> Decimal:
+            a, n, r = (v.exp() for v in x)
+            n = m + (maximum - m) * n / (1 + n)
+            r = -bound + 2 * bound * r / (1 + r)
+            return vol(a, Decimal(beta), n, r, Decimal("0.01"), Decimal(strike))
+
+        x = list(map(Decimal, x))
+        derivatives = []
+        for strike, weight in zip(
+            ("0.005", "0.009999999", "0.01", "0.010000001", "0.02"), (0.25, 0.5, 1, 0.5, 0.25), strict=True
+        ):
+            if transformed(x, strike) <= 0:
+                return [beta, row[1], None]
+            for index in range(3):
+                up, down = x.copy(), x.copy()
+                up[index] += h
+                down[index] -= h
+                derivatives.append(
+                    float(Decimal(weight) * (transformed(up, strike) - transformed(down, strike)) / (2 * h))
+                )
+        return [beta, row[1], derivatives]
+
+    for name, generate_row in [
+        ("prepared", prepared),
+        ("stability", stability),
+        ("fits", fits),
+        ("jacobians", jacobians),
+        ("gradients", lambda row: gradient_case(list(map(Decimal, row[:6])))),
+        (
+            "seams",
+            lambda row: [
+                *row[:2],
+                float(chi(*map(Decimal, row[:2]))),
+                float(1 / (1 - 2 * Decimal(row[0]) * Decimal(row[1]) + Decimal(row[0]) ** 2).sqrt()),
+            ],
+        ),
+    ]:
+        write_unit_panel(name, generate_row)
+
+
 def generate() -> dict[str, object]:
     """Build reproducible derivative fixtures without production code imports."""
     with localcontext() as context:
@@ -176,3 +210,6 @@ def generate() -> dict[str, object]:
 if __name__ == "__main__":
     destination = Path(__file__).with_name("sabr_derivative_references.json")
     destination.write_text(json.dumps(generate(), indent=2) + "\n")
+    with localcontext() as context:
+        context.prec = 80
+        write_unit_panels()

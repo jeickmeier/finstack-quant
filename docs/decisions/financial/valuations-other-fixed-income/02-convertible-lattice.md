@@ -12,10 +12,14 @@
 > completion of the period establishes entitlement even if payment rolls or
 > lags. The holder keeps the coupon once, valued to its payment date. The
 > shared numerical correction applies cash bounds before smoothing the
-> conversion crossing. On the implemented nearest-step grid, keep later
-> coupon entitlement after an earlier exercise expiry or reject the grid if
-> no step remains. This ordering rule does not establish the exact alignment
-> required by item 2.
+> conversion crossing.
+>
+> **Grid amendment 2026-12-28.** Treat the requested steps as a minimum;
+> use the least uniform ACT/365F refinement placing each live dated right,
+> entitlement and economic balance change on a node. Reject grids above
+> the node-evaluation budget, which defaults to 10 million. For fractional
+> civil nodes interpolate log discount and integrated hazard on their own
+> dated curves. A zero cash amount does not require an entitlement node.
 
 ## Accepted decision for checked convertible lattice and exercise
 
@@ -261,9 +265,14 @@ The native/default `tree` route calls a defaultable-equity CRR lattice in [credi
 
 ### Scope and algorithm
 
-1. Validate contract, ratio/price consistency, dated conversion events, positive tree steps, spot currency and recovery. Build the coupon/principal schedule. Process time is Actual/365 Fixed; default grid has 200 steps. Volatility uses the explicit implied-vol override, then a unitless flat scalar if present, otherwise a clamped Black-lognormal strike surface at effective conversion strike/maturity. An absent dividend identifier means zero yield; missing or mistyped configured data fails.
+1. Validate contract, ratio/price consistency, dated conversion events, positive tree steps, spot currency and recovery. Build the coupon/principal schedule and align the requested step count as described above; the default request is 200. Volatility uses the explicit implied-vol override, then a unitless flat scalar if present, otherwise a clamped Black-lognormal strike surface at effective conversion strike/maturity. An absent dividend identifier means zero yield; missing or mistyped configured data fails.
 2. Use constant CRR up/down factors for recombination. At each step infer conditional growth from dated risk-free DF and conditional survival: `r_step+lambda_step=−ln(DF×S_step)/dt`; branch probability is `(exp((r_step+lambda_step−q)dt)−d)/(u−d)`. Invalid probabilities fail through the shared evolution helper.
-3. Map coupons at the earlier of accrual end and payment, subject to the ordering rule above. Preserve contractual payment PV with the ratio of risk-free times survival factors to the payment and mapped dates. Post-maturity principal gets a recovery tail adjustment. Recovery within a step is split at actual balance events and integrated through `continuous_frp_weight` on outstanding principal. Explicit recovery in `[0,1]` is required whenever a credit curve is supplied.
+3. Book each coupon on its exact entitlement node at the earlier of accrual
+   end and payment. Discount it to that node from its actual payment date.
+   Post-maturity principal gets a recovery tail adjustment. Each departing
+   step's recovery uses the local interval hazard and the principal
+   outstanding throughout that interval. Explicit recovery in `[0,1]` is
+   required whenever a credit curve is supplied.
 4. At maturity choose optional conversion versus cash principal/put, or force mandatory conversion. Retain earned coupons. Optional conversion smooths the diagnostic cash/equity split across one terminal log-spot cell. The total also takes the exercise-level kink correction; exact-date valuation uses the raw payoff.
 5. Backward step: `continuation = DF×S_step×E[next_total]+recovery`. Apply allowed voluntary conversion, then issuer call with the holder's allowed conversion response, then holder put. Mandatory conversion takes precedence. A call response tie pays cash. The [level correction](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/exercise_level.rs) smooths the combined payoff, not a continuation crossing displaced by cash exercise. Add earned coupon and applicable scheduled principal once outside the choice. Exclude the booked coupon from accrued and make-whole cash through its payment date.
 6. Conversion windows map dates to grid steps. Price-trigger conversion uses current node spot; IPO/change-of-control conversion remains inactive without a realized settlement state. Mandatory-variable payoff is `face×S/lower` below lower strike, face between bounds, and `face×S/upper` above upper strike. Scale conversion by outstanding/face.
@@ -329,6 +338,19 @@ changes and the combined-payoff correction for
 and [one further callable case](../../../../finstack-quant/valuations/fixed-income/tests/convertible/quantlib_parity.rs).
 The absolute bounds remain `1e-7` USD, `1e-9` decimal volatility and
 `1e-8` USD respectively. These are numerical references, not market quotes.
+
+The [wire regression](../../../../finstack-quant/valuations/tests/instruments/loan_facility_wire_keys.rs)
+checks spot triggers against an independent 275-step daily NumPy CRR rollback.
+The valuation is 2025-04-01, with 5% semiannual ACT/365F cash coupons on July 1
+and January 1, USD 1,000 par, spot and conversion price both 1, 20% volatility,
+zero rates and dividends, and no call. At each eligible node the holder chooses
+the greater of hold and conversion, with the B2 correction confined to the
+eligible run. The 130% and 110% cases price at USD `1079.189832069951` and
+`1109.643366489766`, respectively, with a `1e-7` USD rollback tolerance.
+The daily grid does not meet the continuous-barrier error budgets. A separate
+one-tenth-day (2,750-step) check retains the original USD 1.50 and 1.00 budgets
+against the 800-by-800 PDE prices `1080.980926061582` and `1110.766089110395`.
+Neither check qualifies rolling observation-count monitoring.
 
 ## Follow-up tracking
 

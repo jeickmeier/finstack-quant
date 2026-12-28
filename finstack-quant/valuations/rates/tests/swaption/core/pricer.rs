@@ -71,9 +71,9 @@ fn test_simple_swaption_black_pricer_uses_sabr_dispatch_when_present() {
     let pricer = SimpleSwaptionBlackPricer;
     let result = pricer.price_dyn(&swaption, &market, as_of).unwrap().value;
 
-    // QuantLib 1.43 Hagan SABR volatility 0.8957914830145406 and Black
+    // Independent 80-digit exact CEV quote (0.8957914955812591) and Black
     // premium for 5% continuous ACT/360 curves and 366/365 years to expiry.
-    let expected_usd = 75_585.610_870_080_84;
+    let expected_usd = 75_585.611_823_227_33;
     assert_approx_eq(direct.amount(), expected_usd, 1e-10, "SABR PV");
     assert_approx_eq(result.amount(), expected_usd, 1e-10, "SABR pricer");
 }

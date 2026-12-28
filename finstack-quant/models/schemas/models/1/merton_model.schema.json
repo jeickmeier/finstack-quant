@@ -57,7 +57,7 @@
                   "type": "number"
                 },
                 "mean_recovery": {
-                  "description": "Mean recovery rate at default.",
+                  "description": "Barrier mean recovery on the model's debt basis, independent of\nthe recovery of a priced obligation.",
                   "format": "double",
                   "type": "number"
                 }

@@ -9,7 +9,8 @@
       "url": "https://www.quantlib.org/",
       "extra": {
         "svi_reference": "SVI section only: raw SVI total variance evaluated with mpmath at 50-digit precision (Gatheral 2004 raw parameterisation); QuantLib has no analytic SVI.",
-        "sabr_normal_beta0_reference": "sabr_normal cases with beta = 0 only: mpmath 50-digit evaluation of Hagan (2002) eq. B.70a, zeta = (nu/alpha)*(F - K); same formula as OpenGamma Strata SabrHaganNormalVolatilityFormula.volatilityBeta0. Not QuantLib: its normal SABR has no beta = 0 special case and uses zeta = (nu/alpha)*sqrt(F*K)*ln(F/K), smaller by sinh(L/2)/(L/2), L = ln(F/K)."
+        "sabr_normal_beta0_reference": "sabr_normal cases with beta = 0 only: mpmath 50-digit evaluation of Hagan (2002) eq. B.70a, zeta = (nu/alpha)*(F - K); same formula as OpenGamma Strata SabrHaganNormalVolatilityFormula.volatilityBeta0. Not QuantLib: its normal SABR has no beta = 0 special case and uses zeta = (nu/alpha)*sqrt(F*K)*ln(F/K), smaller by sinh(L/2)/(L/2), L = ln(F/K).",
+        "sabr_reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
       }
     },
     "generated": {
@@ -29,7 +30,7 @@
         "time": "year fractions passed directly; Heston dates chosen so Act/365F year fraction is exactly T",
         "black76_bachelier_prices": "undiscounted (unit annuity, QuantLib discount=1.0); discount_factor recorded separately for Black-76",
         "bsm_prices": "discounted spot-based prices via blackFormula(forward=S*exp((r-q)T), discount=exp(-rT))",
-        "sabr": "QuantLib sabrVolatility(strike, forward, T, alpha, beta, nu, rho[, type]); Hagan et al. (2002). Normal vol at beta = 0 is the exact Hagan B.70a form via mpmath, not QuantLib (see reference_source.extra.sabr_normal_beta0_reference)",
+        "sabr": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal). Normal beta-zero remains independently pinned to Hagan B.70a via mpmath.",
         "heston": "AnalyticHestonEngine, Gatheral formulation (little Heston trap), adaptive Gauss-Lobatto relTol 1e-12",
         "rough_heston": "expected values are classical Heston prices; Rust prices at Hurst H=0.499 (classical limit)"
       }
@@ -916,9 +917,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 53.51000030015336,
+        "vol": 53.51113196391718,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -931,9 +933,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 34.457291425909055,
+        "vol": 34.45729555472105,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -948,7 +951,8 @@
       "expected": {
         "vol": 31.51180246913581,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -961,9 +965,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 28.994592561292276,
+        "vol": 28.994589563904018,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -976,9 +981,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 16.483173053932216,
+        "vol": 16.482182801575938,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -991,9 +997,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.42123152202711306,
+        "vol": 0.42129919724069537,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1006,9 +1013,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.36224262396405116,
+        "vol": 0.3622428621978389,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1023,7 +1031,8 @@
       "expected": {
         "vol": 0.3516667146431443,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1036,9 +1045,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.3424158969419383,
+        "vol": 0.3424157522501007,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1051,9 +1061,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.3006814380605428,
+        "vol": 0.30072137603229476,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1066,9 +1077,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.23988772712620912,
+        "vol": 0.23988772712620904,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1081,9 +1093,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.2069230280772373,
+        "vol": 0.2069230280772374,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1098,7 +1111,8 @@
       "expected": {
         "vol": 0.20221333333333336,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1111,9 +1125,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.19880677612599837,
+        "vol": 0.19880677612599834,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1126,9 +1141,10 @@
       "rho": -0.3,
       "nu": 0.4,
       "expected": {
-        "vol": 0.2049812672237404,
+        "vol": 0.20498126722374038,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1141,9 +1157,10 @@
       "rho": 0.2,
       "nu": 0.6,
       "expected": {
-        "vol": 0.23842912474379982,
+        "vol": 0.2386182698862119,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1156,9 +1173,10 @@
       "rho": 0.2,
       "nu": 0.6,
       "expected": {
-        "vol": 0.18167753711830295,
+        "vol": 0.18167753711830292,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1171,9 +1189,10 @@
       "rho": 0.2,
       "nu": 0.6,
       "expected": {
-        "vol": 0.22910443130765848,
+        "vol": 0.229291490739711,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1186,9 +1205,10 @@
       "rho": -0.6,
       "nu": 0.3,
       "expected": {
-        "vol": 0.2513429714037274,
+        "vol": 0.25148385507448984,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1203,7 +1223,8 @@
       "expected": {
         "vol": 0.17845327061188254,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1216,9 +1237,10 @@
       "rho": -0.6,
       "nu": 0.3,
       "expected": {
-        "vol": 0.134926679093204,
+        "vol": 0.13492703740719147,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1232,9 +1254,10 @@
       "nu": 0.35,
       "shift": 0.03,
       "expected": {
-        "vol": 0.14630890518445688,
+        "vol": 0.14630884969329686,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1248,9 +1271,10 @@
       "nu": 0.35,
       "shift": 0.03,
       "expected": {
-        "vol": 0.16047468339260754,
+        "vol": 0.16047559947815979,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_lognormal",
@@ -1264,9 +1288,10 @@
       "nu": 0.35,
       "shift": 0.03,
       "expected": {
-        "vol": 0.1465706099557057,
+        "vol": 0.14657397984158538,
         "tolerance_rel": 1e-10
-      }
+      },
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
     },
     {
       "model": "sabr_normal",
@@ -1278,9 +1303,9 @@
       "beta": 0.5,
       "rho": -0.3,
       "nu": 0.4,
-      "reference": "QuantLib sabrVolatility(..., Normal)",
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)",
       "expected": {
-        "vol": 0.01026344492592822,
+        "vol": 0.010265093995345514,
         "tolerance_rel": 1e-10
       }
     },
@@ -1294,7 +1319,7 @@
       "beta": 0.5,
       "rho": -0.3,
       "nu": 0.4,
-      "reference": "QuantLib sabrVolatility(..., Normal)",
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)",
       "expected": {
         "vol": 0.010446078390840196,
         "tolerance_rel": 1e-10
@@ -1310,9 +1335,9 @@
       "beta": 0.5,
       "rho": -0.3,
       "nu": 0.4,
-      "reference": "QuantLib sabrVolatility(..., Normal)",
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)",
       "expected": {
-        "vol": 0.011682605355963436,
+        "vol": 0.011684157733698252,
         "tolerance_rel": 1e-10
       }
     },
@@ -1358,9 +1383,9 @@
       "beta": 1.0,
       "rho": 0.2,
       "nu": 0.5,
-      "reference": "QuantLib sabrVolatility(..., Normal)",
+      "reference": "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)",
       "expected": {
-        "vol": 0.00912825684610586,
+        "vol": 0.009128256849592904,
         "tolerance_rel": 1e-10
       }
     },
