@@ -750,6 +750,10 @@ def _assert_close(actual: Any, expected: Any, path: str) -> None:
         # multimillion-dollar PVs, not just of their much smaller difference.
         recovery01 = path.startswith("golden.default_risk.cases.") and path.endswith(".recovery01")
         abs_tol = 1e-8 if recovery01 else 1e-12
+        if path == "golden.convertible.greeks.theta":
+            # Daily theta subtracts two USD 847k PVs. Bound roundoff at
+            # their binary64 scale rather than at the scale of the difference.
+            abs_tol = 8 * math.ulp(1_000_000.0)
         assert math.isclose(actual, expected, rel_tol=1e-12, abs_tol=abs_tol), f"{path}: {actual} != {expected}"
     else:
         assert actual == expected, path
@@ -771,6 +775,17 @@ def test_cross_host_recovery01_accepts_pv_roundoff_only() -> None:
         _assert_close(116.27898672711263, expected, path)
     with pytest.raises(AssertionError, match="jump_to_default"):
         _assert_close(actual, expected, "golden.default_risk.cases.Bond.jump_to_default")
+
+
+def test_cross_host_convertible_theta_accepts_pv_roundoff_only() -> None:
+    # Linux CI and the macOS golden differ by three ULPs of the original PV.
+    actual, expected = 139.28618947102223, 139.28618947137147
+    path = "golden.convertible.greeks.theta"
+    _assert_close(actual, expected, path)
+    with pytest.raises(AssertionError, match="theta"):
+        _assert_close(139.286189469, expected, path)
+    with pytest.raises(AssertionError, match="rho"):
+        _assert_close(actual, expected, "golden.convertible.greeks.rho")
 
 
 @pytest.mark.parametrize(
