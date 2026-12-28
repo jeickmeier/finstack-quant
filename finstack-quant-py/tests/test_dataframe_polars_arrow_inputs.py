@@ -886,8 +886,9 @@ def test_stress_attribution_checks_column_labels_against_position_ids(table: Cal
     assert worst == {"BOND": -8.0, "HEDGE": -4.0}
     # Values are read by position, so another order or other names would mislabel them.
     for position_ids in (["HEDGE", "BOND"], ["BOND", "OPTION"]):
-        with pytest.raises(ValueError, match=r"position_pnls columns are labelled .*BOND.*HEDGE.* but"):
+        with pytest.raises(ValueError, match=r"position_pnls columns are labelled .*BOND.*HEDGE.* but") as raised:
             build_stress_attribution(position_ids, table(pnls), 0.95)
+        assert "frame[position_ids]" in str(raised.value)
     unnamed = {str(i): values for i, values in enumerate(pnls.values())}
     assert build_stress_attribution(["BOND", "HEDGE"], table(unnamed), 0.95).to_json() == attribution.to_json()
 

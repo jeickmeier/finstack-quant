@@ -214,7 +214,12 @@ pub(super) fn extract_pnl_input(
                 ids.len()
             )));
         }
-        check_axis_labels(columns, &ids, "position_pnls columns", "frame[labels]")?;
+        check_axis_labels(
+            columns,
+            &ids,
+            "position_pnls columns",
+            "frame[position_ids]",
+        )?;
         let matrix = PositionPnlMatrix::from_scenario_major(data, n_scenarios);
         return Ok((ids, matrix));
     }
