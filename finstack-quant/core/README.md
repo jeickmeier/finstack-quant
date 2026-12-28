@@ -309,10 +309,12 @@ Regenerate currency, Chinese New Year, festival and equinox tables with
 this step. The same command also regenerates WASM currency factories from the
 currency CSV when the sibling WASM crate is present. Use `--crate-root` and
 `--wasm-root` to redirect both output roots for isolated checks.
-`build/gen_lunar_festivals.py` refreshes the seven festival/equinox CSV inputs
-from its astronomical calendar dependency and then renders their Rust table.
-Maintain the CSV inputs and regenerate the Rust tables rather than editing
-both copies by hand.
+`mise run core-lunar-tables` runs `build/gen_lunar_festivals.py` with the
+pinned `lunar_python` to rewrite the Chinese New Year, festival and equinox
+CSVs and refresh their ranges and SHA-256 in
+`data/lunar_tables.provenance.json`, which also records each table's civil
+time, primary-source verification and projected years. The renderer rejects a
+CSV whose bytes differ from that file, so edit the generator, not the CSVs.
 
 JSON Schemas for the market-data contracts are checked in under `schemas/` and
 produced by the `gen_core_schemas` binary. Regenerate with

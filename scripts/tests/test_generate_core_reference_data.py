@@ -1,5 +1,6 @@
 """Regression checks for maintained reference-data validation and drift checks."""
 
+import hashlib
 import importlib.util
 from pathlib import Path
 from unittest.mock import patch
@@ -37,12 +38,27 @@ def test_shared_numeric_code_is_metadata_and_ambiguous_on_lookup(tmp_path: Path)
     assert "#[repr(" not in rendered
 
 
+def date_table(tmp_path: Path, text: str, first_year: int, last_year: int) -> tuple[Path, dict]:
+    """Write a date table and a provenance entry pinning its bytes and declared range."""
+    path = tmp_path / "dates.csv"
+    path.write_text(text)
+    sha256 = hashlib.sha256(text.encode()).hexdigest()
+    return path, {"tables": {"dates": {"first_year": first_year, "last_year": last_year, "sha256": sha256}}}
+
+
 def test_missing_calendar_year_rejected(tmp_path: Path) -> None:
     """Reject incomplete tables before they can replace calendar reference data."""
-    path = tmp_path / "dates.csv"
-    path.write_text("year,month,day\n2025,1,29\n")
-    with pytest.raises(ValueError, match="one date per year"):
-        reference_data.date_rows(path)
+    path, provenance = date_table(tmp_path, "year,month,day\n2025,1,29\n", 2025, 2026)
+    with pytest.raises(ValueError, match="one date per year from 2025 through 2026"):
+        reference_data.date_rows(path, provenance)
+
+
+def test_date_table_edited_without_provenance_rejected(tmp_path: Path) -> None:
+    """A table whose bytes differ from its recorded SHA-256 is not rendered."""
+    path, provenance = date_table(tmp_path, "year,month,day\n2025,1,29\n", 2025, 2025)
+    path.write_text("year,month,day\n2025,1,30\n")
+    with pytest.raises(ValueError, match="SHA-256 differs"):
+        reference_data.date_rows(path, provenance)
 
 
 SIFMA_HEADER = "year,month,class_a,class_b,class_c,class_d\n"
@@ -87,6 +103,7 @@ def generation_roots(tmp_path: Path) -> tuple[Path, Path]:
     for filename in [
         "iso_4217.csv",
         "chinese_new_year.csv",
+        reference_data.LUNAR_PROVENANCE,
         "sifma_settlements.csv",
         *[f"{name}.csv" for name in reference_data.FESTIVAL_TABLES],
     ]:
@@ -141,12 +158,12 @@ def test_generation_is_isolated_and_idempotent(generation_roots: tuple[Path, Pat
 
 
 @pytest.mark.parametrize("name", reference_data.FESTIVAL_TABLES)
-def test_every_festival_input_requires_the_complete_year_range(generation_roots: tuple[Path, Path], name: str) -> None:
-    """Reject a missing year before writing any Rust or WASM output."""
+def test_every_festival_input_must_match_its_provenance(generation_roots: tuple[Path, Path], name: str) -> None:
+    """Reject a table edited outside the lunar generator before writing any output."""
     crate_root, wasm_root = generation_roots
     path = crate_root / "data" / f"{name}.csv"
     path.write_text("\n".join(path.read_text().splitlines()[:-1]) + "\n")
-    with pytest.raises(ValueError, match="one date per year"):
+    with pytest.raises(ValueError, match="SHA-256 differs"):
         run_generator(generation_roots)
     assert not list(crate_root.rglob("*.rs"))
     assert not list(wasm_root.rglob("*.rs"))

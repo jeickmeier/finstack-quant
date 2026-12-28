@@ -9,27 +9,18 @@
 //! - **Easter Monday**: Anonymous Gregorian algorithm for Western Easter
 //! - **Chinese New Year**: Pre-computed lookup table (1970-2150)
 //! - **Nth weekday of month**: O(1) form used by IMM dates and calendar rules
-//! - **Table year range**: `BASE_YEAR..=END_YEAR`, the years the lunar and
-//!   equinox tables cover
+//! - **Date tables**: one generated `*_YEARS` range per lunar or equinox
+//!   table, recorded in `data/lunar_tables.provenance.json`
 //! - **Zero allocation**: All functions are stack-only
 //! - **Panic-free**: Safe for all valid `time::Date` ranges
 //!
 //! # Supported Range
 //!
-//! Chinese New Year dates are available for years 1970-2150. Easter Monday
-//! can be computed for any valid Gregorian year.
+//! The lunar and equinox tables cover the years recorded in
+//! `data/lunar_tables.provenance.json` (1970-2150). Easter Monday can be
+//! computed for any valid Gregorian year.
 
 use time::{Date, Duration, Month, Weekday};
-
-/// Inclusive first year of the lunar and equinox tables.
-///
-/// `build/generate_reference_data.py` and `build/gen_lunar_festivals.py` read
-/// this pair from this file; in Rust only the table tests use it.
-#[cfg(test)]
-pub(crate) const BASE_YEAR: i32 = 1970;
-/// Inclusive last year of the lunar and equinox tables.
-#[cfg(test)]
-pub(crate) const END_YEAR: i32 = 2150;
 
 // Easter
 
@@ -218,7 +209,7 @@ mod tests {
             Weekday::Sunday,
         ];
 
-        for year in BASE_YEAR..=END_YEAR {
+        for year in 1970..=2150 {
             for month in MONTHS {
                 for weekday in WEEKDAYS {
                     for n in [-5i8, -4, -3, -2, -1, 1, 2, 3, 4, 5] {

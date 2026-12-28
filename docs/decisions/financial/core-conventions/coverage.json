@@ -175,7 +175,7 @@
         "CORE-CONVENTIONS-009"
       ],
       "reason": "Gregorian Easter computus, positive/negative nth-weekday arithmetic and lunar/equinox generated-table inclusion.",
-      "sha256": "2824ec300e3c21ea3f476eb3b234707756deeadbe2d9dd6f62074b4211f98f9a"
+      "sha256": "6709a4f933ecb38da09f947e739527079410f883fa150d53e1f2465ea672651f"
     },
     {
       "path": "finstack-quant/core/src/dates/calendar/business_days.rs",
@@ -461,7 +461,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Actual generated CNY table and shared checked table-date lookup; full generated-source consistency checked against maintained CSV.",
-      "sha256": "5ae5fa1811f0c9d5981726c4c62b912ac75d6bd1c49e71caf709b58fe4d35d93"
+      "sha256": "46d57d8bd18dac749b7265fc5353fe60c21425edb805d3c5433d3ba194ebeb55"
     },
     {
       "path": "finstack-quant/core/src/generated/currency_generated.rs",
@@ -480,7 +480,7 @@
         "CORE-CONVENTIONS-005"
       ],
       "reason": "Actual generated seven festival/equinox tables and bounded lookup wrappers; all generated tables checked against maintained CSVs.",
-      "sha256": "0eba3d1340253c299088faaab395bddbab8387a870844cebe646ae209606abda"
+      "sha256": "373ae085647093d28840d0a272a7f9889e58b9c1515b752b202d6e3adbda9da7"
     },
     {
       "path": "finstack-quant/core/src/generated/sifma_settlements_generated.rs",

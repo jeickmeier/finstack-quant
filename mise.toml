@@ -539,6 +539,12 @@ description = "Regenerate Python wire TypedDict stubs (a stage of gen-write)"
 hide = true
 run = "uv run --no-sync python scripts/codegen/generate_python_wire_types.py"
 
+[tasks.core-lunar-tables]
+# Not part of gen-write: the CSVs are maintained inputs, refreshed only when the
+# pinned library changes or a primary source supersedes a row.
+description = "Regenerate the lunar festival and Japanese equinox CSVs and their provenance hashes"
+run = "uv run --no-project --with lunar_python==1.5.1 python finstack-quant/core/build/gen_lunar_festivals.py"
+
 [tasks.gen-write]
 # The one regeneration command: every checked-in generated file, in dependency
 # order. Each artifact's check lives where its inputs are built: gen-check

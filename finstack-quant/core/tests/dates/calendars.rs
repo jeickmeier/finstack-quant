@@ -1376,9 +1376,12 @@ fn test_cny_early_years_1970s() {
     check_cny_dates(&[(1970, 2, 6), (1975, 2, 11), (1980, 2, 16), (1989, 2, 6)]);
 }
 
+/// Hong Kong Observatory conversion tables T2052e and T2099e (retrieved
+/// 2026-12-27) place the first day of the first lunar month on these weekdays;
+/// the earlier hand-kept table had 2052-01-31 and 2099-01-22.
 #[test]
-fn test_cny_late_years_2100s() {
-    check_cny_dates(&[(2101, 1, 29), (2125, 2, 3), (2150, 1, 28)]);
+fn cny_follows_hong_kong_observatory_in_late_years() {
+    check_cny_dates(&[(2052, 2, 1), (2099, 1, 21)]);
 }
 
 // Observance-convention regressions
