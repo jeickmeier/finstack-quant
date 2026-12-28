@@ -362,10 +362,11 @@ enum EqualitySelection {
 /// Each one chosen is the one with the largest share of its normal left once
 /// the normals of those already chosen are projected out, the first in the
 /// order given on a tie, until no share is above [`DEPENDENT`]. An equality
-/// that is not chosen has to agree with those that are within `tolerance`.
-/// Disagreement without an exact conflicting row is unresolved. `normals` holds the whitened
-/// normal of every row, each `width` long, and `start` every row's slack at
-/// the unconstrained minimizer.
+/// that is not chosen must agree with the selected rows within `tolerance`.
+/// A nonfinite step or an omission that cannot be resolved is not a proof
+/// of contradiction. `normals` holds the whitened normal of every row,
+/// each `width` long, and `start` every row's slack at the unconstrained
+/// minimizer.
 fn choose_equalities(
     rows: &[Row],
     normals: &[Vec<f64>],
@@ -422,9 +423,13 @@ fn choose_equalities(
         basis.push(unit);
         order.push(row);
     }
-    let mut unresolved = false;
+    let mut unresolved = moved.iter().any(|value| !value.is_finite());
     for (position, row) in equal.into_iter().enumerate() {
-        if chosen[position] || (start[row] + dot(&normals[row], &moved)).abs() <= tolerance {
+        if chosen[position] {
+            continue;
+        }
+        let projected = start[row] + dot(&normals[row], &moved);
+        if projected.abs() <= tolerance {
             continue;
         }
         let candidate = &rows[row];
@@ -433,11 +438,15 @@ fn choose_equalities(
             .iter()
             .position(|value| *value != 0.0)
         else {
-            return EqualitySelection::Inconsistent { row };
+            if candidate.bound.abs() > tolerance {
+                return EqualitySelection::Inconsistent { row };
+            }
+            continue;
         };
-        if let Some(&other) = order
-            .iter()
-            .find(|&&other| conflicting_repeat(candidate, &rows[other], pivot))
+        if projected.is_finite()
+            && let Some(&other) = order
+                .iter()
+                .find(|&&other| conflicting_repeat(candidate, &rows[other], pivot))
         {
             return EqualitySelection::Inconsistent {
                 row: row.max(other),
@@ -1125,6 +1134,23 @@ mod tests {
         assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 3 }));
         let program = constrain(&plane(rows.clone()).solution, &rows[4..], TOLERANCE).unwrap();
         assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 1 }));
+    }
+
+    #[test]
+    fn an_overflowing_equality_step_does_not_make_a_zero_row_contradictory() {
+        // The scaled equality admits x = 1e162, but the intermediate
+        // division in the projected step is outside binary64 range.
+        let problem = plane(vec![
+            equal_to(&[1e-150, 0.0], 1e12),
+            equal_to(&[0.0, 0.0], 0.0),
+            equal_to(&[0.0, 0.0], 1.0),
+        ]);
+        let program =
+            constrain(&problem.solution, &problem.rows[..2], TOLERANCE).expect("no contradiction");
+        assert_eq!(program, Program::Failed(SolveFailure::Stopped));
+        let program =
+            constrain(&problem.solution, &problem.rows, TOLERANCE).expect("zero row verdict");
+        assert_eq!(program, Program::Refused(Refusal::Inconsistent { row: 2 }));
     }
 
     #[test]

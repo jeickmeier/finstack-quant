@@ -207,7 +207,7 @@
         "CURVE-FIT-008"
       ],
       "reason": "The minimum of a solved problem under linear equalities and inequalities: the unconstrained minimizer tried first, whitened rows, equalities chosen by the largest share left, exact checks for contradictions among omitted rows and selected proportional rows, scaling by the step and the largest slack to make up, the clarabel solve, the original-unit feasibility check and the row an infeasible program names.",
-      "sha256": "765f283a6d311c7e7dcebfcfafa3331766721b33e1cb1756eb5b3ee55fe4f1d8"
+      "sha256": "d9f50e9cb0cd043d31b8d5ba02faf3850f752f89bea7fe843e719a633a2879dc"
     },
     {
       "path": "finstack-quant/curve_fit/src/solve/scale.rs",
