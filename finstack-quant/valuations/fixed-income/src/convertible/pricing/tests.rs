@@ -1677,6 +1677,22 @@ fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
 }
 
 #[test]
+fn convertible_tree_stays_finite_when_only_the_share_price_move_overflows() {
+    // The top node moves by exp(716), beyond f64, but from a USD 1e-5 share
+    // price it stays near 1e306. Zero rates: the debt is worth USD 1,050 and
+    // ten shares can add at most their USD 1e-4 price today.
+    let bond = with_tree_steps(&lifecycle_bond(), 570);
+    let market = lifecycle_market(bond.issue_date, 1e-5).insert_price(
+        "AAPL-VOL",
+        MarketScalar::unitless(30.0).expect("valid scalar"),
+    );
+    let value = price_convertible_bond(&bond, &market, bond.issue_date)
+        .expect("finite tree")
+        .amount();
+    assert!((value - 1_050.0).abs() < 1.01e-4, "{value}");
+}
+
+#[test]
 fn convertible_rejects_a_negative_share_price() {
     let bond = create_test_bond();
     let negative = Money::from((-150_i64, Currency::USD));

@@ -141,10 +141,15 @@ impl<'a> CreditTreeEngine<'a> {
         // CRR has d = 1/u. Preserve the quoted spot exactly at the root and
         // every central node, where an exp(ln(spot)) round trip can break a tie.
         let log_u = params.up_factor.ln();
+        let log_spot = spot.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
-            let ups = node as f64;
-            let downs = (step - node) as f64;
-            spot * ((ups - downs) * log_u).exp()
+            if 2 * node == step {
+                return spot;
+            }
+            // Combine in log space: the move alone can overflow when the
+            // share price does not.
+            let net_ups = node as f64 - (step - node) as f64;
+            (log_spot + net_ups * log_u).exp()
         };
 
         // 1. Terminal Step

@@ -692,7 +692,8 @@ impl ConvertibleBondValuator {
             ),
             _ => spot * self.conversion_ratio,
         };
-        base * ratio_accretion * self.principal_by_step[step] / self.face_value
+        // Take the principal fraction first: the product can overflow alone.
+        base * ratio_accretion * (self.principal_by_step[step] / self.face_value)
     }
 
     /// Get call price at a given step (if callable)

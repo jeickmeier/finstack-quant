@@ -46,6 +46,8 @@ These change prices, risk and reported cashflows.
   receives only cash still unpaid.
 - **`jump_to_default`** recovers no principal on the mandatory conversion date.
 - **Negative share prices** are a validation error.
+- **Extreme volatility.** The tree no longer returns NaN when a node's share
+  price move exceeds the floating-point range but its share price does not.
 
 ### Factor schemas belong to the factor crate (breaking)
 

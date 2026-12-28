@@ -874,7 +874,8 @@ class ConvertibleBondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str
-            Discount curve identifier (risk-free or funding).
+            Risk-free ``DiscountCurve`` identifier in the bond currency. Issuer
+            credit belongs in ``credit_curve_id``, not in this curve.
 
         Returns
         -------

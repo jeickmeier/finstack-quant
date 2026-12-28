@@ -244,7 +244,7 @@ setters!(JsConvertibleBondBuilder, "ConvertibleBondBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_compounding as quoteCompounding: "generated.valuations.ConvertibleBond['quote_compounding']" => js_wire,
         /// Set the curve for risk-free discounting and equity financing.
-        /// @param value - Discount curve identifier (risk-free or funding).
+        /// @param value - Risk-free `DiscountCurve` identifier in the bond currency. Issuer credit belongs in `creditCurveId`, not in this curve.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
