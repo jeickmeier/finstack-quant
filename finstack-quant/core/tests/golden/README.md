@@ -15,7 +15,8 @@ golden/
 ├── README.md
 ├── mod.rs                          declares the fixture suites
 ├── calendar_quantlib_tests.rs
-├── daycount_quantlib_tests.rs
+├── daycount_reference_tests.rs
+├── extract_daycount_isda_30_360.py
 ├── fx_forward_quantlib_tests.rs
 ├── fx_quote_units_tests.rs
 ├── money_decimal_tests.rs
@@ -23,7 +24,9 @@ golden/
 ├── variance_tests.rs
 └── data/
     ├── calendar_quantlib.json      10 cases
-    ├── daycount_quantlib.json      37 cases
+    ├── daycount_formula.json       44 cases
+    ├── daycount_isda_30_360.json  181 cases
+    ├── daycount_quantlib.json      87 cases
     ├── fx_forward_quantlib.json     3 cases (4,160 rows)
     ├── fx_quote_units.json         cited-formula FX quote units
     ├── money_decimal.json          cited-formula Money/Decimal boundaries (587 cases)
@@ -36,37 +39,64 @@ The golden module declares the fixture suites in [mod.rs](mod.rs).
 
 ## Suites
 
-### `daycount_quantlib.json` — 37 cases
+### Day counts — `daycount_quantlib.json`, `daycount_isda_30_360.json`, `daycount_formula.json`
 
-Day-count year fractions and 30/360 synthetic day counts, driven by
-`daycount_quantlib_tests.rs` through the public `DayCount::year_fraction`.
-Regenerate with
+Day-count year fractions, 30/360 synthetic day counts and Bus/252 business-day
+counts, driven by `daycount_reference_tests.rs` through the public
+`DayCount::year_fraction` (or `signed_year_fraction` for a `signed` case). Each
+case runs twice: with its runtime `DayCountContext`, and with that context
+snapshotted as `DayCountContextState`, sent through JSON and restored. A custom
+calendar has no registered identifier, so its snapshot must be rejected.
+
+**`daycount_quantlib.json` — 87 cases.** Regenerate with
 `uv run --no-sync python finstack-quant/core/tests/golden/generate_daycount_quantlib.py`,
-which runs QuantLib (1.43 at the last
-generation). Cases by `convention` tag:
+which runs QuantLib (1.44.1 at the last generation). Every case is QuantLib
+output; `quantlib_convention` names the exact day counter, because vendor enum
+names are not portable identities (QuantLib `BondBasis` is `Thirty360Isda`,
+QuantLib `ISDA` is `ThirtyE360Isda`). 30E/360 ISDA cases record
+`end_is_termination_date`, passed to QuantLib as its termination date;
+ACT/ACT ICMA cases record `frequency` and the `coupon_period` passed as
+QuantLib's reference period; Bus/252 cases record a registered `calendar`
+(`target2` paired with `TARGET()`) or the `holidays` of a QuantLib
+`BespokeCalendar`, an optional `bus_basis`, and QuantLib's
+`expected.business_days`. Leap, century and QuantLib's 1901–2199 date-range
+cases cover the actual-day conventions.
 
-| Tag | `DayCount` | Source | Cases |
-|-----|------------|--------|-------|
-| `30_360` | `Thirty360` | quantlib | 7 |
-| `act_act_isma` | `ActActIsma` | hand | 7 |
-| `30e_360_isda` | `ThirtyE360Isda` | quantlib | 4 |
-| `act_365l` | `Act365L` | hand | 4 |
-| `30_360_isda` | `Thirty360Isda` | quantlib | 3 |
-| `act_act` | `ActAct` | quantlib | 3 |
-| `act_act_afb` | `ActActAfb` | quantlib | 3 |
-| `30_360_it` | `Thirty360It` | quantlib | 2 |
-| `30e_360` | `ThirtyE360` | quantlib | 2 |
-| `act_360` | `Act360` | quantlib | 1 |
-| `act_365f` | `Act365F` | quantlib | 1 |
+| Tag | `DayCount` | Cases |
+|-----|------------|-------|
+| `act_act_isma` | `ActActIsma` | 18 |
+| `act_act` | `ActAct` | 11 |
+| `act_act_afb` | `ActActAfb` | 9 |
+| `bus_252` | `Bus252` | 9 |
+| `nl_365` | `Nl365` | 8 |
+| `30_360` | `Thirty360` | 7 |
+| `act_360` | `Act360` | 6 |
+| `act_365f` | `Act365F` | 6 |
+| `30e_360_isda` | `ThirtyE360Isda` | 4 |
+| `30_360_isda` | `Thirty360Isda` | 3 |
+| `30e_360` | `ThirtyE360` | 2 |
+| `30_360_it` | `Thirty360It` | 2 |
+| `one_one` | `OneOne` | 2 |
 
-`source: "quantlib"` cases are QuantLib output; `quantlib_convention` names the
-exact day counter, because vendor enum names are not portable identities
-(QuantLib `BondBasis` is `Thirty360Isda`, QuantLib `ISDA` is `ThirtyE360Isda`).
-30E/360 ISDA cases record `end_is_termination_date`, passed to QuantLib as its
-termination date. `source: "hand"` cases (ACT/ACT ICMA, which QuantLib computes
-from a schedule, and ACT/365L, which QuantLib lacks) are hand-computed from the
-accepted formulas, not vendor output; the suite status is therefore
-`provisional`.
+**`daycount_isda_30_360.json` — 181 cases.** Transcribed by
+`uv run --no-sync --with xlrd==2.0.1 python finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py`
+from ISDA's workbook of worked examples for the 2006 ISDA Definitions section
+4.16(f)–(h), `https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls` (retrieved
+2026-12-28, sha256
+`31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`; the script
+refuses any other file). Each case cites its sheet and row: 22 comparison rows
+for bond basis (`30_360_isda`), 30E/360, 30E/360 ISDA and Actual/360, and
+every worked example of the three per-convention sheets. 30E/360 ISDA cases
+take `end_is_termination_date` from the termination date printed under their
+table.
+
+**`daycount_formula.json` — 44 cases.** Written by
+`uv run --no-sync python scripts/golden/academic/daycount_formula_reference.py --write`
+with exact rational arithmetic from the definition cited in each case's
+`reference`: ACT/365L (ISDA's 2022 A009 response), 30U/360 EOM (Strata; SIA
+1993), signed, equal-date, synthetic-zero and nonadditive 30/360 boundaries
+(2006 ISDA §4.16), and the engine's `-9999-01-01`/`9999-12-31` date limits,
+which lie outside QuantLib's range.
 
 Convention notes that matter when reading a failure:
 
@@ -75,13 +105,15 @@ Convention notes that matter when reading a failure:
 - 30E/360 is ISDA 2006 §4.16(g); 30E/360 ISDA is §4.16(h).
 - Act/Act ISDA — year-boundary splitting, ISDA 2006 §4.16(b).
 - Act/Act ICMA — coupon-period basis, ICMA Rule 251. Every case carries a
-  `frequency`; an irregular span also carries its regular `coupon_period`.
+  `frequency` and the regular nominal `coupon_period` containing it.
 - Act/365L — ISDA coupon-end-year rule (366 when the period ends in a leap
   year), **not** ACT/ACT AFB.
 
-Each case's `expected` object holds `year_fraction`, a plain `tolerance`, and
-either `days` (30/360 family, checked directly by `quantlib_synthetic_days` at the integer kernels) or
-`actual_days` (documentation).
+Each case's `expected` object holds `year_fraction` and a plain `tolerance`
+(1e-14, widened to 1e-11 for fractions of ten years or more), plus `days`
+(30/360 family, checked as `360 * year_fraction`), `business_days` (Bus/252,
+checked against the calendar's `count_business_days`) or `actual_days`
+(documentation).
 
 ### `calendar_quantlib.json` — 10 cases
 

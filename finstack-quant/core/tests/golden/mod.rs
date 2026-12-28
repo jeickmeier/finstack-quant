@@ -7,7 +7,8 @@
 //!
 //! - `variance_tests`: Realized variance estimator tests (Parkinson,
 //!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
-//! - `daycount_quantlib_tests`: QuantLib parity tests for day count conventions
+//! - `daycount_reference_tests`: day counts against QuantLib, the ISDA 30/360
+//!   workbook and cited-formula references
 //! - `calendar_quantlib_tests`: QuantLib parity tests for holiday calendars
 //! - `fx_forward_quantlib_tests`: QuantLib parity tests for FX forward value dates
 //! - `fx_quote_units_tests`: cited-formula tests for FX pips and reciprocals
@@ -21,7 +22,7 @@
 
 mod calendar_quantlib_tests;
 mod cashflow_quantlib_tests;
-mod daycount_quantlib_tests;
+mod daycount_reference_tests;
 mod fx_forward_quantlib_tests;
 mod fx_quote_units_tests;
 mod irr_reference_tests;

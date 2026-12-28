@@ -2,7 +2,7 @@
 
 - Decision status: **Accepted — complete coupon-context package, 2026-11-07**.
 - Implementation status: **Partly reconciled 2026-11-09**: ACT/365L uses the coupon-end-year rule for every frequency, needs no frequency and checks containment before equal-date zero; the ICMA items remain, scoped to `dates/daycount/{act_act,other,context}.rs` and `Tenor::to_years_with_context`.
-- Validation status: **Evidence inspected/located; independent qualification pending**. Documentation and independent formula-example checks passed; production tests and vendor fixtures were not executed or regenerated.
+- Validation status: **Independently qualified 2026-12-28**: ICMA against QuantLib 1.44.1 and ACT/365L against ISDA's A009 formula (see [independent qualification](#independent-qualification-2026-12-28)); a second ICMA source remains open.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`; see [scope and inventory](README.md).
 
 ## Choice, scope and rationale
@@ -158,9 +158,30 @@ The observed frequency-only and inferred quasi-coupon paths are replaced by the 
 
 ## Evidence
 
-[ICMA implementation](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [365L implementation](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context](../../../../finstack-quant/core/src/dates/daycount/context.rs), [tenor bridge](../../../../finstack-quant/core/src/dates/tenor.rs). Inspected inline tests include `act_act_isma_reference_period_preserves_eom_anchor_across_stubs`, `act_act_isma_coupon_period_mid_coupon_accrual`, and the three February-29 ACT/365L boundary cases; [day-count integration tests](../../../../finstack-quant/core/tests/dates/daycount.rs) provide additional expected fractions. [Stored reference cases](../../../../finstack-quant/core/tests/golden/data/daycount_quantlib.json) are finite fixtures, not independent verification of every accepted context.
+[ICMA implementation](../../../../finstack-quant/core/src/dates/daycount/act_act.rs), [365L implementation](../../../../finstack-quant/core/src/dates/daycount/other.rs), [context](../../../../finstack-quant/core/src/dates/daycount/context.rs), [tenor bridge](../../../../finstack-quant/core/src/dates/tenor.rs). Inspected inline tests include `act_act_isma_reference_period_preserves_eom_anchor_across_stubs`, `act_act_isma_coupon_period_mid_coupon_accrual`, and the three February-29 ACT/365L boundary cases; [day-count integration tests](../../../../finstack-quant/core/tests/dates/daycount.rs) provide additional expected fractions. [Stored reference cases](../../../../finstack-quant/core/tests/golden/data/daycount_quantlib.json) and the other fixtures are listed under [independent qualification](#independent-qualification-2026-12-28).
 
 The observed input behaviors above do not override the accepted contract.
+
+## Independent qualification, 2026-12-28
+
+The [reference runner](../../../../finstack-quant/core/tests/golden/daycount_reference_tests.rs) calls `DayCount::year_fraction` (or `signed_year_fraction` for signed cases) on every stored case twice: once with the runtime `DayCountContext`, and once after snapshotting that context as `DayCountContextState`, sending it through JSON and restoring it with `to_ctx`. A custom calendar must fail that snapshot. No expected value is computed in Rust. Three independent fixtures feed it:
+
+- [`daycount_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/daycount_quantlib.json), 87 cases: QuantLib 1.44.1 output from [`generate_daycount_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_daycount_quantlib.py). Every value now comes from QuantLib; the earlier hand-computed ICMA and ACT/365L rows are gone.
+- [`daycount_isda_30_360.json`](../../../../finstack-quant/core/tests/golden/data/daycount_isda_30_360.json), 181 cases: the worked examples in ISDA's 2006 Definitions 30/360 workbook (`https://www.isda.org/a/mIJEE/30-360-2006ISDADefs.xls`, retrieved 2026-12-28, sha256 `31be32a68831fede202f5e1c6f3510f833edd3046d2acd325746c8d229967ee2`). [`extract_daycount_isda_30_360.py`](../../../../finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py) transcribes them and cites each sheet and row.
+- [`daycount_formula.json`](../../../../finstack-quant/core/tests/golden/data/daycount_formula.json), 44 cases: exact rational values from the [cited-formula script](../../../../scripts/golden/academic/daycount_formula_reference.py). It cites ISDA 2006 §4.16, ISDA's 2022 A009 ACT/365L response, SIA (1993) with OpenGamma Strata's convention notes, and Hinnant's civil-day algorithm for the engine's `-9999-01-01`/`9999-12-31` limits, which lie outside QuantLib's range.
+
+All 312 cases pass against unchanged production code; nothing was excluded.
+
+Qualified for this record:
+
+- **ACT/ACT ICMA.** 18 QuantLib cases pass each coupon period to QuantLib as its reference period. They cover complete coupons at every accepted frequency (1M, 2M, 3M, 4M month-end, 6M, 12M and 1Y), a coupon spanning a leap year, short front and back stubs, partial slices of a long first coupon, month-end and fixed-day February-28 anchors, and a signed reversal.
+- **ACT/365L.** 12 formula cases follow ISDA's 2022 A009 response. They cover periods with and without February 29, a period before February 29 in a leap end year, annual periods ending in a leap or common year, partial slices keeping the full-period denominator, equal dates inside a period, a signed reversal, and 2100/2000 century end years. QuantLib has no ACT/365L.
+- **Restored context.** Every ICMA and ACT/365L case replays through a restored `DayCountContextState`.
+- **Context failures.** Frequency mismatch, non-nominal endpoints, uncontained and multi-period spans, backward-only month rolls without a reference period, invalid ranges, and missing ACT/365L periods are asserted as production errors in the [day-count tests](../../../../finstack-quant/core/tests/dates/daycount.rs). `tenor_year_fraction_rejects_end_adjusted_before_origin` covers a tenor end adjusted before its origin.
+
+Remains open:
+
+- **No second ICMA source.** No vendor screen or ICMA worked example beyond QuantLib qualifies ICMA. ACT/365L rests on the cited formula only, because no vendor implements it.
 
 ## Follow-up tracking
 

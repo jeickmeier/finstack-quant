@@ -10,6 +10,12 @@ files = [
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json",
 ]
 
+[cited_formula.daycount_formula_reference]
+script = "scripts/golden/academic/daycount_formula_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/daycount_formula.json",
+]
+
 [cited_formula.flat_discount_reference]
 script = "scripts/golden/academic/flat_discount_reference.py"
 files = [
@@ -417,6 +423,7 @@ files = [
     "finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json",
     "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
     "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
+    "finstack-quant/core/tests/golden/data/daycount_isda_30_360.json",
     "finstack-quant/core/tests/money/fixtures/iso_4217_six.csv",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
     "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json",
