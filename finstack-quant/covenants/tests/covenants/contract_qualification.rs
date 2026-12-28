@@ -14,9 +14,9 @@ use finstack_quant_covenants::{
     CovenantEngine, CovenantForecastConfig, CovenantOutcome, CovenantReport, CovenantScope,
     CovenantSpec, CovenantType, CovenantValue, CovenantWaiver, CovenantWindow, CureBasis,
     CureRecord, DatedCovenantReports, DatedMetricSeries, DatedMetrics, HashMapMetricSource,
-    HeadroomOverflow, IncurrenceAction, IndeterminatePolicy, MaturityConflictRule, ModelTimeSeries,
-    RateConflictRule, SpringingCondition, SweepConflictRule, ThresholdSource, ThresholdTest,
-    TrackingScope, forecast_breaches, reports_table,
+    HeadroomOverflow, IncurrenceAction, IndeterminatePolicy, IndeterminateReason,
+    MaturityConflictRule, ModelTimeSeries, RateConflictRule, SpringingCondition, SweepConflictRule,
+    ThresholdSource, ThresholdTest, TrackingScope, forecast_breaches, reports_table,
 };
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -912,6 +912,68 @@ fn numerical_cure_validates_observation_domain_rounding_and_threshold() {
         )
         .unwrap();
     assert!(rounded_eng.breach_history[0].is_cured());
+}
+
+#[test]
+fn indeterminate_contractual_breach_retains_rounding_for_cure() {
+    let rounding = ComparisonRounding {
+        scale: 2,
+        mode: RoundingMode::Bankers,
+    };
+    let mut spec = lev("lev_indet_r", 4.50, CovenantScope::Maintenance, Some(30));
+    spec.covenant = spec
+        .covenant
+        .with_indeterminate_policy(IndeterminatePolicy::ContractualBreach)
+        .with_comparison_rounding(rounding);
+    let mut eng = CovenantEngine::new(vec![spec]);
+
+    let indet_m =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 5.0), ("ebitda", -1.0)]).unwrap();
+    let initial = eng
+        .evaluate_and_track(&indet_m, date!(2026 - 03 - 31), TrackingScope::Maintenance)
+        .unwrap();
+    let initial_rep = &initial["lev_indet_r"];
+    assert_eq!(initial_rep.outcome, CovenantOutcome::Breached);
+    assert!(initial_rep.actual_value.is_none());
+    assert_eq!(
+        initial_rep.indeterminate_reason,
+        Some(IndeterminateReason::NonPositiveDenominator)
+    );
+    assert_eq!(eng.breach_history.len(), 1);
+    assert!(eng.breach_history[0].actual_value.is_none());
+    assert_eq!(
+        eng.breach_history[0].indeterminate_reason,
+        Some(IndeterminateReason::NonPositiveDenominator)
+    );
+    assert_eq!(eng.breach_history[0].applied_rounding, Some(rounding));
+    assert!(!eng.breach_history[0].is_cured());
+
+    let still_breaching_m =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 4.506), ("ebitda", 10.0)]).unwrap();
+    let mid = eng
+        .evaluate_and_track(
+            &still_breaching_m,
+            date!(2026 - 04 - 10),
+            TrackingScope::Maintenance,
+        )
+        .unwrap();
+    assert_eq!(mid["lev_indet_r"].outcome, CovenantOutcome::Breached);
+    assert!(!eng.breach_history[0].is_cured());
+
+    let cure_m =
+        HashMapMetricSource::from_pairs([("debt_to_ebitda", 4.504), ("ebitda", 10.0)]).unwrap();
+    let cured_res = eng
+        .evaluate_and_track(&cure_m, date!(2026 - 04 - 15), TrackingScope::Maintenance)
+        .unwrap();
+    assert_eq!(cured_res["lev_indet_r"].outcome, CovenantOutcome::Passed);
+    assert!(eng.breach_history[0].is_cured());
+    let cure = eng.breach_history[0].cure.as_ref().unwrap();
+    assert_eq!(cure.cured_date, date!(2026 - 04 - 15));
+    assert_eq!(cure.basis, CureBasis::NumericalRecovery);
+    assert_eq!(cure.observed_value, Some(CovenantValue::Scalar(4.504)));
+    assert!(eng.validate().is_ok());
+    let rt = CovenantBreach::from_json(&eng.breach_history[0].to_json().unwrap()).unwrap();
+    assert_eq!(rt, eng.breach_history[0]);
 }
 
 #[test]
