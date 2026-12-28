@@ -22,7 +22,7 @@ golden/
 ├── fx_quote_units_tests.rs
 ├── money_decimal_tests.rs
 ├── roll_date_reference_tests.rs
-├── schedule_quantlib_tests.rs
+├── schedule_reference_tests.rs
 ├── variance_tests.rs
 └── data/
     ├── business_day_quantlib.json 214 cases
@@ -35,7 +35,8 @@ golden/
     ├── money_decimal.json          cited-formula Money/Decimal boundaries (587 cases)
     ├── roll_date_quantlib.json     98 cases
     ├── roll_date_formula.json      56 cases
-    ├── schedule_quantlib.json      14 cases
+    ├── schedule_quantlib.json      47 cases
+    ├── schedule_formula.json       68 cases
     └── realized_variance.json       4 cases
 ```
 
@@ -223,24 +224,43 @@ floor and June/December ceiling of the December 2015 semiannual roll,
 membership on weekend twentieths, year transitions across year 0, and every
 search and third-weekday request at the engine's -9999 and 9999 year limits.
 
-### `schedule_quantlib.json` — 14 cases
+### Schedules — `schedule_quantlib.json`, `schedule_formula.json`
 
-Coupon schedule generation, driven by `schedule_quantlib_tests.rs` through
-`Schedule::from_spec`. Regenerate with
+Coupon schedule generation, driven by `schedule_reference_tests.rs` through
+`Schedule::from_spec`. Every generated schedule must also survive a JSON round
+trip unchanged.
+
+`schedule_quantlib.json` (47 cases) is regenerated with
 `uv run --no-sync python finstack-quant/core/tests/golden/generate_schedule_quantlib.py`,
-which runs QuantLib's `Schedule`. Each case is a complete `ScheduleSpec`;
-Finstack's unadjusted grid must equal QuantLib's schedule on `NullCalendar`,
-and Finstack's payment dates must equal QuantLib's adjusted dates after the
-first, on the QuantLib calendar that `calendar_quantlib.json` pins to the
-Finstack calendar (`target2`, `usny`, `gblo`).
+which runs QuantLib's `Schedule`. Each case is a complete `ScheduleSpec`.
+Finstack's unadjusted grid must equal QuantLib's schedule on `NullCalendar`.
+Its payment dates must equal each period end adjusted on the QuantLib calendar
+that `calendar_quantlib.json` pins to the Finstack calendar (`target2`, `usny`,
+`gblo`, `weekends_only` and the joint `gblo+target2`), then advanced by the
+payment lag, as QuantLib's coupon legs do. Its fixing dates must equal each
+period start adjusted and moved back by the fixing lag, as
+`IborCoupon::fixingDate` does. The cases cover every stub policy, including
+long stubs on aligned and single-period legs, backward rolls from 31 August
+and 30 April, forward rolls from 29 February, the end-of-month grid
+(`endOfMonth`), the quarterly IMM grid (`ThirdWednesday`, forward only), daily,
+weekly and 28-day tenors, the record 008 boundary examples, payment and fixing
+lags, Preceding payments before the raw end, and colliding payment and fixing
+dates kept one per period. QuantLib forms a long stub only from an explicit
+`firstDate` or `nextToLastDate`; the generator reads those from QuantLib's own
+short-stub schedule of the same leg and merges only a period QuantLib marks
+irregular.
 
-The cases cover no stub, short and long front and back stubs, backward rolls
-from 31 August, forward rolls from 29 February, the end-of-month grid
-(`endOfMonth`), the quarterly IMM grid (`ThirdWednesday`, forward only), weekly
-and 28-day tenors, and the Following, Modified Following and Preceding
-conventions. QuantLib forms a long stub only from an explicit `firstDate` or
-`nextToLastDate`; the generator reads those from QuantLib's own short-stub
-schedule of the same leg.
+`schedule_formula.json` (68 cases) is regenerated with
+`uv run --no-sync python scripts/golden/academic/schedule_formula_reference.py --write`
+from the accepted CORE-CONVENTIONS-008 rules, with Python's `datetime` and the
+CME third-Wednesday IMM lattice. It covers backward quarterly IMM grids,
+grids finishing at 9999-12-31 without an unrepresentable successor, the
+100,000-date ceiling in both directions (a merged long-stub boundary does not
+count), calendar use by role (identity operations classify no date; required
+queries outside TARGET2 coverage and unknown identifiers fail), rejected
+specifications and restored `Schedule` shapes. A rejected specification is
+checked twice: deserialization must reject it, and the same values built
+directly must fail at execution with the expected error.
 
 ### `fx_forward_quantlib.json` — 3 cases
 

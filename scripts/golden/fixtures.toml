@@ -52,6 +52,12 @@ files = [
     "finstack-quant/core/tests/golden/data/roll_date_formula.json",
 ]
 
+[cited_formula.schedule_formula_reference]
+script = "scripts/golden/academic/schedule_formula_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/schedule_formula.json",
+]
+
 [cited_formula.realized_variance_reference]
 script = "scripts/golden/academic/realized_variance_reference.py"
 files = [

@@ -18,7 +18,7 @@
 //!   rounding and conversion
 //! - `roll_date_reference_tests`: roll dates against QuantLib and cited CDS/IMM
 //!   lattice definitions
-//! - `schedule_quantlib_tests`: QuantLib parity tests for coupon schedule generation
+//! - `schedule_reference_tests`: coupon schedule generation against QuantLib and the record 008 rules
 //! - `irr_reference_tests`: 60-digit Decimal IRR and XIRR roots
 //! - `rating_reference_tests`: hand-derived rating ladder, alias and scorecard band tables
 //! - `cashflow_quantlib_tests`: QuantLib NPV and ICMA long-coupon parity, and
@@ -34,5 +34,5 @@ mod irr_reference_tests;
 mod money_decimal_tests;
 mod rating_reference_tests;
 mod roll_date_reference_tests;
-mod schedule_quantlib_tests;
+mod schedule_reference_tests;
 mod variance_tests;
