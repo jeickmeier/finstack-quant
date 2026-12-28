@@ -7,8 +7,9 @@
 
 use crate::{
     AdfRegression, AdfSpec, check_names, check_workspace,
+    checks::map_core_numeric,
     regression::linear::negligible_residual,
-    scaled_levels,
+    scale::scaled_levels,
     series::adf::{tau_critical_values, tau_probability, tau_statistic},
 };
 use finstack_quant_core::math::elementary;
@@ -17,6 +18,7 @@ use finstack_quant_core::{
     math::{
         linalg::{BoundedSvd, SvdOptions},
         stats::LeastSquares,
+        summation::neumaier_sum,
     },
 };
 use nalgebra::DMatrix;
@@ -260,7 +262,7 @@ fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<BoundedSvd> {
 
 // Scale columns before factorization so that the choice of basis points
 // or decimals does not determine numerical rank.
-fn normalize(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>> {
+fn normalize_columns_l2(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>> {
     let mut norms = Vec::with_capacity(matrix.ncols());
     for mut col in matrix.column_iter_mut() {
         let norm = col.norm();
@@ -345,8 +347,8 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
     });
     let mut d = changes.rows(spec.lags - 1, n).into_owned();
     let mut l = levels.rows(spec.lags - 1, n).into_owned();
-    normalize(&mut d)?;
-    let l_norms = normalize(&mut l)?;
+    normalize_columns_l2(&mut d)?;
+    let l_norms = normalize_columns_l2(&mut l)?;
     if width > 0 {
         let mut nuisance = DMatrix::from_fn(n, width, |i, j| {
             if j < deterministic {
@@ -356,7 +358,7 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
                 changes[(i + spec.lags - 2 - col / k, col % k)]
             }
         });
-        normalize(&mut nuisance)?;
+        normalize_columns_l2(&mut nuisance)?;
         let nuisance = decompose(nuisance, true)?;
         let u = nuisance.u().ok_or_else(missing_factor)?;
         for block in [&mut d, &mut l] {
@@ -390,12 +392,7 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
         col /= *s;
     }
     let weights = axes * lagged.v_t().ok_or_else(missing_factor)?;
-    let (min_exp, max_exp) = scales.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &s| {
-        let (_, exp) = libm::frexp(s);
-        (lo.min(exp), hi.max(exp))
-    });
-    // scaled_levels uses exact powers of two, including subnormals.
-    let ref_scale = libm::scalbn(0.5, min_exp + (max_exp - min_exp) / 2);
+    let ref_scale = crate::scale::midpoint_power_of_two_scale(&scales)?;
     let mut vectors = Vec::with_capacity(k);
     for row in weights.row_iter() {
         let mut vector: Vec<_> = row
@@ -410,7 +407,7 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
         for (weight, &raw) in vector.iter_mut().zip(row.iter()) {
             *weight /= pivot;
             if !weight.is_finite() || (*weight == 0.0 && raw != 0.0) {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "Johansen hedge vector is unrepresentable".into(),
                 ));
             }
@@ -433,11 +430,11 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
             ) = critical_values(spec.regression, k - rank);
             let max_eigen = -(n as f64) * elementary::log1p(-eigenvalues[rank]);
             let trace = -(n as f64)
-                * eigenvalues[rank..]
-                    .iter()
-                    .map(|&v| elementary::log1p(-v))
-                    .sum::<f64>();
-            JohansenRank {
+                * neumaier_sum(eigenvalues[rank..].iter().map(|&v| elementary::log1p(-v)))
+                    .map_err(|err| {
+                        map_core_numeric("Johansen trace statistic sum overflowed", err)
+                    })?;
+            Ok(JohansenRank {
                 rank,
                 trace,
                 max_eigen,
@@ -447,9 +444,9 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
                 max_eigen_critical_10pct,
                 max_eigen_critical_5pct,
                 max_eigen_critical_1pct,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     Ok(JohansenTest {
         n_obs: n,
         spec: spec.clone(),

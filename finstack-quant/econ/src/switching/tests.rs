@@ -1,4 +1,7 @@
 use super::*;
+use crate::schema::series::{
+    dynamic_regression_example, fitted_regression_example, regime_example, threshold_example,
+};
 use finstack_quant_core::Result;
 
 fn near(actual: f64, expected: f64, tolerance: f64) {

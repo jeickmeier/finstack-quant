@@ -69,6 +69,17 @@ pub struct HalfLifeInterval {
     pub replications: usize,
 }
 
+fn validate_half_life_input(y: &[f64], spec: &HalfLifeSpec) -> Result<usize> {
+    spec.validate()?;
+    let n = y.len().saturating_sub(1);
+    if n < 7 {
+        return Err(Error::Validation(
+            "Grid bootstrap needs eight or more levels".into(),
+        ));
+    }
+    Ok(n)
+}
+
 /// Invert a grid of two-sided persistence tests and map the hull through |phi|.
 ///
 /// Follows [Hansen's grid-t approach](https://users.ssc.wisc.edu/~behansen/papers/restat_99.pdf)
@@ -92,13 +103,7 @@ pub struct HalfLifeInterval {
 /// excessive work, unresolved resamples exceeding 5% of draws and an empty
 /// confidence set.
 pub fn half_life_interval(y: &[f64], spec: &HalfLifeSpec) -> Result<HalfLifeInterval> {
-    spec.validate()?;
-    let n = y.len().saturating_sub(1);
-    if n < 7 {
-        return Err(Error::Validation(
-            "Grid bootstrap needs eight or more levels".into(),
-        ));
-    }
+    validate_half_life_input(y, spec)?;
     let fit = mean_reversion(y)?;
     half_life_interval_with_fit(y, &fit, spec)
 }
@@ -108,13 +113,7 @@ pub(crate) fn half_life_interval_with_fit(
     fit: &MeanReversion,
     spec: &HalfLifeSpec,
 ) -> Result<HalfLifeInterval> {
-    spec.validate()?;
-    let n = y.len().saturating_sub(1);
-    if n < 7 {
-        return Err(Error::Validation(
-            "Grid bootstrap needs eight or more levels".into(),
-        ));
-    }
+    let n = validate_half_life_input(y, spec)?;
     // 33 uniform points, up to 17 near the estimate and two 12-step refinements.
     crate::check_work(
         n.saturating_mul(spec.replications).saturating_mul(74),
@@ -127,7 +126,7 @@ pub(crate) fn half_life_interval_with_fit(
     let rss = neumaier_sum(errors.iter().map(|e| e * e))?;
     let se = (rss / (n - 2) as f64 / sxx).sqrt();
     if !se.is_finite() || se <= 0.0 {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Unresolved AR(1) sampling variation".into(),
         ));
     }
@@ -209,7 +208,7 @@ pub(crate) fn half_life_interval_with_fit(
         half_life: fit.half_life,
         lower: ar1_half_life(shortest),
         upper: ar1_half_life(longest),
-        unbounded: longest == 1.,
+        unbounded: longest.total_cmp(&1.).is_eq(),
         level: spec.level,
         seed: spec.seed,
         replications: spec.replications,

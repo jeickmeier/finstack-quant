@@ -120,10 +120,10 @@ def test_domains_come_from_the_rust_registry() -> None:
     rows = json.loads(schema.index())["artifacts"]
     assert schema.domains() == sorted({row["domain"] for row in rows})
 
-    # The models and factor crates both contribute to the models domain.
-    models = {row["path"]: row["$id"] for row in rows if row["domain"] == "models"}
-    for name in ("almgren_chriss_model", "position_risk_request"):
-        uri = models[f"schemas/models/1/{name}.schema.json"]
+    # The factor crate publishes its own domain, apart from the models crate's.
+    uris = {(row["domain"], row["path"]): row["$id"] for row in rows}
+    for domain, name in (("models", "almgren_chriss_model"), ("factor_model", "position_risk_request")):
+        uri = uris[domain, f"schemas/{domain}/1/{name}.schema.json"]
         assert json.loads(schema.get(uri))["$id"] == uri
 
     selector = "almgren_chriss_model.schema.json"

@@ -1,6 +1,7 @@
 //! Tabular projections for scenario execution reports.
 
-use super::types::{ApplicationReport, AppliedShockTarget, ScenarioMarketTarget, ShockMagnitude};
+use super::application::ApplicationReport;
+use super::changes::{AppliedShockTarget, ScenarioMarketTarget, ShockMagnitude};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 
 impl ScenarioMarketTarget {

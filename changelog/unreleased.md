@@ -17,6 +17,99 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Factor schemas belong to the factor crate (breaking)
+
+- **Location:** the 14 factor-model and risk JSON schemas live in
+  `finstack-quant/factor/schemas/factor_model/1/`, written by the crate's own
+  `gen_factor_schemas` binary. The models crate publishes only its own schemas.
+- **Nine URIs change** from `https://finstack_quant.dev/schemas/models/1/` to
+  `https://finstack_quant.dev/schemas/factor_model/1/`, and their index domain
+  from `models` to `factor_model`: `levels_at_date`, `market_dependency`,
+  `period_decomposition`, `position_risk_decomposition`, `position_risk_report`,
+  `position_risk_request`, `risk_budget_result`, `risk_decomposition` and
+  `stress_attribution`. The five URIs already under `factor_model/1`, including
+  the credit factor model's, do not change.
+- **`models.factor.schema`** (Python and JavaScript) now serves all 14 schemas;
+  it served five.
+- **TypeScript:** `finstack-quant-wasm/types` exports the factor types under
+  `factor` instead of `models`, for example `factor.CreditFactorModel`.
+- **Rust:** `finstack_quant_factor::schema::MODELS_ARTIFACTS` is removed;
+  `schema::ARTIFACTS` lists every factor schema.
+
+### Wrong factor and position labels are errors (breaking)
+
+- **Unknown factor ids:** `FactorCovarianceMatrix.variance`, `covariance` and
+  `correlation` report an error for a factor the matrix does not hold. They
+  returned `0.0`, so a mistyped id read as zero risk. Rust returns
+  `InputError::NotFound`, Python raises `KeyError`, and `factorVariance`,
+  `factorCovariance` and `factorCorrelation` throw with kind `not_found`. A
+  factor in the matrix with zero variance still returns `0.0`.
+- **Stress attribution tables (Python):** `build_stress_attribution` raises
+  `ValueError` when `position_ids` and the table's column labels differ or stand
+  in another order. It ignored the labels before, so losses could be reported
+  under the wrong position. Pass `None` to take the ids from the table, or
+  reorder it with `frame[position_ids]`. The text labels `"0"`, `"1"` or
+  `"column_0"`, `"column_1"` are still read by position.
+
+### Scenario helpers that other crates share (Rust, breaking)
+
+- **`instrument_envelopes` moved** from `finstack_quant_scenarios` to
+  `finstack_quant_valuations::instruments::json_loader`, beside the loader that
+  reads the same envelopes.
+- **`MarketContext::roll_volatility_clocks`** (new) moves every volatility clock
+  dated on the opening date to a new date. The scenario time roll calls it.
+- **`math::units::checked_scale_pct`** (new) is the one percentage change with an
+  overflow and underflow check for plain numbers. Commodity price and statement
+  shocks share it.
+- **Statement rate bindings** convert the curve rate with core's
+  `Compounding::convert_rate` instead of a second copy of the formula. Across
+  171,678 rate, tenor and compounding combinations the converted rate moved by at
+  most 1.2e-13. A discount factor below about 5.6e-309 now binds to a continuous
+  or periodic rate when that rate is finite; it was refused because its
+  reciprocal overflows. A simple rate is still refused there.
+
+### Attach tags to an existing market from Python and JavaScript
+
+- **`MarketContext.set_hierarchy` (Python) and `setHierarchy` (WASM)** attach a
+  tagged market-data hierarchy to a market you already have, so a scenario can
+  shock every curve that carries a tag. Before, a host could attach one only
+  through the calibration settings or by loading market JSON.
+- **`MarketContext.hierarchy`** reads the attached tags back.
+
+### Example notebook: shock every curve that carries a tag
+
+- **New notebook `06_scenarios/tagged_curve_scenarios`.** It tags curves in the
+  market-data hierarchy, then widens all credit tagged `IG_HY = "IG"` and moves
+  the USD OIS, SOFR and basis curves together with one `currency = "USD"`
+  filter. It also shows how overlapping tag shocks combine.
+
+### Feature transforms: more ways to build a signal
+
+- **`combine_columns` averages several columns into one signal**, such as a
+  value score, a momentum score and a reversal score. Each row is
+  `sum(w * x) / sum(|w|)` over the columns present on it. A negative weight
+  flips a column's sign. A row needs every column with a nonzero weight, or
+  `min_count` of them.
+- **`neutralize` takes `groups` and `weights`.** With sectors as groups it
+  removes sector and duration together, and copes with a date that lacks a
+  sector, which hand-made 0/1 columns did not. Weights set how much each row
+  counts in the fit. They cannot be combined with `"output": "zscore"`. In Rust
+  the function has two more arguments (breaking).
+- **`rolling_robust_zscore`** scores a value against the median of its window, so
+  one bad print stands out. `rolling_zscore` counts the print in its own
+  standard deviation and cannot pass 2.04 with six values. The documentation now
+  states that ceiling, and the one of `ewma_zscore`.
+- **`rolling_regression` replaces `rolling_regression_residual` (breaking).** It
+  returns the rolling intercept, one beta per factor and R² beside the residual,
+  as named columns. Factors are named: a table or a `dict` in Python,
+  `PanelTransformColumn[]` in WASM. Take the `residual` column for the old
+  result.
+- **`ewma_corr`** is a new operation of `transform_timeseries_pairwise`: an
+  exponentially weighted correlation that lets old days fade instead of dropping
+  them at the edge of a window. It gives its first result after `span` pairs
+  unless `min_periods` says otherwise.
+- **core (Rust):** `math::stats::EwmaCorrelation` is the running state behind it.
+
 ### Feature transforms: exact caps, checked requests and one error kind
 
 Successful results are unchanged to the last bit, checked on 11,799 calls.
@@ -32,8 +125,8 @@ Successful results are unchanged to the last bit, checked on 11,799 calls.
   operation, after computing the earlier ones. An error of an earlier operation
   could hide it.
 - **A result outside the finite range is a validation error** that names a row.
-  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and
-  `rolling_regression_residual` reported it as an internal error, which Python
+  `demean`, `rolling_cov`, `rolling_beta`, `neutralize` and the rolling
+  regression residual reported it as an internal error, which Python
   raised as `RuntimeError`. It is now `ValueError`, as for the other operations.
   A solver that does not converge is still a `RuntimeError`.
 - **Timestamp keys (breaking, Rust):** `datetime_order_key` and

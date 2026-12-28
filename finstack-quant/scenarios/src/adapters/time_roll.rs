@@ -5,8 +5,9 @@
 //! a structured report of the resulting P&L decomposition.
 
 use crate::TimeRollMode;
-use crate::engine::{ExecutionContext, RollForwardReport};
+use crate::context::ExecutionContext;
 use crate::error::Result;
+use crate::report::application::RollForwardReport;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
@@ -202,7 +203,7 @@ pub(crate) fn apply_time_roll_forward(
             (Vec::new(), IndexMap::new(), Vec::new())
         };
 
-    reanchor_volatility_clocks(&mut rolled_market, old_date, new_date)?;
+    rolled_market.roll_volatility_clocks(old_date, new_date)?;
     *ctx.market = rolled_market;
     ctx.as_of = new_date;
 
@@ -228,67 +229,6 @@ type InstrumentPnlResult = (
 enum InstrumentPnlRow {
     Carry(String, Money),
     Failed(String, String),
-}
-
-/// Re-anchor a volatility clock onto `new_date` when it is anchored on `old_date`.
-fn roll_clock(
-    clock: &finstack_quant_core::dates::VolatilityClock,
-    old_date: Date,
-    new_date: Date,
-) -> Result<Option<finstack_quant_core::dates::VolatilityClock>> {
-    if clock.get_reference_date() != old_date {
-        return Ok(None);
-    }
-    Ok(Some(finstack_quant_core::dates::VolatilityClock::new(
-        new_date,
-        clock.get_day_count(),
-        clock.get_context().clone(),
-    )?))
-}
-
-/// Re-anchor dated volatility clocks anchored on `old_date` onto `new_date`.
-fn reanchor_volatility_clocks(
-    market: &mut MarketContext,
-    old_date: Date,
-    new_date: Date,
-) -> Result<()> {
-    let mut updated_surfaces = Vec::new();
-    for (_, surface) in market.surfaces_iter() {
-        if let Some(clock) = surface.expiry_clock()
-            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
-        {
-            updated_surfaces.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
-        }
-    }
-    for surface in updated_surfaces {
-        market.insert_surface_mut(surface);
-    }
-
-    let mut updated_cubes = Vec::new();
-    for (_, cube) in market.vol_cubes_iter() {
-        if let Some(clock) = cube.expiry_clock()
-            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
-        {
-            updated_cubes.push(cube.as_ref().clone().with_expiry_clock(rolled_clock));
-        }
-    }
-    for cube in updated_cubes {
-        market.insert_vol_cube_mut(cube);
-    }
-
-    let mut updated_fx = Vec::new();
-    for (_, surface) in market.fx_delta_vol_surfaces_iter() {
-        if let Some(clock) = surface.expiry_clock()
-            && let Some(rolled_clock) = roll_clock(clock, old_date, new_date)?
-        {
-            updated_fx.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
-        }
-    }
-    for surface in updated_fx {
-        market.insert_fx_delta_vol_surface_mut(surface);
-    }
-
-    Ok(())
 }
 
 /// Replay calibrated hazard curves onto `target_market` using quotes from `source_market`.

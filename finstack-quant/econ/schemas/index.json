@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/combination_spec.schema.json",
-      "bytes": 5194,
+      "bytes": 4963,
       "kind": "input",
       "path": "schemas/econ/1/combination_spec.schema.json",
       "summary": "Combination weighting rule, matured history, current point predictions and draws.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
-      "bytes": 19026,
+      "bytes": 19029,
       "kind": "output",
       "path": "schemas/econ/1/dcc_fit.schema.json",
       "summary": "Conditional correlations and covariance forecasts in squared return units with fit diagnostics.",
@@ -299,7 +299,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/decomposition_spec.schema.json",
-      "bytes": 13031,
+      "bytes": 13342,
       "kind": "input",
       "path": "schemas/econ/1/decomposition_spec.schema.json",
       "summary": "Matched sector accounts and structural decomposition choices.",
@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_regression_fit.schema.json",
-      "bytes": 9930,
+      "bytes": 9911,
       "kind": "output",
       "path": "schemas/econ/1/dynamic_regression_fit.schema.json",
       "summary": "Filtered and smoothed exposure estimates and prediction uncertainty.",
@@ -452,19 +452,19 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_fit.schema.json",
-      "bytes": 6526,
+      "bytes": 7182,
       "kind": "output",
       "path": "schemas/econ/1/encompassing_fit.schema.json",
-      "summary": "Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.",
+      "summary": "Directional regression estimates and evidence for each matched sample, including Holm step-down adjusted_p_value across each group's available tests. Unverified depths suppress inference.",
       "title": "EncompassingFit",
       "type_name": "EncompassingFit"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_spec.schema.json",
-      "bytes": 31866,
+      "bytes": 31204,
       "kind": "input",
       "path": "schemas/econ/1/encompassing_spec.schema.json",
-      "summary": "Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.",
+      "summary": "Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.",
       "title": "EncompassingSpec",
       "type_name": "EncompassingSpec"
     },
@@ -533,7 +533,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/evaluate_survival_fit.schema.json",
-      "bytes": 3044,
+      "bytes": 3182,
       "kind": "output",
       "path": "schemas/econ/1/evaluate_survival_fit.schema.json",
       "summary": "Horizon-specific calibration and discrimination with censoring and support diagnostics.",
@@ -686,7 +686,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation.schema.json",
-      "bytes": 40457,
+      "bytes": 39841,
       "kind": "output",
       "path": "schemas/econ/1/forecast_evaluation.schema.json",
       "summary": "Matched forecasts, exclusions, point and distributional scores and paired accuracy tests.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/forecast_evaluation_spec.schema.json",
-      "bytes": 14130,
+      "bytes": 13496,
       "kind": "input",
       "path": "schemas/econ/1/forecast_evaluation_spec.schema.json",
       "summary": "Expected forecast schedule, submissions, releases and scoring policy.",
@@ -731,7 +731,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_fit.schema.json",
-      "bytes": 8011,
+      "bytes": 8004,
       "kind": "output",
       "path": "schemas/econ/1/garch_fit.schema.json",
       "summary": "Fitted conditional volatility model with residuals and estimation diagnostics.",
@@ -812,7 +812,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/io_spec.schema.json",
-      "bytes": 8008,
+      "bytes": 8319,
       "kind": "input",
       "path": "schemas/econ/1/io_spec.schema.json",
       "summary": "Input-output system, final-demand and price model specification.",
@@ -938,7 +938,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/local_projection_spec.schema.json",
-      "bytes": 7924,
+      "bytes": 7909,
       "kind": "input",
       "path": "schemas/econ/1/local_projection_spec.schema.json",
       "summary": "Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.",
@@ -1037,7 +1037,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_spec.schema.json",
-      "bytes": 32177,
+      "bytes": 31521,
       "kind": "input",
       "path": "schemas/econ/1/model_confidence_set_spec.schema.json",
       "summary": "Named forecasts, outcomes, confidence level and block bootstrap settings. Block lengths count consecutive origins.",
@@ -1118,7 +1118,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/panel_projection_spec.schema.json",
-      "bytes": 10503,
+      "bytes": 10488,
       "kind": "input",
       "path": "schemas/econ/1/panel_projection_spec.schema.json",
       "summary": "Labelled panel observations on a common period grid, shocks, controls and projection settings.",
@@ -1262,7 +1262,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/projection_fit.schema.json",
-      "bytes": 12086,
+      "bytes": 12068,
       "kind": "output",
       "path": "schemas/econ/1/projection_fit.schema.json",
       "summary": "Responses in outcome units per shock unit and dependence-aware inference by horizon.",
@@ -1325,7 +1325,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/recalibrate_spec.schema.json",
-      "bytes": 28856,
+      "bytes": 28200,
       "kind": "input",
       "path": "schemas/econ/1/recalibrate_spec.schema.json",
       "summary": "A forecast archive for one model, current schedule identifier, comparable month masks and lags, window and minimum sample sizes.",
@@ -1334,7 +1334,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/regime_fit.schema.json",
-      "bytes": 8436,
+      "bytes": 8431,
       "kind": "output",
       "path": "schemas/econ/1/regime_fit.schema.json",
       "summary": "State estimates, transition probabilities and separate filtered and retrospective probabilities.",
@@ -1613,7 +1613,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",
-      "bytes": 2397,
+      "bytes": 2396,
       "kind": "output",
       "path": "schemas/econ/1/volatility_forecast.schema.json",
       "summary": "Conditional variance and volatility predictions at each forecast horizon.",

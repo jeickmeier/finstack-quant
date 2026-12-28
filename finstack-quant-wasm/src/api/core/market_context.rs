@@ -135,6 +135,14 @@ wasm_getters!(JsMarketContext, MarketContext |s| {
     fx -> Option<JsFxMatrix> = s.inner.fx().map(|fx| JsFxMatrix {
         inner: Arc::clone(fx),
     });
+    /// Tags attached to this market's curves, surfaces and prices
+    /// (Rust `MarketContext::hierarchy`).
+    ///
+    /// @returns A new plain object in the form `setHierarchy` accepts, or `undefined` when no hierarchy is attached. Changing the object does not change the market; pass it back to `setHierarchy`.
+    hierarchy returns "MarketDataHierarchy | undefined" -> Result<JsValue, JsValue> = match s.inner.hierarchy() {
+        Some(hierarchy) => to_js_value(hierarchy),
+        None => Ok(JsValue::UNDEFINED),
+    };
 });
 
 #[wasm_bindgen(js_class = MarketContext)]
@@ -483,6 +491,46 @@ impl JsMarketContext {
     pub fn insert_inflation_index(&mut self, index: &JsInflationIndex) {
         self.context_mut()
             .insert_inflation_index_mut(Arc::clone(&index.inner));
+    }
+
+    /// Attach a tagged tree of market data, so scenarios can select by tag
+    /// (Rust `MarketContext::set_hierarchy`).
+    ///
+    /// A scenario operation with a hierarchy target finds its curves, surfaces
+    /// or prices in this tree instead of naming them, for example every curve
+    /// tagged `currency = "USD"`. The market data itself does not change, and
+    /// inserting or replacing a curve later keeps the tags.
+    ///
+    /// @param hierarchy - `{ roots: [{ name, node }] }`, replacing any hierarchy already attached. Each node may hold `tags` (names and text values, matched exactly), `children` (further `{ name, node }` entries) and `targets` (`{ kind, id }` with a `kind` such as `"discount_curve"`, `"forward_curve"`, `"hazard_curve"` or `"vol_surface"`). Target ids are not checked against this market here; a scenario that selects an absent id fails when applied.
+    /// @returns This context, updated in place, so calls can be chained.
+    /// @throws `TypeError` (kind `invalid_type`) if `hierarchy` is neither a plain object nor a JSON string; `FinstackError` (kind `validation`) if the tree has an unknown key or target `kind`, a blank node name or one containing `/`, a repeated sibling name, a blank tag name, or a target listed more than once. The context is unchanged on error.
+    /// @example
+    /// ```typescript
+    /// import init, { core } from "finstack-quant-wasm";
+    /// await init();
+    /// const market = new core.MarketContext();
+    /// market.insert(core.DiscountCurve.flat("USD-OIS", "2025-01-02", 0.04, "act_365f"));
+    /// market.setHierarchy({
+    ///   roots: [
+    ///     {
+    ///       name: "Rates",
+    ///       node: {
+    ///         tags: { currency: "USD" },
+    ///         targets: [{ kind: "discount_curve", id: "USD-OIS" }],
+    ///       },
+    ///     },
+    ///   ],
+    /// });
+    /// console.log(market.hierarchy?.roots[0].node.tags); // { currency: "USD" }
+    /// ```
+    #[wasm_bindgen(js_name = setHierarchy)]
+    pub fn set_hierarchy(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "MarketDataHierarchy | string")] hierarchy: JsValue,
+    ) -> Result<(), JsValue> {
+        let hierarchy = from_js_json(&hierarchy, "hierarchy")?;
+        self.context_mut().set_hierarchy(hierarchy);
+        Ok(())
     }
 
     /// Look up a discount curve by id (Rust `MarketContext::get_discount`).

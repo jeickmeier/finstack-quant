@@ -1,9 +1,12 @@
 //! Evaluate frozen borrower grade outcomes.
 
 use super::{check_history, check_scale, probability_mass};
-use crate::check_workspace;
+use crate::{check_workspace, checks::map_core_numeric};
 use finstack_quant_core::math::elementary;
-use finstack_quant_core::{Error, Result, math::summation::NeumaierAccumulator};
+use finstack_quant_core::{
+    Error, Result,
+    math::summation::{NeumaierAccumulator, neumaier_sum},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -102,12 +105,13 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
         spec.horizon,
         spec.as_of,
     )?;
+    let map_sum = |err| map_core_numeric("Migration evaluation sum overflowed", err);
     let mut clusters = BTreeMap::<&str, (NeumaierAccumulator, usize)>::new();
     let mut scored_rows = Vec::new();
     let mut observed = vec![vec![0; k + 1]; k];
-    let mut expected = vec![vec![0.; k + 1]; k];
+    let mut expected = vec![vec![NeumaierAccumulator::new(); k + 1]; k];
     let mut impossible = 0;
-    let mut log_loss = 0.;
+    let mut log_loss = NeumaierAccumulator::new();
     let mut total = NeumaierAccumulator::new();
     let mut downgrades = 0;
     for (i, row) in spec.rows.iter().enumerate() {
@@ -125,31 +129,47 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
         scored_rows.push(i);
         observed[row.start][end] += 1;
         downgrades += usize::from(end > row.start);
-        let mut loss = 0.;
+        let mut loss = NeumaierAccumulator::new();
         for (j, &p) in row.probabilities.iter().enumerate() {
-            expected[row.start][j] += p;
-            loss += elementary::powi(p - f64::from(j == end), 2);
+            expected[row.start][j].add(p).map_err(map_sum)?;
+            loss.add(elementary::powi(p - f64::from(j == end), 2))
+                .map_err(map_sum)?;
         }
+        let loss = loss.get_total().map_err(map_sum)?;
         if row.probabilities[end] > 0. {
-            log_loss -= elementary::log(row.probabilities[end]);
+            log_loss
+                .add(-elementary::log(row.probabilities[end]))
+                .map_err(map_sum)?;
         } else {
             impossible += 1;
         }
-        total.add(loss)?;
+        total.add(loss).map_err(map_sum)?;
         let group = clusters.entry(&row.issuer).or_default();
-        group.0.add(loss)?;
+        group.0.add(loss).map_err(map_sum)?;
         group.1 += 1;
     }
     let n = scored_rows.len();
     let g = clusters.len();
-    let total = total.get_total()?;
+    let total = total.get_total().map_err(map_sum)?;
+    let expected = expected
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|acc| acc.get_total().map_err(map_sum))
+                .collect::<Result<Vec<_>>>()
+        })
+        .collect::<Result<Vec<_>>>()?;
     let brier = (n > 0).then(|| total / n as f64);
     let brier_se = if let Some(m) = brier.filter(|_| g >= 2) {
-        let mut meat = 0.;
+        let mut meat = NeumaierAccumulator::new();
         for &(sum, count) in clusters.values() {
-            meat += elementary::powi(sum.get_total()? - count as f64 * m, 2);
+            meat.add(elementary::powi(
+                sum.get_total().map_err(map_sum)? - count as f64 * m,
+                2,
+            ))
+            .map_err(map_sum)?;
         }
-        let se = (g as f64 / (g - 1) as f64 * meat).sqrt() / n as f64;
+        let se = (g as f64 / (g - 1) as f64 * meat.get_total().map_err(map_sum)?).sqrt() / n as f64;
         (se > 64. * f64::EPSILON * m).then_some(se)
     } else {
         None
@@ -162,10 +182,14 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
         downgrades,
         |i| {
             let r = &spec.rows[i];
-            r.probabilities[r.start + 1..].iter().sum()
+            neumaier_sum(r.probabilities[r.start + 1..].iter().copied()).unwrap_or(f64::NAN)
         },
         |i| spec.rows[i].end.is_some_and(|g| g > spec.rows[i].start),
     );
+    let log_loss = (n > 0 && impossible == 0)
+        .then(|| log_loss.get_total().map(|sum| sum / n as f64))
+        .transpose()
+        .map_err(map_sum)?;
     let mut grades = spec.grades.clone();
     grades.push("default".into());
     Ok(EvaluateMigrationFit {
@@ -180,26 +204,6 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
         uncertainty_unavailable,
         impossible,
         downgrade_auc,
-        log_loss: (n > 0 && impossible == 0).then(|| log_loss / n as f64),
+        log_loss,
     })
-}
-
-pub(crate) fn evaluate_migration_example() -> EvaluateMigrationSpec {
-    EvaluateMigrationSpec {
-        grades: vec!["A".into(), "B".into()],
-        horizon: 1,
-        as_of: 5,
-        rows: [[0.6, 0.3, 0.1], [0.4, 0.5, 0.1], [0.2, 0.6, 0.2]]
-            .into_iter()
-            .enumerate()
-            .map(|(i, row)| MigrationOutcome {
-                issuer: if i == 2 { "Y" } else { "X" }.into(),
-                origin: [3, 4, 4][i],
-                start: 0,
-                probabilities: row.to_vec(),
-                end: Some(i),
-                available: Some([4, 5, 5][i]),
-            })
-            .collect(),
-    }
 }

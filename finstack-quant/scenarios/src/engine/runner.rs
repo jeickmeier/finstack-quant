@@ -1,4 +1,4 @@
-//! [`ScenarioEngine`] execution driver and statement/market operation runners.
+//! [`ScenarioEngine`] execution driver.
 
 use super::effects::{
     EffectSink, apply_generated_effects, flush_pending_bumps,
@@ -6,217 +6,27 @@ use super::effects::{
     should_parallel_replace_curves,
 };
 use super::hierarchy::{ExpansionOutcome, expand_hierarchy_operations, verify_active_target};
-use super::types::ApplicationResult;
-use super::*;
+use super::statements::{apply_statement_operations, check_statement_targets};
+use crate::adapters::curves::{HazardApplyEnv, par_cds_hazard_rolls, par_cds_ids};
+use crate::context::ExecutionContext;
 use crate::error::Result;
-use crate::spec::{OperationSpec, RateBindingSpec, ScenarioSpec};
+use crate::report::application::ApplicationReport;
+use crate::report::changes::{AppliedShock, ScenarioChangeManifest};
+use crate::report::envelope::ApplicationResult;
+use crate::spec::{OperationSpec, ScenarioSpec};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::config::FinstackConfig;
-use finstack_quant_core::dates::{Date, HolidayCalendar};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::MarketBump;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::types::CurveId;
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::NodeId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::recalibration::RecalibrationProvider;
 use std::sync::Arc;
 
-/// Apply one rate binding, recording a warning instead of a hard error.
-///
-/// Returns `true` when the binding assigned at least one forecast value, and
-/// `false` when it had no forecast period to assign or failed.
-pub(super) fn apply_rate_binding(
-    binding: &RateBindingSpec,
-    model: &mut FinancialModelSpec,
-    market: &mut MarketContext,
-    calendar: Option<&dyn HolidayCalendar>,
-    warnings: &mut Vec<Warning>,
-) -> bool {
-    match crate::adapters::statements::update_rate_from_binding(binding, model, market, calendar) {
-        Ok(0) => {
-            warnings.push(Warning::RateBindingNoForecastValues {
-                node_id: binding.node_id.as_str().to_string(),
-                curve_id: binding.curve_id.as_str().to_string(),
-            });
-            false
-        }
-        Ok(_) => true,
-        Err(e) => {
-            warnings.push(Warning::RateBindingFailed {
-                node_id: binding.node_id.as_str().to_string(),
-                curve_id: binding.curve_id.as_str().to_string(),
-                reason: e.to_string(),
-            });
-            false
-        }
-    }
-}
-
-/// A statement operation deferred until every market operation has applied.
-pub(super) enum StatementOp<'a> {
-    /// Percentage forecast adjustment on a statement node.
-    ForecastPercent { node_id: &'a NodeId, pct: f64 },
-    /// Absolute forecast assignment on a statement node.
-    ForecastAssign { node_id: &'a NodeId, value: f64 },
-    /// Statement rate binding applied after market shocks.
-    RateBinding(&'a RateBindingSpec),
-}
-
-impl<'a> StatementOp<'a> {
-    fn from_operation(op: &'a OperationSpec) -> Option<Self> {
-        match op {
-            OperationSpec::StmtForecastPercent { node_id, pct } => {
-                Some(Self::ForecastPercent { node_id, pct: *pct })
-            }
-            OperationSpec::StmtForecastAssign { node_id, value } => Some(Self::ForecastAssign {
-                node_id,
-                value: *value,
-            }),
-            OperationSpec::RateBinding { binding } => Some(Self::RateBinding(binding)),
-            _ => None,
-        }
-    }
-}
-
-pub(super) fn statement_model<'m>(
-    model: &'m mut Option<&mut FinancialModelSpec>,
-    operation: &str,
-) -> Result<&'m mut FinancialModelSpec> {
-    model
-        .as_deref_mut()
-        .ok_or_else(|| crate::error::Error::MissingStatementModel {
-            operation: operation.to_string(),
-        })
-}
-
-pub(super) fn record_forecast_result(
-    result: Result<usize>,
-    node_id: &NodeId,
-    op: &str,
-    applied: &mut usize,
-    warnings: &mut Vec<Warning>,
-) {
-    match result {
-        Ok(0) => {}
-        Ok(_) => *applied += 1,
-        Err(e) => warnings.push(Warning::StatementOpFailed {
-            node_id: node_id.as_str().to_string(),
-            op: op.to_string(),
-            reason: e.to_string(),
-        }),
-    }
-}
-
-/// Fail before any mutation when a statement operation or rate binding has no
-/// model, names a model node or curve that does not exist, or a forecast shock
-/// has nothing to change.
-///
-/// Statement and rate-binding operations run after the market is committed,
-/// so these lookups are checked up front: a forecast shock or binding on a
-/// missing node is [`Error::NodeNotFound`](crate::error::Error::NodeNotFound),
-/// and a binding to a curve in neither the discount nor the forward
-/// collection is [`Error::MarketDataNotFound`](crate::error::Error::MarketDataNotFound).
-/// A forecast shock on a node with no explicit forecast value and no forecast
-/// spec is a validation error. Scenario operations never add curves or remove
-/// forecast periods, so the opening market and model decide.
-fn check_statement_targets(spec: &ScenarioSpec, ctx: &ExecutionContext) -> Result<()> {
-    let mut bindings = Vec::new();
-    for op in &spec.operations {
-        match op {
-            OperationSpec::RateBinding { binding } => {
-                if ctx.model.is_none() {
-                    return Err(crate::error::Error::MissingStatementModel {
-                        operation: "statement operation or rate binding".to_string(),
-                    });
-                }
-                if let Some(model) = ctx.model.as_deref()
-                    && model.get_node(binding.node_id.as_str()).is_none()
-                {
-                    return Err(crate::error::Error::NodeNotFound {
-                        node_id: binding.node_id.as_str().to_string(),
-                    });
-                }
-                bindings.push(binding);
-            }
-            OperationSpec::StmtForecastPercent { node_id, .. }
-            | OperationSpec::StmtForecastAssign { node_id, .. } => {
-                let Some(model) = ctx.model.as_deref() else {
-                    return Err(crate::error::Error::MissingStatementModel {
-                        operation: "statement operation or rate binding".to_string(),
-                    });
-                };
-                if !crate::adapters::statements::has_forecast_targets(model, node_id.as_str())? {
-                    return Err(crate::error::Error::Validation(format!(
-                        "Statement node '{node_id}' has no forecast period to shock: it holds no \
-                         explicit forecast value and has no forecast spec"
-                    )));
-                }
-            }
-            _ => {}
-        }
-    }
-    for binding in bindings {
-        let curve_id = binding.curve_id.as_str();
-        if let (Err(disc_err), Err(fwd_err)) = (
-            ctx.market.get_discount(curve_id),
-            ctx.market.get_forward(curve_id),
-        ) {
-            let mapped = crate::adapters::curves::map_curve_lookup_err(curve_id, disc_err);
-            if matches!(mapped, crate::error::Error::Core(_)) {
-                return Err(mapped);
-            }
-            return Err(crate::adapters::curves::map_curve_lookup_err(
-                curve_id, fwd_err,
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn par_cds_ids(op: &OperationSpec) -> Option<(&CurveId, Option<&CurveId>)> {
-    match op {
-        OperationSpec::CurveParallelBp {
-            curve_kind: crate::CurveKind::ParCDS,
-            curve_id,
-            discount_curve_id,
-            ..
-        }
-        | OperationSpec::CurveNodeBp {
-            curve_kind: crate::CurveKind::ParCDS,
-            curve_id,
-            discount_curve_id,
-            ..
-        } => Some((curve_id, discount_curve_id.as_ref())),
-        _ => None,
-    }
-}
-
-pub(super) fn par_cds_hazard_rolls(
-    ops: &[OperationSpec],
-    market: &MarketContext,
-) -> Result<Vec<(CurveId, CurveId)>> {
-    let mut hazard_rolls = Vec::new();
-    for op in ops {
-        let Some((curve_id, discount_curve_id)) = par_cds_ids(op) else {
-            continue;
-        };
-        if hazard_rolls.iter().any(|(id, _)| id == curve_id) {
-            continue;
-        }
-        let discount_id = crate::adapters::curves::resolve_discount_curve_id(
-            market,
-            discount_curve_id,
-            curve_id,
-        )?;
-        hazard_rolls.push((curve_id.clone(), discount_id));
-    }
-    Ok(hazard_rolls)
-}
-
 /// Error message for instrument-scoped operations applied without an inventory.
-pub(super) const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operations \
+const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operations \
     (instrument_price_pct_by_*, instrument_spread_bp_by_*, asset_correlation_pts, \
     structured_credit_assumptions) but no instruments were supplied; supply the instrument \
     inventory or remove those operations";
@@ -570,7 +380,7 @@ impl ScenarioEngine {
                         idx += 1;
                         continue;
                     }
-                    if StatementOp::from_operation(&expanded_ops[idx]).is_some() {
+                    if expanded_ops[idx].is_statement() {
                         idx += 1;
                         continue;
                     }
@@ -628,58 +438,7 @@ impl ScenarioEngine {
             *instruments = candidate;
         }
 
-        let deferred_stmts: Vec<StatementOp<'_>> = expanded_ops
-            .iter()
-            .filter_map(StatementOp::from_operation)
-            .collect();
-
-        if !deferred_stmts.is_empty() {
-            let _span = tracing::info_span!("phase_2_statements").entered();
-            let model = statement_model(&mut ctx.model, "statement operation or rate binding")?;
-            for statement_op in deferred_stmts {
-                match statement_op {
-                    StatementOp::RateBinding(binding) => {
-                        if apply_rate_binding(
-                            binding,
-                            model,
-                            ctx.market,
-                            ctx.calendar,
-                            &mut warnings,
-                        ) {
-                            applied += 1;
-                        }
-                    }
-                    StatementOp::ForecastPercent { node_id, pct } => {
-                        record_forecast_result(
-                            crate::adapters::statements::apply_forecast_percent(
-                                model,
-                                node_id.as_str(),
-                                pct,
-                                ctx.market,
-                                ctx.as_of,
-                            ),
-                            node_id,
-                            "forecast_percent",
-                            &mut applied,
-                            &mut warnings,
-                        );
-                    }
-                    StatementOp::ForecastAssign { node_id, value } => {
-                        record_forecast_result(
-                            crate::adapters::statements::apply_forecast_assign(
-                                model,
-                                node_id.as_str(),
-                                value,
-                            ),
-                            node_id,
-                            "forecast_assign",
-                            &mut applied,
-                            &mut warnings,
-                        );
-                    }
-                }
-            }
-        }
+        applied += apply_statement_operations(&expanded_ops, ctx, &mut warnings)?;
 
         changes.as_of_changed = ctx.as_of != initial_as_of;
         changes.all_dirty |= changes.as_of_changed;

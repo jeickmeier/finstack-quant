@@ -17,7 +17,7 @@ use finstack_quant_core::{
         random::{Pcg64Rng, path_stream},
         special_functions::ln_gamma,
         stats::{LeastSquares, mean, quantile_sorted},
-        summation::neumaier_sum,
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use nalgebra::DMatrix;
@@ -161,7 +161,10 @@ pub fn bvar(spec: &BvarSpec) -> Result<BvarFit> {
         let mut all = spec.x.clone();
         all.extend(actuals);
         let joint = posterior(&all, spec, &result.scales, best.tightness)?;
-        result.log_score = Some(finite(joint.evidence - best.evidence)?);
+        result.log_score = Some(crate::ensure_finite_computation(
+            joint.evidence - best.evidence,
+            NUMERICAL_ERROR,
+        )?);
         let hits = actuals
             .iter()
             .enumerate()
@@ -172,16 +175,10 @@ pub fn bvar(spec: &BvarSpec) -> Result<BvarFit> {
     Ok(result)
 }
 
-fn numerical() -> Error {
-    Error::Internal("BVAR factorization or predictive result cannot be represented".into())
-}
+const NUMERICAL_ERROR: &str = "BVAR factorization or predictive result cannot be represented";
 
-fn finite(x: f64) -> Result<f64> {
-    if x.is_finite() {
-        Ok(x)
-    } else {
-        Err(numerical())
-    }
+fn numerical() -> Error {
+    Error::Computation(NUMERICAL_ERROR.into())
 }
 
 fn validate(spec: &BvarSpec) -> Result<()> {
@@ -246,11 +243,7 @@ fn validate(spec: &BvarSpec) -> Result<()> {
             spec.draws
                 .saturating_mul(d.saturating_pow(3).saturating_add(path.saturating_mul(d))),
         );
-    if work > 1_000_000_000 {
-        return Err(Error::Validation(
-            "BVAR design, grid or simulation workload is too large".into(),
-        ));
-    }
+    crate::checks::check_work(work, "BVAR design, grid or simulation workload")?;
     Ok(())
 }
 
@@ -271,6 +264,18 @@ fn training_scales(x: &[f64], k: usize) -> Result<Vec<f64>> {
             Ok(sd)
         })
         .collect()
+}
+
+fn log_abs_diag(matrix: &DMatrix<f64>) -> Result<f64> {
+    let mut sum = NeumaierAccumulator::new();
+    for &entry in matrix.diagonal().iter() {
+        let abs = entry.abs();
+        if !abs.is_finite() || abs == 0.0 {
+            return Err(numerical());
+        }
+        sum.add(elementary::log(abs))?;
+    }
+    sum.get_total()
 }
 
 struct Posterior {
@@ -316,7 +321,8 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
         }
         augmented[(n + offset + j, offset + j)] = root;
         if j < k {
-            augmented[(n + offset + j, m + j)] = finite(root * spec.own_lag[j])?;
+            augmented[(n + offset + j, m + j)] =
+                crate::ensure_finite_computation(root * spec.own_lag[j], NUMERICAL_ERROR)?;
         }
     }
     for j in 0..k {
@@ -338,14 +344,14 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
         neumaier_sum(terms)
     };
     let evidence = -0.5 * (n * k) as f64 * elementary::log(std::f64::consts::PI)
-        + k as f64 * (log_prior - neumaier_sum(rx.diagonal().iter().map(|x| elementary::log(*x)))?)
+        + k as f64 * (log_prior - log_abs_diag(&rx)?)
         + df0 as f64 * neumaier_sum(scales.iter().map(|s| elementary::log(*s)))?
-        - df as f64 * neumaier_sum(ry.diagonal().iter().map(|x| elementary::log(*x)))?
+        - df as f64 * log_abs_diag(&ry)?
         + gamma(df)?
         - gamma(df0)?;
     Ok(Posterior {
         tightness,
-        evidence: finite(evidence)?,
+        evidence: crate::ensure_finite_computation(evidence, NUMERICAL_ERROR)?,
         df,
         beta,
         rx,
@@ -491,7 +497,10 @@ fn simulate(
         .enumerate()
     {
         forecasts.push(if forecast_unavailable[j / k].is_none() {
-            Some(finite(mean(col)?.ok_or_else(numerical)?)?)
+            Some(crate::ensure_finite_computation(
+                mean(col)?.ok_or_else(numerical)?,
+                NUMERICAL_ERROR,
+            )?)
         } else {
             None
         });
@@ -523,29 +532,10 @@ fn simulate(
     })
 }
 
-pub(crate) fn bvar_example() -> BvarSpec {
-    BvarSpec {
-        model: VarSpec {
-            names: vec!["growth".into(), "inflation".into()],
-            lags: 1,
-            intercept: true,
-            horizon: 2,
-        },
-        x: vec![1., 6., 2., 0., 3., 17., 3., 17., 5., 5., 6., 22., 7., 16.],
-        own_lag: vec![0., 1.],
-        tightness: vec![0.2, 0.5],
-        decay: 1.,
-        scales: Some(vec![2., 5.]),
-        seed: 2026,
-        draws: 32,
-        retain_draws: false,
-        actuals: Some(vec![8., 11., 9., 13.]),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::series::bvar_example;
 
     fn close(actual: &[f64], expected: &[f64]) {
         assert_eq!(actual.len(), expected.len());
@@ -866,5 +856,69 @@ mod tests {
         spec.model.horizon = 1;
         spec.x.pop();
         assert!(bvar(&spec).is_err());
+    }
+
+    #[test]
+    fn handles_negative_and_mixed_sign_series_and_guards_qr_diagonals() {
+        // Pure-Python Householder QR reference on mixed-sign series starting negative
+        // with no intercept (R diagonal has negative entries [-30.94, -5.27, -30.30]).
+        let spec = BvarSpec {
+            model: VarSpec {
+                names: vec!["growth".into(), "inflation".into()],
+                lags: 1,
+                intercept: false,
+                horizon: 2,
+            },
+            x: vec![
+                -1., -6., -2., 0., -3., -17., -3., 17., -5., -5., -6., -22., -7., -16.,
+            ],
+            own_lag: vec![0., 1.],
+            tightness: vec![0.2, 0.5],
+            decay: 1.,
+            scales: Some(vec![2., 5.]),
+            seed: 2026,
+            draws: 32,
+            retain_draws: false,
+            actuals: None,
+        };
+        let fit = bvar(&spec).unwrap();
+        assert_eq!(fit.tightness, 0.5);
+        close(&fit.log_evidence, &[-51.0676512889111, -46.73151891024104]);
+        close(
+            &fit.coefficients,
+            &[
+                1.0528042118018195,
+                -0.007855344663693066,
+                2.2860724321275243,
+                -0.1509646822868247,
+            ],
+        );
+        close(
+            &fit.covariance,
+            &[
+                3.9687039725898603,
+                7.957820798457587,
+                7.957820798457587,
+                147.14608344512973,
+            ],
+        );
+        close(
+            &fit.term_covariance,
+            &[
+                0.012775381015554003,
+                -0.0017026877396036813,
+                -0.0017026877396036813,
+                0.001044593705278332,
+            ],
+        );
+        // Directly verify negative, zero, and non-finite diagonal handling.
+        let neg = DMatrix::from_diagonal(&nalgebra::DVector::from_vec(vec![-2.0, 3.0]));
+        close(&[log_abs_diag(&neg).unwrap()], &[elementary::log(6.0)]);
+        let zero = DMatrix::from_diagonal(&nalgebra::DVector::from_vec(vec![0.0, 3.0]));
+        assert!(matches!(log_abs_diag(&zero), Err(Error::Computation(_))));
+        let nan = DMatrix::from_diagonal(&nalgebra::DVector::from_vec(vec![f64::NAN, 3.0]));
+        assert!(matches!(log_abs_diag(&nan), Err(Error::Computation(_))));
+        let inf = DMatrix::from_diagonal(&nalgebra::DVector::from_vec(vec![f64::INFINITY, 3.0]));
+        assert!(matches!(log_abs_diag(&inf), Err(Error::Computation(_))));
     }
 }

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import datetime as dt
 import json
 import math
 import sys
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -396,7 +398,7 @@ def test_compiled_features_match_for_pandas_and_polars_columns() -> None:
     })
     pandas_frame = polars_frame.to_pandas()
 
-    def transform(frame: pd.DataFrame | pl.DataFrame) -> dict[str, list[float | None]]:
+    def transform(frame: pd.DataFrame | pl.DataFrame) -> dict[str, list[float | None] | str]:
         values = frame["signal"]
         dates = frame["date"]
         assets = frame["asset"]
@@ -410,7 +412,8 @@ def test_compiled_features_match_for_pandas_and_polars_columns() -> None:
             "rolling_beta": features.transform_timeseries_pairwise(
                 values, frame["other"], assets, dates, "rolling_beta", window
             ),
-            "rolling_residual": features.rolling_regression_residual(values, factor, assets, dates, window),
+            "combined": features.combine_columns(frame[["signal", "other"]]),
+            "rolling_regression": features.rolling_regression(values, factor, assets, dates, window).to_json(),
             "risk_weights": features.risk_scaled_weights(values, dates, frame["vol"]),
             "rank_weights": features.transform_panel(
                 features.PanelTransformSpec(
@@ -874,6 +877,21 @@ def test_labeled_square_matrices_follow_row_labels() -> None:
     transition = pl.DataFrame({"rating": ["A", "D"], "A": [0.9, 0.0], "D": [0.1, 1.0]})
     for frame in (transition, transition.to_arrow().to_reader()):
         assert TransitionMatrix.from_dataframe(frame, 1.0).probability("A", "D") == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("table", [pd.DataFrame, pl.DataFrame, pa.table, lambda columns: pa.table(columns).to_reader()])
+def test_stress_attribution_checks_column_labels_against_position_ids(table: Callable[..., Any]) -> None:
+    pnls = {"BOND": [-8.0, -2.0] + [0.5] * 38, "HEDGE": [-2.0, -4.0] + [0.5] * 38}
+    attribution = build_stress_attribution(position_ids=["BOND", "HEDGE"], position_pnls=table(pnls), confidence=0.95)
+    worst = {row.position_id: row.worst_scenario_pnl for row in attribution.position_contributions}
+    assert worst == {"BOND": -8.0, "HEDGE": -4.0}
+    # Values are read by position, so another order or other names would mislabel them.
+    for position_ids in (["HEDGE", "BOND"], ["BOND", "OPTION"]):
+        with pytest.raises(ValueError, match=r"position_pnls columns are labelled .*BOND.*HEDGE.* but") as raised:
+            build_stress_attribution(position_ids, table(pnls), 0.95)
+        assert "frame[position_ids]" in str(raised.value)
+    unnamed = {str(i): values for i, values in enumerate(pnls.values())}
+    assert build_stress_attribution(["BOND", "HEDGE"], table(unnamed), 0.95).to_json() == attribution.to_json()
 
 
 def test_yield_panel_date_detection_distinguishes_ambiguous_and_explicit_inputs() -> None:

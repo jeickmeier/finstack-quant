@@ -36,7 +36,7 @@ physical fiscal ends. The decision follows the preceding known period end.
 For a forward forecast it falls on or before `origin_end`. A post-close
 nowcast retains the closed period as its origin. Use
 `issued ≤ cutoff < decision` and score only against unpublished targets
-at the decision. This applies to monthly and quarterly comparisons.
+at the decision. This applies across any consecutive integer fiscal ordinal grid.
 
 Keep fiscal horizon `h = period − origin` separate from observable reporting
 depth `d = period − base_period`. The replay selects the most recent
@@ -71,8 +71,7 @@ zero and slope one jointly using a two-degree-of-freedom Wald test. Center
 the restrictions for numerical stability. Use the Newey–West sandwich without
 prewhitening or finite-sample adjustment. Compare paired loss differences using
 a two-sided Diebold–Mariano test. Both calculations use Bartlett weights
-`1 − lag/d` through lag d − 1. Measure lags in fiscal ordinals, quarterly
-by default or monthly for a monthly study. Sum exact calendar pairs with
+`1 − lag/d` through lag d − 1. Measure lags in consecutive integer fiscal ordinals. Sum exact calendar pairs with
 the full sample divisor, reporting lag support. Gaps stay on the calendar.
 Using reporting depth to bound overlap is a modeling assumption.
 Longer serial dependence may invalidate these tests.

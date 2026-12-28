@@ -106,7 +106,7 @@
       ]
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_request.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.",

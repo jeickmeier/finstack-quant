@@ -69,7 +69,7 @@ pub(super) fn recalibrate<'py>(
 #[pyfunction]
 pub(super) fn penalized_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "PenalizedFit", econ::PenalizedFit::to_table)
 }
@@ -78,7 +78,7 @@ pub(super) fn penalized_table(
 #[pyfunction]
 pub(super) fn encompassing_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "EncompassingFit", econ::EncompassingFit::to_table)
 }
@@ -87,7 +87,7 @@ pub(super) fn encompassing_table(
 #[pyfunction]
 pub(super) fn model_confidence_set_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(
         py,

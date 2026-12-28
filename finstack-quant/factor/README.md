@@ -52,7 +52,7 @@ dependency, matching config, and sensitivity types. The public submodules are
 | Sensitivity | `SensitivityMatrix`, `SensitivityMatrixJson` |
 | Credit (`credit`) | `credit::hierarchy`, `credit::calibration`, `credit::decomposition` |
 | Risk (`risk`) | `decompose_factors`, `position_risk_report`, `evaluate_risk_budget`, `build_stress_attribution` |
-| Schemas (`schema`) | `ARTIFACTS` and `MODELS_ARTIFACTS` |
+| Schemas (`schema`) | `ARTIFACTS` |
 
 ```rust
 use finstack_quant_factor::{FactorDefinition, FactorId, FactorType, MarketMapping};
@@ -302,15 +302,10 @@ in `finstack-quant-portfolio`'s `sensitivity` module
 
 ## JSON schemas
 
-Five v1 artifacts are generated and checked in under
-[`models/schemas/factor_model/1/`](../models/schemas/factor_model/1), indexed by
-[`models/schemas/index.json`](../models/schemas/index.json). They stay beside the
-models schemas they were published with, and the factor-owned result types
-(`LevelsAtDate`, `PeriodDecomposition`, `MarketDependency` and the
-`risk` decompositions) stay in `models/schemas/models/1/`. Both lists are
-exported here (`schema::ARTIFACTS` and `schema::MODELS_ARTIFACTS`); the umbrella
-crate's `gen_models_schemas` binary writes them together with the models
-registry, because only it sees both crates:
+Every v1 artifact is generated and checked in under
+[`schemas/factor_model/1/`](schemas/factor_model/1), indexed by
+[`schemas/index.json`](schemas/index.json). The `gen_factor_schemas` binary writes
+them from `schema::ARTIFACTS`:
 
 | File | Rust type |
 |------|-----------|
@@ -319,14 +314,22 @@ registry, because only it sees both crates:
 | `credit_calibration_config.schema.json` | `credit::calibration::CreditCalibrationConfig` |
 | `credit_calibration_inputs.schema.json` | `credit::calibration::CreditCalibrationInputs` |
 | `sensitivity_matrix_json.schema.json` | `SensitivityMatrixJson` |
+| `market_dependency.schema.json` | `MarketDependency` |
+| `levels_at_date.schema.json` | `credit::decomposition::LevelsAtDate` |
+| `period_decomposition.schema.json` | `credit::decomposition::PeriodDecomposition` |
+| `risk_decomposition.schema.json` | `risk::RiskDecomposition` |
+| `position_risk_request.schema.json` | `risk::PositionRiskRequest` |
+| `position_risk_report.schema.json` | `risk::PositionRiskReport` |
+| `position_risk_decomposition.schema.json` | `risk::PositionRiskDecomposition` |
+| `risk_budget_result.schema.json` | `risk::RiskBudgetResult` |
+| `stress_attribution.schema.json` | `risk::StressAttribution` |
 
 The published base URI is
-`https://finstack_quant.dev/schemas/factor_model/1/`, kept for compatibility
-with the original credit-only schemas. Regenerate and verify with:
+`https://finstack_quant.dev/schemas/factor_model/1/`. Regenerate and verify with:
 
 ```bash
-cargo run -p finstack-quant --bin gen_models_schemas -- --write
-cargo run -p finstack-quant --bin gen_models_schemas -- --check
+cargo run -p finstack-quant-factor --bin gen_factor_schemas -- --write
+cargo run -p finstack-quant-factor --bin gen_factor_schemas -- --check
 ```
 
 `mise run gen-write` and `mise run gen-check` do this for every

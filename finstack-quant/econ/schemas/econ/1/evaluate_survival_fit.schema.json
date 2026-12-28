@@ -87,7 +87,7 @@
       ]
     },
     "observed_se": {
-      "description": "Delete-issuer jackknife standard error of cumulative incidence.",
+      "description": "Delete-issuer jackknife standard error of cumulative incidence.\nWithheld alongside `auc_se` when the full-sample or any delete-issuer\nreplicate lacks a defined AUC (missing target exits or controls).",
       "format": "double",
       "type": [
         "number",

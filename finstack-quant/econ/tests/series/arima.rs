@@ -99,7 +99,15 @@ fn arima_rejects_unresolved_innovations_on_the_common_scoring_sample() {
         intercept: true,
         ..spec(1, 0, 0)
     };
-    for unit in [1., 1e-60, 1e60] {
+    // Independent 80-digit Python Decimal OLS AR(1) references evaluated on the
+    // exact binary64-rounded inputs y[5] += 1e-8 * unit (n_obs=6, k=3). Residual
+    // cancellation on ~200 levels is ~ulp(200)/1e-8 ≈ 2.84e-6 (so ~5.7e-6 relative
+    // on variance and ~3.4e-5 additive on n * ln(variance) in BIC).
+    for (unit, expected_var, expected_bic) in [
+        (1., 1.980_576_466_204_918e-17, -208.360_810_997_972_24),
+        (1e-60, 1.980_575_622_062_73e-137, -1_866.222_080_510_947_8),
+        (1e60, 1.980_578_920_039_652_4e103, 1_449.500_463_391_434_6),
+    ] {
         let mut y = x.map(|value| value * unit);
         for select_p in [false, true] {
             let settings = ArimaSpec { select_p, ..model };
@@ -108,7 +116,16 @@ fn arima_rejects_unresolved_innovations_on_the_common_scoring_sample() {
         }
         y[5] += 1e-8 * unit;
         let fit = arima(&y, &model).expect("resolved innovations");
-        assert!(fit.variance > 0. && fit.bic.is_finite());
+        assert!(
+            (fit.variance - expected_var).abs() <= 6e-6 * expected_var,
+            "unit {unit}: variance {} vs {expected_var}",
+            fit.variance
+        );
+        assert!(
+            (fit.bic - expected_bic).abs() <= 4e-5,
+            "unit {unit}: bic {} vs {expected_bic}",
+            fit.bic
+        );
     }
     let mut levels = vec![0.];
     for change in x {
@@ -118,13 +135,17 @@ fn arima_rejects_unresolved_innovations_on_the_common_scoring_sample() {
     assert!(arima(&x, &ArimaSpec { q: 1, ..model }).is_err());
 
     // The first value conditions the fit and is outside every scoring sample.
+    // Independent 80-digit Python Decimal OLS BICs on t=1..6 (p=0: var=35/12, p=1: var=37/15).
     let grid = ArimaSpec {
         select_p: true,
         ..model
     };
     let fit = arima(&[1e20, 1., 3., 4., 2., 0., 5.], &grid).unwrap();
-    assert_eq!(fit.bic_by_order.len(), 2);
-    assert!(fit.bic_by_order.iter().all(|score| score.is_finite()));
+    close(
+        &fit.bic_by_order,
+        &[27.033_429_807_120_662, 27.819_747_075_392_325],
+        1e-12,
+    );
 }
 
 #[test]

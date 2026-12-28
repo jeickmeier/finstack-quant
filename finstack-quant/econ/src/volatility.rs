@@ -6,13 +6,16 @@
 //! shocks at their expectation under the selected distribution.
 
 use crate::{
-    check_workspace, optimize::minimize, regression::bootstrap::default_replications,
-    scale::center_scaled, scaled_levels,
+    check_workspace,
+    optimize::minimize,
+    regression::bootstrap::default_replications,
+    scale::{center_scaled, pow2_exponent, scale_pow2, scaled_levels},
 };
 use finstack_quant_core::{
     Error, Result,
     math::{
-        random::Pcg64Rng,
+        elementary::{exp, log, log1p},
+        random::{Pcg64Rng, path_stream},
         special_functions::{
             logistic, softplus, student_t_inv_cdf, student_t_unit_variance_abs_moment,
             student_t_unit_variance_log_normalizer,
@@ -20,11 +23,15 @@ use finstack_quant_core::{
         summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
-use libm::{exp, log, log1p};
 use nalgebra::DMatrix;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
+
+/// Upper bound on observations accepted by the GARCH likelihood estimator.
+const MAX_GARCH_OBS: usize = 1_000_000;
+/// Upper bound on horizon-by-path work for simulated variance forecasts.
+const MAX_VARIANCE_FORECAST_WORK: usize = 100_000_000;
 
 /// Variance recursion driven by the last standardized shock and variance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -150,9 +157,11 @@ pub struct VolatilityForecast {
 /// For EGARCH, with standardized
 /// residual z, `log h' = omega + alpha (|z| - E|z|) + gamma z + beta log h`.
 /// All models constrain persistence to [0, 1). The reported fit is the best
-/// converged local optimum from deterministic starts. GJR also fits faces
-/// with zero shock or lag coefficients and checks feasible changes in
-/// the original slopes. Use data available
+/// converged local optimum from deterministic starts. `Garch` and `Egarch`
+/// optimize over the strictly interior stationary space only (a single face,
+/// with positive `omega`, `alpha` and `beta` for `Garch`), whereas `GjrGarch`
+/// also fits boundary faces with zero shock or lag coefficients and checks
+/// feasible changes in the original slopes. Use data available
 /// through the forecast origin only when fitting a historical forecast.
 ///
 /// # Arguments
@@ -169,29 +178,43 @@ pub struct VolatilityForecast {
 /// every start or unrepresentable output is a computation error.
 pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
     let n = y.len();
-    if n < 12 || y.iter().any(|v| !v.is_finite()) || y.iter().all(|&v| v == y[0]) {
+    if n < 12
+        || y.iter().any(|v| !v.is_finite())
+        || y.iter()
+            .all(|&v| v.partial_cmp(&y[0]) == Some(std::cmp::Ordering::Equal))
+    {
         return Err(Error::Validation(
             "GARCH needs at least 12 finite, nonconstant observations".into(),
         ));
     }
     if spec.model != GarchModel::Egarch
         && spec.mean == VolatilityMean::Zero
-        && y.iter().all(|v| v.abs() == y[0].abs())
+        && y.iter().all(|v| v.abs().to_bits() == y[0].abs().to_bits())
     {
         return Err(Error::Validation(
             "Constant squared shocks cannot identify zero-mean GARCH dynamics".into(),
         ));
     }
+    // Only shocks before the last return influence an in-sample variance.
+    // For fixed zero mean the shock signs are known before optimization.
+    if spec.model == GarchModel::GjrGarch
+        && spec.mean == VolatilityMean::Zero
+        && (!y[..n - 1].iter().any(|&v| v < 0.0) || !y[..n - 1].iter().any(|&v| v > 0.0))
+    {
+        return Err(Error::Validation(
+            "GJR-GARCH requires positive and negative residuals".into(),
+        ));
+    }
     check_workspace(n.saturating_mul(4))?;
-    if n > 1_000_000 {
+    if n > MAX_GARCH_OBS {
         return Err(Error::Validation(
             "GARCH likelihood work limit exceeded".into(),
         ));
     }
-    let (scaled, location, unit) = match spec.mean {
+    let (scaled, location, exp) = match spec.mean {
         VolatilityMean::Zero => {
             let (s, u) = scaled_levels(y)?;
-            (s, 0.0, u)
+            (s, 0.0, pow2_exponent(u)?)
         }
         VolatilityMean::Constant => center_scaled(y)?,
     };
@@ -206,11 +229,23 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
             ));
         }
     }
-    let scaled_variance = neumaier_sum(scaled.iter().map(|&v| v * v))? / n as f64;
+    let scaled_variance = neumaier_sum(scaled.iter().map(|&v| v * v))
+        .map_err(|err| crate::map_core_numeric("GARCH initial variance overflowed", err))?
+        / n as f64;
     let scaled_std = scaled_variance.sqrt();
-    let scale_root = scaled_std * unit;
-    let scale = scale_root * scale_root;
-    if !positive(scaled_variance) || !positive(scale_root) || !positive(scale) {
+    let two_exp = exp.checked_mul(2).ok_or_else(numeric)?;
+    let sample_scale = SampleScale {
+        variance: scaled_variance,
+        two_exp,
+        root: scale_pow2(scaled_std, exp),
+        log_root: log(scaled_std) + f64::from(exp) * std::f64::consts::LN_2,
+    };
+    let initial_variance = sample_scale.unscale_variance(1.0);
+    if !positive(scaled_variance)
+        || !positive(sample_scale.root)
+        || !positive(initial_variance)
+        || !sample_scale.log_root.is_finite()
+    {
         return Err(numeric());
     }
     let x: Vec<_> = scaled.iter().map(|&v| v / scaled_std).collect();
@@ -238,11 +273,12 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
         })
         .min_by(|a, b| a.0.value.total_cmp(&b.0.value))
         .ok_or_else(|| {
-            Error::Internal("GARCH likelihood has no verified feasible optimum".into())
+            Error::Computation("GARCH likelihood has no verified feasible optimum".into())
         })?;
     let (best, p, face) = best;
     // Only shocks before the last return influence an in-sample variance.
     if spec.model == GarchModel::GjrGarch
+        && spec.mean == VolatilityMean::Constant
         && (!x[..n - 1].iter().any(|&v| v < p.mean) || !x[..n - 1].iter().any(|&v| v > p.mean))
     {
         return Err(Error::Validation(
@@ -253,14 +289,14 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
     let mut standardized_residuals = Vec::with_capacity(n);
     let (loss, next) = p
         .likelihood(&x, |h, z| {
-            variance.push(h * scale);
+            variance.push(sample_scale.unscale_variance(h));
             standardized_residuals.push(z);
         })
         .ok_or_else(numeric)?;
-    let log_likelihood = -loss - n as f64 * log(scale_root);
-    let next_variance = next * scale;
-    let fitted_mean = p.mean * scale_root + location;
-    let omega = p.intercept(scale);
+    let log_likelihood = -loss - n as f64 * sample_scale.log_root;
+    let next_variance = sample_scale.unscale_variance(next);
+    let fitted_mean = p.mean * sample_scale.root + location;
+    let omega = p.intercept(sample_scale);
     if variance.iter().any(|&v| !positive(v))
         || !positive(next_variance)
         || !log_likelihood.is_finite()
@@ -281,7 +317,9 @@ pub fn garch(y: &[f64], spec: &GarchSpec) -> Result<GarchFit> {
         names.push("nu".into());
     }
     let std_errors = if face == 0 {
-        information(&best.point, spec, scale, n, |point| objective(point, 0))
+        information(&best.point, spec, sample_scale, n, |point| {
+            objective(point, 0)
+        })
     } else {
         None
     };
@@ -310,7 +348,21 @@ fn positive(v: f64) -> bool {
 }
 
 fn numeric() -> Error {
-    Error::Internal("Conditional variance or likelihood outside the finite range".into())
+    Error::Computation("Conditional variance or likelihood outside the finite range".into())
+}
+
+#[derive(Clone, Copy)]
+struct SampleScale {
+    variance: f64,
+    two_exp: i32,
+    root: f64,
+    log_root: f64,
+}
+
+impl SampleScale {
+    fn unscale_variance(self, h: f64) -> f64 {
+        scale_pow2(h * self.variance, self.two_exp)
+    }
 }
 
 // Optimize in normalized units with unit initial variance. A softmax constrains
@@ -402,10 +454,6 @@ impl Parameters {
             mean: fit.mean,
             nu: fit.nu,
         }
-    }
-
-    fn decode(point: &[f64], spec: &GarchSpec) -> Option<Self> {
-        Self::on_face(point, spec, 0)
     }
 
     fn on_face(point: &[f64], spec: &GarchSpec, face: usize) -> Option<Self> {
@@ -504,10 +552,10 @@ impl Parameters {
             }
     }
 
-    fn intercept(&self, scale: f64) -> f64 {
+    fn intercept(&self, scale: SampleScale) -> f64 {
         match self.model {
-            GarchModel::Egarch => self.omega + (1. - self.beta) * log(scale),
-            _ => self.omega * scale,
+            GarchModel::Egarch => self.omega + (1. - self.beta) * (2. * scale.log_root),
+            _ => scale.unscale_variance(self.omega),
         }
     }
     fn persistence(&self) -> f64 {
@@ -589,12 +637,12 @@ fn density(nu: Option<f64>) -> Option<(f64, f64)> {
 fn information(
     point: &[f64],
     spec: &GarchSpec,
-    scale: f64,
+    scale: SampleScale,
     n: usize,
     objective: impl Fn(&[f64]) -> f64,
 ) -> Option<Vec<f64>> {
     let export = |v: &[f64]| -> Option<Vec<f64>> {
-        let p = Parameters::decode(v, spec)?;
+        let p = Parameters::on_face(v, spec, 0)?;
         if p.beta < 1e-6
             || p.persistence() > 1. - 1e-6
             || p.model != GarchModel::Egarch
@@ -606,7 +654,7 @@ fn information(
         let mut values = vec![p.intercept(scale), p.alpha, p.beta];
         values.extend(p.gamma);
         if spec.mean == VolatilityMean::Constant {
-            values.push(p.mean * scale.sqrt());
+            values.push(p.mean * scale.root);
         }
         values.extend(p.nu);
         Some(values)
@@ -631,16 +679,16 @@ fn information(
         }
         for j in 0..i {
             let mut diff = 0.;
-            for di in [-delta, delta] {
-                v[i] = point[i] + di;
+            for sign in [-1., 1.] {
+                v[i] = point[i] + sign * delta;
                 v[j] = point[j] + delta;
                 let high = objective(&v);
                 v[j] = point[j] - delta;
-                diff += di * (high - objective(&v));
+                diff += sign * (high - objective(&v));
             }
             v[i] = point[i];
             v[j] = point[j];
-            let cross = diff / (4. * delta.powi(3));
+            let cross = diff / (4. * delta * delta);
             hessian[(i, j)] = cross;
             hessian[(j, i)] = cross;
         }
@@ -716,7 +764,7 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
     } else {
         0
     };
-    if spec.horizon.saturating_mul(paths.max(1)) > 100_000_000 {
+    if spec.horizon.saturating_mul(paths.max(1)) > MAX_VARIANCE_FORECAST_WORK {
         return Err(Error::Validation(
             "Variance forecast exceeds work budget".into(),
         ));
@@ -729,16 +777,18 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
             variance[i] = p.omega + p.persistence() * variance[i - 1];
         }
     } else {
-        let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
         let mut accumulators = vec![NeumaierAccumulator::new(); spec.horizon - 1];
         let lo = f64::EPSILON * 0.5;
         let hi = 1.0 - lo;
-        for _ in 0..paths {
+        for path in 0..paths {
+            let mut rng = Pcg64Rng::new(u64::from(spec.seed), path_stream(path as u64));
             let mut h = fit.next_variance;
             for acc in &mut accumulators {
                 let z = if let Some(nu) = p.nu {
                     let u = rng.uniform().clamp(lo, hi);
-                    student_t_inv_cdf(u, nu)? * ((nu - 2.) / nu).sqrt()
+                    student_t_inv_cdf(u, nu).map_err(|err| {
+                        crate::map_core_numeric("EGARCH Student-t shock quantile failed", err)
+                    })? * ((nu - 2.) / nu).sqrt()
                 } else {
                     rng.normal(0., 1.)?
                 };
@@ -746,11 +796,15 @@ pub fn volatility_forecast(fit: &GarchFit, spec: &VolatilitySpec) -> Result<Vola
                 if !positive(h) {
                     return Err(numeric());
                 }
-                acc.add(h)?;
+                acc.add(h).map_err(|err| {
+                    crate::map_core_numeric("EGARCH variance forecast sum overflowed", err)
+                })?;
             }
         }
         for (v, acc) in variance[1..].iter_mut().zip(accumulators) {
-            *v = acc.get_total()? / paths as f64;
+            *v = acc.get_total().map_err(|err| {
+                crate::map_core_numeric("EGARCH variance forecast sum overflowed", err)
+            })? / paths as f64;
         }
     }
     if variance.iter().any(|&v| !positive(v)) {

@@ -79,11 +79,14 @@ test('schema.domains lists the domains of the workspace index', () => {
   const domains = new Set(artifacts.map((row) => row.domain));
   assert.deepEqual([...domains].sort(), golden.domains);
 
-  // The models and factor crates both contribute to the models domain.
-  for (const name of ['almgren_chriss_model', 'position_risk_request']) {
-    const path = `schemas/models/1/${name}.schema.json`;
+  // The factor crate publishes its own domain, apart from the models crate's.
+  for (const [domain, name] of [
+    ['models', 'almgren_chriss_model'],
+    ['factor_model', 'position_risk_request'],
+  ]) {
+    const path = `schemas/${domain}/1/${name}.schema.json`;
     const row = artifacts.find((entry) => entry.path === path);
-    assert.equal(row?.domain, 'models', path);
+    assert.equal(row?.domain, domain, path);
     assert.equal(facade.schema.get(row.$id).$id, row.$id);
   }
 

@@ -116,13 +116,12 @@ fn validate(spec: &BreaksSpec) -> Result<usize> {
             .saturating_mul(4)
             .saturating_add(n.saturating_mul(k).saturating_mul(40)),
     )?;
-    if n.saturating_pow(2)
-        .saturating_mul(k.saturating_pow(2))
-        .saturating_mul(n.saturating_add(spec.replications))
-        > 1_000_000_000
-    {
-        return Err(Error::Validation("Break search exceeds work budget".into()));
-    }
+    crate::checks::check_work(
+        n.saturating_pow(2)
+            .saturating_mul(k.saturating_pow(2))
+            .saturating_mul(n.saturating_add(spec.replications)),
+        "Break search",
+    )?;
     Ok(n)
 }
 
@@ -177,7 +176,7 @@ fn bootstrap(spec: &BreaksSpec, design: &Design, n: usize, observed: f64) -> Res
         }
         let statistic = ((pooled - best).max(0.) / k as f64) / (best / (n - 2 * k) as f64);
         if !statistic.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Unresolved bootstrap break statistic".into(),
             ));
         }
@@ -345,22 +344,4 @@ pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
         coefficients,
         alarm,
     })
-}
-
-pub(crate) fn breaks_example() -> BreaksSpec {
-    BreaksSpec {
-        names: vec![],
-        x: vec![vec![]; 18],
-        y: vec![
-            1., 2., 1., 2., 1., 2., 11., 12., 11., 12., 11., 12., 4., 5., 4., 5., 4., 5.,
-        ],
-        periods: (100..118).collect(),
-        available: (200..218).collect(),
-        as_of: 217,
-        min_segment: 4,
-        max_breaks: 2,
-        alpha: 0.05,
-        replications: 49,
-        seed: 8,
-    }
 }

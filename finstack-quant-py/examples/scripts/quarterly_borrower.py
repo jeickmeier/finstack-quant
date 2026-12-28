@@ -306,7 +306,7 @@ def main():
     base_dynamic_q4 = pred_base["mean"][q4_idx]
     down_dynamic_q4 = pred_down["mean"][q4_idx]
     blend = econ.combine_forecasts({
-        "combination": {"models": ["dynamic", "downside"], "method": "equal", "window": 2, "distribution": True},
+        "combination": {"models": ["dynamic", "downside"], "method": "equal", "window": 2},
         "history": [],
         "current": [base_dynamic_q4, down_dynamic_q4],
         "draws": [sim_base["steps"][q4_idx]["distribution"]["draws"], sim_down["steps"][q4_idx]["distribution"]["draws"]],

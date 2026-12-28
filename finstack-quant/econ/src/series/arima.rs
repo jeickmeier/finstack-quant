@@ -4,7 +4,9 @@
 //! `docs/REFERENCES.md#econ-arima`.
 
 use crate::{
-    check_workspace, inverse_transform,
+    check_workspace,
+    checks::map_core_numeric,
+    inverse_transform,
     regression::linear::residual_tolerance,
     series::var::{ROOT_LIMIT, ar_radius},
     transform,
@@ -202,7 +204,7 @@ fn autoregression(x: &[f64], spec: &ArimaSpec, p: usize) -> Result<Candidate> {
 fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Result<ArimaFit> {
     let n_obs = fit.innovations.len();
     let n = n_obs as f64;
-    let scale = fit.innovations.iter().map(|e| e.abs()).fold(0.0, f64::max);
+    let scale = crate::checks::max_abs(&fit.innovations);
     if scale <= tolerance {
         return Err(Error::Validation(
             "ARIMA innovation variance is zero or numerically unresolved".into(),
@@ -215,7 +217,7 @@ fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Resu
     )? / n;
     let variance = (scale * mean_square) * scale;
     if !variance.is_finite() || variance <= 0.0 {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "ARIMA innovation variance cannot be represented".into(),
         ));
     }
@@ -311,7 +313,7 @@ fn score_check(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &[f64]) -> Res
     )?;
     let total = neumaier_sum(errors.iter().map(|e| e * e))?;
     if total <= 0.0 || projected > total * 1e-12 {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "ARIMA conditional score exceeds tolerance".into(),
         ));
     }
@@ -319,11 +321,11 @@ fn score_check(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &[f64]) -> Res
 }
 
 fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
-    let (scaled, origin, scale) = if spec.intercept {
+    let (scaled, origin, scale_exp) = if spec.intercept {
         crate::scale::center_scaled(x)?
     } else {
-        let (scaled, scale) = crate::scaled_levels(x)?;
-        (scaled, 0.0, scale)
+        let (scaled, scale) = crate::scale::scaled_levels(x)?;
+        (scaled, 0.0, crate::scale::pow2_exponent(scale)?)
     };
     if crate::max_abs(&scaled) == 0.0 {
         return Err(Error::Validation(
@@ -337,7 +339,8 @@ fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
     let solver = LevenbergMarquardtSolver::new(1e-14, 1e-10, MAX_STEPS)?;
     let mut best = None;
     let mut best_norm = f64::INFINITY;
-    let mut failure = Error::Internal("Conditional ARIMA optimization failed to converge".into());
+    let mut failure =
+        Error::Computation("Conditional ARIMA optimization failed to converge".into());
     for start in [0.0, -0.35, 0.35] {
         initial[first_ma] = start;
         let result = solver.solve_least_squares(
@@ -376,11 +379,22 @@ fn moving_average(x: &[f64], spec: &ArimaSpec) -> Result<Candidate> {
             continue;
         }
         if spec.intercept {
-            let ar_sum: f64 = beta[1..first_ma].iter().sum();
-            beta[0] = beta[0].mul_add(scale, origin * (1.0 - ar_sum));
+            let ar_sum = neumaier_sum(beta[1..first_ma].iter().copied())
+                .map_err(|err| map_core_numeric("ARIMA AR coefficient sum overflowed", err))?;
+            beta[0] = crate::scale::scale_pow2(beta[0], scale_exp) + origin * (1.0 - ar_sum);
+            if !beta[0].is_finite() {
+                return Err(Error::Computation(
+                    "ARIMA intercept cannot be represented in original units".into(),
+                ));
+            }
         }
         for error in &mut errors {
-            *error *= scale;
+            *error = crate::scale::scale_pow2(*error, scale_exp);
+            if !error.is_finite() {
+                return Err(Error::Computation(
+                    "ARIMA innovation cannot be represented in original units".into(),
+                ));
+            }
         }
         best_norm = solution.stats.final_residual_norm;
         best = Some(Candidate {

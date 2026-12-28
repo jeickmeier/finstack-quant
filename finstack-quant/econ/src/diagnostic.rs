@@ -50,6 +50,19 @@ pub enum StationarityEvidence {
     Inconclusive,
 }
 
+impl StationarityEvidence {
+    /// Wire tag for this joint stationarity reading.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::LevelStationary => "level_stationary",
+            Self::TrendStationary => "trend_stationary",
+            Self::Nonstationary => "nonstationary",
+            Self::Conflicting => "conflicting",
+            Self::Inconclusive => "inconclusive",
+        }
+    }
+}
+
 /// Persistence, scaling and stability of one observed or frozen-weight spread.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -116,8 +129,8 @@ fn standardize(value: f64, center: f64, scale: f64) -> Result<f64> {
     } else {
         value / scale - center / scale
     };
-    if !z.is_finite() || (z == 0.0 && value != center) {
-        return Err(Error::Internal("Unrepresentable spread Z-score".into()));
+    if !z.is_finite() || (z == 0.0 && difference != 0.0) {
+        return Err(Error::Computation("Unrepresentable spread Z-score".into()));
     }
     Ok(z)
 }
@@ -349,7 +362,9 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
             },
         )?;
         // A rotation within a tied eigenspace would change the selected trade.
-        if test.eigenvalues[0] - test.eigenvalues[1] <= 16.0 * f64::EPSILON * split as f64 {
+        if spec.weights.is_none()
+            && test.eigenvalues[0] - test.eigenvalues[1] <= 16.0 * f64::EPSILON * split as f64
+        {
             return Err(Error::Validation(
                 "Leading Johansen hedge is unidentified at tied eigenvalues".into(),
             ));
@@ -392,7 +407,7 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
         .iter()
         .map(|&value| {
             cs.standardize_population(value)?
-                .ok_or_else(|| Error::Internal("Unrepresentable spread Z-score".into()))
+                .ok_or_else(|| Error::Computation("Unrepresentable spread Z-score".into()))
         })
         .collect::<Result<Vec<_>>>()?;
     let holdout = reversion_report(&holdout_spread, &spec.report)?;

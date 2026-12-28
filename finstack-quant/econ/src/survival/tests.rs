@@ -1,6 +1,9 @@
 //! Numerical references in tests/golden/survival.R, survival 3.8.6 and nnet 7.3.20.
 
 use super::*;
+use crate::schema::credit::{
+    competing_risks_example, evaluate_survival_example, predict_survival_example, survival_example,
+};
 use finstack_quant_core::Result;
 
 fn close(v: f64, target: f64) {
@@ -567,5 +570,73 @@ fn censored_work_limit_retains_point_scores_and_support_counts() -> Result<()> {
     let complete = evaluate_survival(&spec)?;
     close(complete.observed.unwrap(), 0.3333478260869565);
     assert!(complete.brier_se.is_some() && complete.observed_se.is_some());
+    Ok(())
+}
+
+#[test]
+fn multinomial_without_predictor_variation_uses_closed_form_mle() -> Result<()> {
+    // Offline Python decimal (prec=50) references for counts [12 open, 3 refinancing, 2 prepayment]:
+    //   ln(3/12)  = -1.3862943611198906188344...
+    //   ln(2/12)  = -1.7917594692280550008124...
+    //   log_lik   = 12*ln(12/17) + 3*ln(3/17) + 2*ln(2/17) = -13.663615824375449948465...
+    const EXPECTED_REFI_INTERCEPT: f64 = -1.386_294_361_119_890_6;
+    const EXPECTED_PREPAY_INTERCEPT: f64 = -1.791_759_469_228_055;
+    const EXPECTED_LOG_LIK: f64 = -13.663_615_824_375_45;
+
+    let build_spec = |names: Vec<String>, x: Vec<f64>, ridge: f64| {
+        let mut spec = competing_risks_example();
+        spec.sample.population = RiskPopulation::Facility;
+        spec.sample.causes = vec![ExitCause::Refinancing, ExitCause::Prepayment];
+        spec.sample.as_of = 1;
+        spec.sample.histories.clear();
+        spec.names = names;
+        spec.duration = false;
+        spec.ridge = ridge;
+        spec.maturity_age = None;
+        for (event, count) in [
+            (None, 12usize),
+            (Some(ExitCause::Refinancing), 3),
+            (Some(ExitCause::Prepayment), 2),
+        ] {
+            for _ in 0..count {
+                let idx = spec.sample.histories.len();
+                spec.sample.histories.push(SurvivalHistory {
+                    issuer: format!("issuer-{idx}"),
+                    facility: Some("term".into()),
+                    entry: 1,
+                    quarters: vec![SurvivalQuarter {
+                        period: 1,
+                        available: 1,
+                        known: 0,
+                        x: x.clone(),
+                        event,
+                    }],
+                });
+            }
+        }
+        spec
+    };
+
+    let intercept_only = competing_risks(&build_spec(vec![], vec![], 0.0))?;
+    assert_eq!(intercept_only.iterations, 0);
+    assert_eq!(intercept_only.counts, [12, 3, 2]);
+    assert_eq!(intercept_only.coefficients.len(), 2);
+    assert_eq!(intercept_only.coefficients[0].len(), 1);
+    assert_eq!(intercept_only.coefficients[1].len(), 1);
+    assert!((intercept_only.coefficients[0][0] - EXPECTED_REFI_INTERCEPT).abs() < 1e-13);
+    assert!((intercept_only.coefficients[1][0] - EXPECTED_PREPAY_INTERCEPT).abs() < 1e-13);
+    assert!((intercept_only.log_likelihood - EXPECTED_LOG_LIK).abs() < 1e-13);
+
+    let constant_predictor = competing_risks(&build_spec(vec!["const_x".into()], vec![3.5], 0.5))?;
+    assert_eq!(constant_predictor.iterations, 0);
+    assert_eq!(constant_predictor.counts, [12, 3, 2]);
+    assert_eq!(constant_predictor.coefficients.len(), 2);
+    assert_eq!(constant_predictor.coefficients[0].len(), 2);
+    assert_eq!(constant_predictor.coefficients[1].len(), 2);
+    assert!((constant_predictor.coefficients[0][0] - EXPECTED_REFI_INTERCEPT).abs() < 1e-13);
+    assert!((constant_predictor.coefficients[0][1] - 0.0).abs() < 1e-13);
+    assert!((constant_predictor.coefficients[1][0] - EXPECTED_PREPAY_INTERCEPT).abs() < 1e-13);
+    assert!((constant_predictor.coefficients[1][1] - 0.0).abs() < 1e-13);
+    assert!((constant_predictor.log_likelihood - EXPECTED_LOG_LIK).abs() < 1e-13);
     Ok(())
 }

@@ -596,7 +596,15 @@ impl MarketContext {
         self.hierarchy.as_ref()
     }
 
-    /// Attach a market data hierarchy.
+    /// Attach a market data hierarchy, replacing any hierarchy already attached.
+    ///
+    /// The curves, surfaces and prices in this context are unchanged, and target
+    /// ids are not checked against them here.
+    ///
+    /// # Arguments
+    ///
+    /// * `h` - Validated tree whose nodes tag typed market-data targets; scenario
+    ///   operations select curves, surfaces and prices through those tags.
     pub fn set_hierarchy(&mut self, h: MarketDataHierarchy) {
         self.invalidate_scratch_tokens();
         self.hierarchy = Some(h);

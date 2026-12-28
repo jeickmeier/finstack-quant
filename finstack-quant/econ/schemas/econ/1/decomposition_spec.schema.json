@@ -144,7 +144,7 @@
       "description": "National table, exogenous changes and optional household and extraction scenarios.",
       "properties": {
         "cost_shock": {
-          "description": "Change in primary cost per unit output, in decimals relative to unit prices.",
+          "description": "Change in primary cost per unit output, in decimals relative to unit prices.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"
@@ -200,7 +200,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Fixed gross output changes by sector in table units. These replace the\ncorresponding demand equations. Supply no demand shock for fixed sectors.",
+          "description": "Fixed gross output changes by sector in table units. These replace the\ncorresponding demand equations. Supply no demand shock for fixed sectors.\nMust be at least `-output[i]` (fractional change `< -1.0` is rejected).",
           "type": [
             "object",
             "null"
@@ -269,7 +269,7 @@
           "type": "array"
         },
         "tax_shock": {
-          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.",
+          "description": "Additive tax wedge per unit output, in decimals. Omission means zero.\nCombined `cost_shock + tax_shock < -1.0` is permitted and implies negative\nunit prices (net subsidy exceeding 100%).",
           "items": {
             "format": "double",
             "type": "number"

@@ -1,15 +1,19 @@
 //! Maximum likelihood and refitted parametric bootstrap tests for a marginal law.
 
-use crate::{check_workspace, regression::bootstrap::default_replications, scale::Standardized};
+use crate::{
+    check_workspace, checks::map_core_numeric, regression::bootstrap::default_replications,
+    scale::Standardized,
+};
 use finstack_quant_core::{
     Error, Result,
     math::{
+        elementary,
         random::Pcg64Rng,
         solver::BrentSolver,
         special_functions::{
             log_norm_cdf, student_t_cdf, student_t_inv_cdf, student_t_log_normalizer,
         },
-        summation::neumaier_sum,
+        summation::{NeumaierAccumulator, neumaier_sum},
     },
 };
 use schemars::JsonSchema;
@@ -93,34 +97,39 @@ fn student_profile(y: &[f64], df: f64) -> Result<(Density, f64)> {
     let n = y.len() as f64;
     let mut m = 0.0;
     let mut variance = 1.0;
+    let map_sum = |err| map_core_numeric("Student-t profile sum overflowed", err);
     for _ in 0..256 {
-        let (mut mass, mut drift) = (0.0, 0.0);
+        let (mut mass, mut drift) = (NeumaierAccumulator::new(), NeumaierAccumulator::new());
         for &v in y {
             let d = v - m;
             let w = 1.0 / (df * variance + d * d);
-            mass += w;
-            drift += w * d;
+            mass.add(w).map_err(map_sum)?;
+            drift.add(w * d).map_err(map_sum)?;
         }
+        let mass = mass.get_total().map_err(map_sum)?;
+        let drift = drift.get_total().map_err(map_sum)?;
         let shift = drift / mass;
         let old_m = m;
         m += shift;
-        let next = y
-            .iter()
-            .map(|&v| {
-                let d_old = v - old_m;
-                let w = 1.0 / (df * variance + d_old * d_old);
-                let d = v - m;
-                w * d * d
-            })
-            .sum::<f64>()
+        let next = neumaier_sum(y.iter().map(|&v| {
+            let d_old = v - old_m;
+            let w = 1.0 / (df * variance + d_old * d_old);
+            let d = v - m;
+            w * d * d
+        }))
+        .map_err(map_sum)?
             / mass;
         if !next.is_finite() || next <= f64::MIN_POSITIVE {
             break;
         }
         if shift.abs() <= 1e-10 * next.sqrt() && (next - variance).abs() <= 1e-10 * next {
             let scale = next.sqrt();
-            let terms = neumaier_sum(y.iter().map(|v| libm::log1p((v - m).powi(2) / (df * next))))?;
-            let ll = n * (log_constant(df)? - libm::log(scale)) - 0.5 * (df + 1.0) * terms;
+            let terms = neumaier_sum(
+                y.iter()
+                    .map(|v| elementary::log1p(elementary::powi(v - m, 2) / (df * next))),
+            )
+            .map_err(map_sum)?;
+            let ll = n * (log_constant(df)? - elementary::log(scale)) - 0.5 * (df + 1.0) * terms;
             // Differentiate only the normalizing constant. At the scale
             // optimum sum(z²/(df+z²)) = n/(df+1) for z = (y−m)/scale.
             let h = 0.001 * df;
@@ -139,7 +148,7 @@ fn student_profile(y: &[f64], df: f64) -> Result<(Density, f64)> {
         }
         variance = next;
     }
-    Err(Error::Internal(
+    Err(Error::Computation(
         "Student-t location or scale did not converge".into(),
     ))
 }
@@ -150,7 +159,7 @@ fn estimate(y: &[f64], family: DistributionFamily) -> Result<Density> {
             location: 0.0,
             scale: 1.0,
             df: None,
-            ll: -0.5 * y.len() as f64 * (libm::log(TAU) + 1.0),
+            ll: -0.5 * y.len() as f64 * (elementary::log(TAU) + 1.0),
         });
     }
     let (mut best, mut score) = student_profile(y, MIN_DF)?;
@@ -186,31 +195,36 @@ fn statistics(y: &mut [f64], fit: &Density) -> Result<(f64, f64)> {
     let n = y.len() as f64;
     y.sort_unstable_by(f64::total_cmp);
     let mut ks: f64 = 0.0;
-    let mut ad = 0.0;
+    let mut ad = NeumaierAccumulator::new();
     for (i, x) in y.iter().enumerate() {
         let z = (x - fit.location) / fit.scale;
         let (lo, hi) = if let Some(df) = fit.df {
             let tail = student_t_cdf(-z.abs(), df)?;
-            let other = libm::log1p(-tail);
+            let other = elementary::log1p(-tail);
             if z < 0.0 {
-                (libm::log(tail), other)
+                (elementary::log(tail), other)
             } else {
-                (other, libm::log(tail))
+                (other, elementary::log(tail))
             }
         } else {
             (log_norm_cdf(z)?, log_norm_cdf(-z)?)
         };
         let rank = i as f64;
         ks = ks
-            .max((rank + 1.0) / n - libm::exp(lo))
-            .max(libm::exp(lo) - rank / n);
-        ad -= (2.0 * rank + 1.0) * lo + (2.0 * (n - rank) - 1.0) * hi;
+            .max((rank + 1.0) / n - elementary::exp(lo))
+            .max(elementary::exp(lo) - rank / n);
+        let term = -((2.0 * rank + 1.0) * lo + (2.0 * (n - rank) - 1.0) * hi);
+        if !term.is_finite() {
+            return Err(Error::Computation(
+                "Unresolved Anderson–Darling log probability".into(),
+            ));
+        }
+        ad.add(term)
+            .map_err(|err| map_core_numeric("Unresolved Anderson–Darling log probability", err))?;
     }
-    if !ad.is_finite() {
-        return Err(Error::Internal(
-            "Unresolved Anderson–Darling log probability".into(),
-        ));
-    }
+    let ad = ad
+        .get_total()
+        .map_err(|err| map_core_numeric("Unresolved Anderson–Darling log probability", err))?;
     Ok((ks, ad / n - n))
 }
 
@@ -251,9 +265,9 @@ pub fn distribution_fit(y: &[f64], spec: &DistributionSpec) -> Result<Distributi
     let (ks, ad) = statistics(&mut sample.values, &fit)?;
     let location = fit.location.mul_add(sample.scale, sample.location);
     let scale = fit.scale * sample.scale;
-    let log_likelihood = fit.ll - n as f64 * libm::log(sample.scale);
+    let log_likelihood = fit.ll - n as f64 * elementary::log(sample.scale);
     if !location.is_finite() || scale <= 0.0 || !scale.is_finite() || !log_likelihood.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Fitted distribution cannot be represented in the supplied units".into(),
         ));
     }
@@ -290,7 +304,7 @@ pub fn distribution_fit(y: &[f64], spec: &DistributionSpec) -> Result<Distributi
         df_at_boundary: fit.df.is_some_and(|df| df == MIN_DF || df == MAX_DF),
         log_likelihood,
         aic: 2.0 * (parameters - log_likelihood),
-        bic: parameters * libm::log(n as f64) - 2.0 * log_likelihood,
+        bic: parameters * elementary::log(n as f64) - 2.0 * log_likelihood,
         ks,
         ad,
         ks_p_value: ks_count as f64 / total,

@@ -77,7 +77,7 @@
       "type": "object"
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/models/1/risk_budget_result.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Result of comparing actual risk decomposition against a risk budget.",

@@ -68,8 +68,10 @@ impl PyFactorCovarianceMatrix {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.variance")]
-    fn variance(&self, factor_id: &str) -> f64 {
-        self.inner.variance(&FactorId::new(factor_id))
+    fn variance(&self, factor_id: &str) -> PyResult<f64> {
+        self.inner
+            .variance(&FactorId::new(factor_id))
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.variance_table")]
@@ -78,15 +80,17 @@ impl PyFactorCovarianceMatrix {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.covariance")]
-    fn covariance(&self, lhs: &str, rhs: &str) -> f64 {
+    fn covariance(&self, lhs: &str, rhs: &str) -> PyResult<f64> {
         self.inner
             .covariance(&FactorId::new(lhs), &FactorId::new(rhs))
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.correlation")]
-    fn correlation(&self, lhs: &str, rhs: &str) -> f64 {
+    fn correlation(&self, lhs: &str, rhs: &str) -> PyResult<f64> {
         self.inner
             .correlation(&FactorId::new(lhs), &FactorId::new(rhs))
+            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.to_numpy")]

@@ -6,8 +6,5 @@
 mod events;
 mod predictive;
 
-pub(crate) use events::event_study_example;
-pub(crate) use predictive::predictive_example;
-
 pub use events::{AnnouncementEffect, EventAsset, EventStudyFit, EventStudySpec, event_study};
 pub use predictive::{PredictiveFit, PredictiveOrigin, PredictiveSpec, predictive};

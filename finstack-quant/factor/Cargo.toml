@@ -37,5 +37,10 @@ harness = false
 name = "credit_factor_calibration"
 harness = false
 
+[[bin]]
+name = "gen_factor_schemas"
+path = "src/bin/gen_schemas.rs"
+test = false
+
 [lints]
 workspace = true

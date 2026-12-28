@@ -1,9 +1,18 @@
 //! Compose promoted forecasting kernels for the Juniper investment study.
 
 use super::{BTreeMap, Result, Trace, econ};
+use finstack_quant_core::Error;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeSet;
+
+fn optional_estimate<T>(result: finstack_quant_core::Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(err @ Error::Internal(_)) => Err(err.into()),
+        Err(_) => Ok(None),
+    }
+}
 
 #[derive(Clone, Deserialize)]
 pub(super) struct Decision {
@@ -233,7 +242,6 @@ pub(super) fn run(
 
         let periods: Vec<_> = macro_rows.keys().copied().collect();
         let flat_x: Vec<_> = macro_rows.values().flatten().copied().collect();
-        let k = macro_names.len();
 
         let ardl_fits: BTreeMap<_, _> = issuers
             .iter()
@@ -247,20 +255,22 @@ pub(super) fn run(
                             .map(|r| r.value)
                     })
                     .collect();
-                let fit = econ::ardl(&flat_x, &y, &periods, &target.dynamics).ok();
-                (issuer.as_str(), fit)
+                let fit = optional_estimate(econ::ardl(&flat_x, &y, &periods, &target.dynamics))?;
+                Ok((issuer.as_str(), fit))
             })
-            .collect();
+            .collect::<Result<_>>()?;
 
         for path in &var_fit.paths {
-            let mut drivers: Vec<_> = macro_rows
-                .iter()
-                .filter(|&(&p, _)| p < path.first)
-                .map(|(&p, row)| (p, row.clone()))
-                .collect();
-            for (step, slice) in path.mean.chunks_exact(k).enumerate() {
-                drivers.push((path.first + i32::try_from(step)?, slice.to_vec()));
-            }
+            let drivers = econ::splice_drivers(&econ::DriverSpliceSpec {
+                names: macro_names.clone(),
+                drivers: macro_rows
+                    .iter()
+                    .filter(|&(&p, _)| p < path.first)
+                    .map(|(&p, row)| (p, row.clone()))
+                    .collect(),
+                path: path.clone(),
+                end,
+            })?;
             let path_map: BTreeMap<_, _> = drivers.iter().cloned().collect();
 
             for issuer in issuers {
@@ -279,20 +289,17 @@ pub(super) fn run(
                     .next_back()
                     .map(|((_, _, p), r)| (*p, r.id.clone()));
 
-                let dynamic_pred = ardl_fits
-                    .get(issuer.as_str())
-                    .and_then(|fit| fit.as_ref())
-                    .and_then(|fit| {
-                        econ::predict_ardl(
-                            fit,
-                            &econ::ArdlPredictionSpec {
-                                history: fcf_history.clone(),
-                                drivers: drivers.clone(),
-                                end,
-                            },
-                        )
-                        .ok()
-                    });
+                let dynamic_pred = match ardl_fits.get(issuer.as_str()).and_then(Option::as_ref) {
+                    Some(fit) => optional_estimate(econ::predict_ardl(
+                        fit,
+                        &econ::ArdlPredictionSpec {
+                            history: fcf_history,
+                            drivers: drivers.clone(),
+                            end,
+                        },
+                    ))?,
+                    None => None,
+                };
 
                 let cohort = match members.get(issuer.as_str()) {
                     Some(m) if target.unit == "USD" => {
@@ -344,19 +351,23 @@ pub(super) fn run(
                                 )
                             }
                             "mixed" => {
-                                let v = mixed_fit.as_ref().and_then(|fit| {
-                                    let member = members.get(issuer.as_str())?;
-                                    let x = path_map.get(&period)?;
-                                    econ::predict_mixed(&econ::PredictMixedSpec {
-                                        fit: fit.clone(),
-                                        names: target.dynamics.names.clone(),
-                                        issuer: issuer.clone(),
-                                        sector: member.sector.clone(),
-                                        x: x.clone(),
-                                    })
-                                    .ok()
-                                    .map(|p| p.mean)
-                                });
+                                let v = match (
+                                    mixed_fit.as_ref(),
+                                    members.get(issuer.as_str()),
+                                    path_map.get(&period),
+                                ) {
+                                    (Some(fit), Some(member), Some(x)) => optional_estimate(
+                                        econ::predict_mixed(&econ::PredictMixedSpec {
+                                            fit: fit.clone(),
+                                            names: target.dynamics.names.clone(),
+                                            issuer: issuer.clone(),
+                                            sector: member.sector.clone(),
+                                            x: x.clone(),
+                                        }),
+                                    )?
+                                    .map(|p| p.mean),
+                                    _ => None,
+                                };
                                 (v, v.is_none().then(|| "Unavailable mixed forecast".into()))
                             }
                             other => return Err(format!("unsupported model {other}").into()),

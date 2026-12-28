@@ -179,7 +179,7 @@ fn rejects_unresolved_scale_rank_invalid_controls_and_stalled_iterations() {
     assert!(robust(&x[..5], &y, &spec).is_err());
     assert!(robust(&x, &[f64::INFINITY; 6], &spec).is_err());
     spec.max_iterations = 1;
-    assert!(matches!(robust(&x, &y, &spec), Err(Error::Internal(_))));
+    assert!(matches!(robust(&x, &y, &spec), Err(Error::Computation(_))));
     spec.max_iterations = 0;
     assert!(matches!(robust(&x, &y, &spec), Err(Error::Validation(_))));
     spec.max_iterations = 100;

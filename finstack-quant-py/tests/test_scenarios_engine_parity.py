@@ -18,7 +18,7 @@ import pytest
 
 from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.core.config import FinstackConfig
-from finstack_quant.core.market_data import DiscountCurve, MarketContext, ScalarTimeSeries
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio import ContractValidationError
@@ -780,6 +780,59 @@ def test_hierarchy_target_pyclass_roundtrip() -> None:
         HierarchyTarget.from_json("{bad")
     with pytest.raises(TypeError, match="HierarchyTarget"):
         OperationSpec.hierarchy_equity_price_pct(target.to_json(), -5.0)
+
+
+def test_one_tag_filter_shocks_every_matching_curve_of_an_existing_market() -> None:
+    families = {"USD-OIS": "discount_curve", "USD-SOFR": "forward_curve", "EUR-OIS": "discount_curve"}
+    curves = [
+        DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"),
+        ForwardCurve.from_zero_rates(
+            "USD-SOFR",
+            AS_OF,
+            [(1.0, 0.04), (5.0, 0.04)],
+            "continuous",
+            day_count="act_365f",
+            interp="log_linear",
+            extrapolation="extend",
+        ),
+        DiscountCurve.flat("EUR-OIS", AS_OF, 0.04, "act_365f"),
+    ]
+    market = MarketContext()
+    for curve in curves:
+        market.insert(curve)
+    usd = HierarchyTarget(["Rates"], {"predicates": [{"equals": {"key": "currency", "value": "USD"}}]})
+    spec = ScenarioSpec(
+        "usd-up-50",
+        [
+            OperationSpec.hierarchy_curve_parallel_bp("discount", usd, 50.0),
+            OperationSpec.hierarchy_curve_parallel_bp("forward", usd, 50.0),
+        ],
+    )
+    with pytest.raises(ValueError, match="no hierarchy attached"):
+        apply_scenario(spec, market, AS_OF)
+
+    tagged_curves = [
+        {
+            "name": curve_id,
+            "node": {
+                "tags": {"currency": curve_id[:3]},
+                "targets": [{"kind": family, "id": curve_id}],
+            },
+        }
+        for curve_id, family in families.items()
+    ]
+    market.set_hierarchy({"roots": [{"name": "Rates", "node": {"children": tagged_curves}}]})
+    result = apply_scenario(spec, market, AS_OF)
+    shocks = result.report.to_shocks_table().to_records()
+    assert [(row["target_id"], row["value"], row["unit"]) for row in shocks] == [
+        ("USD-OIS", 50.0, "bp"),
+        ("USD-SOFR", 50.0, "bp"),
+    ]
+    # One-year factors at 4.5% and 4% continuously compounded: exp(-0.045) and exp(-0.04).
+    assert result.market.get_discount("USD-OIS").df(1.0) == pytest.approx(0.9559974818331, abs=1e-12)
+    assert result.market.get_forward("USD-SOFR").df(1.0) == pytest.approx(0.9559974818331, abs=1e-12)
+    assert result.market.get_discount("EUR-OIS").df(1.0) == pytest.approx(0.9607894391523232, abs=1e-12)
+    assert result.market.hierarchy == market.hierarchy
 
 
 def test_rate_binding_spec_equality_and_validation() -> None:

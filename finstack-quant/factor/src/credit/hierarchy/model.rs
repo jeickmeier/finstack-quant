@@ -607,7 +607,7 @@ impl CreditFactorModel {
     /// - `static_correlation` fails structural checks (shape, diagonal, symmetry, duplicate IDs).
     /// - the matching config can emit a factor ID not declared in
     ///   `config.factors` (see [`crate::FactorModelConfig::validate`]) — such
-    ///   a factor would silently contribute zero risk at lookup time.
+    ///   a factor has no row in the covariance matrix.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.verified
             .get_or_init(|| self.validate_current())
@@ -847,8 +847,7 @@ impl CreditFactorModel {
         self.static_correlation.check_structure()?;
 
         // Every factor ID the matcher can emit must exist in config.factors;
-        // an undeclared factor would silently contribute zero risk at
-        // covariance-lookup time.
+        // an undeclared factor has no row in the covariance matrix.
         self.config.validate()?;
         self.validate_annual_basis()?;
 
@@ -906,7 +905,7 @@ impl CreditFactorModel {
         }
 
         // The static correlation and vol-state factor universes must agree
-        // with `config.factors`; otherwise unknown IDs silently zero risk.
+        // with `config.factors`, so every stored value describes a model factor.
         let declared: BTreeSet<&FactorId> = self.config.factors.iter().map(|f| &f.id).collect();
         let check_ids = |label: &str, ids: BTreeSet<&FactorId>| {
             if ids != declared {

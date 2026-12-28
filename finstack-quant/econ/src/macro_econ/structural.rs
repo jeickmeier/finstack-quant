@@ -111,6 +111,17 @@ impl EconomySpec {
                 .saturating_add(output)
                 .saturating_add(label_bytes.div_ceil(size_of::<f64>())),
         )?;
+        let periods = self.innovations.len() / k;
+        crate::check_work(
+            self.horizon
+                .saturating_mul(k)
+                .saturating_add(periods)
+                .saturating_add(n)
+                .saturating_add(1)
+                .saturating_mul(n)
+                .saturating_mul(n),
+            "Equilibrium",
+        )?;
         check_names(&self.variables, false)?;
         check_names(&self.shocks, false)?;
         if self
@@ -167,12 +178,12 @@ impl EconomySpec {
             let mut scale = 0.0_f64;
             let residual = neumaier_sum(terms.inspect(|term| scale = scale.max(term.abs())))
                 .map_err(|_| {
-                    Error::Internal(format!("Nonfinite {stage} equation {} arithmetic", i + 1))
+                    Error::Computation(format!("Nonfinite {stage} equation {} arithmetic", i + 1))
                 })?;
             if scale > 0.0 {
                 let error = residual.abs() / scale;
                 if error > 1e-10 {
-                    return Err(Error::Internal(format!(
+                    return Err(Error::Computation(format!(
                         "{stage} equation {} relative residual {error} exceeds 1e-10",
                         i + 1
                     )));
@@ -198,6 +209,15 @@ fn solve(mut lhs: DMatrix<f64>, mut rhs: DMatrix<f64>, stage: &str) -> Result<DM
         lhs.row_mut(i).unscale_mut(scale);
         rhs.row_mut(i).unscale_mut(scale);
     }
+    let mut col_scales = Vec::with_capacity(lhs.ncols());
+    for j in 0..lhs.ncols() {
+        let scale = lhs.column(j).amax();
+        if scale <= 0.0 || !scale.is_finite() {
+            return Err(singular());
+        }
+        lhs.column_mut(j).unscale_mut(scale);
+        col_scales.push(scale);
+    }
     let tolerance = 64.0 * f64::EPSILON * lhs.nrows() as f64;
     let factor = lhs.full_piv_lu();
     let upper = factor.u();
@@ -209,20 +229,28 @@ fn solve(mut lhs: DMatrix<f64>, mut rhs: DMatrix<f64>, stage: &str) -> Result<DM
     {
         return Err(singular());
     }
+    for (j, scale) in col_scales.into_iter().enumerate() {
+        rhs.row_mut(j).unscale_mut(scale);
+    }
     if rhs.iter().any(|value| !value.is_finite()) {
-        return Err(Error::Internal(format!("Unrepresentable {stage} solution")));
+        return Err(Error::Computation(format!(
+            "Unrepresentable {stage} solution"
+        )));
     }
     Ok(rhs)
 }
 
 fn stable_radius(transition: &DMatrix<f64>) -> Result<f64> {
-    let schur = Schur::try_new(transition.clone(), f64::EPSILON, 10_000)
-        .ok_or_else(|| Error::Internal("Transition Schur iteration failed to converge".into()))?;
+    let max_iterations = transition.nrows().saturating_mul(1000).max(10_000);
+    let schur =
+        Schur::try_new(transition.clone(), f64::EPSILON, max_iterations).ok_or_else(|| {
+            Error::Computation("Transition Schur iteration failed to converge".into())
+        })?;
     let mut radius = 0.0_f64;
     for root in schur.complex_eigenvalues().iter() {
         let modulus = elementary::hypot(root.re, root.im);
         if !modulus.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "Unrepresentable transition eigenvalue".into(),
             ));
         }

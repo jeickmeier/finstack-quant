@@ -144,7 +144,7 @@ py_py_getters!(PyApplicationResult("ApplicationResult", module = "finstack_quant
         .instruments
         .as_ref()
         .map(|inventory| {
-            finstack_quant_scenarios::instrument_envelopes(inventory)
+            finstack_quant_valuations::instruments::json_loader::instrument_envelopes(inventory)
                 .map_err(display_to_py)?
                 .iter()
                 .map(|envelope| serde_to_py(py, envelope))

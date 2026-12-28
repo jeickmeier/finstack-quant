@@ -222,7 +222,7 @@ fn scaling_covariance_batch_lookups(c: &mut Criterion) {
         let ids = factor_ids(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), psd_matrix(n)).unwrap();
         assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
-        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]).unwrap() - 0.15).abs() < 1e-12);
         let pairs = n * (n - 1) / 2;
         group.throughput(Throughput::Elements(pairs as u64));
         group.bench_with_input(BenchmarkId::new("all_correlations", n), &n, |b, _| {
@@ -230,7 +230,7 @@ fn scaling_covariance_batch_lookups(c: &mut Criterion) {
                 let mut corrs = Vec::with_capacity(pairs);
                 for i in 0..n {
                     for j in (i + 1)..n {
-                        corrs.push(matrix.correlation(&ids[i], &ids[j]));
+                        corrs.push(matrix.correlation(&ids[i], &ids[j]).unwrap());
                     }
                 }
                 black_box(corrs);

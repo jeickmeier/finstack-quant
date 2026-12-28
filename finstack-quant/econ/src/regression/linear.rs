@@ -204,7 +204,7 @@ pub(crate) fn fit(
     absorbed_rank: usize,
     rows: &[usize],
 ) -> Result<LinearFit> {
-    fit_with_diagnostics(x, y, spec, absorbed_rank, rows, true)
+    fit_with_diagnostics(x, y, spec, absorbed_rank, rows, false)
 }
 
 fn fit_with_diagnostics(
@@ -232,7 +232,8 @@ fn fit_with_diagnostics(
         y,
         spec.intercept,
         spec.weights.as_deref(),
-    )?;
+    )
+    .map_err(|err| crate::map_core_numeric("Linear regression failed", err))?;
     let design = if absorbed_rank != 0 {
         LinearDesign::Absorbed
     } else if spec.intercept {
@@ -408,7 +409,9 @@ fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
         other_cluster_count,
         intersection_count,
     } = crate::regression::covariance::estimate(
-        solution.coefficient_weights()?,
+        solution.coefficient_weights().map_err(|err| {
+            crate::map_core_numeric("Linear coefficient weights cannot be represented", err)
+        })?,
         &scaling,
         spec,
         residual_df,
@@ -448,7 +451,8 @@ fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
     let mut std_errors = Vec::with_capacity(k);
     let mut lower = Vec::with_capacity(k);
     let mut upper = Vec::with_capacity(k);
-    let critical = -student_t_inv_cdf((1.0 - spec.level) * 0.5, reference_df as f64)?;
+    let critical = -student_t_inv_cdf((1.0 - spec.level) * 0.5, reference_df as f64)
+        .map_err(|err| crate::map_core_numeric("Linear critical value failed", err))?;
     for (i, &b) in solution.coefficients().iter().enumerate() {
         let se = covariance[i][i].sqrt();
         std_errors.push(se);
@@ -463,7 +467,8 @@ fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
             upper.push(Some(hi));
             statistics.push(Some(statistic));
             p_values.push(Some(
-                2.0 * student_t_cdf(-statistic.abs(), reference_df as f64)?,
+                2.0 * student_t_cdf(-statistic.abs(), reference_df as f64)
+                    .map_err(|err| crate::map_core_numeric("Linear p-value failed", err))?,
             ));
         } else {
             lower.push(None);

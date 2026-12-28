@@ -68,6 +68,14 @@
       "additionalProperties": false,
       "description": "Incremental value of one challenger after allowing constant bias in the baseline.",
       "properties": {
+        "adjusted_p_value": {
+          "description": "Holm step-down probability across this group's available tests, absent when `p_value` is absent.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "baseline": {
           "description": "Model whose actual-minus-forecast error is the response.",
           "type": "string"
@@ -126,7 +134,7 @@
   "$id": "https://finstack_quant.dev/schemas/econ/1/encompassing_fit.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.",
+  "description": "Directional regression estimates and evidence for each matched sample, including Holm step-down adjusted_p_value across each group's available tests. Unverified depths suppress inference.",
   "examples": [
     {
       "groups": [
@@ -150,6 +158,7 @@
           },
           "tests": [
             {
+              "adjusted_p_value": 0.00731857742472,
               "baseline": "analyst",
               "challenger": "trend",
               "intercept": -0.232558139535,
@@ -159,6 +168,7 @@
               "unavailable": null
             },
             {
+              "adjusted_p_value": 0.00134234025579,
               "baseline": "analyst",
               "challenger": "flat",
               "intercept": -2.36474164134,
@@ -168,6 +178,7 @@
               "unavailable": null
             },
             {
+              "adjusted_p_value": 0.00536544114293,
               "baseline": "trend",
               "challenger": "analyst",
               "intercept": -0.232558139535,
@@ -177,6 +188,7 @@
               "unavailable": null
             },
             {
+              "adjusted_p_value": 0.959170870953,
               "baseline": "trend",
               "challenger": "flat",
               "intercept": -3.16666666667,
@@ -186,6 +198,7 @@
               "unavailable": null
             },
             {
+              "adjusted_p_value": 0.00102122656667,
               "baseline": "flat",
               "challenger": "analyst",
               "intercept": -2.36474164134,
@@ -195,6 +208,7 @@
               "unavailable": null
             },
             {
+              "adjusted_p_value": 0.959170870953,
               "baseline": "flat",
               "challenger": "trend",
               "intercept": -3.16666666667,

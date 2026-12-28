@@ -1,7 +1,7 @@
 //! Foreign exchange shock adapter.
 
-use crate::engine::ExecutionContext;
-use crate::engine::ScenarioEffect;
+use super::effect::ScenarioEffect;
+use crate::context::ExecutionContext;
 use crate::error::Result;
 use crate::warning::Warning;
 use finstack_quant_core::currency::Currency;

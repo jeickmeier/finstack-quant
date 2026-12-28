@@ -488,6 +488,25 @@ fn commodity_exact_node_percent_moves_only_that_pillar() {
 }
 
 #[test]
+fn commodity_node_percent_too_small_to_represent_is_rejected() {
+    let market = MarketContext::new()
+        .insert(wti_price_curve(date!(2025 - 01 - 01)))
+        .expect("insert market curve");
+    let error = commodity_curve_node_pct_effects(
+        &CurveId::from("WTI"),
+        &[("1Y".into(), f64::from_bits(1))],
+        TenorMatchMode::Exact,
+        &market,
+    )
+    .expect_err("a percentage that becomes zero as a fraction must not pass silently");
+    assert!(
+        matches!(&error, Error::Validation(message)
+            if message.starts_with("Commodity price 72 cannot be represented after a ")),
+        "{error}"
+    );
+}
+
+#[test]
 fn commodity_single_interpolated_node_moves_every_level() {
     let as_of = date!(2025 - 01 - 01);
     let curve = wti_price_curve(as_of);
@@ -533,14 +552,6 @@ fn commodity_single_interpolated_node_moves_every_level() {
             bumped.price(t).unwrap()
         );
     }
-}
-
-#[test]
-fn commodity_relative_shock_handles_exact_zero_and_underflow() {
-    assert_eq!(checked_commodity_level(70.0, -100.0).unwrap(), 0.0);
-    assert!(checked_commodity_level(f64::from_bits(1), -99.0).is_err());
-    assert!(checked_commodity_level(70.0, f64::from_bits(1)).is_err());
-    assert!(checked_commodity_level(f64::MAX, 100.0).is_err());
 }
 
 /// Solve-to-par quote-space pillar bumps for 30/360 pillars 1Y/3Y/5Y, with

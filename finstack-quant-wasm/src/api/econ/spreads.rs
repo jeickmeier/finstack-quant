@@ -1,10 +1,9 @@
 //! Persistence, cointegration and spread diagnostics.
 
-use super::input::{check_size, matrix, numbers, specification};
-use crate::utils::input::{invalid_type, js_f64, js_uint};
+use super::input::{matrix, numbers, specification, usize_vector};
+use crate::utils::input::js_f64;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_econ as econ;
-use js_sys::Array;
 use wasm_bindgen::prelude::*;
 
 /// Test the null of stationarity around a level or linear trend.
@@ -30,14 +29,7 @@ pub fn variance_ratio(
     #[wasm_bindgen(unchecked_param_type = "NumericArray")] y: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly number[]")] horizons: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let horizons = horizons
-        .dyn_ref::<Array>()
-        .ok_or_else(|| invalid_type("horizons", "expected an integer array"))?;
-    check_size::<usize>(horizons.length() as usize, "horizons")?;
-    let horizons = horizons
-        .iter()
-        .map(|v| js_uint(&v, "horizons"))
-        .collect::<Result<Vec<usize>, _>>()?;
+    let horizons = usize_vector(&horizons, "horizons")?;
     to_js_value(&econ::variance_ratio(&numbers(&y, "y")?, &horizons).map_err(to_js_err)?)
 }
 

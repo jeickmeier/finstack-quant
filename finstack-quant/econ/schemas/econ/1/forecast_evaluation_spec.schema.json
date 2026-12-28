@@ -72,21 +72,6 @@
       ],
       "type": "object"
     },
-    "ForecastFrequency": {
-      "description": "Frequency of the fiscal ordinal grid used to calculate forecast horizons.",
-      "oneOf": [
-        {
-          "const": "quarterly",
-          "description": "Each ordinal advances by one fiscal quarter.",
-          "type": "string"
-        },
-        {
-          "const": "monthly",
-          "description": "Each ordinal advances by one month.",
-          "type": "string"
-        }
-      ]
-    },
     "ForecastLoss": {
       "description": "Loss used to compare pairs of predictions on their common sample.",
       "oneOf": [
@@ -248,7 +233,7 @@
           "type": "integer"
         },
         "period": {
-          "description": "Target fiscal ordinal on the calendar specified by frequency.",
+          "description": "Target fiscal ordinal on the issuer's consecutive integer calendar.",
           "format": "int32",
           "type": "integer"
         },
@@ -383,7 +368,6 @@
           "value": 101.0
         }
       ],
-      "frequency": "quarterly",
       "loss": "absolute",
       "models": [
         "challenger",
@@ -440,11 +424,6 @@
         "$ref": "#/$defs/ForecastPoint"
       },
       "type": "array"
-    },
-    "frequency": {
-      "$ref": "#/$defs/ForecastFrequency",
-      "default": "quarterly",
-      "description": "Fiscal grid, quarterly by default."
     },
     "loss": {
       "$ref": "#/$defs/ForecastLoss",

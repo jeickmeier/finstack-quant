@@ -1,7 +1,7 @@
 //! JSON Schema contract tests for factor-model configuration envelopes.
 
 use finstack_quant_factor::FactorModelConfigEnvelope;
-use finstack_quant_factor::schema::{ARTIFACTS, MODELS_ARTIFACTS};
+use finstack_quant_factor::schema::ARTIFACTS;
 use serde_json::{Value, json};
 
 /// Render through the registry: only that path applies the packager, the
@@ -18,15 +18,6 @@ fn registry_artifact(filename: &str) -> &'static finstack_quant_core::schema::Sc
         .unwrap_or_else(|| panic!("no registry entry for {filename}"))
 }
 
-fn models_registry_schema(filename: &str) -> Value {
-    MODELS_ARTIFACTS
-        .iter()
-        .find(|artifact| artifact.relative_path.ends_with(filename))
-        .unwrap_or_else(|| panic!("no models registry entry for {filename}"))
-        .generate()
-        .expect("models registry artifact renders")
-}
-
 fn registry_schema(filename: &str) -> Value {
     registry_artifact(filename)
         .generate()
@@ -39,7 +30,7 @@ fn generated_schema() -> Value {
 
 fn checked_in_schema() -> Value {
     serde_json::from_str(include_str!(
-        "../../../models/schemas/factor_model/1/factor_model_config.schema.json"
+        "../../schemas/factor_model/1/factor_model_config.schema.json"
     ))
     .expect("checked-in factor-model schema parses")
 }
@@ -447,7 +438,7 @@ fn factor_model_schema_rejects_noncanonical_unmatched_policy_values() {
 
 #[test]
 fn decomposition_schemas_use_date_wire_and_close_additional_properties() {
-    let levels = models_registry_schema("levels_at_date.schema.json");
+    let levels = registry_schema("levels_at_date.schema.json");
     assert_eq!(levels["additionalProperties"], false);
     assert_eq!(
         levels.pointer("/$defs/LevelValuesAtDate/additionalProperties"),
@@ -462,7 +453,7 @@ fn decomposition_schemas_use_date_wire_and_close_additional_properties() {
         Some(&json!("#/$defs/DateWire"))
     );
 
-    let period = models_registry_schema("period_decomposition.schema.json");
+    let period = registry_schema("period_decomposition.schema.json");
     assert_eq!(period["additionalProperties"], false);
     assert_eq!(
         period.pointer("/$defs/LevelValuesDelta/additionalProperties"),
@@ -501,7 +492,7 @@ fn credit_factor_model_schema_shares_vol_model_and_market_dependency_drops_credi
         Some(&json!("#/$defs/VolModel"))
     );
 
-    let dependency = models_registry_schema("market_dependency.schema.json");
+    let dependency = registry_schema("market_dependency.schema.json");
     let variants = dependency["oneOf"]
         .as_array()
         .expect("MarketDependency schema has oneOf variants");

@@ -69,10 +69,10 @@ fn bench_covariance_lookups(c: &mut Criterion) {
         let data = psd_matrix(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), data).unwrap();
         assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
-        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]).unwrap() - 0.15).abs() < 1e-12);
         let id_a = &ids[0];
         let id_b = &ids[n / 2];
-        assert!((matrix.correlation(id_a, id_b) - 0.011538461538461539).abs() < 1e-12);
+        assert!((matrix.correlation(id_a, id_b).unwrap() - 0.011538461538461539).abs() < 1e-12);
 
         group.bench_with_input(BenchmarkId::new("variance", n), &n, |b, _| {
             b.iter(|| black_box(matrix.variance(black_box(id_a))))
@@ -99,11 +99,11 @@ fn bench_covariance_batch_lookups(c: &mut Criterion) {
         let data = psd_matrix(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), data).unwrap();
         assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
-        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]).unwrap() - 0.15).abs() < 1e-12);
 
         group.bench_with_input(BenchmarkId::new("all_variances", n), &n, |b, _| {
             b.iter(|| {
-                let vars: Vec<f64> = ids.iter().map(|id| matrix.variance(id)).collect();
+                let vars: Vec<f64> = ids.iter().map(|id| matrix.variance(id).unwrap()).collect();
                 black_box(vars);
             })
         });
@@ -113,7 +113,7 @@ fn bench_covariance_batch_lookups(c: &mut Criterion) {
                 let mut corrs = Vec::with_capacity(n * (n - 1) / 2);
                 for i in 0..n {
                     for j in (i + 1)..n {
-                        corrs.push(matrix.correlation(&ids[i], &ids[j]));
+                        corrs.push(matrix.correlation(&ids[i], &ids[j]).unwrap());
                     }
                 }
                 black_box(corrs);

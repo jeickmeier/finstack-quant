@@ -274,16 +274,12 @@ pub(crate) fn select(
         rows.saturating_mul(max_width.saturating_mul(13).saturating_add(32))
             .saturating_add(spec.orders.len().saturating_mul(8)),
     )?;
-    if rows
-        .saturating_mul(max_width)
-        .saturating_mul(max_width)
-        .saturating_mul(spec.orders.len())
-        > 1_000_000_000
-    {
-        return Err(Error::Validation(
-            "ARDL grid exceeds the work budget".into(),
-        ));
-    }
+    crate::checks::check_work(
+        rows.saturating_mul(max_width)
+            .saturating_mul(max_width)
+            .saturating_mul(spec.orders.len()),
+        "ARDL grid",
+    )?;
     let p = spec
         .orders
         .iter()
@@ -524,7 +520,7 @@ impl<'a> Recursion<'a> {
         check_workspace(n.saturating_mul(8).saturating_add(width))?;
         if n.saturating_mul(width)
             .saturating_add(fit.order.p.saturating_pow(3))
-            > 1_000_000_000
+            > crate::checks::MAX_WORK
             || !fit.spec.orders.contains(&fit.order)
             || fit.rank != width
             || fit.coefficients.len() != width

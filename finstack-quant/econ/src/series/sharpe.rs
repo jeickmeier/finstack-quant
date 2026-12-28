@@ -121,8 +121,14 @@ pub fn sharpe_test(a: &[f64], b: &[f64], spec: &SharpeSpec) -> Result<SharpeTest
     let statistic = difference / std_error;
     let lower = difference - critical * std_error;
     let upper = difference + critical * std_error;
-    if !statistic.is_finite() || !lower.is_finite() || !upper.is_finite() || std_error <= 0.0 {
-        return Err(Error::Internal(
+    if !sharpe_a.is_finite()
+        || !sharpe_b.is_finite()
+        || !statistic.is_finite()
+        || !lower.is_finite()
+        || !upper.is_finite()
+        || std_error <= 0.0
+    {
+        return Err(Error::Computation(
             "Sharpe inference cannot be represented".into(),
         ));
     }

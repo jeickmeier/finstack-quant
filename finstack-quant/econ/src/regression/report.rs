@@ -150,7 +150,7 @@ pub(super) fn correlations(fit: &LinearFit) -> Result<Vec<f64>> {
             } else {
                 *v /= se * diags[j];
                 if !v.is_finite() {
-                    return Err(Error::Internal(
+                    return Err(Error::Computation(
                         "correlation matrix exceeded finite range".into(),
                     ));
                 }
@@ -171,7 +171,7 @@ fn mean_error(row: &mut [f64], fit: &LinearFit, correlation: &[f64]) -> Result<f
         scale = scale.max(v.abs());
     }
     if !scale.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "prediction standard error exceeded finite range".into(),
         ));
     }
@@ -188,7 +188,7 @@ fn mean_error(row: &mut [f64], fit: &LinearFit, correlation: &[f64]) -> Result<f
     let variance = neumaier_sum(terms.clone())?;
     let magnitude = neumaier_sum(terms.map(f64::abs))?;
     if variance <= f64::EPSILON.sqrt() * magnitude {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "prediction variance loses precision through cancellation; refit with centered predictors".into(),
         ));
     }
@@ -260,7 +260,7 @@ pub fn predict(fit: &LinearFit, x: &[f64], names: &[String]) -> Result<Predictio
         let lo = mean - critical * se;
         let hi = mean + critical * se;
         if !lo.is_finite() || !hi.is_finite() {
-            return Err(Error::Internal(
+            return Err(Error::Computation(
                 "prediction interval exceeds finite range".into(),
             ));
         }

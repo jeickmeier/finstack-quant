@@ -13,13 +13,14 @@ use finstack_quant_core::types::IssuerId;
 use super::config::{CorrelationRepairConfig, CovarianceStrategy, PanelSpace, VolModelChoice};
 use super::statistics::{AlignedFactorChanges, d_rho_d, ledoit_wolf_cov};
 use super::validation::validation_err;
+use crate::credit::factor_id::CREDIT_GENERIC_FACTOR_ID;
 use crate::credit::hierarchy::{
     CovarianceCalibrationDiagnostics, CreditCalibrationDiagnostics, CreditHierarchySpec, DateRange,
     FactorCorrelationMatrix, FactorHistories, FitQuality, FoldUpRecord, IssuerBetaMode,
     IssuerBetaRow, IssuerBetas, LevelAnchor, LevelsAtAnchor, VolModel, VolState,
 };
+use crate::matching::CreditHierarchicalConfig;
 use crate::matching::MatchingConfig;
-use crate::matching::{CREDIT_GENERIC_FACTOR_ID, CreditHierarchicalConfig};
 use crate::{
     FactorCovarianceMatrix, FactorDefinition, FactorId, FactorModelConfig, FactorType,
     MarketMapping,

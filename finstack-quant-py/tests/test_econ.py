@@ -240,7 +240,7 @@ def test_forecasting_kernels_compose_and_validate_schemas() -> None:
     assert econ.simulate_ardl({**sim_spec, "path": far_var["paths"][0]}) == sim_base
 
     comb_spec: wire.CombinationSpec = {
-        "combination": {"models": ["dynamic", "downside"], "method": "inverse_mse", "window": 2, "distribution": True},
+        "combination": {"models": ["dynamic", "downside"], "method": "inverse_mse", "window": 2},
         "history": [
             {"decision": 100, "actual": 10.0, "forecasts": [11.0, 13.0]},
             {"decision": 200, "actual": 8.0, "forecasts": [9.0, 11.0]},
@@ -287,6 +287,12 @@ def test_forecasting_kernels_reject_invalid_inputs() -> None:
             "history": [],
             "probabilities": [0.5],
         })
+    for flag in (False, True):
+        with pytest.raises(ValueError, match="distribution"):
+            econ.combine_forecasts({
+                "combination": {"models": ["a", "b"], "method": "equal", "window": 2, "distribution": flag},
+                "history": [],
+            })
 
 
 def test_explain_forecast_separates_model_update_and_release_revision() -> None:
@@ -447,6 +453,9 @@ def test_evaluate_forecasts_freezes_actual_vintage_and_compares_equal_support() 
         econ.evaluate_forecasts({**spec, "forecasts": [{**spec["forecasts"][0], "steps": 0}]})
     with pytest.raises(ValueError, match="unique"):
         econ.evaluate_forecasts({**spec, "models": ["challenger", "challenger"]})
+    for value in ("quarterly", "monthly"):
+        with pytest.raises(ValueError, match="frequency"):
+            econ.evaluate_forecasts({**spec, "frequency": value})
 
 
 def test_named_forecast_tests_preserve_calendar_gaps_and_pair_orientation() -> None:

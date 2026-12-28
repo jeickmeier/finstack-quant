@@ -159,7 +159,7 @@ pub fn scenario_pnl(
 /// # Errors
 ///
 /// Throws when the batch is malformed or empty or a position is missing from a scenario.
-#[wasm_bindgen(js_name = historicalRiskSource, unchecked_return_type = "generated.models.PositionRiskSource")]
+#[wasm_bindgen(js_name = historicalRiskSource, unchecked_return_type = "generated.factor.PositionRiskSource")]
 pub fn historical_risk_source(
     #[wasm_bindgen(unchecked_param_type = "ScenarioPnlBatchItem[] | string")] batch: JsValue,
     #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]

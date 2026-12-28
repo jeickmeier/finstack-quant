@@ -376,6 +376,7 @@ Describe a market move once, then see what it does.
 | [`06_scenarios/scenarios_and_stress_testing`](06_scenarios/scenarios_and_stress_testing.ipynb) | Write a stress scenario and reprice a book under it |
 | [`06_scenarios/rate_scenarios`](06_scenarios/rate_scenarios.ipynb) | Shape a rate shock: parallel shifts, steepeners and inversions |
 | [`06_scenarios/credit_scenarios`](06_scenarios/credit_scenarios.ipynb) | Stress credit spreads and read the effect on default risk and protection |
+| [`06_scenarios/tagged_curve_scenarios`](06_scenarios/tagged_curve_scenarios.ipynb) | Shock every curve that carries a tag, such as all IG credit or all USD rates |
 | [`06_scenarios/composite_stress_tests`](06_scenarios/composite_stress_tests.ipynb) | Combine rates, credit and FX shocks into one stress |
 | [`06_scenarios/scenario_impact_analysis`](06_scenarios/scenario_impact_analysis.ipynb) | Explain a stress P&L by risk factor |
 | [`06_scenarios/historical_stress`](06_scenarios/historical_stress.ipynb) | Replay historical crises on a book |

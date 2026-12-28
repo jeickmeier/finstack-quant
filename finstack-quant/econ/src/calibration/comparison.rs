@@ -1,6 +1,6 @@
 use crate::{
-    Covariance, ForecastActual, ForecastEvaluationSpec, ForecastFrequency, ForecastLoss,
-    ForecastMatch, ForecastPoint, ForecastSchedule, HacKernel, LinearSpec, ReleasePolicy,
+    Covariance, ForecastEvaluationSpec, ForecastMatch, HacKernel, LinearSpec, PValueAdjustment,
+    adjust_p_values,
     evaluation::{
         forecast::comparison_rows,
         scoring::{ForecastGroup, Variation, groups},
@@ -70,6 +70,8 @@ pub struct EncompassingTest {
     pub std_error: Option<f64>,
     /// Two-sided Student t test of a zero weight with N minus two degrees of freedom.
     pub p_value: Option<f64>,
+    /// Holm step-down probability across this group's available tests, absent when `p_value` is absent.
+    pub adjusted_p_value: Option<f64>,
     /// Reason the test is unavailable, even when descriptive coefficients exist.
     pub unavailable: Option<String>,
 }
@@ -92,11 +94,27 @@ pub struct EncompassingFit {
     pub groups: Vec<EncompassingGroup>,
 }
 
+fn apply_holm(tests: &mut [EncompassingTest]) -> Result<()> {
+    let available: Vec<f64> = tests.iter().filter_map(|t| t.p_value).collect();
+    if available.is_empty() {
+        return Ok(());
+    }
+    let mut adjusted = adjust_p_values(&available, PValueAdjustment::Holm)?.into_iter();
+    for test in tests.iter_mut().filter(|t| t.p_value.is_some()) {
+        test.adjusted_p_value =
+            Some(adjusted.next().ok_or_else(|| {
+                Error::Internal("Missing Holm-adjusted encompassing p-value".into())
+            })?);
+    }
+    Ok(())
+}
+
 /// Test whether a challenger's forecast difference explains a baseline forecast error.
 ///
 /// For each ordered pair A and B regress actual minus A on an intercept and B minus A.
 /// Use all-model common support and a Bartlett bandwidth of verified depth minus one.
-/// The slope test allows an additive bias and does not adjust for multiple tests.
+/// The slope test allows an additive bias and applies Holm step-down adjustment
+/// across each group's available pairwise tests to populate `adjusted_p_value`.
 ///
 /// # Arguments
 ///
@@ -115,7 +133,14 @@ pub fn encompassing(spec: &EncompassingSpec) -> Result<EncompassingFit> {
         let sample = sample?;
         let mut tests = Vec::new();
         if !sample.rows.is_empty() {
+            let n = sample.rows.len();
             let depth = sample.depth.ok();
+            crate::check_workspace(n.saturating_mul(48))?;
+            if let Some(d) = depth
+                && d > 1
+            {
+                crate::check_work(n.saturating_mul(4).saturating_mul(d), "HAC lag calculation")?;
+            }
             let options = LinearSpec {
                 names: vec!["difference".into()],
                 intercept: true,
@@ -156,21 +181,31 @@ pub fn encompassing(spec: &EncompassingSpec) -> Result<EncompassingFit> {
                         slope: None,
                         std_error: None,
                         p_value: None,
+                        adjusted_p_value: None,
                         unavailable: sample.depth.err().map(str::to_owned),
                     };
-                    if variation.resolved()
-                        && let Ok(fit) = linear(&difference, &response, &options)
-                    {
-                        test.intercept = Some(fit.coefficients[0]);
-                        test.slope = Some(fit.coefficients[1]);
-                        if depth.is_some() {
-                            if let Some(p) = fit.p_values[1] {
-                                test.std_error = Some(fit.std_errors[1]);
-                                test.p_value = Some(p);
-                            } else {
-                                test.unavailable =
-                                    Some("Unresolved challenger weight variance".into());
+                    if variation.resolved() {
+                        match linear(&difference, &response, &options) {
+                            Ok(fit) => {
+                                test.intercept = Some(fit.coefficients[0]);
+                                test.slope = Some(fit.coefficients[1]);
+                                if depth.is_some() {
+                                    if let Some(p) = fit.p_values[1] {
+                                        test.std_error = Some(fit.std_errors[1]);
+                                        test.p_value = Some(p);
+                                    } else {
+                                        test.unavailable =
+                                            Some("Unresolved challenger weight variance".into());
+                                    }
+                                }
                             }
+                            Err(Error::Validation(_) | Error::Computation(_)) => {
+                                test.unavailable = Some(
+                                    "Need three dates and a resolvable, varying forecast difference"
+                                        .into(),
+                                );
+                            }
+                            Err(error) => return Err(error),
                         }
                     } else {
                         test.unavailable = Some(
@@ -180,6 +215,7 @@ pub fn encompassing(spec: &EncompassingSpec) -> Result<EncompassingFit> {
                     tests.push(test);
                 }
             }
+            apply_holm(&mut tests)?;
         }
         results.push(EncompassingGroup {
             sample: (&sample).into(),
@@ -187,72 +223,4 @@ pub fn encompassing(spec: &EncompassingSpec) -> Result<EncompassingFit> {
         });
     }
     Ok(EncompassingFit { groups: results })
-}
-
-pub(crate) fn encompassing_example() -> EncompassingSpec {
-    let mut data = ForecastEvaluationSpec {
-        as_of: 1200,
-        models: vec!["analyst".into(), "trend".into(), "flat".into()],
-        loss: ForecastLoss::Absolute,
-        policy: ReleasePolicy::First,
-        frequency: ForecastFrequency::Quarterly,
-        bootstrap: None,
-        schedule: Vec::new(),
-        forecasts: Vec::new(),
-        actuals: Vec::new(),
-    };
-    for period in 0..12 {
-        data.actuals.push(ForecastActual {
-            id: format!("a{period}"),
-            issuer: "Juniper".into(),
-            target: "FCF".into(),
-            period,
-            available: period * 90 + 20,
-            value: 10.0 + f64::from(period),
-        });
-    }
-    let errors = [
-        [0., 1., 5.],
-        [2., -1., 3.],
-        [-1., 2., 6.],
-        [0., -1., 4.],
-        [1., 2., 7.],
-        [-1., 0., 4.],
-        [-2., 1., 6.],
-        [1., 1., 5.],
-        [-1., -1., 4.],
-        [0., 2., 6.],
-    ];
-    for (i, row) in errors.into_iter().enumerate() {
-        let origin = i as i32 + 1;
-        let id = format!("review-{origin}");
-        data.schedule.push(ForecastSchedule {
-            id: id.clone(),
-            issuer: "Juniper".into(),
-            target: "FCF".into(),
-            unit: "USD".into(),
-            slot: "close".into(),
-            scenario: "base".into(),
-            cohort: "packaging".into(),
-            origin,
-            origin_end: origin * 90,
-            period: origin + 1,
-            period_end: (origin + 1) * 90,
-            decision: origin * 90,
-            cutoff: origin * 90 - 1,
-        });
-        for (model, error) in data.models.iter().zip(row) {
-            data.forecasts.push(ForecastPoint {
-                schedule_id: id.clone(),
-                model: model.clone(),
-                issued: origin * 90 - 1,
-                value: Some(data.actuals[i + 2].value + error),
-                steps: Some(2),
-                base_period: Some(origin - 1),
-                base_id: Some(format!("a{i}")),
-                ..ForecastPoint::default()
-            });
-        }
-    }
-    EncompassingSpec { evaluation: data }
 }

@@ -203,7 +203,7 @@ pub(super) fn replay(
         Error::Validation("Insufficient released history for current factor vintage".into())
     })?;
     let block = quarter_block(&model, quarters, names)?.ok_or_else(|| {
-        Error::Internal("Current dynamic factor EM exceeded its iteration budget".into())
+        Error::Computation("Current dynamic factor EM exceeded its iteration budget".into())
     })?;
     let factor = block.report()?;
     let values = block.values;

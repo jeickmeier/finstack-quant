@@ -25,14 +25,15 @@ def encompassing(spec: EncompassingSpec) -> EncompassingFit:
     Parameters
     ----------
     spec : EncompassingSpec
-        Frozen forecasts, matched release history and named models on a common quarterly or monthly
+        Frozen forecasts, matched release history and named models on a common fiscal ordinal
         schedule.
 
     Returns
     -------
     EncompassingFit
-        Directional regression estimates and evidence for each matched sample. Unverified depths suppress
-        inference.
+        Directional regression estimates and evidence for each matched sample, including Holm
+        step-down ``adjusted_p_value`` across each group's available tests. Unverified depths
+        suppress inference.
 
     Raises
     ------
@@ -244,6 +245,8 @@ def penalized_table(fit: PenalizedFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``PenalizedFit`` schema, a path point does not
         hold one slope per predictor, or a predictor repeats a key column.
@@ -269,7 +272,7 @@ def penalized_table(fit: PenalizedFit) -> ArrowTable:
     ...
 
 def encompassing_table(fit: EncompassingFit) -> ArrowTable:
-    """Tabulate forecast encompassing tests with Holm-adjusted p-values.
+    """Tabulate forecast encompassing tests: one row per group and ordered model pair.
 
     Parameters
     ----------
@@ -288,9 +291,10 @@ def encompassing_table(fit: EncompassingFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
-        If ``fit`` does not match the ``EncompassingFit`` schema or a probability
-        lies outside [0, 1].
+        If ``fit`` does not match the ``EncompassingFit`` schema.
 
     Examples
     --------
@@ -324,6 +328,8 @@ def model_confidence_set_table(fit: ModelConfidenceSetFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``ModelConfidenceSetFit`` schema.
 

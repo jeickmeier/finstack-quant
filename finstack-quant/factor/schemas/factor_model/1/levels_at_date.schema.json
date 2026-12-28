@@ -142,7 +142,7 @@
       "type": "object"
     }
   },
-  "$id": "https://finstack_quant.dev/schemas/models/1/levels_at_date.schema.json",
+  "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.",

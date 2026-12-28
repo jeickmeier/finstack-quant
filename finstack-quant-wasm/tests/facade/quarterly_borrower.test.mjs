@@ -186,7 +186,7 @@ test('ardl, predictArdl and simulateArdl preserve base draws across distant scen
 
 test('combineForecasts computes inverse-MSE weights and empirical mixture quantiles', () => {
   const result = econ.combineForecasts({
-    combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2, distribution: true },
+    combination: { models: ['m1', 'm2'], method: 'inverse_mse', window: 2 },
     history: [
       { decision: 100, actual: 10, forecasts: [11, 13] },
       { decision: 200, actual: 8, forecasts: [9, 11] },
@@ -203,6 +203,16 @@ test('combineForecasts computes inverse-MSE weights and empirical mixture quanti
   assert.ok(Math.abs(result.point - 9.5) < 1e-12);
   assert.deepEqual(result.quantiles, [-1, 1, 1]);
   assert.ok(Math.abs(result.negative_frequency - 0.45) < 1e-12);
+  for (const flag of [false, true]) {
+    assert.throws(
+      () =>
+        econ.combineForecasts({
+          combination: { models: ['m1', 'm2'], method: 'equal', window: 2, distribution: flag },
+          history: [],
+        }),
+      /unknown field `distribution`/
+    );
+  }
 });
 
 test('Juniper borrower forecast keeps scenarios, guidance and published outcomes distinct', () => {

@@ -1238,6 +1238,10 @@ class EncompassingTest(TypedDict):
     Incremental value of one challenger after allowing constant bias in the baseline.
     """
 
+    adjusted_p_value: NotRequired[float | None]
+    """
+    Holm step-down probability across this group's available tests, absent when `p_value` is absent.
+    """
     baseline: str
     """
     Model whose actual-minus-forecast error is the response.
@@ -1485,6 +1489,8 @@ class EvaluateSurvivalFit(TypedDict):
     observed_se: NotRequired[float | None]
     """
     Delete-issuer jackknife standard error of cumulative incidence.
+    Withheld alongside `auc_se` when the full-sample or any delete-issuer
+    replicate lacks a defined AUC (missing target exits or controls).
     """
     pending: int
     """
@@ -2212,11 +2218,6 @@ ForecastExclusion: TypeAlias = Literal["incomplete", "failed", "superseded", "un
 Diagnostic for a prediction set outside the common evaluation sample.
 """
 
-ForecastFrequency: TypeAlias = Literal["quarterly", "monthly"]
-"""
-Frequency of the fiscal ordinal grid used to calculate forecast horizons.
-"""
-
 class ForecastIntervalScore(TypedDict):
     """
     Central 80% predictive interval accuracy, excluding crossed intervals.
@@ -2395,7 +2396,7 @@ class ForecastSchedule(TypedDict):
     """
     period: int
     """
-    Target fiscal ordinal on the calendar specified by frequency.
+    Target fiscal ordinal on the issuer's consecutive integer calendar.
     """
     period_end: int
     """
@@ -4090,41 +4091,6 @@ class ProjectionBand(TypedDict):
     Upper bound.
     """
 
-class ProjectionOptions(TypedDict):
-    """
-    Horizon grid, conditioning and uncertainty for a local projection.
-    """
-
-    bandwidth: int
-    """
-    Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
-    """
-    bootstrap: NotRequired[ForecastBootstrap | None]
-    """
-    Circular blocks of calendar dates for simultaneous bands. Use more than the largest
-    horizon and at most half the date range as the block length.
-    """
-    cumulative: bool
-    """
-    Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
-    """
-    horizons: list[int]
-    """
-    Unique nonnegative horizons in calendar periods. Zero includes impact.
-    """
-    identification: NotRequired[str | None]
-    """
-    Caller-supplied justification for external identification. Omit for associations.
-    """
-    lags: int
-    """
-    Number of consecutive past periods of the outcome and shock to control for.
-    """
-    level: float
-    """
-    Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
-    """
-
 class ProjectionPath(TypedDict):
     """
     Contiguous inputs for replaying an ARDL projection in its original units.
@@ -4227,6 +4193,41 @@ class ProjectionRow(TypedDict):
     state: NotRequired[bool | None]
     """
     Observable state at this date. If set throughout, split by the state one period earlier.
+    """
+
+class ProjectionSpec(TypedDict):
+    """
+    Horizon grid, conditioning and uncertainty for a local projection.
+    """
+
+    bandwidth: int
+    """
+    Minimum Bartlett HAC lag. Each horizon h uses at least h to cover possible overlap.
+    """
+    bootstrap: NotRequired[ForecastBootstrap | None]
+    """
+    Circular blocks of calendar dates for simultaneous bands. Use more than the largest
+    horizon and at most half the date range as the block length.
+    """
+    cumulative: bool
+    """
+    Sum outcomes from the shock through each horizon inclusive. False uses only the endpoint.
+    """
+    horizons: list[int]
+    """
+    Unique nonnegative horizons in calendar periods. Zero includes impact.
+    """
+    identification: NotRequired[str | None]
+    """
+    Caller-supplied justification for external identification. Omit for associations.
+    """
+    lags: int
+    """
+    Number of consecutive past periods of the outcome and shock to control for.
+    """
+    level: float
+    """
+    Central coverage of pointwise and optional simultaneous intervals, strictly in (0, 1).
     """
 
 class QuantileFit(TypedDict):
@@ -6416,10 +6417,6 @@ class Combination(TypedDict):
     Models combined on the same target, horizon, update slot and outcome convention.
     """
 
-    distribution: NotRequired[bool]
-    """
-    Combine full predictive samples by their probability masses. Defaults to false.
-    """
     method: CombinationMethod
     """
     Rule for the point estimate and, when requested, the empirical mixture.
@@ -7604,10 +7601,6 @@ class ForecastEvaluationSpec(TypedDict):
     """
     Frozen attempts, possibly empty. Missing models remain visible as exclusions.
     """
-    frequency: NotRequired[ForecastFrequency]
-    """
-    Fiscal grid, quarterly by default.
-    """
     loss: NotRequired[ForecastLoss]
     """
     Loss function for paired comparisons. Defaults to absolute error.
@@ -8062,6 +8055,8 @@ class IoSpec(TypedDict):
     cost_shock: NotRequired[list[float] | None]
     """
     Change in primary cost per unit output, in decimals relative to unit prices.
+    Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+    unit prices (net subsidy exceeding 100%).
     """
     demand_shock: NotRequired[list[float] | None]
     """
@@ -8083,6 +8078,7 @@ class IoSpec(TypedDict):
     """
     Fixed gross output changes by sector in table units. These replace the
     corresponding demand equations. Supply no demand shock for fixed sectors.
+    Must be at least `-output[i]` (fractional change `< -1.0` is rejected).
     """
     household_consumption: NotRequired[list[float] | None]
     """
@@ -8112,6 +8108,8 @@ class IoSpec(TypedDict):
     tax_shock: NotRequired[list[float] | None]
     """
     Additive tax wedge per unit output, in decimals. Omission means zero.
+    Combined `cost_shock + tax_shock < -1.0` is permitted and implies negative
+    unit prices (net subsidy exceeding 100%).
     """
     transactions: list[list[float]]
     """
@@ -8377,13 +8375,13 @@ class LocalProjectionSpec(TypedDict):
     Dated observations, shock and outcome units, lags, horizons and inference settings. Supply each current state. The estimator uses the preceding period.
     """
 
-    options: ProjectionOptions
-    """
-    Which horizons, lag controls and confidence bands to estimate.
-    """
     rows: list[ProjectionRow]
     """
     Distinct dates in any order, with consistent instrument, state and control columns.
+    """
+    spec: ProjectionSpec
+    """
+    Which horizons, lag controls and confidence bands to estimate.
     """
 
 class MacroPath(TypedDict):
@@ -8788,13 +8786,13 @@ class PanelProjectionSpec(TypedDict):
     """
     Integer entity codes aligned with the rows. Each entity gets its own intercept.
     """
-    options: ProjectionOptions
-    """
-    Which horizons, lag controls and confidence bands to estimate.
-    """
     rows: list[ProjectionRow]
     """
     Distinct entity-period observations in any order, with consistent columns.
+    """
+    spec: ProjectionSpec
+    """
+    Which horizons, lag controls and confidence bands to estimate.
     """
 
 class PenalizedFit(TypedDict):
@@ -8984,13 +8982,13 @@ class ProjectionFit(TypedDict):
     """
     True when estimating one endogenous shock with one excluded instrument.
     """
-    options: ProjectionOptions
-    """
-    Analysis settings, including any external identification assumption.
-    """
     responses: list[ProjectionResponse]
     """
     Responses with their own dated estimation samples.
+    """
+    spec: ProjectionSpec
+    """
+    Analysis settings, including any external identification assumption.
     """
 
 class RecalibrateSpec(TypedDict):
@@ -9756,7 +9754,7 @@ class DriverSpliceSpec(TypedDict):
 
 class EncompassingFit(TypedDict):
     """
-    Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+    Directional regression estimates and evidence for each matched sample, including Holm step-down adjusted_p_value across each group's available tests. Unverified depths suppress inference.
     """
 
     groups: list[EncompassingGroup]
@@ -9766,7 +9764,7 @@ class EncompassingFit(TypedDict):
 
 class EncompassingSpec(TypedDict):
     """
-    Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
+    Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.
     """
 
     evaluation: ForecastEvaluationSpec
@@ -9986,10 +9984,6 @@ class ForecastEvaluation(TypedDict):
     excluded: int
     """
     Total omitted candidate sets among origins known by the cutoff.
-    """
-    frequency: ForecastFrequency
-    """
-    Frequency of the fiscal grid.
     """
     loss: ForecastLoss
     """
@@ -10597,7 +10591,6 @@ __all__ = [
     "ForecastEvaluationSpec",
     "ForecastExclusion",
     "ForecastExplanation",
-    "ForecastFrequency",
     "ForecastIntervalScore",
     "ForecastLoss",
     "ForecastMatch",
@@ -10710,10 +10703,10 @@ __all__ = [
     "PredictiveSpec",
     "ProjectionBand",
     "ProjectionFit",
-    "ProjectionOptions",
     "ProjectionPath",
     "ProjectionResponse",
     "ProjectionRow",
+    "ProjectionSpec",
     "QuantileFit",
     "QuantilePrediction",
     "QuantileSpec",

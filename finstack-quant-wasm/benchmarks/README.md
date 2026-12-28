@@ -33,7 +33,7 @@ node finstack-quant-wasm/benchmarks/econ.mjs wide_pca
 
 Inputs match the [Rust Econ benchmark](../../finstack-quant/econ/benches/econ.rs).
 
-- The first two cases also match Python's `TestEconBenchmarks`. Both use
+- The first two cases both use
   5,000 entities, 20 periods, ten slopes and CR1 entity clustering. The
   unbalanced case drops rows where `(entity + 3 * period) % 11 === 0`,
   leaving 90,909 of 100,000 rows. `two_way_fe` adds issuer and period

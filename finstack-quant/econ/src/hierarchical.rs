@@ -3,10 +3,14 @@
 //! doi:10.18637/jss.v067.i01. Within-issuer contrasts are independent
 //! of the variance ratio, so their thin QR factor can be reused.
 
-use crate::{check_names, check_workspace};
+use crate::{check_names, check_workspace, checks::map_core_numeric};
 use finstack_quant_core::{
     Error, Result,
-    math::{solver::BrentSolver, summation::neumaier_sum},
+    math::{
+        elementary,
+        solver::BrentSolver,
+        summation::{NeumaierAccumulator, neumaier_sum},
+    },
 };
 use nalgebra::DMatrix;
 use schemars::JsonSchema;
@@ -138,17 +142,11 @@ struct Design {
     width: usize,
     sectors: Vec<String>,
     interactions: Vec<usize>,
-    within: bool,
 }
 
 impl Design {
-    fn new(
-        sectors: Vec<String>,
-        drivers: &[String],
-        interactions: &[String],
-        within: bool,
-    ) -> Result<Self> {
-        if (within || sectors.len() < 2) && !interactions.is_empty() {
+    fn new(sectors: Vec<String>, drivers: &[String], interactions: &[String]) -> Result<Self> {
+        if sectors.len() < 2 && !interactions.is_empty() {
             return Err(Error::Validation(
                 "sector interactions require multiple represented sectors in a population fit"
                     .into(),
@@ -165,7 +163,6 @@ impl Design {
                     })
                 })
                 .collect::<Result<_>>()?,
-            within,
         })
     }
 
@@ -193,16 +190,14 @@ impl Design {
             .binary_search_by(|s| s.as_str().cmp(sector))
             .map_err(|_| Error::Validation(format!("unrepresented forecast sector {sector:?}")))?;
         out.extend_from_slice(x);
-        if !self.within {
-            for j in 1..self.sectors.len() {
-                let active = index == j;
-                out.push(f64::from(active));
-                out.extend(
-                    self.interactions
-                        .iter()
-                        .map(|&k| if active { x[k] } else { 0.0 }),
-                );
-            }
+        for j in 1..self.sectors.len() {
+            let active = index == j;
+            out.push(f64::from(active));
+            out.extend(
+                self.interactions
+                    .iter()
+                    .map(|&k| if active { x[k] } else { 0.0 }),
+            );
         }
         Ok(())
     }
@@ -212,7 +207,7 @@ fn invalid(msg: &str) -> Error {
     Error::Validation(msg.into())
 }
 
-fn design(sectors: &[String], names: &[String], interactions: &[String]) -> Result<Design> {
+fn sector_design(sectors: &[String], names: &[String], interactions: &[String]) -> Result<Design> {
     check_names(names, true)?;
     check_names(interactions, false)?;
     if sectors.is_empty()
@@ -223,7 +218,7 @@ fn design(sectors: &[String], names: &[String], interactions: &[String]) -> Resu
             "mixed effects need ordered, unique, nonempty sectors",
         ));
     }
-    Design::new(sectors.to_vec(), names, interactions, false)
+    Design::new(sectors.to_vec(), names, interactions)
 }
 
 fn dimension(sectors: usize, names: usize, interactions: usize) -> usize {
@@ -248,15 +243,17 @@ impl Profile {
         let width = self.within.ncols();
         let mut stack = DMatrix::zeros(width + self.counts.len(), width);
         stack.rows_mut(0, width).copy_from(&self.within);
-        let mut log_det = 0.;
+        let map_sum = |err| map_core_numeric("Mixed effects log-determinant sum overflowed", err);
+        let mut log_det = NeumaierAccumulator::new();
         for (i, &n) in self.counts.iter().enumerate() {
             let eigenvalue = 1. + n as f64 * ratio;
-            log_det += libm::log(eigenvalue);
+            log_det.add(elementary::log(eigenvalue)).map_err(map_sum)?;
             stack.row_mut(width + i).copy_from(&self.means.row(i));
             stack
                 .row_mut(width + i)
                 .scale_mut((n as f64 / eigenvalue).sqrt());
         }
+        let log_det = log_det.get_total().map_err(map_sum)?;
         let r = stack.qr().unpack_r();
         let p = width - 1;
         let tol = 32. * f64::EPSILON * (self.df + p) as f64;
@@ -268,8 +265,9 @@ impl Profile {
                 "mixed effects require full rank and resolved residual variation",
             ));
         }
-        let fixed_det = neumaier_sum((0..p).map(|j| libm::log(r[(j, j)].abs())))?;
-        let criterion = log_det + 2. * (fixed_det + self.df as f64 * libm::log(r[(p, p)].abs()));
+        let fixed_det = neumaier_sum((0..p).map(|j| elementary::log(r[(j, j)].abs())))?;
+        let criterion =
+            log_det + 2. * (fixed_det + self.df as f64 * elementary::log(r[(p, p)].abs()));
         Ok((criterion, r))
     }
 
@@ -284,7 +282,8 @@ impl Profile {
             .ok_or_else(|| invalid("singular mixed profile"))?;
         neumaier_sum(self.counts.iter().enumerate().map(|(i, &n)| {
             let w = n as f64 / (1. + n as f64 * ratio);
-            let h = z.column(i).rows(0, p).norm_squared() + self.df as f64 * z[(p, i)].powi(2);
+            let h = z.column(i).rows(0, p).norm_squared()
+                + self.df as f64 * elementary::powi(z[(p, i)], 2);
             w * (1. - w * h)
         }))
     }
@@ -292,7 +291,7 @@ impl Profile {
     fn minima(&self) -> Result<Vec<(f64, f64)>> {
         // The weight of an n-row issuer changes fastest near ratio 1/n
         // on a log scale. Keep these knots even for very large issuers.
-        let mut grid: Vec<_> = (0..=32).map(|j| libm::expm1(f64::from(j))).collect();
+        let mut grid: Vec<_> = (0..=32).map(|j| elementary::expm1(f64::from(j))).collect();
         for n in self.counts.iter().copied().collect::<BTreeSet<_>>() {
             grid.extend([0.25, 0.5, 1., 2., 4.].map(|a| a / n as f64));
         }
@@ -302,7 +301,7 @@ impl Profile {
         let work = width
             .saturating_mul(width)
             .saturating_mul(width + self.counts.len());
-        let mut budget = 1_000_000_000 / work;
+        let mut budget = crate::checks::MAX_WORK / work;
         let mut evaluate = |v| {
             budget = budget
                 .checked_sub(1)
@@ -362,7 +361,7 @@ impl Profile {
                 let weight = value / (1. + value);
                 let offset = weight * delta * scale;
                 if !offset.is_finite() {
-                    return Err(invalid("issuer effect overflow"));
+                    return Err(Error::Computation("issuer effect overflow".into()));
                 }
                 Ok((weight, offset))
             })
@@ -382,6 +381,10 @@ impl Profile {
 ///
 /// Rejects inconsistent dimensions, missing labels, singular designs and samples
 /// without separately estimable between-issuer and idiosyncratic variances.
+/// The profiled REML search scans variance ratios `sigma_u^2 / sigma^2` on the
+/// log-spaced grid `expm1(0..=32)` (upper bound `expm1(32) ≈ 7.90e13`) plus
+/// issuer-count knots `0.25/n .. 4/n`; true ratios above `expm1(32)` fail as
+/// unresolved.
 pub fn mixed_effects(spec: &MixedEffectsSpec) -> Result<MixedEffectsFit> {
     let n = spec.rows.len();
     check_workspace(n.saturating_mul(24))?;
@@ -409,11 +412,12 @@ pub fn mixed_effects(spec: &MixedEffectsSpec) -> Result<MixedEffectsFit> {
     }
     let width = p + 1;
     check_workspace(n.saturating_mul(width).saturating_mul(8))?;
-    if n.saturating_mul(width).saturating_mul(width) > 1_000_000_000 {
-        return Err(invalid("mixed design exceeds the work budget"));
-    }
+    crate::checks::check_work(
+        n.saturating_mul(width).saturating_mul(width),
+        "mixed design",
+    )?;
     let sectors: Vec<_> = levels.into_iter().map(str::to_owned).collect();
-    let model = design(&sectors, &spec.names, &spec.interactions)?;
+    let model = sector_design(&sectors, &spec.names, &spec.interactions)?;
     let mut terms = model.terms(&spec.names);
     check_names(&terms, true)?;
     terms.insert(0, "intercept".into());
@@ -462,15 +466,15 @@ pub fn mixed_effects(spec: &MixedEffectsSpec) -> Result<MixedEffectsFit> {
     };
     let (beta, residual_sd) = solve(ratio)?;
     let coefficients: Vec<_> = (0..p).map(|j| beta[j] * scale[p] / scale[j]).collect();
-    let residual_variance = residual_sd.powi(2);
+    let residual_variance = elementary::powi(residual_sd, 2);
     let issuer_variance = ratio * residual_variance;
     if !issuer_variance.is_finite()
         || !residual_variance.is_finite()
         || residual_variance <= 0.
         || coefficients.iter().any(|b| !b.is_finite())
     {
-        return Err(invalid(
-            "mixed estimates not representable in original units",
+        return Err(Error::Computation(
+            "mixed estimates not representable in original units".into(),
         ));
     }
     let offsets = profile.offsets(ratio, beta.as_slice(), scale[p])?;
@@ -527,7 +531,7 @@ pub fn mixed_effects(spec: &MixedEffectsSpec) -> Result<MixedEffectsFit> {
 }
 
 impl RandomIntercepts {
-    pub(crate) fn offset(&self, issuer: &str, sector: &str) -> Result<Option<f64>> {
+    fn offset(&self, issuer: &str, sector: &str) -> Result<Option<f64>> {
         let Ok(i) = self
             .effects
             .binary_search_by(|e| e.issuer.as_str().cmp(issuer))
@@ -564,7 +568,7 @@ fn consistent_weight(weight: f64, ratio: f64) -> bool {
 /// Rejects unknown sectors, issuer reclassification, inconsistent fits and nonfinite predictors.
 pub fn predict_mixed(spec: &PredictMixedSpec) -> Result<PredictMixedFit> {
     let f = &spec.fit;
-    let d = design(&f.sectors, &f.names, &f.interactions)?;
+    let d = sector_design(&f.sectors, &f.names, &f.interactions)?;
     let random = &f.random;
     if spec.issuer.trim().is_empty()
         || spec.names != f.names
@@ -606,35 +610,10 @@ pub fn predict_mixed(spec: &PredictMixedSpec) -> Result<PredictMixedFit> {
     })
 }
 
-pub(crate) fn mixed_effects_example() -> MixedEffectsSpec {
-    MixedEffectsSpec {
-        names: vec![],
-        interactions: vec![],
-        rows: [("A", 1.), ("A", 3.), ("B", 5.), ("B", 7.)]
-            .into_iter()
-            .map(|(issuer, y)| MixedObservation {
-                issuer: issuer.into(),
-                sector: "Food".into(),
-                x: vec![],
-                y,
-            })
-            .collect(),
-    }
-}
-
-pub(crate) fn predict_mixed_example() -> Result<PredictMixedSpec> {
-    Ok(PredictMixedSpec {
-        fit: mixed_effects(&mixed_effects_example())?,
-        names: vec![],
-        issuer: "A".into(),
-        sector: "Food".into(),
-        x: vec![],
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::regression::{mixed_effects_example, predict_mixed_example};
 
     #[test]
     fn balanced_and_population_means() -> Result<()> {
@@ -967,13 +946,52 @@ mod tests {
         assert!((pred.population - 8088599.105072201).abs() < 1.);
         assert!((pred.mean - 6500008.856279194).abs() < 1.);
         assert!((spruce.mean - 8088599.105072201).abs() < 1.);
-        assert!(
-            nardl_fit
-                .responses
-                .iter()
-                .flat_map(|r| r.increase.iter().chain(&r.decrease))
-                .all(|v| v.is_finite())
-        );
+        // Independent 60-digit Python Decimal OLS NARDL(1,0) reference on
+        // quarterly_borrower_inputs.json (61 common rows, seasonal=true, horizon=1);
+        // 1 USD forecast tolerance covers float64 vs exact QR roundoff on ~1e8 responses.
+        let expected_nardl = [
+            (
+                "output",
+                [157_694_323.098_904_16, 156_956_037.313_428_04],
+                [-114_581_268.122_493_91, -114_044_826.988_315_57],
+                156_959_477.677_787_84,
+                -114_047_326.769_559_44,
+            ),
+            (
+                "cost",
+                [-91_808_734.380_616_9, -91_378_908.612_359_87],
+                [135_911_542.621_096, 135_275_238.421_759_96],
+                -91_380_911.572_843_63,
+                135_278_203.558_475_94,
+            ),
+            (
+                "rate",
+                [-253_503_473.543_759_64, -252_316_633.032_267_1],
+                [11_248_154.009_383_04, 11_195_492.936_652_064],
+                -252_322_163.632_851_36,
+                11_195_738.333_869_966,
+            ),
+        ];
+        assert_eq!(nardl_fit.responses.len(), expected_nardl.len());
+        for (response, (name, inc, dec, lr_inc, lr_dec)) in
+            nardl_fit.responses.iter().zip(expected_nardl)
+        {
+            assert_eq!(response.name, name);
+            for (&got, want) in response.increase.iter().zip(inc) {
+                assert!((got - want).abs() < 1., "{name} inc: {got} vs {want}");
+            }
+            for (&got, want) in response.decrease.iter().zip(dec) {
+                assert!((got - want).abs() < 1., "{name} dec: {got} vs {want}");
+            }
+            assert!(
+                (response.long_run_increase.unwrap() - lr_inc).abs() < 1.,
+                "{name} lr_inc"
+            );
+            assert!(
+                (response.long_run_decrease.unwrap() - lr_dec).abs() < 1.,
+                "{name} lr_dec"
+            );
+        }
 
         for row in &mut fixture.releases {
             if row.available > day.cutoff {

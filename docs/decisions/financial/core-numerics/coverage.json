@@ -558,8 +558,8 @@
       "records": [
         "CORE-NUMERICS-23"
       ],
-      "reason": "Canonical numeric representation constants for basis points and percentage conversion.",
-      "sha256": "1b2d89bab2fa2b200d8c72210a96184fbf5225d2518a53b2ffc85acebae7d099"
+      "reason": "Canonical numeric representation constants for basis points and percentage conversion, and one checked percentage change.",
+      "sha256": "66c0834053615aa98c36a5e55d87ccddc3ba771d67e0cab72960ac1109f78b62"
     },
     {
       "path": "finstack-quant/core/src/parallel.rs",

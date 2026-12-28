@@ -33,9 +33,6 @@ pub struct Combination {
     /// Positive number of latest complete matched decisions. Defaults to eight.
     #[serde(default = "default_window")]
     pub window: usize,
-    /// Combine full predictive samples by their probability masses. Defaults to false.
-    #[serde(default)]
-    pub distribution: bool,
 }
 
 /// Evidence available when the combination weights were frozen.
@@ -116,9 +113,8 @@ impl Combination {
 }
 
 fn mean_square(errors: &[f64]) -> Result<f64> {
-    finstack_quant_core::math::summation::scaled_mean_square(errors).map_err(|err| match err {
-        Error::Internal(_) => Error::Internal("Combination MSE cannot be represented".into()),
-        other => other,
+    finstack_quant_core::math::summation::scaled_mean_square(errors).map_err(|err| {
+        crate::checks::map_core_numeric("Combination MSE cannot be represented", err)
     })
 }
 
@@ -221,7 +217,7 @@ pub(crate) fn weights(
         for (column, forecast) in errors.iter_mut().zip(row.forecasts.iter().flatten()) {
             let error = forecast - actual;
             if !error.is_finite() {
-                return Err(Error::Internal("Combination residual overflow".into()));
+                return Err(Error::Computation("Combination residual overflow".into()));
             }
             column.push(error);
         }
@@ -326,7 +322,7 @@ pub(crate) fn mixture(
         }
     }
     if quantiles.len() != probabilities.len() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Mixture CDF failed to reach the requested probability".into(),
         ));
     }
@@ -342,7 +338,6 @@ mod tests {
             models: vec!["management".into(), "challenger".into()],
             method,
             window: 8,
-            distribution: false,
         }
     }
 
@@ -439,5 +434,20 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn combination_rejects_removed_distribution_field() {
+        for flag in [false, true] {
+            let payload = format!(
+                r#"{{"combination":{{"models":["m1","m2"],"method":"equal","window":2,"distribution":{flag}}},"history":[]}}"#
+            );
+            let err = serde_json::from_str::<CombinationSpec>(&payload)
+                .expect_err("removed distribution field must be rejected");
+            assert!(
+                err.to_string().contains("unknown field `distribution`"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }

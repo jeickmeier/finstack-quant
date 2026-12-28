@@ -380,7 +380,7 @@ mod tests {
         // Each rating has only one region, so its second peel sees the
         // cancellation in the first peel's centered residuals.
         let rows: Vec<Vec<f64>> =
-            serde_json::from_str(include_str!("../../benches/support/legacy_credit.json")).unwrap();
+            serde_json::from_str(include_str!("../../tests/data/legacy_credit.json")).unwrap();
         let first = Date::from_calendar_date(2021, time::Month::April, 15).unwrap();
         let mut spreads = BTreeMap::new();
         let mut tags = BTreeMap::new();

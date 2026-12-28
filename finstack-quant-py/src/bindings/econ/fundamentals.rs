@@ -55,7 +55,7 @@ pub(super) fn predict_mixed<'py>(
 #[pyfunction]
 pub(super) fn mixed_effects_table(
     py: Python<'_>,
-    fit: &Bound<'_, PyAny>,
+    fit: &Bound<'_, PyDict>,
 ) -> PyResult<crate::bindings::core::table::PyArrowTable> {
     super::input::table(py, fit, "MixedEffectsFit", econ::MixedEffectsFit::to_table)
 }

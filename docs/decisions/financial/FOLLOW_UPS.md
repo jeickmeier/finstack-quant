@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **666 review items across 32 source scopes with open items**
+This backlog consolidates **663 review items across 32 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,7 +19,7 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (34): a static implementation, contract, dispatch or
+- **Observed** (32): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (11): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
@@ -75,7 +75,7 @@ product consequences remain in their product scope.
 | [Portfolio attribution](#portfolio-attribution) | 19 |
 | [Attribution](#attribution) | 19 |
 | [Margin regulatory capital and XVA](#margin-regulatory-capital-and-xva) | 30 |
-| [Factor models](#factor-models) | 25 |
+| [Factor models](#factor-models) | 22 |
 | [Covenants](#covenants) | 17 |
 | [Features](#features) | 30 |
 | [Curve fit](#curve-fit) | 16 |
@@ -1135,7 +1135,7 @@ records the approved distinction, independent comparisons and host checks.
 
 - **Reconciliation — Exact scenario volatility grid shocks.** Reconcile exact typed surface and axis binding, admitted source-clock selectors, a single checked native-sigma replacement and before-and-after evidence. Qualify same-ID isolation, exact and empty buckets, zero and range boundaries, separately elected diagnostics, replay and host parity. [Accepted record 009](scenarios/09-volatility-surface-shocks.md#accepted-decision-for-exact-scenario-volatility-grid-shocks).
 
-- **Reconciliation — Checked scenario time rolls and horizon replay.** Reconcile explicit endpoint admission, exact fixing dependencies and retained hypothetical provenance, original-clock curve conditioning, qualified held-FX coverage and expressly elected hazard requotes. Qualify backward and identity dates, holiday/calendar cases, missing required observations, original-tail use, replay coverage, atomic graph rebinding and host parity. [Accepted record 013](scenarios/13-market-time-roll.md#accepted-decision-for-checked-scenario-time-rolls-and-horizon-replay).
+- **Reconciliation — Checked scenario time rolls and horizon replay.** Reconcile explicit endpoint admission, exact fixing dependencies and retained hypothetical provenance, original-clock curve conditioning, qualified held-FX coverage and expressly elected hazard requotes. Replace the automatic re-anchoring of volatility clocks with an explicitly selected aging contract, as ADR0045 requires. Qualify backward and identity dates, holiday/calendar cases, missing required observations, original-tail use, replay coverage, atomic graph rebinding and host parity. [Accepted record 013](scenarios/13-market-time-roll.md#accepted-decision-for-checked-scenario-time-rolls-and-horizon-replay).
 
 - **Reconciliation — Checked scenario horizon attribution and returns.** Reconcile market-only preflight, shared endpoint pricing, phase-eligible cash, explicit attribution controls and checked residual admission. Publish the complete non-overlapping bucket summary and exact Money provenance. Qualify same-day identity, return-domain and near-wipeout cases, nonlinear factor completeness, restoration and host parity. [Accepted record 015](scenarios/15-horizon-attribution-and-returns.md#accepted-decision-for-checked-scenario-horizon-attribution-and-returns).
 
@@ -1349,19 +1349,13 @@ records the approved distinction, independent comparisons and host checks.
 
 - **Investigate — Finite position-risk inputs can overflow intermediate results.** Historical/stress scenario sums and budget positive-excess sums lack final finite checks. Reproduce these paths and reconcile accepted finite-boundary requirements; this is not an executed reproduction. Records: [005](factor/factor-risk.md), [007](factor/position-normal-risk.md), [008](factor/position-historical-risk.md), [009](factor/tail-stress.md), [010](factor/risk-budgets-and-reports.md).
 
-- **Observed — Credit artifact semantic validation is incomplete.** The explicit validator checks selected identifiers, dimensions, tags, correlation and config structure, and history lengths. Coverage gaps include beta shape and finiteness, the anchor and calibration window, operative folds, volatility-state domains, and history identity, dates and finiteness. Decomposition rejects out-of-range fold levels after model admission. Matching and decomposition read separate issuer tables that the validator does not reconcile. Record: [019](factor/credit-artifacts.md).
-
-- **Reconciliation — Credit artifact contract enforcement.** The [central semantic-validation entry](../FOLLOW_UPS.md#credit-artifact-validation) tracks wire and loader coverage under [ADR 0047](../architecture/0047-credit-factor-wire-and-validation-contract.md), issuer state authority, consumer and mutation checks, and independent replay. The [central guidance entry](../FOLLOW_UPS.md#credit-factor-guidance) tracks Serde, `rust_json` and root-field guidance. Records: [017](factor/credit-snapshots.md), [019](factor/credit-artifacts.md).
+- **Reconciliation — Credit artifact replay across hosts.** The [central semantic-validation entry](../FOLLOW_UPS.md#credit-artifact-validation) tracks independent replay. Validation of the wire marker, state, folds, edits and consumers is implemented. Records: [017](factor/credit-snapshots.md), [019](factor/credit-artifacts.md).
 
 - **Accepted, implementation pending — Reconcile normal position risk at all admitted scales.** Require explicit confidence and the admitted position covariance basis. Preserve signed Euler components and separate marginals, remove the fixed small-risk cutoff, and check both-measure conservation. Validate signed removal VaR with original remaining weights and checked reduced variance. Qualify small positive risk, hedges, zero risk, extreme scales and host results. Record: [007](factor/position-normal-risk.md).
 
 - **Accepted, implementation pending — Check empirical historical VaR and ES allocation.** Require checked scenario axes and explicit confidence. Use unsnapped tail mass, require two observation-equivalents for a nonempty portfolio and share boundary ties. Retain raw tail statistics and zero-floor gain loss measures. Label ES-proportional VaR allocation, remove small-ES shortcuts and check finite arithmetic and closure. Qualify tiny losses, ties, gain tails and sample resolution. Record: [008](factor/position-historical-risk.md).
 
-- **Accepted, implementation pending — Check covariance and sensitivity matrix admission and access.** Require unique exact nonblank axes, checked capacities and finite state. Validate exact symmetry and zero-axis couplings, then check the positive-variance block on a unit-diagonal basis with zero PSD pivot tolerance. Preserve supplied values and make unknown IDs and invalid indices typed errors. Keep zero-variance correlation undefined. Qualify mixed-scale and rank-deficient matrices, empty shapes, restoration and failed writes. Record: [002](factor/matrix-invariants.md).
-
-- **Observed — Snapshot entry points enforce different validation.** decompose_levels does not call model.validate or reject dotted runtime tags itself; period decomposition does not invoke snapshot finite validation, while convenience JSON loaders do validate finite values. Establish equivalent semantic/finite guarantees at the intended public boundaries and test malformed model/snapshot entry paths. Records: [017](factor/credit-snapshots.md), [019](factor/credit-artifacts.md).
-
-- **Observed — Forecast risk-measure validation needs consistent boundaries.** factor_model_at installs a supplied risk measure without validating it. Reconcile domain with accepted boundary policy. Records: [018](factor/credit-horizons.md).
+- **Accepted, implementation pending — Finish covariance and sensitivity matrix admission and access.** Exact symmetry, zero-axis couplings, unit-diagonal PSD admission and typed errors for unknown factor IDs are implemented. Still required: nonblank covariance IDs, unique nonblank sensitivity IDs, a checked capacity for `zeros`, checked and finite writes, typed errors for out-of-range indices in covariance reads and sensitivity writes, and an undefined correlation for a zero-variance factor. Qualify empty shapes, restoration and failed writes. Record: [002](factor/matrix-invariants.md).
 
 - **Accepted, implementation pending — Reconcile historical stress explanations to the same empirical tail.** Reuse historical risk admission and fractional tie weights. Retain stable scenario IDs, original P&L and applied weights. Report tail mass, raw weighted P&L and within-tail minima, and make loss shares unavailable for flat or gain tails. Qualify tie-order invariance, finite results and closure. Record: [009](factor/tail-stress.md).
 

@@ -97,8 +97,9 @@ pub(crate) fn extract_labeled_square_matrix(
     let matrix = &materialize_arrow_input(matrix)?;
     let flat = extract_square_matrix(matrix.py(), matrix, row_labels.len(), label)?;
     if let Some((rows, columns)) = table_axis_labels(matrix)? {
-        check_axis_labels(rows, row_labels, &format!("{label} rows"))?;
-        check_axis_labels(columns, column_labels, &format!("{label} columns"))?;
+        let fix = "frame.loc[labels, labels] in pandas";
+        check_axis_labels(rows, row_labels, &format!("{label} rows"), fix)?;
+        check_axis_labels(columns, column_labels, &format!("{label} columns"), fix)?;
     }
     Ok(flat)
 }
@@ -106,7 +107,13 @@ pub(crate) fn extract_labeled_square_matrix(
 /// Refuse an axis named in another order than `expected`.
 ///
 /// Default positions name nothing, unless they are the expected names themselves.
-fn check_axis_labels(found: Vec<String>, expected: &[String], axis: &str) -> PyResult<()> {
+/// `fix` is the expression the error suggests for reordering the table.
+pub(crate) fn check_axis_labels(
+    found: Vec<String>,
+    expected: &[String],
+    axis: &str,
+    fix: &str,
+) -> PyResult<()> {
     let unnamed = found
         .iter()
         .enumerate()
@@ -117,7 +124,7 @@ fn check_axis_labels(found: Vec<String>, expected: &[String], axis: &str) -> PyR
     }
     Err(value_error(format!(
         "{axis} are labelled {found:?} but the order must be {expected:?}; reorder the table, \
-         for example frame.loc[labels, labels] in pandas"
+         for example {fix}"
     )))
 }
 

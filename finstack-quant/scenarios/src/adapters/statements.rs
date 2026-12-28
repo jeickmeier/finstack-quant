@@ -7,6 +7,7 @@ use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::elementary;
+use finstack_quant_core::math::units::checked_scale_pct;
 use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff};
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeValueType};
@@ -26,27 +27,13 @@ enum ForecastEdit<'a> {
     Assign(f64),
 }
 
+/// Scale a scalar forecast value, naming the statement shock on failure.
 fn scale_scalar(base: f64, pct: f64) -> Result<f64> {
-    let fraction = pct / 100.0;
-    let multiplier = (100.0 + pct) / 100.0;
-    let result = if fraction.abs() < 0.5 {
-        base.mul_add(fraction, base)
-    } else {
-        base * multiplier
-    };
-    if !result.is_finite() || (result == 0.0 && base != 0.0 && multiplier != 0.0) {
-        return Err(Error::Validation(format!(
+    checked_scale_pct(base, pct).map_err(|_| {
+        Error::Validation(format!(
             "Statement forecast value {base} cannot be represented after a {pct}% shock"
-        )));
-    }
-    Ok(result)
-}
-
-fn scale_money(
-    money: finstack_quant_core::money::Money,
-    pct: f64,
-) -> Result<finstack_quant_core::money::Money> {
-    Ok(money.checked_scale_pct(pct)?)
+        ))
+    })
 }
 
 /// Forecast periods of `node` a forecast shock rewrites: every forecast period
@@ -137,7 +124,7 @@ fn edit_forecast_values(
                     AmountOrScalar::Scalar(scale_scalar(*s, pct)?)
                 }
                 (ForecastEdit::Scale { pct, .. }, AmountOrScalar::Amount(money)) => {
-                    AmountOrScalar::Amount(scale_money(*money, pct)?)
+                    AmountOrScalar::Amount(money.checked_scale_pct(pct)?)
                 }
                 (ForecastEdit::Assign(v), AmountOrScalar::Scalar(_)) => AmountOrScalar::Scalar(v),
                 (ForecastEdit::Assign(v), AmountOrScalar::Amount(money)) => {
@@ -159,10 +146,10 @@ fn edit_forecast_values(
                             ))
                         })?;
                     match currency {
-                        Some(ccy) => AmountOrScalar::Amount(scale_money(
-                            finstack_quant_core::money::Money::new(base, ccy)?,
-                            pct,
-                        )?),
+                        Some(ccy) => AmountOrScalar::Amount(
+                            finstack_quant_core::money::Money::new(base, ccy)?
+                                .checked_scale_pct(pct)?,
+                        ),
                         None => AmountOrScalar::Scalar(scale_scalar(base, pct)?),
                     }
                 }
@@ -303,10 +290,10 @@ pub(crate) fn update_rate_from_binding(
                      ({output_years:.6}y); cannot convert zero rate"
                 )));
             }
-            let converted = convert_continuous_rate(
+            let converted = Compounding::Continuous.convert_rate(
                 zero * tenor_years / output_years,
-                binding.compounding,
                 output_years,
+                &binding.compounding,
             )?;
             return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
@@ -349,10 +336,10 @@ pub(crate) fn update_rate_from_binding(
             // The projection-factor growth over the index period is the
             // convention-free accumulation; only the output quote basis annualizes it.
             let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
-            let converted = convert_continuous_rate(
+            let converted = Compounding::Continuous.convert_rate(
                 log_growth / output_accrual,
-                binding.compounding,
                 output_accrual,
+                &binding.compounding,
             )?;
             return apply_forecast_assign(model, binding.node_id.as_str(), converted);
         }
@@ -394,40 +381,6 @@ fn resolve_binding_tenor(
         )));
     }
     Ok((tenor, years))
-}
-
-fn convert_continuous_rate(
-    continuous_rate: f64,
-    comp: Compounding,
-    year_fraction: f64,
-) -> Result<f64> {
-    if !year_fraction.is_finite() || year_fraction <= 0.0 {
-        return Err(Error::Validation(format!(
-            "Year fraction must be positive for rate conversion, got {year_fraction}"
-        )));
-    }
-
-    let discount_factor = Compounding::Continuous.df_from_rate(continuous_rate, year_fraction)?;
-    let accumulation = discount_factor.recip();
-    if !continuous_rate.is_finite() || !accumulation.is_finite() || accumulation <= 0.0 {
-        return Err(Error::Validation(format!(
-            "Continuous rate {continuous_rate} over {year_fraction}y must produce \
-             a positive finite accumulation factor"
-        )));
-    }
-
-    let converted = if comp == Compounding::Continuous {
-        continuous_rate
-    } else {
-        comp.rate_from_df(discount_factor, year_fraction)?
-    };
-    if !converted.is_finite() {
-        return Err(Error::Validation(format!(
-            "Rate conversion to {comp} produced a non-finite rate ({converted})"
-        )));
-    }
-
-    Ok(converted)
 }
 
 #[cfg(test)]
@@ -544,6 +497,67 @@ mod tests {
     }
 
     #[test]
+    fn rate_binding_accepts_a_factor_whose_reciprocal_overflows() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use time::macros::date;
+
+        let base = date!(2025 - 01 - 01);
+        let periods = build_periods("2025Q1..Q1", None)
+            .expect("periods")
+            .into_periods();
+        let period = periods[0].id;
+        let mut model = FinancialModelSpec::new(
+            "test",
+            finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                periods,
+            )
+            .expect("valid period plan"),
+        );
+        model.nodes.insert(
+            "rate".into(),
+            NodeSpec::new("rate", NodeType::Value)
+                .with_values(IndexMap::from([(period, AmountOrScalar::Scalar(0.05))])),
+        );
+        let discount = DiscountCurve::builder("DISC")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 1e-310)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount");
+        let market = MarketContext::new().insert(discount).expect("insert curve");
+        let mut binding = RateBindingSpec {
+            node_id: "rate".into(),
+            curve_id: "DISC".into(),
+            tenor: "1Y".into(),
+            compounding: Compounding::Continuous,
+            day_count: None,
+        };
+        let rate = |model: &FinancialModelSpec| match model
+            .get_node("rate")
+            .expect("node")
+            .values
+            .as_ref()
+            .expect("values")[&period]
+        {
+            AmountOrScalar::Scalar(value) => value,
+            AmountOrScalar::Amount(_) => unreachable!(),
+        };
+        update_rate_from_binding(&binding, &mut model, &market, None).expect("continuous rate");
+        // 310 ln(10), from the factor 1e-310 over one ACT/365F year.
+        assert!((rate(&model) - 713.8013788281542).abs() < 1e-9);
+
+        // The simple rate over that year is about 1e310, which f64 cannot hold.
+        binding.compounding = Compounding::Simple;
+        update_rate_from_binding(&binding, &mut model, &market, None)
+            .expect_err("simple rate overflows");
+        assert!((rate(&model) - 713.8013788281542).abs() < 1e-9);
+    }
+
+    #[test]
     fn rate_binding_preserves_wrong_curve_type_for_hazard_curve() {
         use finstack_quant_core::InputError;
         use finstack_quant_core::dates::DayCount;
@@ -627,6 +641,30 @@ mod tests {
         )
         .expect_err("scalar overflow must fail");
         assert!(matches!(err, Error::Validation(_)));
+
+        // The smallest positive f64, read as a percentage, has no f64 fraction.
+        let err = apply_forecast_percent(
+            &mut model,
+            "huge_scalar",
+            f64::from_bits(1),
+            &MarketContext::new(),
+            date!(2025 - 01 - 01),
+        )
+        .expect_err("a percentage without a fraction must fail");
+        assert!(matches!(
+            err,
+            Error::Validation(ref message)
+                if message.starts_with("Statement forecast value 1") && message.contains("after a 0.0")
+        ));
+        assert!(matches!(
+            model
+                .get_node("huge_scalar")
+                .expect("node")
+                .values
+                .as_ref()
+                .expect("values")[&periods[0].id],
+            AmountOrScalar::Scalar(1e308)
+        ));
 
         let base_money =
             Money::from_decimal_str("100000000000000000000", Currency::USD).expect("base money");

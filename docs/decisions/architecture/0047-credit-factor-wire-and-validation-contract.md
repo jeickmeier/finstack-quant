@@ -4,6 +4,10 @@
 
 **Decision date:** 2026-11-05
 
+**Amended:** 2026-12-27. The schema file moved from the models crate to
+`finstack-quant/factor/schemas/`, beside the Rust types it describes. Its
+published URI did not change.
+
 **Category:** Specific code decisions
 
 ## Decision and scope
@@ -24,7 +28,7 @@ The [invariant map](../INVARIANT_MAP.md) records the correspondence.
 | Covered clause | Accepted contract |
 | --- | --- |
 | Marker and root | Require the serialized `schema` field, typed as `CreditFactorModelSchema`, with `CreditFactorModelSchema::CURRENT` identifying exactly `finstack_quant.credit_factor_model/1`. Reject missing, malformed or unsupported markers during deserialization. Keep the v1 root closed in Rust and JSON Schema; reject unknown root fields. |
-| Stable schema identity | Keep the schema at `finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json` and its published URI under `https://finstack_quant.dev/schemas/factor_model/1/`. Moving Rust ownership does not move that identifier. |
+| Stable schema identity | Publish the schema under `https://finstack_quant.dev/schemas/factor_model/1/`. Moving Rust ownership does not move that URI. The checked-in file lives with the crate that owns the type, at `finstack-quant/factor/schemas/factor_model/1/credit_factor_model.schema.json`. |
 | Semantic validity | Ordinary Rust deserialization does not establish complete model validity or call `CreditFactorModel::validate()`. Consumers must validate the current state, or use a validating loader, before financial use and after relevant mutation. Python/WASM JSON loaders and calibration entry points retain this boundary. |
 | Development replacement | Authorized root changes replace v1 in place, update all in-workspace consumers and generated artifacts in the same change, and retain no compatibility branch or alternate marker. Final-release compatibility remains the separate ADR 0004 decision. |
 | Explicit nested extension | Only a declared open nested type omitting both `deny_unknown_fields` and schema-level `additionalProperties: false` may accept new keys without a root version bump. `CreditCalibrationDiagnostics` is such a type: unknown keys are accepted and discarded, not retained as arbitrary extension data. |
@@ -44,8 +48,8 @@ always reported first when other fields are also malformed.
 
 Successful structural decoding still requires explicit semantic validation.
 This field and failure contract matches the inspected
-[hierarchy](../../../finstack-quant/factor/src/credit/hierarchy.rs),
-[schema](../../../finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json),
+[hierarchy](../../../finstack-quant/factor/src/credit/hierarchy/model.rs),
+[schema](../../../finstack-quant/factor/schemas/factor_model/1/credit_factor_model.schema.json),
 and [Serde marker policy](../../SERDE_STABILITY.md#marker-policy). The former
 catalogue's `CreditFactorModel::SCHEMA_VERSION` and validation-only marker
 rejection descriptions are superseded within this decision's scope.

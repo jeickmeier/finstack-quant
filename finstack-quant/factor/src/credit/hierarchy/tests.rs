@@ -518,7 +518,7 @@ fn validate_rejects_covariance_factor_id_mismatch() {
         })
         .collect();
     // Covariance only covers one of the two declared factors; the other
-    // would silently contribute zero risk at lookup time.
+    // has no variance.
     model.config.covariance =
         FactorCovarianceMatrix::new(vec![declared.clone()], vec![400.0]).unwrap();
     model.static_correlation = FactorCorrelationMatrix::identity(vec![declared.clone()]);

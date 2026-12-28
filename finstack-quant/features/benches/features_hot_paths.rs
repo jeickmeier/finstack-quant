@@ -18,9 +18,10 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_features::{
-    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
-    risk_scaled_weights, rolling_regression_residual, transform_cross_sectional, transform_panel,
-    transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
+    CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp,
+    combine_columns, neutralize, risk_scaled_weights, rolling_regression,
+    transform_cross_sectional, transform_panel, transform_panel_json, transform_timeseries,
+    transform_timeseries_pairwise,
 };
 use fixtures::{FeaturePanel, HOT_WINDOW, hot_panel, span_params, window_params};
 use serde_json::{Value, json};
@@ -195,6 +196,16 @@ fn bench_timeseries_advanced(c: &mut Criterion) {
             ))
         });
     });
+    c.bench_function("timeseries::rolling_robust_zscore 100x252 w=63", |b| {
+        b.iter(|| {
+            black_box(ts(
+                &panel,
+                &panel.values,
+                TimeSeriesOp::RollingRobustZscore,
+                Some(&w63),
+            ))
+        });
+    });
     c.bench_function("timeseries::hampel_filter 100x252 w=63", |b| {
         b.iter(|| {
             black_box(ts(
@@ -312,6 +323,22 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
+    let span_63 = span_params(63.0);
+    c.bench_function("pairwise::ewma_corr 100x252 span=63", |b| {
+        b.iter(|| {
+            black_box(
+                transform_timeseries_pairwise(
+                    &panel.values,
+                    &panel.other,
+                    &panel.entity,
+                    &panel.order,
+                    PairwiseOp::EwmaCorr,
+                    Some(&span_63),
+                )
+                .expect("ewma corr"),
+            )
+        });
+    });
     c.bench_function("pairwise::rolling_beta 100x252 w=63", |b| {
         b.iter(|| {
             black_box(
@@ -341,11 +368,38 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
+    let scores = [&panel.values, &panel.other, &panel.volatility].map(Clone::clone);
+    let weights = json!({ "weights": [0.4, 0.4, -0.2], "min_count": 2 });
+    c.bench_function("combine_columns 100x252 k=3", |b| {
+        b.iter(|| black_box(combine_columns(&scores, Some(&weights)).expect("combine")));
+    });
     c.bench_function("neutralize 100x252 k=3", |b| {
         b.iter(|| {
             black_box(
-                neutralize(&panel.values, &panel.time_key, &panel.exposures, None)
-                    .expect("neutralize"),
+                neutralize(
+                    &panel.values,
+                    &panel.time_key,
+                    &panel.exposures,
+                    None,
+                    None,
+                    None,
+                )
+                .expect("neutralize"),
+            )
+        });
+    });
+    c.bench_function("neutralize::groups+weights 100x252 k=3 g=10", |b| {
+        b.iter(|| {
+            black_box(
+                neutralize(
+                    &panel.values,
+                    &panel.time_key,
+                    &panel.exposures,
+                    None,
+                    Some(&panel.groups),
+                    Some(&panel.volatility),
+                )
+                .expect("neutralize groups"),
             )
         });
     });
@@ -358,6 +412,8 @@ fn bench_multi(c: &mut Criterion) {
                     &panel.time_key,
                     &panel.exposures,
                     Some(&out_z),
+                    None,
+                    None,
                 )
                 .expect("naz"),
             )
@@ -368,17 +424,18 @@ fn bench_multi(c: &mut Criterion) {
         &w63,
         [(6200, -0.008362696740622198), (6300, 0.0137951633374099)],
     );
-    c.bench_function("rolling_regression_residual 100x252 w=63 k=3", |b| {
+    let factors = panel.factors();
+    c.bench_function("rolling_regression 100x252 w=63 k=3", |b| {
         b.iter(|| {
             black_box(
-                rolling_regression_residual(
+                rolling_regression(
                     &panel.values,
-                    &panel.exposures,
+                    &factors,
                     &panel.entity,
                     &panel.order,
                     Some(&w63),
                 )
-                .expect("resid"),
+                .expect("rolling regression"),
             )
         });
     });

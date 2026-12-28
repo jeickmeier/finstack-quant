@@ -106,7 +106,7 @@ pub(crate) fn tau_statistic(y: &[f64], spec: &AdfSpec) -> Result<(usize, f64)> {
     crate::check_work(n.saturating_mul(k).saturating_mul(k), "ADF lag order")?;
     crate::check_workspace(n.saturating_mul(k.saturating_mul(12).saturating_add(24)))?;
 
-    let (levels, _) = crate::scaled_levels(y)?;
+    let (levels, _) = crate::scale::scaled_levels(y)?;
     let changes: Vec<_> = levels.windows(2).map(|w| w[1] - w[0]).collect();
     let mut design = Vec::with_capacity(n * width);
     for (row, window) in changes.windows(spec.lags + 1).enumerate() {
@@ -131,7 +131,9 @@ pub(crate) fn tau_statistic(y: &[f64], spec: &AdfSpec) -> Result<(usize, f64)> {
     let diagonal = neumaier_sum(weights[j * n..(j + 1) * n].iter().map(|w| w * w))?;
     let statistic = fit.coefficients()[j] / (variance * diagonal).sqrt();
     if !statistic.is_finite() {
-        return Err(Error::Internal("ADF statistic is unrepresentable".into()));
+        return Err(Error::Computation(
+            "ADF statistic is unrepresentable".into(),
+        ));
     }
     Ok((n, statistic))
 }

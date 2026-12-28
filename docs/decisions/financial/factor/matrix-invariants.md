@@ -2,7 +2,7 @@
 
 **Decision status:** Accepted 2026-11-17 for checked covariance and sensitivity matrices.
 
-**Implementation status:** Ordered storage and constructor and serde validation are implemented in part. Exact symmetry, mixed-scale PSD admission, checked mutation and revised lookup behavior remain pending.
+**Implementation status:** Implemented in part; compared with the code on 2026-12-27. Exact symmetry, mixed-scale PSD admission and typed errors for unknown factor IDs are in place. Nonblank covariance IDs, unique nonblank sensitivity IDs, a checked capacity for `zeros`, checked writes, typed errors for out-of-range indices in covariance reads and sensitivity writes, and an undefined correlation for a zero-variance factor remain pending.
 
 **Validation status:** All 343 Factor Rust tests and 30 focused matrix tests passed on 2026-11-17 against current behavior. The accepted admission, mutation and lookup rules still need qualification.
 
@@ -25,18 +25,18 @@ Covariance data has n² finite entries and unique ordered factor IDs. Sensitivit
 ## Algorithm stages
 
 1. Build the covariance ID index and reject duplicates.
-2. Compare off-diagonal symmetry with tolerance `SYMMETRY_TOLERANCE * max(abs(diagonal))`; call core `cholesky_correlation` for finite shape and PSD validation.
+2. Call core `validate_covariance_matrix`: it requires finite entries, nonnegative variances, exact symmetry and zero covariance on a zero-variance axis, then checks PSD on the unit-diagonal correlation with zero pivot tolerance.
 3. Cache standard deviations as sqrt(positive diagonal), otherwise zero, without replacing stored covariance entries.
 4. Report correlation as covariance/(sigma_i sigma_j), or zero when either cached standard deviation is zero.
 5. Deserialize covariance through the same constructor and rebuild caches. Deserialize sensitivity nested rows through `from_rows`, flatten them, and serialize back to rows.
 
 ## Selection and controls
 
-ID-based covariance/variance/correlation lookups return zero for an unknown ID. Index-based covariance accessors assert bounds. Sensitivity readers return errors for invalid indices; `set_delta` asserts bounds but accepts a nonfinite value. Factor-risk evaluation consequently rescans sensitivities for finiteness.
+ID-based covariance/variance/correlation lookups return a not-found error for an unknown ID, which Python raises as `KeyError` and JavaScript throws with kind `not_found`. A known factor with zero variance returns zero for all three. Index-based covariance accessors assert bounds. Sensitivity readers return errors for invalid indices; `set_delta` asserts bounds but accepts a nonfinite value. Factor-risk evaluation consequently rescans sensitivities for finiteness.
 
 ## Limitations, failures, and fallbacks
 
-PSD is judged with the core relative pivot tolerance, so tolerance-sized negatives can survive in the stored matrix even though cached standard deviations are zero. Symmetry tolerance does not symmetrize the input. `zeros` and covariance initial shape arithmetic use unchecked `usize` products, unlike `from_rows`. Missing-ID zero lookup may hide a caller alignment error if the caller bypasses exact-axis risk entry points.
+PSD is judged in floating point, so a matrix that is singular only in exact arithmetic can be rejected. `zeros` uses an unchecked `usize` product, unlike `from_rows` and the covariance constructor. A zero correlation does not say whether the factors are uncorrelated or one of them has zero variance; `FactorCorrelationMatrix` keeps the two apart.
 
 ## Alternatives and tradeoffs
 
@@ -47,7 +47,7 @@ Zero pivot tolerance permits computed semidefinite structure. Finite-precision a
 - [src/covariance.rs](../../../../finstack-quant/factor/src/covariance.rs) — inspected implementation.
 - [src/sensitivity_matrix.rs](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) — inspected implementation.
 
-[Covariance](../../../../finstack-quant/factor/src/covariance.rs) and [sensitivity matrix](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) tests passed against current behavior. Qualify exact symmetry, mixed-scale and rank-deficient PSD cases, zero-axis couplings, empty dimensions, checked writes and missing-ID behavior under the accepted contract.
+[Covariance](../../../../finstack-quant/factor/src/covariance.rs) and [sensitivity matrix](../../../../finstack-quant/factor/src/sensitivity_matrix.rs) tests cover exact symmetry, mixed-scale and rank-deficient PSD cases and unknown IDs. Qualify empty dimensions, checked writes, out-of-range indices and the undefined zero-variance correlation under the accepted contract.
 
 ## Follow-up tracking
 

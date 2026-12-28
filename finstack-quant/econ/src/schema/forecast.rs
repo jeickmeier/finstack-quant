@@ -6,8 +6,10 @@ use crate::{
     Aggregation, ArdlFit, ArdlOrder, ArdlPrediction, ArdlPredictionSpec, ArdlSimulation,
     ArdlSimulationSpec, ArdlSpec, BridgeRule, Combination, CombinationHistory, CombinationMethod,
     CombinationResult, CombinationSpec, ConditionalVarFit, ConditionalVarSpec, DriverSpliceSpec,
-    FiscalPeriod, MonthlyRelease, NowcastFit, NowcastSpec, Release, Restriction, Scenario,
-    SimulationSpec, ardl, combine_forecasts, conditional_var, nowcast, predict_ardl, simulate_ardl,
+    DynamicFactorSpec, ExplanationSpec, FactorAggregation, FactorNowcastSpec, FactorRelease,
+    FactorSeries, FiscalPeriod, ForecastComponent, ForecastOutcome, MonthlyRelease, NewsSpec,
+    NowcastFit, NowcastSpec, Release, Restriction, Scenario, SimulationSpec, ardl,
+    combine_forecasts, conditional_var, nowcast, predict_ardl, simulate_ardl,
 };
 use finstack_quant_core::Result;
 
@@ -151,7 +153,6 @@ pub(super) fn combination_spec() -> CombinationSpec {
             models: vec!["m1".into(), "m2".into()],
             method: CombinationMethod::InverseMse,
             window: 2,
-            distribution: true,
         },
         history: vec![
             CombinationHistory {
@@ -213,4 +214,107 @@ pub(super) fn ardl_simulation_spec() -> Result<ArdlSimulationSpec> {
 
 pub(super) fn ardl_simulation() -> Result<ArdlSimulation> {
     simulate_ardl(&ardl_simulation_spec()?)
+}
+
+pub(crate) fn dynamic_factor_example() -> DynamicFactorSpec {
+    let series = vec![
+        FactorSeries {
+            name: "orders".into(),
+            aggregation: FactorAggregation::Monthly,
+        },
+        FactorSeries {
+            name: "survey".into(),
+            aggregation: FactorAggregation::Monthly,
+        },
+        FactorSeries {
+            name: "output".into(),
+            aggregation: FactorAggregation::Average,
+        },
+    ];
+    let mut releases = Vec::new();
+    for month in 0..18_i32 {
+        let signal = [0., 1., 3., 2., 1., -1., -2., -1.][month as usize % 8];
+        for (i, s) in series.iter().enumerate() {
+            let eligible = s.aggregation == FactorAggregation::Monthly || month.rem_euclid(3) == 2;
+            if !eligible || (i == 2 && month == 17) {
+                continue;
+            }
+            let value = match i {
+                0 => signal + f64::from(month % 3),
+                1 => 2. * signal - f64::from(month % 4),
+                _ => 10. + signal + f64::from(month % 5),
+            };
+            releases.push(FactorRelease {
+                id: format!("{}-{month}", s.name),
+                name: s.name.clone(),
+                month,
+                available: 30 * month,
+                value,
+            });
+        }
+    }
+    DynamicFactorSpec {
+        series,
+        releases,
+        first_month: 0,
+        last_month: 17,
+        cutoff: 520,
+        factors: 1,
+        max_iterations: 200,
+        tolerance: 1e-4,
+    }
+}
+
+pub(crate) fn factor_nowcast_example() -> FactorNowcastSpec {
+    FactorNowcastSpec {
+        model: dynamic_factor_example(),
+        target: "output".into(),
+        month: 17,
+    }
+}
+
+pub(crate) fn news_example() -> NewsSpec {
+    let mut nowcast = factor_nowcast_example();
+    nowcast.model.releases.push(FactorRelease {
+        id: "revised-orders".into(),
+        name: "orders".into(),
+        month: 12,
+        available: 505,
+        value: 1.5,
+    });
+    NewsSpec {
+        nowcast,
+        previous_cutoff: 500,
+    }
+}
+
+pub(crate) fn explanation_example() -> ExplanationSpec {
+    ExplanationSpec {
+        target: "FCF".into(),
+        period: 4,
+        decision: 10,
+        components: vec![
+            ForecastComponent {
+                model: "management".into(),
+                weight: 0.8,
+                forecast: 10.0,
+                projection: None,
+                realized: None,
+            },
+            ForecastComponent {
+                model: "challenger".into(),
+                weight: 0.2,
+                forecast: 6.0,
+                projection: None,
+                realized: Some(5.0),
+            },
+        ],
+        update: None,
+        actual: Some(ForecastOutcome {
+            first: 4.0,
+            first_day: 20,
+            latest: Some(3.0),
+            latest_day: Some(30),
+        }),
+    }
 }

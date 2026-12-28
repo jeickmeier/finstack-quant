@@ -301,7 +301,6 @@ export function runQuarterlyBorrower(spec, full = false, api = econ) {
       models: ['dynamic', 'downside'],
       method: 'equal',
       window: 2,
-      distribution: true,
     },
     history: [],
     current: [baseDynamicQ4, downDynamicQ4],

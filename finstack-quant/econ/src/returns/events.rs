@@ -10,6 +10,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+/// Upper bound on event-by-window work for market-model event studies.
+const MAX_EVENT_STUDY_WORK: usize = 100_000_000;
+
 /// One issuer's daily security returns and announcement sessions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -123,7 +126,10 @@ fn measure_event(
         return Ok(0.);
     };
     let market = &spec.market[train.clone()];
-    if market.iter().all(|v| *v == market[0]) {
+    if market
+        .iter()
+        .all(|v| v.partial_cmp(&market[0]) == Some(std::cmp::Ordering::Equal))
+    {
         row.unavailable = Some("Market return has no variation in the estimation window".into());
         return Ok(0.);
     }
@@ -198,7 +204,7 @@ pub fn event_study(spec: &EventStudySpec) -> Result<EventStudyFit> {
         || spec.market.iter().any(invalid)
         || spec.assets.len() > i32::MAX as usize
         || count == 0
-        || count.saturating_mul(spec.estimation.saturating_add(width)) > 100_000_000
+        || count.saturating_mul(spec.estimation.saturating_add(width)) > MAX_EVENT_STUDY_WORK
     {
         return Err(Error::Validation("Event study requires distinct ordered sessions, valid market returns, bounded windows and at least one event".into()));
     }
@@ -330,39 +336,10 @@ pub fn event_study(spec: &EventStudySpec) -> Result<EventStudyFit> {
     Ok(result)
 }
 
-pub(crate) fn event_study_example() -> EventStudySpec {
-    EventStudySpec {
-        sessions: (0..10).collect(),
-        market: vec![0., 0.01, -0.02, 0., 0.01, -0.01, 0., 0.01, 0., 0.],
-        assets: vec![
-            EventAsset {
-                issuer: "A".into(),
-                returns: vec![0., 0.02, -0.04, 0., 0.02, -0.02, 0.01, 0.04, 0.03, 0.]
-                    .into_iter()
-                    .map(Some)
-                    .collect(),
-                announcements: vec![7],
-            },
-            EventAsset {
-                issuer: "B".into(),
-                returns: vec![0., 0.01, -0.02, 0., 0.01, -0.01, 0., 0.02, -0.02, -0.01]
-                    .into_iter()
-                    .map(Some)
-                    .collect(),
-                announcements: vec![8],
-            },
-        ],
-        estimation: 5,
-        gap: 1,
-        before: 1,
-        after: 1,
-        level: 0.95,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::finance::event_study_example;
 
     #[test]
     fn exact_trackers_stay_descriptive_but_resolved_events_match_r() -> Result<()> {

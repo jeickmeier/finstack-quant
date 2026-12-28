@@ -27,8 +27,7 @@ pub fn evaluate_signals(
 pub fn signals_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.EvaluateSignalsFit")] fit: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let fit: econ::EvaluateSignalsFit = crate::utils::input::from_js_json(&fit, "fit")?;
-    crate::utils::to_js_table_numeric(&fit.to_table().map_err(to_js_err)?)
+    super::input::table(&fit, "fit", econ::EvaluateSignalsFit::to_table)
 }
 
 /// Measure abnormal returns around issuer announcements.

@@ -947,6 +947,8 @@ def quantile_table(fit: QuantileFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``QuantileFit`` schema, or a coefficient row or
         the bootstrap summaries do not hold one value per term and quantile.

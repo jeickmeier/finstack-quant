@@ -5287,10 +5287,11 @@ finstack_quant.credit_factor_model/1
   Do not retain `schema_version` as an alias or a second format.
 - The v1 root is closed: unknown root fields are rejected by the Rust wire
   type and schema. The marker identifies this contract version exactly.
-- The schema remains at
-  [credit_factor_model.schema.json](finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json),
-  with the published URI under `https://finstack_quant.dev/schemas/factor_model/1/`.
-  Moving Rust ownership must not change that stable identifier.
+- The schema is published under
+  `https://finstack_quant.dev/schemas/factor_model/1/`. Moving Rust ownership
+  must not change that URI. The checked-in file lives with the crate that owns
+  the type:
+  [credit_factor_model.schema.json](finstack-quant/factor/schemas/factor_model/1/credit_factor_model.schema.json).
 - [FACTOR-019](docs/decisions/financial/factor/credit-artifacts.md) requires
   validation of current financial state before use and after relevant mutation.
   Consumers MUST validate the model or use a validating loader. Python and WASM

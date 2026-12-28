@@ -47,7 +47,7 @@ Weighted-demeaned EWMA, an initialized infinite-history recursion, elapsed-time 
 - [src/credit/calibration/statistics.rs](../../../../finstack-quant/factor/src/credit/calibration/statistics.rs) — inspected implementation.
 - [src/credit/calibration/calibrator.rs](../../../../finstack-quant/factor/src/credit/calibration/calibrator.rs) — inspected implementation.
 - [src/credit/calibration/assemble.rs](../../../../finstack-quant/factor/src/credit/calibration/assemble.rs) — inspected implementation.
-- [src/credit/hierarchy.rs](../../../../finstack-quant/factor/src/credit/hierarchy.rs) — inspected implementation.
+- [src/credit/hierarchy/model.rs](../../../../finstack-quant/factor/src/credit/hierarchy/model.rs) — inspected implementation.
 
 [src/credit/calibration/tests.rs](../../../../finstack-quant/factor/src/credit/calibration/tests.rs) includes inspected hand calculations: sample [0,2] gives variance 2; EWMA lambda 0.5 over [2,1] gives 2; inserting None and multiplying by 12 gives 24; [1,1,3] gives 39/7. [RiskMetrics](../../../REFERENCES.md#jpmorgan1996RiskMetrics) is a general EWMA reference, not evidence that every normalization/mean convention here is identical to a cited production model.
 

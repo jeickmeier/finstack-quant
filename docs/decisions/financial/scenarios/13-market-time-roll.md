@@ -124,13 +124,22 @@ The roll's construction is atomic with respect to its market/date assignment, bu
 
 ## Evidence and current call path
 
-Owning source: [adapters/time_roll.rs](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs), [engine/mod.rs](../../../../finstack-quant/scenarios/src/engine/mod.rs). Shared projection: [fixing materialization](../cashflows/16-fixing-materialization.md). Inspected inline regression verifies failed projection leaves market/date unchanged. [Production historical-roll audit](../../../../finstack-quant/scenarios/tests/scenarios/production_historical_roll_audit.rs) and [ParCDS replay tests](../../../../finstack-quant/scenarios/tests/scenarios/par_cds_bump.rs) locate exact-observation priority, horizon quote replay and zero-day no-replay evidence. These are replay/lifecycle invariants, not a historical market forecasting model.
+Owning source: [adapters/time_roll.rs](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs), [engine/runner.rs](../../../../finstack-quant/scenarios/src/engine/runner.rs). Shared projection: [fixing materialization](../cashflows/16-fixing-materialization.md). Inspected inline regression verifies failed projection leaves market/date unchanged. [Time-roll tests](../../../../finstack-quant/scenarios/tests/integration/time_roll_test.rs), [credit historical-VaR tests](../../../../finstack-quant/valuations/tests/metrics/credit_historical_var.rs) and [ParCDS replay tests](../../../../finstack-quant/scenarios/tests/scenarios/par_cds_bump.rs) locate exact-observation priority, horizon quote replay and zero-day no-replay evidence. These are replay/lifecycle invariants, not a historical market forecasting model.
 
-The current adapter calls `condition(new_date)` and delegates canonical
+The current adapter calls `condition_from(old_date, new_date)` and delegates canonical
 credit-index rebinding to core. It still discovers fixings via complete
 cashflow schedules, applies a generic observation-date window, and infers
 replay from recipes or later CDS operations. The older rebasing and
 `roll_forward(day_shift)` description is retained above as audit evidence.
+
+After the carry rows and before committing the market, the adapter calls core's
+`roll_volatility_clocks(old_date, new_date)`. Carry therefore uses the opening
+volatility coordinates, and later shocks and pricing see clocks anchored on the
+new date with unchanged quotes and expiry axes. A clock that rejects the new date
+aborts the roll before the market or date changes. The caller cannot elect or
+decline this step. It is observed behaviour, not an accepted aging method; the
+action and its open contract are described in
+[core market lifecycle](../core-market/context-lifecycle.md#observed-implementation-and-discrepancies).
 
 ## Relationship to the accepted frozen CPI boundary
 

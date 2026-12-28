@@ -7,12 +7,14 @@
 //! reported SE to empirical SD within 15% for panels, 25% for bootstraps.
 //! Every sample must yield a fit and the requested inferential result.
 
-use finstack_quant_core::{Result, math::random::Pcg64Rng};
+use finstack_quant_core::{
+    Result,
+    math::random::{Pcg64Rng, path_stream},
+};
 use finstack_quant_econ::{
     BootstrapFit, BootstrapSpec, Covariance, FeSpec, ForecastActual, ForecastEvaluationSpec,
-    ForecastFrequency, ForecastLoss, ForecastPoint, ForecastSchedule, PanelIndex, QuantileSpec,
-    ReleasePolicy, RobustSpec, evaluate_forecasts, fixed_effects, panel_dependence, quantile,
-    robust,
+    ForecastLoss, ForecastPoint, ForecastSchedule, PanelIndex, QuantileSpec, ReleasePolicy,
+    RobustSpec, evaluate_forecasts, fixed_effects, panel_dependence, quantile, robust,
 };
 
 const SAMPLES: usize = 800;
@@ -35,12 +37,11 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
     let mut calibration = [0; 2];
     let mut accuracy = [0; 2];
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(41001, stream as u64);
+        let mut rng = Pcg64Rng::new(41001, path_stream(stream as u64));
         let mut spec = ForecastEvaluationSpec {
             as_of: (N + 1) * 30,
             models: vec!["a".into(), "b".into()],
             loss: ForecastLoss::Squared,
-            frequency: ForecastFrequency::Monthly,
             policy: ReleasePolicy::First,
             schedule: Vec::new(),
             bootstrap: None,
@@ -190,7 +191,7 @@ fn two_way_intervals_capture_both_sources_of_dependence() -> Result<()> {
     let sign = |i: usize| if i.is_multiple_of(2) { 1. } else { -1. };
     let mut study = Intervals::default();
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(41002, stream as u64);
+        let mut rng = Pcg64Rng::new(41002, path_stream(stream as u64));
         let mut x = Vec::with_capacity(N * N);
         let mut y = Vec::with_capacity(N * N);
         let mut b = [0.; N];
@@ -224,7 +225,7 @@ fn dependence_statistic_detects_a_shared_shock() -> Result<()> {
     let spec = panel_spec(24, false, Covariance::Classical);
     let mut rejected = [0; 2];
     for stream in 0..SAMPLES {
-        let mut rng = Pcg64Rng::new(41003, stream as u64);
+        let mut rng = Pcg64Rng::new(41003, path_stream(stream as u64));
         let mut common = [0.; 24];
         for shock in &mut common {
             *shock = rng.normal(0., 1.)?;
@@ -256,7 +257,7 @@ fn bootstrap_study(clustered: bool) -> Result<()> {
     let mut huber = Intervals::default();
     let mut quartile = Intervals::default();
     for stream in 0..250_u32 {
-        let mut rng = Pcg64Rng::new(41004 + u64::from(clustered), u64::from(stream));
+        let mut rng = Pcg64Rng::new(41004 + u64::from(clustered), path_stream(u64::from(stream)));
         let mut x = Vec::new();
         let mut y = Vec::new();
         for _ in 0..32 {

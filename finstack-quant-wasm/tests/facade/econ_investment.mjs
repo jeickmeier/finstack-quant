@@ -124,6 +124,7 @@ export const investmentCases = {
         if (name === 'encompassing') {
           const test = econ.encompassing(spec).groups[0].tests[0];
           deepEqual(test.p_value, null);
+          deepEqual(test.adjusted_p_value, null);
           ok(test.unavailable);
         } else {
           const group = econ.modelConfidenceSet(spec).groups[0];
@@ -169,8 +170,24 @@ export const investmentCases = {
     deepEqual(predicted.mean, Array(8).fill(0.5));
   },
   'one independent shock date cannot support projection inference'(econ) {
-    const { options } = econ.schema.get('local_projection_spec.schema.json').examples[0];
-    Object.assign(options, { horizons: [0], bootstrap: null, bandwidth: 0, lags: 0 });
+    const localExample = econ.schema.get('local_projection_spec.schema.json').examples[0];
+    const panelExample = econ.schema.get('panel_projection_spec.schema.json').examples[0];
+    const fitExample = econ.schema.get('projection_fit.schema.json').examples[0];
+    throws(
+      () => econ.localProjection({ ...localExample, options: localExample.spec }),
+      /unknown field `options`/
+    );
+    throws(
+      () => econ.panelProjection({ ...panelExample, options: panelExample.spec }),
+      /unknown field `options`/
+    );
+    const fitErrors = econ.schema.validate('projection_fit.schema.json', {
+      ...fitExample,
+      options: fitExample.spec,
+    });
+    ok(fitErrors.length > 0 && fitErrors.some((e) => e.message.includes('options')));
+    const spec = structuredClone(localExample.spec);
+    Object.assign(spec, { horizons: [0], bootstrap: null, bandwidth: 0, lags: 0 });
     const rows = Array.from({ length: 101 }, (_, t) => ({
       period: t,
       controls: [],
@@ -183,9 +200,9 @@ export const investmentCases = {
       shock: (-1) ** Math.floor(t / 2),
     }));
     for (const sample of [rows, iv]) {
-      const local = econ.localProjection({ options, rows: sample });
+      const local = econ.localProjection({ spec, rows: sample });
       const panel = econ.panelProjection({
-        options,
+        spec,
         rows: [...sample, ...sample],
         entities: [...sample.map(() => 1), ...sample.map(() => 2)],
       });

@@ -76,8 +76,8 @@ verify one-cent ties and small resolved differences across unit changes.
   allowing a constant bias. Use a Bartlett HAC bandwidth of d − 1 and
   a two-sided Student t reference with N − 2 degrees of freedom. This is a
   regression test in the [forecast encompassing literature](https://doi.org/10.1080/07350015.1998.10524759).
-  Its small-sample reference is approximate. Adjust multiple slope tests
-  separately with `adjust_p_values`.
+  Its small-sample reference is approximate. Adjust each group's available slope
+  tests with Holm step-down in `adjusted_p_value`.
 - [Confidence sets](../../../../finstack-quant/econ/src/calibration/range.rs)
   use the [Hansen–Lunde–Nason](https://doi.org/10.3982/ECTA5771) studentized
   range of absolute or squared loss differences. Resample contiguous moving

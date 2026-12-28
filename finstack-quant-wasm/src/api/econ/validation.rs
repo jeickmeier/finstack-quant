@@ -6,8 +6,8 @@ use finstack_quant_econ as econ;
 use wasm_bindgen::prelude::*;
 
 /// Test whether residuals from one forecast contain information from another.
-/// @param spec - Frozen forecasts, matched release history and named models on a common quarterly or monthly schedule.
-/// @returns Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
+/// @param spec - Frozen forecasts, matched release history and named models on a common fiscal ordinal schedule.
+/// @returns Directional regression estimates and evidence for each matched sample, including Holm step-down `adjusted_p_value` across each group's available tests. Unverified depths suppress inference.
 /// @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
 #[wasm_bindgen(js_name = encompassing, unchecked_return_type = "generated.econ.EncompassingFit")]
 pub fn encompassing(
@@ -84,12 +84,12 @@ pub fn penalized_table(
     super::input::table(&fit, "fit", econ::PenalizedFit::to_table)
 }
 
-/// Tabulate forecast encompassing tests with Holm-adjusted p-values.
+/// Tabulate forecast encompassing tests: one row per group and ordered model pair.
 ///
 /// Free-function twin of Python `econ.encompassing_table` (Rust `EncompassingFit::to_table`).
 /// @param fit - `EncompassingFit` returned by `encompassing`.
 /// @returns `TableEnvelope` with one row per group and model pair: `group`, `baseline`, `challenger`, `intercept`, `slope`, `std_error`, `p_value`, `adjusted_p_value` (Holm within the group) and `unavailable`.
-/// @throws Error - Throws if `fit` does not match the `EncompassingFit` schema or a probability lies outside [0, 1].
+/// @throws Error - Throws if `fit` does not match the `EncompassingFit` schema.
 #[wasm_bindgen(js_name = encompassingTable, unchecked_return_type = "TableEnvelope")]
 pub fn encompassing_table(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.EncompassingFit")] fit: JsValue,

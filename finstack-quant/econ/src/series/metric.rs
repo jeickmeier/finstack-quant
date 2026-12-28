@@ -92,10 +92,15 @@ pub(crate) fn draw_rows(rng: &mut Pcg64Rng, n: usize, length: usize, mut visit: 
 
 pub(crate) fn critical_value(errors: &mut [f64], level: f64) -> f64 {
     let draws = errors.len();
-    let rank = (level * (draws + 1) as f64).ceil() as usize;
-    *errors
-        .select_nth_unstable_by(rank.min(draws) - 1, f64::total_cmp)
-        .1
+    let raw = level * (draws + 1) as f64;
+    let rounded = raw.round();
+    let ceiling = if raw > rounded && raw - rounded <= 16.0 * f64::EPSILON * rounded {
+        rounded
+    } else {
+        raw.ceil()
+    };
+    let rank = (ceiling as usize).clamp(1, draws);
+    *errors.select_nth_unstable_by(rank - 1, f64::total_cmp).1
 }
 
 pub(crate) fn check_bootstrap_resolution(
@@ -109,16 +114,12 @@ pub(crate) fn check_bootstrap_resolution(
     Ok(std_error)
 }
 
-pub(crate) fn bootstrap_std_error(
-    errors: &[f64],
-    resolution_scale: f64,
-    message: &str,
-) -> Result<f64> {
+fn bootstrap_std_error(errors: &[f64], resolution_scale: f64, message: &str) -> Result<f64> {
     let std_error = std_dev(errors)?.unwrap_or_default();
     check_bootstrap_resolution(std_error, resolution_scale, message)
 }
 
-pub(crate) fn paired_bootstrap_error(
+fn paired_bootstrap_error(
     first: f64,
     second: Option<f64>,
     estimate_a: f64,
@@ -131,7 +132,9 @@ pub(crate) fn paired_bootstrap_error(
         (None, None) => {
             let error = first - estimate_a;
             if !error.is_finite() {
-                return Err(Error::Internal("Bootstrap error is unrepresentable".into()));
+                return Err(Error::Computation(
+                    "Bootstrap error is unrepresentable".into(),
+                ));
             }
             Ok(error)
         }
@@ -163,18 +166,11 @@ pub(crate) fn confidence_bounds(
     include_upper: bool,
     message: &str,
 ) -> Result<(Option<f64>, Option<f64>)> {
-    let finite = |value: f64| {
-        if value.is_finite() {
-            Ok(value)
-        } else {
-            Err(Error::Internal(message.into()))
-        }
-    };
     let lower = include_lower
-        .then(|| finite(estimate - radius))
+        .then(|| crate::ensure_finite_computation(estimate - radius, message))
         .transpose()?;
     let upper = include_upper
-        .then(|| finite(estimate + radius))
+        .then(|| crate::ensure_finite_computation(estimate + radius, message))
         .transpose()?;
     Ok((lower, upper))
 }
@@ -249,7 +245,7 @@ pub fn metric_test(
     };
     let distance = (estimate - spec.null_value).abs();
     if !distance.is_finite() {
-        return Err(Error::Internal(
+        return Err(Error::Computation(
             "Metric difference is unrepresentable".into(),
         ));
     }
@@ -288,16 +284,10 @@ pub fn metric_test(
     let extreme = exceedance_count_with_ties(distance, &errors, tie_tolerance);
     // Invert the same finite-draw test. Selection needs no full sort.
     let radius = critical_value(&mut errors, spec.level);
-    let (lower, upper) = confidence_bounds(
-        estimate,
-        radius,
-        true,
-        true,
-        "Metric interval is unrepresentable",
-    )?;
-    let (Some(lower), Some(upper)) = (lower, upper) else {
-        return Err(Error::Internal("Metric interval is unrepresentable".into()));
-    };
+    let lower =
+        crate::ensure_finite_computation(estimate - radius, "Metric interval is unrepresentable")?;
+    let upper =
+        crate::ensure_finite_computation(estimate + radius, "Metric interval is unrepresentable")?;
     Ok(MetricTest {
         n_obs: n,
         estimate_a,
@@ -313,4 +303,28 @@ pub fn metric_test(
         seed: spec.seed,
         block_length: spec.block_length,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn critical_value_snaps_ulp_roundoff_above_exact_integer_ranks() {
+        let mut draws_99: Vec<f64> = (1..=99).rev().map(|i| i as f64).collect();
+        // 0.14 * 100 = 14.000000000000002 -> exact rank 14 (not 15).
+        assert_eq!(critical_value(&mut draws_99, 0.14), 14.0);
+        // 0.28 * 100 = 28.000000000000004 -> exact rank 28 (not 29).
+        assert_eq!(critical_value(&mut draws_99, 0.28), 28.0);
+        // Genuine fraction above 14 still rounds up to rank 15.
+        assert_eq!(critical_value(&mut draws_99, 0.140_000_000_001), 15.0);
+
+        let mut draws_4999: Vec<f64> = (1..=4999).rev().map(|i| i as f64).collect();
+        // 0.14 * 5000 = 700.0000000000001 -> exact rank 700 (not 701).
+        assert_eq!(critical_value(&mut draws_4999, 0.14), 700.0);
+
+        let mut draws_9: Vec<f64> = (1..=9).map(|i| i as f64).collect();
+        assert_eq!(critical_value(&mut draws_9, 0.75), 8.0);
+        assert_eq!(critical_value(&mut draws_9, 0.001), 1.0);
+    }
 }

@@ -158,8 +158,8 @@ pub fn did(y: &[f64], treated: &[bool], spec: &DidSpec) -> Result<DidFit> {
             });
         }
         let std_error = covariance[i][i].sqrt();
-        let lower = finite(value - critical * std_error)?;
-        let upper = finite(value + critical * std_error)?;
+        let lower = crate::ensure_finite_computation(value - critical * std_error, FINITE_ERROR)?;
+        let upper = crate::ensure_finite_computation(value + critical * std_error, FINITE_ERROR)?;
         Ok(DidEstimate {
             estimate: value,
             std_error: Some(std_error),
@@ -242,22 +242,14 @@ fn check_budget(rows: usize, dim: usize, units: usize) -> Result<()> {
     let bytes = 128 * rows as u128 + 640 * d + 8 * d * d;
     let products = units as u128 * d * (d + 1) / 2;
     if bytes > MAX_WORKSPACE_BYTES as u128 || products > crate::MAX_WORK as u128 {
-        return Err(Error::Internal(format!(
+        return Err(Error::Validation(format!(
             "DiD workspace or covariance work limit exceeded ({rows} rows, {dim} estimates, {units} units)"
         )));
     }
     Ok(())
 }
 
-fn finite(value: f64) -> Result<f64> {
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Internal(
-            "DiD contrast or uncertainty exceeded finite range".into(),
-        ))
-    }
-}
+const FINITE_ERROR: &str = "DiD contrast or uncertainty exceeded finite range";
 
 struct Panel<'a> {
     y: &'a [f64],
@@ -377,7 +369,7 @@ impl<'a> Panel<'a> {
         let start = unit * self.periods.len();
         let current = self.y[self.rows[start + date]];
         let baseline = self.y[self.rows[start + group - 1]];
-        finite(current - baseline)
+        crate::ensure_finite_computation(current - baseline, FINITE_ERROR)
     }
 
     fn contrasts(&self) -> Result<Vec<Contrast>> {
@@ -406,7 +398,10 @@ impl<'a> Panel<'a> {
                     units: members.len(),
                     treated_change,
                     control_change,
-                    effect: finite(treated_change - control_change)?,
+                    effect: crate::ensure_finite_computation(
+                        treated_change - control_change,
+                        FINITE_ERROR,
+                    )?,
                 });
             }
         }
@@ -452,7 +447,7 @@ impl<'a> Panel<'a> {
                     share * score[j] + shift
                 }))
                 .map_err(|_| {
-                    Error::Internal("DiD aggregate influence exceeded finite range".into())
+                    Error::Computation("DiD aggregate influence exceeded finite range".into())
                 })?;
             }
             for (i, &a) in score.iter().enumerate() {
@@ -469,13 +464,13 @@ impl<'a> Panel<'a> {
             let (previous, rest) = cov.split_at_mut(i);
             let row = &rest[0];
             if row[i] == 0.0 && saw_nonzero[i] {
-                return Err(Error::Internal(
+                return Err(Error::Computation(
                     "DiD variance contribution underflowed".into(),
                 ));
             }
-            finite(row[i])?;
+            crate::ensure_finite_computation(row[i], FINITE_ERROR)?;
             for (earlier, &value) in previous.iter_mut().zip(row) {
-                earlier[i] = finite(value)?;
+                earlier[i] = crate::ensure_finite_computation(value, FINITE_ERROR)?;
             }
         }
         Ok(cov)

@@ -314,6 +314,10 @@ def wald_test(fit: LinearFit, spec: WaldSpec) -> WaldTest:
 def rolling_linear(x: MatrixInput, y: SeriesInput, spec: RollingSpec) -> RollingFit:
     """Track regression exposures with pointwise HAC uncertainty over moving windows.
 
+    This fits one series without gaps. For a panel of series, or missing data,
+    use :func:`finstack_quant.features.rolling_regression`, which has no
+    standard errors.
+
     Parameters
     ----------
     x : MatrixInput
@@ -614,6 +618,8 @@ def signal_study_table(study: SignalStudy) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``study`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``study`` does not match the ``SignalStudy`` schema.
 
@@ -652,6 +658,8 @@ def fama_macbeth_table(fit: FamaMacBethFit) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``FamaMacBethFit`` schema.
 
@@ -688,6 +696,8 @@ def joint_metric_table(fit: JointMetricTest) -> ArrowTable:
 
     Raises
     ------
+    TypeError
+        If ``fit`` is not a dictionary or contains an unserializable value.
     ValueError
         If ``fit`` does not match the ``JointMetricTest`` schema.
 
