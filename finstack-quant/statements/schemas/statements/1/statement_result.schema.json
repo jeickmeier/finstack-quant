@@ -417,13 +417,13 @@
     },
     "CapitalStructureCashflows": {
       "additionalProperties": false,
-      "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n        commitment: None,\n        lc_outstanding: None,\n        undrawn_capacity: None,\n        revolver_draw: None,\n        distress_cash: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n    commitment: None,\n    lc_outstanding: None,\n    undrawn_capacity: None,\n    revolver_draw: None,\n    distress_cash: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```",
+      "description": "Aggregated cashflows from capital structure instruments by period.\n\nInstances of this type are produced by the evaluator and exposed to the DSL\nvia the `cs.*` namespace. It keeps both per-instrument details and totals so\nthat downstream consumers can drill down or report aggregates.\n\nMonetary fields are stored as [`Money`] to preserve currency identity. The\ncomponent accessor returns raw `f64` amounts in the instrument's native\ncurrency or the reporting currency for totals. Callers that need currency\nmetadata should inspect the underlying maps directly.\n\n# Example\n\n```rust\n# use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};\n# use finstack_quant_core::dates::PeriodId;\n# use finstack_quant_core::money::Money;\n# use finstack_quant_core::currency::Currency;\nlet mut cs = CapitalStructureCashflows::new();\nlet period = PeriodId::quarter(2025, 1).expect(\"valid period fixture\");\ncs.by_instrument\n    .entry(\"BOND-1\".into())\n    .or_default()\n    .insert(period, CashflowBreakdown {\n        interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n        interest_income_cash: None,\n        interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n        principal_payment: Money::from((100_000_i64, Currency::USD)),\n        fees: Money::from((0_i64, Currency::USD)),\n        debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n        accrued_interest: Money::from((5_000_i64, Currency::USD)),\n        opening_balance: None,\n        scheduled_principal: None,\n        mandatory_prepayment: None,\n        sweep_prepayment: None,\n        voluntary_prepayment: None,\n        prepayment_premium: None,\n        interest_arrears: None,\n        principal_pending: None,\n        principal_arrears: None,\n        principal_advance_reserve: None,\n        fee_rebates: None,\n        repayment_refunds: None,\n        funding_proceeds: None,\n        funding_principal: None,\n        scheduled_cash_interest_due: None,\n        scheduled_principal_due: None,\n        commitment: None,\n        lc_outstanding: None,\n        undrawn_capacity: None,\n        revolver_draw: None,\n        distress_cash: None,\n        oid_amortization: None,\n        oid_write_off: None,\n        unamortized_oid: None,\n    });\ncs.totals.insert(period, CashflowBreakdown {\n    interest_expense_cash: Money::from((10_000_i64, Currency::USD)),\n    interest_income_cash: None,\n    interest_expense_pik: Money::from((2_500_i64, Currency::USD)),\n    principal_payment: Money::from((100_000_i64, Currency::USD)),\n    fees: Money::from((0_i64, Currency::USD)),\n    debt_balance: Money::from((4_900_000_i64, Currency::USD)),\n    accrued_interest: Money::from((5_000_i64, Currency::USD)),\n    opening_balance: None,\n    scheduled_principal: None,\n    mandatory_prepayment: None,\n    sweep_prepayment: None,\n    voluntary_prepayment: None,\n    prepayment_premium: None,\n    interest_arrears: None,\n    principal_pending: None,\n    principal_arrears: None,\n    principal_advance_reserve: None,\n    fee_rebates: None,\n    repayment_refunds: None,\n    funding_proceeds: None,\n    funding_principal: None,\n    scheduled_cash_interest_due: None,\n    scheduled_principal_due: None,\n    commitment: None,\n    lc_outstanding: None,\n    undrawn_capacity: None,\n    revolver_draw: None,\n    distress_cash: None,\n    oid_amortization: None,\n    oid_write_off: None,\n    unamortized_oid: None,\n});\n\nassert_eq!(cs.get_component(\"interest_expense\", \"total\", &period).unwrap(), 12_500.0);\n```",
       "properties": {
         "available_cash": {
           "additionalProperties": {
             "$ref": "#/$defs/Money"
           },
-          "description": "Cash the waterfall had to allocate in each period: the value of\n`WaterfallSpec.available_cash_node`, floored at zero (a negative pool\nis reported as a `NegativeAvailableCashFloored` warning), in the\nwaterfall's currency.\n\nOnly populated for periods in which a waterfall ran; empty for models\nwithout a waterfall and for JSON written before this field existed.\nReconciles the period's uses:\n`fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.",
+          "description": "Cash the waterfall had to allocate in each period: the value of\n`WaterfallSpec.available_cash_node`, floored at zero (a negative pool\nis reported as a `NegativeAvailableCashFloored` warning), in the\nwaterfall's currency.\n\nOnly populated for periods in which a waterfall ran; empty for models\nwithout a waterfall and for JSON written before this field existed.\nReconciles the period's uses:\n`fees + cash interest + principal + prepayment premium + reserve funding +\nequity_distribution + retained_cash == available_cash`.",
           "type": "object"
         },
         "by_instrument": {
@@ -467,7 +467,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/Money"
           },
-          "description": "Residual cash distributed to equity per period: the cash left after\nfees, interest and principal when `Equity` is the waterfall's terminal\npriority, and zero when it is not.\n\nOnly populated for periods in which a waterfall ran. With the\nper-period allocations,\n`fees + cash interest + principal + equity + retained == available cash`\nexactly.",
+          "description": "Residual cash distributed to equity per period: the cash left after\nfees, interest and principal when `Equity` is the waterfall's terminal\npriority, and zero when it is not.\n\nOnly populated for periods in which a waterfall ran. With the\nper-period allocations,\n`fees + cash interest + principal + prepayment premium + reserve funding +\nequity + retained == available cash` exactly.",
           "type": "object"
         },
         "fx_conversions": {
@@ -488,6 +488,26 @@
             "type": "array"
           },
           "description": "What each configured prepayment requested, paid and left unpaid in\neach period, in the waterfall's priority order.\n\nOnly populated for periods in which a waterfall with a prepayment\npriority ran. An unpaid amount is not carried forward: a prepayment\nrequest is not a dated contractual obligation.",
+          "type": "object"
+        },
+        "pricing_changes": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/LoanPricingChange"
+            },
+            "type": "array"
+          },
+          "description": "Loan pricing changes decided at the close of each period: pricing-grid\ntiers, default interest and covenant rate increases. Each takes effect\non its own later date. Only periods with a change have an entry.",
+          "type": "object"
+        },
+        "refinancings": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/RefinancingOutcome"
+            },
+            "type": "array"
+          },
+          "description": "What became of each refinancing, in the period that contains its date.",
           "type": "object"
         },
         "reporting_currency": {
@@ -824,6 +844,28 @@
           ],
           "description": "Part of `principal_payment` paid at the waterfall's\n`MandatoryPrepayment` priority (`WaterfallSpec.mandatory_prepayment`).\nZero when no waterfall ran. Same sign, currency and absence rule as\n[`Self::scheduled_principal`]."
         },
+        "oid_amortization": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Original issue discount and upfront fees amortized in the period, a\nnon-cash financing cost apart from `interest_expense_cash` and\n`interest_expense_pik`. Term loans follow the effective-interest method;\na revolver spreads its upfront fee evenly over the commitment. Outside\nthe waterfall. `Some` on evaluator-produced breakdowns of a term loan or\nrevolver."
+        },
+        "oid_write_off": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unamortized discount and upfront fees written off in the period because\na term loan was prepaid or either facility ended early. Non-cash. A part\nprepayment writes off the share of principal it repaid. With\n`prepayment_premium` it is the loss on extinguishment. `Some` as for\n`oid_amortization`."
+        },
         "opening_balance": {
           "anyOf": [
             {
@@ -834,6 +876,17 @@
             }
           ],
           "description": "Outstanding debt balance at period start, before this period's draws,\nrepayments and PIK capitalization. Positive amount in the breakdown's\ncurrency. On `totals` it is the sum across instruments.\n\nAlways `Some` on breakdowns produced by the evaluator. `None` on\nhand-built breakdowns and on JSON written before this field existed."
+        },
+        "prepayment_premium": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Call premium paid in cash with the period's prepayments, above the\nprincipal they repaid. It is part of neither `principal_payment` nor\ninterest expense. Zero when no premium was owed, and negative when a\nrefinancing called the debt below par. Same currency and absence rule as\n[`Self::scheduled_principal`]."
         },
         "principal_advance_reserve": {
           "anyOf": [
@@ -937,6 +990,17 @@
             }
           ],
           "description": "Part of `principal_payment` paid by the excess-cash-flow sweep at the\nwaterfall's `Sweep` priority. Zero when no waterfall ran. Same sign,\ncurrency and absence rule as [`Self::scheduled_principal`]."
+        },
+        "unamortized_oid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Discount and upfront fees not yet amortized or written off at the period\nclose: the amount by which the carrying value of the debt is below\n`debt_balance`. `Some` as for `oid_amortization`."
         },
         "undrawn_capacity": {
           "anyOf": [
@@ -2974,6 +3038,60 @@
         }
       ]
     },
+    "LoanPricingChange": {
+      "additionalProperties": false,
+      "description": "Pricing one source sets on a facility from a date, until its next change.\n\nThe amounts of different sources add up.",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Commitment fee this source adds to a revolver's own, in basis points."
+        },
+        "effective_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First day of the new pricing."
+        },
+        "instrument_id": {
+          "description": "Capital-structure identifier of the facility.",
+          "type": "string"
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Margin this source adds to the loan's own, in basis points. Zero once the\nsource no longer applies."
+        },
+        "source": {
+          "$ref": "#/$defs/LoanPricingSource",
+          "description": "What moved the pricing."
+        }
+      },
+      "required": [
+        "instrument_id",
+        "source",
+        "effective_date",
+        "margin_delta_bp",
+        "commitment_fee_delta_bp"
+      ],
+      "type": "object"
+    },
+    "LoanPricingSource": {
+      "description": "What moved a facility's pricing.",
+      "oneOf": [
+        {
+          "const": "pricing_grid",
+          "description": "A [`PricingGridSpec`] tier.",
+          "type": "string"
+        },
+        {
+          "const": "default_interest",
+          "description": "Default interest under a [`DefaultRateSpec`].",
+          "type": "string"
+        },
+        {
+          "const": "covenant",
+          "description": "The `rate_increase` consequence of a covenant breach.",
+          "type": "string"
+        }
+      ]
+    },
     "Materiality": {
       "description": "Materiality context attached to a finding, describing its quantitative\nsignificance.",
       "properties": {
@@ -3324,13 +3442,24 @@
           "$ref": "#/$defs/PaymentPriority",
           "description": "The prepayment priority: mandatory prepayment, voluntary prepayment\nor sweep."
         },
+        "not_callable": {
+          "description": "Elected loans with principal outstanding that were skipped because their\ncall schedule has no provision in force on the payment date.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "paid": {
           "$ref": "#/$defs/Money",
-          "description": "Cash paid at par: the request limited by the cash the earlier\npriorities left and by the eligible principal net of reserves."
+          "description": "Principal repaid: the request limited by the eligible principal net of\nreserves and by the cash the earlier priorities left, which must also\npay `premium`."
+        },
+        "premium": {
+          "$ref": "#/$defs/Money",
+          "description": "Call premium paid in cash on top of `paid`, each loan's rounded to the\ncurrency's minor unit. Zero for a prepayment at par."
         },
         "requested": {
           "$ref": "#/$defs/Money",
-          "description": "Amount the priority requested: the mandatory or voluntary amount, or\nthe sweep fraction of positive excess cash flow."
+          "description": "Principal the priority requested: the mandatory or voluntary amount, or\nthe sweep fraction of positive excess cash flow."
         },
         "unpaid": {
           "$ref": "#/$defs/Money",
@@ -3341,10 +3470,118 @@
         "kind",
         "requested",
         "paid",
+        "premium",
         "unpaid",
         "carried"
       ],
       "type": "object"
+    },
+    "RefinancingOutcome": {
+      "additionalProperties": false,
+      "description": "What became of one refinancing on its date.\n\nThe amounts are zero unless the status says that the replacement was issued.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Refinancing date: the replacement's issue date."
+        },
+        "fees": {
+          "$ref": "#/$defs/Money",
+          "description": "Upfront fees of the replacement, paid from the proceeds."
+        },
+        "gate_value": {
+          "description": "Gate metric at the previous close, when there is a gate and a value.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "issued": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the replacement."
+        },
+        "new_money": {
+          "$ref": "#/$defs/Money",
+          "description": "Proceeds left for the company: the new money, and any part of a cent by\nwhich the issue was rounded up."
+        },
+        "premium": {
+          "$ref": "#/$defs/Money",
+          "description": "Call premium paid from the proceeds, negative for a call below par."
+        },
+        "principal_repaid": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal of the retired debt paid from the proceeds."
+        },
+        "proceeds": {
+          "$ref": "#/$defs/Money",
+          "description": "Cash raised, after the replacement's discount and before its upfront fees."
+        },
+        "replacement": {
+          "description": "Id of the replacement.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the retired debt.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/RefinancingStatus",
+          "description": "Whether it happened."
+        },
+        "uncovered": {
+          "$ref": "#/$defs/Money",
+          "description": "Principal due on the date that the proceeds did not cover. It stays an\nordinary claim on the company's cash."
+        }
+      },
+      "required": [
+        "retires",
+        "replacement",
+        "date",
+        "status",
+        "issued",
+        "proceeds",
+        "fees",
+        "principal_repaid",
+        "premium",
+        "uncovered",
+        "new_money"
+      ],
+      "type": "object"
+    },
+    "RefinancingStatus": {
+      "description": "Whether a refinancing happened, and why not.",
+      "oneOf": [
+        {
+          "const": "issued",
+          "description": "The replacement was issued.",
+          "type": "string"
+        },
+        {
+          "const": "gate_failed",
+          "description": "The gate metric was on the wrong side of its limit.",
+          "type": "string"
+        },
+        {
+          "const": "gate_unavailable",
+          "description": "The gate metric had no value at the previous close, or there was no\nprevious period.",
+          "type": "string"
+        },
+        {
+          "const": "maximum_too_small",
+          "description": "An early refinancing needed more than the replacement's maximum. At\nmaturity the maximum is issued instead and `uncovered` is the rest.",
+          "type": "string"
+        },
+        {
+          "const": "not_callable",
+          "description": "The retired debt could not be called on the date.",
+          "type": "string"
+        },
+        {
+          "const": "nothing_to_retire",
+          "description": "The retired debt had no principal left.",
+          "type": "string"
+        }
+      ]
     },
     "ResultCell": {
       "additionalProperties": false,

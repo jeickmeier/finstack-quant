@@ -296,6 +296,7 @@ pub fn waterfall_model(n_loans: usize, n_quarters: usize) -> FinancialModelSpec 
                 facilities: finstack_quant_statements::capital_structure::FacilitySelection::AllEligible,
                 payment_lag_days: None,
                 step_down: None,
+                price: None,
             }),
             priority_of_payments: vec![
                 PaymentPriority::Fees,

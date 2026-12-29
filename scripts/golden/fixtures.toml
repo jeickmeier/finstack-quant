@@ -275,6 +275,12 @@ files = [
     "finstack-quant/econ/tests/golden/volatility.json",
 ]
 
+[external_generator.entity_recovery]
+script = "finstack-quant/models/tests/fixtures/generate_entity_recovery_references.py"
+files = [
+    "finstack-quant/models/tests/fixtures/entity_recovery.json",
+]
+
 [external_generator.exotics_barrier_boundary_quantlib]
 script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
 files = [

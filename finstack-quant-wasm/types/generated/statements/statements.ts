@@ -358,6 +358,15 @@ export type PaymentPriority =
   | "sweep"
   | "equity";
 /**
+ * What moved a facility's pricing.
+ */
+export type LoanPricingSource = "pricing_grid" | "default_interest" | "covenant";
+/**
+ * Whether a refinancing happened, and why not.
+ */
+export type RefinancingStatus =
+  "issued" | "gate_failed" | "gate_unavailable" | "maximum_too_small" | "not_callable" | "nothing_to_retire";
+/**
  * The facilities a prepayment may repay.
  *
  * Eligibility is elected, never implied: either every eligible facility of
@@ -405,6 +414,24 @@ export type FinancialStatementInstrument =
       spec: _common.Swaption;
       type: "swaption";
     };
+/**
+ * Pricing when the metric of a [`PricingGridSpec`] has no value.
+ */
+export type MissingMetric = "error" | "highest_tier";
+/**
+ * Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.
+ */
+export type RefinancingLimit =
+  | {
+      at_most: number;
+    }
+  | {
+      at_least: number;
+    };
+/**
+ * What a prepayment costs the borrower.
+ */
+export type PrepaymentPrice = "at_par" | "call_schedule";
 /**
  * One elected deduction from, or credit to, the excess-cash-flow measure.
  */
@@ -1014,7 +1041,8 @@ export interface CapitalStructureCashflows {
    * Only populated for periods in which a waterfall ran; empty for models
    * without a waterfall and for JSON written before this field existed.
    * Reconciles the period's uses:
-   * `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+   * `fees + cash interest + principal + prepayment premium + reserve funding +
+   * equity_distribution + retained_cash == available_cash`.
    */
   available_cash?: {
     [k: string]: _common.Money;
@@ -1064,8 +1092,8 @@ export interface CapitalStructureCashflows {
    *
    * Only populated for periods in which a waterfall ran. With the
    * per-period allocations,
-   * `fees + cash interest + principal + equity + retained == available cash`
-   * exactly.
+   * `fees + cash interest + principal + prepayment premium + reserve funding +
+   * equity + retained == available cash` exactly.
    */
   equity_distribution?: {
     [k: string]: _common.Money;
@@ -1089,6 +1117,20 @@ export interface CapitalStructureCashflows {
    */
   prepayments?: {
     [k: string]: PrepaymentOutcome[];
+  };
+  /**
+   * Loan pricing changes decided at the close of each period: pricing-grid
+   * tiers, default interest and covenant rate increases. Each takes effect
+   * on its own later date. Only periods with a change have an entry.
+   */
+  pricing_changes?: {
+    [k: string]: LoanPricingChange[];
+  };
+  /**
+   * What became of each refinancing, in the period that contains its date.
+   */
+  refinancings?: {
+    [k: string]: RefinancingOutcome[];
   };
   /**
    * Reporting currency used for `totals` (if populated)
@@ -1266,6 +1308,23 @@ export interface CashflowBreakdown {
    */
   mandatory_prepayment?: _common.Money | null;
   /**
+   * Original issue discount and upfront fees amortized in the period, a
+   * non-cash financing cost apart from `interest_expense_cash` and
+   * `interest_expense_pik`. Term loans follow the effective-interest method;
+   * a revolver spreads its upfront fee evenly over the commitment. Outside
+   * the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
+   * revolver.
+   */
+  oid_amortization?: _common.Money | null;
+  /**
+   * Unamortized discount and upfront fees written off in the period because
+   * a term loan was prepaid or either facility ended early. Non-cash. A part
+   * prepayment writes off the share of principal it repaid. With
+   * `prepayment_premium` it is the loss on extinguishment. `Some` as for
+   * `oid_amortization`.
+   */
+  oid_write_off?: _common.Money | null;
+  /**
    * Outstanding debt balance at period start, before this period's draws,
    * repayments and PIK capitalization. Positive amount in the breakdown's
    * currency. On `totals` it is the sum across instruments.
@@ -1274,6 +1333,14 @@ export interface CashflowBreakdown {
    * hand-built breakdowns and on JSON written before this field existed.
    */
   opening_balance?: _common.Money | null;
+  /**
+   * Call premium paid in cash with the period's prepayments, above the
+   * principal they repaid. It is part of neither `principal_payment` nor
+   * interest expense. Zero when no premium was owed, and negative when a
+   * refinancing called the debt below par. Same currency and absence rule as
+   * [`Self::scheduled_principal`].
+   */
+  prepayment_premium?: _common.Money | null;
   /**
    * Face already paid for whose reduction takes effect after the period
    * close. It is still part of `debt_balance` and is reserved from further
@@ -1354,6 +1421,12 @@ export interface CashflowBreakdown {
    */
   sweep_prepayment?: _common.Money | null;
   /**
+   * Discount and upfront fees not yet amortized or written off at the period
+   * close: the amount by which the carrying value of the debt is below
+   * `debt_balance`. `Some` as for `oid_amortization`.
+   */
+  unamortized_oid?: _common.Money | null;
+  /**
    * Undrawn borrowing capacity at the period close:
    * `max(commitment - debt_balance - lc_outstanding, 0)`. `Some` on
    * evaluator-produced breakdowns of a revolving credit facility.
@@ -1409,12 +1482,23 @@ export interface PrepaymentOutcome {
    */
   kind: PaymentPriority;
   /**
-   * Cash paid at par: the request limited by the cash the earlier
-   * priorities left and by the eligible principal net of reserves.
+   * Elected loans with principal outstanding that were skipped because their
+   * call schedule has no provision in force on the payment date.
+   */
+  not_callable?: string[];
+  /**
+   * Principal repaid: the request limited by the eligible principal net of
+   * reserves and by the cash the earlier priorities left, which must also
+   * pay `premium`.
    */
   paid: _common.Money;
   /**
-   * Amount the priority requested: the mandatory or voluntary amount, or
+   * Call premium paid in cash on top of `paid`, each loan's rounded to the
+   * currency's minor unit. Zero for a prepayment at par.
+   */
+  premium: _common.Money;
+  /**
+   * Principal the priority requested: the mandatory or voluntary amount, or
    * the sweep fraction of positive excess cash flow.
    */
   requested: _common.Money;
@@ -1422,6 +1506,91 @@ export interface PrepaymentOutcome {
    * `requested - paid`.
    */
   unpaid: _common.Money;
+}
+/**
+ * Pricing one source sets on a facility from a date, until its next change.
+ *
+ * The amounts of different sources add up.
+ */
+export interface LoanPricingChange {
+  /**
+   * Commitment fee this source adds to a revolver's own, in basis points.
+   */
+  commitment_fee_delta_bp: _common.DecimalWire;
+  /**
+   * First day of the new pricing.
+   */
+  effective_date: _common.DateWire;
+  /**
+   * Capital-structure identifier of the facility.
+   */
+  instrument_id: string;
+  /**
+   * Margin this source adds to the loan's own, in basis points. Zero once the
+   * source no longer applies.
+   */
+  margin_delta_bp: _common.DecimalWire;
+  /**
+   * What moved the pricing.
+   */
+  source: LoanPricingSource;
+}
+/**
+ * What became of one refinancing on its date.
+ *
+ * The amounts are zero unless the status says that the replacement was issued.
+ */
+export interface RefinancingOutcome {
+  /**
+   * Refinancing date: the replacement's issue date.
+   */
+  date: _common.DateWire;
+  /**
+   * Upfront fees of the replacement, paid from the proceeds.
+   */
+  fees: _common.Money;
+  /**
+   * Gate metric at the previous close, when there is a gate and a value.
+   */
+  gate_value?: number | null;
+  /**
+   * Principal of the replacement.
+   */
+  issued: _common.Money;
+  /**
+   * Proceeds left for the company: the new money, and any part of a cent by
+   * which the issue was rounded up.
+   */
+  new_money: _common.Money;
+  /**
+   * Call premium paid from the proceeds, negative for a call below par.
+   */
+  premium: _common.Money;
+  /**
+   * Principal of the retired debt paid from the proceeds.
+   */
+  principal_repaid: _common.Money;
+  /**
+   * Cash raised, after the replacement's discount and before its upfront fees.
+   */
+  proceeds: _common.Money;
+  /**
+   * Id of the replacement.
+   */
+  replacement: string;
+  /**
+   * Id of the retired debt.
+   */
+  retires: string;
+  /**
+   * Whether it happened.
+   */
+  status: RefinancingStatus;
+  /**
+   * Principal due on the date that the proceeds did not cover. It stays an
+   * ordinary claim on the company's cash.
+   */
+  uncovered: _common.Money;
 }
 /**
  * Closed-loop maintenance covenant package attached to a [`CapitalStructureSpec`](crate::types::CapitalStructureSpec).
@@ -1478,6 +1647,10 @@ export interface CapitalStructureSpec {
    */
   debt_instruments?: DebtInstrumentSpec[];
   /**
+   * Optional extra margin while a facility is in default.
+   */
+  default_rate?: DefaultRateSpec | null;
+  /**
    * Optional FX conversion policy override.
    *
    * Required to consolidate instruments of more than one currency: there
@@ -1491,6 +1664,16 @@ export interface CapitalStructureSpec {
   meta?: {
     [k: string]: unknown;
   };
+  /**
+   * Margin grids that reprice loans on a metric of the borrower, read at each
+   * period close. A facility can be in one grid only.
+   */
+  pricing_grids?: PricingGridSpec[];
+  /**
+   * New debt that retires old debt on a date. The replacement is one of
+   * `debt_instruments` and is issued only if its refinancing goes ahead.
+   */
+  refinancings?: RefinancingSpec[];
   /**
    * Optional reporting currency override for capital structure totals
    */
@@ -1516,6 +1699,140 @@ export interface DebtInstrumentSpec {
   spec: FinancialStatementInstrument;
 }
 /**
+ * Extra margin while a facility is in default.
+ *
+ * A facility is in default at a period close when the waterfall leaves fees,
+ * interest or principal of its own due and unpaid, or, if elected, when an
+ * uncured covenant breach has the `default` consequence. The margin applies to
+ * the whole principal from the next day and ends the day after a close at which
+ * the default is cured. On a term loan each change waits for the next interest
+ * period. It adds to a pricing grid and to a covenant's rate increase.
+ */
+export interface DefaultRateSpec {
+  /**
+   * Term loans and deterministic revolvers that charge default interest.
+   */
+  facilities: FacilitySelection;
+  /**
+   * Extra margin in basis points, positive (`200` is 2%).
+   */
+  margin_step_bp: _common.DecimalWire;
+  /**
+   * Whether an uncured breach with the `default` consequence also charges it.
+   * Needs covenants that enforce their consequences on the facility.
+   */
+  on_covenant_default?: boolean;
+}
+/**
+ * Margin and commitment fee that follow a metric of the borrower, such as its
+ * leverage.
+ *
+ * The metric is read at each period close. The first tier with
+ * `metric <= max_threshold` applies, so a metric exactly on a threshold gets
+ * that threshold's tier. The new pricing starts with the first interest period
+ * that begins after the close and at least `delivery_days` after it, and holds
+ * until a later close selects another tier.
+ *
+ * A tier takes effect only on a date in the forecast. Interest of actual periods
+ * follows the loan's own terms.
+ */
+export interface PricingGridSpec {
+  /**
+   * Calendar days from the last day of the period until the borrower delivers its
+   * compliance certificate. The new tier cannot start earlier.
+   */
+  delivery_days?: number;
+  /**
+   * Term loans and deterministic revolvers the grid prices. A facility can be
+   * in one grid only.
+   */
+  facilities: FacilitySelection;
+  /**
+   * Node or formula, in the units of the thresholds (for example `4.2` for 4.2x
+   * leverage). It may read this period's `cs.*` amounts. A ratio written with
+   * `ratio(...)` has no value for a non-positive denominator; one written with
+   * `/` turns negative and selects the lowest tier.
+   */
+  metric: string;
+  /**
+   * What to do when the metric has no value at a close.
+   */
+  missing_metric?: MissingMetric;
+  /**
+   * Tiers in ascending order of `max_threshold`. The last tier has no
+   * threshold and takes every higher value.
+   *
+   * @minItems 1
+   */
+  tiers: [PricingTier, ...PricingTier[]];
+}
+/**
+ * One tier of a [`PricingGridSpec`].
+ */
+export interface PricingTier {
+  /**
+   * Change to a revolver's commitment fee on undrawn amounts, in basis points
+   * per annum. The resulting fee is floored at zero. Term loans ignore it.
+   */
+  commitment_fee_delta_bp?: _common.DecimalWire;
+  /**
+   * Change to the margin the loan states, in basis points (`-25` is 0.25% less).
+   * It is measured against the loan's own margin, not the previous tier.
+   */
+  margin_delta_bp: _common.DecimalWire;
+  /**
+   * Highest metric value of the tier, inclusive. `None` on the last tier only.
+   */
+  max_threshold?: number | null;
+}
+/**
+ * New debt that retires one old debt in full, if the borrower qualifies.
+ *
+ * The replacement is an ordinary debt instrument of the capital structure,
+ * written in full. Its issue date is the refinancing date and its principal is a
+ * maximum: the engine issues only what is needed, and nothing before that date or
+ * when the refinancing does not happen.
+ *
+ * On the retired debt's maturity the replacement pays the final principal. On an
+ * earlier date the retired debt ends there: its remaining principal, its call
+ * premium and the interest earned so far fall due. The replacement pays the
+ * principal and the premium, and the company pays the interest from its own cash.
+ */
+export interface RefinancingSpec {
+  /**
+   * Test the borrower must pass. Without one the refinancing always goes ahead.
+   */
+  gate?: RefinancingGate | null;
+  /**
+   * Cash to raise on top of the refinancing, in the replacement's currency. It
+   * joins the period's cash pool.
+   */
+  new_money?: _common.Money | null;
+  /**
+   * Id of the new debt: a bond, or a term loan funded in one draw. It is in the
+   * currency of the retired debt.
+   */
+  replacement: string;
+  /**
+   * Id of the debt to repay: a term loan, a bond or a deterministic revolver.
+   */
+  retires: string;
+}
+/**
+ * The test a borrower must pass to refinance.
+ */
+export interface RefinancingGate {
+  /**
+   * Limit in the units of `metric`.
+   */
+  limit: RefinancingLimit;
+  /**
+   * Node or formula read at the close of the period before the refinancing. It
+   * may read that period's `cs.*` amounts.
+   */
+  metric: string;
+}
+/**
  * Waterfall specification for dynamic cash flow allocation.
  *
  * Defines the priority of payments and sweep mechanics for capital structure.
@@ -1530,9 +1847,8 @@ export interface DebtInstrumentSpec {
  *   category is single-class pro-rata (today's behavior). When classes are
  *   set, each category walks unique ranks and allocates pro-rata inside a
  *   class before the next class sees remaining cash.
- * - **Prepayment penalties, call premiums, and original issue discount (OID)
- *   are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied
- *   at par with no penalty or premium, and no OID accretion is modeled.
+ * - **Original issue discount (OID) accretion is not modeled.** A prepayment
+ *   is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.
  */
 export interface WaterfallSpec {
   /**
@@ -1563,7 +1879,7 @@ export interface WaterfallSpec {
    */
   ecf_sweep?: EcfSweepSpec | null;
   /**
-   * The at-par mandatory prepayment: its amount and eligible facilities.
+   * The mandatory prepayment: its amount, eligible facilities and price.
    *
    * Supplied together with `MandatoryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
@@ -1615,7 +1931,7 @@ export interface WaterfallSpec {
    */
   revolver_liquidity?: RevolverLiquiditySpec | null;
   /**
-   * The at-par voluntary prepayment: its amount and eligible facilities.
+   * The voluntary prepayment: its amount, eligible facilities and price.
    *
    * Supplied together with `VoluntaryPrepayment` in
    * `priority_of_payments`: neither is valid without the other.
@@ -1642,6 +1958,12 @@ export interface DistributionGateSpec {
    * When `None`, trapped cash stays in `retained_cash`.
    */
   trap_sweep_facilities?: FacilitySelection | null;
+  /**
+   * What a loan repaid from blocked cash costs. The premium comes out of the
+   * blocked cash. Required when an elected term loan has a call schedule and
+   * invalid without `trap_sweep_facilities`.
+   */
+  trap_sweep_price?: PrepaymentPrice | null;
 }
 /**
  * Excess Cash Flow (ECF) sweep specification.
@@ -1654,8 +1976,9 @@ export interface DistributionGateSpec {
  * request = sweep_fraction × ECF   when ECF is positive, otherwise zero
  * ```
  *
- * The request is paid at par from the cash the earlier priorities left, up
- * to the eligible principal net of reserves. It is sized, paid and applied
+ * The request is principal, paid from the cash the earlier priorities left, up
+ * to the eligible principal net of reserves. `price` elects whether a call
+ * premium is paid on top. It is sized, paid and applied
  * to principal in the same reporting period.
  *
  * # References
@@ -1691,6 +2014,11 @@ export interface EcfSweepSpec {
    * amount is reported, not carried.
    */
   payment_lag_days?: number | null;
+  /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
   /**
    * Optional metric-driven step-down schedule (for example 50% sweep
    * stepping down to 25% at 4.0x leverage and 0% at 3.5x). When set, the
@@ -1768,20 +2096,25 @@ export interface EcfSweepTier {
   sweep_fraction: number;
 }
 /**
- * An at-par mandatory or voluntary prepayment.
+ * A mandatory or voluntary prepayment.
  */
 export interface PrepaymentSpec {
   /**
-   * Formula or node for the amount requested in the period, in the
+   * Formula or node for the principal requested in the period, in the
    * waterfall currency. It must be finite and non-negative: a negative
    * request is an error, not zero. It may not depend on a same-period
-   * `cs` component.
+   * `cs` component. A call premium is paid on top of it.
    */
   amount: string;
   /**
    * The facilities the prepayment may repay.
    */
   facilities: FacilitySelection;
+  /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
 }
 /**
  * A seniority class for intra-category waterfall allocation.
@@ -1887,6 +2220,11 @@ export interface StatementProceedsSweepSpec {
    */
   facilities: FacilitySelection;
   /**
+   * What a repaid loan costs. Required when an elected term loan has a call
+   * schedule; a loan without one, and a revolver, is repaid at par either way.
+   */
+  price?: PrepaymentPrice | null;
+  /**
    * Pre-waterfall node or formula yielding non-negative net proceeds for
    * the period in the waterfall currency (zero in periods with no event).
    */
@@ -1929,6 +2267,12 @@ export interface ReserveSpec {
    * trap is active. Defaults to `true`.
    */
   release_excess?: boolean;
+  /**
+   * What a loan repaid from trapped cash costs. The premium comes out of the
+   * trapped cash. Required when an elected term loan has a call schedule and
+   * invalid without `sweep_trapped_to`.
+   */
+  sweep_trapped_price?: PrepaymentPrice | null;
   /**
    * Optional facilities to sweep trapped cash into instead of retaining it
    * in the reserve balance.

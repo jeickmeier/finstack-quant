@@ -1684,6 +1684,17 @@
           },
           "type": "array"
         },
+        "default_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefaultRateSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional extra margin while a facility is in default."
+        },
         "fx_policy": {
           "anyOf": [
             {
@@ -1699,6 +1710,20 @@
           "additionalProperties": true,
           "description": "Additional metadata",
           "type": "object"
+        },
+        "pricing_grids": {
+          "description": "Margin grids that reprice loans on a metric of the borrower, read at each\nperiod close. A facility can be in one grid only.",
+          "items": {
+            "$ref": "#/$defs/PricingGridSpec"
+          },
+          "type": "array"
+        },
+        "refinancings": {
+          "description": "New debt that retires old debt on a date. The replacement is one of\n`debt_instruments` and is issued only if its refinancing goes ahead.",
+          "items": {
+            "$ref": "#/$defs/RefinancingSpec"
+          },
+          "type": "array"
         },
         "reporting_currency": {
           "anyOf": [
@@ -4911,6 +4936,30 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "DefaultRateSpec": {
+      "additionalProperties": false,
+      "description": "Extra margin while a facility is in default.\n\nA facility is in default at a period close when the waterfall leaves fees,\ninterest or principal of its own due and unpaid, or, if elected, when an\nuncured covenant breach has the `default` consequence. The margin applies to\nthe whole principal from the next day and ends the day after a close at which\nthe default is cured. On a term loan each change waits for the next interest\nperiod. It adds to a pricing grid and to a covenant's rate increase.",
+      "properties": {
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers that charge default interest."
+        },
+        "margin_step_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Extra margin in basis points, positive (`200` is 2%)."
+        },
+        "on_covenant_default": {
+          "default": false,
+          "description": "Whether an uncured breach with the `default` consequence also charges it.\nNeeds covenants that enforce their consequences on the facility.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "facilities",
+        "margin_step_bp"
+      ],
+      "type": "object"
+    },
     "DilutionEvent": {
       "additionalProperties": false,
       "description": "A dilutive event that triggers anti-dilution adjustment.",
@@ -4961,6 +5010,17 @@
             }
           ],
           "description": "Optional facilities to sweep trapped cash into when the gate is closed.\nWhen `None`, trapped cash stays in `retained_cash`."
+        },
+        "trap_sweep_price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a loan repaid from blocked cash costs. The premium comes out of the\nblocked cash. Required when an elected term loan has a call schedule and\ninvalid without `trap_sweep_facilities`."
         }
       },
       "required": [
@@ -5281,7 +5341,7 @@
     },
     "EcfSweepSpec": {
       "additionalProperties": false,
-      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_fraction × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is paid at par from the cash the earlier priorities left, up\nto the eligible principal net of reserves. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
+      "description": "Excess Cash Flow (ECF) sweep specification.\n\nThe agreement's formula is elected in full: a cash measure, each\ndeduction and each credit. Nothing is deducted automatically.\n\n```text\nECF     = cash_measure - Σ deductions + Σ credits\nrequest = sweep_fraction × ECF   when ECF is positive, otherwise zero\n```\n\nThe request is principal, paid from the cash the earlier priorities left, up\nto the eligible principal net of reserves. `price` elects whether a call\npremium is paid on top. It is sized, paid and applied\nto principal in the same reporting period.\n\n# References\n\n- Fixed-income and leverage context: `docs/REFERENCES.md#tuckman-serrat-fixed-income`",
       "properties": {
         "cash_measure": {
           "description": "Formula or node for the agreement's cash measure before deductions\n(for example `ebitda`), in the waterfall currency. Signed and finite.\nIt may not depend on a same-period `cs` component.",
@@ -5313,6 +5373,17 @@
             "integer",
             "null"
           ]
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
         },
         "step_down": {
           "anyOf": [
@@ -5425,7 +5496,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Voluntary prepayments actually paid by a `VoluntaryPrepayment` rung\nranking ahead of the sweep in this period (dollar-for-dollar credit).",
+          "description": "Principal actually repaid by a `VoluntaryPrepayment` rung ranking ahead\nof the sweep in this period (dollar-for-dollar credit). A call premium\npaid with it is not included.",
           "properties": {
             "type": {
               "const": "paid_voluntary_prepayment",
@@ -7833,6 +7904,21 @@
       },
       "type": "object"
     },
+    "MissingMetric": {
+      "description": "Pricing when the metric of a [`PricingGridSpec`] has no value.",
+      "oneOf": [
+        {
+          "const": "error",
+          "description": "The evaluation fails and names the grid and the period.",
+          "type": "string"
+        },
+        {
+          "const": "highest_tier",
+          "description": "The last tier applies, as agreements provide when a borrower delivers no\ncompliance certificate.",
+          "type": "string"
+        }
+      ]
+    },
     "ModelConfig": {
       "additionalProperties": false,
       "description": "Model selection and tree pricing parameters.",
@@ -9023,17 +9109,43 @@
         }
       ]
     },
+    "PrepaymentPrice": {
+      "description": "What a prepayment costs the borrower.",
+      "oneOf": [
+        {
+          "const": "at_par",
+          "description": "Principal is repaid at 100%, whatever the loan's call schedule says, and\nalso before its first call date. Agreements usually charge no premium on\na cash-flow or asset-sale sweep.",
+          "type": "string"
+        },
+        {
+          "const": "call_schedule",
+          "description": "Each loan is repaid at its own call schedule's price on the last day of\nthe period: the provision dated on or before that day. A loan with no\nprovision in force yet cannot be called and is skipped. A soft-call\npremium is owed only on a repricing, so these prepayments pay par under\na soft call.",
+          "type": "string"
+        }
+      ]
+    },
     "PrepaymentSpec": {
       "additionalProperties": false,
-      "description": "An at-par mandatory or voluntary prepayment.",
+      "description": "A mandatory or voluntary prepayment.",
       "properties": {
         "amount": {
-          "description": "Formula or node for the amount requested in the period, in the\nwaterfall currency. It must be finite and non-negative: a negative\nrequest is an error, not zero. It may not depend on a same-period\n`cs` component.",
+          "description": "Formula or node for the principal requested in the period, in the\nwaterfall currency. It must be finite and non-negative: a negative\nrequest is an error, not zero. It may not depend on a same-period\n`cs` component. A call premium is paid on top of it.",
           "type": "string"
         },
         "facilities": {
           "$ref": "#/$defs/FacilitySelection",
           "description": "The facilities the prepayment may repay."
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
         }
       },
       "required": [
@@ -9068,6 +9180,73 @@
         "threshold_pct",
         "observation_days",
         "required_days_above"
+      ],
+      "type": "object"
+    },
+    "PricingGridSpec": {
+      "additionalProperties": false,
+      "description": "Margin and commitment fee that follow a metric of the borrower, such as its\nleverage.\n\nThe metric is read at each period close. The first tier with\n`metric <= max_threshold` applies, so a metric exactly on a threshold gets\nthat threshold's tier. The new pricing starts with the first interest period\nthat begins after the close and at least `delivery_days` after it, and holds\nuntil a later close selects another tier.\n\nA tier takes effect only on a date in the forecast. Interest of actual periods\nfollows the loan's own terms.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    FacilitySelection, MissingMetric, PricingGridSpec, PricingTier,\n};\nuse rust_decimal::Decimal;\n\n// 50 bp less margin at 3.0x or below, nothing up to 4.0x, 50 bp more above.\nlet tier = |max_threshold, margin_bp: i64| PricingTier {\n    max_threshold,\n    margin_delta_bp: Decimal::from(margin_bp),\n    commitment_fee_delta_bp: Decimal::ZERO,\n};\nlet grid = PricingGridSpec {\n    facilities: FacilitySelection::AllEligible,\n    metric: \"leverage\".to_string(),\n    tiers: vec![tier(Some(3.0), -50), tier(Some(4.0), 0), tier(None, 50)],\n    delivery_days: 45,\n    missing_metric: MissingMetric::Error,\n};\ngrid.validate()?;\nassert_eq!(grid.tier(4.0).map(|tier| tier.margin_delta_bp), Some(Decimal::ZERO));\n# Ok::<(), finstack_quant_statements::Error>(())\n```",
+      "properties": {
+        "delivery_days": {
+          "default": 0,
+          "description": "Calendar days from the last day of the period until the borrower delivers its\ncompliance certificate. The new tier cannot start earlier.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "facilities": {
+          "$ref": "#/$defs/FacilitySelection",
+          "description": "Term loans and deterministic revolvers the grid prices. A facility can be\nin one grid only."
+        },
+        "metric": {
+          "description": "Node or formula, in the units of the thresholds (for example `4.2` for 4.2x\nleverage). It may read this period's `cs.*` amounts. A ratio written with\n`ratio(...)` has no value for a non-positive denominator; one written with\n`/` turns negative and selects the lowest tier.",
+          "type": "string"
+        },
+        "missing_metric": {
+          "$ref": "#/$defs/MissingMetric",
+          "default": "error",
+          "description": "What to do when the metric has no value at a close."
+        },
+        "tiers": {
+          "description": "Tiers in ascending order of `max_threshold`. The last tier has no\nthreshold and takes every higher value.",
+          "items": {
+            "$ref": "#/$defs/PricingTier"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "facilities",
+        "metric",
+        "tiers"
+      ],
+      "type": "object"
+    },
+    "PricingTier": {
+      "additionalProperties": false,
+      "description": "One tier of a [`PricingGridSpec`].",
+      "properties": {
+        "commitment_fee_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "default": "0",
+          "description": "Change to a revolver's commitment fee on undrawn amounts, in basis points\nper annum. The resulting fee is floored at zero. Term loans ignore it."
+        },
+        "margin_delta_bp": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Change to the margin the loan states, in basis points (`-25` is 0.25% less).\nIt is measured against the loan's own margin, not the previous tier."
+        },
+        "max_threshold": {
+          "description": "Highest metric value of the tier, inclusive. `None` on the last tier only.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "margin_delta_bp"
       ],
       "type": "object"
     },
@@ -9356,6 +9535,99 @@
         }
       ]
     },
+    "RefinancingGate": {
+      "additionalProperties": false,
+      "description": "The test a borrower must pass to refinance.",
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/RefinancingLimit",
+          "description": "Limit in the units of `metric`."
+        },
+        "metric": {
+          "description": "Node or formula read at the close of the period before the refinancing. It\nmay read that period's `cs.*` amounts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "metric",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "RefinancingLimit": {
+      "description": "Limit of a [`RefinancingGate`]. A metric exactly on the limit passes.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The metric must not exceed the limit, for example leverage.",
+          "properties": {
+            "at_most": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_most"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The metric must reach the limit, for example interest coverage.",
+          "properties": {
+            "at_least": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_least"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RefinancingSpec": {
+      "additionalProperties": false,
+      "description": "New debt that retires one old debt in full, if the borrower qualifies.\n\nThe replacement is an ordinary debt instrument of the capital structure,\nwritten in full. Its issue date is the refinancing date and its principal is a\nmaximum: the engine issues only what is needed, and nothing before that date or\nwhen the refinancing does not happen.\n\nOn the retired debt's maturity the replacement pays the final principal. On an\nearlier date the retired debt ends there: its remaining principal, its call\npremium and the interest earned so far fall due. The replacement pays the\nprincipal and the premium, and the company pays the interest from its own cash.\n\n# Examples\n\n```rust\nuse finstack_quant_statements::capital_structure::{\n    RefinancingGate, RefinancingLimit, RefinancingSpec,\n};\n\n// Refinance only if leverage closed the previous period at 5.0x or below.\nlet refinancing = RefinancingSpec {\n    retires: \"TERM-LOAN-B\".to_string(),\n    replacement: \"NEW-TERM-LOAN\".to_string(),\n    gate: Some(RefinancingGate {\n        metric: \"leverage\".to_string(),\n        limit: RefinancingLimit::AtMost(5.0),\n    }),\n    new_money: None,\n};\nrefinancing.validate()?;\n# Ok::<(), finstack_quant_statements::Error>(())\n```",
+      "properties": {
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefinancingGate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Test the borrower must pass. Without one the refinancing always goes ahead."
+        },
+        "new_money": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Cash to raise on top of the refinancing, in the replacement's currency. It\njoins the period's cash pool."
+        },
+        "replacement": {
+          "description": "Id of the new debt: a bond, or a term loan funded in one draw. It is in the\ncurrency of the retired debt.",
+          "type": "string"
+        },
+        "retires": {
+          "description": "Id of the debt to repay: a term loan, a bond or a deterministic revolver.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "retires",
+        "replacement"
+      ],
+      "type": "object"
+    },
     "ReserveSpec": {
       "additionalProperties": false,
       "description": "Multi-period waterfall reserve account (for example a DSRA or cash-trap account).",
@@ -9388,6 +9660,17 @@
           "default": true,
           "description": "Release balance above `target` back into waterfall cash when no cash\ntrap is active. Defaults to `true`.",
           "type": "boolean"
+        },
+        "sweep_trapped_price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a loan repaid from trapped cash costs. The premium comes out of the\ntrapped cash. Required when an elected term loan has a call schedule and\ninvalid without `sweep_trapped_to`."
         },
         "sweep_trapped_to": {
           "anyOf": [
@@ -10342,6 +10625,17 @@
         "facilities": {
           "$ref": "#/$defs/FacilitySelection",
           "description": "Eligible borrowing facilities that receive the mandatory prepayment."
+        },
+        "price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentPrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a repaid loan costs. Required when an elected term loan has a call\nschedule; a loan without one, and a revolver, is repaid at par either way."
         },
         "proceeds_expression": {
           "description": "Pre-waterfall node or formula yielding non-negative net proceeds for\nthe period in the waterfall currency (zero in periods with no event).",
@@ -11341,7 +11635,7 @@
     },
     "WaterfallSpec": {
       "additionalProperties": false,
-      "description": "Waterfall specification for dynamic cash flow allocation.\n\nDefines the priority of payments and sweep mechanics for capital structure.\n\nPayment priorities and optional sweep / PIK controls model common leveraged\nfinance behavior where scheduled debt service, excess cash flow sweeps, and\nequity leakage compete for the same cash pool.\n\n# Limitations\n\n- **Payment classes.** When `payment_classes` is empty, allocation within a\n  category is single-class pro-rata (today's behavior). When classes are\n  set, each category walks unique ranks and allocates pro-rata inside a\n  class before the next class sees remaining cash.\n- **Prepayment penalties, call premiums, and original issue discount (OID)\n  are unsupported.** Prepayments (sweep, mandatory, voluntary) are applied\n  at par with no penalty or premium, and no OID accretion is modeled.",
+      "description": "Waterfall specification for dynamic cash flow allocation.\n\nDefines the priority of payments and sweep mechanics for capital structure.\n\nPayment priorities and optional sweep / PIK controls model common leveraged\nfinance behavior where scheduled debt service, excess cash flow sweeps, and\nequity leakage compete for the same cash pool.\n\n# Limitations\n\n- **Payment classes.** When `payment_classes` is empty, allocation within a\n  category is single-class pro-rata (today's behavior). When classes are\n  set, each category walks unique ranks and allocates pro-rata inside a\n  class before the next class sees remaining cash.\n- **Original issue discount (OID) accretion is not modeled.** A prepayment\n  is made at par or at the loan's call price, as [`PrepaymentPrice`] elects.",
       "properties": {
         "available_cash_node": {
           "description": "Formula or node reference for the cash available to allocate.\n\nThis is the cash pool **before debt service**: cash before the fees,\ninterest, amortization and prepayments this waterfall allocates. Point\nit at a standalone cash or free-cash-flow node (`cash`,\n`cash_available`, `free_cash_flow`). It may not depend on any\nsame-period `cs` component, directly or through the formulas and masks\nof the nodes it names: every such component is an output of this\nwaterfall. A prior period read with `lag(...)` is allowed.\n\nA negative pool is a funding shortfall: it is reported and nothing is\nallocated. The cash left after the payment stack is an equity\ndistribution when `Equity` is the terminal priority and retained cash\nwhen `Equity` is absent.",
@@ -11378,7 +11672,7 @@
               "type": "null"
             }
           ],
-          "description": "The at-par mandatory prepayment: its amount and eligible facilities.\n\nSupplied together with `MandatoryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
+          "description": "The mandatory prepayment: its amount, eligible facilities and price.\n\nSupplied together with `MandatoryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
         },
         "minimum_cash_node": {
           "description": "Optional minimum cash reserve held before prepayments, sweeps, and\nequity distributions: a node ID or inline formula in the waterfall\ncurrency. Must be finite and non-negative and may not depend on a\nsame-period `cs` component.",
@@ -11452,7 +11746,7 @@
               "type": "null"
             }
           ],
-          "description": "The at-par voluntary prepayment: its amount and eligible facilities.\n\nSupplied together with `VoluntaryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
+          "description": "The voluntary prepayment: its amount, eligible facilities and price.\n\nSupplied together with `VoluntaryPrepayment` in\n`priority_of_payments`: neither is valid without the other."
         }
       },
       "required": [

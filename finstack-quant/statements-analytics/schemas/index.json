@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
-      "bytes": 89718,
+      "bytes": 91222,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corporate_analysis.schema.json",
       "summary": "Unified analysis result combining statement, equity, and credit perspectives.",
@@ -146,7 +146,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
-      "bytes": 43186,
+      "bytes": 51902,
       "kind": "output",
       "path": "schemas/statements_analytics/1/credit_downside.schema.json",
       "summary": "Funding gaps, leverage boundaries, physical losses and priority recoveries by scenario.",

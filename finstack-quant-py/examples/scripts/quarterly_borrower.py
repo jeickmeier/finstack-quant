@@ -47,7 +47,9 @@ class Archive:
         macro = {"releases": self.macro, "entity": "macro", "names": MACRO_NAMES}
         filed = {"releases": self.issuer, "entity": ISSUER, "names": ["fcf"]}
         plans = {"releases": self.fx["guidance"], "entity": ISSUER, "names": [f"fcf_{p}" for p in PROVIDERS]}
-        macro, filed, plans = (econ.releases_as_of({**spec, "last": last, "cutoff": cutoff}) for spec in (macro, filed, plans))
+        macro, filed, plans = (
+            econ.releases_as_of({**spec, "last": last, "cutoff": cutoff}) for spec in (macro, filed, plans)
+        )
         return {
             "macro": [(r["period"], r["values"]) for r in macro if None not in r["values"]],
             "filed": [(r["period"], r["values"][0]) for r in filed],
@@ -92,7 +94,9 @@ def fit_borrower(archive, day, history):
     """Fit Juniper's cash-flow equation on the quarters visible at the cutoff."""
     filed = archive.snapshot(day["cutoff"])["filed"]
     known = dict(filed)
-    fit = econ.ardl([row for _, row in history], [known.get(p) for p, _ in history], [p for p, _ in history], archive.dynamics)
+    fit = econ.ardl(
+        [row for _, row in history], [known.get(p) for p, _ in history], [p for p, _ in history], archive.dynamics
+    )
     return fit, filed
 
 
@@ -173,7 +177,9 @@ def _combine(archive, day, item, combination, forecasts, issued):
     comparable = [
         s
         for s in forecasts
-        if s["decision"] < day["decision"] and s["slot"] == item["slot"] and s["period"] - s["origin"] == item["period"] - item["origin"]
+        if s["decision"] < day["decision"]
+        and s["slot"] == item["slot"]
+        and s["period"] - s["origin"] == item["period"] - item["origin"]
     ]
     result = econ.combine_forecasts({
         "combination": combination,
@@ -242,7 +248,10 @@ def replay(archive, decisions, simulation, schedule=(), forecasts=()):
             attempts["seasonal"] = _year_ago(filed, seen["filing_ids"], period - 4)
             for model, path in paths.items():
                 attempts[model] = {**path.get(period, path), **base}
-            attempts["quantile"] = {**_attempt(lambda day=day, horizon=horizon: _quantile(archive, day, horizon)), **base}
+            attempts["quantile"] = {
+                **_attempt(lambda day=day, horizon=horizon: _quantile(archive, day, horizon)),
+                **base,
+            }
 
             schedule.append(item)
             for model in archive.fx["models"]:
@@ -273,7 +282,8 @@ def score(archive, schedule, forecasts, models, policy="latest"):
 def _explain(archive, study, forecasts):
     """Explain the guidance change and both misses for Q4 2025."""
     september, october = (
-        {f["model"]: f["value"] for f in forecasts if f["schedule_id"] == key} for key in ("2025-09-30-h1", "2025-10-03-h0")
+        {f["model"]: f["value"] for f in forecasts if f["schedule_id"] == key}
+        for key in ("2025-09-30-h1", "2025-10-03-h0")
     )
     first, latest = sorted((r for r in archive.issuer if r["period"] == Q4), key=lambda r: r["available"])
     outcome = {

@@ -102,6 +102,12 @@ impl<'a> IndexSource<'a> {
                 spec.forward_curve_id
             ),
         })?;
+        // An early end cuts the accrual, not the deposit the index was fixed for.
+        let contractual = grid.cut.and_then(|cut| {
+            reset_components(terms, cut.period)
+                .find(|full| full.accrual_start == reset.accrual_start)
+        });
+        let reset = contractual.as_ref().unwrap_or(reset);
         let (start, end) = (reset.accrual_start, reset.accrual_end);
         project_term_rate(
             spec,

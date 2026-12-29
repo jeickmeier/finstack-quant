@@ -304,27 +304,52 @@
       }
     ]
   },
-  "recovery_waterfall": {
-    "source": "USD 120 estate includes 45 secured collateral. Remaining 75 pays 60 senior deficiency and 15 unsecured, junior receives zero.",
+  "entity_recovery": {
+    "source": "By hand. The plant nets 40. OpCo has 55 after costs for a 60 deficiency and the 40 loan: 33 and 22. HoldCo then has 32, shared equally by the guarantee capped at 50 and the notes of 50: 16 each.",
     "abs_tol": 1e-12,
     "expected": {
-      "allocations": [
+      "distributable_value": {
+        "amount": "110",
+        "currency": "USD"
+      },
+      "total_recovered": {
+        "amount": "105",
+        "currency": "USD"
+      },
+      "outside_equity": {
+        "amount": "0",
+        "currency": "USD"
+      },
+      "claims": [
         {
-          "total_claim": 105,
-          "collateral_recovery": 45,
-          "general_recovery": 60,
-          "total_recovery": 105,
-          "recovery_rate": 1
+          "recovered": {
+            "amount": "89",
+            "currency": "USD"
+          },
+          "shortfall": {
+            "amount": "11",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.89
         },
         {
-          "total_claim": 80,
-          "total_recovery": 15,
-          "recovery_rate": 0.1875
-        },
+          "recovered": {
+            "amount": "16",
+            "currency": "USD"
+          },
+          "shortfall": {
+            "amount": "34",
+            "currency": "USD"
+          },
+          "recovery_rate": 0.32
+        }
+      ],
+      "intercompany": [
         {
-          "total_claim": 51,
-          "total_recovery": 0,
-          "recovery_rate": 0
+          "recovered": {
+            "amount": "22",
+            "currency": "USD"
+          }
         }
       ]
     }

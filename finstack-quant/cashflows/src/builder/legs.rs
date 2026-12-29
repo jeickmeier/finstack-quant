@@ -1,6 +1,8 @@
 //! Compiled legs: the accrual grid every leg shares, and the terms each kind adds.
 
-use super::date_generation::{CompiledPeriod, icma_coupon_period, icma_sliced_year_fraction};
+use super::date_generation::{
+    CompiledPeriod, build_schedule_period, icma_coupon_period, icma_sliced_year_fraction,
+};
 use super::index_conventions::TermResetRule;
 use super::periods::{SchedulePeriod, contractual_accrual, schedule_cashflow_accrual};
 use super::rate_helpers::FloatingRateParams;
@@ -23,9 +25,49 @@ pub(crate) struct AccrualGrid {
     pub(crate) periods: Vec<CompiledPeriod>,
     /// Adjusted accrual end of the instrument maturity period, if this leg has it.
     pub(crate) terminal_accrual_end: Option<Date>,
+    /// Full term of the last period when an early end cut it short.
+    pub(super) cut: Option<CutPeriod>,
+}
+
+/// The contractual form of a period that an early end cut short.
+#[derive(Clone, Copy)]
+pub(super) struct CutPeriod {
+    pub(super) period: SchedulePeriod,
+    /// Contractual [`AccrualGrid::terminal_accrual_end`].
+    terminal_accrual_end: Option<Date>,
 }
 
 impl AccrualGrid {
+    /// Stop the grid on `end`. The dates before it stay where the full term puts them.
+    pub(super) fn end_early(&mut self, end: Date) -> Result<()> {
+        let started = self
+            .periods
+            .partition_point(|entry| entry.period.unadjusted_start < end);
+        self.periods.truncate(started);
+        let terminal_accrual_end = self.terminal_accrual_end.take();
+        if let Some(last) = self.periods.last_mut() {
+            if last.period.unadjusted_end > end {
+                self.cut = Some(CutPeriod {
+                    period: last.period,
+                    terminal_accrual_end,
+                });
+                last.period = build_schedule_period(
+                    last.period.unadjusted_start,
+                    end,
+                    self.schedule.business_day_convention,
+                    self.schedule.payment_lag_days,
+                    self.calendar,
+                    self.schedule.adjust_accrual_dates,
+                )?;
+                last.is_stub = true;
+            }
+            if last.period.unadjusted_end == end {
+                self.terminal_accrual_end = Some(last.period.accrual_end);
+            }
+        }
+        Ok(())
+    }
+
     /// Day-count inputs for the part of `period` that ends on `end`.
     fn context(&self, period: &SchedulePeriod, end: Date) -> Result<DayCountContext<'static>> {
         let schedule = &self.schedule;
@@ -48,7 +90,12 @@ impl AccrualGrid {
             frequency: Some(schedule.frequency),
             bus_basis: None,
             coupon_period: Some(coupon_period),
-            end_is_termination_date: Some(self.terminal_accrual_end == Some(end)),
+            end_is_termination_date: Some(
+                self.terminal_accrual_end == Some(end)
+                    || self
+                        .cut
+                        .is_some_and(|cut| cut.terminal_accrual_end == Some(end)),
+            ),
         })
     }
 

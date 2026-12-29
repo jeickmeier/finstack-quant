@@ -557,13 +557,22 @@ canonical evaluator.
 
 The default waterfall pays fees, interest, scheduled principal, and equity in
 that order. Each prepayment requires an explicit payment priority and its
-matching sizing rule. A waterfall with any prepayment priority supports
-capital structures composed solely of term loans and revolvers.
+matching sizing rule. Only term loans and revolvers can be prepaid.
 
 Each prepayment elects its facilities: `mandatory_prepayment` and
-`voluntary_prepayment` are `{amount, facilities}`, and `facilities` is
-`"all_eligible"` or `{"named": [...]}`. A named facility must exist, and a term
-loan with a call schedule cannot be elected, because prepayments are at par.
+`voluntary_prepayment` are `{amount, facilities, price}`, and `facilities` is
+`"all_eligible"` or `{"named": [...]}`. A named facility must exist.
+
+`price` is what a repaid loan costs, and is required when an elected term loan
+has a call schedule. `"at_par"` repays principal at 100. `"call_schedule"` pays
+the loan's own call price or make-whole on the last day of the period, skips a
+loan that cannot be called yet and lists it as `not_callable`; an ordinary
+prepayment under a soft call is at par. Requested amounts are principal. The
+premium is paid on top, limits the principal when cash is short, and is reported
+as `cs.prepayment_premium` and on each prepayment's outcome, outside principal
+and interest expense. The ECF and proceeds sweeps take `price` too, and the
+sweeps of trapped cash take `trap_sweep_price` and `sweep_trapped_price`.
+
 The ECF sweep is authored term by term: `ECF = cash_measure - deductions +
 credits`, where each term is a formula in the waterfall currency or the cash
 interest, fees or scheduled principal that earlier priorities actually paid.
@@ -579,8 +588,9 @@ full when the cash covers them; otherwise each pro-rata quota is floored to the
 currency's minor unit and the cents left over go to the largest fractional
 remainders, ties by instrument id. Every unpaid amount is carried, however
 small, a negative fee or interest claim is rejected, and the period reconciles
-exactly: fees, cash interest, principal, the equity distribution and retained
-cash sum to the available cash. The residual is an equity distribution when
+exactly: fees, cash interest, principal, prepayment premium, reserve funding,
+the equity distribution and retained cash sum to the available cash plus
+revolver draws and reserve releases. The residual is an equity distribution when
 `Equity` is the terminal priority and `retained_cash` when it is absent. A
 negative pool is a funding shortfall and allocates nothing, and the waterfall
 runs in a debt-free period too.
@@ -606,8 +616,27 @@ terms: the elected share is zero cash and capitalizes once on the coupon date.
 Overdue cash interest and fees stay cash claims and are never capitalized.
 Actual periods are not exercised.
 
-Known limits (also stated in the module rustdoc): prepayment penalties, call
-premiums, and OID accretion are not modeled.
+Original issue discount and upfront fees on term loans and revolvers are
+amortized outside interest and principal. `cs.oid_amortization` is the period's
+charge, `cs.oid_write_off` what a prepayment or early end writes off, and
+`cs.unamortized_oid` the balance left. All three are non-cash and are not in
+`cs.interest_expense`. A term loan amortizes at its effective rate and a revolver
+evenly to maturity. Other instruments do not record these components, and a
+revolver's upfront fee is not in `cs.fees`.
+
+`pricing_grids` moves a loan's margin, and a revolver's commitment fee, with a
+metric such as leverage. The metric is read at each period close, and the tier
+applies from the first interest period that starts after the compliance
+certificate is due. `default_rate` adds a margin while a facility has unpaid
+amounts due or, if elected, while a covenant default is uncured. Grids, default
+interest and covenant rate increases add up, and `pricing_changes` lists each
+change. Actual periods keep the loan's own terms.
+
+`refinancings` retires one debt with the proceeds of another. The new debt is
+added like any other; its issue date is the refinancing date and its principal
+a maximum. The engine issues only what the old principal, a call premium, the
+new debt's own fees and any new money need. An optional gate reads a metric at
+the previous close; when it fails, the old debt falls due and shows as arrears.
 
 ## Checks
 

@@ -333,6 +333,30 @@ impl RevolvingCredit {
         )
     }
 
+    /// Amortization of the upfront fee: evenly by days over the commitment, from
+    /// `issue_date` to `maturity`, whatever is drawn.
+    ///
+    /// The fee buys the commitment, so repaying a drawing does not retire it.
+    /// `oid_eir.include_fees = false` leaves it out and nothing amortizes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the upfront fee amount is not representable.
+    pub fn oid_schedule(&self) -> finstack_quant_core::Result<crate::loan_quotes::OidSchedule> {
+        let include_fees = self.oid_eir.clone().unwrap_or_default().include_fees;
+        let fee = self.upfront_fee_amount()?;
+        let mut paid = std::collections::BTreeMap::new();
+        if include_fees && fee.amount() > 0.0 {
+            paid.insert(self.issue_date, fee.amount());
+        }
+        Ok(crate::loan_quotes::OidSchedule::ratable(
+            &paid,
+            self.issue_date,
+            self.maturity,
+            fee.currency(),
+        ))
+    }
+
     /// Scheduled fixed fees dated after `as_of`, as `(date, amount)`.
     ///
     /// # Arguments
@@ -628,7 +652,7 @@ impl RevolvingCredit {
     ///   this date and the commitment date, and cashflows paid on or before
     ///   it are excluded.
     /// * `adjustments` - Off-schedule principal postings, dynamic margin
-    ///   steps, draw-stop date, and accelerated maturity date. `elections`
+    ///   steps, fee steps, draw-stop date, and accelerated maturity date. `elections`
     ///   must be empty because revolvers do not carry PIK toggle terms.
     ///
     /// # Errors
@@ -651,7 +675,27 @@ impl RevolvingCredit {
                 self.id
             )));
         }
-        let path_schedule = CashflowEngine::deterministic(self, market, as_of, adjustments)?;
+        let mut stepped = std::borrow::Cow::Borrowed(self);
+        if !adjustments.fee_steps.is_empty() {
+            stepped
+                .to_mut()
+                .fees
+                .steps
+                .extend_from_slice(adjustments.fee_steps);
+        }
+        let path_schedule = CashflowEngine::deterministic(&stepped, market, as_of, adjustments)?;
         Ok(path_schedule.schedule)
+    }
+
+    /// Unadjusted start date of each interest period, in order.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the payment schedule's construction error.
+    pub fn coupon_period_starts(
+        &self,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_core::dates::Date>> {
+        let periods = crate::revolving_credit::schedule_projection::build_payment_periods(self)?;
+        Ok(periods.iter().map(|period| period.accrual_start).collect())
     }
 }

@@ -94,8 +94,8 @@ pub use overnight::{
 };
 pub use overnight_fixings::{OvernightFixing, OvernightFixings};
 pub use periods::{
-    BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
-    contractual_accrual, period_accrual, schedule_cashflow_accrual,
+    BuildPeriodsParams, SchedulePeriod, build_periods, build_periods_until, build_single_period,
+    compute_reset_date, contractual_accrual, period_accrual, schedule_cashflow_accrual,
 };
 pub use pipeline::CompiledCashFlowPlan;
 pub use rate_helpers::{

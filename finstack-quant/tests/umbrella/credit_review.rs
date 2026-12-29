@@ -174,7 +174,7 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
         80_000.,
     );
     let recovery = paths.severe.recovery.as_ref().ok_or("missing recovery")?;
-    close(recovery.total_distributed, 7_200_000.);
+    close(recovery.total_recovered.amount(), 7_200_000.);
 
     let choice = credit_allocation(&mandate)?;
     assert_eq!(choice.action, CreditAction::Buy);
@@ -331,9 +331,9 @@ fn repriced_loan_sets_the_ticket() -> Result<(), Box<dyn std::error::Error>> {
     );
     let recovery = paths.severe.recovery.as_ref().ok_or("missing recovery")?;
     let unpaid: Vec<_> = recovery
-        .allocations
+        .claims
         .iter()
-        .map(|claim| claim.deficiency)
+        .map(|claim| claim.shortfall.amount())
         .collect();
     assert_eq!(unpaid.len(), 2);
     close(unpaid[0], 800_000.);

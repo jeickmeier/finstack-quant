@@ -8,7 +8,12 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.statements import CapitalStructureCovenantsSpec
+from finstack_quant._wire.statements import (
+    CapitalStructureCovenantsSpec,
+    DefaultRateSpec,
+    PricingGridSpec,
+    RefinancingSpec,
+)
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import PeriodPlan
@@ -815,6 +820,109 @@ class ModelBuilder:
         ValueError
             If ``covenants_spec`` is malformed or the builder has already been
             consumed.
+
+        """
+        ...
+
+    def pricing_grid(self, grid: PricingGridSpec) -> ModelBuilder:
+        """
+        Add a margin grid that follows a metric of the borrower, such as leverage.
+
+        The metric is read at each period close. The first tier whose
+        ``max_threshold`` it does not exceed applies from the first interest
+        period that starts after the close and at least ``delivery_days`` after it. Call the
+        method once per grid; no waterfall is needed. Actual periods keep the
+        loan's own terms.
+
+        Parameters
+        ----------
+        grid : PricingGridSpec
+            Mapping with ``facilities`` (``"all_eligible"`` or
+            ``{"named": [ids]}``), ``metric`` (node or formula) and ``tiers`` in
+            ascending order. Each tier has ``margin_delta_bp`` and optionally
+            ``commitment_fee_delta_bp``, in basis points over the loan's own
+            terms, and all but the last have ``max_threshold``. Optional
+            ``delivery_days`` defaults to ``0`` and ``missing_metric`` to
+            ``"error"``; ``"highest_tier"`` charges the last tier when the metric
+            has no value.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``grid`` is malformed or the builder has already been consumed.
+            Thresholds, facilities and the metric are checked by :meth:`build`.
+
+        """
+        ...
+
+    def default_rate(self, default_rate: DefaultRateSpec) -> ModelBuilder:
+        """
+        Charge default interest on facilities that are in default.
+
+        A facility is in default at a period close when the waterfall leaves
+        its fees, interest or principal due and unpaid. The extra margin runs
+        from the next day until a close at which the default is cured; on a term
+        loan each change waits for the next interest period. It adds to a
+        pricing grid and to a covenant's rate increase.
+
+        Parameters
+        ----------
+        default_rate : DefaultRateSpec
+            Mapping with ``facilities`` (``"all_eligible"`` or
+            ``{"named": [ids]}``), ``margin_step_bp`` (positive basis points, for
+            example ``"200"``) and optional ``on_covenant_default``, which also
+            charges it while a breach with the ``default`` consequence is
+            uncured. It replaces an earlier one.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``default_rate`` is malformed or the builder has already been
+            consumed. Facilities and covenants are checked by :meth:`build`.
+
+        """
+        ...
+
+    def refinancing(self, refinancing: RefinancingSpec) -> ModelBuilder:
+        """
+        Retire one debt instrument with the proceeds of another.
+
+        Add the new debt with :meth:`add_debt` first. Its issue date is the
+        refinancing date and its principal is a maximum: the engine issues what
+        the old principal, a call premium, the new debt's discount and fees, and
+        any new money need. If the refinancing does not happen, the new debt is
+        never issued. Call the method once per refinancing.
+
+        Parameters
+        ----------
+        refinancing : RefinancingSpec
+            Mapping with the instrument ids ``retires`` and ``replacement``.
+            Optional ``gate`` has a ``metric`` (node or formula) read at the
+            close of the period before, and a ``limit``: ``{"at_most": 5.0}`` or
+            ``{"at_least": 2.0}``. Optional ``new_money`` is a money mapping in
+            the currency of the debt.
+
+        Returns
+        -------
+        ModelBuilder
+            This builder, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``refinancing`` is malformed or the builder has already been
+            consumed. The instruments, dates and gate metric are checked by
+            :meth:`build`.
 
         """
         ...

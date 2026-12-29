@@ -3,7 +3,7 @@ import { lgd } from './credit/lgd.js';
 import { liabilityManagement } from './credit/liabilityManagement.js';
 import { migration } from './credit/migration.js';
 import { pd } from './credit/pd.js';
-import { recoveryWaterfall } from './credit/recoveryWaterfall.js';
+import { entityRecovery } from './credit/entityRecovery.js';
 import { scoring } from './credit/scoring.js';
 
 /**
@@ -31,11 +31,11 @@ export const credit = {
   RatingFactorTable: wasm.RatingFactorTable,
   mertonReport: wasm.mertonReport,
   // Submodules (Rust `credit::{lgd, liability_management, migration, pd,
-  // recovery_waterfall, scoring}`)
+  // entity_recovery, scoring}`)
   lgd,
   liabilityManagement,
   migration,
   pd,
-  recoveryWaterfall,
+  entityRecovery,
   scoring,
 };

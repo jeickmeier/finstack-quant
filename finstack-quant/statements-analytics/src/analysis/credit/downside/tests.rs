@@ -67,10 +67,13 @@ fn inclusive_limit_and_cash_waterfall_do_not_double_count_the_gap() {
     assert_eq!(severe.maturity_gap, 25.0);
     assert_eq!(severe.cash_shortfall, 30.0);
     assert_eq!(severe.ebitda_headroom, Some(-1.0));
-    assert_eq!(result.severe.recovery.unwrap().total_distributed, 0.0);
+    assert_eq!(
+        result.severe.recovery.unwrap().total_recovered.amount(),
+        0.0
+    );
     let base = result.base.recovery.unwrap();
-    assert_eq!(base.total_distributed, 90.0);
-    assert_eq!(base.undistributed_estate, 90.0);
+    assert_eq!(base.total_recovered.amount(), 90.0);
+    assert_eq!(base.outside_equity.amount(), 90.0);
 }
 
 #[test]
@@ -203,15 +206,15 @@ fn two_ranks_share_a_single_default_and_equal_rank_shares_proceeds() {
     assert_eq!(result.ead, 130.0);
     assert!((result.downside.expected_loss.unwrap() - 1.12).abs() < 1e-12);
     let distribution = result.downside.recovery.unwrap();
-    assert_eq!(distribution.total_distributed, 100.0);
-    assert_eq!(distribution.allocations[0].id, "R1");
-    assert_eq!(distribution.allocations[0].total_recovery, 90.0);
-    assert_eq!(distribution.allocations[1].total_recovery, 10.0);
+    assert_eq!(distribution.total_recovered.amount(), 100.0);
+    assert_eq!(distribution.claims[1].id, "R1");
+    assert_eq!(distribution.claims[1].recovered.amount(), 90.0);
+    assert_eq!(distribution.claims[0].recovered.amount(), 10.0);
     input.facilities[0].rank = 0;
     input.downside.estate = Some(65.0);
     let equal = credit_downside(&input).unwrap().downside.recovery.unwrap();
-    assert_eq!(equal.allocations[0].total_recovery, 20.0);
-    assert_eq!(equal.allocations[1].total_recovery, 45.0);
+    assert_eq!(equal.claims[0].recovered.amount(), 20.0);
+    assert_eq!(equal.claims[1].recovered.amount(), 45.0);
 }
 
 #[test]
@@ -232,7 +235,7 @@ fn missing_risk_evidence_is_neither_zero_nor_compliance() {
     input.facilities[0].lgd = None;
     let path = credit_downside(&input).unwrap().downside;
     assert_eq!(path.expected_loss, None);
-    assert_eq!(path.recovery.unwrap().total_distributed, 60.0);
+    assert_eq!(path.recovery.unwrap().total_recovered.amount(), 60.0);
     let mut json = serde_json::to_value(input).unwrap();
     json["base"]["periods"][0]["principal_due"] = serde_json::Value::Null;
     assert!(serde_json::from_value::<CreditDownsideSpec>(json).is_err());
@@ -421,8 +424,8 @@ fn three_facilities_share_one_estate_by_rank() {
     let paid = |path: &DownsidePath| {
         let recovery = path.recovery.as_ref().unwrap();
         ["senior", "revolver", "junior"].map(|id| {
-            let row = recovery.allocations.iter().find(|a| a.id == id).unwrap();
-            row.total_recovery
+            let row = recovery.claims.iter().find(|row| row.id == id).unwrap();
+            row.recovered.amount()
         })
     };
     assert_eq!(paid(&result.base), [100.0, 20.0, 30.0]);
@@ -540,7 +543,7 @@ fn downside_table_lists_paths_and_tests_in_order() {
         column("recovery"),
         TableColumnData::NullableFloat64(vec![
             Some(90.0),
-            result.downside.recovery.map(|r| r.total_distributed),
+            result.downside.recovery.map(|r| r.total_recovered.amount()),
             Some(0.0)
         ])
     );

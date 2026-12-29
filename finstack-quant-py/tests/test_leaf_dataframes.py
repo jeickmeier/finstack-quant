@@ -5,7 +5,6 @@ Covers the newly added exports across five namespaces:
 - ``analytics``: ``BetaResult.to_pandas``, ``GreeksResult.to_pandas``,
   ``MultiFactorResult.to_pandas`` (and Arrow / Polars exports).
 - ``models.credit``: ``pd.MasterScaleResult.to_dataframe``,
-  ``recovery_waterfall.RecoveryWaterfallResult.to_dataframe``,
   ``liability_management.ExchangeOfferAnalysis.to_dataframe`` and
   ``LmeAnalysis.to_dataframe``.
 - ``core.market_data``: ``fx.FxRateResult.to_dataframe``,
@@ -33,7 +32,7 @@ import pytest
 from finstack_quant.analytics import MultiFactorResult, Performance
 from finstack_quant.core.market_data import FxMatrix, InflationIndex, ScalarTimeSeries
 from finstack_quant.core.money import Money
-from finstack_quant.models.credit import liability_management, pd as credit_pd, recovery_waterfall
+from finstack_quant.models.credit import liability_management, pd as credit_pd
 from finstack_quant.models.factor.credit import (
     CreditCalibrator,
     PeriodDecomposition,
@@ -238,95 +237,6 @@ def test_master_scale_results_concat_into_a_grading_table() -> None:
     table = pd.concat([scale.map_pd(value).to_pandas() for value in pds], ignore_index=True)
     assert len(table) == len(pds)
     assert list(table["input_pd"]) == pytest.approx(pds)
-
-
-# models.credit.recovery_waterfall
-
-_ALLOCATION_COLUMNS = [
-    "id",
-    "seniority",
-    "priority",
-    "total_claim",
-    "collateral_recovery",
-    "general_recovery",
-    "total_recovery",
-    "recovery_rate",
-    "deficiency",
-]
-
-
-def _claims() -> list[recovery_waterfall.RecoveryClaim]:
-    """Three claims of different size, supplied out of priority order."""
-    return [
-        recovery_waterfall.RecoveryClaim(
-            id="SUB",
-            seniority="subordinated",
-            priority=3,
-            principal=100.0,
-            accrued=0.0,
-            penalties=0.0,
-            collateral_haircut=0.0,
-        ),
-        recovery_waterfall.RecoveryClaim(
-            id="SEN",
-            seniority="senior_secured",
-            priority=1,
-            principal=100.0,
-            accrued=0.0,
-            penalties=0.0,
-            collateral_haircut=0.0,
-        ),
-        recovery_waterfall.RecoveryClaim(
-            id="MEZZ",
-            seniority="senior_unsecured",
-            priority=2,
-            principal=50.0,
-            accrued=0.0,
-            penalties=0.0,
-            collateral_haircut=0.0,
-        ),
-    ]
-
-
-def _waterfall() -> recovery_waterfall.RecoveryWaterfallResult:
-    return recovery_waterfall.allocate_recovery(120.0, _claims())
-
-
-def test_recovery_waterfall_to_dataframe_is_ordered_by_priority() -> None:
-    result = _waterfall()
-    df = result.to_pandas()
-    assert isinstance(df, pd.DataFrame)
-    assert len(df) == len(result.allocations) == 3
-    assert set(_ALLOCATION_COLUMNS) <= set(df.columns)
-    assert list(df["priority"]) == sorted(df["priority"]) == [1, 2, 3]
-    assert list(df["id"]) == ["SEN", "MEZZ", "SUB"]
-    # 120 of value against 250 of claims: senior is made whole, mezz takes the
-    # remainder, sub recovers nothing. Distinct per-row values, so a frame that
-    # replicated one allocation across all three rows fails here.
-    assert list(df["total_recovery"]) == pytest.approx([100.0, 20.0, 0.0])
-    assert list(df["recovery_rate"]) == pytest.approx([1.0, 0.4, 0.0])
-    assert list(df["deficiency"]) == pytest.approx([0.0, 30.0, 100.0])
-
-
-def test_recovery_waterfall_to_dataframe_keeps_schema_when_empty() -> None:
-    result = recovery_waterfall.allocate_recovery(100.0, [])
-    df = result.to_pandas()
-    assert isinstance(df, pd.DataFrame)
-    assert len(df) == 0
-    assert list(df.columns) == _ALLOCATION_COLUMNS
-
-
-def test_recovery_waterfall_ordering_ignores_the_input_order() -> None:
-    """The same claims in a different order produce the identical frame.
-
-    That is what the priority sort actually guarantees. Re-exporting one frozen
-    result twice, which is what this test used to do, can only fail on
-    intra-process nondeterminism.
-    """
-    forward = recovery_waterfall.allocate_recovery(120.0, _claims()).to_pandas()
-    reversed_input = recovery_waterfall.allocate_recovery(120.0, list(reversed(_claims()))).to_pandas()
-    pd.testing.assert_frame_equal(forward, reversed_input)
-    assert list(forward["id"]) == ["SEN", "MEZZ", "SUB"]
 
 
 # models.credit.liability_management

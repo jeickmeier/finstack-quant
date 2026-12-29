@@ -130,7 +130,10 @@ pub struct CashflowEngine<'a> {
     pub(super) market: Option<&'a MarketContext>,
     /// Canonical periods retaining contractual accrual and adjusted payment dates.
     pub(super) payment_periods: Vec<SchedulePeriod>,
-    /// Reset dates for floating rate fixings (if applicable)
+    /// Contractual periods of the revolving phase, which an early end does not cut.
+    /// They set the deposit that a custom index is fixed for.
+    pub(super) index_periods: Vec<SchedulePeriod>,
+    /// Contractual reset dates for floating rate fixings (if applicable)
     pub(super) reset_dates: Option<Vec<Date>>,
     /// Projected term index per reset date, filled on first use. The curve is
     /// fixed for the engine's life, so Monte Carlo paths share one projection.
@@ -147,6 +150,15 @@ pub struct CashflowEngine<'a> {
     pub(super) adjustments: crate::loan_terms::LoanScheduleAdjustments<'a>,
     /// Effective maturity date (contractual maturity or accelerated maturity).
     pub(super) effective_maturity: Date,
+}
+
+/// Contractual periods up to the term-out conversion, or to maturity without one.
+fn revolving_periods(facility: &RevolvingCredit) -> Result<Vec<SchedulePeriod>> {
+    let end = facility
+        .term_out
+        .as_ref()
+        .map_or(facility.maturity, |spec| spec.conversion_date);
+    super::super::schedule_projection::build_payment_periods_to(facility, end, end)
 }
 
 /// One empty projection slot per reset date.
@@ -234,7 +246,6 @@ impl<'a> CashflowEngine<'a> {
         &self,
         spec: &FloatingRateSpec,
         fwd: &ForwardCurve,
-        periods: &[SchedulePeriod],
         reset_effective: Date,
     ) -> Result<f64> {
         let resets = self.reset_dates.as_deref().unwrap_or_default();
@@ -249,7 +260,7 @@ impl<'a> CashflowEngine<'a> {
             self.facility,
             spec,
             fwd,
-            periods,
+            &self.index_periods,
             resets,
             reset_effective,
         )?;
@@ -363,6 +374,7 @@ impl<'a> CashflowEngine<'a> {
             facility,
             market,
             payment_periods,
+            index_periods: revolving_periods(facility)?,
             term_indices: unprojected(&reset_dates),
             reset_dates,
             day_count,
@@ -399,16 +411,23 @@ impl<'a> CashflowEngine<'a> {
         let effective_maturity = adjustments
             .accelerated_maturity
             .map_or(facility.maturity, |m| m.min(facility.maturity));
+        // The revolving periods run to the term-out conversion, if there is one.
+        let revolving_end = facility
+            .term_out
+            .as_ref()
+            .map(|spec| spec.conversion_date)
+            .filter(|conversion| effective_maturity <= *conversion);
         let payment_periods = super::super::schedule_projection::build_payment_periods_to(
             facility,
+            revolving_end.unwrap_or(facility.maturity),
             effective_maturity,
         )?;
-        let reset_dates =
-            super::super::schedule_projection::build_reset_dates_to(facility, effective_maturity)?;
+        let reset_dates = super::super::schedule_projection::build_reset_dates(facility)?;
         let engine = Self {
             facility,
             market: Some(market),
             payment_periods,
+            index_periods: revolving_periods(facility)?,
             term_indices: unprojected(&reset_dates),
             reset_dates,
             day_count: facility.day_count,

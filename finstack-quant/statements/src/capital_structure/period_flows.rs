@@ -275,6 +275,18 @@ pub(crate) fn period_principal_claims(
         .collect()
 }
 
+/// Principal the schedule repays with effect on `date`.
+pub(crate) fn principal_repaid_on(schedule: &CashFlowSchedule, date: Date) -> Result<Money> {
+    let currency = schedule.get_notional().initial.currency();
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|flow| is_repayment_like(flow) && flow.get_balance_date() == Some(date))
+        .try_fold(Money::zero(currency), |total, flow| {
+            Ok(total.checked_add(repayment_face(flow))?)
+        })
+}
+
 /// Scheduled principal at a period close whose cash and face fall on
 /// opposite sides of it: cash owed for a reduction already effective
 /// (`pending`), and face not yet reduced whose cash was already due
@@ -469,7 +481,7 @@ pub fn calculate_period_flows(
     // *this* period (half-open `[start, end)`), so the scheduled opening is
     // the balance strictly *before* `period.start`, matching the
     // `end - 1 day` closing snapshot of the prior period.
-    let scheduled_opening = scheduled_opening_principal(&full_schedule, period.get_start())?;
+    let mut scheduled_opening = scheduled_opening_principal(&full_schedule, period.get_start())?;
 
     // Funding establishes principal even from a zero opening. For schedules
     // without an issuance cash leg, recognize their initial face
@@ -516,6 +528,8 @@ pub fn calculate_period_flows(
             ));
         }
         net_new_funding = initial;
+        // Issued on the first day, it carries nothing in: its face is new here.
+        scheduled_opening = Money::zero(currency);
     }
     // The dated schedule and the debt ledger must agree on the principal
     // carried into the period. Debt service is read from the schedule as it

@@ -4865,6 +4865,10 @@ export type CheckOutcome = "pass" | "fail" | "incomplete" | "unevaluated";
  */
 export type FormulaCheckMode = "predicate" | "residual";
 /**
+ * Kind of a [`RecoverySource`].
+ */
+export type RecoverySourceKind = "collateral" | "obligor";
+/**
  * Consequence of a covenant breach.
  */
 export type CovenantConsequence =

@@ -4356,7 +4356,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494854
+            "bytes": 508381
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4489,7 +4489,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140953
+            "bytes": 150111
           },
           {
             "path": "schemas/statements/1/taxonomy.schema.json",
@@ -4590,6 +4590,7 @@
           "DdtlSpec",
           "DebtInstrumentSpec",
           "DecimalWire",
+          "DefaultRateSpec",
           "DilutionEvent",
           "DistributionGateSpec",
           "DistributionParams",
@@ -4651,6 +4652,7 @@
           "MertonMcConfig",
           "MertonModel",
           "MetricPricingOverrides",
+          "MissingMetric",
           "ModelConfig",
           "Money",
           "NodeSpec",
@@ -4683,8 +4685,11 @@
           "PoolGranularity",
           "PreSweepLeverageSpec",
           "PrepaymentApplicationOrder",
+          "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
+          "PricingGridSpec",
+          "PricingTier",
           "ProceedsEvent",
           "ProceedsSource",
           "ProceedsSweepRule",
@@ -4693,6 +4698,9 @@
           "RateConflictRule",
           "RateOptionType",
           "RateSpec",
+          "RefinancingGate",
+          "RefinancingLimit",
+          "RefinancingSpec",
           "ReserveSpec",
           "ReserveTargetSpec",
           "ReturnFloorKind",
@@ -4839,6 +4847,7 @@
           "DdtlSpec",
           "DebtInstrumentSpec",
           "DecimalWire",
+          "DefaultRateSpec",
           "DilutionEvent",
           "DistributionGateSpec",
           "DistributionParams",
@@ -4900,6 +4909,7 @@
           "MertonMcConfig",
           "MertonModel",
           "MetricPricingOverrides",
+          "MissingMetric",
           "ModelConfig",
           "Money",
           "NodeSpec",
@@ -4932,8 +4942,11 @@
           "PoolGranularity",
           "PreSweepLeverageSpec",
           "PrepaymentApplicationOrder",
+          "PrepaymentPrice",
           "PrepaymentSpec",
           "PriceTrigger",
+          "PricingGridSpec",
+          "PricingTier",
           "ProceedsEvent",
           "ProceedsSource",
           "ProceedsSweepRule",
@@ -4942,6 +4955,9 @@
           "RateConflictRule",
           "RateOptionType",
           "RateSpec",
+          "RefinancingGate",
+          "RefinancingLimit",
+          "RefinancingSpec",
           "ReserveSpec",
           "ReserveTargetSpec",
           "ReturnFloorKind",
@@ -9013,6 +9029,14 @@
           },
           {
             "domain": "models",
+            "path": "schemas/models/1/entity_recovery.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/entity_recovery.schema.json",
+            "type_name": "EntityRecovery",
+            "kind": "output",
+            "bytes": 30107
+          },
+          {
+            "domain": "models",
             "path": "schemas/models/1/equity_comparison_params.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/equity_comparison_params.schema.json",
             "type_name": "EquityComparisonParams",
@@ -9485,14 +9509,6 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/recovery_claim.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_claim.schema.json",
-            "type_name": "RecoveryClaim",
-            "kind": "component",
-            "bytes": 1833
-          },
-          {
-            "domain": "models",
             "path": "schemas/models/1/recovery_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
             "type_name": "RecoverySpec",
@@ -9501,11 +9517,11 @@
           },
           {
             "domain": "models",
-            "path": "schemas/models/1/recovery_waterfall_result.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
-            "type_name": "RecoveryWaterfallResult",
-            "kind": "output",
-            "bytes": 3700
+            "path": "schemas/models/1/recovery_structure.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/models/1/recovery_structure.schema.json",
+            "type_name": "RecoveryStructure",
+            "kind": "input",
+            "bytes": 29292
           },
           {
             "domain": "models",
@@ -10329,7 +10345,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 494854
+            "bytes": 508381
           },
           {
             "domain": "statements",
@@ -10481,7 +10497,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/statement_result.schema.json",
             "type_name": "StatementResult",
             "kind": "output",
-            "bytes": 140953
+            "bytes": 150111
           },
           {
             "domain": "statements",
@@ -10553,7 +10569,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
             "type_name": "CorporateAnalysis",
             "kind": "output",
-            "bytes": 89718
+            "bytes": 91222
           },
           {
             "domain": "statements_analytics",
@@ -10625,7 +10641,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_downside.schema.json",
             "type_name": "CreditDownside",
             "kind": "output",
-            "bytes": 43186
+            "bytes": 51902
           },
           {
             "domain": "statements_analytics",

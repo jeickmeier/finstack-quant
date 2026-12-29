@@ -28,8 +28,8 @@
 //! ## Limitations
 //! - Waterfall allocation is pro-rata inside each payment class, walking class
 //!   rank. Empty `payment_classes` is one implicit class (see `WaterfallSpec`).
-//! - Prepayment penalties, call premiums, and original issue discount (OID)
-//!   are not modeled: prepayments apply at par and no OID accretion occurs.
+//! - Original issue discount (OID) and upfront fees are amortized for term loans
+//!   and revolvers only, and a revolver's upfront fee is not in `cs.fees`.
 //!
 //! ## Example
 //! ```
@@ -109,8 +109,11 @@ mod builder;
 mod cashflows;
 mod covenants;
 pub(crate) mod integration;
+pub(crate) mod oid;
 pub(crate) mod period_flows;
+mod pricing;
 mod principal;
+mod refinancing;
 pub(crate) mod residual_schedule;
 mod selector;
 mod state;
@@ -131,16 +134,24 @@ pub use integration::build_instrument_from_spec;
 pub use period_flows::{
     SchedulePerspective, SuppliedSchedule, calculate_period_flows, scheduled_opening_principal,
 };
+pub use pricing::{
+    DefaultRateSpec, LoanPricingChange, LoanPricingSource, MissingMetric, PricingGridSpec,
+    PricingTier,
+};
 pub(crate) use principal::PrincipalClaim;
+pub use refinancing::{
+    RefinancingGate, RefinancingLimit, RefinancingOutcome, RefinancingSpec, RefinancingStatus,
+};
 pub use selector::{CsComponent, CsScope};
-pub(crate) use state::CapitalStructureState;
-pub(crate) use waterfall_spec::reject_pool_output_dependence;
+pub(crate) use state::{CapitalStructureState, Debt};
 pub use waterfall_spec::{
     CashTrapSpec, CashTrapTrigger, DistributionGateSpec, EcfStepDownSpec, EcfSweepSpec,
     EcfSweepTier, EcfTerm, FacilitySelection, PaymentClassSpec, PaymentPriority, PikElectionSpec,
-    PikToggleSpec, PreSweepLeverageSpec, PrepaymentSpec, ReserveSpec, ReserveTargetSpec,
-    RevolverLiquiditySpec, StatementProceedsSweepSpec, WaterfallSpec, default_priority_of_payments,
+    PikToggleSpec, PreSweepLeverageSpec, PrepaymentPrice, PrepaymentSpec, ReserveSpec,
+    ReserveTargetSpec, RevolverLiquiditySpec, StatementProceedsSweepSpec, WaterfallSpec,
+    default_priority_of_payments,
 };
+pub(crate) use waterfall_spec::{PrepaymentTerms, reject_pool_output_dependence};
 
 #[cfg(test)]
 mod tests;

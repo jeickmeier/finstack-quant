@@ -253,6 +253,15 @@
       "type_name": "EndogenousHazardSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/models/1/entity_recovery.schema.json",
+      "bytes": 30107,
+      "kind": "output",
+      "path": "schemas/models/1/entity_recovery.schema.json",
+      "summary": "Recoveries of claims on a group of legal entities.",
+      "title": "EntityRecovery",
+      "type_name": "EntityRecovery"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/models/1/equity_comparison_params.schema.json",
       "bytes": 3082,
       "kind": "input",
@@ -784,15 +793,6 @@
       "type_name": "RatingPaths"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/models/1/recovery_claim.schema.json",
-      "bytes": 1833,
-      "kind": "component",
-      "path": "schemas/models/1/recovery_claim.schema.json",
-      "summary": "A claim participating in a recovery waterfall.",
-      "title": "RecoveryClaim",
-      "type_name": "RecoveryClaim"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/models/1/recovery_spec.schema.json",
       "bytes": 2107,
       "kind": "input",
@@ -802,13 +802,13 @@
       "type_name": "RecoverySpec"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/models/1/recovery_waterfall_result.schema.json",
-      "bytes": 3700,
-      "kind": "output",
-      "path": "schemas/models/1/recovery_waterfall_result.schema.json",
-      "summary": "Result of allocating a distributable estate across claims.",
-      "title": "RecoveryWaterfallResult",
-      "type_name": "RecoveryWaterfallResult"
+      "$id": "https://finstack_quant.dev/schemas/models/1/recovery_structure.schema.json",
+      "bytes": 29292,
+      "kind": "input",
+      "path": "schemas/models/1/recovery_structure.schema.json",
+      "summary": "Group of legal entities with their assets, collateral, claims and intercompany loans.",
+      "title": "RecoveryStructure",
+      "type_name": "RecoveryStructure"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/rough_bergomi_params.schema.json",

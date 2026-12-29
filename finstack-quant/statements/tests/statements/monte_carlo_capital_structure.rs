@@ -122,6 +122,7 @@ fn levered_model(
                 finstack_quant_statements::capital_structure::FacilitySelection::AllEligible,
             payment_lag_days: None,
             step_down: None,
+            price: None,
         }),
         available_cash_node: "cash".into(),
         ..Default::default()

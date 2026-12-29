@@ -194,7 +194,7 @@ pub mod fixed_income {
         ConversionEvent, ConversionPolicy, ConversionSpec, DilutionEvent, DividendAdjustment,
         IndexUnderlyingParams, MertonMcCalibrationSpec, MertonMcConfig, PikMode, PikSchedule,
         PriceTrigger, bond, bond_future, convertible, dollar_roll, fi_trs, inflation_linked_bond,
-        loan_terms, mbs_passthrough, revolving_credit, tba, term_loan,
+        loan_quotes, loan_terms, mbs_passthrough, revolving_credit, tba, term_loan,
     };
     pub use finstack_quant_valuations_structured_credit::{
         asset_backed_facility, cmo, structured_credit,

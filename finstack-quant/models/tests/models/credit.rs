@@ -154,32 +154,10 @@ fn merton_model_json_rejects_unknown_fields() {
 fn nonfinite_credit_inputs_cannot_be_serialized_as_missing_values() {
     use finstack_quant_models::correlation::{CopulaSpec, CreditExposure, PortfolioLossConfig};
     use finstack_quant_models::credit::pd::MasterScaleGrade;
-    use finstack_quant_models::credit::recovery_waterfall::RecoveryClaim;
     use finstack_quant_models::credit::scoring::ZmijewskiInput;
     use serde::Serialize;
 
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let claim = RecoveryClaim {
-            id: "A".into(),
-            seniority: "senior".into(),
-            priority: 1,
-            principal: 100.0,
-            accrued: 2.0,
-            penalties: 0.0,
-            collateral_value: Some(bad),
-            collateral_haircut: 0.1,
-        };
-        assert!(serde_json::to_string(&claim).is_err());
-        assert!(RecoveryClaim::serialize(&claim, serde_json::value::Serializer).is_err());
-        let unpledged = RecoveryClaim {
-            collateral_value: None,
-            ..claim
-        };
-        let wire = serde_json::to_string(&unpledged).unwrap();
-        assert_eq!(
-            serde_json::from_str::<RecoveryClaim>(&wire).unwrap(),
-            unpledged
-        );
         let credit = CreditExposure {
             id: "loan".into(),
             notional: 10.0,

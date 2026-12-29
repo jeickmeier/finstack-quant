@@ -3,6 +3,7 @@
 //! This module holds the aggregated cashflow DTOs produced by the evaluator
 //! and exposed to the DSL via the `cs.*` namespace.
 
+use crate::capital_structure::{LoanPricingChange, RefinancingOutcome};
 use crate::error::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
@@ -65,6 +66,7 @@ pub struct FxConversionRecord {
 ///         mandatory_prepayment: None,
 ///         sweep_prepayment: None,
 ///         voluntary_prepayment: None,
+///         prepayment_premium: None,
 ///         interest_arrears: None,
 ///         principal_pending: None,
 ///         principal_arrears: None,
@@ -80,6 +82,9 @@ pub struct FxConversionRecord {
 ///         undrawn_capacity: None,
 ///         revolver_draw: None,
 ///         distress_cash: None,
+///         oid_amortization: None,
+///         oid_write_off: None,
+///         unamortized_oid: None,
 ///     });
 /// cs.totals.insert(period, CashflowBreakdown {
 ///     interest_expense_cash: Money::from((10_000_i64, Currency::USD)),
@@ -94,6 +99,7 @@ pub struct FxConversionRecord {
 ///     mandatory_prepayment: None,
 ///     sweep_prepayment: None,
 ///     voluntary_prepayment: None,
+///     prepayment_premium: None,
 ///     interest_arrears: None,
 ///     principal_pending: None,
 ///     principal_arrears: None,
@@ -109,6 +115,9 @@ pub struct FxConversionRecord {
 ///     undrawn_capacity: None,
 ///     revolver_draw: None,
 ///     distress_cash: None,
+///     oid_amortization: None,
+///     oid_write_off: None,
+///     unamortized_oid: None,
 /// });
 ///
 /// assert_eq!(cs.get_component("interest_expense", "total", &period).unwrap(), 12_500.0);
@@ -156,8 +165,8 @@ pub struct CapitalStructureCashflows {
     ///
     /// Only populated for periods in which a waterfall ran. With the
     /// per-period allocations,
-    /// `fees + cash interest + principal + equity + retained == available cash`
-    /// exactly.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity + retained == available cash` exactly.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Money>")]
     pub equity_distribution: IndexMap<PeriodId, Money>,
@@ -188,7 +197,8 @@ pub struct CapitalStructureCashflows {
     /// Only populated for periods in which a waterfall ran; empty for models
     /// without a waterfall and for JSON written before this field existed.
     /// Reconciles the period's uses:
-    /// `fees + cash interest + principal + equity_distribution + retained_cash == available_cash`.
+    /// `fees + cash interest + principal + prepayment premium + reserve funding +
+    /// equity_distribution + retained_cash == available_cash`.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Money>")]
     pub available_cash: IndexMap<PeriodId, Money>,
@@ -238,6 +248,18 @@ pub struct CapitalStructureCashflows {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     #[schemars(with = "IndexMap<String, Vec<finstack_quant_covenants::CovenantBreach>>")]
     pub covenant_breaches: IndexMap<PeriodId, Vec<finstack_quant_covenants::CovenantBreach>>,
+
+    /// Loan pricing changes decided at the close of each period: pricing-grid
+    /// tiers, default interest and covenant rate increases. Each takes effect
+    /// on its own later date. Only periods with a change have an entry.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(with = "IndexMap<String, Vec<LoanPricingChange>>")]
+    pub pricing_changes: IndexMap<PeriodId, Vec<LoanPricingChange>>,
+
+    /// What became of each refinancing, in the period that contains its date.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    #[schemars(with = "IndexMap<String, Vec<RefinancingOutcome>>")]
+    pub refinancings: IndexMap<PeriodId, Vec<RefinancingOutcome>>,
 }
 
 /// One distress cash amount of a capital-structure instrument.
@@ -358,6 +380,14 @@ pub struct CashflowBreakdown {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voluntary_prepayment: Option<Money>,
 
+    /// Call premium paid in cash with the period's prepayments, above the
+    /// principal they repaid. It is part of neither `principal_payment` nor
+    /// interest expense. Zero when no premium was owed, and negative when a
+    /// refinancing called the debt below par. Same currency and absence rule as
+    /// [`Self::scheduled_principal`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepayment_premium: Option<Money>,
+
     /// Scheduled cash interest that fell due in the period under the
     /// borrowing's contractual schedule, recognized once on its due date
     /// whether or not it was paid. It excludes PIK, fees, arrears settled
@@ -468,6 +498,29 @@ pub struct CashflowBreakdown {
     /// evaluator-produced breakdowns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distress_cash: Option<Money>,
+
+    /// Original issue discount and upfront fees amortized in the period, a
+    /// non-cash financing cost apart from `interest_expense_cash` and
+    /// `interest_expense_pik`. Term loans follow the effective-interest method;
+    /// a revolver spreads its upfront fee evenly over the commitment. Outside
+    /// the waterfall. `Some` on evaluator-produced breakdowns of a term loan or
+    /// revolver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid_amortization: Option<Money>,
+
+    /// Unamortized discount and upfront fees written off in the period because
+    /// a term loan was prepaid or either facility ended early. Non-cash. A part
+    /// prepayment writes off the share of principal it repaid. With
+    /// `prepayment_premium` it is the loss on extinguishment. `Some` as for
+    /// `oid_amortization`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oid_write_off: Option<Money>,
+
+    /// Discount and upfront fees not yet amortized or written off at the period
+    /// close: the amount by which the carrying value of the debt is below
+    /// `debt_balance`. `Some` as for `oid_amortization`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unamortized_oid: Option<Money>,
 }
 
 /// What one prepayment priority requested and paid in a period.
@@ -477,27 +530,36 @@ pub struct PrepaymentOutcome {
     /// The prepayment priority: mandatory prepayment, voluntary prepayment
     /// or sweep.
     pub kind: crate::capital_structure::PaymentPriority,
-    /// Amount the priority requested: the mandatory or voluntary amount, or
+    /// Principal the priority requested: the mandatory or voluntary amount, or
     /// the sweep fraction of positive excess cash flow.
     pub requested: Money,
-    /// Cash paid at par: the request limited by the cash the earlier
-    /// priorities left and by the eligible principal net of reserves.
+    /// Principal repaid: the request limited by the eligible principal net of
+    /// reserves and by the cash the earlier priorities left, which must also
+    /// pay `premium`.
     pub paid: Money,
+    /// Call premium paid in cash on top of `paid`, each loan's rounded to the
+    /// currency's minor unit. Zero for a prepayment at par.
+    pub premium: Money,
     /// `requested - paid`.
     pub unpaid: Money,
     /// The part of `unpaid` carried as arrears into the next period: all of
     /// it for a sweep with a dated payment obligation, zero otherwise (an
     /// unpaid amount without one is reported, not carried).
     pub carried: Money,
+    /// Elected loans with principal outstanding that were skipped because their
+    /// call schedule has no provision in force on the payment date.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_callable: Vec<String>,
 }
 
 /// Field names of [`CashflowBreakdown::audit_detail`], in the same order.
-const AUDIT_DETAIL_LABELS: [&str; 20] = [
+const AUDIT_DETAIL_LABELS: [&str; 24] = [
     "opening_balance",
     "scheduled_principal",
     "mandatory_prepayment",
     "sweep_prepayment",
     "voluntary_prepayment",
+    "prepayment_premium",
     "interest_arrears",
     "principal_pending",
     "principal_arrears",
@@ -513,6 +575,9 @@ const AUDIT_DETAIL_LABELS: [&str; 20] = [
     "undrawn_capacity",
     "revolver_draw",
     "distress_cash",
+    "oid_amortization",
+    "oid_write_off",
+    "unamortized_oid",
 ];
 
 impl CashflowBreakdown {
@@ -528,13 +593,14 @@ impl CashflowBreakdown {
     /// `opening_balance` and the four sources of `principal_payment`
     /// (`scheduled_principal`, `mandatory_prepayment`, `sweep_prepayment`,
     /// `voluntary_prepayment`), each only when recorded. Those four rows sum
-    /// to the `principal_payment` row, so do not add them to it. The last
-    /// rows are `interest_arrears` (cash interest due and unpaid at the
+    /// to the `principal_payment` row, so do not add them to it.
+    /// `prepayment_premium` is cash paid on top of that row. The last rows are `interest_arrears` (cash interest due and unpaid at the
     /// close), the principal settlement amounts `principal_pending`,
     /// `principal_arrears` and `principal_advance_reserve`, the receipts
     /// `fee_rebates` and `repayment_refunds`, the funding amounts
     /// `funding_proceeds` (signed cash) and `funding_principal`, the
-    /// revolving-facility fields and the signed `distress_cash`.
+    /// revolving-facility fields, the signed `distress_cash` and the non-cash
+    /// `oid_amortization`, `oid_write_off` and `unamortized_oid`.
     #[must_use]
     pub fn flows(&self) -> Vec<(&'static str, Money)> {
         let mut flows = vec![("interest_expense_cash", self.interest_expense_cash)];
@@ -572,6 +638,7 @@ impl CashflowBreakdown {
             mandatory_prepayment: None,
             sweep_prepayment: None,
             voluntary_prepayment: None,
+            prepayment_premium: None,
             interest_arrears: None,
             principal_pending: None,
             principal_arrears: None,
@@ -587,22 +654,26 @@ impl CashflowBreakdown {
             undrawn_capacity: None,
             revolver_draw: None,
             distress_cash: None,
+            oid_amortization: None,
+            oid_write_off: None,
+            unamortized_oid: None,
         }
     }
 
-    /// Opening balance, the four principal components, interest arrears, the
+    /// Opening balance, the four principal components, the prepayment premium, interest arrears, the
     /// three principal settlement amounts, the two contractual due-date
     /// service amounts, the two receipts, the two funding amounts and the four
-    /// revolving-facility availability/draw fields and the signed distress
-    /// cash, in the order of
+    /// revolving-facility availability/draw fields, the signed distress
+    /// cash and the three discount amounts, in the order of
     /// [`AUDIT_DETAIL_LABELS`].
-    pub(crate) fn audit_detail(&self) -> [Option<Money>; 20] {
+    pub(crate) fn audit_detail(&self) -> [Option<Money>; 24] {
         [
             self.opening_balance,
             self.scheduled_principal,
             self.mandatory_prepayment,
             self.sweep_prepayment,
             self.voluntary_prepayment,
+            self.prepayment_premium,
             self.interest_arrears,
             self.principal_pending,
             self.principal_arrears,
@@ -618,18 +689,22 @@ impl CashflowBreakdown {
             self.undrawn_capacity,
             self.revolver_draw,
             self.distress_cash,
+            self.oid_amortization,
+            self.oid_write_off,
+            self.unamortized_oid,
         ]
     }
 
     /// Mutable view of the fields returned by [`Self::audit_detail`], in the
     /// same order.
-    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 20] {
+    pub(crate) fn audit_detail_mut(&mut self) -> [&mut Option<Money>; 24] {
         [
             &mut self.opening_balance,
             &mut self.scheduled_principal,
             &mut self.mandatory_prepayment,
             &mut self.sweep_prepayment,
             &mut self.voluntary_prepayment,
+            &mut self.prepayment_premium,
             &mut self.interest_arrears,
             &mut self.principal_pending,
             &mut self.principal_arrears,
@@ -645,18 +720,22 @@ impl CashflowBreakdown {
             &mut self.undrawn_capacity,
             &mut self.revolver_draw,
             &mut self.distress_cash,
+            &mut self.oid_amortization,
+            &mut self.oid_write_off,
+            &mut self.unamortized_oid,
         ]
     }
 
     /// Record that the contractual schedule is the only source of
-    /// `principal_payment`: all of it is scheduled and the three prepayment
-    /// components are zero.
+    /// `principal_payment`: all of it is scheduled, and the three prepayment
+    /// components and the call premium are zero.
     pub(crate) fn mark_principal_as_scheduled(&mut self) {
         let zero = Money::from((0_i64, self.principal_payment.currency()));
         self.scheduled_principal = Some(self.principal_payment);
         self.mandatory_prepayment = Some(zero);
         self.sweep_prepayment = Some(zero);
         self.voluntary_prepayment = Some(zero);
+        self.prepayment_premium = Some(zero);
         // No cash cap has applied: nothing due is unpaid.
         self.interest_arrears = Some(zero);
         self.principal_arrears = Some(zero);
@@ -978,6 +1057,12 @@ impl CapitalStructureCashflows {
                 .covenant_breaches
                 .insert(period_id, breaches.clone());
         }
+        if let Some(changes) = self.pricing_changes.get(&period_id) {
+            snapshot.pricing_changes.insert(period_id, changes.clone());
+        }
+        if let Some(outcomes) = self.refinancings.get(&period_id) {
+            snapshot.refinancings.insert(period_id, outcomes.clone());
+        }
         if let Some(rows) = self.fx_conversions.get(&period_id) {
             snapshot.fx_conversions.insert(period_id, rows.clone());
         }
@@ -1043,6 +1128,8 @@ impl CapitalStructureCashflows {
             .chain(period_cs.reserve_funding.keys().copied())
             .chain(period_cs.reserve_release.keys().copied())
             .chain(period_cs.covenant_breaches.keys().copied())
+            .chain(period_cs.pricing_changes.keys().copied())
+            .chain(period_cs.refinancings.keys().copied())
             .chain(period_cs.fx_conversions.keys().copied())
             .chain(period_cs.consolidation_unavailable.keys().copied())
             .collect();
@@ -1068,6 +1155,8 @@ impl CapitalStructureCashflows {
             self.reserve_funding.shift_remove(period);
             self.reserve_release.shift_remove(period);
             self.covenant_breaches.shift_remove(period);
+            self.pricing_changes.shift_remove(period);
+            self.refinancings.shift_remove(period);
             self.fx_conversions.shift_remove(period);
             self.consolidation_unavailable.shift_remove(period);
         }
@@ -1106,6 +1195,8 @@ impl CapitalStructureCashflows {
         self.reserve_funding.extend(period_cs.reserve_funding);
         self.reserve_release.extend(period_cs.reserve_release);
         self.covenant_breaches.extend(period_cs.covenant_breaches);
+        self.pricing_changes.extend(period_cs.pricing_changes);
+        self.refinancings.extend(period_cs.refinancings);
         self.fx_conversions.extend(period_cs.fx_conversions);
         self.consolidation_unavailable
             .extend(period_cs.consolidation_unavailable);
@@ -1132,6 +1223,8 @@ impl CapitalStructureCashflows {
         self.reserve_funding.sort_keys();
         self.reserve_release.sort_keys();
         self.covenant_breaches.sort_keys();
+        self.pricing_changes.sort_keys();
+        self.refinancings.sort_keys();
         self.fx_conversions.sort_keys();
         self.consolidation_unavailable.sort_keys();
         Ok(())
@@ -1369,6 +1462,7 @@ mod tests {
             mandatory_prepayment: None,
             sweep_prepayment: None,
             voluntary_prepayment: None,
+            prepayment_premium: None,
             interest_arrears: None,
             principal_pending: None,
             principal_arrears: None,
@@ -1384,6 +1478,9 @@ mod tests {
             undrawn_capacity: None,
             revolver_draw: None,
             distress_cash: None,
+            oid_amortization: None,
+            oid_write_off: None,
+            unamortized_oid: None,
         };
 
         let mut period_map = IndexMap::new();
