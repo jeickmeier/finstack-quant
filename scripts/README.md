@@ -141,7 +141,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-wasm/tests/facade/return_shapes.test.mjs` | Declared return shapes: Json/Text suffixes, structured results, `Float64Array` vectors; mirror of `finstack-quant-py/tests/parity/test_return_shapes.py`. | `wasm-test` (PR) |
 | `finstack-quant-wasm/tests/facade/benchmark_names.test.mjs` | `benchmarks/bench.mjs` calls only names the package exports. | `wasm-test` (PR) |
 | `finstack-quant-wasm` `npm run test:dts` | Consumer programs compile against the declarations under ES2020, ESNext disposable and NodeNext, and with `skipLibCheck: false`. | `wasm-test` (PR) |
-| `finstack-quant-wasm/scripts/consumer-check.mjs` | The packed npm tarball installs into a fresh project and its facade and codec import and agree on the engine's own schema and example. | `wasm-consumer-check` (local; `npm consumer check` job of `build-artifacts.yml`) |
+| `finstack-quant-wasm/scripts/consumer-check.mjs` | The packed npm tarball installs into a fresh project and its facade and codec import and agree on the engine's own schema and example, then the package takes the shared borrower case from filings to loan ticket. | `wasm-consumer-check` (local; `npm consumer check` job of `build-artifacts.yml`) |
 | `finstack-quant-wasm/scripts/check-typescript-examples.mjs` | Every documented TypeScript/JavaScript sample type-checks. | `wasm-doc` (nightly) |
 | `docs-site/gen/check_links.py` | Links and fragments in the static export. | `docs-site-build` (local) |
 
@@ -272,7 +272,7 @@ gives the scoped Rust command that checks current prices against those pins.
 | Script | Purpose | Task (tier) |
 | --- | --- | --- |
 | `release/cargo_publish_checks.py` | Derives the crate publish order from internal dependencies, validates internal dependency versions, and dry-runs the first crate. | `rust-publish-checks` (release) |
-| `release/smoke_python_wheel.py` | Imports the installed `finstack_quant` wheel, walks every public subpackage, and exercises `Currency`/`Money`, `models.bs_price`, and `EuropeanPricer.price_gbm`. Runs against the built wheel on every release platform except linux-arm64. | `.github/workflows/build-artifacts.yml`; `finstack-quant-py/tests/test_smoke_python_wheel.py` (PR) |
+| `release/smoke_python_wheel.py` | Imports the installed `finstack_quant` wheel, walks every public subpackage, and exercises `Currency`/`Money`, `models.bs_price`, and `EuropeanPricer.price_gbm`, and takes the shared borrower case from filings to loan ticket. Runs against the built wheel on every release platform except linux-arm64. | `.github/workflows/build-artifacts.yml`; `finstack-quant-py/tests/test_smoke_python_wheel.py` (PR) |
 | `release/stamp_version.py` | Writes a SemVer version into the workspace `Cargo.toml`, every intra-workspace path dependency requirement, and the WASM `package.json` and lockfile. CI stamps nightly (`X.Y.Z-dev.N`), candidate, and release versions before building; maintainers use it to bump `master`. | `mise run stamp-version`, `.github/workflows/build-artifacts.yml`, `.github/workflows/release.yml` |
 | `release/check_release_upstream.py` | `check`: fails when a release-branch commit has no counterpart on `master` (same patch, `cherry-pick -x` trailer, or squash-merged `(#N)`). `missing`: lists the `master` commits a release candidate leaves out. | `release-check-upstream`; `.github/workflows/pr.yml` (pull requests into `release/**`), `.github/workflows/release.yml` |
 

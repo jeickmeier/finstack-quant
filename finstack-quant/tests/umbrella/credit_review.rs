@@ -1,18 +1,31 @@
 //! Same synthetic decision snapshot as the analyst notebook and web facade.
 use finstack_quant::{
-    core::dates::days_since_epoch,
+    core::dates::{Date, PeriodId, days_since_epoch, parse_iso_date},
+    core::market_data::context::MarketContext,
+    covenants::CovenantEngine,
     econ::{
         self, ArdlOrder, ArdlPredictionSpec, ArdlSpec, BridgeRule, ConditionalVarSpec,
         EventEvaluationSpec, ExplanationSpec, FiscalPeriod, ForecastComponent,
         ForecastEvaluationSpec, ForecastOutcome, FrozenProjection, InitialMoments, MonthlyRelease,
         NowcastSpec, ProjectionPath, Release, ReleasePolicy, SampleSpec, Scenario,
     },
-    portfolio::credit_decision::{CreditAction, CreditAllocationSpec, credit_allocation},
-    statements_analytics::analysis::{
-        CreditDownsideSpec, FinancialReviewSpec, credit_downside, financial_review,
+    portfolio::credit_decision::{
+        AllocationPolicy, CreditAction, CreditAllocationSpec, CreditPoliciesSpec,
+        credit_allocation, credit_policies,
     },
+    scenarios::{ScenarioSpec, compute_horizon_return},
+    statements::evaluator::{Evaluator, ObservationCutoff, StatementResult},
+    statements_analytics::analysis::{
+        CovenantBridgePoint, CovenantCushionBinding, CreditDownsideSpec, CreditWatchlistSpec,
+        DownsideConstraint, FinancialReviewSpec, FirstConstraint, GoalSeekSpec,
+        StatementCovenantAssessment, StatementCovenantSpec, WatchStatus, WatchlistBorrower,
+        assess_statement_covenants, covenant_bridge, credit_downside, credit_watchlist,
+        financial_review, goal_seek,
+    },
+    valuations::{instruments::Instrument, pricer::parse_boxed_instrument_from_json},
 };
 use serde_json::Value;
+use std::sync::Arc;
 
 const STUDY: &str = include_str!("../fixtures/credit_review.json");
 
@@ -182,6 +195,194 @@ fn reconcile_borrower_to_ticket() -> Result<(), Box<dyn std::error::Error>> {
     close(alternate.incremental_return, 36_000.);
     close(alternate.after.cash, 90_500_000.);
     close(alternate.after.funded, 9_500_000.);
+    Ok(())
+}
+
+type Run = (StatementCovenantAssessment, StatementResult);
+
+/// The leverage test on one borrower's filings as known on `cutoff`.
+fn leverage_test(
+    input: &Value,
+    name: &str,
+    cutoff: Date,
+) -> Result<Run, Box<dyn std::error::Error>> {
+    let engine = CovenantEngine::from_json(&input["engine"].to_string())?;
+    let model = serde_json::from_value(input["models"][name].clone())?;
+    let mut spec: StatementCovenantSpec = serde_json::from_value(input["spec"].clone())?;
+    spec.observed_through = cutoff;
+
+    let cut = ObservationCutoff::Through(cutoff);
+    let results =
+        Evaluator::new().evaluate_with_market(&model, &MarketContext::new(), cutoff, cut)?;
+    let assessment = assess_statement_covenants(&engine, &model, &results, &spec)?;
+    Ok((assessment, results))
+}
+
+/// The restatement as a covenant bridge, the ranked follow-up list and the
+/// constraint that the revised cash plan moves.
+#[test]
+fn monitor_the_borrowers_and_the_cash_plan() -> Result<(), Box<dyn std::error::Error>> {
+    let data: Value = serde_json::from_str(STUDY)?;
+    let tests = &data["covenants"];
+    let decision = parse_iso_date("2026-02-15")?;
+    let amended = parse_iso_date("2026-03-06")?;
+
+    let february = leverage_test(tests, "Juniper Packaging", decision)?;
+    let march = leverage_test(tests, "restated", amended)?;
+    let period = PeriodId::quarter(2025, 4)?;
+    let binding: CovenantCushionBinding = serde_json::from_value(tests["binding"].clone())?;
+    let bridge = covenant_bridge(
+        CovenantBridgePoint {
+            assessment: &february.0,
+            results: &february.1,
+            period,
+        },
+        CovenantBridgePoint {
+            assessment: &march.0,
+            results: &march.1,
+            period,
+        },
+        &binding,
+    )?;
+    // USD 400m of debt over trailing EBITDA of USD 100m, restated to USD 98m.
+    close(bridge.before.ratio, 4.);
+    close(bridge.after.ratio, 4.081_632_653_061_225);
+    close(bridge.numerator_effect, 0.);
+    close(bridge.denominator_effect, 0.081_632_653_061_225);
+    close(
+        bridge.after.headroom.ok_or("missing headroom")?,
+        0.918_367_346_938_775,
+    );
+
+    let mut reviews: Vec<FinancialReviewSpec> =
+        vec![serde_json::from_value(data["financial_review"].clone())?];
+    reviews.extend(serde_json::from_value::<Vec<FinancialReviewSpec>>(
+        data["watchlist_reviews"].clone(),
+    )?);
+    let borrowers = reviews
+        .iter()
+        .map(|review| {
+            Ok(WatchlistBorrower {
+                review: financial_review(review)?,
+                covenants: Some(leverage_test(tests, &review.issuer, decision)?.0),
+            })
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let limits = &tests["watchlist"];
+    let ranked = credit_watchlist(&CreditWatchlistSpec {
+        as_of: decision,
+        maximum_filing_age: serde_json::from_value(limits["maximum_filing_age"].clone())?,
+        minimum_headroom: serde_json::from_value(limits["minimum_headroom"].clone())?,
+        flags: serde_json::from_value(limits["flags"].clone())?,
+        borrowers,
+    })?;
+    let order: Vec<_> = ranked
+        .iter()
+        .map(|row| (row.issuer.as_str(), row.status))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("Alder", WatchStatus::LowHeadroom),
+            ("Juniper Packaging", WatchStatus::Flagged),
+            ("Spruce", WatchStatus::Clear),
+        ]
+    );
+    // Alder: 336 / 70 = 4.8 times against 5 times.
+    close(ranked[0].headroom.ok_or("missing headroom")?, 0.04);
+
+    let plan = &data["cash_plan"];
+    let model = serde_json::from_value(plan["model"].clone())?;
+    // The two plans need EBITDA of USD 100m and USD 76m to cover the payments.
+    for (name, break_even) in [("february", 100_000_000.), ("revised", 76_000_000.)] {
+        let goal: GoalSeekSpec = serde_json::from_value(plan[name]["goal"].clone())?;
+        let solved = goal_seek(&model, &goal, &MarketContext::new())?;
+        assert!((solved.solved_value.value() - break_even).abs() < 0.05);
+    }
+    let first = |name: &str| -> Result<FirstConstraint, Box<dyn std::error::Error>> {
+        let spec: CreditDownsideSpec = serde_json::from_value(plan[name]["downside"].clone())?;
+        Ok(credit_downside(&spec)?.downside.first_constraint)
+    };
+    assert_eq!(
+        first("february")?,
+        FirstConstraint::Reached {
+            date: parse_iso_date("2026-03-31")?,
+            constraints: vec![
+                DownsideConstraint::CashShortfall,
+                DownsideConstraint::MaturityGap,
+            ],
+        }
+    );
+    assert_eq!(first("revised")?, FirstConstraint::None);
+    Ok(())
+}
+
+/// Loan B revalued as an instrument sets the ticket that the policies are
+/// compared with, and both loans share the downside.
+#[test]
+fn repriced_loan_sets_the_ticket() -> Result<(), Box<dyn std::error::Error>> {
+    let data: Value = serde_json::from_str(STUDY)?;
+    let both: CreditDownsideSpec = serde_json::from_value(data["proposed_downside"].clone())?;
+    let paths = credit_downside(&both)?;
+    // 1% of USD 9.25m drawn; the severe estate of USD 8.325m repays 90%.
+    close(
+        paths.base.expected_loss.ok_or("missing expected loss")?,
+        92_500.,
+    );
+    let recovery = paths.severe.recovery.as_ref().ok_or("missing recovery")?;
+    let unpaid: Vec<_> = recovery
+        .allocations
+        .iter()
+        .map(|claim| claim.deficiency)
+        .collect();
+    assert_eq!(unpaid.len(), 2);
+    close(unpaid[0], 800_000.);
+    close(unpaid[1], 125_000.);
+
+    let input = &data["repricing"];
+    let loan: Arc<dyn Instrument> = Arc::from(
+        parse_boxed_instrument_from_json(&input["instrument"].to_string(), None, None)?
+            .into_boxed(),
+    );
+    let market: MarketContext = serde_json::from_value(input["market"].clone())?;
+    let decision = parse_iso_date("2026-02-15")?;
+    let horizon = |name: &str| -> Result<f64, Box<dyn std::error::Error>> {
+        let scenario: ScenarioSpec = serde_json::from_value(input[name].clone())?;
+        let result = compute_horizon_return(&loan, &market, decision, &scenario, None, None, None)?;
+        Ok(result.total_return())
+    };
+    let (held, stressed) = (horizon("hold")?, horizon("stress")?);
+    // References from a separate flat-hazard discounting of the loan and its
+    // swap quotes. It ignores the pricer's settlement and roll conventions, so
+    // it agrees to a few hundredths of a percentage point.
+    assert!((held - 0.084_948).abs() < 5e-4, "{held}");
+    assert!((stressed + 0.115_922).abs() < 5e-4, "{stressed}");
+
+    let mut mandate: CreditAllocationSpec =
+        serde_json::from_value(data["credit_allocation"].clone())?;
+    mandate.positions[1].return_before_loss = held;
+    mandate.positions[1].stress_loss = -stressed;
+    let ticket = credit_allocation(&mandate)?;
+    assert_eq!(ticket.action, CreditAction::Buy);
+    assert_eq!(ticket.position_id, "B");
+    assert_eq!(ticket.binding_limits, ["stress_limit"]);
+    // USD 150,000 of stress room over the reference stress loss.
+    assert!((ticket.amount / 1_293_977. - 1.).abs() < 2e-3);
+
+    let mut policies: Value = data["credit_policies"].clone();
+    policies["allocation"] = serde_json::to_value(&mandate)?;
+    let policies: CreditPoliciesSpec = serde_json::from_value(policies)?;
+    let compared = credit_policies(&policies)?;
+    let feasible: Vec<_> = compared
+        .policies
+        .iter()
+        .filter(|row| row.feasible)
+        .map(|row| row.policy)
+        .collect();
+    assert_eq!(
+        feasible,
+        [AllocationPolicy::NoTrade, AllocationPolicy::Recommended]
+    );
     Ok(())
 }
 
