@@ -91,7 +91,7 @@ was run locally for this review.
 | ID | Question | Recommendation | Blocks |
 | --- | --- | --- | --- |
 | D1 | Accept records [04](../../decisions/financial/econ/04-adoption.md), [19](../../decisions/financial/econ/19-forecast-tests.md) and [25](../../decisions/financial/econ/25-bridge-nowcasts.md) as built? | Yes, one answer per record. For 25, accept the method and state that its bands are not calibrated: nominal 80% bands covered 10/11, 10/11, 7/11 and 6/11 outcomes as information thinned. | Marking them accepted |
-| D2 | Should the replay be one Rust function again, or a loop over the kernels in the examples? | A loop. The engine was removed on purpose. Only the as-of selection moves to Rust (slice 2). | Slice 3 |
+| D2 | Should the replay be one Rust function again, or a loop over the kernels in the examples? | A loop. The kernels already do the calculations, so only the as-of selection moves to Rust (slice 2). | Slice 3 |
 | D3 | Drop the `pooled` and `within` models from the fixture? | Yes. Their entry points are gone. Keep management, seasonal, supplied, dynamic, ARIMA and quantile. | Slice 3 |
 | D4 | Approve the new credit API in slices 4 to 6? | Yes: `covenant_bridge`, `credit_watchlist`, `credit_policies` and a `first_constraint` field. Each fills a gap no existing function covers. | Slices 4 to 6 |
 | D5 | What is a "feasible equal allocation"? | Equal currency amounts across every eligible new facility, reduced by one common factor until the whole book meets the mandate. If that takes any ticket below its minimum, report the policy as infeasible. | Slice 6 |
