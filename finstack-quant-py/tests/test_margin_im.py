@@ -361,22 +361,21 @@ def test_schedule_im_half_ulp_permutation_determinism() -> None:
     """H2: Schedule IM gross_by_class and NGR MtM reductions are exact across permutations."""
     calc = ScheduleImCalculator.from_registry_id("bcbs_iosco")
     as_of = dt.date(2025, 1, 15)
-    half_ulp_vals = [float(2**53), 1.0, *([1e-16] * 6)]
-
-    # Gross-by-class half-ULP (IR 10Y 4% rate, notional = v * 25.0 -> gross = v; NGR = 1.0).
-    # Exact sum 2^53 + 1 + 6e-16 rounds to 2^53 + 2 = 9007199254740994 (prevents $2.00 drift).
-    gross_positions = [(100.0, v * 25.0, "interest_rate", 10.0) for v in half_ulp_vals]
+    # Gross-by-class exact Decimal sum (precomputed 10Y IR notionals; 4% weight, NGR = 1.0 -> 9007199254740993).
+    gross_notionals = [225_179_981_368_524_800.0, 25.0, *([2.5e-15] * 6)]
+    gross_positions = [(100.0, notional, "interest_rate", 10.0) for notional in gross_notionals]
     gross_fwd = calc.calculate_netting_set_with_ngr(gross_positions, "USD", as_of)
     gross_rev = calc.calculate_netting_set_with_ngr(list(reversed(gross_positions)), "USD", as_of)
     assert gross_fwd is not None
     assert gross_rev is not None
-    assert json.loads(gross_fwd.to_json())["amount"]["amount"] == "9007199254740994"
+    assert json.loads(gross_fwd.to_json())["amount"]["amount"] == "9007199254740993"
     assert gross_fwd.to_json() == gross_rev.to_json()
 
-    # mtms / positive_mtms half-ULP via NGR (9 equity positions at 15% => 135_000 gross, NGR = 0.5 => 94_500).
+    # mtms / positive_mtms exact Decimal via NGR (9 equity positions at 15% => 135_000 gross, NGR = 0.5 => 94_500).
+    ngr_positive_mtms = [9_007_199_254_740_992.0, 2.0, *([1e-16] * 6)]
     ngr_positions = [
-        *((v, 100_000.0, "equity", 1.0) for v in half_ulp_vals),
-        (float(-(2**52)), 100_000.0, "equity", 1.0),
+        *((v, 100_000.0, "equity", 1.0) for v in ngr_positive_mtms),
+        (-4_503_599_627_370_497.0, 100_000.0, "equity", 1.0),
     ]
     ngr_fwd = calc.calculate_netting_set_with_ngr(ngr_positions, "USD", as_of)
     ngr_rev = calc.calculate_netting_set_with_ngr(list(reversed(ngr_positions)), "USD", as_of)

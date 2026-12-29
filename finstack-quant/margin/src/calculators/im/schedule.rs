@@ -12,7 +12,6 @@
 //! allowing callers to handle missing registry data gracefully.
 
 use crate::Marginable;
-use crate::aggregation::canonical_scaled_sum;
 use crate::calculators::traits::{ImCalculator, ImResult};
 use crate::registry::{embedded_registry, margin_registry_from_config};
 use crate::types::ImMethodology;
@@ -548,7 +547,7 @@ impl ScheduleImCalculator {
             return Ok(None);
         };
         let currency = first.mtm.currency();
-        let mut gross_by_class: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        let mut gross_by_class: BTreeMap<String, Vec<Money>> = BTreeMap::new();
         let mut any_nonzero_notional = false;
         let mut mtms = Vec::with_capacity(positions.len());
         let mut positive_mtms = Vec::with_capacity(positions.len());
@@ -558,57 +557,72 @@ impl ScheduleImCalculator {
             let maturity = pos.maturity_years;
             if mtm.currency() != currency
                 || notional.currency() != currency
-                || !mtm.amount().is_finite()
-                || !notional.amount().is_finite()
                 || !maturity.is_finite()
                 || maturity < 0.0
             {
                 return Err(finstack_quant_core::Error::Validation("schedule IM requires finite amounts in one currency and nonnegative finite maturities".into()));
             }
-            let abs_notional = notional.amount().abs();
-            if abs_notional > 0.0 {
+            let abs_notional = notional.abs();
+            if !abs_notional.amount_decimal().is_zero() {
                 any_nonzero_notional = true;
             }
-            let gross = abs_notional * self.schedule.rate(pos.asset_class.clone(), maturity)?;
-            if !gross.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "schedule IM gross position margin overflowed to non-finite value".into(),
-                ));
-            }
+            let rate = self.schedule.rate(pos.asset_class.clone(), maturity)?;
+            let gross = abs_notional.checked_mul_f64(rate)?;
             gross_by_class
                 .entry(Self::ngr_breakdown_key(&pos.asset_class))
                 .or_default()
                 .push(gross);
-            mtms.push(mtm.amount());
-            positive_mtms.push(mtm.amount().max(0.0));
+            mtms.push(mtm);
+            if mtm.amount_decimal().is_sign_positive() && !mtm.amount_decimal().is_zero() {
+                positive_mtms.push(mtm);
+            }
         }
         if !any_nonzero_notional {
             return Ok(None);
         }
-        let signed_mtm = canonical_scaled_sum(&mut mtms).map_err(|_| {
-            finstack_quant_core::Error::Validation(
-                "schedule IM net MtM sum overflowed to non-finite value".into(),
-            )
-        })?;
-        let positive_mtm = canonical_scaled_sum(&mut positive_mtms).map_err(|_| {
-            finstack_quant_core::Error::Validation(
-                "schedule IM positive MtM sum overflowed to non-finite value".into(),
-            )
-        })?;
-        let ngr = if positive_mtm == 0.0 {
-            1.0
+        let signed_mtm = Money::zero(currency).checked_sum(mtms)?;
+        let positive_mtm = Money::zero(currency).checked_sum(positive_mtms)?;
+        let reduction = if positive_mtm.amount_decimal().is_zero()
+            || signed_mtm.amount_decimal() >= positive_mtm.amount_decimal()
+        {
+            None
         } else {
-            (signed_mtm.max(0.0) / positive_mtm).clamp(0.0, 1.0)
+            let four_tenths = Money::from_decimal_str("0.4", currency)?.amount_decimal();
+            if signed_mtm.amount_decimal().is_sign_negative()
+                || signed_mtm.amount_decimal().is_zero()
+            {
+                Some(four_tenths)
+            } else {
+                let ngr = signed_mtm
+                    .amount_decimal()
+                    .checked_div(positive_mtm.amount_decimal())
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "schedule IM NGR division overflowed".into(),
+                        )
+                    })?;
+                let six_tenths = Money::from_decimal_str("0.6", currency)?.amount_decimal();
+                let scaled = six_tenths.checked_mul(ngr).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "schedule IM NGR scaling overflowed".into(),
+                    )
+                })?;
+                let factor = four_tenths.checked_add(scaled).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "schedule IM NGR reduction factor overflowed".into(),
+                    )
+                })?;
+                Some(factor)
+            }
         };
-        let reduction = 0.4 + 0.6 * ngr;
         let mut breakdown = BTreeMap::new();
-        for (key, mut gross_terms) in gross_by_class {
-            let gross = canonical_scaled_sum(&mut gross_terms).map_err(|_| {
-                finstack_quant_core::Error::Validation(format!(
-                    "schedule IM gross margin sum overflowed for {key}"
-                ))
-            })?;
-            breakdown.insert(key, Money::new(gross * reduction, currency)?);
+        for (key, gross_terms) in gross_by_class {
+            let gross = Money::zero(currency).checked_sum(gross_terms)?;
+            let reduced = match reduction {
+                Some(factor) => gross.checked_mul(factor)?,
+                None => gross,
+            };
+            breakdown.insert(key, reduced);
         }
         let amount = Money::zero(currency).checked_sum(breakdown.values().copied())?;
         Ok(Some(ImResult::with_breakdown(
@@ -1166,5 +1180,63 @@ mod tests {
             result.amount,
             Money::from_decimal_str("400000000000000.03", Currency::USD).expect("exact total")
         );
+    }
+
+    #[test]
+    fn netting_set_preserves_exact_money_precision_matching_calculate_for_notional() {
+        let calc =
+            ScheduleImCalculator::from_registry_id("bcbs_iosco").expect("registry should load");
+        let notional =
+            Money::from_decimal_str("10000000000000000.99", Currency::USD).expect("notional");
+        let expected_gross =
+            Money::from_decimal_str("400000000000000.0396", Currency::USD).expect("gross");
+
+        let single = calc
+            .calculate_for_notional(
+                notional,
+                ScheduleAssetClass::InterestRate,
+                10.0,
+                test_date(),
+            )
+            .expect("single notional");
+        let netted = calc
+            .calculate_netting_set_with_ngr(
+                &[ScheduleNettingPosition::new(
+                    Money::zero(Currency::USD),
+                    notional,
+                    ScheduleAssetClass::InterestRate,
+                    10.0,
+                )],
+                test_date(),
+            )
+            .expect("netting set ok")
+            .expect("non-empty");
+        assert_eq!(single.amount, expected_gross);
+        assert_eq!(netted.amount, expected_gross);
+
+        // Two-position NGR = 0.5 -> reduction = 0.7: 400000000000000.0396 * 0.7 = 280000000000000.02772.
+        let expected_reduced =
+            Money::from_decimal_str("280000000000000.02772", Currency::USD).expect("reduced");
+        let reduced = calc
+            .calculate_netting_set_with_ngr(
+                &[
+                    ScheduleNettingPosition::new(
+                        Money::from((200_i64, Currency::USD)),
+                        notional,
+                        ScheduleAssetClass::InterestRate,
+                        10.0,
+                    ),
+                    ScheduleNettingPosition::new(
+                        Money::from((-100_i64, Currency::USD)),
+                        Money::zero(Currency::USD),
+                        ScheduleAssetClass::InterestRate,
+                        10.0,
+                    ),
+                ],
+                test_date(),
+            )
+            .expect("reduced ok")
+            .expect("non-empty");
+        assert_eq!(reduced.amount, expected_reduced);
     }
 }

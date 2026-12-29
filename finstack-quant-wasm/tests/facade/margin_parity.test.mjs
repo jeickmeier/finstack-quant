@@ -1444,22 +1444,25 @@ test('Slice 4 half-ULP slice-backed reductions are bit-identical across permutat
   assert.equal(f64Bits(rcFwd.rc), 0x3ff0000000000001n);
   assert.equal(f64Bits(rcFwd.rc), f64Bits(rcRev.rc));
 
-  // Schedule IM gross_by_class and NGR half-ULP (prevents $2.00 Decimal drift).
+  // Schedule IM gross_by_class and NGR exact Decimal (no f64 $1 rounding drift).
   const schedule = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
-  const schedVals = [2 ** 53, 1.0, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16];
-  const grossPositions = schedVals.map((v) => [100.0, v * 25.0, 'interest_rate', 10.0]);
+  const grossNotionals = [
+    225_179_981_368_524_800.0, 25.0, 2.5e-15, 2.5e-15, 2.5e-15, 2.5e-15, 2.5e-15, 2.5e-15,
+  ];
+  const grossPositions = grossNotionals.map((notional) => [100.0, notional, 'interest_rate', 10.0]);
   const grossFwd = schedule.calculateNettingSetWithNgr(grossPositions, 'USD', '2025-01-15');
   const grossRev = schedule.calculateNettingSetWithNgr(
     [...grossPositions].reverse(),
     'USD',
     '2025-01-15'
   );
-  assert.equal(grossFwd.amount.amount, '9007199254740994');
+  assert.equal(grossFwd.amount.amount, '9007199254740993');
   assert.deepEqual(grossFwd, grossRev);
 
+  const ngrPositiveMtms = [9_007_199_254_740_992.0, 2.0, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16];
   const ngrPositions = [
-    ...schedVals.map((v) => [v, 100_000.0, 'equity', 1.0]),
-    [-(2 ** 52), 100_000.0, 'equity', 1.0],
+    ...ngrPositiveMtms.map((v) => [v, 100_000.0, 'equity', 1.0]),
+    [-4_503_599_627_370_497.0, 100_000.0, 'equity', 1.0],
   ];
   const ngrFwd = schedule.calculateNettingSetWithNgr(ngrPositions, 'USD', '2025-01-15');
   const ngrRev = schedule.calculateNettingSetWithNgr(

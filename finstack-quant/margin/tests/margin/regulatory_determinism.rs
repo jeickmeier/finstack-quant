@@ -718,10 +718,9 @@ fn schedule_im_netting_set_is_bit_invariant_across_half_ulp_permutations() {
     let calc =
         ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID).expect("registry schedule");
     let as_of = Date::from_calendar_date(2025, time::Month::January, 15).expect("valid date");
-    let big = 9_007_199_254_740_992.0_f64; // 2^53
-    let half_ulp_vals = [big, 1.0, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16, 1e-16];
 
-    // Case A: gross_by_class half-ULP (precomputed offline 10Y IR notionals; 4% schedule weight, NGR = 1.0 => exact gross sum rounds to 2^53 + 2 = 9_007_199_254_740_994).
+    // Case A: gross_by_class half-ULP (precomputed offline 10Y IR notionals; 4% schedule weight, NGR = 1.0).
+    // Exact Decimal sum is 2^53 + 1 + 6e-16 -> 9_007_199_254_740_993 USD (no f64 $1 rounding drift).
     const SCHEDULE_GROSS_NOTIONALS: [f64; 8] = [
         225_179_981_368_524_800.0_f64,
         25.0_f64,
@@ -753,15 +752,25 @@ fn schedule_im_netting_set_is_bit_invariant_across_half_ulp_permutations() {
         .calculate_netting_set_with_ngr(&gross_rev, as_of)
         .expect("gross reverse")
         .expect("some IM");
-    let expected_gross = Money::from((9_007_199_254_740_994_i64, Currency::USD));
+    let expected_gross = Money::from((9_007_199_254_740_993_i64, Currency::USD));
     assert_eq!(im_gross_fwd.amount, expected_gross);
     assert_eq!(im_gross_fwd.amount, im_gross_rev.amount);
     assert_eq!(im_gross_fwd.breakdown, im_gross_rev.breakdown);
 
-    // Case B: mtms / positive_mtms half-ULP via NGR.
+    // Case B: mtms / positive_mtms exact Decimal summation via NGR.
     // 9 equity positions of 100_000 (15% rate => 135_000 gross);
-    // sorted positive_mtm = 2^53 + 2, signed_mtm = 2^52 + 1 => NGR = 0.5 => reduction = 0.7 => IM = 94_500.
-    let mut ngr_fwd: Vec<_> = half_ulp_vals
+    // positive_mtm = 9_007_199_254_740_994, signed_mtm = 4_503_599_627_370_497 => NGR = 0.5 => reduction = 0.7 => IM = 94_500.
+    const NGR_POSITIVE_MTMS: [f64; 8] = [
+        9_007_199_254_740_992.0_f64,
+        2.0_f64,
+        1e-16_f64,
+        1e-16_f64,
+        1e-16_f64,
+        1e-16_f64,
+        1e-16_f64,
+        1e-16_f64,
+    ];
+    let mut ngr_fwd: Vec<_> = NGR_POSITIVE_MTMS
         .iter()
         .map(|&v| {
             ScheduleNettingPosition::new(
@@ -773,7 +782,7 @@ fn schedule_im_netting_set_is_bit_invariant_across_half_ulp_permutations() {
         })
         .collect();
     ngr_fwd.push(ScheduleNettingPosition::new(
-        Money::new(-4_503_599_627_370_496.0, Currency::USD).expect("neg mtm"),
+        Money::new(-4_503_599_627_370_497.0, Currency::USD).expect("neg mtm"),
         Money::new(100_000.0, Currency::USD).expect("notional"),
         ScheduleAssetClass::Equity,
         1.0,
