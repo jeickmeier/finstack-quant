@@ -297,5 +297,5 @@ the live shadow:
   funded and committed exposure are reported separately.
 
 Do not infer future performance from the Juniper simulation. The
-[specialist credit backlog](../todo/CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) stays
+[specialist credit backlog](CREDIT-ANALYTICS-DEFERRED-BACKLOG.md) stays
 deferred.
